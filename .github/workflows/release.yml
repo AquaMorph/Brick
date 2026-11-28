@@ -41,6 +41,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The whole history and its tags, to find the previous release (B10).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Write the release notes (B10)
+        run: |
+          cargo xtask changelog > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@v8
         with:
           pattern: brick-*
@@ -61,4 +71,4 @@ jobs:
           gh release create "$TAG" dist/* \
             --verify-tag \
             --title "Brick $VERSION" \
-            --generate-notes
+            --notes-file "$RUNNER_TEMP/notes.md"

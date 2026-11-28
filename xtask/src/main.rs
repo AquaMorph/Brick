@@ -1,5 +1,6 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
+mod changelog;
 mod cross;
 mod edsdk;
 mod licences;
@@ -11,6 +12,9 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
 tasks:
+  changelog            Print the release notes (B10): the features, fixes, and
+                       performance changes since the previous version tag,
+                       read from the conventional commit messages.
   cross                Lint the workspace for the other supported platforms,
                        as CI does (B3). Needs each target's standard library:
                        rustup target add x86_64-unknown-linux-gnu
@@ -34,6 +38,7 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let result = match args.as_slice() {
+        ["changelog"] => changelog::run(),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
         ["licences"] => licences::run(false),
