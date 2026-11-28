@@ -1,5 +1,6 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
+mod cross;
 mod edsdk;
 mod licences;
 
@@ -9,6 +10,10 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
 tasks:
+  cross                Lint the workspace for the other supported platforms,
+                       as CI does (B3). Needs each target's standard library:
+                       rustup target add x86_64-unknown-linux-gnu
+                       x86_64-pc-windows-msvc aarch64-apple-darwin
   edsdk [ZIP...]       Install the Canon EDSDK from its download archives into
                        edsdk/ (R10, B2). Without arguments, every EDSDK*.zip in
                        the workspace root is used. See docs/edsdk.md.
@@ -22,6 +27,7 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let result = match args.as_slice() {
+        ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
         ["licences"] => licences::run(false),
         ["licences", "--check"] => licences::run(true),
