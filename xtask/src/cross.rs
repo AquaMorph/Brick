@@ -3,6 +3,11 @@
 //! `#[cfg(target_os = ...)]`, so code that only builds cleanly on the host can
 //! still fail CI elsewhere. Linting does not link, so only the Rust standard
 //! library for each target is needed (`rustup target add <target>`).
+//!
+//! Each platform is linted in both the debug and release profiles, because
+//! development only code such as the simulated camera (C9) is compiled out of
+//! release builds, which the packaging jobs build (B5-B7). The host is only
+//! linted in release, since the regular clippy run covers its debug build.
 
 use std::process::Command;
 
@@ -19,19 +24,27 @@ pub fn run() -> Result<(), String> {
     let mut failed = Vec::new();
 
     for (os, target) in TARGETS {
-        if os == std::env::consts::OS {
-            continue;
-        }
-        eprintln!("linting for {target}");
-        let status = Command::new(&cargo)
-            .args(["clippy", "--workspace", "--all-targets", "--locked"])
-            .args(["--target", target])
-            .env("RUSTFLAGS", "-D warnings")
-            .current_dir(crate::edsdk::workspace_root())
-            .status()
-            .map_err(|error| format!("cannot run cargo: {error}"))?;
-        if !status.success() {
-            failed.push(target);
+        for release in [false, true] {
+            if !release && os == std::env::consts::OS {
+                continue;
+            }
+            let profile = if release { "release" } else { "debug" };
+            eprintln!("linting for {target} ({profile})");
+            let mut command = Command::new(&cargo);
+            command
+                .args(["clippy", "--workspace", "--all-targets", "--locked"])
+                .args(["--target", target]);
+            if release {
+                command.arg("--release");
+            }
+            let status = command
+                .env("RUSTFLAGS", "-D warnings")
+                .current_dir(crate::edsdk::workspace_root())
+                .status()
+                .map_err(|error| format!("cannot run cargo: {error}"))?;
+            if !status.success() {
+                failed.push(format!("{target} ({profile})"));
+            }
         }
     }
 
