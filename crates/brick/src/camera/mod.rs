@@ -125,6 +125,7 @@ impl CameraSettings {
 }
 
 /// The label of a resolution setting.
+#[cfg(any(target_os = "linux", target_os = "macos", debug_assertions))]
 pub fn resolution_label(width: u32, height: u32) -> String {
     format!("{width}x{height}")
 }
