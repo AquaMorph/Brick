@@ -1,0 +1,358 @@
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::camera::Capture;
+use crate::project::FrameRate;
+
+fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb([shade, 40, 20]));
+    let mut bytes = Vec::new();
+    JpegEncoder::new(Cursor::new(&mut bytes))
+        .encode_image(&image)
+        .unwrap();
+    bytes
+}
+
+fn capture(shade: u8, raw: bool) -> Capture {
+    Capture {
+        jpeg: jpeg(64, 48, shade),
+        raw: raw.then(|| ("cr3".to_owned(), vec![shade; 16])),
+    }
+}
+
+fn new_project() -> (tempfile::TempDir, Project) {
+    let dir = tempfile::tempdir().unwrap();
+    let project = Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+    (dir, project)
+}
+
+/// A take with `count` frames, the second of them held once.
+fn take_with_frames(project: &mut Project, shot: ShotId, count: u8, raw: bool) -> TakeId {
+    let take = project.add_take(shot).unwrap();
+    for shade in 0..count {
+        project
+            .add_frame(take, usize::MAX, &capture(shade * 40, raw), None)
+            .unwrap();
+    }
+    let mut frames = project.take(take).unwrap().frames().to_vec();
+    if frames.len() > 1 {
+        frames.insert(1, frames[1]);
+    }
+    project.set_frames(take, frames).unwrap();
+    take
+}
+
+fn info() -> SequenceInfo {
+    SequenceInfo {
+        project: "Film".into(),
+        frame_rate: 12,
+        frame_count: 0,
+        pattern: String::new(),
+    }
+}
+
+fn run(frames: &[Source], dest: &Path, options: Options, cancel: bool) -> Result<Outcome, String> {
+    let written = AtomicUsize::new(0);
+    let cancel = AtomicBool::new(cancel);
+    let progress = Progress {
+        written: &written,
+        cancel: &cancel,
+        notify: &|| {},
+    };
+    let mut info = info();
+    info.frame_count = frames.len();
+    write(frames, dest, options, info, &progress)
+}
+
+/// Every file under `root` with its contents, the lock file aside.
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut stack = vec![root.to_owned()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().unwrap() != ".lock" {
+                files.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    files
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn take_plan_repeats_held_frames_in_order() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 3, false);
+
+    let plan = Plan::new(&project, Scope::Take(take));
+    let numbers: Vec<String> = plan
+        .frames
+        .iter()
+        .map(|s| s.jpeg.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        numbers,
+        ["000001.jpg", "000002.jpg", "000002.jpg", "000003.jpg"]
+    );
+    assert_eq!(plan.takes, [take]);
+    assert!(plan.skipped.is_empty());
+}
+
+#[test]
+fn film_plan_uses_chosen_takes_and_names_shots_without_one() {
+    let (_dir, mut project) = new_project();
+    let first = project.add_scene("One").unwrap();
+    let second = project.add_scene("Two").unwrap();
+    let wide = project.add_shot(first, "Wide").unwrap();
+    let close = project.add_shot(first, "Close").unwrap();
+    let insert = project.add_shot(second, "Insert").unwrap();
+
+    take_with_frames(&mut project, wide, 1, false);
+    let chosen = take_with_frames(&mut project, wide, 2, false);
+    project.set_chosen_take(wide, Some(chosen.take)).unwrap();
+    take_with_frames(&mut project, close, 2, false);
+    let last = take_with_frames(&mut project, insert, 1, false);
+    project.set_chosen_take(insert, Some(last.take)).unwrap();
+
+    let film = Plan::new(&project, Scope::Film);
+    assert_eq!(film.takes, [chosen, last]);
+    assert_eq!(film.skipped, [close]);
+    assert_eq!(film.frames.len(), 3 + 1);
+
+    let scene = Plan::new(&project, Scope::Scene(first));
+    assert_eq!(scene.takes, [chosen]);
+    assert_eq!(scene.skipped, [close]);
+
+    let shot = Plan::new(&project, Scope::Shot(close));
+    assert!(shot.frames.is_empty());
+    assert_eq!(shot.skipped, [close]);
+}
+
+#[test]
+fn destination_must_be_empty_and_outside_the_project() {
+    let (dir, project) = new_project();
+    let root = project.root();
+    assert!(check_destination(root, Path::new("")).is_err());
+    assert!(check_destination(root, Path::new("relative/frames")).is_err());
+    assert!(check_destination(root, root).is_err());
+    assert!(check_destination(root, &root.join("not_yet/frames")).is_err());
+
+    let missing = dir.path().join("out/frames");
+    assert!(check_destination(root, &missing).is_ok());
+
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    fs::write(empty.join(".DS_Store"), b"").unwrap();
+    assert!(check_destination(root, &empty).is_ok());
+
+    fs::write(empty.join("frame_00001.jpg"), b"old").unwrap();
+    assert!(check_destination(root, &empty).is_err());
+
+    let file = dir.path().join("file");
+    fs::write(&file, b"").unwrap();
+    assert!(check_destination(root, &file).is_err());
+}
+
+#[test]
+fn original_export_copies_files_unchanged_and_writes_holds_separately() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 3, true);
+    let before = snapshot(project.root());
+
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("out");
+    let options = Options {
+        format: Format::Original,
+        raw: true,
+        height: None,
+    };
+    assert_eq!(
+        run(&plan.frames, &dest, options, false),
+        Ok(Outcome::Finished)
+    );
+
+    assert_eq!(
+        names(&dest),
+        [
+            "frame_00001.cr3",
+            "frame_00001.jpg",
+            "frame_00002.cr3",
+            "frame_00002.jpg",
+            "frame_00003.cr3",
+            "frame_00003.jpg",
+            "frame_00004.cr3",
+            "frame_00004.jpg",
+            "sequence.txt",
+        ]
+    );
+    for (index, source) in plan.frames.iter().enumerate() {
+        let n = index + 1;
+        let jpeg = fs::read(dest.join(format!("frame_{n:05}.jpg"))).unwrap();
+        assert_eq!(jpeg, fs::read(&source.jpeg).unwrap());
+        let raw = fs::read(dest.join(format!("frame_{n:05}.cr3"))).unwrap();
+        assert_eq!(raw, fs::read(source.raw.as_ref().unwrap()).unwrap());
+    }
+
+    let text = fs::read_to_string(dest.join(SEQUENCE_FILE)).unwrap();
+    let info: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(info["frame_rate"].as_integer(), Some(12));
+    assert_eq!(info["frame_count"].as_integer(), Some(4));
+    assert_eq!(info["pattern"].as_str(), Some("frame_%05d.jpg"));
+
+    // Export never changes the project (EX5).
+    assert_eq!(snapshot(project.root()), before);
+}
+
+#[test]
+fn raw_files_are_left_out_unless_asked_for() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, true);
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("out");
+    assert_eq!(
+        run(&plan.frames, &dest, Options::default(), false),
+        Ok(Outcome::Finished)
+    );
+    assert_eq!(names(&dest), ["frame_00001.jpg", "sequence.txt"]);
+}
+
+#[test]
+fn reencoded_frames_are_scaled_down_but_never_up() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+
+    let png = dir.path().join("png");
+    let options = Options {
+        format: Format::Png,
+        raw: true,
+        height: Some(24),
+    };
+    assert_eq!(
+        run(&plan.frames, &png, options, false),
+        Ok(Outcome::Finished)
+    );
+    assert_eq!(
+        names(&png),
+        [
+            "frame_00001.png",
+            "frame_00002.png",
+            "frame_00003.png",
+            "sequence.txt"
+        ]
+    );
+    let image = image::open(png.join("frame_00002.png")).unwrap();
+    assert_eq!((image.width(), image.height()), (32, 24));
+    let held = fs::read(png.join("frame_00003.png")).unwrap();
+    assert_eq!(held, fs::read(png.join("frame_00002.png")).unwrap());
+
+    let jpeg = dir.path().join("jpeg");
+    let options = Options {
+        format: Format::Jpeg,
+        raw: false,
+        height: Some(1080),
+    };
+    assert_eq!(
+        run(&plan.frames, &jpeg, options, false),
+        Ok(Outcome::Finished)
+    );
+    let image = image::open(jpeg.join("frame_00001.jpg")).unwrap();
+    assert_eq!((image.width(), image.height()), (64, 48));
+}
+
+#[test]
+fn cancelled_export_removes_what_it_wrote() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+
+    let dest = dir.path().join("out");
+    assert_eq!(
+        run(&plan.frames, &dest, Options::default(), true),
+        Ok(Outcome::Cancelled)
+    );
+    assert!(!dest.exists());
+}
+
+#[test]
+fn failed_export_removes_what_it_wrote_and_keeps_the_destination() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let mut frames = Plan::new(&project, Scope::Take(take)).frames;
+    frames.push(Source {
+        jpeg: dir.path().join("missing.jpg"),
+        raw: None,
+    });
+
+    let dest = dir.path().join("out");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join(".hidden"), b"keep").unwrap();
+    assert!(run(&frames, &dest, Options::default(), false).is_err());
+    assert_eq!(names(&dest), [".hidden"]);
+}
+
+#[test]
+fn frame_numbers_widen_for_long_sequences() {
+    assert_eq!(digits(1), 5);
+    assert_eq!(digits(99_999), 5);
+    assert_eq!(digits(100_000), 6);
+}
+
+#[test]
+fn job_runs_in_the_background() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 3, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+
+    let dest = dir.path().join("out");
+    let job = Job::start(
+        &project,
+        plan.frames,
+        dest.clone(),
+        Options::default(),
+        || {},
+    )
+    .unwrap();
+    let started = Instant::now();
+    let result = loop {
+        if let Some(result) = job.poll() {
+            break result;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(result, Ok(Outcome::Finished));
+    assert_eq!(job.written(), 4);
+    assert_eq!(job.total(), 4);
+
+    // The finished export is not empty, so a second one is refused there.
+    let plan = Plan::new(&project, Scope::Take(take));
+    assert!(Job::start(&project, plan.frames, dest, Options::default(), || {}).is_err());
+}

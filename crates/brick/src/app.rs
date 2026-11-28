@@ -12,6 +12,7 @@ use crate::animation::{self, AnimationTab};
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::direct::DirectTab;
+use crate::export::ExportTab;
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::picker;
@@ -45,15 +46,6 @@ impl Tab {
             Tab::Export => t!("tab-export"),
         }
     }
-
-    fn summary(self) -> String {
-        match self {
-            Tab::Direct => t!("tab-direct-summary"),
-            Tab::Cinematography => t!("tab-cinematography-summary"),
-            Tab::Animation => t!("tab-animation-summary"),
-            Tab::Export => t!("tab-export-summary"),
-        }
-    }
 }
 
 pub struct BrickApp {
@@ -62,6 +54,7 @@ pub struct BrickApp {
     direct: DirectTab,
     cinematography: CinematographyTab,
     animation: AnimationTab,
+    export: ExportTab,
     cameras: Cameras,
     /// Where the running capture goes.
     pending_capture: Option<CaptureTarget>,
@@ -114,6 +107,7 @@ impl BrickApp {
             direct: DirectTab::default(),
             cinematography: CinematographyTab::default(),
             animation: AnimationTab::default(),
+            export: ExportTab::default(),
             cameras,
             pending_capture: None,
             pending_settings: Vec::new(),
@@ -187,7 +181,7 @@ impl eframe::App for BrickApp {
             && self.tab == Tab::Animation
             && self.dialog.is_none()
             && self.help.is_none()
-            && self.copy.is_none()
+            && !self.busy()
         {
             self.animation.read_keys(&ctx);
         } else {
@@ -205,7 +199,7 @@ impl eframe::App for BrickApp {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            if self.dialog.is_none() && self.help.is_none() && self.copy.is_none() {
+            if self.dialog.is_none() && self.help.is_none() && !self.busy() {
                 actions.extend(file_menu::shortcuts(&ctx, self.project.is_some()));
             }
             egui::Panel::top("menu_bar")
@@ -258,6 +252,7 @@ impl eframe::App for BrickApp {
     }
 
     fn on_exit(&mut self) {
+        self.export.cancel();
         self.finish_capture();
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
@@ -268,8 +263,9 @@ impl eframe::App for BrickApp {
 // Opening, creating, copying, and closing projects (F3-F9).
 impl BrickApp {
     fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
-        // Nothing may change the open project while it is being copied.
-        if self.copy.is_some() && action != FileAction::Quit {
+        // Nothing may change the open project while it is being copied or
+        // exported.
+        if self.busy() && action != FileAction::Quit {
             return;
         }
         match action {
@@ -311,6 +307,11 @@ impl BrickApp {
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
         }
+    }
+
+    /// Whether the open project is being copied (F6) or exported (EX9).
+    fn busy(&self) -> bool {
+        self.copy.is_some() || self.export.is_running()
     }
 
     /// Runs an entry of the Help menu (F12-F16).
@@ -383,6 +384,7 @@ impl BrickApp {
         self.direct = DirectTab::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
+        self.export = ExportTab::default();
         self.applied_shot = None;
         self.tab = Tab::Direct;
     }
@@ -398,6 +400,7 @@ impl BrickApp {
         self.direct = DirectTab::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
+        self.export = ExportTab::default();
         self.pending_settings.clear();
         self.applied_shot = None;
         self.tab = Tab::Direct;
@@ -567,15 +570,7 @@ impl BrickApp {
                     self.animation_action(action);
                 }
             }
-            tab => {
-                ui.centered_and_justified(|ui| {
-                    ui.label(
-                        RichText::new(tab.summary())
-                            .size(16.0)
-                            .color(theme::TEXT_DIM),
-                    );
-                });
-            }
+            Tab::Export => self.export.ui(ui, project, &mut self.errors),
         }
     }
 }

@@ -386,7 +386,7 @@ pub fn open_log_folder() -> Result<(), String> {
 }
 
 /// Opens a URL in the default browser or a folder in the file manager.
-fn open_external(target: &str) -> io::Result<()> {
+pub(crate) fn open_external(target: &str) -> io::Result<()> {
     let mut command = if cfg!(target_os = "macos") {
         Command::new("open")
     } else if cfg!(target_os = "windows") {

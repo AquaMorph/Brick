@@ -25,7 +25,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **W3** — The first tab is the Direct tab. This tab is used to break the film into scenes and manage which take is actively being worked on.
 - **W4** — The second tab is Cinematography which is for adjusting camera settings and taking test photos to play with lighting and camera settings.
 - **W5** — The third tab is Animation which is used for actually animating the take. It has tools like onion skinning and playback controls.
-- **W6** — The fourth tab is Export, which writes frames out of the project (EX1-EX6).
+- **W6** — The fourth tab is Export, which writes frames out of the project (EX1-EX10).
 - **W7** — Exactly one take is active at a time. The Cinematography window and captured test frames is tied to the active shot. Animation tabs always operate on the active take. The active scene and take is shown in the status bar on every tab.
 
 ## Projects
@@ -157,6 +157,10 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **EX4** — The output format is either the original captured files unchanged or JPEG/PNG at a user selected resolution.
 - **EX5** — Export never changes anything in the project.
 - **EX6** — Export writes a small text file with the sequence describing the project frame rate and frame count.
+- **EX7** — The Export tab lists the whole film, its scenes, its shots, and their takes. Selecting one chooses what is exported (EX2). The tab shows how many frames will be written and their duration at the project frame rate, and names the shots left out because they have no chosen take.
+- **EX8** — The destination must be outside the project directory and must be empty (hidden files aside) or not exist yet, so an export never mixes with an earlier one or overwrites other files.
+- **EX9** — Exporting runs in the background with a progress bar and can be cancelled. A cancelled or failed export removes the files it wrote, leaving the destination as it was.
+- **EX10** — When the original files are exported (EX4), their RAW files (C4) can be included, named like their JPEG (`frame_00001.cr3`). Frames written as JPEG or PNG are turned upright according to the camera's orientation tag and scaled down to the chosen height keeping their aspect ratio. They are never scaled up.
 
 ## Keyboard
 

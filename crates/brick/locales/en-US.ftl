@@ -32,10 +32,6 @@ tab-direct = Direct
 tab-cinematography = Cinematography
 tab-animation = Animation
 tab-export = Export
-tab-direct-summary = Break the film into scenes, shots, and takes.
-tab-cinematography-summary = Adjust camera settings and take test shots.
-tab-animation-summary = Capture and play back frames for the active take.
-tab-export-summary = Write frames out of the project.
 
 ## Status bar (U3)
 
@@ -174,6 +170,10 @@ shortcut-redo = Redo
 ## Counts and names shared by several tabs
 
 take-name = Take { $number }
+count-scenes = { $count ->
+    [one] { $count } scene
+   *[other] { $count } scenes
+}
 count-shots = { $count ->
     [one] { $count } shot
    *[other] { $count } shots
@@ -230,6 +230,57 @@ direct-remove-scene = Remove scene…
 direct-remove-shot = Remove shot…
 direct-remove-take = Remove take…
 error-save-changes = Could not save changes: { $error }
+
+## Export tab (EX1-EX10)
+
+export-what = Export
+export-film = Whole film
+export-no-chosen = NO CHOSEN TAKE
+export-title = Exporting
+export-chosen-explanation = The chosen take of each shot is exported.
+export-take-explanation = Only this take is exported, whether or not it is the chosen take.
+export-frames = Frames
+export-skipped = { $count ->
+    [one] This shot has no chosen take and is left out:
+   *[other] These { $count } shots have no chosen take and are left out:
+}
+export-skipped-hint = Mark a chosen take for a shot on the Direct tab.
+export-format = Format
+export-format-original = Original files, unchanged
+export-format-jpeg = JPEG
+export-format-png = PNG
+export-original-hint = The captured JPEGs are copied exactly as the camera made them.
+export-include-raw = Include RAW files
+export-resolution = Resolution
+export-full-resolution = Full resolution
+export-height = { $height } pixels high
+export-resolution-hint = Frames are scaled down to this height, keeping their shape. Smaller frames keep their size.
+export-destination = Destination
+export-destination-hint = Folder to write the frames to
+export-destination-rule = Choose an empty folder outside the project. A folder that does not exist yet is created.
+export-choose-destination = Choose a folder to export to
+export-start = Export
+export-running = Exporting frames…
+export-cancelling = Cancelling and removing the exported frames…
+export-progress = { $done } of { $total } frames
+export-done = { $count ->
+    [one] Exported { $count } frame to { $path }.
+   *[other] Exported { $count } frames to { $path }.
+}
+export-open-folder = Open folder
+export-cancelled = The export was cancelled. The frames it wrote were removed.
+export-error-nothing = There are no frames to export.
+export-error-no-destination = Choose a folder to export to.
+export-error-relative-destination = The destination must be a full path.
+export-error-inside-project = { $path } is inside the project. Export to a folder outside it.
+export-error-not-a-folder = { $path } is not a folder.
+export-error-not-empty = { $path } is not empty. Choose an empty folder so the export does not mix with other files.
+export-error-read-destination = Could not read { $path }: { $error }
+export-error-read = Could not read { $path }: { $error }
+export-error-write = Could not write { $path }: { $error }
+export-error-stopped = The export stopped unexpectedly.
+export-error-failed = Could not export: { $error }
+export-error-open-folder = Could not open { $path }: { $error }
 
 ## Removing a scene, shot, or take (DT7, P8)
 

@@ -556,6 +556,16 @@ impl Project {
         self.take_path(id).join(dir).join(image_name(number, "jpg"))
     }
 
+    /// Where a captured frame's RAW file is stored, if it has one (C4, P14).
+    pub fn raw_path(&self, id: TakeId, number: u32) -> Option<PathBuf> {
+        let extension = self.take(id)?.images.get(&number)?.raw.as_ref()?;
+        Some(
+            self.take_path(id)
+                .join(RAW_DIR)
+                .join(image_name(number, extension)),
+        )
+    }
+
     // Scenes
 
     /// Appends a scene and returns its position.
