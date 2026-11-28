@@ -56,6 +56,7 @@ copying-project = Copying project…
 
 error-read-settings = Could not read the application settings: { $error }
 error-save-theme = Could not save the theme: { $error }
+error-save-ui-scale = Could not save the UI scale: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
 error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
@@ -118,6 +119,7 @@ menu-clear-recent = Clear Menu
 menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
+menu-ui-scale = UI Scale
 menu-help = Help
 menu-keyboard-shortcuts = Keyboard Shortcuts
 menu-report-bug = Report a Bug…
@@ -131,6 +133,10 @@ theme-dark-grey = Dark Grey
 theme-light = Light
 theme-high-contrast = High Contrast
 theme-system = Match System
+
+## UI scale (U10)
+
+ui-scale-percent = { $percent }%
 
 ## Keyboard Shortcuts dialog (F13)
 

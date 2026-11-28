@@ -1,4 +1,4 @@
-//! The File, View, and Help menus (F1, F2, F11, F12, U9) and the File menu
+//! The File, View, and Help menus (F1, F2, F11, F12, U9, U10) and the File menu
 //! shortcuts (F10).
 //!
 //! On macOS the menus live in the system menu bar, which also handles the
@@ -14,6 +14,7 @@ use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use crate::help::HelpAction;
 use crate::settings::RecentProject;
 use crate::theme::ThemeChoice;
+use crate::ui_scale::UiScale;
 
 /// Something the user picked from the menu bar, the project picker, or a
 /// shortcut.
@@ -29,6 +30,8 @@ pub enum FileAction {
     Help(HelpAction),
     /// A theme picked from View > Theme (U9).
     Theme(ThemeChoice),
+    /// A scale picked from View > UI Scale (U10).
+    UiScale(UiScale),
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -70,13 +73,15 @@ pub fn shortcuts(ctx: &egui::Context, has_project: bool) -> Option<FileAction> {
     })
 }
 
-/// The menu bar drawn above the tab bar on Linux and Windows (F1, F11, U9).
+/// The menu bar drawn above the tab bar on Linux and Windows (F1, F11, U9,
+/// U10).
 #[cfg(not(target_os = "macos"))]
 pub fn menu_bar(
     ui: &mut egui::Ui,
     has_project: bool,
     recent: &[RecentProject],
     theme: ThemeChoice,
+    scale: UiScale,
 ) -> Option<FileAction> {
     let mut action = None;
     egui::MenuBar::new().ui(ui, |ui| {
@@ -114,6 +119,15 @@ pub fn menu_bar(
                     let button = egui::Button::selectable(choice == theme, choice.label());
                     if ui.add(button).clicked() {
                         action = Some(FileAction::Theme(choice));
+                    }
+                }
+            });
+            ui.menu_button(t!("menu-ui-scale"), |ui| {
+                ui.set_min_width(120.0);
+                for choice in UiScale::MENU {
+                    let button = egui::Button::selectable(choice == scale, choice.label());
+                    if ui.add(button).clicked() {
+                        action = Some(FileAction::UiScale(choice));
                     }
                 }
             });
@@ -177,7 +191,8 @@ pub fn recent_label(project: &RecentProject) -> String {
 #[cfg(target_os = "macos")]
 pub use native::NativeMenu;
 
-/// The File and Help menus in the macOS system menu bar (F1, F11).
+/// The File, View, and Help menus in the macOS system menu bar (F1, F11, U9,
+/// U10).
 #[cfg(target_os = "macos")]
 mod native {
     use std::sync::{Arc, mpsc};
@@ -185,12 +200,13 @@ mod native {
     use muda::accelerator::{Accelerator, Code, Modifiers};
     use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
-    use super::{FileAction, HelpAction, RecentProject, ThemeChoice, recent_label};
+    use super::{FileAction, HelpAction, RecentProject, ThemeChoice, UiScale, recent_label};
 
     const CLEAR_RECENT: &str = "clear_recent";
     const RECENT_PREFIX: &str = "recent:";
     const HELP_PREFIX: &str = "help:";
     const THEME_PREFIX: &str = "theme:";
+    const SCALE_PREFIX: &str = "scale:";
 
     pub struct NativeMenu {
         _menu: Menu,
@@ -199,6 +215,8 @@ mod native {
         close: MenuItem,
         /// The View > Theme entries, in [`ThemeChoice::MENU`] order (U9).
         themes: Vec<CheckMenuItem>,
+        /// The View > UI Scale entries, in [`UiScale::MENU`] order (U10).
+        scales: Vec<CheckMenuItem>,
         /// What the menu currently shows, to rebuild it only on change.
         shown: Option<(bool, Vec<(RecentProject, bool)>)>,
         events: mpsc::Receiver<MenuEvent>,
@@ -272,8 +290,25 @@ mod native {
             for item in &themes {
                 theme.append(item)?;
             }
+            let scales: Vec<CheckMenuItem> = UiScale::MENU
+                .iter()
+                .enumerate()
+                .map(|(index, choice)| {
+                    CheckMenuItem::with_id(
+                        format!("{SCALE_PREFIX}{index}"),
+                        choice.label(),
+                        true,
+                        false,
+                        None,
+                    )
+                })
+                .collect();
+            let scale = Submenu::new(t!("menu-ui-scale"), true);
+            for item in &scales {
+                scale.append(item)?;
+            }
             let view = Submenu::new(t!("menu-view"), true);
-            view.append(&theme)?;
+            view.append_items(&[&theme, &scale])?;
             let help = Submenu::new(t!("menu-help"), true);
             for (index, action) in HelpAction::MENU.into_iter().enumerate() {
                 if action != HelpAction::About {
@@ -299,18 +334,30 @@ mod native {
                 save_as,
                 close,
                 themes,
+                scales,
                 shown: None,
                 events,
             })
         }
 
         /// Brings the enabled items, the Open Recent submenu, and the checked
-        /// theme up to date.
-        pub fn update(&mut self, has_project: bool, recent: &[RecentProject], theme: ThemeChoice) {
+        /// theme and UI scale up to date.
+        pub fn update(
+            &mut self,
+            has_project: bool,
+            recent: &[RecentProject],
+            theme: ThemeChoice,
+            scale: UiScale,
+        ) {
             // Clicking a check item toggles it, so set every one each time.
             for (item, choice) in self.themes.iter().zip(ThemeChoice::MENU) {
                 if item.is_checked() != (choice == theme) {
                     item.set_checked(choice == theme);
+                }
+            }
+            for (item, choice) in self.scales.iter().zip(UiScale::MENU) {
+                if item.is_checked() != (choice == scale) {
+                    item.set_checked(choice == scale);
                 }
             }
             let wanted: (bool, Vec<(RecentProject, bool)>) = (
@@ -364,6 +411,11 @@ mod native {
                         .and_then(|i| i.parse::<usize>().ok())
                         .and_then(|i| ThemeChoice::MENU.get(i))
                         .map(|choice| FileAction::Theme(*choice)),
+                    _ if id.starts_with(SCALE_PREFIX) => id
+                        .strip_prefix(SCALE_PREFIX)
+                        .and_then(|i| i.parse::<usize>().ok())
+                        .and_then(|i| UiScale::MENU.get(i))
+                        .map(|choice| FileAction::UiScale(*choice)),
                     _ if id.starts_with(HELP_PREFIX) => id
                         .strip_prefix(HELP_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())

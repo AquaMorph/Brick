@@ -20,6 +20,7 @@ use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::settings::Settings;
 use crate::theme;
+use crate::ui_scale;
 
 /// The stages of a project, in the order the user moves through them (W2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,8 @@ pub struct BrickApp {
     native_menu: Option<file_menu::NativeMenu>,
     /// Errors shown at the top of the window until dismissed (U5).
     errors: Vec<String>,
+    /// The minimum window size last sent to the window (U4, U10).
+    min_window_size: Option<egui::Vec2>,
 }
 
 /// Where a capture is saved once the camera delivers it.
@@ -101,6 +104,7 @@ impl BrickApp {
     pub fn new(ctx: &egui::Context, from_args: Option<project::Result<Project>>) -> Self {
         let (settings, settings_error) = Settings::load();
         theme::apply(ctx, settings.theme());
+        ui_scale::apply(ctx, settings.ui_scale());
         let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
         let mut app = Self {
             tab: Tab::Direct,
@@ -121,6 +125,7 @@ impl BrickApp {
             #[cfg(target_os = "macos")]
             native_menu: None,
             errors: Vec::new(),
+            min_window_size: None,
         };
         if let Some(e) = settings_error {
             app.errors
@@ -174,6 +179,7 @@ impl eframe::App for BrickApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.theme());
+        self.update_min_window_size(&ctx);
         self.update_title(&ctx);
         self.poll_copy(&ctx);
         let live_tab = matches!(self.tab, Tab::Cinematography | Tab::Animation);
@@ -200,6 +206,7 @@ impl eframe::App for BrickApp {
                 self.project.is_some(),
                 self.settings.recent(),
                 self.settings.theme(),
+                self.settings.ui_scale(),
             );
             actions.extend(menu.poll());
         }
@@ -217,6 +224,7 @@ impl eframe::App for BrickApp {
                         has_project,
                         self.settings.recent(),
                         self.settings.theme(),
+                        self.settings.ui_scale(),
                     ));
                 });
         }
@@ -283,6 +291,15 @@ impl BrickApp {
             theme::apply(ctx, choice);
             return;
         }
+        // Neither is the UI scale (U10).
+        if let FileAction::UiScale(scale) = action {
+            if let Err(e) = self.settings.set_ui_scale(scale) {
+                self.errors
+                    .push(t!("error-save-ui-scale", error = e.to_string()));
+            }
+            ui_scale::apply(ctx, scale);
+            return;
+        }
         // Nothing may change the open project while it is being copied or
         // exported.
         if self.busy() && action != FileAction::Quit {
@@ -326,7 +343,18 @@ impl BrickApp {
             FileAction::Close => self.close_project(),
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
-            FileAction::Theme(_) => unreachable!("handled above"),
+            FileAction::Theme(_) | FileAction::UiScale(_) => unreachable!("handled above"),
+        }
+    }
+
+    /// Keeps the minimum window size (U4) in step with the UI scale (U10).
+    fn update_min_window_size(&mut self, ctx: &egui::Context) {
+        let monitor = ctx.input(|i| i.viewport().monitor_size);
+        let size =
+            ui_scale::min_window_size(crate::MIN_WINDOW_SIZE, self.settings.ui_scale(), monitor);
+        if self.min_window_size != Some(size) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(size));
+            self.min_window_size = Some(size);
         }
     }
 

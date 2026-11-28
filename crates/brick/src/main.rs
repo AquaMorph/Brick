@@ -23,6 +23,7 @@ mod project_dialog;
 mod settings;
 mod take_preview;
 mod theme;
+mod ui_scale;
 
 use std::path::PathBuf;
 
@@ -31,7 +32,7 @@ use eframe::egui;
 use project::{FrameRate, Project};
 
 /// Minimum supported window size (U4).
-const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
+pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

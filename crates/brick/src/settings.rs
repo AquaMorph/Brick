@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::project::{self, disk};
 use crate::theme::ThemeChoice;
+use crate::ui_scale::UiScale;
 
 /// How many projects Open Recent and the project picker remember (F5, P2).
 const MAX_RECENT: usize = 10;
@@ -35,6 +36,9 @@ struct SettingsFile {
     /// The theme picked from View > Theme (U9).
     #[serde(default)]
     theme: ThemeChoice,
+    /// The scale picked from View > UI Scale (U10).
+    #[serde(default)]
+    ui_scale: UiScale,
 }
 
 pub struct Settings {
@@ -109,6 +113,19 @@ impl Settings {
         self.save()
     }
 
+    pub fn ui_scale(&self) -> UiScale {
+        self.file.ui_scale
+    }
+
+    /// Remembers the UI scale the user picked (U10).
+    pub fn set_ui_scale(&mut self, scale: UiScale) -> project::Result<()> {
+        if self.file.ui_scale == scale {
+            return Ok(());
+        }
+        self.file.ui_scale = scale;
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -160,6 +177,24 @@ mod tests {
         settings.set_theme(ThemeChoice::Light).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.theme(), ThemeChoice::Light);
+    }
+
+    #[test]
+    fn ui_scale_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.ui_scale(), UiScale::default());
+
+        let scale = UiScale::from(150);
+        settings.set_ui_scale(scale).unwrap();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("ui_scale = 150")
+        );
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.ui_scale(), scale);
     }
 
     #[test]
