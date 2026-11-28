@@ -29,39 +29,30 @@ fn main() {
 
 /// macOS takes the application menu's title from the bundle name, which for
 /// a program outside an app bundle is read from its `__info_plist` section and
-/// otherwise falls back to the executable's name, `brick`.
+/// otherwise falls back to the executable's name, `brick`. The same template
+/// is the app bundle's `Info.plist` (`cargo xtask package`).
 fn embed_info_plist() {
     let Some(out_dir) = env::var_os("OUT_DIR").map(PathBuf::from) else {
         return;
     };
-    let version = env::var("CARGO_PKG_VERSION").unwrap_or_default();
-    let plist = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key>
-    <string>Brick</string>
-    <key>CFBundleDisplayName</key>
-    <string>Brick</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.aquamorph.brick</string>
-    <key>CFBundleExecutable</key>
-    <string>brick</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>{version}</string>
-    <key>CFBundleVersion</key>
-    <string>{version}</string>
-    <key>NSCameraUsageDescription</key>
-    <string>Brick captures stop motion frames from your camera.</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-</dict>
-</plist>
-"#
-    );
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("macos/Info.plist");
+    println!("cargo::rerun-if-changed={}", template.display());
+    println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+    let plist = match fs::read_to_string(&template) {
+        Ok(template) => template
+            .replace(
+                "$VERSION",
+                &env::var("CARGO_PKG_VERSION").unwrap_or_default(),
+            )
+            .replace(
+                "$MINIMUM_SYSTEM_VERSION",
+                &env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "11.0".into()),
+            ),
+        Err(e) => {
+            println!("cargo::warning=could not read {}: {e}", template.display());
+            return;
+        }
+    };
     let path = out_dir.join("Info.plist");
     if let Err(e) = fs::write(&path, plist) {
         println!("cargo::warning=could not write {}: {e}", path.display());

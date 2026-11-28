@@ -3,6 +3,7 @@
 mod cross;
 mod edsdk;
 mod licences;
+mod package;
 
 use std::process::ExitCode;
 
@@ -20,7 +21,10 @@ tasks:
   licences [--check]   List dependency licences and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
-                       or AGPL (R6), or if the bundled list is out of date.";
+                       or AGPL (R6), or if the bundled list is out of date.
+  package              Build the installer for this platform into dist/
+                       (R1, B5). On macOS this is a DMG holding Brick.app,
+                       signed with BRICK_CODESIGN_IDENTITY or ad hoc.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,6 +35,7 @@ fn main() -> ExitCode {
         ["edsdk", archives @ ..] => edsdk::run(archives),
         ["licences"] => licences::run(false),
         ["licences", "--check"] => licences::run(true),
+        ["package"] => package::run(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

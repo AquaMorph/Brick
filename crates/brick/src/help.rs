@@ -171,6 +171,18 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
                     });
             });
     });
+    if brick_edsdk::AVAILABLE {
+        // Required wherever the EDSDK libraries ship (docs/edsdk.md).
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(
+                "Canon DSLR support uses the Canon EDSDK. This software is based in part \
+                 on the work of the Independent JPEG Group.",
+            )
+            .small()
+            .color(theme::TEXT_DIM),
+        );
+    }
     result
 }
 

@@ -48,7 +48,11 @@ fn main() -> eframe::Result {
 /// Opens the project folder given on the command line, creating a new
 /// project there if it does not hold one yet.
 fn open_from_args() -> Option<project::Result<Project>> {
-    let root = std::env::args_os().nth(1).map(PathBuf::from)?;
+    // Older macOS versions pass `-psn_<id>` to apps opened from the Finder.
+    let root = std::env::args_os()
+        .nth(1)
+        .filter(|arg| !arg.to_string_lossy().starts_with("-psn_"))
+        .map(PathBuf::from)?;
     if Project::exists(&root) {
         return Some(Project::open(&root));
     }
