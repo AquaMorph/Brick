@@ -88,7 +88,7 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
     let mut wix = Command::new("wix");
     wix.args(["build", "-arch", wix_arch, "-ext", UI_EXTENSION])
         .arg("-d")
-        .arg(format!("Version={}", msi_version(version)))
+        .arg(format!("Version={}", msi_version(version)?))
         .arg("-d")
         .arg(format!(
             "Manufacturer={}",
@@ -147,10 +147,22 @@ fn wix_arch(arch: &str) -> Result<&'static str, String> {
     }
 }
 
-/// An MSI version is only numbers, so a pre-release such as `1.0.0-beta.1`
-/// installs as `1.0.0`.
-fn msi_version(version: &str) -> &str {
-    version.split(['-', '+']).next().unwrap_or(version)
+/// The MSI version of the date based program version (B8). An MSI version is
+/// only numbers and its first field is at most 255, so the year is counted
+/// from 2000: `2026.11.0` installs as `26.11.0`, and a pre-release such as
+/// `2026.11.0-beta.1` as `26.11.0`.
+fn msi_version(version: &str) -> Result<String, String> {
+    let release = version.split(['-', '+']).next().unwrap_or(version);
+    let (year, rest) = release
+        .split_once('.')
+        .ok_or_else(|| format!("version {version} is not YEAR.MONTH.RELEASE"))?;
+    let year: u32 = year
+        .parse()
+        .map_err(|_| format!("version {version} does not start with a year"))?;
+    match year.checked_sub(2000) {
+        Some(major @ 0..=255) => Ok(format!("{major}.{rest}")),
+        _ => Err(format!("version {version} has a year MSI cannot hold")),
+    }
 }
 
 /// An `.ico` file holding the icon at each of `sizes`, as 32 bit bitmaps.
@@ -312,9 +324,12 @@ mod tests {
 
     #[test]
     fn msi_versions_are_numbers() {
-        assert_eq!(msi_version("0.1.0"), "0.1.0");
-        assert_eq!(msi_version("1.0.0-beta.1"), "1.0.0");
-        assert_eq!(msi_version("1.2.3+build.5"), "1.2.3");
+        assert_eq!(msi_version("2026.11.0").unwrap(), "26.11.0");
+        assert_eq!(msi_version("2026.11.0-beta.1").unwrap(), "26.11.0");
+        assert_eq!(msi_version("2027.1.2+build.5").unwrap(), "27.1.2");
+        assert!(msi_version("1999.1.0").is_err());
+        assert!(msi_version("2256.1.0").is_err());
+        assert!(msi_version("x.1.0").is_err());
     }
 
     #[test]

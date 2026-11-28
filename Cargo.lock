@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "brick"
-version = "0.1.0"
+version = "2026.11.0"
 dependencies = [
  "brick-avfoundation",
  "brick-edsdk",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "brick-avfoundation"
-version = "0.1.0"
+version = "2026.11.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -485,11 +485,11 @@ dependencies = [
 
 [[package]]
 name = "brick-edsdk"
-version = "0.1.0"
+version = "2026.11.0"
 
 [[package]]
 name = "brick-v4l2"
-version = "0.1.0"
+version = "2026.11.0"
 dependencies = [
  "libc",
 ]
@@ -4209,7 +4209,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "2026.11.0"
 dependencies = [
  "serde_json",
  "zip",

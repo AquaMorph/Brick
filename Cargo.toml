@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/brick", "crates/brick-avfoundation", "crates/brick-edsdk", "crates/brick-v4l2", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2026.11.0"
 authors = ["Christian Colglazier"]
 edition = "2024"
 license = "MIT"
