@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Brick
+GenericName=Stop Motion Animation
+Comment=Stop motion animation for DSLRs and webcams
+Exec=brick %f
+Icon=com.aquamorph.brick
+Terminal=false
+Categories=AudioVideo;Video;Graphics;Photography;
+Keywords=animation;stop motion;stopmotion;camera;dslr;webcam;
+StartupWMClass=com.aquamorph.brick

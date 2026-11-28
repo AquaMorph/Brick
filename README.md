@@ -20,7 +20,11 @@ Brick builds without the EDSDK; DSLR support is compiled out and only webcams ar
 cargo xtask package
 ```
 
-Builds the installer for the platform it runs on into `dist/` (B5). On macOS this is `Brick-<version>-macos-<arch>.dmg`. It includes Canon DSLR support when the EDSDK is installed. Without `BRICK_CODESIGN_IDENTITY` set to a Developer ID the app is signed ad hoc, so macOS asks for confirmation the first time it is opened on another Mac (right click, Open). Only macOS is packaged so far.
+Builds the installers for the platform it runs on into `dist/` (B5, B6). All of them include Canon DSLR support when the EDSDK is installed.
+
+On Linux this is `brick_<version>_<arch>.deb`, `brick-<version>-1.<arch>.rpm`, and `Brick-<version>-<arch>.AppImage`. Building them needs `dpkg-deb` and `dpkg-shlibdeps` (the `dpkg-dev` package), `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), `readelf`, and [appimagetool](https://github.com/AppImage/appimagetool) on the `PATH`. Name formats to build only some of them, for example `cargo xtask package deb appimage`. The packages need a C library at least as new as the one on the machine that built them, so build them on the oldest distribution they should run on. CI builds them on Ubuntu 22.04.
+
+On macOS this is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESIGN_IDENTITY` set to a Developer ID the app is signed ad hoc, so macOS asks for confirmation the first time it is opened on another Mac (right click, Open).
 
 ## Contributing
 

@@ -62,7 +62,7 @@ Headers are kept per platform because Canon's copies differ slightly between pla
 
 `crates/brick-edsdk/build.rs` looks for the SDK for the target it builds in `edsdk/<target_os>/`. When the SDK is there it is linked and Canon cameras show up in the camera list; when it is not, Brick builds without DSLR support (R11). To build somewhere else's copy, set `BRICK_EDSDK_DIR` to a directory laid out like `edsdk/<target_os>/`. Pointing it at a directory that does not exist builds without the SDK, which is how to check that build on a machine that has it.
 
-Development builds find the SDK where it was installed: on macOS and Linux the program's library search path (rpath) points at `edsdk/<target_os>/`, and on Windows the SDK's DLLs are copied next to the program in `target/<profile>/`. Packages must ship the SDK libraries beside the program instead. `cargo xtask package` does this on macOS by copying `EDSDK.framework` into the app bundle and pointing the program at it (B5).
+Development builds find the SDK where it was installed: on macOS and Linux the program's library search path (rpath) points at `edsdk/<target_os>/`, and on Windows the SDK's DLLs are copied next to the program in `target/<profile>/`. Packages must ship the SDK libraries beside the program instead. `cargo xtask package` does this on macOS by copying `EDSDK.framework` into the app bundle and pointing the program at it (B5), and on Linux by installing `libEDSDK.so` in `usr/lib/brick/` and building the program with the rpath `$ORIGIN/../lib/brick`, which `BRICK_EDSDK_RPATH` sets (B6).
 
 All SDK calls are made on one thread started by `brick-edsdk`, because the SDK is not safe to call from several threads and only delivers camera events to the thread that asks for them.
 

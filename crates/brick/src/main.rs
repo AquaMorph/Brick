@@ -28,7 +28,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Brick")
-            .with_app_id("brick")
+            // Names the desktop entry the Linux packages install, so the
+            // desktop shows its name and icon for the window.
+            .with_app_id("com.aquamorph.brick")
             .with_inner_size(MIN_WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()

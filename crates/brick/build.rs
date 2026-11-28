@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=DEP_EDSDK_DIR");
+    println!("cargo::rerun-if-env-changed=BRICK_EDSDK_RPATH");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         embed_info_plist();
     }
@@ -22,8 +23,11 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         copy_dlls(&sdk);
     } else {
-        // Development builds load the SDK from where it was installed.
-        println!("cargo::rustc-link-arg=-Wl,-rpath,{}", sdk.display());
+        // Development builds load the SDK from where it was installed. Linux
+        // packages ship it beside the program and set `BRICK_EDSDK_RPATH` to
+        // find it there instead (`cargo xtask package`).
+        let rpath = env::var("BRICK_EDSDK_RPATH").unwrap_or_else(|_| sdk.display().to_string());
+        println!("cargo::rustc-link-arg=-Wl,-rpath,{rpath}");
     }
 }
 

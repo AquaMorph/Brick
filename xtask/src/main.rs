@@ -22,8 +22,10 @@ tasks:
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
                        or AGPL (R6), or if the bundled list is out of date.
-  package              Build the installer for this platform into dist/
-                       (R1, B5). On macOS this is a DMG holding Brick.app,
+  package [FORMAT...]  Build the installers for this platform into dist/
+                       (R1, B5). On Linux these are a deb, an rpm, and an
+                       AppImage; name deb, rpm, or appimage to build only
+                       those. On macOS this is a DMG holding Brick.app,
                        signed with BRICK_CODESIGN_IDENTITY or ad hoc.";
 
 fn main() -> ExitCode {
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
         ["edsdk", archives @ ..] => edsdk::run(archives),
         ["licences"] => licences::run(false),
         ["licences", "--check"] => licences::run(true),
-        ["package"] => package::run(),
+        ["package", formats @ ..] => package::run(formats),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
