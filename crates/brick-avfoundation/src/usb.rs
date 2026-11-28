@@ -225,25 +225,32 @@ fn open_interface(service: io_service_t) -> io::Result<UsbDevice> {
         thread::sleep(Duration::from_millis(5));
     }
     check(result)?;
-    if plugin.is_null() {
+    let plugin =
+        NonNull::new(plugin).ok_or_else(|| io::Error::other("IOKit gave no USB plug-in"))?;
+    // SAFETY: `plugin` is non-null and points to the interface pointer that
+    // `IOCreatePlugInInterfaceForService` wrote.
+    let vtable = unsafe { plugin.as_ptr().read() };
+    let Some(vtable) = NonNull::new(vtable) else {
+        // SAFETY: the plug-in is live and destroyed only here.
+        unsafe { IODestroyPlugInInterface(plugin.as_ptr()) };
         return Err(io::Error::other("IOKit gave no USB plug-in"));
-    }
+    };
 
     let mut device: *mut *mut IOUSBDeviceInterface182 = ptr::null_mut();
-    // SAFETY: `plugin` is the live plug-in interface created above. Its
-    // vtable has `IOCFPlugInInterface`'s layout, and `device` is a valid place
-    // for the returned interface. The plug-in is destroyed once, after its
-    // last use; the device interface holds its own reference.
+    // SAFETY: `vtable` is the non-null vtable of the live plug-in interface
+    // created above and has `IOCFPlugInInterface`'s layout. `device` is a
+    // valid place for the returned interface. The plug-in is destroyed once,
+    // after its last use; the device interface holds its own reference.
     let queried = unsafe {
-        let query = (**plugin).QueryInterface;
+        let query = vtable.as_ref().QueryInterface;
         let queried = query.map(|query| {
             query(
-                plugin.cast::<c_void>(),
+                plugin.as_ptr().cast::<c_void>(),
                 device_interface().uuid_bytes(),
                 (&raw mut device).cast(),
             )
         });
-        IODestroyPlugInInterface(plugin);
+        IODestroyPlugInInterface(plugin.as_ptr());
         queried
     };
     match (queried, NonNull::new(device)) {
