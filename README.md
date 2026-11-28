@@ -4,7 +4,7 @@ Brick is an open source stop motion program for Linux, Windows, and macOS. It su
 
 ## Building
 
-Requires Rust 1.95 or newer.
+Requires Rust 1.95 or newer. See [docs/development.md](docs/development.md) to set up a development environment.
 
 ```sh
 cargo run --package brick -- <project folder>
