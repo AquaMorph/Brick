@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Brick's Windows installer (B7), built by `cargo xtask package` with WiX
+  Toolset 5 and its UI extension. The task passes these variables:
+
+    Version      the program version, numbers only
+    Manufacturer the program's authors
+    Program      brick.exe
+    Icon         Brick's icon (U7)
+    Licence      the MIT licence (R5)
+    LicenceRtf   the same licence for the installer's licence page
+    Edsdk        the EDSDK DLLs' directory, only when built with it (R11)
+    EdsdkNotice  Canon's notice, only with the EDSDK when it exists
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- The upgrade code is the same for every version so a new install
+       replaces the old one. Never change it. -->
+  <Package Name="Brick"
+           Manufacturer="$(var.Manufacturer)"
+           Version="$(var.Version)"
+           UpgradeCode="7AD6E145-4F2D-432C-9C67-0F658353DB7F"
+           Language="1033"
+           Scope="perMachine"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Brick is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="brick.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="brick.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/AquaMorph/Brick" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/AquaMorph/Brick/issues" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Brick" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- Only these files are removed on uninstall. Projects live elsewhere
+         and are never touched (R3). -->
+    <ComponentGroup Id="ProgramFiles" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="brick.exe" Source="$(var.Program)" Name="brick.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut"
+                    Directory="ProgramMenuFolder"
+                    Name="Brick"
+                    Description="Stop motion animation for DSLRs and webcams"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="brick.ico"
+                    Advertise="yes" />
+        </File>
+      </Component>
+      <Component>
+        <File Source="$(var.Licence)" Name="LICENSE.txt" />
+      </Component>
+      <?ifdef Edsdk ?>
+      <!-- Windows loads DLLs from beside the program (B2). -->
+      <Files Include="$(var.Edsdk)\*.dll" />
+      <?endif?>
+      <?ifdef EdsdkNotice ?>
+      <Component>
+        <File Source="$(var.EdsdkNotice)" Name="EDSDK-readme.txt" />
+      </Component>
+      <?endif?>
+    </ComponentGroup>
+
+    <Feature Id="Brick" Title="Brick">
+      <ComponentGroupRef Id="ProgramFiles" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenceRtf)" />
+  </Package>
+</Wix>

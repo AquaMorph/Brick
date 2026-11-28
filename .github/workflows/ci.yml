@@ -106,3 +106,34 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+
+  # B7: build the Windows installer, then install and uninstall it.
+  package-windows:
+    name: Package (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the WiX Toolset
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+      - run: cargo xtask package
+      - name: Install and uninstall the package
+        shell: pwsh
+        run: |
+          $msi = (Get-Item dist/*.msi).FullName
+          $install = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /l*v install.log"
+          if ($install.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit 1 }
+          $program = "$env:ProgramFiles\Brick\brick.exe"
+          if (-not (Test-Path $program)) { throw "$program was not installed" }
+          $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Brick.lnk"
+          if (-not (Test-Path $shortcut)) { throw "$shortcut was not installed" }
+          $uninstall = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
+          if ($uninstall.ExitCode -ne 0) { exit 1 }
+          if (Test-Path $program) { throw "$program was not uninstalled" }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: brick-windows
+          path: dist/*.msi

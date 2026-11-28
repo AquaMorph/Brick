@@ -1,6 +1,7 @@
 //! Builds the installers for the platform it runs on (R1, B5), written to
-//! `dist/`. Linux gets a deb, an rpm, and an AppImage (`package/linux.rs`). On
-//! macOS it is a DMG holding `Brick.app`:
+//! `dist/`. Linux gets a deb, an rpm, and an AppImage (`package/linux.rs`) and
+//! Windows an MSI (`package/windows.rs`). On macOS it is a DMG holding
+//! `Brick.app`:
 //!
 //! ```text
 //! Brick.app/Contents/
@@ -22,6 +23,7 @@ use std::process::Command;
 use crate::edsdk::workspace_root;
 
 mod linux;
+mod windows;
 
 /// Oldest macOS the app runs on. The program is built for it and the app
 /// bundle declares it.
@@ -32,6 +34,7 @@ const MACOS_MINIMUM: &str = "11.0";
 pub fn run(formats: &[&str]) -> Result<(), String> {
     match std::env::consts::OS {
         "linux" => linux::run(formats),
+        "windows" => windows::run(formats),
         "macos" if formats.is_empty() => macos(),
         "macos" => Err("macOS is only packaged as a DMG; it takes no formats".into()),
         os => Err(format!("packaging for {os} is not supported yet")),

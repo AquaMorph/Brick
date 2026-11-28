@@ -181,6 +181,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **U4** — The minimum supported window size is 1280x720. Layouts must scale correctly on high DPI displays.
 - **U5** — Errors are shown inside the program window and never only in a log.
 - **U6** — Live view is framed by a brick red border (U2) wherever it is shown, so it is never mistaken for a captured frame or test shot.
+- **U7** — The program's icon is a brick red (U2) brick wall on a black rounded square. The program sets it as its window icon, so the taskbar or dock shows it, and the installers use the same icon (B6, B7).
 
 ## Build and Release
 
@@ -190,3 +191,4 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **B4** — Logs are written to the operating system's standard log directory to help with bug reports.
 - **B5** — `cargo xtask package` builds the installer for the platform it runs on into `dist/` (R1). On macOS it is a DMG holding `Brick.app` beside a link to Applications. When Brick is built with the EDSDK, the app bundles `EDSDK.framework` and finds it there rather than where it was installed (B2), and About Brick acknowledges the Independent JPEG Group as Canon requires. The app is signed with the identity in `BRICK_CODESIGN_IDENTITY` under the hardened runtime, or ad hoc without it.
 - **B6** — On Linux, `cargo xtask package` builds a deb, an rpm, and an AppImage (R1), or only the formats named on the command line. Each installs the program, a desktop entry, and an icon, and declares the libraries the program loads while it runs. When Brick is built with the EDSDK, `libEDSDK.so` is installed in `/usr/lib/brick/` (inside the AppImage, its `usr/lib/brick/`) and the program finds it there through a relative library path rather than where it was installed (B2). The packages are built on the oldest supported distribution so they run on as many as possible.
+- **B7** — On Windows, `cargo xtask package` builds an MSI installer (R1) with the WiX Toolset. It installs Brick for all users in `Program Files\Brick` with a Start menu shortcut, lets the user choose another folder, and replaces an earlier installed version. Uninstalling removes only the files it installed, never projects (R3). The program links the C runtime statically and release builds open no console window. When Brick is built with the EDSDK, the EDSDK DLLs are installed beside the program, where Windows finds them (B2).

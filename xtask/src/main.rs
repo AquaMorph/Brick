@@ -25,7 +25,8 @@ tasks:
   package [FORMAT...]  Build the installers for this platform into dist/
                        (R1, B5). On Linux these are a deb, an rpm, and an
                        AppImage; name deb, rpm, or appimage to build only
-                       those. On macOS this is a DMG holding Brick.app,
+                       those. On Windows this is an MSI, built with the WiX
+                       Toolset. On macOS this is a DMG holding Brick.app,
                        signed with BRICK_CODESIGN_IDENTITY or ad hoc.";
 
 fn main() -> ExitCode {

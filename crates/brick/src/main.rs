@@ -1,5 +1,9 @@
 //! Brick, a stop motion animation program.
 
+// Release builds open no console window beside the program on Windows (B7).
+// Development builds keep it to show what the program prints.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod animation;
 mod app;
 mod camera;
@@ -7,6 +11,7 @@ mod cinematography;
 mod direct;
 mod file_menu;
 mod help;
+mod icon;
 mod images;
 mod picker;
 mod project;
@@ -31,6 +36,12 @@ fn main() -> eframe::Result {
             // Names the desktop entry the Linux packages install, so the
             // desktop shows its name and icon for the window.
             .with_app_id("com.aquamorph.brick")
+            // Shown by the taskbar or dock instead of egui's logo (U7).
+            .with_icon(egui::IconData {
+                width: icon::SIZE,
+                height: icon::SIZE,
+                rgba: icon::rgba(icon::SIZE),
+            })
             .with_inner_size(MIN_WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()
