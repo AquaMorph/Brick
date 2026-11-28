@@ -137,3 +137,29 @@ jobs:
         with:
           name: brick-windows
           path: dist/*.msi
+
+  # B5: build the macOS disk image, signed ad hoc, then check the app in it.
+  package-macos:
+    name: Package (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask package
+      - name: Check the disk image
+        run: |
+          dmg=$(ls dist/*.dmg)
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/brick"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          app="$mount/Brick.app"
+          test -x "$app/Contents/MacOS/brick"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: brick-macos
+          path: dist/*.dmg
