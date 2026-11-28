@@ -13,9 +13,6 @@ use super::{Camera, CameraSettings, Capture, Control, Error, Frame, Result, Sett
 /// How long to wait after a failed live view frame before asking again.
 const RETRY_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Longest side of a preview made from the captured image when no live view
-/// frame is available.
-const PREVIEW_SIDE: u32 = 960;
 const PREVIEW_QUALITY: u8 = 90;
 
 /// Asks the UI to redraw, for example when a live view frame arrives.
@@ -170,12 +167,19 @@ fn run(
             Some(Command::Capture { preview }) => {
                 let settings = camera.settings();
                 // The newest live view frame is what the animator saw when
-                // they asked for the capture.
-                let live = live_view.then(|| live.lock().ok()?.frame.clone()).flatten();
+                // they asked for the capture. Before the first frame has
+                // arrived, one is grabbed now so the preview still matches
+                // live view.
+                let frame = (preview && live_view)
+                    .then(|| {
+                        let newest = live.lock().ok().and_then(|slot| slot.frame.clone());
+                        newest.or_else(|| camera.live_view().ok().map(Arc::new))
+                    })
+                    .flatten();
                 let result = camera.capture();
                 let lost = disconnected(&result);
-                let preview = match (&result, preview) {
-                    (Ok(capture), true) => make_preview(live.as_deref(), capture),
+                let preview = match (&result, frame) {
+                    (Ok(_), Some(frame)) => make_preview(&frame),
                     _ => None,
                 };
                 send(Event::Captured {
@@ -210,19 +214,11 @@ fn run(
 }
 
 /// The low resolution preview of a capture as a JPEG: the live view frame
-/// grabbed at the moment of capture, or the captured image scaled down when
-/// live view was off (P14).
-fn make_preview(live: Option<&Frame>, capture: &Capture) -> Option<Vec<u8>> {
-    let rgb = match live {
-        Some(frame) => {
-            let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())?;
-            image::DynamicImage::ImageRgba8(rgba).into_rgb8()
-        }
-        None => image::load_from_memory(&capture.jpeg)
-            .ok()?
-            .thumbnail(PREVIEW_SIDE, PREVIEW_SIDE)
-            .into_rgb8(),
-    };
+/// grabbed at the moment of capture (P14). It is never made from the captured
+/// image, so the preview always shows what the animator was looking at.
+fn make_preview(frame: &Frame) -> Option<Vec<u8>> {
+    let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())?;
+    let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), PREVIEW_QUALITY)
         .encode_image(&rgb)
@@ -322,6 +318,8 @@ mod tests {
 
 #[cfg(test)]
 mod preview_tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
@@ -338,25 +336,73 @@ mod preview_tests {
         (image.width(), image.height())
     }
 
+    /// A camera whose live view is smaller than its captures.
+    struct Small;
+
+    impl Camera for Small {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            Ok(Frame {
+                width: 64,
+                height: 48,
+                rgba: vec![255; 64 * 48 * 4],
+            })
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Ok(Capture {
+                jpeg: jpeg(200, 100),
+                raw: None,
+            })
+        }
+    }
+
+    fn captured(worker: &Worker) -> Option<Vec<u8>> {
+        worker.send(Command::Capture { preview: true });
+        loop {
+            match worker.event_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Captured {
+                    result, preview, ..
+                } => {
+                    result.unwrap();
+                    return preview;
+                }
+                _ => continue,
+            }
+        }
+    }
+
     #[test]
     fn preview_is_the_live_view_frame() {
-        let capture = Capture {
-            jpeg: jpeg(2000, 1000),
-            raw: None,
-        };
-        let live = Frame {
-            width: 64,
-            height: 48,
-            rgba: vec![255; 64 * 48 * 4],
-        };
-        assert_eq!(
-            size(&make_preview(Some(&live), &capture).unwrap()),
-            (64, 48)
+        let worker = Worker::spawn(
+            Box::new(|| Ok(Box::new(Small) as Box<dyn Camera>)),
+            Arc::new(|| {}),
         );
-        // Without live view the capture is scaled down instead.
-        assert_eq!(
-            size(&make_preview(None, &capture).unwrap()),
-            (PREVIEW_SIDE, PREVIEW_SIDE / 2)
+        worker.send(Command::LiveView(true));
+        assert_eq!(size(&captured(&worker).unwrap()), (64, 48));
+    }
+
+    #[test]
+    fn no_preview_is_made_from_the_capture() {
+        let worker = Worker::spawn(
+            Box::new(|| Ok(Box::new(Small) as Box<dyn Camera>)),
+            Arc::new(|| {}),
         );
+        assert_eq!(captured(&worker), None);
     }
 }
