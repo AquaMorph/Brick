@@ -247,12 +247,25 @@ fn about_icon(ctx: &egui::Context) -> egui::TextureHandle {
 }
 
 /// Text hard wrapped into lines, as paragraphs that wrap to the dialog's
-/// width instead.
+/// width instead. Paragraphs are split on blank lines, so CRLF text (as git
+/// checks it out on Windows) reflows the same as LF text.
 fn paragraphs(text: &str) -> Vec<String> {
-    text.split("\n\n")
-        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|p| !p.is_empty())
-        .collect()
+    let mut paragraphs = Vec::new();
+    let mut words: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if !words.is_empty() {
+                paragraphs.push(words.join(" "));
+                words.clear();
+            }
+        } else {
+            words.extend(line.split_whitespace());
+        }
+    }
+    if !words.is_empty() {
+        paragraphs.push(words.join(" "));
+    }
+    paragraphs
 }
 
 /// Opens the new issue page with the version and operating system filled in
@@ -429,6 +442,10 @@ mod tests {
         assert_eq!(
             paragraphs("MIT License\n\nPermission is\ngranted.\n\n\nEnd\n"),
             ["MIT License", "Permission is granted.", "End"]
+        );
+        assert_eq!(
+            paragraphs("MIT License\r\n\r\nPermission is\r\ngranted.\r\n"),
+            ["MIT License", "Permission is granted."]
         );
         assert!(paragraphs(LICENCE).len() > 2);
     }
