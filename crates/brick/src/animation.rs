@@ -792,9 +792,10 @@ impl AnimationTab {
                 } else {
                     t!("anim-capture")
                 };
-                let button = egui::Button::new(RichText::new(label).strong())
-                    .fill(theme::BRICK)
-                    .min_size(Vec2::new(120.0, 28.0));
+                let button =
+                    egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
+                        .fill(theme::brick())
+                        .min_size(Vec2::new(120.0, 28.0));
                 let response = ui
                     .add_enabled(cameras.is_connected() && !capturing, button)
                     .on_hover_text(t!("anim-capture-hint"))
@@ -819,7 +820,7 @@ impl AnimationTab {
     ) {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
-        ui.painter().rect_filled(area, 0.0, theme::SURFACE);
+        ui.painter().rect_filled(area, 0.0, theme::surface());
         let ctx = ui.ctx().clone();
         let fps = project.frame_rate().fps();
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
@@ -856,7 +857,7 @@ impl AnimationTab {
                 ),
                 None => t!("anim-tag-play-live", fps = fps),
             };
-            tag(ui.painter(), area, &label, theme::BRICK);
+            tag(ui.painter(), area, &label, theme::brick());
             return;
         }
 
@@ -869,7 +870,7 @@ impl AnimationTab {
                 .count();
             let total = playback.frames.len();
             let rect = Rect::from_center_size(area.center(), Vec2::new(320.0, 60.0));
-            ui.painter().rect_filled(rect, 0.0, theme::BACKGROUND);
+            ui.painter().rect_filled(rect, 0.0, theme::background());
             ui.put(
                 rect.shrink(12.0),
                 egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(t!(
@@ -992,7 +993,7 @@ impl AnimationTab {
             parts.push(t!("anim-tag-inserts-at", frame = point + 1));
         }
         if !parts.is_empty() {
-            tag(painter, area, &parts.join("  ·  "), theme::BRICK);
+            tag(painter, area, &parts.join("  ·  "), theme::brick());
         }
     }
 
@@ -1241,7 +1242,7 @@ impl AnimationTab {
         }
         let dropping = response.dnd_hover_payload::<usize>().is_some();
         let painter = ui.painter_at(rect);
-        painter.rect_filled(card, 0.0, theme::BACKGROUND);
+        painter.rect_filled(card, 0.0, theme::background());
         let ctx = ui.ctx().clone();
         if let Some(texture) = cameras.live_texture(&ctx) {
             painter.image(
@@ -1252,9 +1253,9 @@ impl AnimationTab {
             );
         }
         let stroke = if current || dropping {
-            Stroke::new(2.0, theme::BRICK_HOVER)
+            Stroke::new(2.0, theme::brick_hover())
         } else {
-            Stroke::new(1.0, theme::BRICK)
+            Stroke::new(1.0, theme::brick())
         };
         painter.rect_stroke(card, 0.0, stroke, egui::StrokeKind::Inside);
         if self.follow && current {
@@ -1286,7 +1287,7 @@ impl AnimationTab {
             return response;
         }
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::BACKGROUND);
+        painter.rect_filled(rect, 0.0, theme::background());
         let key = FrameKey::thumb(number);
         self.frames
             .request(key, project.frame_path(take, number, Preview::Low));
@@ -1310,7 +1311,7 @@ impl AnimationTab {
                     Align2::CENTER_CENTER,
                     t!("anim-missing"),
                     FontId::proportional(12.0),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
             }
             _ => {
@@ -1319,7 +1320,7 @@ impl AnimationTab {
                     Align2::CENTER_CENTER,
                     t!("loading"),
                     FontId::proportional(12.0),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
             }
         }
@@ -1334,13 +1335,13 @@ impl AnimationTab {
         } else {
             (index + 1).to_string()
         };
-        let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::TEXT);
+        let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::ON_IMAGE);
         let label = Rect::from_min_size(
             Pos2::new(rect.left(), rect.bottom() - galley.size().y - 4.0),
             galley.size() + Vec2::new(8.0, 4.0),
         );
         painter.rect_filled(label, 0.0, Color32::from_black_alpha(180));
-        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::TEXT);
+        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
 
         // Dropping a frame on this one puts it on the side the pointer is.
         if response.dnd_hover_payload::<usize>().is_some()
@@ -1353,16 +1354,16 @@ impl AnimationTab {
             };
             painter.line_segment(
                 [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(3.0, theme::BRICK_HOVER),
+                Stroke::new(3.0, theme::brick_hover()),
             );
         }
 
         let stroke = if current || selected {
-            Stroke::new(2.0, theme::TEXT)
+            Stroke::new(2.0, theme::text())
         } else if response.hovered() {
-            Stroke::new(1.0, theme::TEXT_DIM)
+            Stroke::new(1.0, theme::text_dim())
         } else {
-            Stroke::new(1.0, theme::BORDER)
+            Stroke::new(1.0, theme::border())
         };
         painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
         response
@@ -1435,9 +1436,9 @@ fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
         );
     };
     if response.dnd_hover_payload::<usize>().is_some() {
-        line(theme::BRICK_HOVER, 3.0);
+        line(theme::brick_hover(), 3.0);
     } else if response.hovered() {
-        line(theme::TEXT_DIM, 1.0);
+        line(theme::text_dim(), 1.0);
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1446,13 +1447,14 @@ fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
 
 /// A label in the top left corner of the viewer.
 fn tag(painter: &egui::Painter, area: Rect, text: &str, fill: Color32) {
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), theme::TEXT);
+    let galley =
+        painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), theme::ON_IMAGE);
     let rect = Rect::from_min_size(
         area.min + Vec2::splat(8.0),
         galley.size() + Vec2::new(12.0, 6.0),
     );
     painter.rect_filled(rect, 0.0, fill);
-    painter.galley(rect.min + Vec2::new(6.0, 3.0), galley, theme::TEXT);
+    painter.galley(rect.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
 }
 
 /// How large a decoded frame is.

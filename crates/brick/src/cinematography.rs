@@ -274,7 +274,7 @@ impl CinematographyTab {
     ) {
         let area = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(area, Sense::click_and_drag());
-        ui.painter().rect_filled(area, 0.0, theme::SURFACE);
+        ui.painter().rect_filled(area, 0.0, theme::surface());
 
         let ctx = ui.ctx().clone();
         let test_path = self
@@ -296,7 +296,7 @@ impl CinematographyTab {
                 ui.painter().rect_filled(
                     Rect::from_x_y_ranges(left.right()..=right.left(), area.y_range()),
                     0.0,
-                    theme::BACKGROUND,
+                    theme::background(),
                 );
                 vec![(left, Pane::Test(n)), (right, Pane::Live)]
             }
@@ -476,7 +476,7 @@ impl CinematographyTab {
                         let number = test.number();
                         let (rect, response) = ui.allocate_exact_size(THUMB_SIZE, Sense::click());
                         let painter = ui.painter_at(rect);
-                        painter.rect_filled(rect, 0.0, theme::BACKGROUND);
+                        painter.rect_filled(rect, 0.0, theme::background());
                         let path = project.test_shot_path(shot, number);
                         match self.images.thumbnail(&ctx, &path) {
                             Image::Ready(texture) => {
@@ -490,7 +490,7 @@ impl CinematographyTab {
                                     Align2::CENTER_CENTER,
                                     t!("loading"),
                                     FontId::proportional(12.0),
-                                    theme::TEXT_DIM,
+                                    theme::text_dim(),
                                 );
                             }
                             Image::Failed(_) => {
@@ -499,29 +499,29 @@ impl CinematographyTab {
                                     Align2::CENTER_CENTER,
                                     t!("cine-unreadable"),
                                     FontId::proportional(12.0),
-                                    theme::TEXT_DIM,
+                                    theme::text_dim(),
                                 );
                             }
                         }
                         let label = painter.layout_no_wrap(
                             number.to_string(),
                             FontId::proportional(11.0),
-                            theme::TEXT,
+                            theme::ON_IMAGE,
                         );
                         let tag = Rect::from_min_size(
                             Pos2::new(rect.left(), rect.bottom() - label.size().y - 4.0),
                             label.size() + Vec2::new(8.0, 4.0),
                         );
                         painter.rect_filled(tag, 0.0, Color32::from_black_alpha(180));
-                        painter.galley(tag.min + Vec2::new(4.0, 2.0), label, theme::TEXT);
+                        painter.galley(tag.min + Vec2::new(4.0, 2.0), label, theme::ON_IMAGE);
 
                         let selected = self.view.test() == Some(number);
                         let stroke = if selected {
-                            Stroke::new(2.0, theme::BRICK_HOVER)
+                            Stroke::new(2.0, theme::brick_hover())
                         } else if response.hovered() {
-                            Stroke::new(1.0, theme::TEXT_DIM)
+                            Stroke::new(1.0, theme::text_dim())
                         } else {
-                            Stroke::new(1.0, theme::BORDER)
+                            Stroke::new(1.0, theme::border())
                         };
                         painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
                         let response = response
@@ -616,8 +616,8 @@ impl CinematographyTab {
         } else {
             t!("cine-take-test-shot")
         };
-        let button = egui::Button::new(RichText::new(label).strong())
-            .fill(theme::BRICK)
+        let button = egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
+            .fill(theme::brick())
             .min_size(Vec2::new(ui.available_width(), 36.0));
         if ui
             .add_enabled(usable && !capturing, button)
@@ -759,13 +759,13 @@ impl CinematographyTab {
                     None => (t!("cine-ev-unknown"), 0),
                 };
                 let color = if offset == 0 {
-                    theme::TEXT
+                    theme::text()
                 } else {
-                    theme::BRICK_HOVER
+                    theme::brick_hover()
                 };
                 let button = egui::Button::new(RichText::new(text).color(color).strong())
-                    .stroke(Stroke::new(1.0, theme::BORDER))
-                    .fill(theme::BACKGROUND)
+                    .stroke(Stroke::new(1.0, theme::border()))
+                    .fill(theme::background())
                     .min_size(Vec2::new(76.0, 24.0));
                 let response = ui.add(button).on_hover_text(t!("cine-ev-hint"));
                 if response.clicked() {
@@ -845,7 +845,7 @@ impl CinematographyTab {
         // The fixed center line the rulers slide under.
         let painter = ui.painter();
         let x = rulers.center().x;
-        let color = theme::BRICK_HOVER;
+        let color = theme::brick_hover();
         painter.line_segment(
             [Pos2::new(x, rulers.top()), Pos2::new(x, rulers.bottom())],
             Stroke::new(1.5, color),
@@ -895,14 +895,14 @@ fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>
     ui.add_space(4.0);
     let (state, color) = match cameras.connection() {
         Connection::None if cameras.available().next().is_none() => {
-            (t!("cine-no-cameras"), theme::TEXT_DIM)
+            (t!("cine-no-cameras"), theme::text_dim())
         }
-        Connection::None => (t!("cine-choose-camera"), theme::TEXT_DIM),
-        Connection::Connecting(_) => (t!("cine-connecting"), theme::TEXT_DIM),
-        Connection::Connected(_) => (t!("cine-connected"), theme::TEXT),
+        Connection::None => (t!("cine-choose-camera"), theme::text_dim()),
+        Connection::Connecting(_) => (t!("cine-connecting"), theme::text_dim()),
+        Connection::Connected(_) => (t!("cine-connected"), theme::text()),
         Connection::Lost(_, reason) => (
             t!("cine-disconnected", reason = reason.as_str()),
-            theme::BRICK_HOVER,
+            theme::brick_hover(),
         ),
     };
     ui.label(RichText::new(state).color(color));
@@ -950,11 +950,11 @@ fn pair_strip(ui: &mut egui::Ui, width: f32, usable: bool, active: bool) -> egui
     let painter = ui.painter_at(rect);
     let hot = active || response.hovered();
     if hot {
-        painter.rect_filled(rect, 0.0, theme::BRICK.gamma_multiply(0.5));
+        painter.rect_filled(rect, 0.0, theme::brick().gamma_multiply(0.5));
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     // A dashed grip so the gap reads as something to hold.
-    let color = if hot { theme::TEXT } else { theme::BORDER };
+    let color = if hot { theme::text() } else { theme::border() };
     let y = rect.center().y;
     let mut x = rect.left() + 2.0;
     while x < rect.right() {
@@ -1013,7 +1013,7 @@ fn ruler(
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, RULER_HEIGHT), sense);
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::SURFACE);
+    painter.rect_filled(rect, 0.0, theme::surface());
     painter.rect_filled(
         Rect::from_center_size(rect.center(), Vec2::new(THIRD_WIDTH * 6.0, rect.height())),
         0.0,
@@ -1025,7 +1025,7 @@ fn ruler(
             Align2::CENTER_CENTER,
             t!("cine-ruler-auto"),
             FontId::proportional(11.0),
-            theme::TEXT_DIM,
+            theme::text_dim(),
         );
         return response;
     };
@@ -1052,9 +1052,9 @@ fn ruler(
         }
         let whole = t.rem_euclid(3) == 0;
         let (height, color) = if whole {
-            (8.0, theme::TEXT_DIM)
+            (8.0, theme::text_dim())
         } else {
-            (4.0, theme::BORDER)
+            (4.0, theme::border())
         };
         painter.line_segment(
             [Pos2::new(x, base - height), Pos2::new(x, base)],
@@ -1072,7 +1072,7 @@ fn ruler(
             Align2::CENTER_TOP,
             ruler_label(value),
             FontId::proportional(10.0),
-            theme::TEXT_DIM,
+            theme::text_dim(),
         );
     }
     if locked {
@@ -1088,11 +1088,11 @@ fn lock_button(ui: &mut egui::Ui, locked: bool, setting: Setting) -> egui::Respo
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(LOCK_WIDTH, RULER_HEIGHT), Sense::click());
     let color = if locked {
-        theme::BRICK_HOVER
+        theme::brick_hover()
     } else if response.hovered() {
-        theme::TEXT
+        theme::text()
     } else {
-        theme::TEXT_DIM
+        theme::text_dim()
     };
     let painter = ui.painter_at(rect);
     let c = rect.center();
@@ -1240,7 +1240,7 @@ fn test_settings(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let text = RichText::new(value);
                 if changes.contains(&setting) {
-                    ui.label(text.color(theme::BRICK_HOVER).strong())
+                    ui.label(text.color(theme::brick_hover()).strong())
                         .on_hover_text(match shot.and_then(|s| s.get(setting)) {
                             Some(value) => t!("cine-test-shot-uses", value = value),
                             None => t!("cine-test-shot-uses-camera"),
@@ -1311,13 +1311,13 @@ fn pane_label(painter: &egui::Painter, rect: Rect, pane: Pane, zoom: f32) {
         return;
     }
     let text = parts.join("  ·  ");
-    let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::TEXT);
+    let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::ON_IMAGE);
     let tag = Rect::from_min_size(
         rect.min + Vec2::splat(8.0),
         galley.size() + Vec2::new(12.0, 6.0),
     );
     painter.rect_filled(tag, 0.0, Color32::from_black_alpha(200));
-    painter.galley(tag.min + Vec2::new(6.0, 3.0), galley, theme::TEXT);
+    painter.galley(tag.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
 }
 
 fn live_placeholder(ui: &mut egui::Ui, rect: Rect, connection: &Connection) {
@@ -1345,14 +1345,14 @@ pub(crate) fn placeholder(ui: &egui::Ui, rect: Rect, title: &str, detail: &str) 
         Align2::CENTER_CENTER,
         title,
         FontId::proportional(17.0),
-        theme::TEXT,
+        theme::text(),
     );
     painter.text(
         rect.center() + Vec2::Y * 14.0,
         Align2::CENTER_CENTER,
         detail,
         FontId::proportional(13.0),
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
 }
 

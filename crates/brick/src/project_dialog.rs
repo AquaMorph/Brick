@@ -65,7 +65,7 @@ impl ProjectDialog {
             ui.label(RichText::new(title).size(17.0).strong());
             if self.kind == DialogKind::SaveAs {
                 ui.add_space(4.0);
-                ui.label(RichText::new(t!("dialog-save-as-explanation")).color(theme::TEXT_DIM));
+                ui.label(RichText::new(t!("dialog-save-as-explanation")).color(theme::text_dim()));
             }
             ui.add_space(12.0);
 
@@ -126,19 +126,20 @@ impl ProjectDialog {
                         "dialog-project-folder",
                         path = dest.display().to_string()
                     ))
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
                 );
             }
             if let Some(error) = &self.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(error).color(theme::BRICK_HOVER));
+                ui.label(RichText::new(error).color(theme::brick_hover()));
             }
 
             ui.add_space(16.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let submit = egui::Button::new(RichText::new(confirm).strong())
-                    .fill(theme::BRICK)
-                    .min_size(Vec2::new(110.0, 30.0));
+                let submit =
+                    egui::Button::new(RichText::new(confirm).strong().color(theme::on_brick()))
+                        .fill(theme::brick())
+                        .min_size(Vec2::new(110.0, 30.0));
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 if ui.add(submit).clicked() || enter {
                     match dest {

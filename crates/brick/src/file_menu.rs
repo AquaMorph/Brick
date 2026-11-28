@@ -1,5 +1,5 @@
-//! The File and Help menus (F1, F2, F11, F12) and the File menu shortcuts
-//! (F10).
+//! The File, View, and Help menus (F1, F2, F11, F12, U9) and the File menu
+//! shortcuts (F10).
 //!
 //! On macOS the menus live in the system menu bar, which also handles the
 //! shortcuts. On Linux and Windows they are drawn in a menu bar above the tab
@@ -13,6 +13,7 @@ use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::help::HelpAction;
 use crate::settings::RecentProject;
+use crate::theme::ThemeChoice;
 
 /// Something the user picked from the menu bar, the project picker, or a
 /// shortcut.
@@ -26,6 +27,8 @@ pub enum FileAction {
     Close,
     Quit,
     Help(HelpAction),
+    /// A theme picked from View > Theme (U9).
+    Theme(ThemeChoice),
 }
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
@@ -67,12 +70,13 @@ pub fn shortcuts(ctx: &egui::Context, has_project: bool) -> Option<FileAction> {
     })
 }
 
-/// The menu bar drawn above the tab bar on Linux and Windows (F1, F11).
+/// The menu bar drawn above the tab bar on Linux and Windows (F1, F11, U9).
 #[cfg(not(target_os = "macos"))]
 pub fn menu_bar(
     ui: &mut egui::Ui,
     has_project: bool,
     recent: &[RecentProject],
+    theme: ThemeChoice,
 ) -> Option<FileAction> {
     let mut action = None;
     egui::MenuBar::new().ui(ui, |ui| {
@@ -101,6 +105,18 @@ pub fn menu_bar(
             if menu_item(ui, &t!("menu-quit"), &QUIT, true) {
                 action = Some(FileAction::Quit);
             }
+        });
+        ui.menu_button(t!("menu-view"), |ui| {
+            ui.set_min_width(240.0);
+            ui.menu_button(t!("menu-theme"), |ui| {
+                ui.set_min_width(200.0);
+                for choice in ThemeChoice::MENU {
+                    let button = egui::Button::selectable(choice == theme, choice.label());
+                    if ui.add(button).clicked() {
+                        action = Some(FileAction::Theme(choice));
+                    }
+                }
+            });
         });
         ui.menu_button(t!("menu-help"), |ui| {
             ui.set_min_width(240.0);
@@ -167,19 +183,22 @@ mod native {
     use std::sync::{Arc, mpsc};
 
     use muda::accelerator::{Accelerator, Code, Modifiers};
-    use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
-    use super::{FileAction, HelpAction, RecentProject, recent_label};
+    use super::{FileAction, HelpAction, RecentProject, ThemeChoice, recent_label};
 
     const CLEAR_RECENT: &str = "clear_recent";
     const RECENT_PREFIX: &str = "recent:";
     const HELP_PREFIX: &str = "help:";
+    const THEME_PREFIX: &str = "theme:";
 
     pub struct NativeMenu {
         _menu: Menu,
         recent: Submenu,
         save_as: MenuItem,
         close: MenuItem,
+        /// The View > Theme entries, in [`ThemeChoice::MENU`] order (U9).
+        themes: Vec<CheckMenuItem>,
         /// What the menu currently shows, to rebuild it only on change.
         shown: Option<(bool, Vec<(RecentProject, bool)>)>,
         events: mpsc::Receiver<MenuEvent>,
@@ -236,6 +255,25 @@ mod native {
                 &PredefinedMenuItem::separator(),
                 &quit,
             ])?;
+            let themes: Vec<CheckMenuItem> = ThemeChoice::MENU
+                .iter()
+                .enumerate()
+                .map(|(index, choice)| {
+                    CheckMenuItem::with_id(
+                        format!("{THEME_PREFIX}{index}"),
+                        choice.label(),
+                        true,
+                        false,
+                        None,
+                    )
+                })
+                .collect();
+            let theme = Submenu::new(t!("menu-theme"), true);
+            for item in &themes {
+                theme.append(item)?;
+            }
+            let view = Submenu::new(t!("menu-view"), true);
+            view.append(&theme)?;
             let help = Submenu::new(t!("menu-help"), true);
             for (index, action) in HelpAction::MENU.into_iter().enumerate() {
                 if action != HelpAction::About {
@@ -243,7 +281,7 @@ mod native {
                 }
             }
             let menu = Menu::new();
-            menu.append_items(&[&app, &file, &help])?;
+            menu.append_items(&[&app, &file, &view, &help])?;
             menu.init_for_nsapp();
             help.set_as_help_menu_for_nsapp();
 
@@ -260,13 +298,21 @@ mod native {
                 recent,
                 save_as,
                 close,
+                themes,
                 shown: None,
                 events,
             })
         }
 
-        /// Brings the enabled items and the Open Recent submenu up to date.
-        pub fn update(&mut self, has_project: bool, recent: &[RecentProject]) {
+        /// Brings the enabled items, the Open Recent submenu, and the checked
+        /// theme up to date.
+        pub fn update(&mut self, has_project: bool, recent: &[RecentProject], theme: ThemeChoice) {
+            // Clicking a check item toggles it, so set every one each time.
+            for (item, choice) in self.themes.iter().zip(ThemeChoice::MENU) {
+                if item.is_checked() != (choice == theme) {
+                    item.set_checked(choice == theme);
+                }
+            }
             let wanted: (bool, Vec<(RecentProject, bool)>) = (
                 has_project,
                 recent.iter().map(|r| (r.clone(), r.exists())).collect(),
@@ -313,6 +359,11 @@ mod native {
                     "close" => Some(FileAction::Close),
                     "quit" => Some(FileAction::Quit),
                     CLEAR_RECENT => Some(FileAction::ClearRecent),
+                    _ if id.starts_with(THEME_PREFIX) => id
+                        .strip_prefix(THEME_PREFIX)
+                        .and_then(|i| i.parse::<usize>().ok())
+                        .and_then(|i| ThemeChoice::MENU.get(i))
+                        .map(|choice| FileAction::Theme(*choice)),
                     _ if id.starts_with(HELP_PREFIX) => id
                         .strip_prefix(HELP_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())

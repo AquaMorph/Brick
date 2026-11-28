@@ -154,7 +154,7 @@ impl ExportTab {
                             Some(take) => dim(t!("take-name", number = take)),
                             None => RichText::new(t!("export-no-chosen"))
                                 .size(11.0)
-                                .color(theme::BRICK_HOVER),
+                                .color(theme::brick_hover()),
                         };
                         if row(ui, self.scope == Scope::Shot(id), label, right) {
                             self.select(Scope::Shot(id));
@@ -168,7 +168,7 @@ impl ExportTab {
                             let right = if shot.chosen_take() == Some(take.number()) {
                                 RichText::new(t!("direct-badge-chosen"))
                                     .size(11.0)
-                                    .color(theme::BRICK_HOVER)
+                                    .color(theme::brick_hover())
                             } else {
                                 dim(t!("count-frames", count = take.frames().len()))
                             };
@@ -222,7 +222,7 @@ impl ExportTab {
             ui.add_space(12.0);
             ui.label(
                 RichText::new(t!("export-skipped", count = plan.skipped.len()))
-                    .color(theme::BRICK_HOVER),
+                    .color(theme::brick_hover()),
             );
             for &id in &plan.skipped {
                 ui.label(format!(
@@ -326,9 +326,13 @@ impl ExportTab {
         } else {
             sequence::check_destination(project.root(), &dest).err()
         };
-        let button = egui::Button::new(RichText::new(t!("export-start")).size(15.0))
-            .fill(theme::BRICK)
-            .min_size(Vec2::new(160.0, 34.0));
+        let button = egui::Button::new(
+            RichText::new(t!("export-start"))
+                .size(15.0)
+                .color(theme::on_brick()),
+        )
+        .fill(theme::brick())
+        .min_size(Vec2::new(160.0, 34.0));
         let response = ui.add_enabled(problem.is_none(), button);
         if let Some(problem) = &problem {
             ui.label(dim(problem));

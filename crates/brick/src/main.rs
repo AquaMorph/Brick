@@ -55,7 +55,6 @@ fn main() -> eframe::Result {
         "Brick",
         options,
         Box::new(|cc| {
-            theme::apply(&cc.egui_ctx);
             egui_extras::install_image_loaders(&cc.egui_ctx);
             Ok(Box::new(app::BrickApp::new(&cc.egui_ctx, open_from_args())))
         }),

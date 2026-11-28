@@ -111,7 +111,7 @@ fn shortcuts(ui: &mut egui::Ui) {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(&title).strong());
-            ui.label(RichText::new(&scope).color(theme::TEXT_DIM));
+            ui.label(RichText::new(&scope).color(theme::text_dim()));
         });
         ui.add_space(4.0);
         egui::Grid::new(("shortcuts", &title))
@@ -120,7 +120,7 @@ fn shortcuts(ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 for (shortcut, label) in &list {
                     let keys = ui.ctx().format_shortcut(shortcut);
-                    ui.label(RichText::new(keys).monospace().color(theme::TEXT_DIM));
+                    ui.label(RichText::new(keys).monospace().color(theme::text_dim()));
                     ui.label(label);
                     ui.end_row();
                 }
@@ -153,7 +153,9 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.label(RichText::new(t!("app-name")).size(26.0).strong());
-            ui.label(RichText::new(t!("about-version", version = VERSION)).color(theme::TEXT_DIM));
+            ui.label(
+                RichText::new(t!("about-version", version = VERSION)).color(theme::text_dim()),
+            );
             ui.add_space(6.0);
             ui.label(t!("about-description"));
             let shown = REPOSITORY.trim_start_matches("https://");
@@ -187,8 +189,8 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
     ui.add_space(4.0);
 
     egui::Frame::new()
-        .fill(theme::BACKGROUND)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::background())
+        .stroke(egui::Stroke::new(1.0, theme::border()))
         .inner_margin(12.0)
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -209,7 +211,7 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
     if brick_edsdk::AVAILABLE {
         // Required wherever the EDSDK libraries ship (docs/edsdk.md).
         ui.add_space(12.0);
-        ui.label(RichText::new(t!("about-edsdk")).color(theme::TEXT_DIM));
+        ui.label(RichText::new(t!("about-edsdk")).color(theme::text_dim()));
     }
     result
 }
@@ -224,8 +226,8 @@ fn third_party_list(ui: &mut egui::Ui) {
             for line in THIRD_PARTY.lines() {
                 let mut parts = line.split('\t');
                 ui.label(parts.next().unwrap_or_default());
-                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::TEXT_DIM));
-                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::TEXT_DIM));
+                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::text_dim()));
+                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::text_dim()));
                 ui.end_row();
             }
         });

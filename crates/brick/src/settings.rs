@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::project::{self, disk};
+use crate::theme::ThemeChoice;
 
 /// How many projects Open Recent and the project picker remember (F5, P2).
 const MAX_RECENT: usize = 10;
@@ -31,6 +32,9 @@ struct SettingsFile {
     /// The id of the last used camera, reconnected to automatically (C5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_camera: Option<String>,
+    /// The theme picked from View > Theme (U9).
+    #[serde(default)]
+    theme: ThemeChoice,
 }
 
 pub struct Settings {
@@ -92,6 +96,19 @@ impl Settings {
         self.save()
     }
 
+    pub fn theme(&self) -> ThemeChoice {
+        self.file.theme
+    }
+
+    /// Remembers the theme the user picked (U9).
+    pub fn set_theme(&mut self, theme: ThemeChoice) -> project::Result<()> {
+        if self.file.theme == theme {
+            return Ok(());
+        }
+        self.file.theme = theme;
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -131,6 +148,18 @@ mod tests {
         settings.clear_recent().unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.recent().is_empty());
+    }
+
+    #[test]
+    fn theme_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.theme(), ThemeChoice::Black);
+
+        settings.set_theme(ThemeChoice::Light).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.theme(), ThemeChoice::Light);
     }
 
     #[test]

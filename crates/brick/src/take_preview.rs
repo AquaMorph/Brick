@@ -158,7 +158,7 @@ impl TakePreview {
         let elapsed = started.elapsed();
         let index = position(elapsed, fps, self.frames.len(), true).unwrap_or(0);
         ui.ctx().request_repaint_after(until_next(elapsed, fps));
-        painter.rect_filled(area, 0.0, theme::BACKGROUND);
+        painter.rect_filled(area, 0.0, theme::background());
         // A frame that cannot be read leaves the thumbnail blank for its turn
         // rather than stalling playback.
         if let Some(Slot::Ready(texture)) = self.slots.get(&self.frames[index]) {
@@ -252,12 +252,12 @@ fn progress_bar(painter: &egui::Painter, area: Rect, fraction: f32) {
         egui::pos2(area.left(), area.bottom() - BAR_HEIGHT),
         area.right_bottom(),
     );
-    painter.rect_filled(track, 0.0, theme::BORDER);
+    painter.rect_filled(track, 0.0, theme::border());
     let filled = Rect::from_min_size(
         track.min,
         Vec2::new(track.width() * fraction.clamp(0.0, 1.0), track.height()),
     );
-    painter.rect_filled(filled, 0.0, theme::BRICK_HOVER);
+    painter.rect_filled(filled, 0.0, theme::brick_hover());
 }
 
 #[cfg(test)]

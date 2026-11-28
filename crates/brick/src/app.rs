@@ -100,6 +100,7 @@ impl BrickApp {
     /// last opened project is opened (R9).
     pub fn new(ctx: &egui::Context, from_args: Option<project::Result<Project>>) -> Self {
         let (settings, settings_error) = Settings::load();
+        theme::apply(ctx, settings.theme());
         let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
         let mut app = Self {
             tab: Tab::Direct,
@@ -172,6 +173,7 @@ impl BrickApp {
 impl eframe::App for BrickApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::apply(&ctx, self.settings.theme());
         self.update_title(&ctx);
         self.poll_copy(&ctx);
         let live_tab = matches!(self.tab, Tab::Cinematography | Tab::Animation);
@@ -194,7 +196,11 @@ impl eframe::App for BrickApp {
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.native_menu {
-            menu.update(self.project.is_some(), self.settings.recent());
+            menu.update(
+                self.project.is_some(),
+                self.settings.recent(),
+                self.settings.theme(),
+            );
             actions.extend(menu.poll());
         }
         #[cfg(not(target_os = "macos"))]
@@ -206,7 +212,12 @@ impl eframe::App for BrickApp {
                 .frame(menu_bar_frame())
                 .show(ui, |ui| {
                     let has_project = self.project.is_some();
-                    actions.extend(file_menu::menu_bar(ui, has_project, self.settings.recent()));
+                    actions.extend(file_menu::menu_bar(
+                        ui,
+                        has_project,
+                        self.settings.recent(),
+                        self.settings.theme(),
+                    ));
                 });
         }
 
@@ -226,7 +237,7 @@ impl eframe::App for BrickApp {
             egui::Panel::top("errors")
                 .frame(
                     egui::Frame::new()
-                        .fill(theme::ERROR_BACKGROUND)
+                        .fill(theme::error_background())
                         .inner_margin(egui::Margin::symmetric(12, 8)),
                 )
                 .show(ui, |ui| self.error_list(ui));
@@ -263,6 +274,15 @@ impl eframe::App for BrickApp {
 // Opening, creating, copying, and closing projects (F3-F9).
 impl BrickApp {
     fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
+        // The theme is not project data, so it can change at any time.
+        if let FileAction::Theme(choice) = action {
+            if let Err(e) = self.settings.set_theme(choice) {
+                self.errors
+                    .push(t!("error-save-theme", error = e.to_string()));
+            }
+            theme::apply(ctx, choice);
+            return;
+        }
         // Nothing may change the open project while it is being copied or
         // exported.
         if self.busy() && action != FileAction::Quit {
@@ -306,6 +326,7 @@ impl BrickApp {
             FileAction::Close => self.close_project(),
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
+            FileAction::Theme(_) => unreachable!("handled above"),
         }
     }
 
@@ -511,13 +532,16 @@ impl BrickApp {
             ui.spacing_mut().item_spacing.x = 2.0;
             for tab in Tab::ALL {
                 let selected = self.tab == tab;
-                let text = RichText::new(tab.title()).size(15.0);
+                let mut text = RichText::new(tab.title()).size(15.0);
+                if selected {
+                    text = text.color(theme::on_brick());
+                }
                 let button = egui::Button::new(text)
                     .min_size(egui::vec2(140.0, 32.0))
                     .fill(if selected {
-                        theme::BRICK
+                        theme::brick()
                     } else {
-                        theme::SURFACE
+                        theme::surface()
                     });
                 if ui.add(button).clicked() {
                     self.tab = tab;
@@ -820,7 +844,7 @@ fn copying(ctx: &egui::Context, dest: &Path) {
             ui.label(RichText::new(t!("copying-project")).size(17.0).strong());
         });
         ui.add_space(6.0);
-        ui.label(RichText::new(dest.display().to_string()).color(theme::TEXT_DIM));
+        ui.label(RichText::new(dest.display().to_string()).color(theme::text_dim()));
     });
 }
 
@@ -868,24 +892,24 @@ fn status_bar(ui: &mut egui::Ui, project: Option<&Project>, camera: &Connection)
 }
 
 fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.label(RichText::new(label).color(theme::TEXT_DIM));
+    ui.label(RichText::new(label).color(theme::text_dim()));
     ui.label(value);
 }
 
 fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.label(value);
-    ui.label(RichText::new(label).color(theme::TEXT_DIM));
+    ui.label(RichText::new(label).color(theme::text_dim()));
 }
 
 #[cfg(not(target_os = "macos"))]
 fn menu_bar_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::BACKGROUND)
+        .fill(theme::background())
         .inner_margin(egui::Margin::symmetric(4, 2))
 }
 
 fn bar_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .inner_margin(egui::Margin::symmetric(8, 6))
 }

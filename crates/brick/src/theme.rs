@@ -1,39 +1,230 @@
-//! The black theme with brick red accents (U1, U2).
+//! The flat themes with brick red accents (U1, U2, U8).
+//!
+//! The colors of the active theme are read through the functions in this
+//! module, so drawing code never holds on to a color from an earlier theme.
+
+use std::sync::RwLock;
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
+use serde::{Deserialize, Serialize};
+
+/// A theme the user can pick from View > Theme (U8, U9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeChoice {
+    #[default]
+    Black,
+    DarkGrey,
+    Light,
+    HighContrast,
+    /// Black or Light, following the operating system's dark mode setting.
+    System,
+}
+
+impl ThemeChoice {
+    /// The View > Theme entries in order (U9).
+    pub const MENU: [ThemeChoice; 5] = [
+        ThemeChoice::Black,
+        ThemeChoice::DarkGrey,
+        ThemeChoice::Light,
+        ThemeChoice::HighContrast,
+        ThemeChoice::System,
+    ];
+
+    pub fn label(self) -> String {
+        match self {
+            ThemeChoice::Black => t!("theme-black"),
+            ThemeChoice::DarkGrey => t!("theme-dark-grey"),
+            ThemeChoice::Light => t!("theme-light"),
+            ThemeChoice::HighContrast => t!("theme-high-contrast"),
+            ThemeChoice::System => t!("theme-system"),
+        }
+    }
+
+    /// The palette to draw with, given the operating system's dark mode
+    /// setting when it is known.
+    pub fn palette(self, system: Option<egui::Theme>) -> Palette {
+        match self {
+            ThemeChoice::Black => BLACK,
+            ThemeChoice::DarkGrey => DARK_GREY,
+            ThemeChoice::Light => LIGHT,
+            ThemeChoice::HighContrast => HIGH_CONTRAST,
+            ThemeChoice::System => match system {
+                Some(egui::Theme::Light) => LIGHT,
+                Some(egui::Theme::Dark) | None => BLACK,
+            },
+        }
+    }
+}
+
+/// The colors of a theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    /// Whether the theme is dark, which picks egui's base visuals.
+    dark: bool,
+    /// Window and panel background.
+    background: Color32,
+    /// Background of raised surfaces such as the tab bar and status bar.
+    surface: Color32,
+    /// Separator lines between regions.
+    border: Color32,
+    /// Primary text.
+    text: Color32,
+    /// Secondary text such as labels in the status bar.
+    text_dim: Color32,
+    /// The accent color, filling primary buttons and the selected tab.
+    brick: Color32,
+    /// The accent used for highlighted text, outlines, and hovered accents.
+    brick_hover: Color32,
+    /// Text drawn on a `brick` fill.
+    on_brick: Color32,
+    /// Fill of a hovered widget.
+    widget_hover: Color32,
+    /// Fill of a pressed widget and of selected text.
+    widget_active: Color32,
+    /// Background of the error banner (U5).
+    error_background: Color32,
+}
+
+/// The default black theme (U2).
+const BLACK: Palette = Palette {
+    dark: true,
+    background: Color32::from_rgb(0, 0, 0),
+    surface: Color32::from_rgb(14, 14, 14),
+    border: Color32::from_rgb(38, 38, 38),
+    text: Color32::from_rgb(222, 222, 222),
+    text_dim: Color32::from_rgb(130, 130, 130),
+    brick: Color32::from_rgb(150, 42, 30),
+    brick_hover: Color32::from_rgb(178, 56, 40),
+    on_brick: Color32::from_rgb(222, 222, 222),
+    widget_hover: Color32::from_rgb(178, 56, 40),
+    widget_active: Color32::from_rgb(150, 42, 30),
+    error_background: Color32::from_rgb(58, 16, 12),
+};
+
+const DARK_GREY: Palette = Palette {
+    dark: true,
+    background: Color32::from_rgb(30, 30, 30),
+    surface: Color32::from_rgb(42, 42, 42),
+    border: Color32::from_rgb(62, 62, 62),
+    text: Color32::from_rgb(222, 222, 222),
+    text_dim: Color32::from_rgb(145, 145, 145),
+    ..BLACK
+};
+
+const LIGHT: Palette = Palette {
+    dark: false,
+    background: Color32::from_rgb(246, 246, 246),
+    surface: Color32::from_rgb(230, 230, 230),
+    border: Color32::from_rgb(200, 200, 200),
+    text: Color32::from_rgb(24, 24, 24),
+    text_dim: Color32::from_rgb(100, 100, 100),
+    brick: Color32::from_rgb(150, 42, 30),
+    brick_hover: Color32::from_rgb(170, 50, 36),
+    on_brick: Color32::from_rgb(250, 250, 250),
+    // Pale brick, so the dark text stays readable on hovered widgets.
+    widget_hover: Color32::from_rgb(238, 206, 200),
+    widget_active: Color32::from_rgb(224, 178, 170),
+    error_background: Color32::from_rgb(246, 214, 208),
+};
+
+const HIGH_CONTRAST: Palette = Palette {
+    dark: true,
+    background: Color32::from_rgb(0, 0, 0),
+    surface: Color32::from_rgb(0, 0, 0),
+    border: Color32::from_rgb(200, 200, 200),
+    text: Color32::from_rgb(255, 255, 255),
+    text_dim: Color32::from_rgb(210, 210, 210),
+    brick: Color32::from_rgb(190, 48, 32),
+    brick_hover: Color32::from_rgb(255, 110, 90),
+    on_brick: Color32::from_rgb(255, 255, 255),
+    widget_hover: Color32::from_rgb(190, 48, 32),
+    widget_active: Color32::from_rgb(150, 36, 24),
+    error_background: Color32::from_rgb(90, 0, 0),
+};
+
+/// The palette drawing code reads. There is one window, so one palette.
+static ACTIVE: RwLock<Palette> = RwLock::new(BLACK);
+
+fn active() -> Palette {
+    *ACTIVE.read().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Window and panel background.
-pub const BACKGROUND: Color32 = Color32::from_rgb(0, 0, 0);
+pub fn background() -> Color32 {
+    active().background
+}
 /// Background of raised surfaces such as the tab bar and status bar.
-pub const SURFACE: Color32 = Color32::from_rgb(14, 14, 14);
+pub fn surface() -> Color32 {
+    active().surface
+}
 /// Separator lines between regions.
-pub const BORDER: Color32 = Color32::from_rgb(38, 38, 38);
+pub fn border() -> Color32 {
+    active().border
+}
 /// Primary text.
-pub const TEXT: Color32 = Color32::from_rgb(222, 222, 222);
+pub fn text() -> Color32 {
+    active().text
+}
 /// Secondary text such as labels in the status bar.
-pub const TEXT_DIM: Color32 = Color32::from_rgb(130, 130, 130);
-/// The accent color, a dark brick red.
-pub const BRICK: Color32 = Color32::from_rgb(150, 42, 30);
-/// A lighter brick red for hovered accents.
-pub const BRICK_HOVER: Color32 = Color32::from_rgb(178, 56, 40);
-
+pub fn text_dim() -> Color32 {
+    active().text_dim
+}
+/// The accent color, a dark brick red, filling primary buttons.
+pub fn brick() -> Color32 {
+    active().brick
+}
+/// A lighter brick red for highlighted text, outlines, and hovered accents.
+pub fn brick_hover() -> Color32 {
+    active().brick_hover
+}
+/// Text drawn on a [`brick`] fill.
+pub fn on_brick() -> Color32 {
+    active().on_brick
+}
 /// Background of the error banner (U5).
-pub const ERROR_BACKGROUND: Color32 = Color32::from_rgb(58, 16, 12);
+pub fn error_background() -> Color32 {
+    active().error_background
+}
 
-/// Installs the Brick theme on the context.
-pub fn apply(ctx: &egui::Context) {
-    let mut visuals = Visuals::dark();
+/// Text drawn over a camera image on a dark label, the same in every theme.
+pub const ON_IMAGE: Color32 = Color32::from_rgb(222, 222, 222);
 
-    visuals.panel_fill = BACKGROUND;
-    visuals.window_fill = SURFACE;
-    visuals.extreme_bg_color = BACKGROUND;
-    visuals.faint_bg_color = SURFACE;
-    visuals.text_edit_bg_color = Some(SURFACE);
-    visuals.override_text_color = Some(TEXT);
-    visuals.hyperlink_color = BRICK_HOVER;
-    visuals.selection.bg_fill = BRICK;
-    visuals.selection.stroke = Stroke::new(1.0, TEXT);
-    visuals.window_stroke = Stroke::new(1.0, BORDER);
+/// Installs `choice` on the context, following the operating system when it
+/// is [`ThemeChoice::System`]. Cheap when nothing changed, so it runs every
+/// frame and picks up dark mode being switched while the program runs.
+pub fn apply(ctx: &egui::Context, choice: ThemeChoice) {
+    let palette = choice.palette(ctx.system_theme());
+    let id = egui::Id::unique("brick_theme");
+    if ctx.data(|d| d.get_temp::<Palette>(id)) == Some(palette) {
+        return;
+    }
+    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = palette;
+    let visuals = visuals(&palette);
+    // Both slots, so egui following the system theme never swaps in its own.
+    ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
+    ctx.set_visuals_of(egui::Theme::Light, visuals);
+    ctx.data_mut(|d| d.insert_temp(id, palette));
+    ctx.request_repaint();
+}
+
+fn visuals(p: &Palette) -> Visuals {
+    let mut visuals = if p.dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
+
+    visuals.panel_fill = p.background;
+    visuals.window_fill = p.surface;
+    visuals.extreme_bg_color = p.background;
+    visuals.faint_bg_color = p.surface;
+    visuals.text_edit_bg_color = Some(p.surface);
+    visuals.override_text_color = Some(p.text);
+    visuals.hyperlink_color = p.brick_hover;
+    visuals.selection.bg_fill = p.widget_active;
+    visuals.selection.stroke = Stroke::new(1.0, p.text);
+    visuals.window_stroke = Stroke::new(1.0, p.border);
     visuals.window_shadow = egui::epaint::Shadow::NONE;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
 
@@ -50,17 +241,19 @@ pub fn apply(ctx: &egui::Context) {
         state.corner_radius = flat;
         state.expansion = 0.0;
     }
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    widgets.inactive.bg_fill = SURFACE;
-    widgets.inactive.weak_bg_fill = SURFACE;
-    widgets.hovered.bg_fill = BRICK_HOVER;
-    widgets.hovered.weak_bg_fill = BRICK_HOVER;
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    widgets.inactive.bg_fill = p.surface;
+    widgets.inactive.weak_bg_fill = p.surface;
+    widgets.hovered.bg_fill = p.widget_hover;
+    widgets.hovered.weak_bg_fill = p.widget_hover;
     widgets.hovered.bg_stroke = Stroke::NONE;
-    widgets.active.bg_fill = BRICK;
-    widgets.active.weak_bg_fill = BRICK;
+    widgets.active.bg_fill = p.widget_active;
+    widgets.active.weak_bg_fill = p.widget_active;
     widgets.active.bg_stroke = Stroke::NONE;
+    // Strong text, which egui takes from the pressed widget's text color.
+    widgets.active.fg_stroke.color = p.text;
 
-    ctx.set_visuals(visuals);
+    visuals
 }
 
 /// Width of the border that marks live view (U6).
@@ -73,7 +266,60 @@ pub fn live_border(painter: &egui::Painter, frame: egui::Rect) {
     painter.rect_stroke(
         frame,
         0.0,
-        Stroke::new(LIVE_BORDER_WIDTH, BRICK),
+        Stroke::new(LIVE_BORDER_WIDTH, brick()),
         egui::StrokeKind::Inside,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_theme_follows_dark_mode() {
+        let system = ThemeChoice::System;
+        assert_eq!(system.palette(Some(egui::Theme::Light)), LIGHT);
+        assert_eq!(system.palette(Some(egui::Theme::Dark)), BLACK);
+        assert_eq!(system.palette(None), BLACK);
+    }
+
+    #[test]
+    fn every_theme_keeps_the_brick_accent_readable() {
+        for choice in ThemeChoice::MENU {
+            let p = choice.palette(None);
+            assert!(contrast(p.on_brick, p.brick) >= 4.5, "{choice:?}");
+            assert!(contrast(p.text, p.background) >= 7.0, "{choice:?}");
+            assert!(contrast(p.text, p.widget_hover) >= 3.0, "{choice:?}");
+        }
+    }
+
+    #[test]
+    fn choices_round_trip_through_settings() {
+        #[derive(Serialize, Deserialize)]
+        struct File {
+            theme: ThemeChoice,
+        }
+        for choice in ThemeChoice::MENU {
+            let text = toml::to_string(&File { theme: choice }).unwrap();
+            let back: File = toml::from_str(&text).unwrap();
+            assert_eq!(back.theme, choice);
+        }
+    }
+
+    /// The WCAG contrast ratio of two colors.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        fn luminance(c: Color32) -> f32 {
+            let lin = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+        }
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
 }

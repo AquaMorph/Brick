@@ -55,6 +55,7 @@ copying-project = Copying project…
 ## Errors shown in the main window (U5)
 
 error-read-settings = Could not read the application settings: { $error }
+error-save-theme = Could not save the theme: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
 error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
@@ -115,11 +116,21 @@ menu-quit-brick = Quit Brick
 menu-no-recent = No Recent Projects
 menu-clear-recent = Clear Menu
 menu-recent-project = { $name }  —  { $path }
+menu-view = View
+menu-theme = Theme
 menu-help = Help
 menu-keyboard-shortcuts = Keyboard Shortcuts
 menu-report-bug = Report a Bug…
 menu-open-log-folder = Open Log Folder
 menu-about = About Brick
+
+## Themes (U8, U9)
+
+theme-black = Black
+theme-dark-grey = Dark Grey
+theme-light = Light
+theme-high-contrast = High Contrast
+theme-system = Match System
 
 ## Keyboard Shortcuts dialog (F13)
 

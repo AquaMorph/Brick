@@ -301,9 +301,9 @@ impl DirectTab {
                         let is_active = active.is_some_and(|a| a.shot_id() == id);
                         let right = if is_active {
                             let color = if selected {
-                                theme::TEXT
+                                theme::text()
                             } else {
-                                theme::BRICK_HOVER
+                                theme::brick_hover()
                             };
                             RichText::new(t!("direct-badge-active"))
                                 .size(11.0)
@@ -424,10 +424,10 @@ impl DirectTab {
         let is_chosen = project.shot(id.shot_id()).and_then(|s| s.chosen_take()) == Some(id.take);
 
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::SURFACE);
+        painter.rect_filled(rect, 0.0, theme::surface());
 
         let thumb_rect = Rect::from_min_size(rect.min, Vec2::new(CARD_WIDTH, thumb_height));
-        painter.rect_filled(thumb_rect, 0.0, theme::BACKGROUND);
+        painter.rect_filled(thumb_rect, 0.0, theme::background());
         match project.take_thumbnail(id) {
             Some(path) => {
                 let image = egui::Image::new(file_uri(&path)).show_loading_spinner(true);
@@ -442,7 +442,7 @@ impl DirectTab {
                     Align2::CENTER_CENTER,
                     t!("direct-no-frames"),
                     FontId::proportional(13.0),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
             }
         }
@@ -457,7 +457,7 @@ impl DirectTab {
             Align2::LEFT_TOP,
             t!("take-name", number = id.take),
             FontId::proportional(15.0),
-            theme::TEXT,
+            theme::text(),
         );
         let frames = take.frames().len();
         painter.text(
@@ -469,7 +469,7 @@ impl DirectTab {
                 format_duration(frames, project.frame_rate().fps())
             ),
             FontId::proportional(13.0),
-            theme::TEXT_DIM,
+            theme::text_dim(),
         );
 
         let mut badge_right = rect.right() - 10.0;
@@ -493,11 +493,11 @@ impl DirectTab {
         }
 
         let stroke = if selected {
-            Stroke::new(2.0, theme::BRICK_HOVER)
+            Stroke::new(2.0, theme::brick_hover())
         } else if response.hovered() {
-            Stroke::new(1.0, theme::TEXT_DIM)
+            Stroke::new(1.0, theme::text_dim())
         } else {
-            Stroke::new(1.0, theme::BORDER)
+            Stroke::new(1.0, theme::border())
         };
         painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
 
@@ -631,8 +631,12 @@ impl DirectTab {
                 let activate = if is_active {
                     egui::Button::new(t!("direct-active-take"))
                 } else {
-                    egui::Button::new(RichText::new(t!("direct-make-active")).strong())
-                        .fill(theme::BRICK)
+                    egui::Button::new(
+                        RichText::new(t!("direct-make-active"))
+                            .strong()
+                            .color(theme::on_brick()),
+                    )
+                    .fill(theme::brick())
                 };
                 if ui
                     .add_enabled(!is_active, activate.min_size(full))
@@ -736,9 +740,13 @@ fn confirm_remove(
         ui.label(dim(t!("remove-trash-note")));
         ui.add_space(16.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let remove = egui::Button::new(RichText::new(t!("remove-confirm")).strong())
-                .fill(theme::BRICK)
-                .min_size(Vec2::new(120.0, 30.0));
+            let remove = egui::Button::new(
+                RichText::new(t!("remove-confirm"))
+                    .strong()
+                    .color(theme::on_brick()),
+            )
+            .fill(theme::brick())
+            .min_size(Vec2::new(120.0, 30.0));
             if ui.add(remove).clicked() {
                 actions.push(Action::Remove(target));
             }
@@ -784,7 +792,7 @@ fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: imp
 
 fn remove_button(ui: &mut egui::Ui, label: &str, target: Selection, actions: &mut Vec<Action>) {
     ui.add_space(16.0);
-    let button = egui::Button::new(RichText::new(label).color(theme::BRICK_HOVER))
+    let button = egui::Button::new(RichText::new(label).color(theme::brick_hover()))
         .min_size(Vec2::new(ui.available_width(), 28.0));
     if ui.add(button).clicked() {
         actions.push(Action::AskRemove(target));
@@ -797,24 +805,24 @@ fn badge(painter: &egui::Painter, right: f32, top: f32, text: &str, filled: bool
         text.to_owned(),
         FontId::proportional(10.0),
         if filled {
-            theme::TEXT
+            theme::on_brick()
         } else {
-            theme::BRICK_HOVER
+            theme::brick_hover()
         },
     );
     let size = galley.size() + Vec2::new(10.0, 4.0);
     let rect = Rect::from_min_size(egui::pos2(right - size.x, top + 1.0), size);
     if filled {
-        painter.rect_filled(rect, 0.0, theme::BRICK);
+        painter.rect_filled(rect, 0.0, theme::brick());
     } else {
         painter.rect_stroke(
             rect,
             0.0,
-            Stroke::new(1.0, theme::BRICK_HOVER),
+            Stroke::new(1.0, theme::brick_hover()),
             egui::StrokeKind::Inside,
         );
     }
-    painter.galley(rect.min + Vec2::new(5.0, 2.0), galley, theme::TEXT);
+    painter.galley(rect.min + Vec2::new(5.0, 2.0), galley, theme::on_brick());
     rect.left()
 }
 
@@ -828,17 +836,17 @@ fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
 pub(crate) fn section_title(text: &str) -> RichText {
     RichText::new(text.to_uppercase())
         .size(11.0)
-        .color(theme::TEXT_DIM)
+        .color(theme::text_dim())
         .strong()
 }
 
 pub(crate) fn dim(text: impl Into<String>) -> RichText {
-    RichText::new(text).color(theme::TEXT_DIM)
+    RichText::new(text).color(theme::text_dim())
 }
 
 pub(crate) fn panel_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::BACKGROUND)
+        .fill(theme::background())
         .inner_margin(egui::Margin::same(14))
 }
 
