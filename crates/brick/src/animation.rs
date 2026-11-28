@@ -210,7 +210,7 @@ impl Playback {
 /// started, or `None` once a clip that does not loop has finished (AT6,
 /// AT7). Timing comes only from the clock, never from how often the UI
 /// draws, so a slow redraw skips a frame instead of slowing playback down.
-fn position(elapsed: Duration, fps: u32, len: usize, looping: bool) -> Option<usize> {
+pub(crate) fn position(elapsed: Duration, fps: u32, len: usize, looping: bool) -> Option<usize> {
     if len == 0 {
         return None;
     }
@@ -225,7 +225,7 @@ fn position(elapsed: Duration, fps: u32, len: usize, looping: bool) -> Option<us
 }
 
 /// How long until the frame after the one at `elapsed` is due.
-fn until_next(elapsed: Duration, fps: u32) -> Duration {
+pub(crate) fn until_next(elapsed: Duration, fps: u32) -> Duration {
     let index = (elapsed.as_secs_f64() * f64::from(fps)).floor();
     Duration::from_secs_f64((index + 1.0) / f64::from(fps)).saturating_sub(elapsed)
 }

@@ -1,11 +1,12 @@
 //! The Direct tab: break the film into scenes, shots, and takes and choose
-//! the active take (W3, DT1-DT7).
+//! the active take (W3, DT1-DT8).
 
 use std::path::Path;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::project::{self, Project, ShotId, TakeId};
+use crate::take_preview::TakePreview;
 use crate::theme;
 
 /// Width of a take card in the take grid.
@@ -79,6 +80,8 @@ pub struct DirectTab {
     confirm_remove: Option<Selection>,
     /// Whether the selection has been set up for the open project.
     started: bool,
+    /// Plays the take under the pointer in its card (DT8).
+    preview: TakePreview,
 }
 
 impl DirectTab {
@@ -94,6 +97,7 @@ impl DirectTab {
         }
 
         let mut actions = Vec::new();
+        self.preview.begin(ui.ctx());
 
         egui::Panel::left("direct_tree")
             .resizable(true)
@@ -112,6 +116,7 @@ impl DirectTab {
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| self.takes(ui, project, &mut actions));
+        self.preview.finish();
 
         if let Some(target) = self.confirm_remove {
             confirm_remove(ui.ctx(), project, target, &mut actions);
@@ -325,7 +330,7 @@ impl DirectTab {
 
     // Take grid
 
-    fn takes(&self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
+    fn takes(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
         let Some(shot_id) = self.selection.shot() else {
             self.takes_placeholder(ui, project, actions);
             return;
@@ -395,8 +400,9 @@ impl DirectTab {
     }
 
     /// A card showing a take's thumbnail, frame count, and duration (DT5).
+    /// Hovering it plays the take (DT8).
     fn take_card(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         id: TakeId,
@@ -437,6 +443,9 @@ impl DirectTab {
                     theme::TEXT_DIM,
                 );
             }
+        }
+        if response.hovered() {
+            self.preview.show(ui, project, id, thumb_rect);
         }
 
         let text_top = thumb_rect.bottom() + 10.0;

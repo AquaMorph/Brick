@@ -117,6 +117,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **DT5** — Each take shows its frame count, its duration at the project frame rate, and a thumbnail of its first frame.
 - **DT6** — One take per shot can be marked as the chosen take. Export uses the chosen take by default (EX2).
 - **DT7** — Removing a scene, shot, or take requires confirmation and follows P8.
+- **DT8** — Hovering the pointer over a take plays a small preview of it in its thumbnail at the project frame rate, looping, using the low resolution previews (P14). The preview lasts at most 5 seconds; a longer take is sampled evenly across its length, so it plays faster than the take. All the preview's frames are decoded before it starts playing (AT6), with a progress bar shown on the thumbnail meanwhile, and they are freed when the pointer leaves the take.
 
 ## Cinematography Tab
 

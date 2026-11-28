@@ -12,6 +12,7 @@ mod picker;
 mod project;
 mod project_dialog;
 mod settings;
+mod take_preview;
 mod theme;
 
 use std::path::PathBuf;
