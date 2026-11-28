@@ -210,7 +210,7 @@ impl CinematographyTab {
         ui.horizontal(|ui| {
             let test = self.view.test();
             if ui
-                .selectable_label(self.view == View::Live, "Live view")
+                .selectable_label(self.view == View::Live, t!("cine-live-view"))
                 .clicked()
             {
                 self.view = View::Live;
@@ -218,10 +218,13 @@ impl CinematographyTab {
             let compare = ui
                 .add_enabled(
                     test.is_some(),
-                    egui::Button::selectable(matches!(self.view, View::Compare(_)), "Compare"),
+                    egui::Button::selectable(
+                        matches!(self.view, View::Compare(_)),
+                        t!("cine-compare"),
+                    ),
                 )
-                .on_hover_text("Show the selected test shot beside live view.")
-                .on_disabled_hover_text("Select a test shot to compare it with live view.");
+                .on_hover_text(t!("cine-compare-hint"))
+                .on_disabled_hover_text(t!("cine-compare-disabled"));
             if compare.clicked()
                 && let Some(n) = test
             {
@@ -232,12 +235,12 @@ impl CinematographyTab {
             }
 
             ui.separator();
-            ui.label(dim("Zoom"));
+            ui.label(dim(t!("cine-zoom")));
             for level in ZOOM_LEVELS {
                 let label = if level == 1.0 {
-                    "Fit".to_owned()
+                    t!("cine-zoom-fit")
                 } else {
-                    format!("{level}×")
+                    t!("cine-zoom-level", level = level)
                 };
                 if ui.selectable_label(self.zoom == level, label).clicked() {
                     self.zoom = level;
@@ -246,12 +249,15 @@ impl CinematographyTab {
             }
 
             ui.separator();
-            ui.toggle_value(&mut self.thirds, "Thirds");
-            ui.toggle_value(&mut self.center_mark, "Center");
+            ui.toggle_value(&mut self.thirds, t!("cine-thirds"));
+            ui.toggle_value(&mut self.center_mark, t!("cine-center"));
             egui::ComboBox::from_id_salt("cinematography_guide")
-                .selected_text(self.guide.map_or("No guide", Guide::label))
+                .selected_text(
+                    self.guide
+                        .map_or_else(|| t!("cine-no-guide"), |g| g.label().to_owned()),
+                )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.guide, None, "No guide");
+                    ui.selectable_value(&mut self.guide, None, t!("cine-no-guide"));
                     for guide in Guide::ALL {
                         ui.selectable_value(&mut self.guide, Some(guide), guide.label());
                     }
@@ -314,7 +320,7 @@ impl CinematographyTab {
                             Some(self.paint(ui, rect, &texture))
                         }
                         Some(Image::Failed(e)) => {
-                            placeholder(ui, rect, &format!("Could not show test shot {n}"), e);
+                            placeholder(ui, rect, &t!("cine-test-unreadable", number = n), e);
                             None
                         }
                         Some(Image::Loading) | None => {
@@ -443,23 +449,19 @@ impl CinematographyTab {
         tests: &[TestShot],
     ) {
         ui.horizontal(|ui| {
-            ui.label(section_title("Test shots"));
+            ui.label(section_title(&t!("cine-test-shots")));
             ui.label(dim(tests.len().to_string()).size(11.0));
         });
         ui.add_space(6.0);
         let Some(shot) = shot else {
             ui.allocate_ui(Vec2::new(ui.available_width(), THUMB_SIZE.y), |ui| {
-                ui.label(dim(
-                    "Make a take active on the Direct tab to see its shot's test shots.",
-                ));
+                ui.label(dim(t!("cine-test-shots-no-take")));
             });
             return;
         };
         if tests.is_empty() {
             ui.allocate_ui(Vec2::new(ui.available_width(), THUMB_SIZE.y), |ui| {
-                ui.label(dim(
-                    "No test shots yet. Test shots are for checking light and exposure; they never become part of a take.",
-                ));
+                ui.label(dim(t!("cine-test-shots-none")));
             });
             return;
         }
@@ -486,7 +488,7 @@ impl CinematographyTab {
                                 painter.text(
                                     rect.center(),
                                     Align2::CENTER_CENTER,
-                                    "Loading…",
+                                    t!("loading"),
                                     FontId::proportional(12.0),
                                     theme::TEXT_DIM,
                                 );
@@ -495,7 +497,7 @@ impl CinematographyTab {
                                 painter.text(
                                     rect.center(),
                                     Align2::CENTER_CENTER,
-                                    "Unreadable",
+                                    t!("cine-unreadable"),
                                     FontId::proportional(12.0),
                                     theme::TEXT_DIM,
                                 );
@@ -549,7 +551,7 @@ impl CinematographyTab {
         camera_picker(ui, cameras, actions);
 
         ui.add_space(20.0);
-        ui.label(section_title("Camera settings"));
+        ui.label(section_title(&t!("cine-camera-settings")));
         ui.add_space(4.0);
         let active = project.active().map(|take| take.shot_id());
         let active_shot = active.and_then(|id| project.shot(id));
@@ -574,7 +576,7 @@ impl CinematographyTab {
         }
 
         if cameras.controls().is_empty() {
-            ui.label(dim("Connect a camera to change its settings."));
+            ui.label(dim(t!("cine-settings-no-camera")));
         } else {
             ui.add_enabled_ui(usable, |ui| {
                 self.exposure(ui, &triangle, cameras, exposure, actions);
@@ -585,7 +587,7 @@ impl CinematographyTab {
                     .peekable();
                 if others.peek().is_some() && !triangle.scales().is_empty() {
                     ui.add_space(12.0);
-                    ui.label(section_title("Image"));
+                    ui.label(section_title(&t!("cine-image")));
                     ui.add_space(4.0);
                 }
                 for control in others {
@@ -599,37 +601,33 @@ impl CinematographyTab {
             });
             ui.add_space(4.0);
             if active_shot.is_none() {
-                ui.label(dim(
-                    "Make a take active on the Direct tab to change settings.",
-                ));
+                ui.label(dim(t!("cine-settings-no-take")));
             } else {
-                ui.label(dim(
-                    "Saved with the shot. Every take of this shot uses these settings.",
-                ));
+                ui.label(dim(t!("cine-settings-saved")));
             }
         }
 
         ui.add_space(20.0);
-        ui.label(section_title("Test shot"));
+        ui.label(section_title(&t!("cine-test-shot")));
         ui.add_space(4.0);
         let capturing = cameras.is_capturing();
         let label = if capturing {
-            "Capturing…"
+            t!("cine-capturing")
         } else {
-            "Take test shot"
+            t!("cine-take-test-shot")
         };
         let button = egui::Button::new(RichText::new(label).strong())
             .fill(theme::BRICK)
             .min_size(Vec2::new(ui.available_width(), 36.0));
         if ui
             .add_enabled(usable && !capturing, button)
-            .on_disabled_hover_text("Needs a connected camera and an active take.")
+            .on_disabled_hover_text(t!("cine-take-test-shot-disabled"))
             .clicked()
         {
             actions.push(Action::TestShot);
         }
         ui.add_space(4.0);
-        ui.label(dim("Saved in the shot's tests folder, never in a take."));
+        ui.label(dim(t!("cine-test-shot-saved")));
 
         if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
             ui.add_space(20.0);
@@ -726,7 +724,7 @@ impl CinematographyTab {
                 }
                 let value = shown(setting).unwrap_or("—");
                 let text = if setting == Setting::Iso {
-                    format!("ISO {value}")
+                    t!("cine-iso-value", value = value)
                 } else {
                     value.to_owned()
                 };
@@ -758,7 +756,7 @@ impl CinematographyTab {
                         let offset = exposure - reference;
                         (ev_text(offset), offset)
                     }
-                    None => ("— EV".to_owned(), 0),
+                    None => (t!("cine-ev-unknown"), 0),
                 };
                 let color = if offset == 0 {
                     theme::TEXT
@@ -769,9 +767,7 @@ impl CinematographyTab {
                     .stroke(Stroke::new(1.0, theme::BORDER))
                     .fill(theme::BACKGROUND)
                     .min_size(Vec2::new(76.0, 24.0));
-                let response = ui
-                    .add(button)
-                    .on_hover_text("Exposure compared with the shot. Click to make this 0 EV.");
+                let response = ui.add(button).on_hover_text(t!("cine-ev-hint"));
                 if response.clicked() {
                     self.reference = exposure;
                 }
@@ -799,9 +795,9 @@ impl CinematographyTab {
                     let response = ruler(ui, width, scale, current(setting), offset, locked);
                     rulers = rulers.union(response.rect);
                     let response = response.on_hover_text(if locked {
-                        format!("{} is locked.", setting.label())
+                        t!("cine-ruler-locked", setting = setting.label())
                     } else {
-                        format!("Drag to change {}.", in_sentence(setting))
+                        t!("cine-ruler-drag", setting = setting.in_sentence())
                     });
                     if !locked {
                         let partner = partner_of(setting);
@@ -836,10 +832,10 @@ impl CinematographyTab {
                     .is_some_and(|d| d.setting == setting && d.partner == Some(next));
                 let response = pair_strip(ui, width, usable, active);
                 if usable {
-                    let response = response.on_hover_text(format!(
-                        "Drag to trade {} and {} at the same exposure.",
-                        in_sentence(setting),
-                        in_sentence(next)
+                    let response = response.on_hover_text(t!(
+                        "cine-ruler-trade",
+                        first = setting.in_sentence(),
+                        second = next.in_sentence()
                     ));
                     self.drag_ruler(&response, setting, Some(next), triangle, settings, actions);
                 }
@@ -876,10 +872,10 @@ enum Pane {
 
 /// The camera picker (C5).
 fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>) {
-    ui.label(section_title("Camera"));
+    ui.label(section_title(&t!("cine-camera")));
     ui.add_space(4.0);
     let current = connected_info(cameras.connection());
-    let selected = current.map_or("No camera", |info| info.name.as_str());
+    let selected = current.map_or_else(|| t!("cine-no-camera"), |info| info.name.clone());
     egui::ComboBox::from_id_salt("cinematography_camera")
         .selected_text(selected)
         .width(ui.available_width())
@@ -893,18 +889,21 @@ fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>
                 }
             }
             if !any {
-                ui.label(dim("No cameras detected"));
+                ui.label(dim(t!("cine-no-cameras")));
             }
         });
     ui.add_space(4.0);
     let (state, color) = match cameras.connection() {
         Connection::None if cameras.available().next().is_none() => {
-            ("No cameras detected".to_owned(), theme::TEXT_DIM)
+            (t!("cine-no-cameras"), theme::TEXT_DIM)
         }
-        Connection::None => ("Choose a camera".to_owned(), theme::TEXT_DIM),
-        Connection::Connecting(_) => ("Connecting…".to_owned(), theme::TEXT_DIM),
-        Connection::Connected(_) => ("Connected".to_owned(), theme::TEXT),
-        Connection::Lost(_, reason) => (format!("Disconnected: {reason}"), theme::BRICK_HOVER),
+        Connection::None => (t!("cine-choose-camera"), theme::TEXT_DIM),
+        Connection::Connecting(_) => (t!("cine-connecting"), theme::TEXT_DIM),
+        Connection::Connected(_) => (t!("cine-connected"), theme::TEXT),
+        Connection::Lost(_, reason) => (
+            t!("cine-disconnected", reason = reason.as_str()),
+            theme::BRICK_HOVER,
+        ),
     };
     ui.label(RichText::new(state).color(color));
 }
@@ -988,14 +987,6 @@ fn ruler_label(value: &str) -> &str {
         .unwrap_or(value)
 }
 
-/// A setting's name inside a sentence: lower case, except ISO.
-fn in_sentence(setting: Setting) -> String {
-    match setting {
-        Setting::Iso => "ISO".to_owned(),
-        other => other.label().to_lowercase(),
-    }
-}
-
 fn apply(actions: &mut Vec<Action>, change: &Change) {
     actions.extend(
         change
@@ -1032,7 +1023,7 @@ fn ruler(
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "Auto",
+            t!("cine-ruler-auto"),
             FontId::proportional(11.0),
             theme::TEXT_DIM,
         );
@@ -1127,19 +1118,16 @@ fn lock_button(ui: &mut egui::Ui, locked: bool, setting: Setting) -> egui::Respo
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if locked {
-            format!("Unlock {}", in_sentence(setting))
+            t!("cine-unlock", setting = setting.in_sentence())
         } else {
-            format!(
-                "Lock {} so the other two trade without changing the exposure",
-                in_sentence(setting)
-            )
+            t!("cine-lock", setting = setting.in_sentence())
         })
 }
 
 /// An exposure difference in stops, such as `+1 1/3 EV`.
 fn ev_text(offset: i32) -> String {
     let sign = if offset < 0 { "-" } else { "+" };
-    format!("{sign}{} EV", format_stops(offset))
+    t!("cine-ev", stops = format!("{sign}{}", format_stops(offset)))
 }
 
 /// Whether a setting outside the exposure triangle is shown as a slider. Its
@@ -1232,11 +1220,14 @@ fn test_settings(
     shot: Option<&CameraSettings>,
     actions: &mut Vec<Action>,
 ) {
-    ui.label(section_title(&format!("Test shot {}", test.number())));
+    ui.label(section_title(&t!(
+        "cine-test-shot-number",
+        number = test.number()
+    )));
     ui.add_space(4.0);
     let recorded = test.camera();
     if recorded.is_empty() {
-        ui.label(dim("No camera settings were recorded with this test shot."));
+        ui.label(dim(t!("cine-test-no-settings")));
         return;
     }
     let changes = shot.map_or_else(Vec::new, |shot| changed_settings(recorded, shot));
@@ -1250,11 +1241,10 @@ fn test_settings(
                 let text = RichText::new(value);
                 if changes.contains(&setting) {
                     ui.label(text.color(theme::BRICK_HOVER).strong())
-                        .on_hover_text(format!(
-                            "The shot uses {}.",
-                            shot.and_then(|s| s.get(setting))
-                                .unwrap_or("the camera's value")
-                        ));
+                        .on_hover_text(match shot.and_then(|s| s.get(setting)) {
+                            Some(value) => t!("cine-test-shot-uses", value = value),
+                            None => t!("cine-test-shot-uses-camera"),
+                        });
                 } else {
                     ui.label(text);
                 }
@@ -1263,11 +1253,11 @@ fn test_settings(
     }
     ui.add_space(6.0);
     let button =
-        egui::Button::new("Use these settings").min_size(Vec2::new(ui.available_width(), 30.0));
+        egui::Button::new(t!("cine-use-settings")).min_size(Vec2::new(ui.available_width(), 30.0));
     let response = ui
         .add_enabled(!changes.is_empty(), button)
-        .on_hover_text("Make these the shot's settings and set the camera to them.")
-        .on_disabled_hover_text("The shot already uses these settings.");
+        .on_hover_text(t!("cine-use-settings-hint"))
+        .on_disabled_hover_text(t!("cine-use-settings-disabled"));
     if response.clicked() {
         actions.push(Action::UseTestSettings(test.number()));
     }
@@ -1283,10 +1273,15 @@ fn changed_settings(recorded: &CameraSettings, shot: &CameraSettings) -> Vec<Set
 
 /// A test shot's number and the settings it was taken with, for its tooltip.
 fn test_summary(test: &TestShot) -> String {
-    let mut text = format!("Test shot {}", test.number());
+    let mut text = t!("cine-test-shot-number", number = test.number());
     for setting in Setting::ALL {
         if let Some(value) = test.camera().get(setting) {
-            text.push_str(&format!("\n{}: {value}", setting.label()));
+            text.push('\n');
+            text.push_str(&t!(
+                "cine-setting-value",
+                setting = setting.label(),
+                value = value
+            ));
         }
     }
     text
@@ -1304,11 +1299,12 @@ pub(crate) fn fit(rect: Rect, aspect: f32) -> Rect {
 
 fn pane_label(painter: &egui::Painter, rect: Rect, pane: Pane, zoom: f32) {
     let mut text = match pane {
-        Pane::Live => "LIVE".to_owned(),
-        Pane::Test(n) => format!("TEST {n}"),
+        Pane::Live => t!("cine-pane-live"),
+        Pane::Test(n) => t!("cine-pane-test", number = n),
     };
     if zoom > 1.0 {
-        text.push_str(&format!("  ·  {zoom}×"));
+        text.push_str("  ·  ");
+        text.push_str(&t!("cine-zoom-level", level = zoom));
     }
     let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::TEXT);
     let tag = Rect::from_min_size(
@@ -1328,15 +1324,15 @@ fn live_placeholder(ui: &mut egui::Ui, rect: Rect, connection: &Connection) {
         Connection::None => placeholder(
             ui,
             rect,
-            "No camera connected",
-            "Choose a camera from the list on the right.",
+            &t!("cine-live-no-camera"),
+            &t!("cine-live-no-camera-detail"),
         ),
         Connection::Connecting(_) | Connection::Connected(_) => spinner(ui, rect),
         Connection::Lost(info, reason) => placeholder(
             ui,
             rect,
-            &format!("{} is disconnected", info.name),
-            &format!("{reason} Brick reconnects when the camera is available."),
+            &t!("cine-live-lost", name = info.name.as_str()),
+            &t!("cine-live-lost-detail", reason = reason.as_str()),
         ),
     }
 }

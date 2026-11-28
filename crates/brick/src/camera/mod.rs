@@ -52,15 +52,29 @@ impl Setting {
         Setting::Focus,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// The setting's name on its own, as a label.
+    pub fn label(self) -> String {
         match self {
-            Setting::Resolution => "Resolution",
-            Setting::ShutterSpeed => "Shutter speed",
-            Setting::Aperture => "Aperture",
-            Setting::Iso => "ISO",
-            Setting::Gain => "Gain",
-            Setting::WhiteBalance => "White balance",
-            Setting::Focus => "Focus",
+            Setting::Resolution => t!("setting-resolution"),
+            Setting::ShutterSpeed => t!("setting-shutter-speed"),
+            Setting::Aperture => t!("setting-aperture"),
+            Setting::Iso => t!("setting-iso"),
+            Setting::Gain => t!("setting-gain"),
+            Setting::WhiteBalance => t!("setting-white-balance"),
+            Setting::Focus => t!("setting-focus"),
+        }
+    }
+
+    /// The setting's name inside a sentence.
+    pub fn in_sentence(self) -> String {
+        match self {
+            Setting::Resolution => t!("setting-resolution-in-sentence"),
+            Setting::ShutterSpeed => t!("setting-shutter-speed-in-sentence"),
+            Setting::Aperture => t!("setting-aperture-in-sentence"),
+            Setting::Iso => t!("setting-iso-in-sentence"),
+            Setting::Gain => t!("setting-gain-in-sentence"),
+            Setting::WhiteBalance => t!("setting-white-balance-in-sentence"),
+            Setting::Focus => t!("setting-focus-in-sentence"),
         }
     }
 }

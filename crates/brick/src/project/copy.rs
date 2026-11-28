@@ -15,14 +15,14 @@ use super::{CACHE_DIR, Error, LOCK_FILE, PROJECT_CONF, ProjectConf, Result, clea
 pub fn copy_project(source: &Path, dest: &Path, name: &str) -> Result<()> {
     let name = clean_name(name)?;
     if dest.exists() {
-        return Err(Error::Invalid(format!(
-            "{} already exists.",
-            dest.display()
+        return Err(Error::Invalid(t!(
+            "dialog-error-exists",
+            path = dest.display().to_string()
         )));
     }
-    let parent = dest
-        .parent()
-        .ok_or_else(|| Error::Invalid(format!("{} has no parent folder.", dest.display())))?;
+    let parent = dest.parent().ok_or_else(|| {
+        Error::Invalid(t!("project-no-parent", path = dest.display().to_string()))
+    })?;
     disk::create_dir(parent)?;
     let temp = temp_dir(dest);
 

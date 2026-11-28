@@ -42,8 +42,9 @@ impl Backend for AvFoundationBackend {
     fn open(&mut self, id: &str) -> Result<Box<dyn Camera>> {
         let unique_id = id
             .strip_prefix(ID_PREFIX)
-            .ok_or_else(|| Error::Failed("The webcam is not connected.".into()))?;
-        let device = Device::open(unique_id).map_err(|e| error(&e, "Could not open the webcam"))?;
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-not-connected")))?;
+        let device =
+            Device::open(unique_id).map_err(|e| error(&e, &t!("camera-webcam-open-failed")))?;
         Ok(Box::new(Webcam::open(device, unique_id)?))
     }
 }
@@ -103,7 +104,7 @@ impl Webcam {
         if !was_running {
             self.device
                 .set_running(true)
-                .map_err(|e| error(&e, "Could not start the webcam"))?;
+                .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))?;
             // The webcam is only ready for changes once it sends pictures.
             let _ = self.device.next_frame(FRAME_TIMEOUT);
         }
@@ -111,7 +112,7 @@ impl Webcam {
         if !was_running {
             self.device
                 .set_running(false)
-                .map_err(|e| error(&e, "Could not stop the webcam"))?;
+                .map_err(|e| error(&e, &t!("camera-webcam-stop-failed")))?;
         }
         Ok(result)
     }
@@ -221,13 +222,11 @@ impl Webcam {
             .into_iter()
             .find(|(w, h)| resolution_label(*w, *h) == value)
             .ok_or_else(|| {
-                Error::Failed(format!(
-                    "This webcam does not support the resolution {value}."
-                ))
+                Error::Failed(t!("camera-webcam-unsupported-resolution", value = value))
             })?;
         self.device
             .set_size(width, height)
-            .map_err(|e| error(&e, "The webcam refused the resolution"))
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))
     }
 }
 
@@ -270,9 +269,10 @@ impl Camera for Webcam {
             return self.set_resolution(value);
         }
         let unsupported = || {
-            Error::Failed(format!(
-                "This webcam does not support {} {value}.",
-                setting.label()
+            Error::Failed(t!(
+                "camera-webcam-unsupported-setting",
+                setting = setting.in_sentence(),
+                value = value
             ))
         };
         let (control, raw) = self
@@ -291,25 +291,25 @@ impl Camera for Webcam {
             Some(uvc) => uvc.set(control, raw),
             None => Ok(()),
         })?
-        .map_err(|e| error(&e, "The webcam refused the setting"))
+        .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")))
     }
 
     fn set_live_view(&mut self, on: bool) -> Result<()> {
         // Stopping turns the webcam's light off.
         self.device
             .set_running(on)
-            .map_err(|e| error(&e, "Could not start the webcam"))
+            .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))
     }
 
     fn live_view(&mut self) -> Result<Frame> {
         if !self.device.is_running() {
-            return Err(Error::Failed("Live view is off.".into()));
+            return Err(Error::Failed(t!("camera-live-view-off")));
         }
         // Older frames are dropped so live view never lags (CT2).
         let image = self
             .device
             .latest_frame(FRAME_TIMEOUT)
-            .map_err(|e| error(&e, "No live view frame"))?;
+            .map_err(|e| error(&e, &t!("camera-no-live-view-frame")))?;
         Ok(Frame {
             width: image.width,
             height: image.height,
@@ -334,11 +334,11 @@ impl Camera for Webcam {
 
         let rgb = image::RgbaImage::from_raw(image.width, image.height, image.rgba)
             .map(|rgba| image::DynamicImage::ImageRgba8(rgba).into_rgb8())
-            .ok_or_else(|| Error::Failed("The webcam sent an unreadable frame.".into()))?;
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-unreadable-frame")))?;
         let mut jpeg = Vec::new();
         JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), JPEG_QUALITY)
             .encode_image(&rgb)
-            .map_err(|e| Error::Failed(format!("Could not encode the image: {e}")))?;
+            .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
         Ok(Capture { jpeg, raw: None })
     }
 }
@@ -349,7 +349,7 @@ impl Webcam {
         let mut read = || {
             self.device
                 .next_frame(FRAME_TIMEOUT)
-                .map_err(|e| error(&e, "The webcam sent no picture"))
+                .map_err(|e| error(&e, &t!("camera-webcam-no-picture")))
         };
         for _ in 0..skip {
             read()?;
@@ -375,11 +375,15 @@ fn mean_brightness(rgba: &[u8]) -> f64 {
 
 fn error(e: &io::Error, context: &str) -> Error {
     if e.kind() == io::ErrorKind::NotConnected {
-        Error::Disconnected("The webcam was disconnected.".into())
+        Error::Disconnected(t!("camera-webcam-disconnected"))
     } else if e.kind() == io::ErrorKind::PermissionDenied {
-        Error::Failed(format!("{e}."))
+        Error::Failed(t!("camera-error", error = e.to_string()))
     } else {
-        Error::Failed(format!("{context}: {e}"))
+        Error::Failed(t!(
+            "camera-error-context",
+            context = context,
+            error = e.to_string()
+        ))
     }
 }
 

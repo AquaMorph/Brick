@@ -4,6 +4,9 @@
 // Development builds keep it to show what the program prints.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
+
 mod animation;
 mod app;
 mod camera;
@@ -32,7 +35,7 @@ const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Brick")
+            .with_title(t!("app-name"))
             // Names the desktop entry the Linux packages install, so the
             // desktop shows its name and icon for the window.
             .with_app_id("com.aquamorph.brick")
@@ -72,6 +75,6 @@ fn open_from_args() -> Option<project::Result<Project>> {
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Untitled".to_owned());
+        .unwrap_or_else(|| t!("untitled-project"));
     Some(Project::create(&root, &name, FrameRate::default()))
 }

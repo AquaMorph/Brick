@@ -97,30 +97,12 @@ impl fmt::Display for Error {
             Error::Stopped(reason) => write!(f, "The Canon SDK stopped: {reason}"),
             Error::Disconnected => f.write_str("The camera was disconnected"),
             Error::Timeout => f.write_str("The camera did not answer in time"),
-            Error::Sdk(code) => f.write_str(&sdk_message(*code)),
+            Error::Sdk(code) => write!(f, "Canon SDK error 0x{code:08X}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
-
-/// A readable message for the SDK errors a user can do something about.
-fn sdk_message(code: u32) -> String {
-    match code {
-        0x0000_0081 => "The camera is busy".into(),
-        0x0000_00C0 => {
-            "The camera is in use by another program, such as EOS Utility or Image Capture".into()
-        }
-        0x0000_8D01 => "The camera could not focus".into(),
-        0x0000_8D03 => "The camera's mirror is locked up".into(),
-        0x0000_8D04 => "The camera is cleaning its sensor".into(),
-        0x0000_8D06 => "The camera needs a memory card to take pictures".into(),
-        0x0000_8D07 => "The camera's memory card has a problem".into(),
-        0x0000_8D08 => "The camera's memory card is write protected".into(),
-        0x0000_8D0B => "No lens is attached to the camera".into(),
-        _ => format!("Canon SDK error 0x{code:08X}"),
-    }
-}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -186,11 +168,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn errors_explain_themselves() {
-        assert_eq!(
-            Error::Sdk(0x8D0B).to_string(),
-            "No lens is attached to the camera"
-        );
+    fn errors_name_their_code() {
         assert_eq!(Error::Sdk(0x1234).to_string(), "Canon SDK error 0x00001234");
         assert!(Error::Disconnected.is_disconnected());
         assert!(!Error::Timeout.is_disconnected());

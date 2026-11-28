@@ -74,57 +74,30 @@ enum Command {
 }
 
 /// The Animation tab shortcuts as listed in Help > Keyboard Shortcuts (F13).
-pub const SHORTCUTS: &[(KeyboardShortcut, &str)] = &[
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::Enter),
-        "Capture frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::Space),
-        "Play / stop",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::ArrowLeft),
-        "Previous frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::ArrowRight),
-        "Next frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::Home),
-        "First frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::End),
-        "Last frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::Escape),
-        "Return to live view",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::Delete),
-        "Remove selected frame",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::O),
-        "Toggle onion skinning",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::L),
-        "Toggle loop",
-    ),
-    (
-        KeyboardShortcut::new(Modifiers::NONE, Key::H),
-        "Toggle high resolution playback",
-    ),
-    (KeyboardShortcut::new(Modifiers::COMMAND, Key::Z), "Undo"),
-    (
-        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
-        "Redo",
-    ),
-];
+pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
+    let key = |key| KeyboardShortcut::new(Modifiers::NONE, key);
+    vec![
+        (key(Key::Enter), t!("shortcut-capture")),
+        (key(Key::Space), t!("shortcut-play-stop")),
+        (key(Key::ArrowLeft), t!("shortcut-previous-frame")),
+        (key(Key::ArrowRight), t!("shortcut-next-frame")),
+        (key(Key::Home), t!("shortcut-first-frame")),
+        (key(Key::End), t!("shortcut-last-frame")),
+        (key(Key::Escape), t!("shortcut-live-view")),
+        (key(Key::Delete), t!("shortcut-remove-frame")),
+        (key(Key::O), t!("shortcut-onion")),
+        (key(Key::L), t!("shortcut-loop")),
+        (key(Key::H), t!("shortcut-high-res")),
+        (
+            KeyboardShortcut::new(Modifiers::COMMAND, Key::Z),
+            t!("shortcut-undo"),
+        ),
+        (
+            KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
+            t!("shortcut-redo"),
+        ),
+    ]
+}
 
 impl Command {
     /// The command a key press stands for (K2). Ctrl on Linux and Windows,
@@ -352,7 +325,7 @@ impl AnimationTab {
                 self.reset(None);
             }
             ui.centered_and_justified(|ui| {
-                ui.label(dim("Make a take active on the Direct tab to animate it.").size(16.0));
+                ui.label(dim(t!("anim-no-take")).size(16.0));
             });
             return;
         };
@@ -497,7 +470,7 @@ impl AnimationTab {
     ) {
         self.playback = None;
         if !cameras.is_connected() {
-            errors.push("Connect a camera on the Cinematography tab to capture frames.".into());
+            errors.push(t!("anim-no-camera"));
             return;
         }
         if cameras.is_capturing() {
@@ -537,7 +510,7 @@ impl AnimationTab {
                 true
             }
             Err(e) => {
-                errors.push(format!("Could not change the frames: {e}"));
+                errors.push(t!("error-change-frames", error = e.to_string()));
                 false
             }
         }
@@ -623,7 +596,7 @@ impl AnimationTab {
         match self.step(project, take, &mut edit, false) {
             Ok(()) => self.history.redo.push(edit),
             Err(e) => {
-                errors.push(format!("Could not undo: {e}"));
+                errors.push(t!("error-undo", error = e.to_string()));
                 self.history.undo.push(edit);
             }
         }
@@ -636,7 +609,7 @@ impl AnimationTab {
         match self.step(project, take, &mut edit, true) {
             Ok(()) => self.history.undo.push(edit),
             Err(e) => {
-                errors.push(format!("Could not redo: {e}"));
+                errors.push(t!("error-redo", error = e.to_string()));
                 self.history.redo.push(edit);
             }
         }
@@ -658,7 +631,7 @@ impl AnimationTab {
         };
         if project.take(take).map(|t| t.frames()) != Some(from.as_slice()) {
             self.history = History::default();
-            return Err("the take was changed in a way the history does not know about.".into());
+            return Err(t!("error-history-out-of-date"));
         }
         self.playback = None;
         project
@@ -767,61 +740,65 @@ impl AnimationTab {
         let mut command = None;
         ui.horizontal(|ui| {
             let playing = self.playback.is_some();
-            let label = if playing { "Stop" } else { "Play" };
+            let label = if playing {
+                t!("anim-stop")
+            } else {
+                t!("anim-play")
+            };
             let play =
                 egui::Button::new(RichText::new(label).strong()).min_size(Vec2::new(86.0, 28.0));
-            if ui
-                .add(play)
-                .on_hover_text("Play or stop  (Space)")
-                .clicked()
-            {
+            if ui.add(play).on_hover_text(t!("anim-play-hint")).clicked() {
                 command = Some(Command::PlayStop);
             }
-            ui.toggle_value(&mut self.looping, "Loop")
-                .on_hover_text("Play over and over  (L)");
-            ui.toggle_value(&mut self.limit, "Last")
-                .on_hover_text("Play only the most recent frames");
+            ui.toggle_value(&mut self.looping, t!("anim-loop"))
+                .on_hover_text(t!("anim-loop-hint"));
+            ui.toggle_value(&mut self.limit, t!("anim-last"))
+                .on_hover_text(t!("anim-last-hint"));
             ui.add_enabled(
                 self.limit,
                 egui::DragValue::new(&mut self.limit_frames)
                     .range(1..=9999)
-                    .suffix(" frames"),
+                    .suffix(t!("anim-frames-suffix")),
             );
             if ui
-                .toggle_value(&mut self.high_res, "High resolution")
-                .on_hover_text("Play the captured images instead of the live view frames  (H)")
+                .toggle_value(&mut self.high_res, t!("anim-high-res"))
+                .on_hover_text(t!("anim-high-res-hint"))
                 .changed()
             {
                 self.playback = None;
             }
 
             ui.separator();
-            ui.toggle_value(&mut self.onion, "Onion skin")
-                .on_hover_text("Show earlier frames over live view  (O)");
+            ui.toggle_value(&mut self.onion, t!("anim-onion"))
+                .on_hover_text(t!("anim-onion-hint"));
             ui.add_enabled_ui(self.onion, |ui| {
                 ui.add(
                     egui::DragValue::new(&mut self.onion_frames)
                         .range(0..=MAX_ONION_FRAMES)
-                        .suffix(" frames"),
+                        .suffix(t!("anim-frames-suffix")),
                 )
-                .on_hover_text("How many earlier frames to show");
+                .on_hover_text(t!("anim-onion-frames-hint"));
                 ui.add(
                     egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0)
                         .show_value(false)
-                        .text("Opacity"),
+                        .text(t!("anim-opacity")),
                 );
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let capturing = cameras.is_capturing();
-                let label = if capturing { "Capturing…" } else { "Capture" };
+                let label = if capturing {
+                    t!("anim-capturing")
+                } else {
+                    t!("anim-capture")
+                };
                 let button = egui::Button::new(RichText::new(label).strong())
                     .fill(theme::BRICK)
                     .min_size(Vec2::new(120.0, 28.0));
                 let response = ui
                     .add_enabled(cameras.is_connected() && !capturing, button)
-                    .on_hover_text("Capture a frame at the capture point  (Enter)")
-                    .on_disabled_hover_text("Needs a connected camera.");
+                    .on_hover_text(t!("anim-capture-hint"))
+                    .on_disabled_hover_text(t!("anim-capture-disabled"));
                 if response.clicked() {
                     command = Some(Command::Capture);
                 }
@@ -867,13 +844,17 @@ impl AnimationTab {
                 None => placeholder(
                     ui,
                     area,
-                    "Missing frame",
-                    "This frame's image could not be read.",
+                    &t!("anim-missing-frame"),
+                    &t!("anim-missing-frame-detail"),
                 ),
             }
             let label = match playback.frames.get(index) {
-                Some(_) => format!("PLAY  ·  {}  ·  {fps} fps", playback.first + index + 1),
-                None => format!("PLAY  ·  LIVE  ·  {fps} fps"),
+                Some(_) => t!(
+                    "anim-tag-play-frame",
+                    frame = playback.first + index + 1,
+                    fps = fps
+                ),
+                None => t!("anim-tag-play-live", fps = fps),
             };
             tag(ui.painter(), area, &label, theme::BRICK);
             return;
@@ -891,8 +872,11 @@ impl AnimationTab {
             ui.painter().rect_filled(rect, 0.0, theme::BACKGROUND);
             ui.put(
                 rect.shrink(12.0),
-                egui::ProgressBar::new(done as f32 / total.max(1) as f32)
-                    .text(format!("Preparing playback  {done} / {total}")),
+                egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(t!(
+                    "anim-preparing",
+                    done = done,
+                    total = total
+                )),
             );
             return;
         }
@@ -915,7 +899,7 @@ impl AnimationTab {
                         );
                     }
                     Image::Failed(e) => {
-                        placeholder(ui, area, &format!("Could not show frame {}", index + 1), e)
+                        placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e)
                     }
                     Image::Loading => {
                         // The live view frame stands in until the full image
@@ -936,9 +920,10 @@ impl AnimationTab {
                         }
                     }
                 }
-                let mut label = format!("FRAME {} / {}", index + 1, frames.len());
+                let mut label = t!("anim-tag-frame", frame = index + 1, total = frames.len());
                 if index > 0 && frames[index - 1] == number {
-                    label.push_str("  ·  HOLD");
+                    label.push_str("  ·  ");
+                    label.push_str(&t!("anim-tag-hold"));
                 }
                 tag(ui.painter(), area, &label, Color32::from_black_alpha(200));
             }
@@ -962,14 +947,14 @@ impl AnimationTab {
                 Connection::Lost(info, reason) => placeholder(
                     ui,
                     area,
-                    &format!("{} is disconnected", info.name),
-                    &format!("{reason} Brick reconnects when the camera is available."),
+                    &t!("cine-live-lost", name = info.name.as_str()),
+                    &t!("cine-live-lost-detail", reason = reason.as_str()),
                 ),
                 Connection::None | Connection::Connected(_) => placeholder(
                     ui,
                     area,
-                    "No live view",
-                    "Choose a camera on the Cinematography tab.",
+                    &t!("anim-no-live-view"),
+                    &t!("anim-no-live-view-detail"),
                 ),
             }
             return;
@@ -997,12 +982,14 @@ impl AnimationTab {
 
         theme::live_border(painter, frame);
 
-        let mut label = "LIVE".to_owned();
+        let mut label = t!("anim-tag-live");
         if cameras.is_capturing() {
-            label.push_str("  ·  CAPTURING");
+            label.push_str("  ·  ");
+            label.push_str(&t!("anim-tag-capturing"));
         }
         if self.capture_at.is_some() {
-            label.push_str(&format!("  ·  INSERTS AT {}", point + 1));
+            label.push_str("  ·  ");
+            label.push_str(&t!("anim-tag-inserts-at", frame = point + 1));
         }
         tag(painter, area, &label, theme::BRICK);
     }
@@ -1028,22 +1015,28 @@ impl AnimationTab {
         };
 
         ui.horizontal(|ui| {
-            ui.label(section_title("Timeline"));
-            ui.label(dim(format!(
-                "{} frames  ·  {:.1} s",
-                frames.len(),
-                frames.len() as f64 / f64::from(fps)
+            ui.label(section_title(&t!("anim-timeline")));
+            ui.label(dim(t!(
+                "anim-timeline-summary",
+                frames = frames.len(),
+                seconds = format!("{:.1}", frames.len() as f64 / f64::from(fps))
             )));
             ui.separator();
             let undo = ui
-                .add_enabled(!self.history.undo.is_empty(), egui::Button::new("Undo"))
-                .on_hover_text(shortcut_text(ui, "Undo", false));
+                .add_enabled(
+                    !self.history.undo.is_empty(),
+                    egui::Button::new(t!("anim-undo")),
+                )
+                .on_hover_text(shortcut_text(ui, &t!("anim-undo"), false));
             if undo.clicked() {
                 self.undo(project, take, errors);
             }
             let redo = ui
-                .add_enabled(!self.history.redo.is_empty(), egui::Button::new("Redo"))
-                .on_hover_text(shortcut_text(ui, "Redo", true));
+                .add_enabled(
+                    !self.history.redo.is_empty(),
+                    egui::Button::new(t!("anim-redo")),
+                )
+                .on_hover_text(shortcut_text(ui, &t!("anim-redo"), true));
             if redo.clicked() {
                 self.redo(project, take, errors);
             }
@@ -1051,29 +1044,32 @@ impl AnimationTab {
             ui.add_enabled_ui(selected.is_some(), |ui| {
                 let index = selected.unwrap_or(0);
                 if ui
-                    .button("Hold")
-                    .on_hover_text("Show this frame one frame longer without copying the image")
+                    .button(t!("anim-hold"))
+                    .on_hover_text(t!("anim-hold-hint"))
                     .clicked()
                 {
                     self.hold(project, take, index, errors);
                 }
                 if ui
-                    .add_enabled(index > 0, egui::Button::new("Move left"))
-                    .on_hover_text("Move this frame one place earlier")
+                    .add_enabled(index > 0, egui::Button::new(t!("anim-move-left")))
+                    .on_hover_text(t!("anim-move-left-hint"))
                     .clicked()
                 {
                     self.move_frame(project, take, index, index - 1, errors);
                 }
                 if ui
-                    .add_enabled(index + 1 < frames.len(), egui::Button::new("Move right"))
-                    .on_hover_text("Move this frame one place later")
+                    .add_enabled(
+                        index + 1 < frames.len(),
+                        egui::Button::new(t!("anim-move-right")),
+                    )
+                    .on_hover_text(t!("anim-move-right-hint"))
                     .clicked()
                 {
                     self.move_frame(project, take, index, index + 2, errors);
                 }
                 if ui
-                    .button("Remove")
-                    .on_hover_text("Move this frame to the project trash  (Delete)")
+                    .button(t!("anim-remove"))
+                    .on_hover_text(t!("anim-remove-hint"))
                     .clicked()
                 {
                     self.remove(project, take, index, errors);
@@ -1082,15 +1078,15 @@ impl AnimationTab {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.capture_at.is_some() {
                     if ui
-                        .button("Capture at end")
-                        .on_hover_text("New frames go after the last frame")
+                        .button(t!("anim-capture-at-end"))
+                        .on_hover_text(t!("anim-capture-at-end-hint"))
                         .clicked()
                     {
                         self.capture_at = None;
                     }
-                    ui.label(dim(format!("Capturing before frame {}", point + 1)));
+                    ui.label(dim(t!("anim-capturing-before", frame = point + 1)));
                 } else {
-                    ui.label(dim("Capturing at the end"));
+                    ui.label(dim(t!("anim-capturing-at-end")));
                 }
             });
         });
@@ -1170,21 +1166,21 @@ impl AnimationTab {
                             clicked = Some(Card::Frame(gap));
                         }
                         response.context_menu(|ui| {
-                            if ui.button("Hold frame").clicked() {
+                            if ui.button(t!("anim-hold-frame")).clicked() {
                                 menu = Some(MenuChoice::Hold(gap));
                             }
-                            if ui.button("Capture after this frame").clicked() {
+                            if ui.button(t!("anim-capture-after")).clicked() {
                                 menu = Some(MenuChoice::CaptureAfter(gap));
                             }
                             ui.separator();
-                            if ui.button("Remove frame").clicked() {
+                            if ui.button(t!("anim-remove-frame")).clicked() {
                                 menu = Some(MenuChoice::Remove(gap));
                             }
                         });
                     }
                     if frames.is_empty() {
                         ui.add_space(12.0);
-                        ui.label(dim("No frames yet. Press Enter to capture the first one."));
+                        ui.label(dim(t!("anim-no-frames")));
                     }
                 });
             });
@@ -1253,7 +1249,8 @@ impl AnimationTab {
                 Color32::WHITE,
             );
         }
-        let galley = painter.layout_no_wrap("LIVE".into(), FontId::proportional(11.0), theme::TEXT);
+        let galley =
+            painter.layout_no_wrap(t!("anim-tag-live"), FontId::proportional(11.0), theme::TEXT);
         let label = Rect::from_min_size(
             Pos2::new(card.left(), card.bottom() - galley.size().y - 4.0),
             galley.size() + Vec2::new(8.0, 4.0),
@@ -1271,7 +1268,7 @@ impl AnimationTab {
         }
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("Live view. The next capture goes here.")
+            .on_hover_text(t!("anim-live-card-hint"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1317,7 +1314,7 @@ impl AnimationTab {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    "Missing",
+                    t!("anim-missing"),
                     FontId::proportional(12.0),
                     theme::TEXT_DIM,
                 );
@@ -1326,7 +1323,7 @@ impl AnimationTab {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    "Loading…",
+                    t!("loading"),
                     FontId::proportional(12.0),
                     theme::TEXT_DIM,
                 );
@@ -1339,7 +1336,7 @@ impl AnimationTab {
         }
 
         let text = if held {
-            format!("{}  HOLD", index + 1)
+            t!("anim-card-hold", frame = index + 1)
         } else {
             (index + 1).to_string()
         };
@@ -1376,9 +1373,10 @@ impl AnimationTab {
         painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!(
-                "Frame {}, image {number:06}. Drag to move it, right click for more.",
-                index + 1
+            .on_hover_text(t!(
+                "anim-frame-card-hint",
+                frame = index + 1,
+                image = format!("{number:06}")
             ))
     }
 }
@@ -1419,7 +1417,11 @@ fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
         egui::Modifiers::COMMAND
     };
     let shortcut = egui::KeyboardShortcut::new(modifiers, Key::Z);
-    format!("{action}  ({})", ui.ctx().format_shortcut(&shortcut))
+    t!(
+        "anim-shortcut-hint",
+        action = action,
+        shortcut = ui.ctx().format_shortcut(&shortcut)
+    )
 }
 
 /// The gap before a frame. Clicking it moves the capture point there (AT13)
@@ -1445,7 +1447,7 @@ fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Capture new frames here")
+        .on_hover_text(t!("anim-gap-hint"))
 }
 
 /// A label in the top left corner of the viewer.
@@ -1641,7 +1643,7 @@ mod tests {
 
     #[test]
     fn listed_shortcuts_match_the_keys_read() {
-        for (shortcut, label) in SHORTCUTS {
+        for (shortcut, label) in shortcut_list() {
             assert!(
                 Command::from_key(shortcut.logical_key, shortcut.modifiers).is_some(),
                 "{label} is listed but not read",

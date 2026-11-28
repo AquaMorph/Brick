@@ -58,7 +58,7 @@ pub fn write_image(path: &Path, contents: &[u8]) -> Result<(), Error> {
     if path.exists() {
         return Err(Error::io(
             path,
-            io::Error::new(io::ErrorKind::AlreadyExists, "already exists"),
+            io::Error::new(io::ErrorKind::AlreadyExists, t!("project-already-exists")),
         ));
     }
     write_atomic(path, contents).map_err(|e| Error::io(path, e))
@@ -116,7 +116,7 @@ pub fn rename(from: &Path, to: &Path) -> Result<(), Error> {
     if to.exists() {
         return Err(Error::io(
             to,
-            io::Error::new(io::ErrorKind::AlreadyExists, "already exists"),
+            io::Error::new(io::ErrorKind::AlreadyExists, t!("project-already-exists")),
         ));
     }
     fs::rename(from, to).map_err(|e| Error::io(from, e))?;

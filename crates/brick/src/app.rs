@@ -37,21 +37,21 @@ impl Tab {
         Tab::Export,
     ];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Tab::Direct => "Direct",
-            Tab::Cinematography => "Cinematography",
-            Tab::Animation => "Animation",
-            Tab::Export => "Export",
+            Tab::Direct => t!("tab-direct"),
+            Tab::Cinematography => t!("tab-cinematography"),
+            Tab::Animation => t!("tab-animation"),
+            Tab::Export => t!("tab-export"),
         }
     }
 
-    fn summary(self) -> &'static str {
+    fn summary(self) -> String {
         match self {
-            Tab::Direct => "Break the film into scenes, shots, and takes.",
-            Tab::Cinematography => "Adjust camera settings and take test shots.",
-            Tab::Animation => "Capture and play back frames for the active take.",
-            Tab::Export => "Write frames out of the project.",
+            Tab::Direct => t!("tab-direct-summary"),
+            Tab::Cinematography => t!("tab-cinematography-summary"),
+            Tab::Animation => t!("tab-animation-summary"),
+            Tab::Export => t!("tab-export-summary"),
         }
     }
 }
@@ -129,21 +129,23 @@ impl BrickApp {
         };
         if let Some(e) = settings_error {
             app.errors
-                .push(format!("Could not read the application settings: {e}"));
+                .push(t!("error-read-settings", error = e.to_string()));
         }
         #[cfg(target_os = "macos")]
         match file_menu::NativeMenu::install(ctx) {
             Ok(menu) => app.native_menu = Some(menu),
             Err(e) => app
                 .errors
-                .push(format!("Could not create the menu bar: {e}")),
+                .push(t!("error-create-menu-bar", error = e.to_string())),
         }
         #[cfg(not(target_os = "macos"))]
         let _ = ctx;
 
         match from_args {
             Some(Ok(project)) => app.set_project(project),
-            Some(Err(e)) => app.errors.push(format!("Could not open the project: {e}")),
+            Some(Err(e)) => app
+                .errors
+                .push(t!("error-open-project", error = e.to_string())),
             None => app.open_last_project(),
         }
         app
@@ -156,17 +158,18 @@ impl BrickApp {
             return;
         };
         if !last.exists() {
-            self.errors.push(format!(
-                "The last project, {}, no longer exists.",
-                last.path.display()
+            self.errors.push(t!(
+                "error-last-project-missing",
+                path = last.path.display().to_string()
             ));
             return;
         }
         match Project::open(&last.path) {
             Ok(project) => self.set_project(project),
-            Err(e) => self.errors.push(format!(
-                "Could not open the last project, {}: {e}",
-                last.path.display()
+            Err(e) => self.errors.push(t!(
+                "error-open-last-project",
+                path = last.path.display().to_string(),
+                error = e.to_string()
             )),
         }
     }
@@ -279,7 +282,7 @@ impl BrickApp {
                 self.dialog = Some(ProjectDialog::new(DialogKind::New, "", location.as_deref()));
             }
             FileAction::Open => {
-                let mut picker = rfd::FileDialog::new().set_title("Open Project");
+                let mut picker = rfd::FileDialog::new().set_title(t!("open-project-title"));
                 if let Some(parent) = self.project.as_ref().and_then(|p| p.root().parent()) {
                     picker = picker.set_directory(parent);
                 }
@@ -291,7 +294,7 @@ impl BrickApp {
             FileAction::ClearRecent => {
                 if let Err(e) = self.settings.clear_recent() {
                     self.errors
-                        .push(format!("Could not save the recent projects: {e}"));
+                        .push(t!("error-save-recent", error = e.to_string()));
                 }
             }
             FileAction::SaveAs => {
@@ -300,7 +303,7 @@ impl BrickApp {
                 };
                 self.dialog = Some(ProjectDialog::new(
                     DialogKind::SaveAs,
-                    &format!("{} copy", project.name()),
+                    &t!("project-copy-name", name = project.name()),
                     project.root().parent(),
                 ));
             }
@@ -318,7 +321,7 @@ impl BrickApp {
             HelpAction::ReportBug => {
                 if let Err(e) = help::report_bug() {
                     self.errors
-                        .push(format!("Could not open the bug report page: {e}"));
+                        .push(t!("error-open-bug-report", error = e.to_string()));
                 }
             }
             HelpAction::OpenLogFolder => {
@@ -354,10 +357,8 @@ impl BrickApp {
             return;
         }
         if !Project::exists(path) {
-            self.errors.push(format!(
-                "{} is not a Brick project because it has no project.conf.",
-                path.display()
-            ));
+            self.errors
+                .push(t!("error-not-a-project", path = path.display().to_string()));
             return;
         }
         match Project::open(path) {
@@ -365,7 +366,9 @@ impl BrickApp {
                 self.close_project();
                 self.set_project(project);
             }
-            Err(e) => self.errors.push(format!("Could not open the project: {e}")),
+            Err(e) => self
+                .errors
+                .push(t!("error-open-project", error = e.to_string())),
         }
     }
 
@@ -374,7 +377,7 @@ impl BrickApp {
     fn set_project(&mut self, project: Project) {
         if let Err(e) = self.settings.add_recent(project.root(), project.name()) {
             self.errors
-                .push(format!("Could not save the recent projects: {e}"));
+                .push(t!("error-save-recent", error = e.to_string()));
         }
         self.project = Some(project);
         self.direct = DirectTab::default();
@@ -408,8 +411,7 @@ impl BrickApp {
             self.camera_events(events);
         }
         if self.pending_capture.take().is_some() {
-            self.errors
-                .push("The camera did not finish the capture before the project closed.".into());
+            self.errors.push(t!("error-capture-unfinished"));
         }
     }
 
@@ -431,7 +433,7 @@ impl BrickApp {
                         self.set_project(project);
                     }
                     Err(e) => {
-                        dialog.set_error(format!("Could not create the project: {e}"));
+                        dialog.set_error(t!("error-create-project", error = e.to_string()));
                         self.dialog = Some(dialog);
                     }
                 },
@@ -466,9 +468,9 @@ impl BrickApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 return;
             }
-            Err(mpsc::TryRecvError::Disconnected) => Err(project::Error::Invalid(
-                "The copy stopped unexpectedly.".into(),
-            )),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(project::Error::Invalid(t!("error-copy-stopped")))
+            }
         };
         let dest = copy.dest.clone();
         self.copy = None;
@@ -480,18 +482,18 @@ impl BrickApp {
                 }
                 Err(e) => self
                     .errors
-                    .push(format!("Could not open the copied project: {e}")),
+                    .push(t!("error-open-copied-project", error = e.to_string())),
             },
             Err(e) => self
                 .errors
-                .push(format!("Could not save the project as a copy: {e}")),
+                .push(t!("error-save-copy", error = e.to_string())),
         }
     }
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let title = match &self.project {
-            Some(project) => format!("{} — Brick", project.name()),
-            None => "Brick".to_owned(),
+            Some(project) => t!("window-title-project", name = project.name()),
+            None => t!("app-name"),
         };
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -527,7 +529,7 @@ impl BrickApp {
             ui.horizontal(|ui| {
                 ui.label(error);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Dismiss").clicked() {
+                    if ui.button(t!("dismiss")).clicked() {
                         dismissed = Some(index);
                     }
                 });
@@ -587,7 +589,7 @@ impl BrickApp {
                 self.cameras.connect(&id);
                 if let Err(e) = self.settings.set_last_camera(&id) {
                     self.errors
-                        .push(format!("Could not save the last used camera: {e}"));
+                        .push(t!("error-save-last-camera", error = e.to_string()));
                 }
             }
             cinematography::Action::Set(setting, value) => {
@@ -659,9 +661,7 @@ impl BrickApp {
                     Some(CaptureTarget::Frame { shot, take, at }) => {
                         self.save_frame(shot, take, at, &capture, preview.as_deref());
                     }
-                    None => self
-                        .errors
-                        .push("A capture arrived that nothing was waiting for.".into()),
+                    None => self.errors.push(t!("error-unexpected-capture")),
                 },
                 CameraEvent::Error(message) => {
                     if !self.cameras.is_capturing() {
@@ -680,8 +680,7 @@ impl BrickApp {
             .as_mut()
             .and_then(|p| Some((p.find_shot(key)?, p)));
         let Some((shot, project)) = target else {
-            self.errors
-                .push("The test shot was not saved because its shot no longer exists.".into());
+            self.errors.push(t!("error-test-shot-orphaned"));
             return;
         };
         match project.add_test_shot(shot, capture, settings) {
@@ -692,7 +691,7 @@ impl BrickApp {
             }
             Err(e) => self
                 .errors
-                .push(format!("Could not save the test shot: {e}")),
+                .push(t!("error-save-test-shot", error = e.to_string())),
         }
     }
 
@@ -712,8 +711,7 @@ impl BrickApp {
             Some((id, p))
         });
         let Some((id, project)) = target else {
-            self.errors
-                .push("The frame was not saved because its take no longer exists.".into());
+            self.errors.push(t!("error-frame-orphaned"));
             return;
         };
         let frames = |p: &Project| p.take(id).map_or_else(Vec::new, |t| t.frames().to_vec());
@@ -724,7 +722,9 @@ impl BrickApp {
                 let at = at.min(before.len());
                 self.animation.captured(project, id, at, before, after);
             }
-            Err(e) => self.errors.push(format!("Could not save the frame: {e}")),
+            Err(e) => self
+                .errors
+                .push(t!("error-save-frame", error = e.to_string())),
         }
     }
 
@@ -742,7 +742,7 @@ impl BrickApp {
         };
         if let Err(e) = project.use_test_settings(id, number) {
             self.errors
-                .push(format!("Could not use the test shot's settings: {e}"));
+                .push(t!("error-use-test-settings", error = e.to_string()));
             return;
         }
         // Changes still on their way to the camera must not overwrite the
@@ -769,7 +769,7 @@ impl BrickApp {
         camera.set(setting, Some(value));
         if let Err(e) = project.set_shot_camera(shot, &camera) {
             self.errors
-                .push(format!("Could not save the camera settings: {e}"));
+                .push(t!("error-save-camera-settings", error = e.to_string()));
         }
     }
 
@@ -811,7 +811,7 @@ impl BrickApp {
             && let Err(e) = project.set_shot_camera(id, &complete)
         {
             self.errors
-                .push(format!("Could not save the camera settings: {e}"));
+                .push(t!("error-save-camera-settings", error = e.to_string()));
         }
     }
 }
@@ -822,7 +822,7 @@ fn copying(ctx: &egui::Context, dest: &Path) {
         ui.set_width(420.0);
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new("Copying project…").size(17.0).strong());
+            ui.label(RichText::new(t!("copying-project")).size(17.0).strong());
         });
         ui.add_space(6.0);
         ui.label(RichText::new(dest.display().to_string()).color(theme::TEXT_DIM));
@@ -835,31 +835,38 @@ fn status_bar(ui: &mut egui::Ui, project: Option<&Project>, camera: &Connection)
         let scene = p.scene(id.scene)?;
         let shot = p.shot(id.shot_id())?;
         Some((
-            format!("{}  /  {}  /  Take {}", scene.name(), shot.name(), id.take),
+            t!(
+                "status-active-take",
+                scene = scene.name(),
+                shot = shot.name(),
+                take = id.take
+            ),
             p.take(id)?.frames().len(),
         ))
     });
     ui.horizontal(|ui| {
         let camera = match camera {
-            Connection::None => "None connected".to_owned(),
-            Connection::Connecting(info) => format!("{} (connecting…)", info.name),
-            Connection::Connected(info) => format!("{} (connected)", info.name),
-            Connection::Lost(info, _) => format!("{} (disconnected)", info.name),
+            Connection::None => t!("status-camera-none"),
+            Connection::Connecting(info) => {
+                t!("status-camera-connecting", name = info.name.as_str())
+            }
+            Connection::Connected(info) => t!("status-camera-connected", name = info.name.as_str()),
+            Connection::Lost(info, _) => t!("status-camera-lost", name = info.name.as_str()),
         };
-        status_item(ui, "Camera", &camera);
+        status_item(ui, &t!("status-camera"), &camera);
         ui.separator();
         match &take {
-            Some((label, _)) => status_item(ui, "Active", label),
-            None => status_item(ui, "Active", "No take active"),
+            Some((label, _)) => status_item(ui, &t!("status-active"), label),
+            None => status_item(ui, &t!("status-active"), &t!("status-no-take")),
         }
         // Right-to-left layouts place widgets in reverse, so add them last first.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let frames = take.as_ref().map_or(0, |(_, frames)| *frames);
-            status_item_reversed(ui, "Frames", &frames.to_string());
+            status_item_reversed(ui, &t!("status-frames"), &frames.to_string());
             if let Some(project) = project {
                 ui.separator();
-                let fps = format!("{} fps", project.frame_rate().fps());
-                status_item_reversed(ui, "Frame rate", &fps);
+                let fps = t!("fps", fps = project.frame_rate().fps());
+                status_item_reversed(ui, &t!("status-frame-rate"), &fps);
             }
         });
     });

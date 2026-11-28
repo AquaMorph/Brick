@@ -21,9 +21,6 @@ const LICENCE: &str = include_str!("../../../LICENSE");
 /// `cargo xtask licences` (B1).
 const THIRD_PARTY: &str = include_str!("../third_party_licences.tsv");
 
-/// Shortcuts with what they do, as listed in Keyboard Shortcuts (F13).
-pub type ShortcutList = &'static [(egui::KeyboardShortcut, &'static str)];
-
 /// Something picked from the Help menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelpAction {
@@ -35,12 +32,21 @@ pub enum HelpAction {
 
 impl HelpAction {
     /// The Help menu entries in order (F12).
-    pub const MENU: &[(HelpAction, &str)] = &[
-        (HelpAction::Shortcuts, "Keyboard Shortcuts"),
-        (HelpAction::ReportBug, "Report a Bug…"),
-        (HelpAction::OpenLogFolder, "Open Log Folder"),
-        (HelpAction::About, "About Brick"),
+    pub const MENU: [HelpAction; 4] = [
+        HelpAction::Shortcuts,
+        HelpAction::ReportBug,
+        HelpAction::OpenLogFolder,
+        HelpAction::About,
     ];
+
+    pub fn label(self) -> String {
+        match self {
+            HelpAction::Shortcuts => t!("menu-keyboard-shortcuts"),
+            HelpAction::ReportBug => t!("menu-report-bug"),
+            HelpAction::OpenLogFolder => t!("menu-open-log-folder"),
+            HelpAction::About => t!("menu-about"),
+        }
+    }
 }
 
 /// A dialog opened from the Help menu.
@@ -81,33 +87,41 @@ impl HelpDialog {
 
 fn close_button(ui: &mut egui::Ui) -> bool {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-        ui.button("Close").clicked()
+        ui.button(t!("close")).clicked()
     })
     .inner
 }
 
 /// Every shortcut grouped by where it works (F13).
 fn shortcuts(ui: &mut egui::Ui) {
-    ui.label(RichText::new("Keyboard Shortcuts").size(17.0).strong());
-    let groups: [(&str, &str, ShortcutList); 2] = [
-        ("File", "Every tab", file_menu::SHORTCUTS),
-        ("Animation", "Animation tab", animation::SHORTCUTS),
+    ui.label(RichText::new(t!("shortcuts-title")).size(17.0).strong());
+    let groups = [
+        (
+            t!("shortcuts-file"),
+            t!("shortcuts-file-scope"),
+            file_menu::shortcut_list(),
+        ),
+        (
+            t!("shortcuts-animation"),
+            t!("shortcuts-animation-scope"),
+            animation::shortcut_list(),
+        ),
     ];
     for (title, scope, list) in groups {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).strong());
-            ui.label(RichText::new(scope).color(theme::TEXT_DIM));
+            ui.label(RichText::new(&title).strong());
+            ui.label(RichText::new(&scope).color(theme::TEXT_DIM));
         });
         ui.add_space(4.0);
-        egui::Grid::new(("shortcuts", title))
+        egui::Grid::new(("shortcuts", &title))
             .num_columns(2)
             .spacing([24.0, 6.0])
             .show(ui, |ui| {
-                for (shortcut, label) in list {
+                for (shortcut, label) in &list {
                     let keys = ui.ctx().format_shortcut(shortcut);
                     ui.label(RichText::new(keys).monospace().color(theme::TEXT_DIM));
-                    ui.label(*label);
+                    ui.label(label);
                     ui.end_row();
                 }
             });
@@ -117,17 +131,22 @@ fn shortcuts(ui: &mut egui::Ui) {
 /// The version, licences, and repository link (F16).
 fn about(ui: &mut egui::Ui) -> Result<(), String> {
     let mut result = Ok(());
-    ui.label(RichText::new("Brick").size(22.0).strong());
-    ui.label(RichText::new(format!("Version {VERSION}")).color(theme::TEXT_DIM));
+    ui.label(RichText::new(t!("app-name")).size(22.0).strong());
+    ui.label(RichText::new(t!("about-version", version = VERSION)).color(theme::TEXT_DIM));
     ui.add_space(4.0);
-    ui.label(env!("CARGO_PKG_DESCRIPTION"));
+    ui.label(t!("about-description"));
     if ui.link(REPOSITORY).clicked() {
-        result = open_external(REPOSITORY)
-            .map_err(|e| format!("Could not open {REPOSITORY} in the browser: {e}"));
+        result = open_external(REPOSITORY).map_err(|e| {
+            t!(
+                "error-open-in-browser",
+                url = REPOSITORY,
+                error = e.to_string()
+            )
+        });
     }
 
     ui.add_space(12.0);
-    egui::CollapsingHeader::new("Licence")
+    egui::CollapsingHeader::new(t!("about-licence"))
         .default_open(true)
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -135,52 +154,48 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
                 .max_height(160.0)
                 .show(ui, |ui| ui.label(RichText::new(LICENCE).small()));
         });
-    egui::CollapsingHeader::new(format!(
-        "Third party components ({})",
-        THIRD_PARTY.lines().count()
-    ))
-    .show(ui, |ui| {
-        egui::ScrollArea::vertical()
-            .id_salt("third_party")
-            .max_height(220.0)
-            .show(ui, |ui| {
-                egui::Grid::new("third_party_grid")
-                    .num_columns(2)
-                    .spacing([24.0, 2.0])
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for line in THIRD_PARTY.lines() {
-                            let mut parts = line.split('\t');
-                            let (name, version, licence) =
-                                (parts.next(), parts.next(), parts.next());
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {}",
-                                    name.unwrap_or_default(),
-                                    version.unwrap_or_default()
-                                ))
-                                .small(),
-                            );
-                            ui.label(
-                                RichText::new(licence.unwrap_or_default())
-                                    .small()
-                                    .color(theme::TEXT_DIM),
-                            );
-                            ui.end_row();
-                        }
-                    });
-            });
-    });
+    egui::CollapsingHeader::new(t!("about-third-party", count = THIRD_PARTY.lines().count())).show(
+        ui,
+        |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("third_party")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    egui::Grid::new("third_party_grid")
+                        .num_columns(2)
+                        .spacing([24.0, 2.0])
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for line in THIRD_PARTY.lines() {
+                                let mut parts = line.split('\t');
+                                let (name, version, licence) =
+                                    (parts.next(), parts.next(), parts.next());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        name.unwrap_or_default(),
+                                        version.unwrap_or_default()
+                                    ))
+                                    .small(),
+                                );
+                                ui.label(
+                                    RichText::new(licence.unwrap_or_default())
+                                        .small()
+                                        .color(theme::TEXT_DIM),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                });
+        },
+    );
     if brick_edsdk::AVAILABLE {
         // Required wherever the EDSDK libraries ship (docs/edsdk.md).
         ui.add_space(8.0);
         ui.label(
-            RichText::new(
-                "Canon DSLR support uses the Canon EDSDK. This software is based in part \
-                 on the work of the Independent JPEG Group.",
-            )
-            .small()
-            .color(theme::TEXT_DIM),
+            RichText::new(t!("about-edsdk"))
+                .small()
+                .color(theme::TEXT_DIM),
         );
     }
     result
@@ -194,12 +209,18 @@ pub fn report_bug() -> io::Result<()> {
 
 fn bug_report_url(os: &str) -> String {
     let body = format!(
-        "**What happened**\n\n\n\
-         **Steps to reproduce**\n\n1. \n\n\
-         **What you expected**\n\n\n\
-         **System**\n\n\
-         - Brick version: {VERSION}\n\
-         - Operating system: {os}\n"
+        "**{}**\n\n\n\
+         **{}**\n\n1. \n\n\
+         **{}**\n\n\n\
+         **{}**\n\n\
+         - {}\n\
+         - {}\n",
+        t!("bug-report-what-happened"),
+        t!("bug-report-steps"),
+        t!("bug-report-expected"),
+        t!("bug-report-system"),
+        t!("bug-report-version", version = VERSION),
+        t!("bug-report-os", os = os),
     );
     format!("{REPOSITORY}/issues/new?body={}", percent_encode(&body))
 }
@@ -285,10 +306,16 @@ pub fn log_dir() -> Option<PathBuf> {
 /// Shows the log directory in the file manager, creating it if no log has
 /// been written yet (F15).
 pub fn open_log_folder() -> Result<(), String> {
-    let dir = log_dir().ok_or("This system has no log directory.")?;
+    let dir = log_dir().ok_or_else(|| t!("error-no-log-dir"))?;
     std::fs::create_dir_all(&dir)
         .and_then(|()| open_external(&dir.to_string_lossy()))
-        .map_err(|e| format!("Could not open the log folder {}: {e}", dir.display()))
+        .map_err(|e| {
+            t!(
+                "error-open-log-folder",
+                path = dir.display().to_string(),
+                error = e.to_string()
+            )
+        })
 }
 
 /// Opens a URL in the default browser or a folder in the file manager.
@@ -321,7 +348,10 @@ mod tests {
         assert!(url.starts_with("https://github.com/AquaMorph/Brick/issues/new?body="));
         let body = url.split_once("?body=").unwrap().1;
         assert!(!body.contains(['&', ' ', '\n', '#']));
-        assert!(body.contains(&percent_encode(&format!("Brick version: {VERSION}"))));
+        assert!(body.contains(&percent_encode(&t!(
+            "bug-report-version",
+            version = VERSION
+        ))));
         assert!(body.contains("Plan%209%20%26%20friends"));
     }
 
@@ -348,7 +378,7 @@ mod tests {
             HelpAction::OpenLogFolder,
             HelpAction::About,
         ] {
-            assert!(HelpAction::MENU.iter().any(|(a, _)| *a == action));
+            assert!(HelpAction::MENU.contains(&action));
         }
     }
 }

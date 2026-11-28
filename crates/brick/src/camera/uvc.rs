@@ -158,7 +158,7 @@ impl Uvc {
         if data.len() != usize::from(length) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "the webcam sent a short answer",
+                t!("camera-webcam-short-answer"),
             ));
         }
         Ok(unsigned(&data))
@@ -176,10 +176,7 @@ impl Uvc {
 }
 
 fn unsupported() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        "the webcam does not have this control",
-    )
+    io::Error::new(io::ErrorKind::Unsupported, t!("camera-webcam-no-control"))
 }
 
 /// A little endian unsigned value of up to four bytes. Values that do not

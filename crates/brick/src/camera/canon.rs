@@ -41,7 +41,7 @@ impl Backend for CanonBackend {
             .into_iter()
             .find(|(info, _)| info.id == id)
             .map(|(_, port)| port)
-            .ok_or_else(|| Error::Failed("The camera is not connected.".into()))?;
+            .ok_or_else(|| Error::Failed(t!("camera-not-connected")))?;
         let camera = edsdk::Camera::open(&port).map_err(error)?;
         Ok(Box::new(Dslr::open(camera)?))
     }
@@ -165,9 +165,10 @@ impl Camera for Dslr {
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
         let unsupported = || {
-            Error::Failed(format!(
-                "This camera does not offer {} {value}.",
-                setting.label()
+            Error::Failed(t!(
+                "camera-unsupported-setting",
+                setting = setting.in_sentence(),
+                value = value
             ))
         };
         if setting == Setting::Resolution {
@@ -199,7 +200,7 @@ impl Camera for Dslr {
 
     fn live_view(&mut self) -> Result<Frame> {
         if !self.live_view {
-            return Err(Error::Failed("Live view is off.".into()));
+            return Err(Error::Failed(t!("camera-live-view-off")));
         }
         thread::sleep(LIVE_INTERVAL.saturating_sub(self.last_frame.elapsed()));
         let deadline = Instant::now() + FRAME_TIMEOUT;
@@ -208,13 +209,13 @@ impl Camera for Dslr {
                 break jpeg;
             }
             if Instant::now() >= deadline {
-                return Err(Error::Failed("No live view frame.".into()));
+                return Err(Error::Failed(t!("camera-no-live-view-frame")));
             }
             thread::sleep(FRAME_RETRY);
         };
         self.last_frame = Instant::now();
         let image = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
-            .map_err(|e| Error::Failed(format!("Unreadable live view frame: {e}")))?
+            .map_err(|e| Error::Failed(t!("camera-unreadable-live-view", error = e.to_string())))?
             .into_rgba8();
         Ok(Frame {
             width: image.width(),
@@ -226,10 +227,7 @@ impl Camera for Dslr {
     fn capture(&mut self) -> Result<Capture> {
         let quality = self.quality()?;
         if jpeg(quality).is_none() {
-            return Err(Error::Failed(
-                "The camera is set to save no JPEG. Set its image quality to JPEG or RAW+JPEG."
-                    .into(),
-            ));
+            return Err(Error::Failed(t!("camera-no-jpeg-quality")));
         }
         let count = images(quality).iter().flatten().count();
         let files = self.camera.capture(count, CAPTURE_TIMEOUT).map_err(error)?;
@@ -253,15 +251,34 @@ fn split_capture(files: Vec<edsdk::File>) -> Result<Capture> {
             raw = Some((extension, file.data));
         }
     }
-    let jpeg = jpeg.ok_or_else(|| Error::Failed("The camera sent no JPEG.".into()))?;
+    let jpeg = jpeg.ok_or_else(|| Error::Failed(t!("camera-no-jpeg")))?;
     Ok(Capture { jpeg, raw })
 }
 
 fn error(e: edsdk::Error) -> Error {
-    if e.is_disconnected() {
-        Error::Disconnected("The camera was disconnected.".into())
-    } else {
-        Error::Failed(format!("{e}."))
+    let message = match e {
+        edsdk::Error::Disconnected => return Error::Disconnected(t!("camera-disconnected")),
+        edsdk::Error::NotInstalled => t!("canon-not-installed"),
+        edsdk::Error::Stopped(reason) => t!("canon-stopped", reason = reason),
+        edsdk::Error::Timeout => t!("canon-timeout"),
+        edsdk::Error::Sdk(code) => sdk_message(code),
+    };
+    Error::Failed(message)
+}
+
+/// A readable message for the SDK errors a user can do something about.
+fn sdk_message(code: u32) -> String {
+    match code {
+        0x0000_0081 => t!("canon-busy"),
+        0x0000_00C0 => t!("canon-in-use"),
+        0x0000_8D01 => t!("canon-focus-failed"),
+        0x0000_8D03 => t!("canon-mirror-locked"),
+        0x0000_8D04 => t!("canon-cleaning-sensor"),
+        0x0000_8D06 => t!("canon-no-card"),
+        0x0000_8D07 => t!("canon-card-problem"),
+        0x0000_8D08 => t!("canon-card-locked"),
+        0x0000_8D0B => t!("canon-no-lens"),
+        _ => t!("canon-sdk-error", code = format!("0x{code:08X}")),
     }
 }
 
@@ -573,6 +590,25 @@ const ISOS: [(u32, &str); 38] = [
 mod tests {
     use super::super::exposure;
     use super::*;
+
+    #[test]
+    fn sdk_errors_explain_themselves() {
+        let message = |e| match error(e) {
+            Error::Failed(message) | Error::Disconnected(message) => message,
+        };
+        assert_eq!(
+            message(edsdk::Error::Sdk(0x8D0B)),
+            "No lens is attached to the camera."
+        );
+        assert_eq!(
+            message(edsdk::Error::Sdk(0x1234)),
+            "Canon SDK error 0x00001234."
+        );
+        assert!(matches!(
+            error(edsdk::Error::Disconnected),
+            Error::Disconnected(_)
+        ));
+    }
 
     /// The exposure a code stands for in thirds of a stop from `zero`, or
     /// `None` for half stops.

@@ -161,7 +161,7 @@ impl DirectTab {
             };
         }
         if let Err(e) = result {
-            errors.push(format!("Could not save changes: {e}"));
+            errors.push(t!("error-save-changes", error = e.to_string()));
             self.load_edits(project);
         }
     }
@@ -175,14 +175,14 @@ impl DirectTab {
                 Ok(())
             }
             Action::AddScene => {
-                let name = format!("Scene {}", project.scenes().len() + 1);
+                let name = t!("default-scene-name", number = project.scenes().len() + 1);
                 project
                     .add_scene(&name)
                     .map(|scene| self.selection = Selection::Scene(scene))
             }
             Action::AddShot(scene) => {
                 let count = project.scene(scene).map_or(0, |s| s.shots().len());
-                let name = format!("Shot {}", count + 1);
+                let name = t!("default-shot-name", number = count + 1);
                 project
                     .add_shot(scene, &name)
                     .map(|shot| self.selection = Selection::Shot(shot))
@@ -255,18 +255,18 @@ impl DirectTab {
 
     fn tree(&self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
         ui.horizontal(|ui| {
-            ui.label(section_title("Scenes"));
+            ui.label(section_title(&t!("direct-scenes")));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let scene = self.selection.scene();
                 let shot_button = ui
-                    .add_enabled(scene.is_some(), egui::Button::new("Add shot"))
-                    .on_disabled_hover_text("Select a scene to add a shot to it.");
+                    .add_enabled(scene.is_some(), egui::Button::new(t!("direct-add-shot")))
+                    .on_disabled_hover_text(t!("direct-add-shot-disabled"));
                 if shot_button.clicked()
                     && let Some(scene) = scene
                 {
                     actions.push(Action::AddShot(scene));
                 }
-                if ui.button("Add scene").clicked() {
+                if ui.button(t!("direct-add-scene")).clicked() {
                     actions.push(Action::AddScene);
                 }
             });
@@ -285,7 +285,7 @@ impl DirectTab {
                         selected,
                         RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong(),
                     )
-                    .right_text(dim(count(scene.shots().len(), "shot")))
+                    .right_text(dim(t!("count-shots", count = scene.shots().len())))
                     .truncate()
                     .min_size(Vec2::new(width, 30.0));
                     if ui.add(row).clicked() {
@@ -305,9 +305,11 @@ impl DirectTab {
                             } else {
                                 theme::BRICK_HOVER
                             };
-                            RichText::new("ACTIVE").size(11.0).color(color)
+                            RichText::new(t!("direct-badge-active"))
+                                .size(11.0)
+                                .color(color)
                         } else {
-                            dim(count(shot.takes().len(), "take"))
+                            dim(t!("count-takes", count = shot.takes().len()))
                         };
                         let label = format!(
                             "      {}.{}   {}",
@@ -342,7 +344,7 @@ impl DirectTab {
 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(section_title("Takes"));
+                ui.label(section_title(&t!("direct-takes")));
                 ui.label(
                     RichText::new(format!("{}  /  {}", scene.name(), shot.name()))
                         .size(18.0)
@@ -350,7 +352,7 @@ impl DirectTab {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("New take").clicked() {
+                if ui.button(t!("direct-new-take")).clicked() {
                     actions.push(Action::AddTake(shot_id));
                 }
             });
@@ -358,7 +360,7 @@ impl DirectTab {
         ui.add_space(12.0);
 
         if shot.takes().is_empty() {
-            ui.label(dim("This shot has no takes yet."));
+            ui.label(dim(t!("direct-no-takes")));
             return;
         }
 
@@ -379,21 +381,21 @@ impl DirectTab {
             ui.add_space(ui.available_height() * 0.35);
             match self.selection.scene() {
                 None if project.scenes().is_empty() => {
-                    ui.label(RichText::new("This project has no scenes yet.").size(16.0));
+                    ui.label(RichText::new(t!("direct-no-scenes")).size(16.0));
                     ui.add_space(8.0);
-                    if ui.button("Add scene").clicked() {
+                    if ui.button(t!("direct-add-scene")).clicked() {
                         actions.push(Action::AddScene);
                     }
                 }
                 Some(scene) if project.scene(scene).is_some_and(|s| s.shots().is_empty()) => {
-                    ui.label(RichText::new("This scene has no shots yet.").size(16.0));
+                    ui.label(RichText::new(t!("direct-no-shots")).size(16.0));
                     ui.add_space(8.0);
-                    if ui.button("Add shot").clicked() {
+                    if ui.button(t!("direct-add-shot")).clicked() {
                         actions.push(Action::AddShot(scene));
                     }
                 }
                 _ => {
-                    ui.label(dim("Select a shot to see its takes.").size(16.0));
+                    ui.label(dim(t!("direct-select-shot")).size(16.0));
                 }
             }
         });
@@ -438,7 +440,7 @@ impl DirectTab {
                 painter.text(
                     thumb_rect.center(),
                     Align2::CENTER_CENTER,
-                    "No frames",
+                    t!("direct-no-frames"),
                     FontId::proportional(13.0),
                     theme::TEXT_DIM,
                 );
@@ -453,7 +455,7 @@ impl DirectTab {
         painter.text(
             egui::pos2(left, text_top),
             Align2::LEFT_TOP,
-            format!("Take {}", id.take),
+            t!("take-name", number = id.take),
             FontId::proportional(15.0),
             theme::TEXT,
         );
@@ -463,7 +465,7 @@ impl DirectTab {
             Align2::LEFT_TOP,
             format!(
                 "{}  ·  {}",
-                count(frames, "frame"),
+                t!("count-frames", count = frames),
                 format_duration(frames, project.frame_rate().fps())
             ),
             FontId::proportional(13.0),
@@ -472,10 +474,22 @@ impl DirectTab {
 
         let mut badge_right = rect.right() - 10.0;
         if is_chosen {
-            badge_right = badge(&painter, badge_right, text_top, "CHOSEN", false) - 6.0;
+            badge_right = badge(
+                &painter,
+                badge_right,
+                text_top,
+                &t!("direct-badge-chosen"),
+                false,
+            ) - 6.0;
         }
         if is_active {
-            badge(&painter, badge_right, text_top, "ACTIVE", true);
+            badge(
+                &painter,
+                badge_right,
+                text_top,
+                &t!("direct-badge-active"),
+                true,
+            );
         }
 
         let stroke = if selected {
@@ -495,15 +509,15 @@ impl DirectTab {
         }
         response.context_menu(|ui| {
             if ui
-                .add_enabled(!is_active, egui::Button::new("Make active"))
+                .add_enabled(!is_active, egui::Button::new(t!("direct-make-active")))
                 .clicked()
             {
                 actions.push(Action::SetActive(id));
             }
             let chosen_label = if is_chosen {
-                "Clear chosen take"
+                t!("direct-clear-chosen")
             } else {
-                "Mark as chosen take"
+                t!("direct-mark-chosen")
             };
             if ui.button(chosen_label).clicked() {
                 actions.push(Action::SetChosen(
@@ -512,7 +526,7 @@ impl DirectTab {
                 ));
             }
             ui.separator();
-            if ui.button("Remove take…").clicked() {
+            if ui.button(t!("direct-remove-take")).clicked() {
                 actions.push(Action::AskRemove(Selection::Take(id)));
             }
         });
@@ -523,57 +537,69 @@ impl DirectTab {
     fn details(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
         match self.selection {
             Selection::None => {
-                ui.label(section_title("Project"));
+                ui.label(section_title(&t!("direct-project")));
                 ui.label(RichText::new(project.name()).size(18.0).strong());
                 ui.add_space(12.0);
                 stat(
                     ui,
-                    "Frame rate",
-                    &format!("{} fps", project.frame_rate().fps()),
+                    &t!("direct-frame-rate"),
+                    &t!("fps", fps = project.frame_rate().fps()),
                 );
-                stat(ui, "Scenes", &project.scenes().len().to_string());
+                stat(
+                    ui,
+                    &t!("direct-scenes"),
+                    &project.scenes().len().to_string(),
+                );
                 ui.add_space(8.0);
-                ui.label(dim("Location"));
+                ui.label(dim(t!("direct-location")));
                 ui.label(project.root().display().to_string());
                 ui.add_space(16.0);
-                ui.label(dim("Select a scene, shot, or take to edit it."));
+                ui.label(dim(t!("direct-select-something")));
             }
             Selection::Scene(index) => {
                 let Some(scene) = project.scene(index) else {
                     return;
                 };
-                ui.label(section_title(&format!("Scene {}", index + 1)));
+                ui.label(section_title(&t!(
+                    "direct-scene-number",
+                    number = index + 1
+                )));
                 self.name_field(ui, actions);
-                stat(ui, "Shots", &scene.shots().len().to_string());
+                stat(ui, &t!("direct-shots"), &scene.shots().len().to_string());
                 ui.add_space(8.0);
                 reorder_buttons(ui, index, project.scenes().len(), |to| {
                     actions.push(Action::MoveScene { from: index, to });
                 });
                 self.notes_field(ui, actions);
-                remove_button(ui, "Remove scene…", Selection::Scene(index), actions);
+                remove_button(
+                    ui,
+                    &t!("direct-remove-scene"),
+                    Selection::Scene(index),
+                    actions,
+                );
             }
             Selection::Shot(id) => {
                 let Some(shot) = project.shot(id) else {
                     return;
                 };
                 let shot_count = project.scene(id.scene).map_or(0, |s| s.shots().len());
-                ui.label(section_title(&format!(
-                    "Shot {}.{}",
-                    id.scene + 1,
-                    id.shot + 1
+                ui.label(section_title(&t!(
+                    "direct-shot-number",
+                    scene = id.scene + 1,
+                    shot = id.shot + 1
                 )));
                 self.name_field(ui, actions);
-                stat(ui, "Takes", &shot.takes().len().to_string());
+                stat(ui, &t!("direct-takes"), &shot.takes().len().to_string());
                 let chosen = shot
                     .chosen_take()
-                    .map_or("None".to_owned(), |n| format!("Take {n}"));
-                stat(ui, "Chosen take", &chosen);
+                    .map_or_else(|| t!("direct-none"), |n| t!("take-name", number = n));
+                stat(ui, &t!("direct-chosen-take"), &chosen);
                 ui.add_space(8.0);
                 reorder_buttons(ui, id.shot, shot_count, |to| {
                     actions.push(Action::MoveShot { shot: id, to });
                 });
                 self.notes_field(ui, actions);
-                remove_button(ui, "Remove shot…", Selection::Shot(id), actions);
+                remove_button(ui, &t!("direct-remove-shot"), Selection::Shot(id), actions);
             }
             Selection::Take(id) => {
                 let (Some(scene), Some(shot), Some(take)) = (
@@ -583,7 +609,7 @@ impl DirectTab {
                 ) else {
                     return;
                 };
-                ui.label(section_title(&format!("Take {}", id.take)));
+                ui.label(section_title(&t!("take-name", number = id.take)));
                 ui.label(
                     RichText::new(format!("{}  /  {}", scene.name(), shot.name()))
                         .size(16.0)
@@ -591,10 +617,10 @@ impl DirectTab {
                 );
                 ui.add_space(12.0);
                 let frames = take.frames().len();
-                stat(ui, "Frames", &frames.to_string());
+                stat(ui, &t!("direct-frames"), &frames.to_string());
                 stat(
                     ui,
-                    "Duration",
+                    &t!("direct-duration"),
                     &format_duration(frames, project.frame_rate().fps()),
                 );
                 ui.add_space(12.0);
@@ -603,25 +629,26 @@ impl DirectTab {
                 let is_chosen = shot.chosen_take() == Some(id.take);
                 let full = Vec2::new(ui.available_width(), 32.0);
                 let activate = if is_active {
-                    egui::Button::new("Active take")
+                    egui::Button::new(t!("direct-active-take"))
                 } else {
-                    egui::Button::new(RichText::new("Make active").strong()).fill(theme::BRICK)
+                    egui::Button::new(RichText::new(t!("direct-make-active")).strong())
+                        .fill(theme::BRICK)
                 };
                 if ui
                     .add_enabled(!is_active, activate.min_size(full))
-                    .on_hover_text("Capture and playback work on the active take.")
+                    .on_hover_text(t!("direct-make-active-hint"))
                     .clicked()
                 {
                     actions.push(Action::SetActive(id));
                 }
                 let chosen_label = if is_chosen {
-                    "Clear chosen take"
+                    t!("direct-clear-chosen")
                 } else {
-                    "Mark as chosen take"
+                    t!("direct-mark-chosen")
                 };
                 if ui
                     .add(egui::Button::new(chosen_label).min_size(full))
-                    .on_hover_text("Export uses the chosen take of each shot.")
+                    .on_hover_text(t!("direct-chosen-hint"))
                     .clicked()
                 {
                     actions.push(Action::SetChosen(
@@ -630,7 +657,7 @@ impl DirectTab {
                     ));
                 }
                 self.notes_field(ui, actions);
-                remove_button(ui, "Remove take…", Selection::Take(id), actions);
+                remove_button(ui, &t!("direct-remove-take"), Selection::Take(id), actions);
             }
         }
     }
@@ -651,7 +678,7 @@ impl DirectTab {
 
     fn notes_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         ui.add_space(16.0);
-        ui.label(section_title("Notes"));
+        ui.label(section_title(&t!("direct-notes")));
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.notes)
                 .desired_rows(8)
@@ -677,11 +704,8 @@ fn confirm_remove(
                 return;
             };
             (
-                format!("Remove scene “{}”?", scene.name()),
-                format!(
-                    "The scene, its {}, and all of their takes move to the project trash.",
-                    count(scene.shots().len(), "shot")
-                ),
+                t!("remove-scene-title", name = scene.name()),
+                t!("remove-scene-body", shots = scene.shots().len()),
             )
         }
         Selection::Shot(id) => {
@@ -689,11 +713,8 @@ fn confirm_remove(
                 return;
             };
             (
-                format!("Remove shot “{}”?", shot.name()),
-                format!(
-                    "The shot and its {} move to the project trash.",
-                    count(shot.takes().len(), "take")
-                ),
+                t!("remove-shot-title", name = shot.name()),
+                t!("remove-shot-body", takes = shot.takes().len()),
             )
         }
         Selection::Take(id) => {
@@ -701,11 +722,8 @@ fn confirm_remove(
                 return;
             };
             (
-                format!("Remove take {}?", id.take),
-                format!(
-                    "The take and its {} move to the project trash.",
-                    count(take.frames().len(), "frame")
-                ),
+                t!("remove-take-title", number = id.take),
+                t!("remove-take-body", frames = take.frames().len()),
             )
         }
     };
@@ -715,17 +733,17 @@ fn confirm_remove(
         ui.label(RichText::new(title).size(17.0).strong());
         ui.add_space(8.0);
         ui.label(body);
-        ui.label(dim("Nothing is deleted until the trash is emptied."));
+        ui.label(dim(t!("remove-trash-note")));
         ui.add_space(16.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let remove = egui::Button::new(RichText::new("Move to trash").strong())
+            let remove = egui::Button::new(RichText::new(t!("remove-confirm")).strong())
                 .fill(theme::BRICK)
                 .min_size(Vec2::new(120.0, 30.0));
             if ui.add(remove).clicked() {
                 actions.push(Action::Remove(target));
             }
             if ui
-                .add(egui::Button::new("Cancel").min_size(Vec2::new(90.0, 30.0)))
+                .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
                 .clicked()
             {
                 actions.push(Action::CancelRemove);
@@ -744,7 +762,10 @@ fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: imp
             28.0,
         );
         if ui
-            .add_enabled(index > 0, egui::Button::new("Move up").min_size(half))
+            .add_enabled(
+                index > 0,
+                egui::Button::new(t!("direct-move-up")).min_size(half),
+            )
             .clicked()
         {
             move_to(index - 1);
@@ -752,7 +773,7 @@ fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: imp
         if ui
             .add_enabled(
                 index + 1 < len,
-                egui::Button::new("Move down").min_size(half),
+                egui::Button::new(t!("direct-move-down")).min_size(half),
             )
             .clicked()
         {
@@ -821,19 +842,11 @@ pub(crate) fn panel_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(14))
 }
 
-fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
-}
-
 /// A take's running time at the project frame rate (DT5).
 fn format_duration(frames: usize, fps: u32) -> String {
     let seconds = frames as f64 / f64::from(fps);
     if seconds < 60.0 {
-        format!("{seconds:.1} s")
+        t!("duration-seconds", seconds = format!("{seconds:.1}"))
     } else {
         let minutes = (seconds / 60.0).floor();
         format!("{minutes}:{:04.1}", seconds - minutes * 60.0)

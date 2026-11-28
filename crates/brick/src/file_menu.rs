@@ -36,13 +36,15 @@ const CLOSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 
 /// The File menu shortcuts as listed in Help > Keyboard Shortcuts (F13).
-pub const SHORTCUTS: &[(KeyboardShortcut, &str)] = &[
-    (NEW, "New project"),
-    (OPEN, "Open project"),
-    (SAVE_AS, "Save project as"),
-    (CLOSE, "Close project"),
-    (QUIT, "Quit"),
-];
+pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
+    vec![
+        (NEW, t!("shortcut-new-project")),
+        (OPEN, t!("shortcut-open-project")),
+        (SAVE_AS, t!("shortcut-save-project-as")),
+        (CLOSE, t!("shortcut-close-project")),
+        (QUIT, t!("shortcut-quit")),
+    ]
+}
 
 /// Reads the File menu shortcuts. They work on every tab, even while a text
 /// field has focus (F10).
@@ -74,37 +76,37 @@ pub fn menu_bar(
 ) -> Option<FileAction> {
     let mut action = None;
     egui::MenuBar::new().ui(ui, |ui| {
-        ui.menu_button("File", |ui| {
+        ui.menu_button(t!("menu-file"), |ui| {
             ui.set_min_width(240.0);
-            if menu_item(ui, "New Project…", &NEW, true) {
+            if menu_item(ui, &t!("menu-new-project"), &NEW, true) {
                 action = Some(FileAction::New);
             }
-            if menu_item(ui, "Open Project…", &OPEN, true) {
+            if menu_item(ui, &t!("menu-open-project"), &OPEN, true) {
                 action = Some(FileAction::Open);
             }
-            ui.menu_button("Open Recent", |ui| {
+            ui.menu_button(t!("menu-open-recent"), |ui| {
                 if let Some(picked) = recent_items(ui, recent) {
                     action = Some(picked);
                 }
             });
             ui.separator();
-            if menu_item(ui, "Save Project As…", &SAVE_AS, has_project) {
+            if menu_item(ui, &t!("menu-save-project-as"), &SAVE_AS, has_project) {
                 action = Some(FileAction::SaveAs);
             }
             ui.separator();
-            if menu_item(ui, "Close Project", &CLOSE, has_project) {
+            if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
                 action = Some(FileAction::Close);
             }
             ui.separator();
-            if menu_item(ui, "Quit", &QUIT, true) {
+            if menu_item(ui, &t!("menu-quit"), &QUIT, true) {
                 action = Some(FileAction::Quit);
             }
         });
-        ui.menu_button("Help", |ui| {
+        ui.menu_button(t!("menu-help"), |ui| {
             ui.set_min_width(240.0);
-            for (help, label) in HelpAction::MENU {
-                if ui.button(*label).clicked() {
-                    action = Some(FileAction::Help(*help));
+            for help in HelpAction::MENU {
+                if ui.button(help.label()).clicked() {
+                    action = Some(FileAction::Help(help));
                 }
             }
         });
@@ -126,7 +128,7 @@ fn recent_items(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileActio
     ui.set_min_width(320.0);
     let mut action = None;
     if recent.is_empty() {
-        ui.add_enabled(false, egui::Button::new("No Recent Projects"));
+        ui.add_enabled(false, egui::Button::new(t!("menu-no-recent")));
     }
     for project in recent {
         let button = egui::Button::new(recent_label(project));
@@ -136,7 +138,10 @@ fn recent_items(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileActio
     }
     ui.separator();
     if ui
-        .add_enabled(!recent.is_empty(), egui::Button::new("Clear Menu"))
+        .add_enabled(
+            !recent.is_empty(),
+            egui::Button::new(t!("menu-clear-recent")),
+        )
         .clicked()
     {
         action = Some(FileAction::ClearRecent);
@@ -146,7 +151,11 @@ fn recent_items(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileActio
 
 /// A recent project's name and path (F5).
 pub fn recent_label(project: &RecentProject) -> String {
-    format!("{}  —  {}", project.name, project.path.display())
+    t!(
+        "menu-recent-project",
+        name = project.name.as_str(),
+        path = project.path.display().to_string()
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -181,32 +190,33 @@ mod native {
         /// application has launched.
         pub fn install(ctx: &eframe::egui::Context) -> muda::Result<Self> {
             let cmd = |code| Some(Accelerator::new(Modifiers::META, code));
-            let new = MenuItem::with_id("new", "New Project…", true, cmd(Code::KeyN));
-            let open = MenuItem::with_id("open", "Open Project…", true, cmd(Code::KeyO));
-            let recent = Submenu::new("Open Recent", true);
+            let new = MenuItem::with_id("new", t!("menu-new-project"), true, cmd(Code::KeyN));
+            let open = MenuItem::with_id("open", t!("menu-open-project"), true, cmd(Code::KeyO));
+            let recent = Submenu::new(t!("menu-open-recent"), true);
             let save_as = MenuItem::with_id(
                 "save_as",
-                "Save Project As…",
+                t!("menu-save-project-as"),
                 false,
                 Some(Accelerator::new(
                     Modifiers::META | Modifiers::SHIFT,
                     Code::KeyS,
                 )),
             );
-            let close = MenuItem::with_id("close", "Close Project", false, cmd(Code::KeyW));
-            let quit = MenuItem::with_id("quit", "Quit Brick", true, cmd(Code::KeyQ));
+            let close =
+                MenuItem::with_id("close", t!("menu-close-project"), false, cmd(Code::KeyW));
+            let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, cmd(Code::KeyQ));
 
-            let help_item = |index: usize, label: &str| {
-                MenuItem::with_id(format!("{HELP_PREFIX}{index}"), label, true, None)
+            let help_item = |index: usize, action: HelpAction| {
+                MenuItem::with_id(format!("{HELP_PREFIX}{index}"), action.label(), true, None)
             };
             // About Brick goes in the application menu on macOS (F12).
             let about = HelpAction::MENU
                 .iter()
-                .position(|(action, _)| *action == HelpAction::About)
+                .position(|action| *action == HelpAction::About)
                 .expect("the Help menu has About Brick");
-            let app = Submenu::new("Brick", true);
+            let app = Submenu::new(t!("app-name"), true);
             app.append_items(&[
-                &help_item(about, HelpAction::MENU[about].1),
+                &help_item(about, HelpAction::About),
                 &PredefinedMenuItem::separator(),
                 &PredefinedMenuItem::services(None),
                 &PredefinedMenuItem::separator(),
@@ -214,7 +224,7 @@ mod native {
                 &PredefinedMenuItem::hide_others(None),
                 &PredefinedMenuItem::show_all(None),
             ])?;
-            let file = Submenu::new("File", true);
+            let file = Submenu::new(t!("menu-file"), true);
             file.append_items(&[
                 &new,
                 &open,
@@ -226,10 +236,10 @@ mod native {
                 &PredefinedMenuItem::separator(),
                 &quit,
             ])?;
-            let help = Submenu::new("Help", true);
-            for (index, (action, label)) in HelpAction::MENU.iter().enumerate() {
-                if *action != HelpAction::About {
-                    help.append(&help_item(index, label))?;
+            let help = Submenu::new(t!("menu-help"), true);
+            for (index, action) in HelpAction::MENU.into_iter().enumerate() {
+                if action != HelpAction::About {
+                    help.append(&help_item(index, action))?;
                 }
             }
             let menu = Menu::new();
@@ -269,7 +279,7 @@ mod native {
 
             while self.recent.remove_at(0).is_some() {}
             if wanted.1.is_empty() {
-                let none = MenuItem::new("No Recent Projects", false, None);
+                let none = MenuItem::new(t!("menu-no-recent"), false, None);
                 let _ = self.recent.append(&none);
             }
             for (index, (project, exists)) in wanted.1.iter().enumerate() {
@@ -282,7 +292,12 @@ mod native {
                 let _ = self.recent.append(&item);
             }
             let _ = self.recent.append(&PredefinedMenuItem::separator());
-            let clear = MenuItem::with_id(CLEAR_RECENT, "Clear Menu", !wanted.1.is_empty(), None);
+            let clear = MenuItem::with_id(
+                CLEAR_RECENT,
+                t!("menu-clear-recent"),
+                !wanted.1.is_empty(),
+                None,
+            );
             let _ = self.recent.append(&clear);
             self.shown = Some(wanted);
         }
@@ -302,7 +317,7 @@ mod native {
                         .strip_prefix(HELP_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())
                         .and_then(|i| HelpAction::MENU.get(i))
-                        .map(|(action, _)| FileAction::Help(*action)),
+                        .map(|action| FileAction::Help(*action)),
                     _ => id
                         .strip_prefix(RECENT_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())

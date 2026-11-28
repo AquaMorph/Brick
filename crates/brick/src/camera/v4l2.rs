@@ -41,8 +41,9 @@ impl Backend for V4l2Backend {
         let device = v4l2::devices()
             .into_iter()
             .find(|d| camera_info(d).id == id)
-            .ok_or_else(|| Error::Failed("The webcam is not connected.".into()))?;
-        let camera = Webcam::open(&device).map_err(|e| error(&e, "Could not open the webcam"))?;
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-not-connected")))?;
+        let camera =
+            Webcam::open(&device).map_err(|e| error(&e, &t!("camera-webcam-open-failed")))?;
         Ok(Box::new(camera))
     }
 }
@@ -88,10 +89,7 @@ impl Webcam {
             .into_iter()
             .find(|f| formats.contains(f))
             .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "the webcam sends no picture format Brick can read",
-                )
+                io::Error::new(io::ErrorKind::Unsupported, t!("camera-webcam-no-format"))
             })?;
         let mut sizes = device.frame_sizes(fourcc)?;
         sizes.sort_by_key(|(w, h)| std::cmp::Reverse(u64::from(*w) * u64::from(*h)));
@@ -101,7 +99,7 @@ impl Webcam {
         if format.fourcc != fourcc {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!("the webcam would not send {fourcc}"),
+                t!("camera-webcam-refused-format", format = fourcc.to_string()),
             ));
         }
 
@@ -211,19 +209,24 @@ impl Webcam {
             let stream = self
                 .device
                 .stream(BUFFERS)
-                .map_err(|e| error(&e, "Could not start the webcam"))?;
+                .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))?;
             self.stream = Some(stream);
         }
         self.stream
             .as_mut()
-            .ok_or_else(|| Error::Failed("The webcam is not streaming.".into()))
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-not-streaming")))
     }
 
     fn decode(&self, data: &[u8]) -> Result<image::DynamicImage> {
-        let unreadable = || Error::Failed("The webcam sent an unreadable frame.".into());
+        let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
         match self.format.fourcc {
             FourCc::MJPG => image::load_from_memory_with_format(data, image::ImageFormat::Jpeg)
-                .map_err(|e| Error::Failed(format!("The webcam sent an unreadable frame: {e}"))),
+                .map_err(|e| {
+                    Error::Failed(t!(
+                        "camera-webcam-unreadable-frame-error",
+                        error = e.to_string()
+                    ))
+                }),
             _ => {
                 let rgb = v4l2::yuyv_to_rgb(data, self.format).ok_or_else(unreadable)?;
                 image::RgbImage::from_raw(self.format.width, self.format.height, rgb)
@@ -242,23 +245,22 @@ impl Webcam {
             .copied()
             .find(|(w, h)| resolution_label(*w, *h) == value)
             .ok_or_else(|| {
-                Error::Failed(format!(
-                    "This webcam does not support the resolution {value}."
-                ))
+                Error::Failed(t!("camera-webcam-unsupported-resolution", value = value))
             })?;
         let streaming = self.stream.take().is_some();
         let format = self
             .device
             .set_format(self.format.fourcc, width, height)
-            .map_err(|e| error(&e, "The webcam refused the resolution"))?;
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))?;
         self.format = format;
         if streaming {
             self.start()?;
         }
         if (format.width, format.height) != (width, height) {
-            return Err(Error::Failed(format!(
-                "The webcam chose {} instead of {value}.",
-                resolution_label(format.width, format.height)
+            return Err(Error::Failed(t!(
+                "camera-webcam-chose-resolution",
+                chosen = resolution_label(format.width, format.height),
+                value = value
             )));
         }
         Ok(())
@@ -311,14 +313,15 @@ impl Camera for Webcam {
                 Some((c.id, *raw))
             })
             .ok_or_else(|| {
-                Error::Failed(format!(
-                    "This webcam does not support {} {value}.",
-                    setting.label()
+                Error::Failed(t!(
+                    "camera-webcam-unsupported-setting",
+                    setting = setting.in_sentence(),
+                    value = value
                 ))
             })?;
         self.device
             .set_control(id, raw)
-            .map_err(|e| error(&e, "The webcam refused the setting"))
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")))
     }
 
     fn set_live_view(&mut self, on: bool) -> Result<()> {
@@ -335,11 +338,11 @@ impl Camera for Webcam {
         let stream = self
             .stream
             .as_mut()
-            .ok_or_else(|| Error::Failed("Live view is off.".into()))?;
+            .ok_or_else(|| Error::Failed(t!("camera-live-view-off")))?;
         // Older queued frames are dropped so live view never lags (CT2).
         let data = stream
             .latest_frame(FRAME_TIMEOUT)
-            .map_err(|e| error(&e, "No live view frame"))?;
+            .map_err(|e| error(&e, &t!("camera-no-live-view-frame")))?;
         let rgba = self.decode(&data)?.into_rgba8();
         Ok(Frame {
             width: rgba.width(),
@@ -355,14 +358,14 @@ impl Camera for Webcam {
         let read = |stream: &mut Stream| {
             stream
                 .next_frame(FRAME_TIMEOUT)
-                .map_err(|e| error(&e, "The webcam sent no picture"))
+                .map_err(|e| error(&e, &t!("camera-webcam-no-picture")))
         };
         if was_streaming {
             // Frames already waiting were taken before the capture was asked
             // for, possibly with the animator's hand still in the shot.
             while stream
                 .ready()
-                .map_err(|e| error(&e, "The webcam stopped"))?
+                .map_err(|e| error(&e, &t!("camera-webcam-stopped")))?
             {
                 read(stream)?;
             }
@@ -385,7 +388,7 @@ impl Camera for Webcam {
             let mut jpeg = Vec::new();
             JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), JPEG_QUALITY)
                 .encode_image(&rgb)
-                .map_err(|e| Error::Failed(format!("Could not encode the image: {e}")))?;
+                .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
             jpeg
         };
         Ok(Capture { jpeg, raw: None })
@@ -394,9 +397,13 @@ impl Camera for Webcam {
 
 fn error(e: &io::Error, context: &str) -> Error {
     if v4l2::is_disconnected(e) {
-        Error::Disconnected("The webcam was disconnected.".into())
+        Error::Disconnected(t!("camera-webcam-disconnected"))
     } else {
-        Error::Failed(format!("{context}: {e}"))
+        Error::Failed(t!(
+            "camera-error-context",
+            context = context,
+            error = e.to_string()
+        ))
     }
 }
 

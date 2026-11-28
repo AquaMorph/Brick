@@ -64,14 +64,16 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
-            Error::Config { path, message } => {
-                write!(
-                    f,
-                    "{} is not a valid config file: {message}",
-                    path.display()
-                )
-            }
+            Error::Io { path, source } => f.write_str(&t!(
+                "project-io-error",
+                path = path.display().to_string(),
+                error = source.to_string()
+            )),
+            Error::Config { path, message } => f.write_str(&t!(
+                "project-invalid-config",
+                path = path.display().to_string(),
+                error = message.as_str()
+            )),
             Error::Invalid(message) => f.write_str(message),
         }
     }
@@ -108,9 +110,11 @@ impl TryFrom<u32> for FrameRate {
         if Self::SUPPORTED.contains(&fps) {
             Ok(FrameRate(fps))
         } else {
-            Err(format!(
-                "{fps} fps is not supported, use one of {:?}",
-                Self::SUPPORTED
+            let supported: Vec<String> = Self::SUPPORTED.iter().map(u32::to_string).collect();
+            Err(t!(
+                "project-unsupported-fps",
+                fps = fps,
+                supported = supported.join(", ")
             ))
         }
     }
@@ -441,9 +445,9 @@ impl Project {
         let name = clean_name(name)?;
         let conf_path = root.join(PROJECT_CONF);
         if conf_path.exists() {
-            return Err(Error::Invalid(format!(
-                "{} already contains a project",
-                root.display()
+            return Err(Error::Invalid(t!(
+                "project-exists",
+                path = root.display().to_string()
             )));
         }
         disk::create_dir(root)?;
@@ -595,7 +599,7 @@ impl Project {
     /// Moves the scene at `from` so it ends up at position `to`.
     pub fn move_scene(&mut self, from: usize, to: usize) -> Result<()> {
         if from >= self.scenes.len() || to >= self.scenes.len() {
-            return Err(Error::Invalid("No such scene.".into()));
+            return Err(Error::Invalid(t!("project-no-scene")));
         }
         let scene = self.scenes.remove(from);
         self.scenes.insert(to, scene);
@@ -661,7 +665,7 @@ impl Project {
         if let Some(number) = take
             && self.take(id.take(number)).is_none()
         {
-            return Err(Error::Invalid("No such take.".into()));
+            return Err(Error::Invalid(t!("project-no-take")));
         }
         self.update_shot(id, |shot| shot.chosen_take = take)
     }
@@ -701,7 +705,7 @@ impl Project {
     ) -> Result<u32> {
         let shot = self
             .shot(id)
-            .ok_or_else(|| Error::Invalid("No such shot.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let number = shot.next_test;
         // Reserve the number before any file exists so a crash can never hand
         // it out twice (P5).
@@ -729,10 +733,10 @@ impl Project {
     pub fn use_test_settings(&mut self, id: ShotId, number: u32) -> Result<()> {
         let shot = self
             .shot(id)
-            .ok_or_else(|| Error::Invalid("No such shot.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let test = shot
             .test(number)
-            .ok_or_else(|| Error::Invalid("No such test shot.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-test-shot")))?;
         let mut camera = shot.camera.clone();
         for setting in Setting::ALL {
             if let Some(value) = test.camera.get(setting) {
@@ -746,7 +750,7 @@ impl Project {
     pub fn move_shot(&mut self, id: ShotId, to: usize) -> Result<()> {
         let scene = self.scene_mut(id.scene)?;
         if id.shot >= scene.shots.len() || to >= scene.shots.len() {
-            return Err(Error::Invalid("No such shot.".into()));
+            return Err(Error::Invalid(t!("project-no-shot")));
         }
         let shot = scene.shots.remove(id.shot);
         scene.shots.insert(to, shot);
@@ -762,7 +766,7 @@ impl Project {
     /// Moves a shot with all its takes to the trash (P8).
     pub fn remove_shot(&mut self, id: ShotId) -> Result<()> {
         self.shot(id)
-            .ok_or_else(|| Error::Invalid("No such shot.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         disk::move_to_trash(&self.root, &self.shot_relative(id))?;
         self.scenes[id.scene].shots.remove(id.shot);
         self.active = self.active.and_then(|mut active| {
@@ -782,7 +786,7 @@ impl Project {
     pub fn add_take(&mut self, id: ShotId) -> Result<TakeId> {
         let shot = self
             .shot(id)
-            .ok_or_else(|| Error::Invalid("No such shot.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let number = shot.next_take;
         // Reserve the number before the directory exists so a crash can never
         // hand it out twice.
@@ -820,7 +824,7 @@ impl Project {
     ) -> Result<u32> {
         let number = self
             .take(id)
-            .ok_or_else(|| Error::Invalid("No such take.".into()))?
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?
             .next_frame;
         // Reserve the number before any file exists so a crash can never hand
         // it out twice (P5).
@@ -861,7 +865,7 @@ impl Project {
     pub fn set_frames(&mut self, id: TakeId, frames: Vec<u32>) -> Result<Vec<TrashedImage>> {
         let take = self
             .take(id)
-            .ok_or_else(|| Error::Invalid("No such take.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         if take.frames == frames {
             return Ok(Vec::new());
         }
@@ -871,9 +875,9 @@ impl Project {
             .iter()
             .find(|n| !take.images.contains_key(n) && !take.frames.contains(n))
         {
-            return Err(Error::Invalid(format!(
-                "Image {} is not in this take.",
-                image_name(*n, "jpg")
+            return Err(Error::Invalid(t!(
+                "project-image-not-in-take",
+                image = image_name(*n, "jpg")
             )));
         }
         let kept: BTreeSet<u32> = frames.iter().copied().collect();
@@ -931,7 +935,7 @@ impl Project {
     /// [`Project::set_frames`].
     pub fn restore_images(&mut self, id: TakeId, trashed: &mut Vec<TrashedImage>) -> Result<()> {
         if self.take(id).is_none() {
-            return Err(Error::Invalid("No such take.".into()));
+            return Err(Error::Invalid(t!("project-no-take")));
         }
         let path = self.take_path(id);
         while let Some(image) = trashed.last_mut() {
@@ -954,7 +958,7 @@ impl Project {
         if let Some(id) = id
             && self.take(id).is_none()
         {
-            return Err(Error::Invalid("No such take.".into()));
+            return Err(Error::Invalid(t!("project-no-take")));
         }
         let previous = self.active;
         self.active = id;
@@ -968,7 +972,7 @@ impl Project {
     /// Moves a take and its frames to the trash (P8).
     pub fn remove_take(&mut self, id: TakeId) -> Result<()> {
         self.take(id)
-            .ok_or_else(|| Error::Invalid("No such take.".into()))?;
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         if self.shot(id.shot_id()).and_then(Shot::chosen_take) == Some(id.take) {
             self.update_shot(id.shot_id(), |shot| shot.chosen_take = None)?;
         }
@@ -991,7 +995,7 @@ impl Project {
     fn scene_mut(&mut self, scene: usize) -> Result<&mut Scene> {
         self.scenes
             .get_mut(scene)
-            .ok_or_else(|| Error::Invalid("No such scene.".into()))
+            .ok_or_else(|| Error::Invalid(t!("project-no-scene")))
     }
 
     fn take_mut(&mut self, id: TakeId) -> Option<&mut Take> {
@@ -1007,11 +1011,11 @@ impl Project {
     /// Applies `change` to a take after writing it to `take.conf`.
     fn update_take(&mut self, id: TakeId, change: impl FnOnce(&mut Take)) -> Result<()> {
         if self.take(id).is_none() {
-            return Err(Error::Invalid("No such take.".into()));
+            return Err(Error::Invalid(t!("project-no-take")));
         }
         let path = self.take_path(id).join(TAKE_CONF);
         let Some(take) = self.take_mut(id) else {
-            return Err(Error::Invalid("No such take.".into()));
+            return Err(Error::Invalid(t!("project-no-take")));
         };
         let old = (take.notes.clone(), take.next_frame, take.frames.clone());
         let images = take.images.clone();
@@ -1045,7 +1049,7 @@ impl Project {
     /// Applies `change` to a shot after writing it to `shot.conf`.
     fn update_shot(&mut self, id: ShotId, change: impl FnOnce(&mut Shot)) -> Result<()> {
         if self.shot(id).is_none() {
-            return Err(Error::Invalid("No such shot.".into()));
+            return Err(Error::Invalid(t!("project-no-shot")));
         }
         let path = self.root.join(self.shot_relative(id)).join(SHOT_CONF);
         let shot = &mut self.scenes[id.scene].shots[id.shot];
@@ -1213,9 +1217,9 @@ fn lock(root: &Path) -> Result<File> {
         .map_err(|e| Error::io(&path, e))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(Error::Invalid(format!(
-            "{} is already open in Brick.",
-            root.display()
+        Err(TryLockError::WouldBlock) => Err(Error::Invalid(t!(
+            "project-already-open",
+            path = root.display().to_string()
         ))),
         Err(TryLockError::Error(e)) => Err(Error::io(&path, e)),
     }
@@ -1241,11 +1245,12 @@ pub fn project_dir_name(name: &str) -> String {
 fn clean_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::Invalid("A name cannot be empty.".into()));
+        return Err(Error::Invalid(t!("project-name-empty")));
     }
     if name.chars().count() > MAX_NAME_LEN {
-        return Err(Error::Invalid(format!(
-            "A name can be at most {MAX_NAME_LEN} characters."
+        return Err(Error::Invalid(t!(
+            "project-name-too-long",
+            max = MAX_NAME_LEN
         )));
     }
     Ok(name.to_owned())

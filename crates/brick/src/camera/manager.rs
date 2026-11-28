@@ -287,9 +287,11 @@ impl Cameras {
                 }
                 match result {
                     Ok(()) => events.push(CameraEvent::SettingChanged(setting, value)),
-                    Err(e) => events.push(CameraEvent::Error(format!(
-                        "Could not set {} to {value}: {e}",
-                        setting.label()
+                    Err(e) => events.push(CameraEvent::Error(t!(
+                        "camera-set-failed",
+                        setting = setting.in_sentence(),
+                        value = value.as_str(),
+                        error = e.to_string()
                     ))),
                 }
             }
@@ -305,12 +307,18 @@ impl Cameras {
                         settings: Box::new(settings),
                         preview,
                     }),
-                    Err(e) => events.push(CameraEvent::Error(format!("The capture failed: {e}"))),
+                    Err(e) => events.push(CameraEvent::Error(t!(
+                        "camera-capture-failed",
+                        error = e.to_string()
+                    ))),
                 }
             }
             Event::Lost(error) => {
                 if self.capturing {
-                    events.push(CameraEvent::Error(format!("The capture failed: {error}")));
+                    events.push(CameraEvent::Error(t!(
+                        "camera-capture-failed",
+                        error = error.to_string()
+                    )));
                 }
                 let info = self.current().cloned();
                 self.close(Connection::None);
@@ -344,7 +352,7 @@ impl Cameras {
         let open = Box::new(move || {
             let mut backends = backends
                 .lock()
-                .map_err(|_| super::Error::Failed("The camera backend stopped.".into()))?;
+                .map_err(|_| super::Error::Failed(t!("camera-backend-stopped")))?;
             backends[backend].open(&id)
         });
         self.worker = Some(Worker::spawn(open, Arc::clone(&self.wake)));

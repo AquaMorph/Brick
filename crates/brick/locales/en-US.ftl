@@ -1,0 +1,474 @@
+# English text for Brick (L1-L6).
+#
+# This is the reference translation: it holds every key the program uses.
+# A new language is a copy of this file named by its language tag (for
+# example `de-DE.ftl`) with the text after each `=` translated, listed in
+# LANGUAGES in `src/i18n.rs`. Keys a translation leaves out are shown in
+# English.
+#
+# Values the program places into text are written `{ $name }`. Plurals use
+# Fluent selectors, for example:
+#
+#     frames = { $count ->
+#         [one] { $count } frame
+#        *[other] { $count } frames
+#     }
+#
+# See https://projectfluent.org/fluent/guide/ for the syntax.
+
+## Program
+
+app-name = Brick
+untitled-project = Untitled
+window-title-project = { $name } — Brick
+dismiss = Dismiss
+cancel = Cancel
+close = Close
+fps = { $fps } fps
+
+## Tabs (W2)
+
+tab-direct = Direct
+tab-cinematography = Cinematography
+tab-animation = Animation
+tab-export = Export
+tab-direct-summary = Break the film into scenes, shots, and takes.
+tab-cinematography-summary = Adjust camera settings and take test shots.
+tab-animation-summary = Capture and play back frames for the active take.
+tab-export-summary = Write frames out of the project.
+
+## Status bar (U3)
+
+status-camera = Camera
+status-camera-none = None connected
+status-camera-connecting = { $name } (connecting…)
+status-camera-connected = { $name } (connected)
+status-camera-lost = { $name } (disconnected)
+status-active = Active
+status-active-take = { $scene }  /  { $shot }  /  Take { $take }
+status-no-take = No take active
+status-frames = Frames
+status-frame-rate = Frame rate
+
+## Opening, creating, and copying projects (F3-F9)
+
+open-project-title = Open Project
+project-copy-name = { $name } copy
+copying-project = Copying project…
+
+## Errors shown in the main window (U5)
+
+error-read-settings = Could not read the application settings: { $error }
+error-create-menu-bar = Could not create the menu bar: { $error }
+error-open-project = Could not open the project: { $error }
+error-last-project-missing = The last project, { $path }, no longer exists.
+error-open-last-project = Could not open the last project, { $path }: { $error }
+error-save-recent = Could not save the recent projects: { $error }
+error-open-bug-report = Could not open the bug report page: { $error }
+error-not-a-project = { $path } is not a Brick project because it has no project.conf.
+error-capture-unfinished = The camera did not finish the capture before the project closed.
+error-create-project = Could not create the project: { $error }
+error-copy-stopped = The copy stopped unexpectedly.
+error-open-copied-project = Could not open the copied project: { $error }
+error-save-copy = Could not save the project as a copy: { $error }
+error-save-last-camera = Could not save the last used camera: { $error }
+error-unexpected-capture = A capture arrived that nothing was waiting for.
+error-test-shot-orphaned = The test shot was not saved because its shot no longer exists.
+error-save-test-shot = Could not save the test shot: { $error }
+error-frame-orphaned = The frame was not saved because its take no longer exists.
+error-save-frame = Could not save the frame: { $error }
+error-use-test-settings = Could not use the test shot's settings: { $error }
+error-save-camera-settings = Could not save the camera settings: { $error }
+
+## Project picker (P2)
+
+picker-new-project = New Project…
+picker-open-project = Open Project…
+picker-recent = Recent projects
+picker-no-recent = No recent projects
+picker-missing = { $path }  (missing)
+
+## New Project and Save Project As dialog (P3, F3, F6)
+
+dialog-new-title = New Project
+dialog-new-confirm = Create
+dialog-save-as-title = Save Project As
+dialog-save-as-confirm = Save Copy
+dialog-save-as-explanation = The whole project is copied and the copy is opened. The original is left unchanged.
+dialog-name = Name
+dialog-location = Location
+dialog-browse = Browse…
+dialog-choose-location = Choose a location
+dialog-frame-rate = Frame rate
+dialog-project-folder = Project folder: { $path }
+dialog-error-no-name = Enter a name for the project.
+dialog-error-no-location = Choose a location for the project.
+dialog-error-relative-location = The location must be a full path.
+dialog-error-exists = { $path } already exists.
+
+## File and Help menus (F1-F16)
+
+menu-file = File
+menu-new-project = New Project…
+menu-open-project = Open Project…
+menu-open-recent = Open Recent
+menu-save-project-as = Save Project As…
+menu-close-project = Close Project
+menu-quit = Quit
+menu-quit-brick = Quit Brick
+menu-no-recent = No Recent Projects
+menu-clear-recent = Clear Menu
+menu-recent-project = { $name }  —  { $path }
+menu-help = Help
+menu-keyboard-shortcuts = Keyboard Shortcuts
+menu-report-bug = Report a Bug…
+menu-open-log-folder = Open Log Folder
+menu-about = About Brick
+
+## Keyboard Shortcuts dialog (F13)
+
+shortcuts-title = Keyboard Shortcuts
+shortcuts-file = File
+shortcuts-file-scope = Every tab
+shortcuts-animation = Animation
+shortcuts-animation-scope = Animation tab
+shortcut-new-project = New project
+shortcut-open-project = Open project
+shortcut-save-project-as = Save project as
+shortcut-close-project = Close project
+shortcut-quit = Quit
+
+## About Brick (F16)
+
+about-version = Version { $version }
+about-description = Stop motion animation for DSLRs and webcams
+about-licence = Licence
+about-third-party = Third party components ({ $count })
+about-edsdk = Canon DSLR support uses the Canon EDSDK. This software is based in part on the work of the Independent JPEG Group.
+error-open-in-browser = Could not open { $url } in the browser: { $error }
+
+## Report a Bug and Open Log Folder (F14, F15)
+
+bug-report-what-happened = What happened
+bug-report-steps = Steps to reproduce
+bug-report-expected = What you expected
+bug-report-system = System
+bug-report-version = Brick version: { $version }
+bug-report-os = Operating system: { $os }
+error-no-log-dir = This system has no log directory.
+error-open-log-folder = Could not open the log folder { $path }: { $error }
+shortcut-capture = Capture frame
+shortcut-play-stop = Play / stop
+shortcut-previous-frame = Previous frame
+shortcut-next-frame = Next frame
+shortcut-first-frame = First frame
+shortcut-last-frame = Last frame
+shortcut-live-view = Return to live view
+shortcut-remove-frame = Remove selected frame
+shortcut-onion = Toggle onion skinning
+shortcut-loop = Toggle loop
+shortcut-high-res = Toggle high resolution playback
+shortcut-undo = Undo
+shortcut-redo = Redo
+
+## Counts and names shared by several tabs
+
+take-name = Take { $number }
+count-shots = { $count ->
+    [one] { $count } shot
+   *[other] { $count } shots
+}
+count-takes = { $count ->
+    [one] { $count } take
+   *[other] { $count } takes
+}
+count-frames = { $count ->
+    [one] { $count } frame
+   *[other] { $count } frames
+}
+# A take's running time under a minute; longer takes are shown as 1:23.4.
+duration-seconds = { $seconds } s
+
+## Direct tab (DT1-DT8)
+
+default-scene-name = Scene { $number }
+default-shot-name = Shot { $number }
+direct-scenes = Scenes
+direct-shots = Shots
+direct-takes = Takes
+direct-frames = Frames
+direct-add-scene = Add scene
+direct-add-shot = Add shot
+direct-add-shot-disabled = Select a scene to add a shot to it.
+direct-new-take = New take
+direct-no-scenes = This project has no scenes yet.
+direct-no-shots = This scene has no shots yet.
+direct-no-takes = This shot has no takes yet.
+direct-select-shot = Select a shot to see its takes.
+direct-no-frames = No frames
+direct-badge-active = ACTIVE
+direct-badge-chosen = CHOSEN
+direct-make-active = Make active
+direct-make-active-hint = Capture and playback work on the active take.
+direct-active-take = Active take
+direct-mark-chosen = Mark as chosen take
+direct-clear-chosen = Clear chosen take
+direct-chosen-hint = Export uses the chosen take of each shot.
+direct-chosen-take = Chosen take
+direct-none = None
+direct-project = Project
+direct-frame-rate = Frame rate
+direct-location = Location
+direct-select-something = Select a scene, shot, or take to edit it.
+direct-scene-number = Scene { $number }
+direct-shot-number = Shot { $scene }.{ $shot }
+direct-duration = Duration
+direct-notes = Notes
+direct-move-up = Move up
+direct-move-down = Move down
+direct-remove-scene = Remove scene…
+direct-remove-shot = Remove shot…
+direct-remove-take = Remove take…
+error-save-changes = Could not save changes: { $error }
+
+## Removing a scene, shot, or take (DT7, P8)
+
+remove-scene-title = Remove scene “{ $name }”?
+remove-scene-body = The scene, its { $shots ->
+    [one] { $shots } shot
+   *[other] { $shots } shots
+}, and all of their takes move to the project trash.
+remove-shot-title = Remove shot “{ $name }”?
+remove-shot-body = The shot and its { $takes ->
+    [one] { $takes } take
+   *[other] { $takes } takes
+} move to the project trash.
+remove-take-title = Remove take { $number }?
+remove-take-body = The take and its { $frames ->
+    [one] { $frames } frame
+   *[other] { $frames } frames
+} move to the project trash.
+remove-trash-note = Nothing is deleted until the trash is emptied.
+remove-confirm = Move to trash
+loading = Loading…
+
+## Camera settings (CT1, C10)
+
+setting-resolution = Resolution
+setting-shutter-speed = Shutter speed
+setting-aperture = Aperture
+setting-iso = ISO
+setting-gain = Gain
+setting-white-balance = White balance
+setting-focus = Focus
+# The setting's name in the middle of a sentence, such as "Drag to change
+# shutter speed."
+setting-resolution-in-sentence = resolution
+setting-shutter-speed-in-sentence = shutter speed
+setting-aperture-in-sentence = aperture
+setting-iso-in-sentence = ISO
+setting-gain-in-sentence = gain
+setting-white-balance-in-sentence = white balance
+setting-focus-in-sentence = focus
+
+## Cinematography tab (CT1-CT11)
+
+cine-live-view = Live view
+cine-compare = Compare
+cine-compare-hint = Show the selected test shot beside live view.
+cine-compare-disabled = Select a test shot to compare it with live view.
+cine-zoom = Zoom
+cine-zoom-fit = Fit
+cine-zoom-level = { $level }×
+cine-thirds = Thirds
+cine-center = Center
+cine-no-guide = No guide
+cine-test-unreadable = Could not show test shot { $number }
+cine-test-shots = Test shots
+cine-test-shots-no-take = Make a take active on the Direct tab to see its shot's test shots.
+cine-test-shots-none = No test shots yet. Test shots are for checking light and exposure; they never become part of a take.
+cine-unreadable = Unreadable
+cine-camera-settings = Camera settings
+cine-settings-no-camera = Connect a camera to change its settings.
+cine-image = Image
+cine-settings-no-take = Make a take active on the Direct tab to change settings.
+cine-settings-saved = Saved with the shot. Every take of this shot uses these settings.
+cine-test-shot = Test shot
+cine-capturing = Capturing…
+cine-take-test-shot = Take test shot
+cine-take-test-shot-disabled = Needs a connected camera and an active take.
+cine-test-shot-saved = Saved in the shot's tests folder, never in a take.
+cine-iso-value = ISO { $value }
+cine-ev = { $stops } EV
+cine-ev-unknown = — EV
+cine-ev-hint = Exposure compared with the shot. Click to make this 0 EV.
+cine-ruler-locked = { $setting } is locked.
+cine-ruler-drag = Drag to change { $setting }.
+cine-ruler-trade = Drag to trade { $first } and { $second } at the same exposure.
+cine-ruler-auto = Auto
+cine-lock = Lock { $setting } so the other two trade without changing the exposure
+cine-unlock = Unlock { $setting }
+cine-camera = Camera
+cine-no-camera = No camera
+cine-no-cameras = No cameras detected
+cine-choose-camera = Choose a camera
+cine-connecting = Connecting…
+cine-connected = Connected
+cine-disconnected = Disconnected: { $reason }
+cine-test-shot-number = Test shot { $number }
+cine-test-no-settings = No camera settings were recorded with this test shot.
+cine-test-shot-uses = The shot uses { $value }.
+cine-test-shot-uses-camera = The shot uses the camera's value.
+cine-use-settings = Use these settings
+cine-use-settings-hint = Make these the shot's settings and set the camera to them.
+cine-use-settings-disabled = The shot already uses these settings.
+cine-setting-value = { $setting }: { $value }
+cine-pane-live = LIVE
+cine-pane-test = TEST { $number }
+cine-live-no-camera = No camera connected
+cine-live-no-camera-detail = Choose a camera from the list on the right.
+cine-live-lost = { $name } is disconnected
+cine-live-lost-detail = { $reason } Brick reconnects when the camera is available.
+
+## Camera errors (C6, C7, U5)
+
+camera-error = { $error }.
+camera-error-context = { $context }: { $error }
+camera-set-failed = Could not set { $setting } to { $value }: { $error }
+camera-capture-failed = The capture failed: { $error }
+camera-backend-stopped = The camera backend stopped.
+camera-not-connected = The camera is not connected.
+camera-disconnected = The camera was disconnected.
+camera-unsupported-setting = This camera does not offer { $setting } { $value }.
+camera-live-view-off = Live view is off.
+camera-no-live-view-frame = No live view frame
+camera-unreadable-live-view = Unreadable live view frame: { $error }
+camera-no-jpeg-quality = The camera is set to save no JPEG. Set its image quality to JPEG or RAW+JPEG.
+camera-no-jpeg = The camera sent no JPEG.
+camera-encode-failed = Could not encode the image: { $error }
+camera-webcam-not-connected = The webcam is not connected.
+camera-webcam-disconnected = The webcam was disconnected.
+camera-webcam-open-failed = Could not open the webcam
+camera-webcam-start-failed = Could not start the webcam
+camera-webcam-stop-failed = Could not stop the webcam
+camera-webcam-stopped = The webcam stopped
+camera-webcam-not-streaming = The webcam is not streaming.
+camera-webcam-no-picture = The webcam sent no picture
+camera-webcam-unreadable-frame = The webcam sent an unreadable frame.
+camera-webcam-unreadable-frame-error = The webcam sent an unreadable frame: { $error }
+camera-webcam-unsupported-resolution = This webcam does not support the resolution { $value }.
+camera-webcam-refused-resolution = The webcam refused the resolution
+camera-webcam-chose-resolution = The webcam chose { $chosen } instead of { $value }.
+camera-webcam-unsupported-setting = This webcam does not support { $setting } { $value }.
+camera-webcam-refused-setting = The webcam refused the setting
+camera-webcam-no-format = the webcam sends no picture format Brick can read
+camera-webcam-refused-format = the webcam would not send { $format }
+camera-webcam-short-answer = the webcam sent a short answer
+camera-webcam-no-control = the webcam does not have this control
+camera-simulated-name = Simulated camera
+camera-simulated-missing = No simulated camera called { $id }.
+camera-simulated-unsupported = The simulated camera does not support { $setting } { $value }.
+camera-simulated-wrong-size = The simulated image has the wrong size.
+
+## Canon DSLRs (C3)
+
+canon-not-installed = This build of Brick has no Canon DSLR support.
+canon-stopped = The Canon SDK stopped: { $reason }.
+canon-timeout = The camera did not answer in time.
+canon-busy = The camera is busy.
+canon-in-use = The camera is in use by another program, such as EOS Utility or Image Capture.
+canon-focus-failed = The camera could not focus.
+canon-mirror-locked = The camera's mirror is locked up.
+canon-cleaning-sensor = The camera is cleaning its sensor.
+canon-no-card = The camera needs a memory card to take pictures.
+canon-card-problem = The camera's memory card has a problem.
+canon-card-locked = The camera's memory card is write protected.
+canon-no-lens = No lens is attached to the camera.
+canon-sdk-error = Canon SDK error { $code }.
+
+## Animation tab (AT1-AT13)
+
+anim-no-take = Make a take active on the Direct tab to animate it.
+anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
+anim-play = Play
+anim-stop = Stop
+anim-play-hint = Play or stop  (Space)
+anim-loop = Loop
+anim-loop-hint = Play over and over  (L)
+anim-last = Last
+anim-last-hint = Play only the most recent frames
+# Follows a number the user types, such as "12 frames".
+anim-frames-suffix = { " " }frames
+anim-high-res = High resolution
+anim-high-res-hint = Play the captured images instead of the live view frames  (H)
+anim-onion = Onion skin
+anim-onion-hint = Show earlier frames over live view  (O)
+anim-onion-frames-hint = How many earlier frames to show
+anim-opacity = Opacity
+anim-capture = Capture
+anim-capturing = Capturing…
+anim-capture-hint = Capture a frame at the capture point  (Enter)
+anim-capture-disabled = Needs a connected camera.
+anim-missing-frame = Missing frame
+anim-missing-frame-detail = This frame's image could not be read.
+anim-frame-unreadable = Could not show frame { $frame }
+anim-preparing = Preparing playback  { $done } / { $total }
+anim-no-live-view = No live view
+anim-no-live-view-detail = Choose a camera on the Cinematography tab.
+anim-tag-play-frame = PLAY  ·  { $frame }  ·  { $fps } fps
+anim-tag-play-live = PLAY  ·  LIVE  ·  { $fps } fps
+anim-tag-frame = FRAME { $frame } / { $total }
+anim-tag-hold = HOLD
+anim-tag-live = LIVE
+anim-tag-capturing = CAPTURING
+anim-tag-inserts-at = INSERTS AT { $frame }
+anim-timeline = Timeline
+anim-timeline-summary = { $frames ->
+    [one] { $frames } frame
+   *[other] { $frames } frames
+}  ·  { $seconds } s
+anim-undo = Undo
+anim-redo = Redo
+anim-shortcut-hint = { $action }  ({ $shortcut })
+anim-hold = Hold
+anim-hold-hint = Show this frame one frame longer without copying the image
+anim-move-left = Move left
+anim-move-left-hint = Move this frame one place earlier
+anim-move-right = Move right
+anim-move-right-hint = Move this frame one place later
+anim-remove = Remove
+anim-remove-hint = Move this frame to the project trash  (Delete)
+anim-capture-at-end = Capture at end
+anim-capture-at-end-hint = New frames go after the last frame
+anim-capturing-before = Capturing before frame { $frame }
+anim-capturing-at-end = Capturing at the end
+anim-hold-frame = Hold frame
+anim-capture-after = Capture after this frame
+anim-remove-frame = Remove frame
+anim-no-frames = No frames yet. Press Enter to capture the first one.
+anim-live-card-hint = Live view. The next capture goes here.
+anim-missing = Missing
+anim-card-hold = { $frame }  HOLD
+anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it, right click for more.
+anim-gap-hint = Capture new frames here
+error-change-frames = Could not change the frames: { $error }
+error-undo = Could not undo: { $error }
+error-redo = Could not redo: { $error }
+error-history-out-of-date = the take was changed in a way the history does not know about.
+
+## Project errors (P1-P16)
+
+project-io-error = { $path }: { $error }
+project-invalid-config = { $path } is not a valid config file: { $error }
+project-unsupported-fps = { $fps } fps is not supported, use one of { $supported }
+project-exists = { $path } already contains a project
+project-already-open = { $path } is already open in Brick.
+project-already-exists = already exists
+project-no-parent = { $path } has no parent folder.
+project-no-scene = No such scene.
+project-no-shot = No such shot.
+project-no-take = No such take.
+project-no-test-shot = No such test shot.
+project-image-not-in-take = Image { $image } is not in this take.
+project-name-empty = A name cannot be empty.
+project-name-too-long = A name can be at most { $max } characters.

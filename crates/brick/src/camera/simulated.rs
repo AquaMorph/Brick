@@ -62,13 +62,13 @@ impl Backend for SimulatedBackend {
     fn detect(&mut self) -> Vec<CameraInfo> {
         vec![CameraInfo {
             id: ID.into(),
-            name: "Simulated camera".into(),
+            name: t!("camera-simulated-name"),
         }]
     }
 
     fn open(&mut self, id: &str) -> Result<Box<dyn Camera>> {
         if id != ID {
-            return Err(Error::Failed(format!("No simulated camera called {id}.")));
+            return Err(Error::Failed(t!("camera-simulated-missing", id = id)));
         }
         Ok(Box::new(SimulatedCamera::new()))
     }
@@ -153,9 +153,10 @@ impl Camera for SimulatedCamera {
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
         let unsupported = || {
-            Error::Failed(format!(
-                "The simulated camera does not support {} {value}.",
-                setting.label()
+            Error::Failed(t!(
+                "camera-simulated-unsupported",
+                setting = setting.in_sentence(),
+                value = value
             ))
         };
         if setting == Setting::Resolution {
@@ -214,11 +215,11 @@ impl Camera for SimulatedCamera {
         let rgba = render(width, height, self.gain(), Some(self.time()));
         let rgb = image::RgbaImage::from_raw(width, height, rgba)
             .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
-            .ok_or_else(|| Error::Failed("The simulated image has the wrong size.".into()))?;
+            .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
         let mut jpeg = Vec::new();
         JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 90)
             .encode_image(&rgb)
-            .map_err(|e| Error::Failed(format!("Could not encode the image: {e}")))?;
+            .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
         Ok(Capture { jpeg, raw: None })
     }
 }

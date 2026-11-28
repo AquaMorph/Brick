@@ -57,25 +57,19 @@ impl ProjectDialog {
     pub fn show(&mut self, ctx: &egui::Context) -> Option<DialogResult> {
         let mut result = None;
         let (title, confirm) = match self.kind {
-            DialogKind::New => ("New Project", "Create"),
-            DialogKind::SaveAs => ("Save Project As", "Save Copy"),
+            DialogKind::New => (t!("dialog-new-title"), t!("dialog-new-confirm")),
+            DialogKind::SaveAs => (t!("dialog-save-as-title"), t!("dialog-save-as-confirm")),
         };
         let modal = egui::Modal::new(egui::Id::unique("project_dialog")).show(ctx, |ui| {
             ui.set_width(480.0);
             ui.label(RichText::new(title).size(17.0).strong());
             if self.kind == DialogKind::SaveAs {
                 ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "The whole project is copied and the copy is opened. \
-                         The original is left unchanged.",
-                    )
-                    .color(theme::TEXT_DIM),
-                );
+                ui.label(RichText::new(t!("dialog-save-as-explanation")).color(theme::TEXT_DIM));
             }
             ui.add_space(12.0);
 
-            ui.label("Name");
+            ui.label(t!("dialog-name"));
             let name = ui.add(
                 egui::TextEdit::singleline(&mut self.name)
                     .char_limit(MAX_NAME_LEN)
@@ -86,7 +80,7 @@ impl ProjectDialog {
             }
             ui.add_space(8.0);
 
-            ui.label("Location");
+            ui.label(t!("dialog-location"));
             ui.horizontal(|ui| {
                 let browse_width = 90.0;
                 ui.add(
@@ -94,10 +88,13 @@ impl ProjectDialog {
                         .desired_width(ui.available_width() - browse_width - 8.0),
                 );
                 if ui
-                    .add(egui::Button::new("Browse…").min_size(Vec2::new(browse_width, 0.0)))
+                    .add(
+                        egui::Button::new(t!("dialog-browse"))
+                            .min_size(Vec2::new(browse_width, 0.0)),
+                    )
                     .clicked()
                 {
-                    let mut picker = rfd::FileDialog::new().set_title("Choose a location");
+                    let mut picker = rfd::FileDialog::new().set_title(t!("dialog-choose-location"));
                     if Path::new(&self.location).is_dir() {
                         picker = picker.set_directory(&self.location);
                     }
@@ -109,7 +106,7 @@ impl ProjectDialog {
 
             if self.kind == DialogKind::New {
                 ui.add_space(8.0);
-                ui.label("Frame rate");
+                ui.label(t!("dialog-frame-rate"));
                 egui::ComboBox::from_id_salt("project_dialog_fps")
                     .selected_text(fps_label(self.frame_rate))
                     .show_ui(ui, |ui| {
@@ -125,8 +122,11 @@ impl ProjectDialog {
             let dest = self.dest();
             if let Ok(dest) = &dest {
                 ui.label(
-                    RichText::new(format!("Project folder: {}", dest.display()))
-                        .color(theme::TEXT_DIM),
+                    RichText::new(t!(
+                        "dialog-project-folder",
+                        path = dest.display().to_string()
+                    ))
+                    .color(theme::TEXT_DIM),
                 );
             }
             if let Some(error) = &self.error {
@@ -153,7 +153,7 @@ impl ProjectDialog {
                     }
                 }
                 if ui
-                    .add(egui::Button::new("Cancel").min_size(Vec2::new(90.0, 30.0)))
+                    .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
                     .clicked()
                 {
                     result = Some(DialogResult::Cancel);
@@ -171,23 +171,23 @@ impl ProjectDialog {
     fn dest(&self) -> Result<PathBuf, String> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err("Enter a name for the project.".into());
+            return Err(t!("dialog-error-no-name"));
         }
         let location = Path::new(self.location.trim());
         if location.as_os_str().is_empty() {
-            return Err("Choose a location for the project.".into());
+            return Err(t!("dialog-error-no-location"));
         }
         if !location.is_absolute() {
-            return Err("The location must be a full path.".into());
+            return Err(t!("dialog-error-relative-location"));
         }
         let dest = location.join(project_dir_name(name));
         if dest.exists() {
-            return Err(format!("{} already exists.", dest.display()));
+            return Err(t!("dialog-error-exists", path = dest.display().to_string()));
         }
         Ok(dest)
     }
 }
 
 fn fps_label(rate: FrameRate) -> String {
-    format!("{} fps", rate.fps())
+    t!("fps", fps = rate.fps())
 }

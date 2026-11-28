@@ -11,21 +11,21 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
     let width = 520.0_f32.min(ui.available_width() - 32.0);
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.18);
-        ui.label(RichText::new("Brick").size(28.0).strong());
+        ui.label(RichText::new(t!("app-name")).size(28.0).strong());
         ui.add_space(24.0);
 
         ui.allocate_ui(Vec2::new(width, ui.available_height()), |ui| {
             ui.set_width(width);
             ui.horizontal(|ui| {
                 let half = Vec2::new((width - ui.spacing().item_spacing.x) / 2.0, 36.0);
-                let new = egui::Button::new(RichText::new("New Project…").strong())
+                let new = egui::Button::new(RichText::new(t!("picker-new-project")).strong())
                     .fill(theme::BRICK)
                     .min_size(half);
                 if ui.add(new).clicked() {
                     action = Some(FileAction::New);
                 }
                 if ui
-                    .add(egui::Button::new("Open Project…").min_size(half))
+                    .add(egui::Button::new(t!("picker-open-project")).min_size(half))
                     .clicked()
                 {
                     action = Some(FileAction::Open);
@@ -33,10 +33,10 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
             });
 
             ui.add_space(24.0);
-            ui.label(RichText::new("Recent projects").color(theme::TEXT_DIM));
+            ui.label(RichText::new(t!("picker-recent")).color(theme::TEXT_DIM));
             ui.add_space(4.0);
             if recent.is_empty() {
-                ui.label(RichText::new("No recent projects").color(theme::TEXT_DIM));
+                ui.label(RichText::new(t!("picker-no-recent")).color(theme::TEXT_DIM));
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for project in recent {
@@ -55,7 +55,7 @@ fn recent_row(ui: &mut egui::Ui, project: &RecentProject, width: f32) -> Option<
     let path = if exists {
         project.path.display().to_string()
     } else {
-        format!("{}  (missing)", project.path.display())
+        t!("picker-missing", path = project.path.display().to_string())
     };
     let mut text = egui::text::LayoutJob::default();
     text.append(
