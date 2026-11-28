@@ -69,7 +69,7 @@ impl HelpDialog {
                 close = close_button(ui);
             }
             HelpDialog::About => {
-                ui.set_width(520.0);
+                ui.set_width(600.0);
                 if let Err(e) = about(ui) {
                     error = Some(e);
                 }
@@ -128,77 +128,131 @@ fn shortcuts(ui: &mut egui::Ui) {
     }
 }
 
+/// Which list About Brick shows below its header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum AboutSection {
+    #[default]
+    Licence,
+    ThirdParty,
+}
+
+/// Size the icon is drawn at in About Brick, in points.
+const ABOUT_ICON_SIZE: f32 = 72.0;
+/// Height of the licence and third party list, so switching between them
+/// does not resize the dialog.
+const ABOUT_LIST_HEIGHT: f32 = 260.0;
+
 /// The version, licences, and repository link (F16).
 fn about(ui: &mut egui::Ui) -> Result<(), String> {
     let mut result = Ok(());
-    ui.label(RichText::new(t!("app-name")).size(22.0).strong());
-    ui.label(RichText::new(t!("about-version", version = VERSION)).color(theme::TEXT_DIM));
-    ui.add_space(4.0);
-    ui.label(t!("about-description"));
-    if ui.link(REPOSITORY).clicked() {
-        result = open_external(REPOSITORY).map_err(|e| {
-            t!(
-                "error-open-in-browser",
-                url = REPOSITORY,
-                error = e.to_string()
-            )
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Image::new(&about_icon(ui.ctx()))
+                .fit_to_exact_size(egui::Vec2::splat(ABOUT_ICON_SIZE)),
+        );
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(t!("app-name")).size(26.0).strong());
+            ui.label(RichText::new(t!("about-version", version = VERSION)).color(theme::TEXT_DIM));
+            ui.add_space(6.0);
+            ui.label(t!("about-description"));
+            let shown = REPOSITORY.trim_start_matches("https://");
+            if ui.link(shown).on_hover_text(REPOSITORY).clicked() {
+                result = open_external(REPOSITORY).map_err(|e| {
+                    t!(
+                        "error-open-in-browser",
+                        url = REPOSITORY,
+                        error = e.to_string()
+                    )
+                });
+            }
         });
-    }
+    });
 
-    ui.add_space(12.0);
-    egui::CollapsingHeader::new(t!("about-licence"))
-        .default_open(true)
+    ui.add_space(16.0);
+    let id = egui::Id::unique("about_section");
+    let mut section: AboutSection = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let third_party = t!("about-third-party", count = THIRD_PARTY.lines().count());
+        for (value, label) in [
+            (AboutSection::Licence, t!("about-licence")),
+            (AboutSection::ThirdParty, third_party),
+        ] {
+            if ui.selectable_label(section == value, label).clicked() {
+                section = value;
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, section));
+    ui.add_space(4.0);
+
+    egui::Frame::new()
+        .fill(theme::BACKGROUND)
+        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .inner_margin(12.0)
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
-                .id_salt("licence")
-                .max_height(160.0)
-                .show(ui, |ui| ui.label(RichText::new(LICENCE).small()));
-        });
-    egui::CollapsingHeader::new(t!("about-third-party", count = THIRD_PARTY.lines().count())).show(
-        ui,
-        |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("third_party")
-                .max_height(220.0)
-                .show(ui, |ui| {
-                    egui::Grid::new("third_party_grid")
-                        .num_columns(2)
-                        .spacing([24.0, 2.0])
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for line in THIRD_PARTY.lines() {
-                                let mut parts = line.split('\t');
-                                let (name, version, licence) =
-                                    (parts.next(), parts.next(), parts.next());
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} {}",
-                                        name.unwrap_or_default(),
-                                        version.unwrap_or_default()
-                                    ))
-                                    .small(),
-                                );
-                                ui.label(
-                                    RichText::new(licence.unwrap_or_default())
-                                        .small()
-                                        .color(theme::TEXT_DIM),
-                                );
-                                ui.end_row();
-                            }
-                        });
+                .id_salt(("about_list", section))
+                .auto_shrink(false)
+                .max_height(ABOUT_LIST_HEIGHT)
+                .show(ui, |ui| match section {
+                    AboutSection::Licence => {
+                        for paragraph in paragraphs(LICENCE) {
+                            ui.label(paragraph);
+                            ui.add_space(8.0);
+                        }
+                    }
+                    AboutSection::ThirdParty => third_party_list(ui),
                 });
-        },
-    );
+        });
+
     if brick_edsdk::AVAILABLE {
         // Required wherever the EDSDK libraries ship (docs/edsdk.md).
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(t!("about-edsdk"))
-                .small()
-                .color(theme::TEXT_DIM),
-        );
+        ui.add_space(12.0);
+        ui.label(RichText::new(t!("about-edsdk")).color(theme::TEXT_DIM));
     }
     result
+}
+
+/// Every bundled component's name, version, and licence (F16).
+fn third_party_list(ui: &mut egui::Ui) {
+    egui::Grid::new("third_party_grid")
+        .num_columns(3)
+        .spacing([24.0, 6.0])
+        .striped(true)
+        .show(ui, |ui| {
+            for line in THIRD_PARTY.lines() {
+                let mut parts = line.split('\t');
+                ui.label(parts.next().unwrap_or_default());
+                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::TEXT_DIM));
+                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::TEXT_DIM));
+                ui.end_row();
+            }
+        });
+}
+
+/// The program icon (U7) as a texture, made once and kept for the session.
+fn about_icon(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::unique("about_icon");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    // Twice the drawn size so it stays sharp on high DPI displays (U4).
+    let size = (ABOUT_ICON_SIZE * 2.0) as u32;
+    let image =
+        egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], &crate::icon::rgba(size));
+    let texture = ctx.load_texture("about_icon", image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
+/// Text hard wrapped into lines, as paragraphs that wrap to the dialog's
+/// width instead.
+fn paragraphs(text: &str) -> Vec<String> {
+    text.split("\n\n")
+        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|p| !p.is_empty())
+        .collect()
 }
 
 /// Opens the new issue page with the version and operating system filled in
@@ -368,6 +422,15 @@ mod tests {
             assert_eq!(line.split('\t').count(), 3, "{line}");
         }
         assert!(!THIRD_PARTY.lines().any(|l| l.starts_with("brick\t")));
+    }
+
+    #[test]
+    fn licence_is_reflowed_into_paragraphs() {
+        assert_eq!(
+            paragraphs("MIT License\n\nPermission is\ngranted.\n\n\nEnd\n"),
+            ["MIT License", "Permission is granted.", "End"]
+        );
+        assert!(paragraphs(LICENCE).len() > 2);
     }
 
     #[test]
