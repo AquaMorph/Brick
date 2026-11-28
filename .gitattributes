@@ -1,0 +1,2 @@
+# Linux packaging assets ship as is, so keep them LF on every checkout.
+*.desktop text eol=lf
