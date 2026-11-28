@@ -9,11 +9,10 @@
 //! devices, such as built in cameras, only offer the resolution; their
 //! automatic settings are locked once they have settled instead.
 
-use std::io::{self, Cursor};
+use std::io;
 use std::time::Duration;
 
 use brick_avfoundation::{self as avf, Device};
-use image::codecs::jpeg::JpegEncoder;
 
 use super::uvc::{self, Uvc};
 use super::webcam;
@@ -30,7 +29,6 @@ const WARM_UP_FRAMES: usize = 3;
 const SETTLE_FRAMES: usize = 15;
 /// A mean brightness below this is a black frame.
 const BLACK: f64 = 3.0;
-const JPEG_QUALITY: u8 = 95;
 
 pub struct AvFoundationBackend;
 
@@ -212,7 +210,7 @@ impl Webcam {
                 Err(_) => break,
             }
         }
-        last.map(|image| mean_brightness(&image.rgba))
+        last.map(|image| webcam::mean_brightness(&image.rgba))
     }
 
     fn set_resolution(&mut self, value: &str) -> Result<()> {
@@ -332,13 +330,7 @@ impl Camera for Webcam {
         }
         let image = result?;
 
-        let rgb = image::RgbaImage::from_raw(image.width, image.height, image.rgba)
-            .map(|rgba| image::DynamicImage::ImageRgba8(rgba).into_rgb8())
-            .ok_or_else(|| Error::Failed(t!("camera-webcam-unreadable-frame")))?;
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), JPEG_QUALITY)
-            .encode_image(&rgb)
-            .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
+        let jpeg = webcam::jpeg(image.width, image.height, image.rgba)?;
         Ok(Capture { jpeg, raw: None })
     }
 }
@@ -356,21 +348,6 @@ impl Webcam {
         }
         read()
     }
-}
-
-/// The mean of the colour channels of RGBA pixels, from a sample of them;
-/// plenty to tell a black frame from a picture.
-fn mean_brightness(rgba: &[u8]) -> f64 {
-    let (sum, count) = rgba.as_chunks::<4>().0.iter().step_by(61).fold(
-        (0u64, 0u64),
-        |(sum, count), [r, g, b, _]| {
-            (
-                sum + u64::from(*r) + u64::from(*g) + u64::from(*b),
-                count + 3,
-            )
-        },
-    );
-    sum as f64 / count.max(1) as f64
 }
 
 fn error(e: &io::Error, context: &str) -> Error {
@@ -399,14 +376,5 @@ mod tests {
         });
         assert_eq!(info.id, "avfoundation:0x1234");
         assert_eq!(info.name, "USB Camera");
-    }
-
-    #[test]
-    fn black_frames_are_dark() {
-        let black = vec![0u8; 64 * 64 * 4];
-        assert_eq!(mean_brightness(&black), 0.0);
-        let grey: Vec<u8> = [128, 128, 128, 255].repeat(64 * 64);
-        assert_eq!(mean_brightness(&grey), 128.0);
-        assert_eq!(mean_brightness(&[]), 0.0);
     }
 }

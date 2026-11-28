@@ -4,6 +4,8 @@
 //! can pick from.
 
 use super::Setting;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use super::{Error, Result};
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
@@ -55,6 +57,53 @@ pub fn nearest(choices: &[(String, i32)], value: i32) -> Option<&str> {
         .iter()
         .min_by_key(|(_, v)| (i64::from(*v) - i64::from(value)).abs())
         .map(|(label, _)| label.as_str())
+}
+
+/// Shutter speed labels for an exposure time given as a power of two in
+/// seconds, as Windows webcams give it: -6 is 1/64 s, shown as 1/60. Each
+/// offered shutter speed is one stop from the next, so each is one step.
+#[cfg(any(target_os = "windows", test))]
+pub fn log2_exposure_choices(range: Range) -> Vec<(String, i32)> {
+    SHUTTER_SPEEDS
+        .iter()
+        .map(|(label, seconds)| ((*label).to_owned(), seconds.log2().round() as i32))
+        .filter(|(_, power)| {
+            (range.minimum..=range.maximum).contains(power)
+                && (power - range.minimum) % range.step.max(1) == 0
+        })
+        .collect()
+}
+
+/// The mean of the colour channels of RGBA pixels, from a sample of them;
+/// plenty to tell a black frame from a picture (C8).
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+pub fn mean_brightness(rgba: &[u8]) -> f64 {
+    let (sum, count) = rgba.as_chunks::<4>().0.iter().step_by(61).fold(
+        (0u64, 0u64),
+        |(sum, count), [r, g, b, _]| {
+            (
+                sum + u64::from(*r) + u64::from(*g) + u64::from(*b),
+                count + 3,
+            )
+        },
+    );
+    sum as f64 / count.max(1) as f64
+}
+
+/// A webcam frame as a JPEG, for a capture.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
+    use image::codecs::jpeg::JpegEncoder;
+
+    const QUALITY: u8 = 95;
+    let rgb = image::RgbaImage::from_raw(width, height, rgba)
+        .map(|rgba| image::DynamicImage::ImageRgba8(rgba).into_rgb8())
+        .ok_or_else(|| Error::Failed(t!("camera-webcam-unreadable-frame")))?;
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(std::io::Cursor::new(&mut jpeg), QUALITY)
+        .encode_image(&rgb)
+        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
+    Ok(jpeg)
 }
 
 fn exposure_choices(range: Range) -> Vec<(String, i32)> {
@@ -129,6 +178,31 @@ mod tests {
             labels,
             ["1/1000", "1/500", "1/250", "1/125", "1/60", "1/30"]
         );
+    }
+
+    #[test]
+    fn log2_exposure_offers_one_shutter_speed_per_stop() {
+        // -13 to -1, as on a common Windows laptop webcam.
+        let choices = log2_exposure_choices(range(-13, -1, 1));
+        let labels: Vec<&str> = choices.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "1/4000", "1/2000", "1/1000", "1/500", "1/250", "1/125", "1/60", "1/30", "1/15",
+                "1/8", "1/4", "1/2"
+            ]
+        );
+        assert_eq!(choices[6], ("1/60".to_owned(), -6));
+        assert_eq!(log2_exposure_choices(range(-8, -4, 2)).len(), 3);
+    }
+
+    #[test]
+    fn black_frames_are_dark() {
+        let black = vec![0u8; 64 * 64 * 4];
+        assert_eq!(mean_brightness(&black), 0.0);
+        let grey: Vec<u8> = [128, 128, 128, 255].repeat(64 * 64);
+        assert_eq!(mean_brightness(&grey), 128.0);
+        assert_eq!(mean_brightness(&[]), 0.0);
     }
 
     #[test]

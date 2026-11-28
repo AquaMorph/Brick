@@ -456,6 +456,7 @@ version = "2026.11.0"
 dependencies = [
  "brick-avfoundation",
  "brick-edsdk",
+ "brick-mediafoundation",
  "brick-v4l2",
  "directories",
  "eframe",
@@ -490,6 +491,13 @@ dependencies = [
 [[package]]
 name = "brick-edsdk"
 version = "2026.11.0"
+
+[[package]]
+name = "brick-mediafoundation"
+version = "2026.11.0"
+dependencies = [
+ "windows",
+]
 
 [[package]]
 name = "brick-v4l2"

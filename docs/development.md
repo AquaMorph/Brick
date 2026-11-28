@@ -66,6 +66,7 @@ DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10)
 | `crates/brick` | The program: UI, projects, and the camera abstraction (`src/camera/`). No `unsafe` code is allowed here (R4). |
 | `crates/brick-v4l2` | Safe wrapper around V4L2 for Linux webcams. |
 | `crates/brick-avfoundation` | Safe wrapper around AVFoundation for macOS webcams. |
+| `crates/brick-mediafoundation` | Safe wrapper around Media Foundation for Windows webcams. |
 | `crates/brick-edsdk` | Safe wrapper around the Canon EDSDK, built empty when the SDK is not installed. |
 | `crates/brick/locales` | Translation files (L2). All user visible text lives here, never in code (L1). |
 | `xtask` | Development tasks, run with `cargo xtask <task>` (B1). |

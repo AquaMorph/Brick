@@ -10,13 +10,15 @@ mod avfoundation;
 mod canon;
 pub mod exposure;
 pub mod manager;
+#[cfg(target_os = "windows")]
+mod mediafoundation;
 #[cfg(debug_assertions)]
 mod simulated;
 #[cfg(target_os = "macos")]
 mod uvc;
 #[cfg(target_os = "linux")]
 mod v4l2;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod webcam;
 mod worker;
 
@@ -139,7 +141,12 @@ impl CameraSettings {
 }
 
 /// The label of a resolution setting.
-#[cfg(any(target_os = "linux", target_os = "macos", debug_assertions))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    debug_assertions
+))]
 pub fn resolution_label(width: u32, height: u32) -> String {
     format!("{width}x{height}")
 }
@@ -236,6 +243,8 @@ pub fn backends() -> Vec<Box<dyn Backend>> {
     backends.push(Box::new(v4l2::V4l2Backend));
     #[cfg(target_os = "macos")]
     backends.push(Box::new(avfoundation::AvFoundationBackend));
+    #[cfg(target_os = "windows")]
+    backends.push(Box::new(mediafoundation::MediaFoundationBackend));
     // R11: without the EDSDK, DSLR support is left out.
     if brick_edsdk::AVAILABLE {
         backends.push(Box::new(canon::CanonBackend));
