@@ -326,6 +326,9 @@ impl CinematographyTab {
             };
             if let Some(frame) = shown {
                 self.overlays(ui.painter(), frame);
+                if matches!(pane, Pane::Live) {
+                    theme::live_border(ui.painter(), frame);
+                }
                 pane_label(ui.painter(), rect, pane, self.zoom);
                 if response.hover_pos().is_some_and(|p| frame.contains(p)) {
                     hovered_frame = Some(frame);

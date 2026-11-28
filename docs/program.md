@@ -180,6 +180,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **U3** — The main window has the File and Help menus (F1, F11) and tab bar at the top and a status bar at the bottom. The status bar shows the active camera and its connection state, the active scene/shot/take, the project frame rate, and the frame count.
 - **U4** — The minimum supported window size is 1280x720. Layouts must scale correctly on high DPI displays.
 - **U5** — Errors are shown inside the program window and never only in a log.
+- **U6** — Live view is framed by a brick red border (U2) wherever it is shown, so it is never mistaken for a captured frame or test shot.
 
 ## Build and Release
 

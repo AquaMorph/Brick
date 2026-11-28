@@ -62,3 +62,18 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.set_visuals(visuals);
 }
+
+/// Width of the border that marks live view (U6).
+pub const LIVE_BORDER_WIDTH: f32 = 2.0;
+
+/// Frames a live view image in brick red so it is never mistaken for a
+/// captured frame or test shot (U6). The border is drawn inside `frame` so
+/// it is not clipped when the image fills its area.
+pub fn live_border(painter: &egui::Painter, frame: egui::Rect) {
+    painter.rect_stroke(
+        frame,
+        0.0,
+        Stroke::new(LIVE_BORDER_WIDTH, BRICK),
+        egui::StrokeKind::Inside,
+    );
+}

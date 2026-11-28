@@ -995,6 +995,8 @@ impl AnimationTab {
             }
         }
 
+        theme::live_border(painter, frame);
+
         let mut label = "LIVE".to_owned();
         if cameras.is_capturing() {
             label.push_str("  ·  CAPTURING");
