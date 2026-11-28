@@ -5,6 +5,8 @@ on:
     branches: [main, rust]
   pull_request:
   workflow_dispatch:
+  # The release workflow (B9) runs every check and builds the packages here.
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
