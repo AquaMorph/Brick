@@ -982,16 +982,18 @@ impl AnimationTab {
 
         theme::live_border(painter, frame);
 
-        let mut label = t!("anim-tag-live");
+        // Live view is told apart by its border (U6), so the tag only
+        // shows what the next capture does.
+        let mut parts = Vec::new();
         if cameras.is_capturing() {
-            label.push_str("  ·  ");
-            label.push_str(&t!("anim-tag-capturing"));
+            parts.push(t!("anim-tag-capturing"));
         }
         if self.capture_at.is_some() {
-            label.push_str("  ·  ");
-            label.push_str(&t!("anim-tag-inserts-at", frame = point + 1));
+            parts.push(t!("anim-tag-inserts-at", frame = point + 1));
         }
-        tag(painter, area, &label, theme::BRICK);
+        if !parts.is_empty() {
+            tag(painter, area, &parts.join("  ·  "), theme::BRICK);
+        }
     }
 
     /// Thumbnails of every frame, the capture point, and the frame edit
@@ -1249,14 +1251,6 @@ impl AnimationTab {
                 Color32::WHITE,
             );
         }
-        let galley =
-            painter.layout_no_wrap(t!("anim-tag-live"), FontId::proportional(11.0), theme::TEXT);
-        let label = Rect::from_min_size(
-            Pos2::new(card.left(), card.bottom() - galley.size().y - 4.0),
-            galley.size() + Vec2::new(8.0, 4.0),
-        );
-        painter.rect_filled(label, 0.0, theme::BRICK);
-        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::TEXT);
         let stroke = if current || dropping {
             Stroke::new(2.0, theme::BRICK_HOVER)
         } else {

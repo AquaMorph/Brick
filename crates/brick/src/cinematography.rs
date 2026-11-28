@@ -1297,25 +1297,26 @@ pub(crate) fn fit(rect: Rect, aspect: f32) -> Rect {
     Rect::from_center_size(rect.center(), size)
 }
 
+/// Tags a pane with its test shot number and the magnification. Live view
+/// is told apart by its border (U6), so it only gets a tag when magnified.
 fn pane_label(painter: &egui::Painter, rect: Rect, pane: Pane, zoom: f32) {
-    let mut text = match pane {
-        Pane::Live => t!("cine-pane-live"),
-        Pane::Test(n) => t!("cine-pane-test", number = n),
-    };
-    if zoom > 1.0 {
-        text.push_str("  ·  ");
-        text.push_str(&t!("cine-zoom-level", level = zoom));
+    let mut parts = Vec::new();
+    if let Pane::Test(n) = pane {
+        parts.push(t!("cine-pane-test", number = n));
     }
+    if zoom > 1.0 {
+        parts.push(t!("cine-zoom-level", level = zoom));
+    }
+    if parts.is_empty() {
+        return;
+    }
+    let text = parts.join("  ·  ");
     let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::TEXT);
     let tag = Rect::from_min_size(
         rect.min + Vec2::splat(8.0),
         galley.size() + Vec2::new(12.0, 6.0),
     );
-    let fill = match pane {
-        Pane::Live => theme::BRICK,
-        Pane::Test(_) => Color32::from_black_alpha(200),
-    };
-    painter.rect_filled(tag, 0.0, fill);
+    painter.rect_filled(tag, 0.0, Color32::from_black_alpha(200));
     painter.galley(tag.min + Vec2::new(6.0, 3.0), galley, theme::TEXT);
 }
 
