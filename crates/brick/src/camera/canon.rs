@@ -349,7 +349,7 @@ fn raw(quality: u32) -> Option<Image> {
         .find(|image| FORMATS_RAW.contains(&image.format))
 }
 
-fn size_label(size: u32) -> Option<&'static str> {
+pub(super) fn size_label(size: u32) -> Option<&'static str> {
     Some(match size {
         0 => "Large",
         1 => "Medium",
@@ -409,7 +409,7 @@ fn with_jpeg(quality: u32, available: &[u32]) -> Option<u32> {
 
 /// Shutter speed codes. Each stop is 8, with thirds at 3 and 5 and half stops
 /// at 4.
-const SHUTTER_SPEEDS: [(u32, &str); 75] = [
+pub(super) const SHUTTER_SPEEDS: [(u32, &str); 75] = [
     (0x0C, "Bulb"),
     (0x10, "30\""),
     (0x13, "25\""),
@@ -488,7 +488,7 @@ const SHUTTER_SPEEDS: [(u32, &str); 75] = [
 ];
 
 /// Aperture codes, laid out like the shutter speeds.
-const APERTURES: [(u32, &str); 53] = [
+pub(super) const APERTURES: [(u32, &str); 53] = [
     (0x08, "f/1"),
     (0x0B, "f/1.1"),
     (0x0C, "f/1.2"),
@@ -545,7 +545,7 @@ const APERTURES: [(u32, &str); 53] = [
 ];
 
 /// ISO codes in thirds of a stop.
-const ISOS: [(u32, &str); 38] = [
+pub(super) const ISOS: [(u32, &str); 38] = [
     (0x00, "Auto"),
     (0x28, "6"),
     (0x30, "12"),

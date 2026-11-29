@@ -53,7 +53,7 @@ Debug builds optimize dependencies (see `[profile.dev.package."*"]` in `Cargo.to
 
 ### Without a Camera
 
-Debug builds include a simulated camera (C9) that shows up in the camera list beside any real cameras. It draws a moving scene, captures images, and responds to shutter speed, aperture, and ISO, so every camera path can be developed and tested without hardware. It is compiled out of release builds.
+Debug builds include a simulated camera (C9) that shows up in the camera list beside any real cameras. It draws a moving scene, captures images, and offers the settings of a Canon DSLR with Canon's values and names (JPEG size, shutter speed including Bulb, aperture, and ISO including Auto), which change its exposure, so every camera path can be developed and tested without hardware. It is compiled out of release builds.
 
 ### Canon DSLRs
 
