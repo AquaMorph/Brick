@@ -1,5 +1,5 @@
 //! The Animation tab: live view with onion skinning or the difference from
-//! the previous frame, capture, the timeline, frame edits with undo,
+//! the previous frame (AT8, AT18), capture, the timeline, frame edits with undo,
 //! playback, and the transport bar and ruler (W5, AT1-AT18, K1, K2).
 
 use std::collections::{HashMap, HashSet};
@@ -14,6 +14,8 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, Pos2, Rect,
     RichText, Sense, Stroke, Vec2,
 };
+
+use serde::{Deserialize, Serialize};
 
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::{fit, placeholder, spinner};
@@ -57,6 +59,53 @@ const MAX_ONION_FRAMES: usize = 5;
 /// How much fainter each older onion skin frame is than the one after it.
 const ONION_FALLOFF: f32 = 0.6;
 
+/// Width of the arrow beside the overlay toggle that picks the overlay.
+const PICK_WIDTH: f32 = 20.0;
+
+/// What the tab keeps in the application settings rather than the project
+/// (P11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Remembered {
+    /// Whether the timeline is collapsed (AT17).
+    pub timeline_collapsed: bool,
+    /// The overlay last picked, shown when the overlay is turned on (AT18).
+    pub overlay: Overlay,
+}
+
+/// What is shown over live view while the overlay is on (AT8, AT18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Overlay {
+    #[default]
+    Onion,
+    Difference,
+}
+
+impl Overlay {
+    const ALL: [Overlay; 2] = [Overlay::Onion, Overlay::Difference];
+
+    fn icon(self) -> Icon {
+        match self {
+            Overlay::Onion => Icon::Onion,
+            Overlay::Difference => Icon::Difference,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Overlay::Onion => t!("anim-onion"),
+            Overlay::Difference => t!("anim-difference"),
+        }
+    }
+
+    fn hint(self) -> String {
+        match self {
+            Overlay::Onion => t!("anim-onion-hint"),
+            Overlay::Difference => t!("anim-difference-hint"),
+        }
+    }
+}
+
 /// Requests from the tab that the app carries out.
 pub enum Action {
     /// Capture a frame into the active take at this timeline position (AT2,
@@ -84,8 +133,7 @@ enum Command {
     Last,
     Live,
     Remove,
-    Onion,
-    Difference,
+    Overlay,
     Loop,
     HighRes,
     Timeline,
@@ -105,8 +153,7 @@ pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
         (key(Key::End), t!("shortcut-last-frame")),
         (key(Key::Escape), t!("shortcut-live-view")),
         (key(Key::Delete), t!("shortcut-remove-frame")),
-        (key(Key::O), t!("shortcut-onion")),
-        (key(Key::D), t!("shortcut-difference")),
+        (key(Key::O), t!("shortcut-overlay")),
         (key(Key::L), t!("shortcut-loop")),
         (key(Key::H), t!("shortcut-high-res")),
         (key(Key::T), t!("shortcut-timeline")),
@@ -146,8 +193,7 @@ impl Command {
             Key::Delete => Command::Remove,
             // The key labelled delete on a Mac keyboard.
             Key::Backspace if cfg!(target_os = "macos") => Command::Remove,
-            Key::O => Command::Onion,
-            Key::D => Command::Difference,
+            Key::O => Command::Overlay,
             Key::L => Command::Loop,
             Key::H => Command::HighRes,
             Key::T => Command::Timeline,
@@ -234,10 +280,12 @@ pub struct AnimationTab {
     view: View,
     /// Where the next capture is inserted. `None` is the end (AT13).
     capture_at: Option<usize>,
-    onion: bool,
+    /// Whether the overlay picked in `overlay` is shown over live view.
+    overlay_on: bool,
+    overlay: Overlay,
     onion_frames: usize,
     onion_opacity: f32,
-    /// The difference view, while it is on (AT18).
+    /// The difference view's frames, while it is shown (AT18).
     difference: Option<Difference>,
     looping: bool,
     limit: bool,
@@ -258,7 +306,8 @@ impl Default for AnimationTab {
             take: None,
             view: View::Live,
             capture_at: None,
-            onion: false,
+            overlay_on: false,
+            overlay: Overlay::default(),
             onion_frames: 1,
             onion_opacity: 0.4,
             difference: None,
@@ -339,8 +388,8 @@ impl AnimationTab {
         self.follow = true;
     }
 
-    /// Draws the tab. `collapsed` is whether the timeline is collapsed
-    /// (AT17), which the tab flips when the user asks.
+    /// Draws the tab. `remembered` holds what the tab keeps in the
+    /// application settings, which the tab changes when the user asks.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -348,7 +397,7 @@ impl AnimationTab {
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
-        collapsed: &mut bool,
+        remembered: &mut Remembered,
     ) {
         let Some(take) = project.active() else {
             if self.take.is_some() {
@@ -365,6 +414,8 @@ impl AnimationTab {
         }
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
+        self.overlay = remembered.overlay;
+        let collapsed = &mut remembered.timeline_collapsed;
 
         for command in std::mem::take(&mut self.commands) {
             if command == Command::Timeline {
@@ -406,6 +457,11 @@ impl AnimationTab {
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
             .show(ui, |ui| self.viewer(ui, project, take, cameras, playing));
+        remembered.overlay = self.overlay;
+        // The difference view's frames are freed while it is not shown.
+        if !self.overlay_on || self.overlay != Overlay::Difference {
+            self.difference = None;
+        }
     }
 
     /// Forgets everything about the previous take.
@@ -503,20 +559,7 @@ impl AnimationTab {
                     self.remove(project, take, i, errors);
                 }
             }
-            // Onion skinning and the difference view each replace what
-            // the other shows, so only one is on at a time (AT18).
-            Command::Onion => {
-                self.onion = !self.onion;
-                if self.onion {
-                    self.difference = None;
-                }
-            }
-            Command::Difference => {
-                if self.difference.take().is_none() {
-                    self.difference = Some(Difference::default());
-                    self.onion = false;
-                }
-            }
+            Command::Overlay => self.overlay_on = !self.overlay_on,
             Command::Loop => self.looping = !self.looping,
             Command::HighRes => {
                 self.high_res = !self.high_res;
@@ -884,8 +927,9 @@ impl AnimationTab {
         }
     }
 
-    /// The difference view, onion skinning, and the capture button, at the
-    /// right of the transport bar (AT2, AT8, AT14, AT18).
+    /// The live view overlay, onion skinning or the difference view, and the
+    /// capture button, at the right of the transport bar (AT2, AT8, AT14,
+    /// AT18).
     fn capture_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -911,29 +955,41 @@ impl AnimationTab {
         }
 
         ui.add_space(BAR_GROUP_GAP);
-        ui.add_enabled_ui(self.onion, |ui| {
-            ui.spacing_mut().slider_width = 72.0;
-            ui.add(egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false))
-                .on_hover_text(t!("anim-opacity-hint"));
-            ui.add_sized(
-                COUNT_SIZE,
-                frame_count_value(&mut self.onion_frames, 0..=MAX_ONION_FRAMES),
-            )
-            .on_hover_text(t!("anim-onion-frames-hint"));
-        });
-        let onion = ToolButton::icon_text(Icon::Onion, t!("anim-onion")).toggle(self.onion);
-        if ui.add(onion).on_hover_text(t!("anim-onion-hint")).clicked() {
-            *command = Some(Command::Onion);
+        if self.overlay == Overlay::Onion {
+            ui.add_enabled_ui(self.overlay_on, |ui| {
+                ui.spacing_mut().slider_width = 72.0;
+                ui.add(egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false))
+                    .on_hover_text(t!("anim-opacity-hint"));
+                ui.add_sized(
+                    COUNT_SIZE,
+                    frame_count_value(&mut self.onion_frames, 0..=MAX_ONION_FRAMES),
+                )
+                .on_hover_text(t!("anim-onion-frames-hint"));
+            });
         }
-        ui.add_space(4.0);
-        let difference = ToolButton::icon_text(Icon::Difference, t!("anim-difference"))
-            .toggle(self.difference.is_some());
-        if ui
-            .add(difference)
-            .on_hover_text(t!("anim-difference-hint"))
-            .clicked()
-        {
-            *command = Some(Command::Difference);
+        // The overlay's toggle, with the arrow beside it picking which
+        // overlay it shows. The right to left layout puts the arrow first.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let pick = ToolButton::icon(Icon::Collapse, t!("anim-overlay-pick"))
+            .min_width(PICK_WIDTH)
+            .toggle(self.overlay_on);
+        let pick = ui.add(pick).on_hover_text(t!("anim-overlay-pick"));
+        egui::Popup::menu(&pick).show(|ui| {
+            for overlay in Overlay::ALL {
+                let label = ToolButton::icon_text(overlay.icon(), overlay.label())
+                    .toggle(self.overlay == overlay);
+                if ui.add(label).on_hover_text(overlay.hint()).clicked() {
+                    // Picking an overlay shows it.
+                    self.overlay = overlay;
+                    self.overlay_on = true;
+                    ui.close();
+                }
+            }
+        });
+        let toggle = ToolButton::icon_text(self.overlay.icon(), self.overlay.label())
+            .toggle(self.overlay_on);
+        if ui.add(toggle).on_hover_text(self.overlay.hint()).clicked() {
+            *command = Some(Command::Overlay);
         }
     }
 
@@ -1198,9 +1254,11 @@ impl AnimationTab {
         let mut parts = Vec::new();
 
         let previous = point.checked_sub(1).map(|i| (i, frames[i]));
-        match (&mut self.difference, previous, cameras.live_frame()) {
-            (Some(difference), Some((index, number)), Some(live)) => {
+        let difference = self.overlay_on && self.overlay == Overlay::Difference;
+        match (difference, previous, cameras.live_frame()) {
+            (true, Some((index, number)), Some(live)) => {
                 let path = project.frame_path(take, number, Preview::Low);
+                let difference = self.difference.get_or_insert_with(Difference::default);
                 match difference.show(&ctx, &path, live) {
                     difference::State::Ready(shown) => {
                         ui.painter()
@@ -1222,7 +1280,7 @@ impl AnimationTab {
                 }
                 parts.push(t!("anim-tag-difference", frame = index + 1));
             }
-            (Some(_), None, _) => {
+            (true, None, _) => {
                 // Nothing to subtract, so live view shows as it is.
                 ui.painter()
                     .image(texture.id(), frame, full_uv(), Color32::WHITE);
@@ -1235,7 +1293,7 @@ impl AnimationTab {
         }
 
         let painter = ui.painter();
-        if self.onion && self.onion_frames > 0 {
+        if self.overlay_on && self.overlay == Overlay::Onion && self.onion_frames > 0 {
             let earlier = &frames[point.saturating_sub(self.onion_frames)..point];
             // The oldest first, so the newest is drawn on top.
             for (age, number) in earlier.iter().rev().enumerate().rev() {
@@ -2229,8 +2287,7 @@ mod tests {
         assert_eq!(key(Key::End), Some(Command::Last));
         assert_eq!(key(Key::Escape), Some(Command::Live));
         assert_eq!(key(Key::Delete), Some(Command::Remove));
-        assert_eq!(key(Key::O), Some(Command::Onion));
-        assert_eq!(key(Key::D), Some(Command::Difference));
+        assert_eq!(key(Key::O), Some(Command::Overlay));
         assert_eq!(key(Key::L), Some(Command::Loop));
         assert_eq!(key(Key::H), Some(Command::HighRes));
         assert_eq!(key(Key::T), Some(Command::Timeline));

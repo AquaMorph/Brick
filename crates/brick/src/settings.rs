@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::animation::{Overlay, Remembered};
 use crate::project::{self, disk};
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
@@ -42,6 +43,9 @@ struct SettingsFile {
     /// Whether the Animation tab's timeline is collapsed (AT17).
     #[serde(default)]
     timeline_collapsed: bool,
+    /// The live view overlay last picked on the Animation tab (AT18).
+    #[serde(default)]
+    overlay: Overlay,
 }
 
 pub struct Settings {
@@ -129,16 +133,21 @@ impl Settings {
         self.save()
     }
 
-    pub fn timeline_collapsed(&self) -> bool {
-        self.file.timeline_collapsed
+    /// What the Animation tab keeps here: whether its timeline is
+    /// collapsed (AT17) and the overlay last picked (AT18).
+    pub fn animation(&self) -> Remembered {
+        Remembered {
+            timeline_collapsed: self.file.timeline_collapsed,
+            overlay: self.file.overlay,
+        }
     }
 
-    /// Remembers whether the Animation tab's timeline is collapsed (AT17).
-    pub fn set_timeline_collapsed(&mut self, collapsed: bool) -> project::Result<()> {
-        if self.file.timeline_collapsed == collapsed {
+    pub fn set_animation(&mut self, remembered: Remembered) -> project::Result<()> {
+        if self.animation() == remembered {
             return Ok(());
         }
-        self.file.timeline_collapsed = collapsed;
+        self.file.timeline_collapsed = remembered.timeline_collapsed;
+        self.file.overlay = remembered.overlay;
         self.save()
     }
 
@@ -214,19 +223,29 @@ mod tests {
     }
 
     #[test]
-    fn collapsed_timeline_is_remembered() {
+    fn animation_layout_is_remembered() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brick/settings.toml");
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
-        assert!(!settings.timeline_collapsed());
+        assert_eq!(settings.animation(), Remembered::default());
+        assert_eq!(settings.animation().overlay, Overlay::Onion);
 
-        settings.set_timeline_collapsed(true).unwrap();
+        let changed = Remembered {
+            timeline_collapsed: true,
+            overlay: Overlay::Difference,
+        };
+        settings.set_animation(changed).unwrap();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("overlay = \"difference\"")
+        );
         let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
-        assert!(reloaded.timeline_collapsed());
+        assert_eq!(reloaded.animation(), changed);
 
-        reloaded.set_timeline_collapsed(false).unwrap();
+        reloaded.set_animation(Remembered::default()).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
-        assert!(!reloaded.timeline_collapsed());
+        assert_eq!(reloaded.animation(), Remembered::default());
     }
 
     #[test]
