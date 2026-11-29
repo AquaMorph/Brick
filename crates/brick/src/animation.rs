@@ -249,15 +249,17 @@ struct Playback {
     /// Timeline position of the first frame.
     first: usize,
     preview: Preview,
-    /// The live view frame played after the captured frames (AT4).
-    live: Option<egui::TextureHandle>,
+    /// Whether live view plays after the captured frames (AT4). It is
+    /// drawn from the camera as it plays, not kept from when playback
+    /// started, so a change made while looping shows straight away.
+    live: bool,
     /// When the first frame was shown. `None` while frames are decoding.
     started: Option<Instant>,
 }
 
 impl Playback {
     fn len(&self) -> usize {
-        self.frames.len() + usize::from(self.live.is_some())
+        self.frames.len() + usize::from(self.live)
     }
 }
 
@@ -460,7 +462,7 @@ impl AnimationTab {
                 self.follow |= !*collapsed;
                 continue;
             }
-            self.command(&ctx, command, project, take, cameras, errors, actions);
+            self.command(command, project, take, cameras, errors, actions);
         }
         self.clamp(project, take);
         let fps = project.frame_rate().fps();
@@ -552,7 +554,6 @@ impl AnimationTab {
     #[allow(clippy::too_many_arguments)]
     fn command(
         &mut self,
-        ctx: &egui::Context,
         command: Command,
         project: &mut Project,
         take: TakeId,
@@ -568,7 +569,7 @@ impl AnimationTab {
                 if self.playback.is_some() {
                     self.playback = None;
                 } else {
-                    self.play(ctx, project, take, cameras);
+                    self.play(project, take, cameras);
                 }
             }
             Command::Previous => {
@@ -825,7 +826,7 @@ impl AnimationTab {
 
     /// Starts decoding the frames to play. Playback starts once all of them
     /// are in memory (AT6).
-    fn play(&mut self, ctx: &egui::Context, project: &Project, take: TakeId, cameras: &Cameras) {
+    fn play(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
         let Some(all) = project.take(take).map(|t| t.frames()) else {
             return;
         };
@@ -842,17 +843,10 @@ impl AnimationTab {
         } else {
             Preview::Low
         };
-        // The default playback ends on what the camera sees now, so the next
+        // The default playback ends on what the camera sees, so the next
         // frame can be judged before it is captured (AT4).
-        let live = match preview {
-            Preview::Low if with_live => cameras.live_frame().map(|frame| {
-                let size = [frame.width as usize, frame.height as usize];
-                let image = egui::ColorImage::from_rgba_unmultiplied(size, &frame.rgba);
-                ctx.load_texture("playback_live", image, egui::TextureOptions::LINEAR)
-            }),
-            Preview::Low | Preview::High => None,
-        };
-        if frames.is_empty() && live.is_none() {
+        let live = matches!(preview, Preview::Low) && with_live && cameras.live_frame().is_some();
+        if frames.is_empty() && !live {
             return;
         }
         let wanted: HashSet<FrameKey> =
@@ -1288,12 +1282,16 @@ impl AnimationTab {
             && let Some(playback) = &self.playback
         {
             let texture = match playback.frames.get(index) {
-                Some(number) => self.frames.ready(FrameKey::play(*number, playback.preview)),
-                None => playback.live.as_ref(),
+                Some(number) => self
+                    .frames
+                    .ready(FrameKey::play(*number, playback.preview))
+                    .cloned(),
+                // The newest live view frame, each time it is drawn (AT4).
+                None => cameras.live_texture(&ctx).cloned(),
             };
             match texture {
                 Some(texture) => {
-                    let (frame, uv) = self.place(area, texture, project);
+                    let (frame, uv) = self.place(area, &texture, project);
                     ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
                     self.paint_guides(ui.painter(), frame, project);
                 }
@@ -2464,7 +2462,7 @@ mod tests {
                 frames: vec![3, 4],
                 first: 2,
                 preview: Preview::Low,
-                live: None,
+                live: false,
                 started: Some(Instant::now() - Duration::from_secs(1)),
             }),
             ..Default::default()
@@ -2526,9 +2524,11 @@ mod tests {
             frames: vec![2, 3, 4],
             first: 1,
             preview: Preview::Low,
-            live: None,
+            live: true,
             started: Some(Instant::now()),
         });
+        // Live view takes one frame after the captured ones.
+        assert_eq!(tab.playback.as_ref().map(Playback::len), Some(4));
         assert_eq!(tab.shown(Some(0), 10), Shown::Frame(1));
         assert_eq!(tab.shown(Some(2), 10), Shown::Frame(3));
         assert_eq!(tab.shown(Some(3), 10), Shown::Live(4));
