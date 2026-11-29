@@ -83,7 +83,7 @@ Run `cargo xtask` with no arguments to list them.
 | `cargo xtask licences --check` | Fails if a dependency is only available under GPL, LGPL, or AGPL (R6), or if the component list in About Brick is out of date. Run `cargo xtask licences` to regenerate it after changing dependencies. |
 | `cargo xtask cross` | Lints the workspace for the other platforms in debug and release. |
 | `cargo xtask edsdk [ZIP...]` | Installs the Canon EDSDK ([edsdk.md](edsdk.md)). |
-| `cargo xtask package [FORMAT...]` | Builds the installers for this platform into `dist/`. The tools each platform needs are listed in the [README](../README.md#packaging). |
+| `cargo xtask package [FORMAT...]` | Builds the installers for this platform into `dist/`. The tools each platform needs are listed in the [packaging guide](packaging.md). |
 | `cargo xtask changelog` | Prints the release notes since the previous version tag (B10). |
 
 ## Checks
