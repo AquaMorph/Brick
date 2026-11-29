@@ -12,6 +12,9 @@ const TYPES: [&str; 11] = [
     "feat", "fix", "perf", "refactor", "docs", "style", "test", "build", "ci", "chore", "revert",
 ];
 
+/// The longest a subject may be, in characters.
+const MAX_SUBJECT: usize = 120;
+
 /// Names that mark a trailer or attribution line as written for an AI
 /// assistant, compared in lower case.
 const AI_NAMES: [&str; 12] = [
@@ -87,6 +90,12 @@ fn check(message: &str) -> Vec<String> {
     }
 
     let mut problems = check_subject(subject);
+    let length = subject.chars().count();
+    if length > MAX_SUBJECT {
+        problems.push(format!(
+            "the subject is {length} characters, keep it to {MAX_SUBJECT}"
+        ));
+    }
     if lines.get(start + 1).is_some_and(|line| !line.is_empty()) {
         problems.push("leave a blank line between the subject and the body".into());
     }
@@ -241,6 +250,13 @@ mod tests {
             "feat(ui): themes\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
         );
         fails("fixup! feat(ui): themes\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n");
+    }
+
+    #[test]
+    fn long_subjects_fail() {
+        let subject = |length| format!("feat(ui): {}", "a".repeat(length - "feat(ui): ".len()));
+        passes(&subject(MAX_SUBJECT));
+        fails(&subject(MAX_SUBJECT + 1));
     }
 
     #[test]
