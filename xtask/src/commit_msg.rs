@@ -1,0 +1,252 @@
+//! Checks commit messages against `docs/commits.md` (B11). Git runs
+//! `cargo xtask commit-msg` from the `commit-msg` hook in `.githooks/`, which
+//! `cargo xtask hooks` turns on for a clone.
+
+use std::fs;
+use std::process::Command;
+
+use crate::edsdk::workspace_root;
+
+/// The commit types a subject may start with.
+const TYPES: [&str; 11] = [
+    "feat", "fix", "perf", "refactor", "docs", "style", "test", "build", "ci", "chore", "revert",
+];
+
+/// Names that mark a trailer or attribution line as written for an AI
+/// assistant, compared in lower case.
+const AI_NAMES: [&str; 12] = [
+    "anthropic",
+    "claude",
+    "openai",
+    "chatgpt",
+    "codex",
+    "gpt-",
+    "copilot",
+    "gemini",
+    "cursor",
+    "windsurf",
+    "aider",
+    "codeium",
+];
+
+/// The line below which `git commit --verbose` puts the diff. Git leaves it
+/// and everything after it out of the commit.
+const SCISSORS: &str = "# ------------------------ >8 ------------------------";
+
+/// Points git at the hooks in `.githooks/` for this clone.
+pub fn install() -> Result<(), String> {
+    let status = Command::new("git")
+        .args(["config", "core.hooksPath", ".githooks"])
+        .current_dir(workspace_root())
+        .status()
+        .map_err(|error| format!("cannot run git: {error}"))?;
+    if !status.success() {
+        return Err(format!("git config failed with {status}"));
+    }
+    println!("commit messages are now checked (docs/commits.md)");
+    Ok(())
+}
+
+/// Checks the commit message in the file git hands the `commit-msg` hook.
+pub fn run(path: &str) -> Result<(), String> {
+    let message =
+        fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    let problems = check(&message);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let mut report = String::from("commit message does not follow docs/commits.md:");
+    for problem in problems {
+        report.push_str("\n  - ");
+        report.push_str(&problem);
+    }
+    Err(report)
+}
+
+/// The ways a commit message breaks the rules in `docs/commits.md`. Empty when
+/// it follows them.
+fn check(message: &str) -> Vec<String> {
+    let lines: Vec<&str> = message
+        .lines()
+        .take_while(|line| *line != SCISSORS)
+        .filter(|line| !line.starts_with('#'))
+        .map(str::trim_end)
+        .collect();
+    let Some(start) = lines.iter().position(|line| !line.is_empty()) else {
+        // Git aborts an empty commit itself.
+        return Vec::new();
+    };
+    let subject = lines[start];
+    // Merges and the commits `git rebase --autosquash` folds away keep the
+    // subjects git writes for them.
+    if ["Merge ", "fixup! ", "squash! ", "amend! "]
+        .iter()
+        .any(|prefix| subject.starts_with(prefix))
+    {
+        return ai_attribution(&lines);
+    }
+
+    let mut problems = check_subject(subject);
+    if lines.get(start + 1).is_some_and(|line| !line.is_empty()) {
+        problems.push("leave a blank line between the subject and the body".into());
+    }
+    problems.extend(ai_attribution(&lines));
+    problems
+}
+
+/// Checks a `type(scope)!: description` subject.
+fn check_subject(subject: &str) -> Vec<String> {
+    let format = format!(
+        "the subject must be `type(scope): description`, where type is one of {}",
+        TYPES.join(", ")
+    );
+    let Some((head, description)) = subject.split_once(':') else {
+        return vec![format];
+    };
+    let head = head.strip_suffix('!').unwrap_or(head);
+    let (kind, scope) = match head.split_once('(') {
+        Some((kind, rest)) => match rest.strip_suffix(')') {
+            Some(scope) => (kind, Some(scope)),
+            None => return vec![format],
+        },
+        None => (head, None),
+    };
+
+    let mut problems = Vec::new();
+    if !TYPES.contains(&kind) {
+        problems.push(format);
+    }
+    if let Some(scope) = scope {
+        let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c);
+        if scope.is_empty() || !scope.chars().all(valid) {
+            problems.push(format!(
+                "the scope `{scope}` must be lower case letters, digits, `-`, or `_`"
+            ));
+        }
+    }
+    let Some(description) = description.strip_prefix(' ') else {
+        problems.push("put one space after the colon".into());
+        return problems;
+    };
+    if description.trim().is_empty() {
+        problems.push("the subject needs a description".into());
+        return problems;
+    }
+    if description.starts_with(' ') {
+        problems.push("put one space after the colon".into());
+    }
+    // Code in backticks keeps its own case.
+    let has_upper = description
+        .split('`')
+        .step_by(2)
+        .any(|text| text.chars().any(char::is_uppercase));
+    if has_upper {
+        problems.push("the subject must be all lower case".into());
+    }
+    if description.ends_with('.') {
+        problems.push("the subject must not end with a full stop".into());
+    }
+    problems
+}
+
+/// Lines crediting an AI assistant as an author of the commit.
+fn ai_attribution(lines: &[&str]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|line| {
+            let line = line.to_lowercase();
+            let credit = line.starts_with("co-authored-by:")
+                || line.contains("generated with")
+                || line.contains("generated by");
+            credit && AI_NAMES.iter().any(|name| line.contains(name))
+        })
+        .map(|line| {
+            format!(
+                "commits are never credited to an AI assistant, remove `{}`",
+                line.trim()
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn passes(message: &str) {
+        assert_eq!(check(message), Vec::<String>::new(), "{message:?}");
+    }
+
+    fn fails(message: &str) {
+        assert!(!check(message).is_empty(), "{message:?} should fail");
+    }
+
+    #[test]
+    fn conventional_subjects_pass() {
+        passes("feat(animation): play button centred in the window\n");
+        passes("fix: crash when the camera disconnects");
+        passes("perf(export)!: faster jpeg encoding");
+        passes("chore(deps): bump `serde` to 1.0.200");
+        passes("feat(camera): read `ISO` values from the camera");
+        passes("docs(v4l2_backend): notes on `VIDIOC_DQBUF`");
+    }
+
+    #[test]
+    fn bodies_and_comments_are_allowed() {
+        passes(
+            "feat(ui): themes\n\nMatch System follows the OS.\n\n\
+             # Please enter the commit message\n# Lines starting with '#' are ignored\n",
+        );
+        passes(&format!(
+            "fix(ui): scale\n\n{SCISSORS}\ndiff --git a/Foo b/Foo\nCo-Authored-By: Claude\n"
+        ));
+        passes("\n\nfeat(ui): leading blank lines are dropped by git\n");
+    }
+
+    #[test]
+    fn human_co_authors_pass() {
+        passes("feat(ui): themes\n\nCo-authored-by: Jane Doe <jane@example.com>\n");
+    }
+
+    #[test]
+    fn git_written_subjects_pass() {
+        passes("Merge branch 'main' into rust");
+        passes("fixup! feat(ui): themes");
+        passes("squash! feat(ui): themes");
+    }
+
+    #[test]
+    fn malformed_subjects_fail() {
+        fails("Feat(ui): themes");
+        fails("feature(ui): themes");
+        fails("feat(UI): themes");
+        fails("feat(): themes");
+        fails("feat(ui: themes");
+        fails("feat(ui):themes");
+        fails("feat(ui):  themes");
+        fails("feat(ui): ");
+        fails("feat(ui): Themes");
+        fails("feat(edsdk): support installing Canon SDK");
+        fails("feat(ui): themes.");
+        fails("themes for the ui");
+        fails("feat(ui): themes\nbody straight after the subject");
+    }
+
+    #[test]
+    fn ai_co_authors_fail() {
+        fails("feat(ui): themes\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n");
+        fails("feat(ui): themes\n\nco-authored-by: Codex <codex@openai.com>\n");
+        fails("feat(ui): themes\n\nCo-authored-by: Copilot <copilot@github.com>\n");
+        fails(
+            "feat(ui): themes\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+        );
+        fails("fixup! feat(ui): themes\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n");
+    }
+
+    #[test]
+    fn every_problem_is_reported() {
+        let problems =
+            check("Feat(ui): Themes.\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+        assert_eq!(problems.len(), 5, "{problems:?}");
+    }
+}

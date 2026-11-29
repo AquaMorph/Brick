@@ -1,0 +1,8 @@
+#!/bin/sh
+# Rejects commit messages that break docs/commits.md (B11).
+# Turn on with `cargo xtask hooks`.
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "commit-msg: cargo is not on PATH, so the commit message cannot be checked" >&2
+    exit 1
+fi
+exec cargo xtask commit-msg "$1"

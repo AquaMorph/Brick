@@ -1,6 +1,7 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
 mod changelog;
+mod commit_msg;
 mod cross;
 mod edsdk;
 mod licences;
@@ -15,6 +16,8 @@ tasks:
   changelog            Print the release notes (B10): the features, fixes, and
                        performance changes since the previous version tag,
                        read from the conventional commit messages.
+  commit-msg FILE      Check the commit message in FILE against
+                       docs/commits.md (B11). Run by the commit-msg hook.
   cross                Lint the workspace for the other supported platforms,
                        as CI does (B3). Needs each target's standard library:
                        rustup target add x86_64-unknown-linux-gnu
@@ -22,6 +25,8 @@ tasks:
   edsdk [ZIP...]       Install the Canon EDSDK from its download archives into
                        edsdk/ (R10, B2). Without arguments, every EDSDK*.zip in
                        the workspace root is used. See docs/edsdk.md.
+  hooks                Turn on the git hooks in .githooks/ for this clone, so
+                       commit messages are checked (B11).
   licences [--check]   List dependency licences and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
@@ -39,8 +44,10 @@ fn main() -> ExitCode {
 
     let result = match args.as_slice() {
         ["changelog"] => changelog::run(),
+        ["commit-msg", path] => commit_msg::run(path),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
+        ["hooks"] => commit_msg::install(),
         ["licences"] => licences::run(false),
         ["licences", "--check"] => licences::run(true),
         ["package", formats @ ..] => package::run(formats),
