@@ -641,32 +641,67 @@ impl CinematographyTab {
                 if i > 0 {
                     ui.label(dim("|"));
                 }
-                let value = shown(setting).unwrap_or("—");
-                let text = if setting == Setting::Iso {
-                    t!("cine-iso-value", value = value)
-                } else {
-                    value.to_owned()
+                let label = |value: &str| {
+                    if setting == Setting::Iso {
+                        t!("cine-iso-value", value = value)
+                    } else {
+                        value.to_owned()
+                    }
                 };
                 let Some(control) = cameras.controls().iter().find(|c| c.setting == setting) else {
                     continue;
                 };
-                ui.add_enabled_ui(lock != Some(setting), |ui| {
-                    ui.menu_button(RichText::new(text).strong(), |ui| {
-                        for choice in &control.choices {
-                            let change =
-                                triangle.change_to(settings, setting, choice, partner_of(setting));
-                            let selected = Some(choice.as_str()) == settings.get(setting);
-                            let item = egui::Button::selectable(selected, choice);
-                            if ui.add_enabled(change.is_some(), item).clicked() {
-                                if !selected && let Some(change) = change {
-                                    apply(actions, &change);
-                                }
-                                ui.close();
-                            }
-                        }
+                // As wide as the widest value, so the values never move as
+                // they change.
+                let width = control
+                    .choices
+                    .iter()
+                    .map(String::as_str)
+                    .chain(["—"])
+                    .map(|value| {
+                        egui::WidgetText::from(RichText::new(label(value)).strong())
+                            .into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Extend),
+                                f32::INFINITY,
+                                egui::TextStyle::Button,
+                            )
+                            .size()
+                            .x
                     })
-                    .response
-                    .on_hover_text(setting.label());
+                    .fold(0.0, f32::max)
+                    + 2.0 * ui.spacing().button_padding.x;
+                let text = label(shown(setting).unwrap_or("—"));
+                // A centered layout centers the value in its button.
+                let size = Vec2::new(width, ui.spacing().interact_size.y);
+                let centered = Layout::left_to_right(Align::Center).with_main_align(Align::Center);
+                ui.allocate_ui_with_layout(size, centered, |ui| {
+                    if lock == Some(setting) {
+                        ui.disable();
+                    }
+                    let button = egui::Button::new(RichText::new(text).strong())
+                        .min_size(Vec2::new(width, 0.0));
+                    egui::containers::menu::MenuButton::from_button(button)
+                        .ui(ui, |ui| {
+                            for choice in &control.choices {
+                                let change = triangle.change_to(
+                                    settings,
+                                    setting,
+                                    choice,
+                                    partner_of(setting),
+                                );
+                                let selected = Some(choice.as_str()) == settings.get(setting);
+                                let item = egui::Button::selectable(selected, choice);
+                                if ui.add_enabled(change.is_some(), item).clicked() {
+                                    if !selected && let Some(change) = change {
+                                        apply(actions, &change);
+                                    }
+                                    ui.close();
+                                }
+                            }
+                        })
+                        .0
+                        .on_hover_text(setting.label());
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
