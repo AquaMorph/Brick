@@ -486,7 +486,9 @@ anim-onion-frames-hint = How many earlier frames to show
 anim-opacity-hint = How strongly earlier frames show over live view
 anim-difference = Difference
 anim-difference-hint = Show only what changed since the previous frame  (O)
-anim-overlay-pick = Choose onion skinning or the difference view
+anim-overlay-pick = Choose the overlay and set up onion skinning
+anim-onion-opacity = Opacity
+anim-onion-frames = Earlier frames
 # The position readout under the viewer. The timecode is hours, minutes,
 # seconds, and frames, each given as two digits.
 anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }

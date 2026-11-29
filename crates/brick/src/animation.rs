@@ -61,6 +61,8 @@ const ONION_FALLOFF: f32 = 0.6;
 
 /// Width of the arrow beside the overlay toggle that picks the overlay.
 const PICK_WIDTH: f32 = 20.0;
+/// Width of the overlays listed in the overlay menu.
+const OVERLAY_MENU_WIDTH: f32 = 180.0;
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -927,8 +929,8 @@ impl AnimationTab {
         }
     }
 
-    /// The live view overlay, onion skinning or the difference view, and the
-    /// capture button, at the right of the transport bar (AT2, AT8, AT14,
+    /// The live view overlay, onion skinning or the difference view, with
+    /// its menu, and the capture button, at the right of the transport bar (AT2, AT8, AT14,
     /// AT18).
     fn capture_controls(
         &mut self,
@@ -955,42 +957,62 @@ impl AnimationTab {
         }
 
         ui.add_space(BAR_GROUP_GAP);
-        if self.overlay == Overlay::Onion {
-            ui.add_enabled_ui(self.overlay_on, |ui| {
-                ui.spacing_mut().slider_width = 72.0;
-                ui.add(egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false))
-                    .on_hover_text(t!("anim-opacity-hint"));
-                ui.add_sized(
-                    COUNT_SIZE,
-                    frame_count_value(&mut self.onion_frames, 0..=MAX_ONION_FRAMES),
-                )
-                .on_hover_text(t!("anim-onion-frames-hint"));
-            });
-        }
-        // The overlay's toggle, with the arrow beside it picking which
-        // overlay it shows. The right to left layout puts the arrow first.
+        // The overlay's toggle, with the arrow beside it opening a menu that
+        // picks the overlay and holds onion skinning's settings, so they
+        // take no room in the bar. The right to left layout puts the arrow
+        // first.
         ui.spacing_mut().item_spacing.x = 0.0;
         let pick = ToolButton::icon(Icon::Collapse, t!("anim-overlay-pick"))
             .min_width(PICK_WIDTH)
             .toggle(self.overlay_on);
         let pick = ui.add(pick).on_hover_text(t!("anim-overlay-pick"));
-        egui::Popup::menu(&pick).show(|ui| {
-            for overlay in Overlay::ALL {
-                let label = ToolButton::icon_text(overlay.icon(), overlay.label())
-                    .toggle(self.overlay == overlay);
-                if ui.add(label).on_hover_text(overlay.hint()).clicked() {
-                    // Picking an overlay shows it.
-                    self.overlay = overlay;
-                    self.overlay_on = true;
-                    ui.close();
-                }
-            }
-        });
+        // The menu stays open while its settings are changed.
+        egui::Popup::menu(&pick)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| self.overlay_menu(ui));
         let toggle = ToolButton::icon_text(self.overlay.icon(), self.overlay.label())
             .toggle(self.overlay_on);
         if ui.add(toggle).on_hover_text(self.overlay.hint()).clicked() {
             *command = Some(Command::Overlay);
         }
+    }
+
+    /// The overlay menu: which overlay the toggle shows, and onion
+    /// skinning's opacity and number of frames (AT8, AT18).
+    fn overlay_menu(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for overlay in Overlay::ALL {
+            let item = ToolButton::icon_text(overlay.icon(), overlay.label())
+                .min_width(OVERLAY_MENU_WIDTH)
+                .toggle(self.overlay == overlay);
+            if ui.add(item).on_hover_text(overlay.hint()).clicked() {
+                // Picking an overlay shows it.
+                self.overlay = overlay;
+                self.overlay_on = true;
+            }
+        }
+        ui.separator();
+        ui.add_enabled_ui(self.overlay == Overlay::Onion, |ui| {
+            egui::Grid::new("animation_onion_settings")
+                .num_columns(2)
+                .spacing(Vec2::new(8.0, 6.0))
+                .show(ui, |ui| {
+                    ui.label(t!("anim-onion-opacity"));
+                    ui.spacing_mut().slider_width = COUNT_SIZE.x;
+                    ui.add(
+                        egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false),
+                    )
+                    .on_hover_text(t!("anim-opacity-hint"));
+                    ui.end_row();
+                    ui.label(t!("anim-onion-frames"));
+                    ui.add_sized(
+                        COUNT_SIZE,
+                        frame_count_value(&mut self.onion_frames, 0..=MAX_ONION_FRAMES),
+                    )
+                    .on_hover_text(t!("anim-onion-frames-hint"));
+                    ui.end_row();
+                });
+        });
     }
 
     /// Steps through the take, plays it, returns to live view, and sets how
