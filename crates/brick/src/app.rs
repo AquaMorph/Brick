@@ -676,20 +676,12 @@ impl BrickApp {
             cinematography::Action::UseTestSettings(number) => {
                 self.use_test_settings(number);
             }
-            cinematography::Action::AspectGuide(guide) => {
+            cinematography::Action::Guides(guides) => {
                 if let Some(project) = &mut self.project
-                    && let Err(e) = project.set_aspect_guide(guide)
+                    && let Err(e) = project.set_guides(guides)
                 {
                     self.errors
-                        .push(t!("error-save-aspect-guide", error = e.to_string()));
-                }
-            }
-            cinematography::Action::AspectShade(shade) => {
-                if let Some(project) = &mut self.project
-                    && let Err(e) = project.set_aspect_shade(shade)
-                {
-                    self.errors
-                        .push(t!("error-save-aspect-guide", error = e.to_string()));
+                        .push(t!("error-save-guides", error = e.to_string()));
                 }
             }
         }

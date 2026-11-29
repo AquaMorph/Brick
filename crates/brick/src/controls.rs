@@ -16,6 +16,8 @@ use crate::theme;
 const ICON_SIZE: f32 = 16.0;
 /// Height of a tool button.
 pub const BUTTON_HEIGHT: f32 = 28.0;
+/// Width of the arrow beside a toggle that opens its menu.
+pub const PICK_WIDTH: f32 = 20.0;
 /// Space between a tool button's edge and its content.
 const PADDING: f32 = 8.0;
 /// Space between a tool button's icon and its text.

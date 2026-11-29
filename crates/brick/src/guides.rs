@@ -6,6 +6,9 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::cinematography::fit;
+use crate::controls::{Icon, PICK_WIDTH, ToolButton};
+use crate::direct::dim;
+use crate::theme;
 
 /// How dark the bars outside the aspect ratio guide are at first, and after
 /// a double click on their slider.
@@ -58,13 +61,51 @@ impl AspectGuide {
     }
 }
 
-/// The guides a tab shows, besides the project's aspect ratio guide.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The composition guides, saved with the project (P12) and shared by the
+/// Cinematography and Animation tabs (CT4, AT20).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Guides {
+    /// Whether the guides are shown at all.
+    pub shown: bool,
+    /// The aspect ratio the film is framed for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<AspectGuide>,
+    /// How dark the bars outside the aspect ratio guide are, from 0 to 1,
+    /// where they crop the picture (`crops`).
+    pub shade: f32,
     pub thirds: bool,
     pub center: bool,
     /// The action safe and title safe areas.
     pub safe: bool,
+}
+
+impl Default for Guides {
+    fn default() -> Self {
+        Self {
+            shown: false,
+            aspect: None,
+            shade: DEFAULT_SHADE,
+            // Something shows when the guides are first turned on.
+            thirds: true,
+            center: false,
+            safe: false,
+        }
+    }
+}
+
+impl Guides {
+    /// The aspect ratio guide, while the guides are shown.
+    pub fn framing(&self) -> Option<AspectGuide> {
+        self.aspect.filter(|_| self.shown)
+    }
+
+    /// Where an image `image_aspect` wide for its height is drawn in `area`,
+    /// and the part of it drawn there, cropped to the aspect ratio guide
+    /// while the guides are shown and its bars are opaque (`place`).
+    pub fn place(&self, area: Rect, image_aspect: f32) -> (Rect, Rect) {
+        place(area, image_aspect, self.framing(), self.shade)
+    }
 }
 
 /// The part of `frame` the film is framed for: the largest rect with the
@@ -134,22 +175,184 @@ pub fn shade_slider(
     (response, settled)
 }
 
+/// Width of the choices listed in the guides menu.
+const MENU_WIDTH: f32 = 160.0;
+
+/// The guides' toggle, with an arrow beside it opening a menu that picks the
+/// aspect ratio, how dark its bars are, and the other guides (CT4, AT20).
+/// Both tabs show it the same way.
+#[derive(Default)]
+pub struct GuidesControl {
+    /// How dark the bars are while their slider is dragged. The project is
+    /// saved once it is let go.
+    shade_editing: Option<f32>,
+    /// The menu's list of aspect ratios, by its id.
+    aspect_list: Option<egui::Id>,
+    /// Whether the menu is open. It is kept here rather than in egui's
+    /// memory, which holds one open popup at a time, so opening the aspect
+    /// ratio list inside the menu does not close the menu.
+    menu_open: bool,
+    /// Where the list's button was last drawn, for tests to click it.
+    #[cfg(test)]
+    list_button: Option<Rect>,
+}
+
+impl GuidesControl {
+    /// The guides as they are drawn: `saved` with the shade being dragged.
+    pub fn current(&self, saved: Guides) -> Guides {
+        Guides {
+            shade: self.shade_editing.unwrap_or(saved.shade),
+            ..saved
+        }
+    }
+
+    /// Draws the toggle and its arrow, with the menu the arrow opens, and
+    /// changes `guides` as the user asks. The toggle's tooltip is `hint`.
+    /// In a right to left layout the arrow comes first so it stays at the
+    /// toggle's right.
+    pub fn ui(&mut self, ui: &mut egui::Ui, guides: &mut Guides, hint: String) {
+        let right_to_left = ui.layout().prefer_right_to_left();
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let pick = |ui: &mut egui::Ui| {
+                let pick = ToolButton::icon(Icon::Collapse, t!("guides-pick"))
+                    .min_width(PICK_WIDTH)
+                    .toggle(guides.shown);
+                ui.add(pick).on_hover_text(t!("guides-pick"))
+            };
+            let toggle = |ui: &mut egui::Ui| {
+                let toggle = ToolButton::icon_text(Icon::Guides, t!("guides")).toggle(guides.shown);
+                ui.add(toggle).on_hover_text(hint)
+            };
+            let (toggle, pick) = if right_to_left {
+                let pick = pick(ui);
+                (toggle(ui), pick)
+            } else {
+                let toggle = toggle(ui);
+                (toggle, pick(ui))
+            };
+            if toggle.clicked() {
+                guides.shown = !guides.shown;
+            }
+            if pick.clicked() {
+                self.menu_open = !self.menu_open;
+            }
+            // The menu lines up with the toggle and its arrow as one button,
+            // on the side the button sits, and stays open while its settings
+            // are changed. Picking from the aspect ratio list is a click
+            // outside the menu, which must not close it.
+            let button = toggle.rect.union(pick.rect);
+            let list_open = self
+                .aspect_list
+                .is_some_and(|id| egui::ComboBox::is_open(ui.ctx(), id));
+            // The click on the arrow that opens the menu, or closes it, is
+            // not a click outside it.
+            let close = if list_open || pick.clicked() {
+                egui::PopupCloseBehavior::IgnoreClicks
+            } else {
+                egui::PopupCloseBehavior::CloseOnClickOutside
+            };
+            let (align, alternative) = if right_to_left {
+                (egui::RectAlign::BOTTOM_END, egui::RectAlign::TOP_END)
+            } else {
+                (egui::RectAlign::BOTTOM_START, egui::RectAlign::TOP_START)
+            };
+            let mut open = self.menu_open;
+            egui::Popup::menu(&pick)
+                .open_bool(&mut open)
+                .anchor(button)
+                .align(align)
+                .align_alternatives(&[alternative])
+                .close_behavior(close)
+                .show(|ui| self.menu(ui, guides));
+            self.menu_open = open;
+        });
+    }
+
+    /// The guides menu: the aspect ratio guide and how dark its bars are,
+    /// the rule of thirds, the center mark, and the broadcast safe areas.
+    /// Picking one shows the guides.
+    fn menu(&mut self, ui: &mut egui::Ui, guides: &mut Guides) {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(dim(t!("guides-aspect")));
+        let aspect = guides.aspect;
+        let mut picked = aspect;
+        let combo = egui::ComboBox::from_id_salt("guides_aspect")
+            .width(MENU_WIDTH)
+            .selected_text(aspect.map_or_else(|| t!("guide-none"), |g| g.label().to_owned()))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut picked, None, t!("guide-none"));
+                for guide in AspectGuide::ALL {
+                    ui.selectable_value(&mut picked, Some(guide), guide.label());
+                }
+            });
+        // Remembered so the menu stays open while its list is.
+        self.aspect_list = Some(combo.response.id);
+        #[cfg(test)]
+        {
+            self.list_button = Some(combo.response.rect);
+        }
+        combo.response.on_hover_text(t!("guide-aspect-hint"));
+        if picked != aspect {
+            guides.aspect = picked;
+            guides.shown = true;
+        }
+        ui.add_space(6.0);
+        ui.add_enabled_ui(guides.aspect.is_some(), |ui| {
+            ui.label(dim(t!("guide-shade")));
+            // The slider spans the menu.
+            ui.spacing_mut().slider_width = MENU_WIDTH;
+            // The rail would vanish into the menu's own fill.
+            theme::slider_rail(ui);
+            let (response, settled) = shade_slider(ui, guides.shade, &mut self.shade_editing);
+            response.on_hover_text(t!("guide-shade-hint"));
+            if let Some(shade) = settled {
+                guides.shade = shade;
+                guides.shown = true;
+            }
+        });
+        ui.separator();
+        let toggles = [
+            (&mut guides.thirds, t!("guide-thirds"), None),
+            (&mut guides.center, t!("guide-center"), None),
+            (
+                &mut guides.safe,
+                t!("guide-safe"),
+                Some(t!("guide-safe-hint")),
+            ),
+        ];
+        let mut turned_on = false;
+        for (on, label, hint) in toggles {
+            let item = ToolButton::text(label).min_width(MENU_WIDTH).toggle(*on);
+            let mut response = ui.add(item);
+            if let Some(hint) = hint {
+                response = response.on_hover_text(hint);
+            }
+            if response.clicked() {
+                *on = !*on;
+                turned_on |= *on;
+            }
+        }
+        if turned_on {
+            guides.shown = true;
+        }
+    }
+}
+
 /// The action safe and title safe areas inside `composed`.
 pub fn safe_areas(composed: Rect) -> [Rect; 2] {
     [ACTION_SAFE, TITLE_SAFE]
         .map(|share| Rect::from_center_size(composed.center(), composed.size() * share))
 }
 
-/// Draws the guides over an image placed in `frame` by `place`, with bars
-/// `shade` dark outside the aspect ratio guide. The thirds, center mark, and
-/// safe areas describe the part the aspect ratio guide frames.
-pub fn paint(
-    painter: &egui::Painter,
-    frame: Rect,
-    aspect: Option<AspectGuide>,
-    shade: f32,
-    guides: Guides,
-) {
+/// Draws the guides over an image placed in `frame` by `Guides::place`,
+/// while they are shown. The thirds, center mark, and safe areas describe
+/// the part the aspect ratio guide frames.
+pub fn paint(painter: &egui::Painter, frame: Rect, guides: &Guides) {
+    if !guides.shown {
+        return;
+    }
+    let (aspect, shade) = (guides.aspect, guides.shade);
     let painter = painter.with_clip_rect(frame);
     let composed = composed(frame, aspect);
     let stroke = Stroke::new(1.0, LINE);
@@ -214,6 +417,7 @@ pub fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::BUTTON_HEIGHT;
 
     #[test]
     fn aspect_guide_frames_the_middle_of_the_image() {
@@ -298,6 +502,141 @@ mod tests {
         assert_eq!(editing, None);
         saved = 1.0;
         assert!(crops(Some(AspectGuide::Scope), saved));
+    }
+
+    #[test]
+    fn turning_a_guide_on_shows_the_guides() {
+        let ctx = egui::Context::default();
+        let mut control = GuidesControl::default();
+        let mut guides = Guides::default();
+        let mut time = 0.0;
+        // Runs one UI frame of the menu and returns where it is.
+        let mut frame =
+            |events: Vec<egui::Event>, control: &mut GuidesControl, guides: &mut Guides| {
+                time += 0.05;
+                let input = egui::RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                };
+                let mut menu = Rect::NOTHING;
+                let mut output = ctx.run_ui(input, |ui| {
+                    menu = ui.scope(|ui| control.menu(ui, guides)).response.rect;
+                });
+                output.textures_delta.clear();
+                menu
+            };
+        let menu = frame(Vec::new(), &mut control, &mut guides);
+        assert!(!guides.shown);
+        assert!(guides.thirds);
+        let mut click = |at: Pos2, control: &mut GuidesControl, guides: &mut Guides| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)], control, guides);
+            frame(vec![button(true)], control, guides);
+            frame(vec![button(false)], control, guides);
+        };
+        // The toggles are the last rows: thirds, center, then broadcast safe.
+        let row = |from_bottom: f32| {
+            // Near the left, as the separator spans the whole width.
+            Pos2::new(
+                menu.left() + 20.0,
+                menu.bottom() - BUTTON_HEIGHT / 2.0 - from_bottom * (BUTTON_HEIGHT + 2.0),
+            )
+        };
+        click(row(0.0), &mut control, &mut guides);
+        assert!(guides.safe);
+        assert!(guides.shown);
+
+        // Turning a guide off leaves the guides hidden.
+        guides.shown = false;
+        click(row(2.0), &mut control, &mut guides);
+        assert!(!guides.thirds);
+        assert!(!guides.shown);
+        assert_eq!(guides.aspect, None);
+    }
+
+    #[test]
+    fn aspect_ratio_is_picked_from_the_list_inside_the_menu() {
+        for layout in [
+            egui::Layout::left_to_right(egui::Align::Center),
+            egui::Layout::right_to_left(egui::Align::Center),
+        ] {
+            let ctx = egui::Context::default();
+            let mut control = GuidesControl::default();
+            let mut guides = Guides::default();
+            let mut time = 0.0;
+            // Runs one UI frame of the control.
+            let mut frame =
+                |events: Vec<egui::Event>, control: &mut GuidesControl, guides: &mut Guides| {
+                    time += 0.05;
+                    let input = egui::RawInput {
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        ui.with_layout(layout, |ui| control.ui(ui, guides, String::new()));
+                    });
+                    output.textures_delta.clear();
+                };
+            let mut click = |at: Pos2, control: &mut GuidesControl, guides: &mut Guides| {
+                let button = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![egui::Event::PointerMoved(at)], control, guides);
+                frame(vec![button(true)], control, guides);
+                frame(vec![button(false)], control, guides);
+                frame(Vec::new(), control, guides);
+            };
+            // Click along the bar until the arrow opens the menu. A click
+            // on the toggle shows the guides, so they are hidden again.
+            let screen = ctx.content_rect();
+            let mut x = screen.left() + 2.0;
+            while !control.menu_open {
+                assert!(x < screen.right(), "the arrow opens the menu");
+                click(Pos2::new(x, screen.center().y), &mut control, &mut guides);
+                guides.shown = false;
+                x += 4.0;
+            }
+            let list = control.aspect_list.expect("the menu shows its list");
+            let combo = control.list_button.expect("the menu shows its list");
+            click(combo.center(), &mut control, &mut guides);
+            assert!(control.menu_open, "opening the list keeps the menu open");
+            assert!(egui::ComboBox::is_open(&ctx, list));
+            // The list's rows follow its button, starting with no guide.
+            let ratio = combo.center() + Vec2::new(0.0, combo.height() * 3.0);
+            click(ratio, &mut control, &mut guides);
+            assert!(guides.aspect.is_some());
+            assert!(guides.shown);
+            assert!(
+                control.menu_open,
+                "picking from the list keeps the menu open"
+            );
+        }
+    }
+
+    #[test]
+    fn guides_are_only_drawn_and_crop_while_shown() {
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 1000.0));
+        let mut guides = Guides {
+            aspect: Some(AspectGuide::Scope),
+            shade: 1.0,
+            ..Guides::default()
+        };
+        let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        assert_eq!(guides.framing(), None);
+        assert_eq!(guides.place(area, 16.0 / 9.0).1, whole);
+        guides.shown = true;
+        assert_eq!(guides.framing(), Some(AspectGuide::Scope));
+        assert_ne!(guides.place(area, 16.0 / 9.0).1, whole);
     }
 
     #[test]

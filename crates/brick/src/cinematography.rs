@@ -7,8 +7,9 @@ use eframe::egui::{
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Setting};
+use crate::controls::ToolButton;
 use crate::direct::{dim, panel_frame, section_title};
-use crate::guides::{self, AspectGuide, Guides};
+use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
 use crate::project::{Project, ShotId, ShotKey, TestShot};
 use crate::theme;
@@ -32,8 +33,6 @@ const PAIR_HEIGHT: f32 = 10.0;
 const OUT_OF_RANGE: Color32 = Color32::from_rgba_premultiplied(60, 14, 10, 160);
 /// Width of the lock beside each exposure ruler.
 const LOCK_WIDTH: f32 = 22.0;
-/// Width of the slider setting how dark the aspect ratio guide's bars are.
-const SHADE_WIDTH: f32 = 80.0;
 
 /// What the viewer shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -66,10 +65,8 @@ pub enum Action {
     /// Make the settings a test shot was taken with the active shot's
     /// settings (CT11).
     UseTestSettings(u32),
-    /// Change the project's aspect ratio guide (CT4).
-    AspectGuide(Option<AspectGuide>),
-    /// Change how dark the bars outside the aspect ratio guide are (CT4).
-    AspectShade(f32),
+    /// Change the project's composition guides (CT4).
+    Guides(Guides),
 }
 
 #[derive(Default)]
@@ -78,9 +75,9 @@ pub struct CinematographyTab {
     zoom: f32,
     /// The magnified point, from 0 to 1 across and down the image.
     focus: Pos2,
-    guides: Guides,
-    /// The bars' shade while its slider is dragged, saved when it is let go.
-    shade_editing: Option<f32>,
+    /// The guides' toggle and menu. The guides themselves are the
+    /// project's (CT4).
+    guides: GuidesControl,
     images: Images,
     /// The shot the test shots belong to, so the view resets when the active
     /// shot changes.
@@ -175,23 +172,18 @@ impl CinematographyTab {
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
-        let aspect = project.aspect_guide();
         ui.horizontal(|ui| {
+            // The same buttons as the guides' toggle, so the bar is one
+            // height.
             let test = self.view.test();
-            if ui
-                .selectable_label(self.view == View::Live, t!("cine-live-view"))
-                .clicked()
-            {
+            let live = ToolButton::text(t!("cine-live-view")).toggle(self.view == View::Live);
+            if ui.add(live).clicked() {
                 self.view = View::Live;
             }
+            let compare =
+                ToolButton::text(t!("cine-compare")).toggle(matches!(self.view, View::Compare(_)));
             let compare = ui
-                .add_enabled(
-                    test.is_some(),
-                    egui::Button::selectable(
-                        matches!(self.view, View::Compare(_)),
-                        t!("cine-compare"),
-                    ),
-                )
+                .add_enabled(test.is_some(), compare)
                 .on_hover_text(t!("cine-compare-hint"))
                 .on_disabled_hover_text(t!("cine-compare-disabled"));
             if compare.clicked()
@@ -211,42 +203,21 @@ impl CinematographyTab {
                 } else {
                     t!("cine-zoom-level", level = level)
                 };
-                if ui.selectable_label(self.zoom == level, label).clicked() {
+                let button = ToolButton::text(label).toggle(self.zoom == level);
+                if ui.add(button).clicked() {
                     self.zoom = level;
                     self.clamp_focus();
                 }
             }
 
             ui.separator();
-            ui.toggle_value(&mut self.guides.thirds, t!("cine-thirds"));
-            ui.toggle_value(&mut self.guides.center, t!("cine-center"));
-            ui.toggle_value(&mut self.guides.safe, t!("guide-safe"))
-                .on_hover_text(t!("guide-safe-hint"));
-            let mut picked = aspect;
-            egui::ComboBox::from_id_salt("cinematography_guide")
-                .selected_text(aspect.map_or_else(|| t!("cine-no-guide"), |g| g.label().to_owned()))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut picked, None, t!("cine-no-guide"));
-                    for guide in AspectGuide::ALL {
-                        ui.selectable_value(&mut picked, Some(guide), guide.label());
-                    }
-                })
-                .response
-                .on_hover_text(t!("guide-aspect-hint"));
-            if picked != aspect {
-                actions.push(Action::AspectGuide(picked));
+            // The same toggle and menu as the Animation tab's (AT20).
+            let saved = project.guides();
+            let mut guides = saved;
+            self.guides.ui(ui, &mut guides, t!("cine-guides-hint"));
+            if guides != saved {
+                actions.push(Action::Guides(guides));
             }
-            ui.add_enabled_ui(aspect.is_some(), |ui| {
-                ui.spacing_mut().slider_width = SHADE_WIDTH;
-                theme::slider_rail(ui);
-                let (_, settled) =
-                    guides::shade_slider(ui, project.aspect_shade(), &mut self.shade_editing);
-                if let Some(shade) = settled {
-                    actions.push(Action::AspectShade(shade));
-                }
-            })
-            .response
-            .on_hover_text(t!("guide-shade-hint"));
         });
     }
 
@@ -287,13 +258,12 @@ impl CinematographyTab {
             }
         };
 
-        let aspect = project.aspect_guide();
-        let shade = self.shade_editing.unwrap_or(project.aspect_shade());
+        let guides = self.guides.current(project.guides());
         let mut hovered_frame = None;
         for (rect, pane) in panes {
             let shown = match pane {
                 Pane::Live => match cameras.live_texture(&ctx) {
-                    Some(texture) => Some(self.paint(ui, rect, texture, aspect, shade)),
+                    Some(texture) => Some(self.paint(ui, rect, texture, &guides)),
                     None => {
                         live_placeholder(ui, rect, cameras.connection());
                         None
@@ -304,7 +274,7 @@ impl CinematographyTab {
                     match path.map(|p| self.images.full(&ctx, p)) {
                         Some(Image::Ready(texture)) => {
                             let texture = texture.clone();
-                            Some(self.paint(ui, rect, &texture, aspect, shade))
+                            Some(self.paint(ui, rect, &texture, &guides))
                         }
                         Some(Image::Failed(e)) => {
                             placeholder(ui, rect, &t!("cine-test-unreadable", number = n), e);
@@ -318,7 +288,7 @@ impl CinematographyTab {
                 }
             };
             if let Some(frame) = shown {
-                self.overlays(ui.painter(), frame, aspect, shade);
+                self.overlays(ui.painter(), frame, &guides);
                 if matches!(pane, Pane::Live) {
                     theme::live_border(ui.painter(), frame);
                 }
@@ -354,17 +324,17 @@ impl CinematographyTab {
     }
 
     /// Paints an image fitted into `rect` at the current zoom, cropped to
-    /// the aspect ratio guide when its bars are opaque (CT4), and returns
+    /// the aspect ratio guide while the guides are shown and its bars are
+    /// opaque (CT4), and returns
     /// where it was drawn. The magnified point is a point of what is shown.
     fn paint(
         &self,
         ui: &egui::Ui,
         rect: Rect,
         texture: &egui::TextureHandle,
-        aspect: Option<AspectGuide>,
-        shade: f32,
+        guides: &Guides,
     ) -> Rect {
-        let (frame, crop) = guides::place(rect, texture.aspect_ratio(), aspect, shade);
+        let (frame, crop) = guides.place(rect, texture.aspect_ratio());
         let half = 0.5 / self.zoom;
         let zoomed = Rect::from_center_size(self.focus, Vec2::splat(half * 2.0));
         let uv = Rect::from_min_size(
@@ -377,15 +347,9 @@ impl CinematographyTab {
 
     /// Composition overlays (CT4). They describe the whole frame, so they are
     /// hidden while magnified.
-    fn overlays(
-        &self,
-        painter: &egui::Painter,
-        frame: Rect,
-        aspect: Option<AspectGuide>,
-        shade: f32,
-    ) {
+    fn overlays(&self, painter: &egui::Painter, frame: Rect, guides: &Guides) {
         if self.zoom <= 1.0 {
-            guides::paint(painter, frame, aspect, shade, self.guides);
+            guides::paint(painter, frame, guides);
         }
     }
 

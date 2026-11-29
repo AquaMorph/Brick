@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::camera::{CameraSettings, Capture, Setting};
-use crate::guides::AspectGuide;
+use crate::guides::Guides;
 
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
@@ -179,20 +179,13 @@ impl ShotId {
 struct ProjectConf {
     name: String,
     frame_rate: FrameRate,
-    /// The aspect ratio guide over camera images (CT4, AT20).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    aspect_guide: Option<AspectGuide>,
-    /// How dark the bars outside the aspect ratio guide are, from 0 to 1,
-    /// where they crop the picture (CT4).
-    #[serde(default = "default_aspect_shade")]
-    aspect_shade: f32,
     /// The active take (W7), by one based scene and shot position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active: Option<ActiveConf>,
-}
-
-fn default_aspect_shade() -> f32 {
-    crate::guides::DEFAULT_SHADE
+    /// The composition guides over camera images (CT4, AT20). Last, as a
+    /// TOML table.
+    #[serde(default)]
+    guides: Guides,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -446,8 +439,7 @@ pub struct Project {
     root: PathBuf,
     name: String,
     frame_rate: FrameRate,
-    aspect_guide: Option<AspectGuide>,
-    aspect_shade: f32,
+    guides: Guides,
     scenes: Vec<Scene>,
     active: Option<TakeId>,
 }
@@ -470,8 +462,7 @@ impl Project {
             root: root.to_owned(),
             name,
             frame_rate,
-            aspect_guide: None,
-            aspect_shade: default_aspect_shade(),
+            guides: Guides::default(),
             scenes: Vec::new(),
             active: None,
         };
@@ -499,8 +490,10 @@ impl Project {
             root: root.to_owned(),
             name: conf.name,
             frame_rate: conf.frame_rate,
-            aspect_guide: conf.aspect_guide,
-            aspect_shade: conf.aspect_shade.clamp(0.0, 1.0),
+            guides: Guides {
+                shade: conf.guides.shade.clamp(0.0, 1.0),
+                ..conf.guides
+            },
             scenes,
             active: None,
         };
@@ -531,41 +524,24 @@ impl Project {
         self.frame_rate
     }
 
-    /// The aspect ratio guide shown over camera images (CT4, AT20).
-    pub fn aspect_guide(&self) -> Option<AspectGuide> {
-        self.aspect_guide
+    /// The composition guides shown over camera images, shared by the
+    /// Cinematography and Animation tabs (CT4, AT20).
+    pub fn guides(&self) -> Guides {
+        self.guides
     }
 
-    /// Changes the project's aspect ratio guide, shown on the
-    /// Cinematography and Animation tabs alike (CT4, AT20).
-    pub fn set_aspect_guide(&mut self, guide: Option<AspectGuide>) -> Result<()> {
-        if guide == self.aspect_guide {
+    pub fn set_guides(&mut self, guides: Guides) -> Result<()> {
+        let guides = Guides {
+            shade: guides.shade.clamp(0.0, 1.0),
+            ..guides
+        };
+        if guides == self.guides {
             return Ok(());
         }
-        let previous = self.aspect_guide;
-        self.aspect_guide = guide;
+        let previous = self.guides;
+        self.guides = guides;
         if let Err(e) = self.save_project_conf() {
-            self.aspect_guide = previous;
-            return Err(e);
-        }
-        Ok(())
-    }
-
-    /// How dark the bars outside the aspect ratio guide are, from 0 to 1,
-    /// where they crop the picture to the guide (CT4).
-    pub fn aspect_shade(&self) -> f32 {
-        self.aspect_shade
-    }
-
-    pub fn set_aspect_shade(&mut self, shade: f32) -> Result<()> {
-        let shade = shade.clamp(0.0, 1.0);
-        if shade == self.aspect_shade {
-            return Ok(());
-        }
-        let previous = self.aspect_shade;
-        self.aspect_shade = shade;
-        if let Err(e) = self.save_project_conf() {
-            self.aspect_shade = previous;
+            self.guides = previous;
             return Err(e);
         }
         Ok(())
@@ -1139,13 +1115,12 @@ impl Project {
         let conf = ProjectConf {
             name: self.name.clone(),
             frame_rate: self.frame_rate,
-            aspect_guide: self.aspect_guide,
-            aspect_shade: self.aspect_shade,
             active: self.active.map(|a| ActiveConf {
                 scene: a.scene + 1,
                 shot: a.shot + 1,
                 take: a.take,
             }),
+            guides: self.guides,
         };
         disk::write_config(&self.root.join(PROJECT_CONF), &conf)
     }

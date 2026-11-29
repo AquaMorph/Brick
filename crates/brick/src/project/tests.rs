@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::*;
+use crate::guides::AspectGuide;
 
 fn new_project() -> (tempfile::TempDir, Project) {
     let dir = tempfile::tempdir().unwrap();
@@ -52,28 +53,39 @@ fn hierarchy_round_trips_through_disk() {
 }
 
 #[test]
-fn aspect_guide_is_saved_with_the_project() {
+fn guides_are_saved_with_the_project() {
     let (_dir, mut project) = new_project();
-    assert_eq!(project.aspect_guide(), None);
-    project
-        .set_aspect_guide(Some(AspectGuide::SixteenNine))
-        .unwrap();
+    assert_eq!(project.guides(), Guides::default());
+    let guides = Guides {
+        shown: true,
+        aspect: Some(AspectGuide::SixteenNine),
+        thirds: false,
+        safe: true,
+        ..Guides::default()
+    };
+    project.set_guides(guides).unwrap();
     let root = project.root().to_owned();
     let conf = std::fs::read_to_string(root.join("project.conf")).unwrap();
-    assert!(conf.contains("aspect_guide = \"16:9\""), "{conf}");
+    assert!(conf.contains("[guides]"), "{conf}");
+    assert!(conf.contains("aspect = \"16:9\""), "{conf}");
 
     drop(project);
     let mut reopened = Project::open(&root).unwrap();
-    assert_eq!(reopened.aspect_guide(), Some(AspectGuide::SixteenNine));
-    assert_eq!(reopened.aspect_shade(), crate::guides::DEFAULT_SHADE);
-    reopened.set_aspect_guide(None).unwrap();
-    reopened.set_aspect_shade(1.5).unwrap();
-    assert_eq!(reopened.aspect_shade(), 1.0);
+    assert_eq!(reopened.guides(), guides);
+    reopened
+        .set_guides(Guides {
+            aspect: None,
+            shade: 1.5,
+            ..guides
+        })
+        .unwrap();
+    assert_eq!(reopened.guides().shade, 1.0);
     drop(reopened);
     let reopened = Project::open(&root).unwrap();
-    assert_eq!(reopened.aspect_guide(), None);
+    assert_eq!(reopened.guides().aspect, None);
     // The bars keep their shade without a guide, for the next one picked.
-    assert_eq!(reopened.aspect_shade(), 1.0);
+    assert_eq!(reopened.guides().shade, 1.0);
+    assert!(reopened.guides().safe);
 }
 
 #[test]
