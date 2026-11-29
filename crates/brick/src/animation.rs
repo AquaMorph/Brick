@@ -893,10 +893,10 @@ impl AnimationTab {
         }
     }
 
-    /// The bar under the viewer: the position readout, the transport and
-    /// playback controls centred under the viewer, onion skinning, and the
-    /// capture button (AT14). Buttons queue the same commands as their
-    /// shortcuts.
+    /// The bar under the viewer: the position readout and the playback
+    /// options beside it, the transport controls with the play button in
+    /// the centre of the window, and the live view overlay and capture button
+    /// (AT14). Buttons queue the same commands as their shortcuts.
     fn transport(
         &mut self,
         ui: &mut egui::Ui,
@@ -909,6 +909,19 @@ impl AnimationTab {
         let mut command = None;
         let readout_end = readout(ui.painter(), bar, fps, shown);
 
+        let options =
+            Rect::from_min_max(Pos2::new(readout_end + BAR_GROUP_GAP, bar.top()), bar.max);
+        let options_end = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(options)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| self.playback_options(ui, &mut command),
+            )
+            .response
+            .rect
+            .right();
+
         let right_start = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -920,36 +933,41 @@ impl AnimationTab {
             .rect
             .left();
 
-        // The transport controls are centred under the viewer, kept clear
-        // of the readout and the capture controls where the window is
-        // narrow. Their width is measured as they are drawn and used to
-        // place them from the next frame on.
-        let width_id = egui::Id::unique("animation_transport_width");
-        let width = ui.data(|d| d.get_temp::<f32>(width_id));
-        let wanted = width.unwrap_or(0.0);
-        let left = (bar.center().x - wanted / 2.0)
-            .min(right_start - BAR_GROUP_GAP - wanted)
-            .max(readout_end + BAR_GROUP_GAP);
+        // The play button sits in the centre of the window, kept clear of
+        // the groups beside it where the window is narrow. Where it is in
+        // its group and how wide the group is are measured as they are
+        // drawn and used to place them from the next frame on.
+        let layout_id = egui::Id::unique("animation_transport_layout");
+        let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
+        let (play_offset, width) = measured.unwrap_or((0.0, 0.0));
+        let centre = ui.ctx().content_rect().center().x;
+        let left = (centre - play_offset)
+            .min(right_start - BAR_GROUP_GAP - width)
+            .max(options_end + BAR_GROUP_GAP);
         let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
-        let used = ui
-            .scope_builder(
+        let (group, play_centre) = {
+            let inner = ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(controls)
                     .layout(Layout::left_to_right(Align::Center)),
                 |ui| self.transport_controls(ui, len, shown, &mut command),
-            )
-            .response
-            .rect
-            .width();
-        match width {
+            );
+            (inner.response.rect, inner.inner)
+        };
+        let used = (play_centre - group.left(), group.width());
+        match measured {
             // The first time the bar is shown, it is drawn again at once in
             // its place. egui gives the second pass no input, so nothing
             // happens twice.
-            None => ui.ctx().request_discard("centre the transport controls"),
-            Some(width) if (width - used).abs() > 0.5 => ui.ctx().request_repaint(),
+            None => ui.ctx().request_discard("centre the play button"),
+            Some((offset, width))
+                if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
+            {
+                ui.ctx().request_repaint()
+            }
             Some(_) => {}
         }
-        ui.data_mut(|d| d.insert_temp(width_id, used));
+        ui.data_mut(|d| d.insert_temp(layout_id, used));
 
         if let Some(command) = command {
             self.commands.push(command);
@@ -1071,15 +1089,16 @@ impl AnimationTab {
             });
     }
 
-    /// Steps through the take, plays it, returns to live view, and sets how
-    /// it plays (AT3, AT5, AT7).
+    /// Steps through the take, plays it, and returns to live view (AT3,
+    /// AT14). Returns where the play button's centre is.
     fn transport_controls(
         &mut self,
         ui: &mut egui::Ui,
         len: usize,
         shown: Shown,
         command: &mut Option<Command>,
-    ) {
+    ) -> f32 {
+        let mut play_centre = ui.cursor().left();
         ui.spacing_mut().item_spacing.x = 2.0;
         let playing = self.playback.is_some();
         let steps = [
@@ -1122,11 +1141,11 @@ impl AnimationTab {
                 BUTTON_HEIGHT
             });
             // Playing with no frames still plays the live view frame (AT4).
-            if ui
-                .add_enabled(play || len > 0, button)
-                .on_hover_text(hint)
-                .clicked()
-            {
+            let response = ui.add_enabled(play || len > 0, button).on_hover_text(hint);
+            if play {
+                play_centre = response.rect.center().x;
+            }
+            if response.clicked() {
                 *command = Some(step);
             }
         }
@@ -1139,10 +1158,13 @@ impl AnimationTab {
         {
             *command = Some(Command::Live);
         }
+        play_centre
+    }
 
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(8.0);
+    /// How playback plays: looping, only the last frames, and in high
+    /// resolution (AT5, AT7, AT14).
+    fn playback_options(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        ui.spacing_mut().item_spacing.x = 2.0;
         let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
         if ui
             .add(looping)
