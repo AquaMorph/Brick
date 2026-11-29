@@ -88,12 +88,15 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **F8** — Close Project closes the current project and shows the project picker (P2).
 - **F9** — Opening, creating, or closing a project while one is open first closes the current project. No save prompt is shown. Any capture in progress finishes and is written to disk (P7) before the project closes, and playback stops.
 - **F10** — Default shortcuts (Cmd instead of Ctrl on macOS): <kbd>Ctrl</kbd>+<kbd>N</kbd> new project, <kbd>Ctrl</kbd>+<kbd>O</kbd> open project, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> save project as, <kbd>Ctrl</kbd>+<kbd>W</kbd> close project, <kbd>Ctrl</kbd>+<kbd>Q</kbd> quit. These work on every tab, including while a text field has focus.
-- **F11** — The main window has a Help menu after the View menu (U9), placed the same way as the File menu (F1). It is available on every tab and when no project is open.
+- **F11** — The main window has a Help menu after the Window menu (F17), placed the same way as the File menu (F1). It is available on every tab and when no project is open.
 - **F12** — The Help menu contains, in order: Keyboard Shortcuts, Report a Bug, Open Log Folder, and About Brick. On macOS, About Brick lives in the application menu instead, following platform convention.
-- **F13** — Keyboard Shortcuts shows a dialog listing every shortcut (F10, K2), grouped by where it applies.
+- **F13** — Keyboard Shortcuts shows a dialog listing every shortcut (F10, F19, K2), grouped by where it applies.
 - **F14** — Report a Bug opens the project's GitHub issues page (https://github.com/AquaMorph/Brick/issues/new) in the operating system's default browser, with the issue body filled in with the program version and the operating system name and version. The program itself sends nothing; the user fills in and submits the issue in the browser (R12).
 - **F15** — Open Log Folder opens the log directory (B4) in the operating system's file manager so logs can be attached to bug reports (F14).
 - **F16** — About Brick shows the program version, the MIT licence (R5), and the licences of bundled third party components, and a link to the project repository (https://github.com/AquaMorph/Brick) that opens in the default browser. It never checks for updates or opens a network connection (R12).
+- **F17** — The main window has a Window menu between the View menu (U9) and the Help menu (F11), placed the same way as the File menu (F1). It is available on every tab and when no project is open.
+- **F18** — The Window menu lists the tabs (W2) in order, with the current one checked. Picking one switches to that tab. The tabs are disabled when no project is open, and cannot be switched while a dialog is open or the project is being copied (F6). On macOS the menu also holds Minimize, Zoom, and Bring All to Front, following platform convention.
+- **F19** — Default shortcuts (Cmd instead of Ctrl on macOS): <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> Direct, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> Cinematography, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> Animation, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> Export. They follow the tab order (W2) and work on every tab, including while a text field has focus. The digit is the key's place on the keyboard, whatever character Shift makes it type in the keyboard layout.
 
 ## Cameras
 
@@ -181,13 +184,13 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 - **U1** — The UI design must be that of a professional piece of software. The interface design is flat.
 - **U2** — The default theme is black. Color accents in every theme (U8) are the color of a brick, dark red.
-- **U3** — The main window has the File, View, and Help menus (F1, U9, F11) and tab bar at the top and a status bar at the bottom. The status bar shows the active camera and its connection state, the active scene/shot/take, the project frame rate, and the frame count.
+- **U3** — The main window has the File, View, Window, and Help menus (F1, U9, F17, F11) and tab bar at the top and a status bar at the bottom. The status bar shows the active camera and its connection state, the active scene/shot/take, the project frame rate, and the frame count.
 - **U4** — The minimum supported window size is 1280x720. Layouts must scale correctly on high DPI displays.
 - **U5** — Errors are shown inside the program window and never only in a log.
 - **U6** — Live view is framed by a brick red border (U2) wherever it is shown, so it is never mistaken for a captured frame or test shot.
 - **U7** — The program's icon is a brick red (U2) brick wall on a black rounded square. The program sets it as its window icon, so the taskbar or dock shows it, and the installers use the same icon (B6, B7).
 - **U8** — The built-in themes are Black (U2), Dark Grey, Light, High Contrast, and Match System, which uses Black or Light following the operating system's dark mode setting and switches when it changes. Every theme is flat (U1) with brick red accents, and text stays readable on every background and accent of every theme. Live view keeps its brick red border (U6), and labels drawn over camera images look the same in every theme.
-- **U9** — The main window has a View menu between the File and Help menus, placed the same way as the File menu (F1). It is available on every tab and when no project is open. Its Theme submenu lists the themes (U8) with the current one checked, and its UI Scale submenu sets the size of the interface (U10). Picking a theme applies it at once, even while a project is being copied or exported, and it is saved with the application settings (P11), not the project.
+- **U9** — The main window has a View menu between the File and Window menus (F17), placed the same way as the File menu (F1). It is available on every tab and when no project is open. Its Theme submenu lists the themes (U8) with the current one checked, and its UI Scale submenu sets the size of the interface (U10). Picking a theme applies it at once, even while a project is being copied or exported, and it is saved with the application settings (P11), not the project.
 - **U10** — The View menu (U9) has a UI Scale submenu listing 80%, 90%, 100%, 110%, 125%, 150%, 175%, and 200%, with the current one checked. The default is 100%. The scale sizes the whole interface on top of the operating system's display scaling (U4). Picking a scale applies it at once, even while a project is being copied or exported, and it is saved with the application settings (P11), not the project. There are no keyboard shortcuts for it. The minimum window size (U4) grows with scales above 100% so layouts keep the same space, as far as the screen allows.
 
 ## Languages

@@ -120,6 +120,7 @@ menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
 menu-ui-scale = UI Scale
+menu-window = Window
 menu-help = Help
 menu-keyboard-shortcuts = Keyboard Shortcuts
 menu-report-bug = Report a Bug…
@@ -143,6 +144,8 @@ ui-scale-percent = { $percent }%
 shortcuts-title = Keyboard Shortcuts
 shortcuts-file = File
 shortcuts-file-scope = Every tab
+shortcuts-window = Window
+shortcuts-window-scope = Every tab, with a project open
 shortcuts-animation = Animation
 shortcuts-animation-scope = Animation tab
 shortcut-new-project = New project
@@ -150,6 +153,7 @@ shortcut-open-project = Open project
 shortcut-save-project-as = Save project as
 shortcut-close-project = Close project
 shortcut-quit = Quit
+shortcut-switch-tab = Go to the { $tab } tab
 
 ## About Brick (F16)
 

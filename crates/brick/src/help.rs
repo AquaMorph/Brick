@@ -102,6 +102,11 @@ fn shortcuts(ui: &mut egui::Ui) {
             file_menu::shortcut_list(),
         ),
         (
+            t!("shortcuts-window"),
+            t!("shortcuts-window-scope"),
+            file_menu::tab_shortcut_list(),
+        ),
+        (
             t!("shortcuts-animation"),
             t!("shortcuts-animation-scope"),
             animation::shortcut_list(),

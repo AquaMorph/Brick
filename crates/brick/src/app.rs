@@ -1,4 +1,4 @@
-//! The main window: File and Help menus, tab bar, active tab, and status bar (U3, W2),
+//! The main window: menu bar, tab bar, active tab, and status bar (U3, W2),
 //! and opening, creating, copying, and closing projects (F1-F10).
 
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ use crate::ui_scale;
 
 /// The stages of a project, in the order the user moves through them (W2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
+pub enum Tab {
     Direct,
     Cinematography,
     Animation,
@@ -32,14 +32,14 @@ enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [
+    pub const ALL: [Tab; 4] = [
         Tab::Direct,
         Tab::Cinematography,
         Tab::Animation,
         Tab::Export,
     ];
 
-    fn title(self) -> String {
+    pub fn title(self) -> String {
         match self {
             Tab::Direct => t!("tab-direct"),
             Tab::Cinematography => t!("tab-cinematography"),
@@ -207,12 +207,15 @@ impl eframe::App for BrickApp {
                 self.settings.recent(),
                 self.settings.theme(),
                 self.settings.ui_scale(),
+                self.tab,
             );
             actions.extend(menu.poll());
         }
         #[cfg(not(target_os = "macos"))]
         {
-            if self.dialog.is_none() && self.help.is_none() && !self.busy() {
+            // Tabs can be switched during an export (F19), so the shortcuts
+            // are read then too; file_action ignores the File menu ones.
+            if self.dialog.is_none() && self.help.is_none() && self.copy.is_none() {
                 actions.extend(file_menu::shortcuts(&ctx, self.project.is_some()));
             }
             egui::Panel::top("menu_bar")
@@ -225,6 +228,7 @@ impl eframe::App for BrickApp {
                         self.settings.recent(),
                         self.settings.theme(),
                         self.settings.ui_scale(),
+                        self.tab,
                     ));
                 });
         }
@@ -300,6 +304,14 @@ impl BrickApp {
             ui_scale::apply(ctx, scale);
             return;
         }
+        // Switching tabs changes no project data, so it works during an
+        // export, but not behind a dialog or while copying (F18).
+        if let FileAction::Tab(tab) = action {
+            if self.project.is_some() && self.dialog.is_none() && self.copy.is_none() {
+                self.tab = tab;
+            }
+            return;
+        }
         // Nothing may change the open project while it is being copied or
         // exported.
         if self.busy() && action != FileAction::Quit {
@@ -343,7 +355,9 @@ impl BrickApp {
             FileAction::Close => self.close_project(),
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
-            FileAction::Theme(_) | FileAction::UiScale(_) => unreachable!("handled above"),
+            FileAction::Theme(_) | FileAction::UiScale(_) | FileAction::Tab(_) => {
+                unreachable!("handled above")
+            }
         }
     }
 
