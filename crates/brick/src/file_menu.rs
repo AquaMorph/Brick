@@ -191,9 +191,8 @@ pub fn menu_bar(
                 ui.set_min_width(240.0);
                 for (choice, shortcut) in Tab::ALL.into_iter().zip(TABS) {
                     let shortcut = ui.ctx().format_shortcut(&shortcut);
-                    let button =
-                        egui::Button::selectable(has_project && choice == tab, choice.title())
-                            .shortcut_text(shortcut);
+                    let check = check_mark(has_project && choice == tab);
+                    let button = egui::Button::new((check, choice.title())).shortcut_text(shortcut);
                     if ui.add_enabled(has_project, button).clicked() {
                         action = Some(FileAction::Tab(choice));
                     }
@@ -219,6 +218,25 @@ fn menu_style(style: &mut egui::Style) {
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.item_spacing.y = 0.0;
     style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
+}
+
+/// A check mark marking the current entry of a menu, or the same space left
+/// blank so the labels beside it line up (F18).
+#[cfg(not(target_os = "macos"))]
+fn check_mark<'a>(checked: bool) -> egui::Atom<'a> {
+    egui::Atom::paint(egui::Vec2::splat(12.0), move |ui, args| {
+        if !checked {
+            return;
+        }
+        let r = args.rect;
+        let points = [
+            r.left_center() + egui::vec2(1.0, 0.0),
+            egui::pos2(r.left() + r.width() * 0.4, r.bottom() - 2.0),
+            r.right_top() + egui::vec2(-1.0, 2.0),
+        ];
+        let stroke = egui::Stroke::new(1.5, args.fallback_text_color);
+        ui.painter().line(points.to_vec(), stroke);
+    })
 }
 
 /// A menu entry showing its shortcut. Returns whether it was clicked.
