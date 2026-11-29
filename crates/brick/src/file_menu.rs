@@ -136,75 +136,89 @@ pub fn menu_bar(
     tab: Tab,
 ) -> Option<FileAction> {
     let mut action = None;
-    egui::MenuBar::new().ui(ui, |ui| {
-        ui.menu_button(t!("menu-file"), |ui| {
-            ui.set_min_width(240.0);
-            if menu_item(ui, &t!("menu-new-project"), &NEW, true) {
-                action = Some(FileAction::New);
-            }
-            if menu_item(ui, &t!("menu-open-project"), &OPEN, true) {
-                action = Some(FileAction::Open);
-            }
-            ui.menu_button(t!("menu-open-recent"), |ui| {
-                if let Some(picked) = recent_items(ui, recent) {
-                    action = Some(picked);
+    egui::MenuBar::new()
+        .style(menu_style)
+        .config(egui::containers::menu::MenuConfig::new().style(menu_style))
+        .ui(ui, |ui| {
+            ui.menu_button(t!("menu-file"), |ui| {
+                ui.set_min_width(240.0);
+                if menu_item(ui, &t!("menu-new-project"), &NEW, true) {
+                    action = Some(FileAction::New);
+                }
+                if menu_item(ui, &t!("menu-open-project"), &OPEN, true) {
+                    action = Some(FileAction::Open);
+                }
+                ui.menu_button(t!("menu-open-recent"), |ui| {
+                    if let Some(picked) = recent_items(ui, recent) {
+                        action = Some(picked);
+                    }
+                });
+                ui.separator();
+                if menu_item(ui, &t!("menu-save-project-as"), &SAVE_AS, has_project) {
+                    action = Some(FileAction::SaveAs);
+                }
+                ui.separator();
+                if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
+                    action = Some(FileAction::Close);
+                }
+                ui.separator();
+                if menu_item(ui, &t!("menu-quit"), &QUIT, true) {
+                    action = Some(FileAction::Quit);
                 }
             });
-            ui.separator();
-            if menu_item(ui, &t!("menu-save-project-as"), &SAVE_AS, has_project) {
-                action = Some(FileAction::SaveAs);
-            }
-            ui.separator();
-            if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
-                action = Some(FileAction::Close);
-            }
-            ui.separator();
-            if menu_item(ui, &t!("menu-quit"), &QUIT, true) {
-                action = Some(FileAction::Quit);
-            }
-        });
-        ui.menu_button(t!("menu-view"), |ui| {
-            ui.set_min_width(240.0);
-            ui.menu_button(t!("menu-theme"), |ui| {
-                ui.set_min_width(200.0);
-                for choice in ThemeChoice::MENU {
-                    let button = egui::Button::selectable(choice == theme, choice.label());
-                    if ui.add(button).clicked() {
-                        action = Some(FileAction::Theme(choice));
+            ui.menu_button(t!("menu-view"), |ui| {
+                ui.set_min_width(240.0);
+                ui.menu_button(t!("menu-theme"), |ui| {
+                    ui.set_min_width(200.0);
+                    for choice in ThemeChoice::MENU {
+                        let button = egui::Button::selectable(choice == theme, choice.label());
+                        if ui.add(button).clicked() {
+                            action = Some(FileAction::Theme(choice));
+                        }
+                    }
+                });
+                ui.menu_button(t!("menu-ui-scale"), |ui| {
+                    ui.set_min_width(120.0);
+                    for choice in UiScale::MENU {
+                        let button = egui::Button::selectable(choice == scale, choice.label());
+                        if ui.add(button).clicked() {
+                            action = Some(FileAction::UiScale(choice));
+                        }
+                    }
+                });
+            });
+            ui.menu_button(t!("menu-window"), |ui| {
+                ui.set_min_width(240.0);
+                for (choice, shortcut) in Tab::ALL.into_iter().zip(TABS) {
+                    let shortcut = ui.ctx().format_shortcut(&shortcut);
+                    let button =
+                        egui::Button::selectable(has_project && choice == tab, choice.title())
+                            .shortcut_text(shortcut);
+                    if ui.add_enabled(has_project, button).clicked() {
+                        action = Some(FileAction::Tab(choice));
                     }
                 }
             });
-            ui.menu_button(t!("menu-ui-scale"), |ui| {
-                ui.set_min_width(120.0);
-                for choice in UiScale::MENU {
-                    let button = egui::Button::selectable(choice == scale, choice.label());
-                    if ui.add(button).clicked() {
-                        action = Some(FileAction::UiScale(choice));
+            ui.menu_button(t!("menu-help"), |ui| {
+                ui.set_min_width(240.0);
+                for help in HelpAction::MENU {
+                    if ui.button(help.label()).clicked() {
+                        action = Some(FileAction::Help(help));
                     }
                 }
             });
         });
-        ui.menu_button(t!("menu-window"), |ui| {
-            ui.set_min_width(240.0);
-            for (choice, shortcut) in Tab::ALL.into_iter().zip(TABS) {
-                let shortcut = ui.ctx().format_shortcut(&shortcut);
-                let button = egui::Button::selectable(has_project && choice == tab, choice.title())
-                    .shortcut_text(shortcut);
-                if ui.add_enabled(has_project, button).clicked() {
-                    action = Some(FileAction::Tab(choice));
-                }
-            }
-        });
-        ui.menu_button(t!("menu-help"), |ui| {
-            ui.set_min_width(240.0);
-            for help in HelpAction::MENU {
-                if ui.button(help.label()).clicked() {
-                    action = Some(FileAction::Help(help));
-                }
-            }
-        });
-    });
     action
+}
+
+/// Roomy menu entries whose hover highlight spans the menu edge to edge and
+/// leaves no gaps between neighbouring entries (U1).
+#[cfg(not(target_os = "macos"))]
+fn menu_style(style: &mut egui::Style) {
+    egui::containers::menu::menu_style(style);
+    style.spacing.button_padding = egui::vec2(10.0, 5.0);
+    style.spacing.item_spacing.y = 0.0;
+    style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
 }
 
 /// A menu entry showing its shortcut. Returns whether it was clicked.
