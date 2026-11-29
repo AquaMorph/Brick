@@ -1,6 +1,6 @@
-//! The Animation tab: live view with onion skinning, capture, the timeline,
-//! frame edits with undo, playback, and the transport bar and ruler (W5,
-//! AT1-AT17, K1, K2).
+//! The Animation tab: live view with onion skinning or the difference from
+//! the previous frame, capture, the timeline, frame edits with undo,
+//! playback, and the transport bar and ruler (W5, AT1-AT18, K1, K2).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ use eframe::egui::{
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::{fit, placeholder, spinner};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::difference::{self, Difference};
 use crate::direct::dim;
 use crate::images::{self, Image, Images};
 use crate::project::{Preview, Project, ShotKey, TakeId, TrashedImage};
@@ -84,6 +85,7 @@ enum Command {
     Live,
     Remove,
     Onion,
+    Difference,
     Loop,
     HighRes,
     Timeline,
@@ -104,6 +106,7 @@ pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
         (key(Key::Escape), t!("shortcut-live-view")),
         (key(Key::Delete), t!("shortcut-remove-frame")),
         (key(Key::O), t!("shortcut-onion")),
+        (key(Key::D), t!("shortcut-difference")),
         (key(Key::L), t!("shortcut-loop")),
         (key(Key::H), t!("shortcut-high-res")),
         (key(Key::T), t!("shortcut-timeline")),
@@ -144,6 +147,7 @@ impl Command {
             // The key labelled delete on a Mac keyboard.
             Key::Backspace if cfg!(target_os = "macos") => Command::Remove,
             Key::O => Command::Onion,
+            Key::D => Command::Difference,
             Key::L => Command::Loop,
             Key::H => Command::HighRes,
             Key::T => Command::Timeline,
@@ -233,6 +237,8 @@ pub struct AnimationTab {
     onion: bool,
     onion_frames: usize,
     onion_opacity: f32,
+    /// The difference view, while it is on (AT18).
+    difference: Option<Difference>,
     looping: bool,
     limit: bool,
     limit_frames: usize,
@@ -255,6 +261,7 @@ impl Default for AnimationTab {
             onion: false,
             onion_frames: 1,
             onion_opacity: 0.4,
+            difference: None,
             looping: false,
             limit: false,
             limit_frames: 12,
@@ -496,7 +503,20 @@ impl AnimationTab {
                     self.remove(project, take, i, errors);
                 }
             }
-            Command::Onion => self.onion = !self.onion,
+            // Onion skinning and the difference view each replace what
+            // the other shows, so only one is on at a time (AT18).
+            Command::Onion => {
+                self.onion = !self.onion;
+                if self.onion {
+                    self.difference = None;
+                }
+            }
+            Command::Difference => {
+                if self.difference.take().is_none() {
+                    self.difference = Some(Difference::default());
+                    self.onion = false;
+                }
+            }
             Command::Loop => self.looping = !self.looping,
             Command::HighRes => {
                 self.high_res = !self.high_res;
@@ -864,8 +884,8 @@ impl AnimationTab {
         }
     }
 
-    /// Onion skinning and the capture button, at the right of the
-    /// transport bar (AT2, AT8, AT14).
+    /// The difference view, onion skinning, and the capture button, at the
+    /// right of the transport bar (AT2, AT8, AT14, AT18).
     fn capture_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -904,6 +924,16 @@ impl AnimationTab {
         let onion = ToolButton::icon_text(Icon::Onion, t!("anim-onion")).toggle(self.onion);
         if ui.add(onion).on_hover_text(t!("anim-onion-hint")).clicked() {
             *command = Some(Command::Onion);
+        }
+        ui.add_space(4.0);
+        let difference = ToolButton::icon_text(Icon::Difference, t!("anim-difference"))
+            .toggle(self.difference.is_some());
+        if ui
+            .add(difference)
+            .on_hover_text(t!("anim-difference-hint"))
+            .clicked()
+        {
+            *command = Some(Command::Difference);
         }
     }
 
@@ -1132,7 +1162,8 @@ impl AnimationTab {
         }
     }
 
-    /// Live view with the earlier frames onion skinned over it (AT8).
+    /// Live view with the earlier frames onion skinned over it (AT8), or
+    /// the difference from the frame before the capture point (AT18).
     fn live(
         &mut self,
         ui: &mut egui::Ui,
@@ -1163,10 +1194,47 @@ impl AnimationTab {
         };
         let texture = texture.clone();
         let frame = fit(area, texture.aspect_ratio());
-        let painter = ui.painter();
-        painter.image(texture.id(), frame, full_uv(), Color32::WHITE);
-
         let point = self.capture_point(frames.len());
+        let mut parts = Vec::new();
+
+        let previous = point.checked_sub(1).map(|i| (i, frames[i]));
+        match (&mut self.difference, previous, cameras.live_frame()) {
+            (Some(difference), Some((index, number)), Some(live)) => {
+                let path = project.frame_path(take, number, Preview::Low);
+                match difference.show(&ctx, &path, live) {
+                    difference::State::Ready(shown) => {
+                        ui.painter()
+                            .image(shown.id(), frame, full_uv(), Color32::WHITE);
+                    }
+                    difference::State::Loading => {
+                        ui.painter().rect_filled(frame, 0.0, Color32::BLACK);
+                        spinner(ui, frame);
+                    }
+                    difference::State::Failed(e) => {
+                        ui.painter().rect_filled(frame, 0.0, Color32::BLACK);
+                        placeholder(
+                            ui,
+                            frame,
+                            &t!("anim-frame-unreadable", frame = index + 1),
+                            e,
+                        );
+                    }
+                }
+                parts.push(t!("anim-tag-difference", frame = index + 1));
+            }
+            (Some(_), None, _) => {
+                // Nothing to subtract, so live view shows as it is.
+                ui.painter()
+                    .image(texture.id(), frame, full_uv(), Color32::WHITE);
+                parts.push(t!("anim-tag-difference-none"));
+            }
+            _ => {
+                ui.painter()
+                    .image(texture.id(), frame, full_uv(), Color32::WHITE);
+            }
+        }
+
+        let painter = ui.painter();
         if self.onion && self.onion_frames > 0 {
             let earlier = &frames[point.saturating_sub(self.onion_frames)..point];
             // The oldest first, so the newest is drawn on top.
@@ -1185,8 +1253,8 @@ impl AnimationTab {
         theme::live_border(painter, frame);
 
         // Live view is told apart by its border (U6), so the tag only
-        // shows what the next capture does.
-        let mut parts = Vec::new();
+        // shows what the view compares against and what the next capture
+        // does.
         if cameras.is_capturing() {
             parts.push(t!("anim-tag-capturing"));
         }
@@ -2162,6 +2230,7 @@ mod tests {
         assert_eq!(key(Key::Escape), Some(Command::Live));
         assert_eq!(key(Key::Delete), Some(Command::Remove));
         assert_eq!(key(Key::O), Some(Command::Onion));
+        assert_eq!(key(Key::D), Some(Command::Difference));
         assert_eq!(key(Key::L), Some(Command::Loop));
         assert_eq!(key(Key::H), Some(Command::HighRes));
         assert_eq!(key(Key::T), Some(Command::Timeline));

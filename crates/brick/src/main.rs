@@ -12,6 +12,7 @@ mod app;
 mod camera;
 mod cinematography;
 mod controls;
+mod difference;
 mod direct;
 mod export;
 mod file_menu;

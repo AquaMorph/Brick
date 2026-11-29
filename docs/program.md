@@ -24,7 +24,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **W2** — The program guides you through different tabs, each designed for a different stage of the project.
 - **W3** — The first tab is the Direct tab. This tab is used to break the film into scenes and manage which take is actively being worked on.
 - **W4** — The second tab is Cinematography which is for adjusting camera settings and taking test photos to play with lighting and camera settings.
-- **W5** — The third tab is Animation which is used for actually animating the take. It has tools like onion skinning and playback controls.
+- **W5** — The third tab is Animation which is used for actually animating the take. It has tools like onion skinning, a difference view, and playback controls.
 - **W6** — The fourth tab is Export, which writes frames out of the project (EX1-EX10).
 - **W7** — Exactly one take is active at a time. The Cinematography window and captured test frames is tied to the active shot. Animation tabs always operate on the active take. The active scene and take is shown in the status bar on every tab.
 
@@ -151,10 +151,11 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **AT11** — Frame edits (remove, reorder, hold) and captures can be undone and redone. Undoing a capture moves its frame to the trash (P8), and redoing it brings the frame back.
 - **AT12** — Capturing never blocks the UI. Live view keeps running and the new frame appears in the timeline as soon as P7 is satisfied.
 - **AT13** — New frames are inserted where the capture frame is in the timeline. By default this is the end of the timeline unless the capture point is moved.
-- **AT14** — A transport bar sits between the viewer and the timeline. From left to right it holds the position readout (AT15); the transport controls, centred under the viewer: first frame, previous frame, play/stop, next frame, last frame, and live view, followed by loop, playing only the last N frames (AT7), and high resolution playback (AT5); and at the right, onion skinning (AT8) and the capture button (AT2). Each control does the same as its shortcut (K2), and its tooltip names the shortcut. Toggles show whether they are on.
+- **AT14** — A transport bar sits between the viewer and the timeline. From left to right it holds the position readout (AT15); the transport controls, centred under the viewer: first frame, previous frame, play/stop, next frame, last frame, and live view, followed by loop, playing only the last N frames (AT7), and high resolution playback (AT5); and at the right, the difference view (AT18), onion skinning (AT8), and the capture button (AT2). Each control does the same as its shortcut (K2), and its tooltip names the shortcut. Toggles show whether they are on.
 - **AT15** — The position readout shows the timecode of the frame in the viewer as hours, minutes, seconds, and frames at the project frame rate, starting from `00:00:00:00` at the first frame, with its frame number and the take's frame count below. In live view it shows the position the next capture takes (AT13), and during playback the frame playing.
 - **AT16** — A ruler runs above the timeline's thumbnails. It numbers every frame, marks where each second starts at the project frame rate, labels the live view card, and highlights the card shown in the viewer. When a take is made active, the timeline scrolls to the capture point.
 - **AT17** — The timeline can be collapsed to its row of frame edit controls, so the viewer takes the room the frames used, and expanded again, with a button at the end of that row or the <kbd>T</kbd> key (K2). It slides between the two. Expanding it scrolls to the frame in the viewer. Whether it is collapsed is saved with the application settings (P11), not the project.
+- **AT18** — A difference view shows live view with the frame before the capture point (AT13) subtracted from it, channel by channel, using that frame's live view image (P14). What has not changed is black and what has changed shows by how much, so the animator sees only what moved since the last frame. It is toggled with a button or the <kbd>D</kbd> key (K2) and turning it on turns onion skinning (AT8) off, and the other way round. With no frame before the capture point, live view is shown as it is. Live view keeps its border (U6), and the difference never falls behind the camera (CT2) or blocks the UI (AT12).
 
 ## Export
 
@@ -180,6 +181,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
   - <kbd>Escape</kbd>: return to live view
   - <kbd>Delete</kbd>: remove the selected frame (P8)
   - <kbd>O</kbd>: toggle onion skinning
+  - <kbd>D</kbd>: toggle the difference view (AT18)
   - <kbd>L</kbd>: toggle loop
   - <kbd>H</kbd>: toggle high resolution playback (AT5)
   - <kbd>T</kbd>: collapse or expand the timeline (AT17)

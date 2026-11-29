@@ -184,6 +184,7 @@ shortcut-last-frame = Last frame
 shortcut-live-view = Return to live view
 shortcut-remove-frame = Remove selected frame
 shortcut-onion = Toggle onion skinning
+shortcut-difference = Toggle the difference from the previous frame
 shortcut-loop = Toggle loop
 shortcut-high-res = Toggle high resolution playback
 shortcut-timeline = Collapse or expand the timeline
@@ -461,7 +462,7 @@ canon-card-locked = The camera's memory card is write protected.
 canon-no-lens = No lens is attached to the camera.
 canon-sdk-error = Canon SDK error { $code }.
 
-## Animation tab (AT1-AT17)
+## Animation tab (AT1-AT18)
 
 anim-no-take = Make a take active on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
@@ -484,6 +485,8 @@ anim-onion = Onion skin
 anim-onion-hint = Show earlier frames over live view  (O)
 anim-onion-frames-hint = How many earlier frames to show
 anim-opacity-hint = How strongly earlier frames show over live view
+anim-difference = Difference
+anim-difference-hint = Show only what changed since the previous frame  (D)
 # The position readout under the viewer. The timecode is hours, minutes,
 # seconds, and frames, each given as two digits.
 anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }
@@ -509,6 +512,8 @@ anim-tag-frame = FRAME { $frame } / { $total }
 anim-tag-hold = HOLD
 anim-tag-capturing = CAPTURING
 anim-tag-inserts-at = INSERTS AT { $frame }
+anim-tag-difference = DIFFERENCE FROM FRAME { $frame }
+anim-tag-difference-none = DIFFERENCE  ·  NO EARLIER FRAME
 anim-hide-timeline = Collapse timeline
 anim-hide-timeline-hint = Collapse the timeline to give the viewer more room  (T)
 anim-show-timeline = Expand timeline

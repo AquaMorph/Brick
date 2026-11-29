@@ -37,6 +37,8 @@ pub enum Icon {
     Loop,
     /// Three frames stacked, the earlier ones fainter.
     Onion,
+    /// Two frames overlapping, with only where they overlap filled.
+    Difference,
     Undo,
     Redo,
     /// A filled circle, like a record button.
@@ -115,6 +117,15 @@ impl Icon {
                     painter.rect_stroke(rect, 0.0, faded, egui::StrokeKind::Inside);
                 }
                 painter.rect_filled(Rect::from_center_size(p(0.18, 0.13), frame), 0.0, color);
+            }
+            Icon::Difference => {
+                let frame = Vec2::splat(0.5) * side;
+                let back = Rect::from_center_size(p(-0.13, -0.13), frame);
+                let front = Rect::from_center_size(p(0.13, 0.13), frame);
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                painter.rect_stroke(back, 0.0, outline, egui::StrokeKind::Inside);
+                painter.rect_stroke(front, 0.0, outline, egui::StrokeKind::Inside);
+                painter.rect_filled(back.intersect(front), 0.0, color);
             }
             Icon::Capture => {
                 painter.circle_filled(center, side * 0.3, color);
