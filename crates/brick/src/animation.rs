@@ -481,7 +481,9 @@ impl AnimationTab {
             .show_separator_line(false)
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
-            .show(ui, |ui| self.transport(ui, fps, len, shown, cameras));
+            .show(ui, |ui| {
+                self.transport(ui, fps, len, shown, cameras, !*collapsed)
+            });
 
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
@@ -904,6 +906,7 @@ impl AnimationTab {
         len: usize,
         shown: Shown,
         cameras: &Cameras,
+        expanded: bool,
     ) {
         let bar = ui.max_rect();
         let mut command = None;
@@ -927,7 +930,7 @@ impl AnimationTab {
                 egui::UiBuilder::new()
                     .max_rect(bar)
                     .layout(Layout::right_to_left(Align::Center)),
-                |ui| self.capture_controls(ui, cameras, &mut command),
+                |ui| self.capture_controls(ui, cameras, expanded, &mut command),
             )
             .response
             .rect
@@ -976,15 +979,38 @@ impl AnimationTab {
     }
 
     /// The live view overlay, onion skinning or the difference view, with
-    /// its menu, and the capture button, at the right of the transport bar (AT2, AT8, AT14,
-    /// AT18).
+    /// its menu, the capture button, and the button collapsing or expanding
+    /// the timeline, at the right of the transport bar (AT2, AT8, AT14,
+    /// AT17, AT18).
     fn capture_controls(
         &mut self,
         ui: &mut egui::Ui,
         cameras: &Cameras,
+        expanded: bool,
         command: &mut Option<Command>,
     ) {
         ui.spacing_mut().item_spacing.x = 4.0;
+        // The right to left layout puts the timeline's button last.
+        let (icon, name, hint) = if expanded {
+            (
+                Icon::Collapse,
+                t!("anim-hide-timeline"),
+                t!("anim-hide-timeline-hint"),
+            )
+        } else {
+            (
+                Icon::Expand,
+                t!("anim-show-timeline"),
+                t!("anim-show-timeline-hint"),
+            )
+        };
+        if ui
+            .add(ToolButton::icon(icon, name).min_width(BUTTON_HEIGHT))
+            .on_hover_text(hint)
+            .clicked()
+        {
+            *command = Some(Command::Timeline);
+        }
         let label = if cameras.is_capturing() {
             t!("anim-capturing")
         } else {
@@ -1506,35 +1532,7 @@ impl AnimationTab {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (icon, name, hint) = if expanded {
-                    (
-                        Icon::Collapse,
-                        t!("anim-hide-timeline"),
-                        t!("anim-hide-timeline-hint"),
-                    )
-                } else {
-                    (
-                        Icon::Expand,
-                        t!("anim-show-timeline"),
-                        t!("anim-show-timeline-hint"),
-                    )
-                };
-                if ui
-                    .add(ToolButton::icon(icon, name))
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    self.commands.push(Command::Timeline);
-                    ui.ctx().request_repaint();
-                }
-                ui.add_space(12.0);
-                ui.label(dim(t!(
-                    "anim-timeline-summary",
-                    frames = frames.len(),
-                    seconds = format!("{:.1}", frames.len() as f64 / f64::from(fps))
-                )));
                 if self.capture_at.is_some() {
-                    ui.add_space(16.0);
                     if ui
                         .add(ToolButton::text(t!("anim-capture-at-end")))
                         .on_hover_text(t!("anim-capture-at-end-hint"))

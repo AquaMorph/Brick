@@ -522,10 +522,6 @@ anim-hide-timeline = Collapse timeline
 anim-hide-timeline-hint = Collapse the timeline to give the viewer more room  (T)
 anim-show-timeline = Expand timeline
 anim-show-timeline-hint = Show the timeline's frames again  (T)
-anim-timeline-summary = { $frames ->
-    [one] { $frames } frame
-   *[other] { $frames } frames
-}  ·  { $seconds } s
 anim-undo = Undo
 anim-redo = Redo
 anim-shortcut-hint = { $action }  ({ $shortcut })
