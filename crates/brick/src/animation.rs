@@ -1144,7 +1144,6 @@ impl AnimationTab {
         ui.allocate_rect(area, Sense::hover());
         ui.painter().rect_filled(area, 0.0, theme::surface());
         let ctx = ui.ctx().clone();
-        let fps = project.frame_rate().fps();
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
 
         if let Some(index) = playing
@@ -1170,15 +1169,6 @@ impl AnimationTab {
                     &t!("anim-missing-frame-detail"),
                 ),
             }
-            let label = match playback.frames.get(index) {
-                Some(_) => t!(
-                    "anim-tag-play-frame",
-                    frame = playback.first + index + 1,
-                    fps = fps
-                ),
-                None => t!("anim-tag-play-live", fps = fps),
-            };
-            tag(ui.painter(), area, &label, theme::brick());
             return;
         }
 
