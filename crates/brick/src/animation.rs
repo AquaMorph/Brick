@@ -1,6 +1,6 @@
 //! The Animation tab: live view with onion skinning or the difference from
 //! the previous frame (AT8, AT18), capture, the timeline, frame edits with undo,
-//! playback, and the transport bar and ruler (W5, AT1-AT18, K1, K2).
+//! playback, and the transport bar and ruler (W5, AT1-AT19, K1, K2).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -273,6 +273,26 @@ pub(crate) fn position(elapsed: Duration, fps: u32, len: usize, looping: bool) -
         Some(index % len)
     } else {
         None
+    }
+}
+
+/// The timeline positions `first..end` to play from a take of `len` frames
+/// with the capture point at `point`, and whether the live view frame plays
+/// after them. Playback starts at the `selected` frame when there is one
+/// (AT19), otherwise at the start of the take or of the last `limit` frames
+/// (AT7). It ends at the capture point and the live view frame (AT4), or at
+/// the end of the take when the selected frame is past the capture point.
+pub(crate) fn play_range(
+    len: usize,
+    point: usize,
+    selected: Option<usize>,
+    limit: Option<usize>,
+) -> (usize, usize, bool) {
+    let point = point.min(len);
+    match selected {
+        Some(i) if i < point => (i, point, true),
+        Some(i) if i < len => (i, len, false),
+        _ => (limit.map_or(0, |n| point.saturating_sub(n)), point, true),
     }
 }
 
@@ -781,12 +801,13 @@ impl AnimationTab {
         let Some(all) = project.take(take).map(|t| t.frames()) else {
             return;
         };
-        let end = self.capture_point(all.len());
-        let first = if self.limit {
-            end.saturating_sub(self.limit_frames)
-        } else {
-            0
+        let selected = match self.view {
+            View::Frame(i) => Some(i),
+            View::Live => None,
         };
+        let limit = self.limit.then_some(self.limit_frames);
+        let (first, end, with_live) =
+            play_range(all.len(), self.capture_point(all.len()), selected, limit);
         let frames = all[first..end].to_vec();
         let preview = if self.high_res {
             Preview::High
@@ -796,12 +817,12 @@ impl AnimationTab {
         // The default playback ends on what the camera sees now, so the next
         // frame can be judged before it is captured (AT4).
         let live = match preview {
-            Preview::Low => cameras.live_frame().map(|frame| {
+            Preview::Low if with_live => cameras.live_frame().map(|frame| {
                 let size = [frame.width as usize, frame.height as usize];
                 let image = egui::ColorImage::from_rgba_unmultiplied(size, &frame.rgba);
                 ctx.load_texture("playback_live", image, egui::TextureOptions::LINEAR)
             }),
-            Preview::High => None,
+            Preview::Low | Preview::High => None,
         };
         if frames.is_empty() && live.is_none() {
             return;
@@ -820,7 +841,8 @@ impl AnimationTab {
             live,
             started: None,
         });
-        self.view = View::Live;
+        // The view is left as it is, so playback returns to the selected
+        // frame, or to live view, when it ends (AT19).
     }
 
     /// Advances playback by the clock and returns what to show: the playback
@@ -846,7 +868,6 @@ impl AnimationTab {
             }
             None => {
                 self.playback = None;
-                self.view = View::Live;
                 self.follow = true;
                 None
             }
@@ -2369,6 +2390,43 @@ mod tests {
         // A late redraw skips frames instead of slowing down (AT1).
         assert_eq!(position(ms(200), 12, 10, false), Some(2));
         assert_eq!(position(ms(10), 12, 0, true), None);
+    }
+
+    #[test]
+    fn playback_starts_at_the_selected_frame() {
+        // Nothing selected: the whole take up to the capture point, or its
+        // last frames, then live view (AT4, AT7).
+        assert_eq!(play_range(10, 10, None, None), (0, 10, true));
+        assert_eq!(play_range(10, 6, None, Some(4)), (2, 6, true));
+        assert_eq!(play_range(10, 3, None, Some(4)), (0, 3, true));
+        // A selected frame starts playback, even with the limit on (AT19).
+        assert_eq!(play_range(10, 10, Some(4), None), (4, 10, true));
+        assert_eq!(play_range(10, 10, Some(1), Some(4)), (1, 10, true));
+        // Past the capture point it plays to the end of the take, without
+        // the live view frame, which belongs at the capture point.
+        assert_eq!(play_range(10, 5, Some(7), None), (7, 10, false));
+        assert_eq!(play_range(10, 5, Some(5), None), (5, 10, false));
+        // A selection outside the take is ignored.
+        assert_eq!(play_range(3, 3, Some(5), None), (0, 3, true));
+    }
+
+    #[test]
+    fn finished_playback_returns_to_the_selected_frame() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab {
+            view: View::Frame(2),
+            playback: Some(Playback {
+                frames: vec![3, 4],
+                first: 2,
+                preview: Preview::Low,
+                live: None,
+                started: Some(Instant::now() - Duration::from_secs(1)),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(tab.advance(&ctx, 12), None);
+        assert!(tab.playback.is_none());
+        assert_eq!(tab.view, View::Frame(2));
     }
 
     #[test]
