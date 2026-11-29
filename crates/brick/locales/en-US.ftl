@@ -377,7 +377,6 @@ cine-camera-settings = Camera settings
 cine-settings-no-camera = Connect a camera to change its settings.
 cine-image = Image
 cine-settings-no-take = Make a take active on the Direct tab to change settings.
-cine-settings-saved = Saved with the shot. Every take of this shot uses these settings.
 cine-test-shot = Test shot
 cine-capturing = Capturing…
 cine-capture-test-shot = Capture Test Shot

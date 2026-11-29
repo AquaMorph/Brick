@@ -518,11 +518,9 @@ impl CinematographyTab {
                     }
                 }
             });
-            ui.add_space(4.0);
             if active_shot.is_none() {
+                ui.add_space(4.0);
                 ui.label(dim(t!("cine-settings-no-take")));
-            } else {
-                ui.label(dim(t!("cine-settings-saved")));
             }
         }
 
