@@ -56,6 +56,11 @@ const THUMB_SIDE: u32 = 256;
 const PLAY_SIDE: u32 = 1280;
 /// The most frames onion skinning can show (AT8).
 const MAX_ONION_FRAMES: usize = 5;
+/// How strongly onion skin frames can show over live view (AT8).
+const ONION_OPACITY: std::ops::RangeInclusive<f32> = 0.1..=0.9;
+/// The onion skin opacity at first, and after a double click on its slider:
+/// the middle of its range.
+const DEFAULT_ONION_OPACITY: f32 = 0.5;
 /// How much fainter each older onion skin frame is than the one after it.
 const ONION_FALLOFF: f32 = 0.6;
 
@@ -311,7 +316,7 @@ impl Default for AnimationTab {
             overlay_on: false,
             overlay: Overlay::default(),
             onion_frames: 1,
-            onion_opacity: 0.4,
+            onion_opacity: DEFAULT_ONION_OPACITY,
             difference: None,
             looping: false,
             limit: false,
@@ -966,15 +971,22 @@ impl AnimationTab {
             .min_width(PICK_WIDTH)
             .toggle(self.overlay_on);
         let pick = ui.add(pick).on_hover_text(t!("anim-overlay-pick"));
-        // The menu stays open while its settings are changed.
-        egui::Popup::menu(&pick)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| self.overlay_menu(ui));
         let toggle = ToolButton::icon_text(self.overlay.icon(), self.overlay.label())
             .toggle(self.overlay_on);
-        if ui.add(toggle).on_hover_text(self.overlay.hint()).clicked() {
+        let toggle = ui.add(toggle).on_hover_text(self.overlay.hint());
+        if toggle.clicked() {
             *command = Some(Command::Overlay);
         }
+        // The menu lines up with the toggle and its arrow as one button,
+        // its right edge on theirs, and stays open while its settings are
+        // changed.
+        let button = toggle.rect.union(pick.rect);
+        egui::Popup::menu(&pick)
+            .anchor(button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .align_alternatives(&[egui::RectAlign::TOP_END])
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| self.overlay_menu(ui));
     }
 
     /// The overlay menu: which overlay the toggle shows, and onion
@@ -999,10 +1011,10 @@ impl AnimationTab {
                 .show(ui, |ui| {
                     ui.label(t!("anim-onion-opacity"));
                     ui.spacing_mut().slider_width = COUNT_SIZE.x;
-                    ui.add(
-                        egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false),
-                    )
-                    .on_hover_text(t!("anim-opacity-hint"));
+                    // The rail would vanish into the menu's own fill.
+                    theme::slider_rail(ui);
+                    opacity_slider(ui, &mut self.onion_opacity)
+                        .on_hover_text(t!("anim-opacity-hint"));
                     ui.end_row();
                     ui.label(t!("anim-onion-frames"));
                     ui.add_sized(
@@ -1893,6 +1905,22 @@ fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
 }
 
 /// A number of frames to drag or type, shown as "12 frames" (AT7, AT8).
+/// The onion skin opacity slider (AT8). A double click returns it to its
+/// default.
+fn opacity_slider(ui: &mut egui::Ui, opacity: &mut f32) -> egui::Response {
+    let slider = egui::Slider::new(opacity, ONION_OPACITY)
+        .show_value(false)
+        .trailing_fill(true);
+    // A slider only senses drags, so it never reports a double click
+    // without sensing clicks as well.
+    let mut response = ui.add(slider).interact(Sense::click());
+    if response.double_clicked() {
+        *opacity = DEFAULT_ONION_OPACITY;
+        response.mark_changed();
+    }
+    response
+}
+
 fn frame_count_value(
     value: &mut usize,
     range: std::ops::RangeInclusive<usize>,
@@ -2197,6 +2225,52 @@ impl FrameCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_onion_opacity_is_the_middle_of_its_range() {
+        let middle = (ONION_OPACITY.start() + ONION_OPACITY.end()) / 2.0;
+        assert!((DEFAULT_ONION_OPACITY - middle).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn double_click_resets_the_onion_opacity() {
+        let ctx = egui::Context::default();
+        let mut opacity = 0.8;
+        let mut time = 0.0;
+        // Runs one UI frame and returns where the slider is.
+        let mut frame = |events: Vec<egui::Event>, opacity: &mut f32| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut slider = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                slider = opacity_slider(ui, opacity).rect;
+            });
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+            slider
+        };
+        let slider = frame(Vec::new(), &mut opacity);
+        // Near the low end, so the clicks themselves move the handle away
+        // from the default.
+        let at = Pos2::new(slider.left() + 12.0, slider.center().y);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(at)], &mut opacity);
+        frame(vec![button(true)], &mut opacity);
+        frame(vec![button(false)], &mut opacity);
+        assert!(opacity < DEFAULT_ONION_OPACITY - 0.1, "{opacity}");
+        frame(vec![button(true)], &mut opacity);
+        frame(vec![button(false)], &mut opacity);
+        assert_eq!(opacity, DEFAULT_ONION_OPACITY);
+    }
 
     #[test]
     fn listed_shortcuts_match_the_keys_read() {

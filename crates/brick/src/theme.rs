@@ -282,6 +282,17 @@ pub fn scroll_bars(ui: &mut egui::Ui) {
     visuals.widgets.active.bg_fill = p.brick;
 }
 
+/// Makes the rail of the sliders drawn in `ui` stand out on a surface
+/// colored background such as a menu, where it would otherwise be the same
+/// color (U8): a border colored rail, filled with the brick accent up to the
+/// handle when the slider asks for it.
+pub fn slider_rail(ui: &mut egui::Ui) {
+    let p = active();
+    let visuals = ui.visuals_mut();
+    visuals.widgets.inactive.bg_fill = p.border;
+    visuals.selection.bg_fill = p.brick;
+}
+
 /// Width of the border that marks live view (U6).
 pub const LIVE_BORDER_WIDTH: f32 = 2.0;
 
