@@ -498,8 +498,6 @@ anim-onion-frames = Earlier frames
 # The position readout under the viewer. The timecode is hours, minutes,
 # seconds, and frames, each given as two digits.
 anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }
-anim-readout-frame = Frame { $frame } of { $total }
-anim-readout-live = Live  ·  next frame { $frame }
 # Labels on the ruler above the timeline: the live view card, and the start
 # of each second at the project frame rate.
 anim-ruler-live = LIVE

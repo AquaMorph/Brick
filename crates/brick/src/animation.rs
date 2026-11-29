@@ -886,7 +886,7 @@ impl AnimationTab {
     ) {
         let bar = ui.max_rect();
         let mut command = None;
-        let readout_end = readout(ui.painter(), bar, fps, len, shown);
+        let readout_end = readout(ui.painter(), bar, fps, shown);
 
         let right_start = ui
             .scope_builder(
@@ -1987,25 +1987,32 @@ fn second_mark(index: usize, fps: u32) -> Option<usize> {
 }
 
 /// The position readout at the left of the transport bar: the timecode of
-/// what the viewer shows over its frame number (AT15). Returns where it
-/// ends.
-fn readout(painter: &egui::Painter, bar: Rect, fps: u32, len: usize, shown: Shown) -> f32 {
-    let (index, detail) = match shown {
-        Shown::Frame(index) => (
-            index,
-            t!("anim-readout-frame", frame = index + 1, total = len),
-        ),
-        Shown::Live(index) => (index, t!("anim-readout-live", frame = index + 1)),
+/// what the viewer shows (AT15). Returns where it ends.
+///
+/// It is set in the interface's font rather than a monospace one, with every
+/// digit centred in a cell as wide as the widest digit so the readout does
+/// not shift as the numbers change.
+fn readout(painter: &egui::Painter, bar: Rect, fps: u32, shown: Shown) -> f32 {
+    let index = match shown {
+        Shown::Frame(index) | Shown::Live(index) => index,
     };
-    let time = painter.layout_no_wrap(timecode(index, fps), FontId::monospace(17.0), theme::text());
-    let detail = painter.layout_no_wrap(detail, FontId::proportional(10.5), theme::text_dim());
-    let height = time.size().y + detail.size().y;
-    let top = bar.center().y - height / 2.0;
-    let end = bar.left() + time.size().x.max(detail.size().x);
-    let below = top + time.size().y;
-    painter.galley(Pos2::new(bar.left(), top), time, theme::text());
-    painter.galley(Pos2::new(bar.left(), below), detail, theme::text_dim());
-    end
+    let font = FontId::proportional(26.0);
+    let glyph = |c: char| painter.layout_no_wrap(c.to_string(), font.clone(), theme::text());
+    let digit_width = ('0'..='9').map(|c| glyph(c).size().x).fold(0.0, f32::max);
+    let mut x = bar.left();
+    for c in timecode(index, fps).chars() {
+        let galley = glyph(c);
+        let width = if c.is_ascii_digit() {
+            digit_width
+        } else {
+            galley.size().x
+        };
+        let top = bar.center().y - galley.size().y / 2.0;
+        let left = x + (width - galley.size().x) / 2.0;
+        painter.galley(Pos2::new(left, top), galley, theme::text());
+        x += width;
+    }
+    x
 }
 
 /// Splits a timeline card into its ruler and the image below it.
