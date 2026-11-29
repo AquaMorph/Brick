@@ -474,9 +474,15 @@ anim-live = Live
 anim-live-hint = Return to live view  (Escape)
 anim-loop = Loop
 anim-loop-hint = Play over and over  (L)
-# A toggle followed by a number of frames, reading "Last 12 frames".
+# A toggle that plays only the most recent frames. How many is set in the
+# menu beside it and given in its hint.
 anim-last = Last
-anim-last-hint = Play only the most recent frames
+anim-last-hint = { $count ->
+    [one] Play only the most recent frame
+   *[other] Play only the most recent { $count } frames
+}
+anim-last-pick = Set how many of the most recent frames to play
+anim-last-frames = Frames
 anim-last-frames-hint = How many of the most recent frames to play
 anim-high-res = High resolution
 anim-high-res-hint = Play the captured images instead of the live view frames  (H)

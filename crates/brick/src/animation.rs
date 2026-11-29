@@ -56,6 +56,8 @@ const THUMB_SIDE: u32 = 256;
 const PLAY_SIDE: u32 = 1280;
 /// The most frames onion skinning can show (AT8).
 const MAX_ONION_FRAMES: usize = 5;
+/// The most recent frames playback can be limited to (AT7).
+const MAX_LIMIT_FRAMES: usize = 9999;
 /// How strongly onion skin frames can show over live view (AT8).
 const ONION_OPACITY: std::ops::RangeInclusive<f32> = 0.1..=0.9;
 /// The onion skin opacity at first, and after a double click on its slider:
@@ -1027,6 +1029,27 @@ impl AnimationTab {
         });
     }
 
+    /// The menu of the toggle for playing only the last frames: how many it
+    /// plays (AT7). Changing the count turns the toggle on.
+    fn last_menu(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("animation_last_settings")
+            .num_columns(2)
+            .spacing(Vec2::new(8.0, 6.0))
+            .show(ui, |ui| {
+                ui.label(t!("anim-last-frames"));
+                let count = ui
+                    .add_sized(
+                        COUNT_SIZE,
+                        frame_count_value(&mut self.limit_frames, 1..=MAX_LIMIT_FRAMES),
+                    )
+                    .on_hover_text(t!("anim-last-frames-hint"));
+                if count.changed() {
+                    self.limit = true;
+                }
+                ui.end_row();
+            });
+    }
+
     /// Steps through the take, plays it, returns to live view, and sets how
     /// it plays (AT3, AT5, AT7).
     fn transport_controls(
@@ -1107,19 +1130,31 @@ impl AnimationTab {
         {
             *command = Some(Command::Loop);
         }
-        if ui
-            .add(ToolButton::text(t!("anim-last")).toggle(self.limit))
-            .on_hover_text(t!("anim-last-hint"))
-            .clicked()
-        {
-            self.limit = !self.limit;
-        }
-        ui.add_enabled_ui(self.limit, |ui| {
-            ui.add_sized(
-                COUNT_SIZE,
-                frame_count_value(&mut self.limit_frames, 1..=9999),
-            )
-            .on_hover_text(t!("anim-last-frames-hint"));
+        // The toggle for playing only the last frames, with the arrow
+        // beside it opening a menu that sets how many, so the count takes no
+        // room in the bar.
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let toggle = ui
+                .add(ToolButton::text(t!("anim-last")).toggle(self.limit))
+                .on_hover_text(t!("anim-last-hint", count = self.limit_frames));
+            if toggle.clicked() {
+                self.limit = !self.limit;
+            }
+            let pick = ToolButton::icon(Icon::Collapse, t!("anim-last-pick"))
+                .min_width(PICK_WIDTH)
+                .toggle(self.limit);
+            let pick = ui.add(pick).on_hover_text(t!("anim-last-pick"));
+            // The menu lines up with the toggle and its arrow as one button,
+            // its left edge on theirs, and stays open while the count is
+            // changed.
+            let button = toggle.rect.union(pick.rect);
+            egui::Popup::menu(&pick)
+                .anchor(button)
+                .align(egui::RectAlign::BOTTOM_START)
+                .align_alternatives(&[egui::RectAlign::TOP_START])
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| self.last_menu(ui));
         });
         ui.add_space(4.0);
         let high_res = ToolButton::text(t!("anim-high-res")).toggle(self.high_res);
@@ -2260,6 +2295,46 @@ mod tests {
         frame(vec![button(true)], &mut opacity);
         frame(vec![button(false)], &mut opacity);
         assert_eq!(opacity, DEFAULT_ONION_OPACITY);
+    }
+
+    #[test]
+    fn changing_the_last_frames_count_turns_the_limit_on() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let before = tab.limit_frames;
+        let mut time = 0.0;
+        // Runs one UI frame of the menu and returns where its count is.
+        let mut frame = |events: Vec<egui::Event>, tab: &mut AnimationTab| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut menu = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                menu = ui.scope(|ui| tab.last_menu(ui)).response.rect;
+            });
+            output.textures_delta.clear();
+            menu
+        };
+        let menu = frame(Vec::new(), &mut tab);
+        assert!(!tab.limit);
+        // The count is the right hand column of the menu.
+        let at = Pos2::new(menu.right() - COUNT_SIZE.x / 2.0, menu.center().y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(at)], &mut tab);
+        frame(vec![button(at, true)], &mut tab);
+        let to = at + Vec2::new(60.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(to)], &mut tab);
+        frame(vec![button(to, false)], &mut tab);
+        assert!(tab.limit_frames > before, "{}", tab.limit_frames);
+        assert!(tab.limit);
     }
 
     #[test]
