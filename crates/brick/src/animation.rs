@@ -33,8 +33,8 @@ const RULER_HEIGHT: f32 = 18.0;
 /// Height of a card in the timeline: its part of the ruler over its image.
 const CARD_HEIGHT: f32 = RULER_HEIGHT + THUMB_SIZE.y;
 /// Height of the timeline panel's content: the frame edit controls, the
-/// cards, and the scroll bar.
-const TIMELINE_HEIGHT: f32 = BUTTON_HEIGHT + 6.0 + CARD_HEIGHT + 10.0;
+/// cards, and the scroll bar below them.
+const TIMELINE_HEIGHT: f32 = BUTTON_HEIGHT + 6.0 + CARD_HEIGHT + theme::SCROLL_BAR_SPACE;
 /// Height of the transport bar's content (AT14).
 const TRANSPORT_HEIGHT: f32 = 36.0;
 /// Width of the play button, wider than the other transport buttons.
@@ -1341,8 +1341,16 @@ impl AnimationTab {
         let mut moved = None;
         let mut gap_clicked = None;
         let mut menu = None;
+        // The scroll bar has its own strip below the frames, so grabbing it
+        // never picks up a frame, and the mouse wheel scrolls sideways.
+        theme::scroll_bars(ui);
+        ui.style_mut().always_scroll_the_only_direction = true;
         egui::ScrollArea::horizontal()
             .auto_shrink([false, true])
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;

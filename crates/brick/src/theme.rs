@@ -256,6 +256,32 @@ fn visuals(p: &Palette) -> Visuals {
     visuals
 }
 
+/// Width of a scroll bar styled by [`scroll_bars`].
+const SCROLL_BAR_WIDTH: f32 = 8.0;
+/// Space between a scroll bar styled by [`scroll_bars`] and the content.
+const SCROLL_BAR_GAP: f32 = 6.0;
+/// Room a scroll bar styled by [`scroll_bars`] takes beside its content.
+pub const SCROLL_BAR_SPACE: f32 = SCROLL_BAR_WIDTH + SCROLL_BAR_GAP;
+
+/// Gives the scroll areas drawn in `ui` flat scroll bars in the theme's
+/// colors (U1, U8): a strip of their own beside the content instead of a bar
+/// floating over it, a border colored handle, and the brick accent while it
+/// is hovered or dragged.
+pub fn scroll_bars(ui: &mut egui::Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        bar_width: SCROLL_BAR_WIDTH,
+        bar_inner_margin: SCROLL_BAR_GAP,
+        handle_min_length: 32.0,
+        ..egui::style::ScrollStyle::solid()
+    };
+    let p = active();
+    let visuals = ui.visuals_mut();
+    visuals.extreme_bg_color = p.surface;
+    visuals.widgets.inactive.bg_fill = p.border;
+    visuals.widgets.hovered.bg_fill = p.brick_hover;
+    visuals.widgets.active.bg_fill = p.brick;
+}
+
 /// Width of the border that marks live view (U6).
 pub const LIVE_BORDER_WIDTH: f32 = 2.0;
 
