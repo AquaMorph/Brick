@@ -101,7 +101,7 @@ jobs:
           rpm -qlp dist/*.rpm
           rpm -qp --requires dist/*.rpm
           test -x dist/*.AppImage
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: brick-linux
           path: |
@@ -135,7 +135,7 @@ jobs:
           $uninstall = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
           if ($uninstall.ExitCode -ne 0) { exit 1 }
           if (Test-Path $program) { throw "$program was not uninstalled" }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: brick-windows
           path: dist/*.msi
@@ -161,7 +161,7 @@ jobs:
           test -x "$app/Contents/MacOS/brick"
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --deep --strict --verbose=2 "$app"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: brick-macos
           path: dist/*.dmg
