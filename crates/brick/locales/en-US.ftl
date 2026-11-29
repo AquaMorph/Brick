@@ -398,7 +398,6 @@ cine-no-camera = No camera
 cine-no-cameras = No cameras detected
 cine-choose-camera = Choose a camera
 cine-connecting = Connecting…
-cine-connected = Connected
 cine-disconnected = Disconnected: { $reason }
 cine-test-shot-number = Test shot { $number }
 cine-test-no-settings = No camera settings were recorded with this test shot.

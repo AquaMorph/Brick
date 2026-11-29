@@ -846,19 +846,21 @@ fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>
                 ui.label(dim(t!("cine-no-cameras")));
             }
         });
-    ui.add_space(4.0);
+    // A connected camera needs no line of its own: the picker names it and the
+    // status bar shows its state (U3).
     let (state, color) = match cameras.connection() {
         Connection::None if cameras.available().next().is_none() => {
             (t!("cine-no-cameras"), theme::text_dim())
         }
         Connection::None => (t!("cine-choose-camera"), theme::text_dim()),
         Connection::Connecting(_) => (t!("cine-connecting"), theme::text_dim()),
-        Connection::Connected(_) => (t!("cine-connected"), theme::text()),
+        Connection::Connected(_) => return,
         Connection::Lost(_, reason) => (
             t!("cine-disconnected", reason = reason.as_str()),
             theme::brick_hover(),
         ),
     };
+    ui.add_space(4.0);
     ui.label(RichText::new(state).color(color));
 }
 
