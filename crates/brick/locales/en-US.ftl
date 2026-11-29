@@ -459,25 +459,38 @@ canon-card-locked = The camera's memory card is write protected.
 canon-no-lens = No lens is attached to the camera.
 canon-sdk-error = Canon SDK error { $code }.
 
-## Animation tab (AT1-AT13)
+## Animation tab (AT1-AT16)
 
 anim-no-take = Make a take active on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
-anim-play = Play
-anim-stop = Stop
+anim-first-hint = First frame  (Home)
+anim-previous-hint = Previous frame  (Left arrow)
 anim-play-hint = Play or stop  (Space)
+anim-next-hint = Next frame  (Right arrow)
+anim-last-frame-hint = Last frame  (End)
+anim-live = Live
+anim-live-hint = Return to live view  (Escape)
 anim-loop = Loop
 anim-loop-hint = Play over and over  (L)
+# A toggle followed by a number of frames, reading "Last 12 frames".
 anim-last = Last
 anim-last-hint = Play only the most recent frames
-# Follows a number the user types, such as "12 frames".
-anim-frames-suffix = { " " }frames
+anim-last-frames-hint = How many of the most recent frames to play
 anim-high-res = High resolution
 anim-high-res-hint = Play the captured images instead of the live view frames  (H)
 anim-onion = Onion skin
 anim-onion-hint = Show earlier frames over live view  (O)
 anim-onion-frames-hint = How many earlier frames to show
-anim-opacity = Opacity
+anim-opacity-hint = How strongly earlier frames show over live view
+# The position readout under the viewer. The timecode is hours, minutes,
+# seconds, and frames, each given as two digits.
+anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }
+anim-readout-frame = Frame { $frame } of { $total }
+anim-readout-live = Live  ·  next frame { $frame }
+# Labels on the ruler above the timeline: the live view card, and the start
+# of each second at the project frame rate.
+anim-ruler-live = LIVE
+anim-ruler-seconds = { $seconds }s
 anim-capture = Capture
 anim-capturing = Capturing…
 anim-capture-hint = Capture a frame at the capture point  (Enter)
@@ -494,7 +507,6 @@ anim-tag-frame = FRAME { $frame } / { $total }
 anim-tag-hold = HOLD
 anim-tag-capturing = CAPTURING
 anim-tag-inserts-at = INSERTS AT { $frame }
-anim-timeline = Timeline
 anim-timeline-summary = { $frames ->
     [one] { $frames } frame
    *[other] { $frames } frames
@@ -513,14 +525,12 @@ anim-remove-hint = Move this frame to the project trash  (Delete)
 anim-capture-at-end = Capture at end
 anim-capture-at-end-hint = New frames go after the last frame
 anim-capturing-before = Capturing before frame { $frame }
-anim-capturing-at-end = Capturing at the end
 anim-hold-frame = Hold frame
 anim-capture-after = Capture after this frame
 anim-remove-frame = Remove frame
 anim-no-frames = No frames yet. Press Enter to capture the first one.
 anim-live-card-hint = Live view. The next capture goes here.
 anim-missing = Missing
-anim-card-hold = { $frame }  HOLD
 anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it, right click for more.
 anim-gap-hint = Capture new frames here
 error-change-frames = Could not change the frames: { $error }

@@ -151,6 +151,9 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **AT11** — Frame edits (remove, reorder, hold) and captures can be undone and redone. Undoing a capture moves its frame to the trash (P8), and redoing it brings the frame back.
 - **AT12** — Capturing never blocks the UI. Live view keeps running and the new frame appears in the timeline as soon as P7 is satisfied.
 - **AT13** — New frames are inserted where the capture frame is in the timeline. By default this is the end of the timeline unless the capture point is moved.
+- **AT14** — A transport bar sits between the viewer and the timeline. From left to right it holds the position readout (AT15); the transport controls, centred under the viewer: first frame, previous frame, play/stop, next frame, last frame, and live view, followed by loop, playing only the last N frames (AT7), and high resolution playback (AT5); and at the right, onion skinning (AT8) and the capture button (AT2). Each control does the same as its shortcut (K2), and its tooltip names the shortcut. Toggles show whether they are on.
+- **AT15** — The position readout shows the timecode of the frame in the viewer as hours, minutes, seconds, and frames at the project frame rate, starting from `00:00:00:00` at the first frame, with its frame number and the take's frame count below. In live view it shows the position the next capture takes (AT13), and during playback the frame playing.
+- **AT16** — A ruler runs above the timeline's thumbnails. It numbers every frame, marks where each second starts at the project frame rate, labels the live view card, and highlights the card shown in the viewer. When a take is made active, the timeline scrolls to the capture point.
 
 ## Export
 

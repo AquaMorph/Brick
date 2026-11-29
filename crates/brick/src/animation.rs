@@ -1,5 +1,6 @@
 //! The Animation tab: live view with onion skinning, capture, the timeline,
-//! frame edits with undo, and playback (W5, AT1-AT13, K1, K2).
+//! frame edits with undo, playback, and the transport bar and ruler (W5,
+//! AT1-AT16, K1, K2).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -16,18 +17,34 @@ use eframe::egui::{
 
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::{fit, placeholder, spinner};
-use crate::direct::{dim, panel_frame, section_title};
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::direct::dim;
 use crate::images::{self, Image, Images};
 use crate::project::{Preview, Project, ShotKey, TakeId, TrashedImage};
 use crate::theme;
 
 /// Size of a frame in the timeline.
-const THUMB_SIZE: Vec2 = Vec2::new(120.0, 80.0);
+const THUMB_SIZE: Vec2 = Vec2::new(108.0, 72.0);
 /// Width of the gap between frames, which can be clicked to move the capture
 /// point there (AT13) or dropped on to move a frame there (AT10).
 const GAP_WIDTH: f32 = 12.0;
-/// Height of the timeline panel, with its toolbar and scroll bar.
-const TIMELINE_HEIGHT: f32 = THUMB_SIZE.y + 76.0;
+/// Height of the ruler above the frames in the timeline (AT16).
+const RULER_HEIGHT: f32 = 18.0;
+/// Height of a card in the timeline: its part of the ruler over its image.
+const CARD_HEIGHT: f32 = RULER_HEIGHT + THUMB_SIZE.y;
+/// Height of the timeline panel's content: the frame edit controls, the
+/// cards, and the scroll bar.
+const TIMELINE_HEIGHT: f32 = BUTTON_HEIGHT + 6.0 + CARD_HEIGHT + 10.0;
+/// Height of the transport bar's content (AT14).
+const TRANSPORT_HEIGHT: f32 = 36.0;
+/// Width of the play button, wider than the other transport buttons.
+const PLAY_WIDTH: f32 = 40.0;
+/// Width of the capture button, which keeps its size while capturing.
+const CAPTURE_WIDTH: f32 = 132.0;
+/// Space between the groups of controls in the transport bar.
+const BAR_GROUP_GAP: f32 = 20.0;
+/// Size of a frame count the user can drag or type (AT7, AT8).
+const COUNT_SIZE: Vec2 = Vec2::new(76.0, 22.0);
 /// Longest side of a timeline thumbnail, in pixels.
 const THUMB_SIDE: u32 = 256;
 /// Longest side of a frame decoded for playback and onion skinning. Playback
@@ -340,20 +357,29 @@ impl AnimationTab {
             self.command(&ctx, command, project, take, cameras, errors, actions);
         }
         self.clamp(project, take);
+        let fps = project.frame_rate().fps();
+        let playing = self.advance(&ctx, fps);
+        let shown = self.shown(playing, frame_count(project, take));
 
         egui::Panel::bottom("animation_timeline")
             .resizable(false)
-            .exact_size(TIMELINE_HEIGHT)
-            .frame(panel_frame())
-            .show(ui, |ui| self.timeline(ui, project, take, cameras, errors));
+            .exact_size(TIMELINE_HEIGHT + 2.0 * f32::from(PANEL_MARGIN))
+            .frame(timeline_frame())
+            .show(ui, |ui| {
+                self.timeline(ui, project, take, cameras, errors, shown)
+            });
+
+        let len = frame_count(project, take);
+        egui::Panel::bottom("animation_transport")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(transport_frame())
+            .show(ui, |ui| self.transport(ui, fps, len, shown, cameras));
 
         egui::CentralPanel::no_frame()
-            .frame(panel_frame())
-            .show(ui, |ui| {
-                self.toolbar(ui, cameras);
-                ui.add_space(8.0);
-                self.viewer(ui, project, take, cameras);
-            });
+            .frame(viewer_frame())
+            .show(ui, |ui| self.viewer(ui, project, take, cameras, playing));
     }
 
     /// Forgets everything about the previous take.
@@ -365,6 +391,8 @@ impl AnimationTab {
         self.playback = None;
         self.frames = FrameCache::default();
         self.images = Images::default();
+        // Open on the capture point, where animating carries on.
+        self.follow = true;
     }
 
     /// Keeps the view and capture point inside the timeline after it changed.
@@ -734,80 +762,232 @@ impl AnimationTab {
 
     // Drawing
 
-    /// Playback and onion skin controls and the capture button. Buttons
-    /// queue the same commands as their shortcuts.
-    fn toolbar(&mut self, ui: &mut egui::Ui, cameras: &Cameras) {
-        let mut command = None;
-        ui.horizontal(|ui| {
-            let playing = self.playback.is_some();
-            let label = if playing {
-                t!("anim-stop")
-            } else {
-                t!("anim-play")
+    /// What the viewer shows: the frame playing, or the view when nothing
+    /// is.
+    fn shown(&self, playing: Option<usize>, len: usize) -> Shown {
+        if let Some(index) = playing
+            && let Some(playback) = &self.playback
+        {
+            return match playback.frames.get(index) {
+                Some(_) => Shown::Frame(playback.first + index),
+                None => Shown::Live(playback.first + playback.frames.len()),
             };
-            let play =
-                egui::Button::new(RichText::new(label).strong()).min_size(Vec2::new(86.0, 28.0));
-            if ui.add(play).on_hover_text(t!("anim-play-hint")).clicked() {
-                command = Some(Command::PlayStop);
-            }
-            ui.toggle_value(&mut self.looping, t!("anim-loop"))
-                .on_hover_text(t!("anim-loop-hint"));
-            ui.toggle_value(&mut self.limit, t!("anim-last"))
-                .on_hover_text(t!("anim-last-hint"));
-            ui.add_enabled(
-                self.limit,
-                egui::DragValue::new(&mut self.limit_frames)
-                    .range(1..=9999)
-                    .suffix(t!("anim-frames-suffix")),
-            );
-            if ui
-                .toggle_value(&mut self.high_res, t!("anim-high-res"))
-                .on_hover_text(t!("anim-high-res-hint"))
-                .changed()
-            {
-                self.playback = None;
-            }
+        }
+        match self.view {
+            View::Frame(index) => Shown::Frame(index),
+            View::Live => Shown::Live(self.capture_point(len)),
+        }
+    }
 
-            ui.separator();
-            ui.toggle_value(&mut self.onion, t!("anim-onion"))
-                .on_hover_text(t!("anim-onion-hint"));
-            ui.add_enabled_ui(self.onion, |ui| {
-                ui.add(
-                    egui::DragValue::new(&mut self.onion_frames)
-                        .range(0..=MAX_ONION_FRAMES)
-                        .suffix(t!("anim-frames-suffix")),
-                )
-                .on_hover_text(t!("anim-onion-frames-hint"));
-                ui.add(
-                    egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0)
-                        .show_value(false)
-                        .text(t!("anim-opacity")),
-                );
-            });
+    /// The bar under the viewer: the position readout, the transport and
+    /// playback controls centred under the viewer, onion skinning, and the
+    /// capture button (AT14). Buttons queue the same commands as their
+    /// shortcuts.
+    fn transport(
+        &mut self,
+        ui: &mut egui::Ui,
+        fps: u32,
+        len: usize,
+        shown: Shown,
+        cameras: &Cameras,
+    ) {
+        let bar = ui.max_rect();
+        let mut command = None;
+        let readout_end = readout(ui.painter(), bar, fps, len, shown);
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let capturing = cameras.is_capturing();
-                let label = if capturing {
-                    t!("anim-capturing")
-                } else {
-                    t!("anim-capture")
-                };
-                let button =
-                    egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
-                        .fill(theme::brick())
-                        .min_size(Vec2::new(120.0, 28.0));
-                let response = ui
-                    .add_enabled(cameras.is_connected() && !capturing, button)
-                    .on_hover_text(t!("anim-capture-hint"))
-                    .on_disabled_hover_text(t!("anim-capture-disabled"));
-                if response.clicked() {
-                    command = Some(Command::Capture);
-                }
-            });
-        });
+        let right_start = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(bar)
+                    .layout(Layout::right_to_left(Align::Center)),
+                |ui| self.capture_controls(ui, cameras, &mut command),
+            )
+            .response
+            .rect
+            .left();
+
+        // The transport controls are centred under the viewer, kept clear
+        // of the readout and the capture controls where the window is
+        // narrow. Their width is measured as they are drawn and used to
+        // place them from the next frame on.
+        let width_id = egui::Id::unique("animation_transport_width");
+        let width = ui.data(|d| d.get_temp::<f32>(width_id));
+        let wanted = width.unwrap_or(0.0);
+        let left = (bar.center().x - wanted / 2.0)
+            .min(right_start - BAR_GROUP_GAP - wanted)
+            .max(readout_end + BAR_GROUP_GAP);
+        let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
+        let used = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(controls)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| self.transport_controls(ui, len, shown, &mut command),
+            )
+            .response
+            .rect
+            .width();
+        match width {
+            // The first time the bar is shown, it is drawn again at once in
+            // its place. egui gives the second pass no input, so nothing
+            // happens twice.
+            None => ui.ctx().request_discard("centre the transport controls"),
+            Some(width) if (width - used).abs() > 0.5 => ui.ctx().request_repaint(),
+            Some(_) => {}
+        }
+        ui.data_mut(|d| d.insert_temp(width_id, used));
+
         if let Some(command) = command {
             self.commands.push(command);
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// Onion skinning and the capture button, at the right of the
+    /// transport bar (AT2, AT8, AT14).
+    fn capture_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        cameras: &Cameras,
+        command: &mut Option<Command>,
+    ) {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let label = if cameras.is_capturing() {
+            t!("anim-capturing")
+        } else {
+            t!("anim-capture")
+        };
+        let capture = ToolButton::icon_text(Icon::Capture, label)
+            .primary()
+            .min_width(CAPTURE_WIDTH);
+        if ui
+            .add_enabled(cameras.is_connected(), capture)
+            .on_hover_text(t!("anim-capture-hint"))
+            .on_disabled_hover_text(t!("anim-capture-disabled"))
+            .clicked()
+        {
+            *command = Some(Command::Capture);
+        }
+
+        ui.add_space(BAR_GROUP_GAP);
+        ui.add_enabled_ui(self.onion, |ui| {
+            ui.spacing_mut().slider_width = 72.0;
+            ui.add(egui::Slider::new(&mut self.onion_opacity, 0.05..=1.0).show_value(false))
+                .on_hover_text(t!("anim-opacity-hint"));
+            ui.add_sized(
+                COUNT_SIZE,
+                frame_count_value(&mut self.onion_frames, 0..=MAX_ONION_FRAMES),
+            )
+            .on_hover_text(t!("anim-onion-frames-hint"));
+        });
+        let onion = ToolButton::icon_text(Icon::Onion, t!("anim-onion")).toggle(self.onion);
+        if ui.add(onion).on_hover_text(t!("anim-onion-hint")).clicked() {
+            *command = Some(Command::Onion);
+        }
+    }
+
+    /// Steps through the take, plays it, returns to live view, and sets how
+    /// it plays (AT3, AT5, AT7).
+    fn transport_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        len: usize,
+        shown: Shown,
+        command: &mut Option<Command>,
+    ) {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let playing = self.playback.is_some();
+        let steps = [
+            (
+                Icon::First,
+                t!("shortcut-first-frame"),
+                t!("anim-first-hint"),
+                Command::First,
+            ),
+            (
+                Icon::Previous,
+                t!("shortcut-previous-frame"),
+                t!("anim-previous-hint"),
+                Command::Previous,
+            ),
+            (
+                if playing { Icon::Stop } else { Icon::Play },
+                t!("shortcut-play-stop"),
+                t!("anim-play-hint"),
+                Command::PlayStop,
+            ),
+            (
+                Icon::Next,
+                t!("shortcut-next-frame"),
+                t!("anim-next-hint"),
+                Command::Next,
+            ),
+            (
+                Icon::Last,
+                t!("shortcut-last-frame"),
+                t!("anim-last-frame-hint"),
+                Command::Last,
+            ),
+        ];
+        for (icon, name, hint, step) in steps {
+            let play = step == Command::PlayStop;
+            let button = ToolButton::icon(icon, name).min_width(if play {
+                PLAY_WIDTH
+            } else {
+                BUTTON_HEIGHT
+            });
+            // Playing with no frames still plays the live view frame (AT4).
+            if ui
+                .add_enabled(play || len > 0, button)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                *command = Some(step);
+            }
+        }
+        ui.add_space(4.0);
+        let live = matches!(shown, Shown::Live(_)) && !playing;
+        if ui
+            .add(ToolButton::text(t!("anim-live")).toggle(live))
+            .on_hover_text(t!("anim-live-hint"))
+            .clicked()
+        {
+            *command = Some(Command::Live);
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(8.0);
+        let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
+        if ui
+            .add(looping)
+            .on_hover_text(t!("anim-loop-hint"))
+            .clicked()
+        {
+            *command = Some(Command::Loop);
+        }
+        if ui
+            .add(ToolButton::text(t!("anim-last")).toggle(self.limit))
+            .on_hover_text(t!("anim-last-hint"))
+            .clicked()
+        {
+            self.limit = !self.limit;
+        }
+        ui.add_enabled_ui(self.limit, |ui| {
+            ui.add_sized(
+                COUNT_SIZE,
+                frame_count_value(&mut self.limit_frames, 1..=9999),
+            )
+            .on_hover_text(t!("anim-last-frames-hint"));
+        });
+        ui.add_space(4.0);
+        let high_res = ToolButton::text(t!("anim-high-res")).toggle(self.high_res);
+        if ui
+            .add(high_res)
+            .on_hover_text(t!("anim-high-res-hint"))
+            .clicked()
+        {
+            *command = Some(Command::HighRes);
         }
     }
 
@@ -817,6 +997,7 @@ impl AnimationTab {
         project: &Project,
         take: TakeId,
         cameras: &mut Cameras,
+        playing: Option<usize>,
     ) {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
@@ -825,10 +1006,9 @@ impl AnimationTab {
         let fps = project.frame_rate().fps();
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
 
-        if let Some(index) = self.advance(&ctx, fps) {
-            let Some(playback) = &self.playback else {
-                return;
-            };
+        if let Some(index) = playing
+            && let Some(playback) = &self.playback
+        {
             let texture = match playback.frames.get(index) {
                 Some(number) => self.frames.ready(FrameKey::play(*number, playback.preview)),
                 None => playback.live.as_ref(),
@@ -997,8 +1177,9 @@ impl AnimationTab {
         }
     }
 
-    /// Thumbnails of every frame, the capture point, and the frame edit
-    /// controls (AT9, AT10, AT11, AT13).
+    /// The frame edit controls, then the ruler over thumbnails of every
+    /// frame with the capture point among them (AT9, AT10, AT11, AT13,
+    /// AT16).
     fn timeline(
         &mut self,
         ui: &mut egui::Ui,
@@ -1006,6 +1187,7 @@ impl AnimationTab {
         take: TakeId,
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
+        shown: Shown,
     ) {
         let frames = project
             .take(take)
@@ -1018,43 +1200,37 @@ impl AnimationTab {
         };
 
         ui.horizontal(|ui| {
-            ui.label(section_title(&t!("anim-timeline")));
-            ui.label(dim(t!(
-                "anim-timeline-summary",
-                frames = frames.len(),
-                seconds = format!("{:.1}", frames.len() as f64 / f64::from(fps))
-            )));
-            ui.separator();
-            let undo = ui
-                .add_enabled(
-                    !self.history.undo.is_empty(),
-                    egui::Button::new(t!("anim-undo")),
-                )
-                .on_hover_text(shortcut_text(ui, &t!("anim-undo"), false));
-            if undo.clicked() {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let undo = ToolButton::icon(Icon::Undo, t!("anim-undo"));
+            if ui
+                .add_enabled(!self.history.undo.is_empty(), undo)
+                .on_hover_text(shortcut_text(ui, &t!("anim-undo"), false))
+                .clicked()
+            {
                 self.undo(project, take, errors);
             }
-            let redo = ui
-                .add_enabled(
-                    !self.history.redo.is_empty(),
-                    egui::Button::new(t!("anim-redo")),
-                )
-                .on_hover_text(shortcut_text(ui, &t!("anim-redo"), true));
-            if redo.clicked() {
+            let redo = ToolButton::icon(Icon::Redo, t!("anim-redo"));
+            if ui
+                .add_enabled(!self.history.redo.is_empty(), redo)
+                .on_hover_text(shortcut_text(ui, &t!("anim-redo"), true))
+                .clicked()
+            {
                 self.redo(project, take, errors);
             }
+            ui.add_space(6.0);
             ui.separator();
+            ui.add_space(6.0);
             ui.add_enabled_ui(selected.is_some(), |ui| {
                 let index = selected.unwrap_or(0);
                 if ui
-                    .button(t!("anim-hold"))
+                    .add(ToolButton::text(t!("anim-hold")))
                     .on_hover_text(t!("anim-hold-hint"))
                     .clicked()
                 {
                     self.hold(project, take, index, errors);
                 }
                 if ui
-                    .add_enabled(index > 0, egui::Button::new(t!("anim-move-left")))
+                    .add_enabled(index > 0, ToolButton::text(t!("anim-move-left")))
                     .on_hover_text(t!("anim-move-left-hint"))
                     .clicked()
                 {
@@ -1063,7 +1239,7 @@ impl AnimationTab {
                 if ui
                     .add_enabled(
                         index + 1 < frames.len(),
-                        egui::Button::new(t!("anim-move-right")),
+                        ToolButton::text(t!("anim-move-right")),
                     )
                     .on_hover_text(t!("anim-move-right-hint"))
                     .clicked()
@@ -1071,7 +1247,7 @@ impl AnimationTab {
                     self.move_frame(project, take, index, index + 2, errors);
                 }
                 if ui
-                    .button(t!("anim-remove"))
+                    .add(ToolButton::text(t!("anim-remove")))
                     .on_hover_text(t!("anim-remove-hint"))
                     .clicked()
                 {
@@ -1079,39 +1255,38 @@ impl AnimationTab {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(dim(t!(
+                    "anim-timeline-summary",
+                    frames = frames.len(),
+                    seconds = format!("{:.1}", frames.len() as f64 / f64::from(fps))
+                )));
                 if self.capture_at.is_some() {
+                    ui.add_space(16.0);
                     if ui
-                        .button(t!("anim-capture-at-end"))
+                        .add(ToolButton::text(t!("anim-capture-at-end")))
                         .on_hover_text(t!("anim-capture-at-end-hint"))
                         .clicked()
                     {
                         self.capture_at = None;
                     }
-                    ui.label(dim(t!("anim-capturing-before", frame = point + 1)));
-                } else {
-                    ui.label(dim(t!("anim-capturing-at-end")));
+                    ui.label(
+                        RichText::new(t!("anim-capturing-before", frame = point + 1))
+                            .color(theme::brick_hover()),
+                    );
                 }
             });
         });
         ui.add_space(6.0);
 
         let ctx = ui.ctx().clone();
-        let playing = self.playback.as_ref().and_then(|p| {
-            let index = position(p.started?.elapsed(), fps, p.len(), self.looping)?;
-            Some(if index < p.frames.len() {
-                Card::Frame(p.first + index)
-            } else {
-                Card::Live
-            })
-        });
+        let current = match shown {
+            Shown::Frame(i) => Card::Frame(i),
+            Shown::Live(_) => Card::Live,
+        };
         // The timeline keeps the playing frame in sight.
-        if playing.is_some() {
+        if self.playback.as_ref().is_some_and(|p| p.started.is_some()) {
             self.follow = true;
         }
-        let current = playing.or(match self.view {
-            View::Frame(i) => Some(Card::Frame(i)),
-            View::Live => Some(Card::Live),
-        });
 
         let mut clicked = None;
         let mut moved = None;
@@ -1124,7 +1299,7 @@ impl AnimationTab {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for gap in 0..=frames.len() {
                         if gap == point {
-                            let response = self.live_card(ui, cameras, current == Some(Card::Live));
+                            let response = self.live_card(ui, cameras, current == Card::Live);
                             if let Some(from) = response.dnd_release_payload::<usize>() {
                                 moved = Some((*from, gap));
                             }
@@ -1143,18 +1318,15 @@ impl AnimationTab {
                         let Some(&number) = frames.get(gap) else {
                             continue;
                         };
-                        let held = gap > 0 && frames[gap - 1] == number;
-                        let response = self.thumbnail(
-                            ui,
-                            &ctx,
-                            project,
-                            take,
-                            gap,
+                        let card = FrameCard {
+                            index: gap,
                             number,
-                            held,
-                            current == Some(Card::Frame(gap)),
-                            selected == Some(gap),
-                        );
+                            held: gap > 0 && frames[gap - 1] == number,
+                            second: second_mark(gap, fps),
+                            current: current == Card::Frame(gap),
+                            selected: selected == Some(gap),
+                        };
+                        let response = self.thumbnail(ui, &ctx, project, take, card);
                         response.dnd_set_drag_payload(gap);
                         if let Some(from) = response.dnd_release_payload::<usize>() {
                             // Dropped on a frame: before or after it, whichever
@@ -1234,12 +1406,23 @@ impl AnimationTab {
         cameras: &mut Cameras,
         current: bool,
     ) -> egui::Response {
-        let (rect, response) =
-            ui.allocate_exact_size(THUMB_SIZE + Vec2::new(GAP_WIDTH * 2.0, 0.0), Sense::click());
-        let card = rect.shrink2(Vec2::new(GAP_WIDTH, 0.0));
-        if !ui.is_rect_visible(rect) {
+        let size = Vec2::new(THUMB_SIZE.x + GAP_WIDTH * 2.0, CARD_HEIGHT);
+        let (cell, response) = ui.allocate_exact_size(size, Sense::click());
+        if self.follow && current {
+            response.scroll_to_me(None);
+        }
+        if !ui.is_rect_visible(cell) {
             return response;
         }
+        let (ruler, rect) = split_ruler(cell);
+        ruler_label(
+            ui.painter(),
+            ruler,
+            t!("anim-ruler-live"),
+            theme::brick_hover(),
+            current,
+        );
+        let card = rect.shrink2(Vec2::new(GAP_WIDTH, 0.0));
         let dropping = response.dnd_hover_payload::<usize>().is_some();
         let painter = ui.painter_at(rect);
         painter.rect_filled(card, 0.0, theme::background());
@@ -1258,42 +1441,62 @@ impl AnimationTab {
             Stroke::new(1.0, theme::brick())
         };
         painter.rect_stroke(card, 0.0, stroke, egui::StrokeKind::Inside);
-        if self.follow && current {
-            response.scroll_to_me(None);
-        }
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("anim-live-card-hint"))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn thumbnail(
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
         project: &Project,
         take: TakeId,
-        index: usize,
-        number: u32,
-        held: bool,
-        current: bool,
-        selected: bool,
+        card: FrameCard,
     ) -> egui::Response {
-        let (rect, response) = ui.allocate_exact_size(THUMB_SIZE, Sense::click_and_drag());
-        if self.follow && current {
+        let (cell, response) = ui.allocate_exact_size(
+            Vec2::new(THUMB_SIZE.x, CARD_HEIGHT),
+            Sense::click_and_drag(),
+        );
+        if self.follow && card.current {
             response.scroll_to_me(None);
         }
-        if !ui.is_rect_visible(rect) {
+        if !ui.is_rect_visible(cell) {
             return response;
         }
+        let (ruler, rect) = split_ruler(cell);
+        ruler_label(
+            ui.painter(),
+            ruler,
+            (card.index + 1).to_string(),
+            theme::text_dim(),
+            card.current,
+        );
+        if let Some(seconds) = card.second {
+            // The tick sits in the gap before the frame, where the second
+            // starts.
+            let x = ruler.left() - GAP_WIDTH / 2.0;
+            ui.painter().line_segment(
+                [Pos2::new(x, ruler.top()), Pos2::new(x, ruler.bottom())],
+                Stroke::new(1.0, theme::text_dim()),
+            );
+            ui.painter().text(
+                Pos2::new(x + 3.0, ruler.center().y),
+                Align2::LEFT_CENTER,
+                t!("anim-ruler-seconds", seconds = seconds),
+                FontId::proportional(10.0),
+                theme::text(),
+            );
+        }
+
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::background());
-        let key = FrameKey::thumb(number);
+        let key = FrameKey::thumb(card.number);
         self.frames
-            .request(key, project.frame_path(take, number, Preview::Low));
+            .request(key, project.frame_path(take, card.number, Preview::Low));
         match self.frames.slot(key) {
             Some(Slot::Ready(texture)) => {
-                let tint = if held {
+                let tint = if card.held {
                     Color32::from_gray(150)
                 } else {
                     Color32::WHITE
@@ -1324,24 +1527,25 @@ impl AnimationTab {
                 );
             }
         }
-        let dragging = egui::DragAndDrop::payload::<usize>(ctx).is_some_and(|p| *p == index)
+        let dragging = egui::DragAndDrop::payload::<usize>(ctx).is_some_and(|p| *p == card.index)
             && response.dragged();
         if dragging {
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(160));
         }
 
-        let text = if held {
-            t!("anim-card-hold", frame = index + 1)
-        } else {
-            (index + 1).to_string()
-        };
-        let galley = painter.layout_no_wrap(text, FontId::proportional(11.0), theme::ON_IMAGE);
-        let label = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.bottom() - galley.size().y - 4.0),
-            galley.size() + Vec2::new(8.0, 4.0),
-        );
-        painter.rect_filled(label, 0.0, Color32::from_black_alpha(180));
-        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
+        if card.held {
+            let galley = painter.layout_no_wrap(
+                t!("anim-tag-hold"),
+                FontId::proportional(10.0),
+                theme::ON_IMAGE,
+            );
+            let label = Rect::from_min_size(
+                Pos2::new(rect.left(), rect.bottom() - galley.size().y - 4.0),
+                galley.size() + Vec2::new(8.0, 4.0),
+            );
+            painter.rect_filled(label, 0.0, Color32::from_black_alpha(180));
+            painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
+        }
 
         // Dropping a frame on this one puts it on the side the pointer is.
         if response.dnd_hover_payload::<usize>().is_some()
@@ -1358,7 +1562,7 @@ impl AnimationTab {
             );
         }
 
-        let stroke = if current || selected {
+        let stroke = if card.current || card.selected {
             Stroke::new(2.0, theme::text())
         } else if response.hovered() {
             Stroke::new(1.0, theme::text_dim())
@@ -1370,10 +1574,20 @@ impl AnimationTab {
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!(
                 "anim-frame-card-hint",
-                frame = index + 1,
-                image = format!("{number:06}")
+                frame = card.index + 1,
+                image = format!("{:06}", card.number)
             ))
     }
+}
+
+/// What the viewer shows, for the readout and the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// The frame at this timeline position.
+    Frame(usize),
+    /// Live view standing at this timeline position: where the next capture
+    /// goes, or after the frames playing (AT4).
+    Live(usize),
 }
 
 /// A card in the timeline.
@@ -1383,11 +1597,57 @@ enum Card {
     Live,
 }
 
+/// A frame's thumbnail in the timeline.
+#[derive(Debug, Clone, Copy)]
+struct FrameCard {
+    /// Timeline position.
+    index: usize,
+    /// Image number.
+    number: u32,
+    /// Repeats the frame before it (AT10).
+    held: bool,
+    /// The second that starts at this frame, if one does (AT16).
+    second: Option<usize>,
+    /// Shown in the viewer.
+    current: bool,
+    selected: bool,
+}
+
 /// A choice from a frame's context menu.
 enum MenuChoice {
     Hold(usize),
     Remove(usize),
     CaptureAfter(usize),
+}
+
+/// Space around the timeline and the viewer.
+const PANEL_MARGIN: i8 = 14;
+/// Space above and below the transport bar's controls.
+const BAR_MARGIN: i8 = 8;
+
+/// The viewer, framed on every side but the bottom, where the transport bar
+/// sits against it.
+fn viewer_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::background())
+        .inner_margin(egui::Margin {
+            left: PANEL_MARGIN,
+            right: PANEL_MARGIN,
+            top: PANEL_MARGIN,
+            bottom: 0,
+        })
+}
+
+fn transport_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::background())
+        .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
+}
+
+fn timeline_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::background())
+        .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, PANEL_MARGIN))
 }
 
 /// Identifies a take by its shot's key and its take number, which stay the
@@ -1419,14 +1679,102 @@ fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
     )
 }
 
+/// A number of frames to drag or type, shown as "12 frames" (AT7, AT8).
+fn frame_count_value(
+    value: &mut usize,
+    range: std::ops::RangeInclusive<usize>,
+) -> egui::DragValue<'_> {
+    egui::DragValue::new(value)
+        .range(range)
+        .speed(0.1)
+        .custom_formatter(|n, _| t!("count-frames", count = n as usize))
+        .custom_parser(parse_count)
+}
+
+/// The number in a frame count typed by the user, with or without the words
+/// around it, so "12 frames" reads back as 12.
+fn parse_count(text: &str) -> Option<f64> {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The timecode of the frame at timeline position `index`, as hours,
+/// minutes, seconds, and frames at `fps` (AT15).
+fn timecode(index: usize, fps: u32) -> String {
+    let fps = fps.max(1) as usize;
+    let seconds = index / fps;
+    let two = |n: usize| format!("{n:02}");
+    t!(
+        "anim-timecode",
+        hours = two(seconds / 3600),
+        minutes = two(seconds / 60 % 60),
+        seconds = two(seconds % 60),
+        frames = two(index % fps)
+    )
+}
+
+/// The second that starts at timeline position `index` at `fps`, if one
+/// does. The first second is not marked, as the ruler starts there (AT16).
+fn second_mark(index: usize, fps: u32) -> Option<usize> {
+    let fps = fps.max(1) as usize;
+    (index > 0 && index.is_multiple_of(fps)).then_some(index / fps)
+}
+
+/// The position readout at the left of the transport bar: the timecode of
+/// what the viewer shows over its frame number (AT15). Returns where it
+/// ends.
+fn readout(painter: &egui::Painter, bar: Rect, fps: u32, len: usize, shown: Shown) -> f32 {
+    let (index, detail) = match shown {
+        Shown::Frame(index) => (
+            index,
+            t!("anim-readout-frame", frame = index + 1, total = len),
+        ),
+        Shown::Live(index) => (index, t!("anim-readout-live", frame = index + 1)),
+    };
+    let time = painter.layout_no_wrap(timecode(index, fps), FontId::monospace(17.0), theme::text());
+    let detail = painter.layout_no_wrap(detail, FontId::proportional(10.5), theme::text_dim());
+    let height = time.size().y + detail.size().y;
+    let top = bar.center().y - height / 2.0;
+    let end = bar.left() + time.size().x.max(detail.size().x);
+    let below = top + time.size().y;
+    painter.galley(Pos2::new(bar.left(), top), time, theme::text());
+    painter.galley(Pos2::new(bar.left(), below), detail, theme::text_dim());
+    end
+}
+
+/// Splits a timeline card into its ruler and the image below it.
+fn split_ruler(cell: Rect) -> (Rect, Rect) {
+    let ruler = Rect::from_min_size(cell.min, Vec2::new(cell.width(), RULER_HEIGHT));
+    let image = Rect::from_min_max(Pos2::new(cell.left(), ruler.bottom()), cell.max);
+    (ruler, image)
+}
+
+/// A card's part of the ruler, with its label marked as the playhead when
+/// the card is in the viewer (AT16).
+fn ruler_label(painter: &egui::Painter, ruler: Rect, text: String, color: Color32, current: bool) {
+    painter.rect_filled(ruler, 0.0, theme::surface());
+    let color = if current { theme::on_brick() } else { color };
+    let galley = painter.layout_no_wrap(text, FontId::proportional(10.5), color);
+    if current {
+        let flag = Rect::from_center_size(
+            ruler.center(),
+            Vec2::new(galley.size().x + 12.0, ruler.height()),
+        );
+        painter.rect_filled(flag, 0.0, theme::brick());
+    }
+    painter.galley(ruler.center() - galley.size() / 2.0, galley, color);
+}
+
 /// The gap before a frame. Clicking it moves the capture point there (AT13)
 /// and dropping a frame on it moves the frame there (AT10).
 fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(GAP_WIDTH, THUMB_SIZE.y), Sense::click());
-    if !ui.is_rect_visible(rect) {
+    let (cell, response) =
+        ui.allocate_exact_size(Vec2::new(GAP_WIDTH, CARD_HEIGHT), Sense::click());
+    if !ui.is_rect_visible(cell) {
         return response;
     }
+    let (ruler, rect) = split_ruler(cell);
+    ui.painter().rect_filled(ruler, 0.0, theme::surface());
     let painter = ui.painter_at(rect);
     let x = rect.center().x;
     let line = |color, width| {
@@ -1676,6 +2024,64 @@ mod tests {
         assert_eq!(until_next(ms(0), 8), ms(125));
         assert_eq!(until_next(ms(100), 8), ms(25));
         assert_eq!(until_next(ms(125), 8), ms(125));
+    }
+
+    #[test]
+    fn timecode_counts_frames_at_the_frame_rate() {
+        assert_eq!(timecode(0, 12), "00:00:00:00");
+        assert_eq!(timecode(11, 12), "00:00:00:11");
+        assert_eq!(timecode(12, 12), "00:00:01:00");
+        assert_eq!(timecode(25, 24), "00:00:01:01");
+        assert_eq!(timecode(60 * 15 + 7, 15), "00:01:00:07");
+        assert_eq!(timecode(3600 * 30 + 29, 30), "01:00:00:29");
+        assert_eq!(timecode(8 * 59, 8), "00:00:59:00");
+    }
+
+    #[test]
+    fn ruler_marks_where_each_second_starts() {
+        assert_eq!(second_mark(0, 12), None);
+        assert_eq!(second_mark(11, 12), None);
+        assert_eq!(second_mark(12, 12), Some(1));
+        assert_eq!(second_mark(13, 12), None);
+        assert_eq!(second_mark(24, 12), Some(2));
+        assert_eq!(second_mark(30, 30), Some(1));
+        assert_eq!(second_mark(16, 8), Some(2));
+    }
+
+    #[test]
+    fn readout_follows_what_the_viewer_shows() {
+        let mut tab = AnimationTab::default();
+        // Live view stands where the next capture goes (AT13).
+        assert_eq!(tab.shown(None, 10), Shown::Live(10));
+        tab.capture_at = Some(4);
+        assert_eq!(tab.shown(None, 10), Shown::Live(4));
+        tab.view = View::Frame(2);
+        assert_eq!(tab.shown(None, 10), Shown::Frame(2));
+
+        // Playing the last three frames before the capture point, then the
+        // live view frame (AT4, AT7).
+        tab.playback = Some(Playback {
+            frames: vec![2, 3, 4],
+            first: 1,
+            preview: Preview::Low,
+            live: None,
+            started: Some(Instant::now()),
+        });
+        assert_eq!(tab.shown(Some(0), 10), Shown::Frame(1));
+        assert_eq!(tab.shown(Some(2), 10), Shown::Frame(3));
+        assert_eq!(tab.shown(Some(3), 10), Shown::Live(4));
+        // Decoding before playback starts shows the view.
+        assert_eq!(tab.shown(None, 10), Shown::Frame(2));
+    }
+
+    #[test]
+    fn frame_counts_read_back_what_they_show() {
+        for count in [1, 5, 12, 120] {
+            let shown = t!("count-frames", count = count);
+            assert_eq!(parse_count(&shown), Some(count as f64), "{shown}");
+        }
+        assert_eq!(parse_count(" 7 "), Some(7.0));
+        assert_eq!(parse_count("frames"), None);
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod animation;
 mod app;
 mod camera;
 mod cinematography;
+mod controls;
 mod direct;
 mod export;
 mod file_menu;
