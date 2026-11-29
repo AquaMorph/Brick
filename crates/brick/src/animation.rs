@@ -460,19 +460,22 @@ impl AnimationTab {
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
 
-        // The timeline slides between its toolbar alone and its full
-        // height (AT17).
-        let toolbar_only = egui::Panel::bottom("animation_timeline_collapsed")
+        // The timeline, its frame edit controls with it, slides away
+        // entirely when collapsed (AT17).
+        let hidden = egui::Panel::bottom("animation_timeline_collapsed")
             .resizable(false)
-            .exact_size(BUTTON_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
-            .frame(collapsed_timeline_frame());
+            .show_separator_line(false)
+            .exact_size(0.0)
+            .frame(egui::Frame::NONE);
         let full = egui::Panel::bottom("animation_timeline")
             .resizable(false)
             .exact_size(TIMELINE_HEIGHT + 2.0 * f32::from(PANEL_MARGIN))
             .frame(timeline_frame());
         let mut expanded = !*collapsed;
-        egui::Panel::show_switched(ui, &mut expanded, toolbar_only, full, |ui, expanded| {
-            self.timeline(ui, project, take, cameras, errors, shown, expanded)
+        egui::Panel::show_switched(ui, &mut expanded, hidden, full, |ui, expanded| {
+            if expanded {
+                self.timeline(ui, project, take, cameras, errors, shown);
+            }
         });
 
         let len = frame_count(project, take);
@@ -1452,8 +1455,7 @@ impl AnimationTab {
         }
     }
 
-    /// The frame edit controls, then, unless the timeline is collapsed
-    /// (AT17), the ruler over thumbnails of every frame with the capture
+    /// The frame edit controls, then the ruler over thumbnails of every frame with the capture
     /// point among them (AT9, AT10, AT11, AT13, AT16).
     #[allow(clippy::too_many_arguments)]
     fn timeline(
@@ -1464,7 +1466,6 @@ impl AnimationTab {
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
         shown: Shown,
-        expanded: bool,
     ) {
         let frames = project
             .take(take)
@@ -1547,10 +1548,6 @@ impl AnimationTab {
                 }
             });
         });
-        if !expanded {
-            // Anything to scroll to waits until the frames are shown again.
-            return;
-        }
         ui.add_space(6.0);
 
         let ctx = ui.ctx().clone();
@@ -1922,14 +1919,6 @@ fn viewer_frame() -> egui::Frame {
 }
 
 fn transport_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(theme::background())
-        .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
-}
-
-/// The timeline collapsed to its toolbar (AT17), as tight as the transport
-/// bar above it.
-fn collapsed_timeline_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::background())
         .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
