@@ -52,6 +52,31 @@ fn hierarchy_round_trips_through_disk() {
 }
 
 #[test]
+fn aspect_guide_is_saved_with_the_project() {
+    let (_dir, mut project) = new_project();
+    assert_eq!(project.aspect_guide(), None);
+    project
+        .set_aspect_guide(Some(AspectGuide::SixteenNine))
+        .unwrap();
+    let root = project.root().to_owned();
+    let conf = std::fs::read_to_string(root.join("project.conf")).unwrap();
+    assert!(conf.contains("aspect_guide = \"16:9\""), "{conf}");
+
+    drop(project);
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.aspect_guide(), Some(AspectGuide::SixteenNine));
+    assert_eq!(reopened.aspect_shade(), crate::guides::DEFAULT_SHADE);
+    reopened.set_aspect_guide(None).unwrap();
+    reopened.set_aspect_shade(1.5).unwrap();
+    assert_eq!(reopened.aspect_shade(), 1.0);
+    drop(reopened);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.aspect_guide(), None);
+    // The bars keep their shade without a guide, for the next one picked.
+    assert_eq!(reopened.aspect_shade(), 1.0);
+}
+
+#[test]
 fn create_refuses_existing_project() {
     let (_dir, project) = new_project();
     assert!(Project::create(project.root(), "Again", FrameRate::default()).is_err());

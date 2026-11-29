@@ -43,6 +43,8 @@ pub enum Icon {
     Redo,
     /// A filled circle, like a record button.
     Capture,
+    /// A frame divided in thirds, for composition guides.
+    Guides,
     /// A chevron pointing down, to fold a panel away.
     Collapse,
     /// A chevron pointing up, to bring a folded panel back.
@@ -129,6 +131,23 @@ impl Icon {
             }
             Icon::Capture => {
                 painter.circle_filled(center, side * 0.3, color);
+            }
+            Icon::Guides => {
+                let frame = Rect::from_center_size(center, Vec2::new(0.8, 0.6) * side);
+                let thin = Stroke::new(stroke.width * 0.6, color);
+                painter.rect_stroke(frame, 0.0, thin, egui::StrokeKind::Inside);
+                for t in [1.0 / 3.0, 2.0 / 3.0] {
+                    let x = frame.left() + frame.width() * t;
+                    let y = frame.top() + frame.height() * t;
+                    painter.line_segment(
+                        [Pos2::new(x, frame.top()), Pos2::new(x, frame.bottom())],
+                        thin,
+                    );
+                    painter.line_segment(
+                        [Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)],
+                        thin,
+                    );
+                }
             }
             Icon::Collapse | Icon::Expand => {
                 let tip = if self == Icon::Collapse { 0.16 } else { -0.16 };

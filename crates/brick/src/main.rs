@@ -16,6 +16,7 @@ mod difference;
 mod direct;
 mod export;
 mod file_menu;
+mod guides;
 mod help;
 mod icon;
 mod images;

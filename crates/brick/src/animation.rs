@@ -1,6 +1,7 @@
 //! The Animation tab: live view with onion skinning or the difference from
-//! the previous frame (AT8, AT18), capture, the timeline, frame edits with undo,
-//! playback, and the transport bar and ruler (W5, AT1-AT19, K1, K2).
+//! the previous frame (AT8, AT18), composition guides (AT20), capture, the
+//! timeline, frame edits with undo, playback, and the transport bar and ruler
+//! (W5, AT1-AT20, K1, K2).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use crate::cinematography::{fit, placeholder, spinner};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::difference::{self, Difference};
 use crate::direct::dim;
+use crate::guides::{self, AspectGuide, Guides};
 use crate::images::{self, Image, Images};
 use crate::project::{Preview, Project, ShotKey, TakeId, TrashedImage};
 use crate::theme;
@@ -70,6 +72,8 @@ const ONION_FALLOFF: f32 = 0.6;
 const PICK_WIDTH: f32 = 20.0;
 /// Width of the overlays listed in the overlay menu.
 const OVERLAY_MENU_WIDTH: f32 = 180.0;
+/// Width of the choices listed in the guides menu.
+const GUIDES_MENU_WIDTH: f32 = 160.0;
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -143,6 +147,7 @@ enum Command {
     Live,
     Remove,
     Overlay,
+    Guides,
     Loop,
     HighRes,
     Timeline,
@@ -163,6 +168,7 @@ pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
         (key(Key::Escape), t!("shortcut-live-view")),
         (key(Key::Delete), t!("shortcut-remove-frame")),
         (key(Key::O), t!("shortcut-overlay")),
+        (key(Key::G), t!("shortcut-guides")),
         (key(Key::L), t!("shortcut-loop")),
         (key(Key::H), t!("shortcut-high-res")),
         (key(Key::T), t!("shortcut-timeline")),
@@ -203,6 +209,7 @@ impl Command {
             // The key labelled delete on a Mac keyboard.
             Key::Backspace if cfg!(target_os = "macos") => Command::Remove,
             Key::O => Command::Overlay,
+            Key::G => Command::Guides,
             Key::L => Command::Loop,
             Key::H => Command::HighRes,
             Key::T => Command::Timeline,
@@ -316,6 +323,19 @@ pub struct AnimationTab {
     onion_opacity: f32,
     /// The difference view's frames, while it is shown (AT18).
     difference: Option<Difference>,
+    /// Whether the guides picked in `guides` and the project's aspect ratio
+    /// guide are shown over the viewer (AT20).
+    guides_on: bool,
+    guides: Guides,
+    /// An aspect ratio guide picked in the guides menu, saved to the
+    /// project once the bar is drawn.
+    picked_aspect: Option<Option<AspectGuide>>,
+    /// The guides menu's list of aspect ratios, by its id.
+    aspect_list: Option<egui::Id>,
+    /// How dark the aspect ratio guide's bars are while their slider is
+    /// dragged, and the shade settled on, saved once the bar is drawn.
+    shade_editing: Option<f32>,
+    picked_shade: Option<f32>,
     looping: bool,
     limit: bool,
     limit_frames: usize,
@@ -340,6 +360,16 @@ impl Default for AnimationTab {
             onion_frames: 1,
             onion_opacity: DEFAULT_ONION_OPACITY,
             difference: None,
+            guides_on: false,
+            // Something shows when the guides are first turned on.
+            guides: Guides {
+                thirds: true,
+                ..Guides::default()
+            },
+            picked_aspect: None,
+            aspect_list: None,
+            shade_editing: None,
+            picked_shade: None,
             looping: false,
             limit: false,
             limit_frames: 12,
@@ -479,14 +509,28 @@ impl AnimationTab {
         });
 
         let len = frame_count(project, take);
+        // The project's aspect ratio guide and how dark its bars are.
+        let saved = (project.aspect_guide(), project.aspect_shade());
         egui::Panel::bottom("animation_transport")
             .resizable(false)
             .show_separator_line(false)
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                self.transport(ui, fps, len, shown, cameras, !*collapsed)
+                self.transport(ui, fps, len, shown, cameras, !*collapsed, saved)
             });
+        // The aspect ratio guide is the project's, shared with the
+        // Cinematography tab (AT20).
+        if let Some(picked) = self.picked_aspect.take()
+            && let Err(e) = project.set_aspect_guide(picked)
+        {
+            errors.push(t!("error-save-aspect-guide", error = e.to_string()));
+        }
+        if let Some(shade) = self.picked_shade.take()
+            && let Err(e) = project.set_aspect_shade(shade)
+        {
+            errors.push(t!("error-save-aspect-guide", error = e.to_string()));
+        }
 
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
@@ -594,6 +638,7 @@ impl AnimationTab {
                 }
             }
             Command::Overlay => self.overlay_on = !self.overlay_on,
+            Command::Guides => self.guides_on = !self.guides_on,
             Command::Loop => self.looping = !self.looping,
             Command::HighRes => {
                 self.high_res = !self.high_res;
@@ -902,6 +947,7 @@ impl AnimationTab {
     /// options beside it, the transport controls with the play button in
     /// the centre of the window, and the live view overlay and capture button
     /// (AT14). Buttons queue the same commands as their shortcuts.
+    #[allow(clippy::too_many_arguments)]
     fn transport(
         &mut self,
         ui: &mut egui::Ui,
@@ -910,6 +956,7 @@ impl AnimationTab {
         shown: Shown,
         cameras: &Cameras,
         expanded: bool,
+        saved: (Option<AspectGuide>, f32),
     ) {
         let bar = ui.max_rect();
         let mut command = None;
@@ -933,7 +980,7 @@ impl AnimationTab {
                 egui::UiBuilder::new()
                     .max_rect(bar)
                     .layout(Layout::right_to_left(Align::Center)),
-                |ui| self.capture_controls(ui, cameras, expanded, &mut command),
+                |ui| self.capture_controls(ui, cameras, expanded, saved, &mut command),
             )
             .response
             .rect
@@ -981,15 +1028,16 @@ impl AnimationTab {
         }
     }
 
-    /// The live view overlay, onion skinning or the difference view, with
-    /// its menu, the capture button, and the button collapsing or expanding
-    /// the timeline, at the right of the transport bar (AT2, AT8, AT14,
-    /// AT17, AT18).
+    /// The guides and the live view overlay, onion skinning or the
+    /// difference view, each with its menu, the capture button, and the
+    /// button collapsing or expanding the timeline, at the right of the
+    /// transport bar (AT2, AT8, AT14, AT17, AT18, AT20).
     fn capture_controls(
         &mut self,
         ui: &mut egui::Ui,
         cameras: &Cameras,
         expanded: bool,
+        saved: (Option<AspectGuide>, f32),
         command: &mut Option<Command>,
     ) {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1057,6 +1105,104 @@ impl AnimationTab {
             .align_alternatives(&[egui::RectAlign::TOP_END])
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| self.overlay_menu(ui));
+
+        ui.add_space(4.0);
+        // The guides' toggle, with the arrow beside it opening a menu that
+        // picks the guides, laid out the same way as the overlay's.
+        let pick = ToolButton::icon(Icon::Collapse, t!("anim-guides-pick"))
+            .min_width(PICK_WIDTH)
+            .toggle(self.guides_on);
+        let pick = ui.add(pick).on_hover_text(t!("anim-guides-pick"));
+        let toggle = ToolButton::icon_text(Icon::Guides, t!("anim-guides")).toggle(self.guides_on);
+        let toggle = ui.add(toggle).on_hover_text(t!("anim-guides-hint"));
+        if toggle.clicked() {
+            *command = Some(Command::Guides);
+        }
+        let button = toggle.rect.union(pick.rect);
+        // Picking from the aspect ratio list is a click outside the menu,
+        // which must not close it.
+        let list_open = self
+            .aspect_list
+            .is_some_and(|id| egui::ComboBox::is_open(ui.ctx(), id));
+        let close = if list_open {
+            egui::PopupCloseBehavior::IgnoreClicks
+        } else {
+            egui::PopupCloseBehavior::CloseOnClickOutside
+        };
+        egui::Popup::menu(&pick)
+            .anchor(button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .align_alternatives(&[egui::RectAlign::TOP_END])
+            .close_behavior(close)
+            .show(|ui| self.guides_menu(ui, saved));
+    }
+
+    /// The guides menu: the project's aspect ratio guide and how dark its
+    /// bars are, the rule of thirds, the center mark, and the broadcast safe
+    /// areas (AT20). Picking one shows the guides.
+    fn guides_menu(&mut self, ui: &mut egui::Ui, saved: (Option<AspectGuide>, f32)) {
+        let (aspect, shade) = saved;
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(dim(t!("anim-guides-aspect")));
+        let mut picked = aspect;
+        let combo = egui::ComboBox::from_id_salt("animation_aspect_guide")
+            .width(GUIDES_MENU_WIDTH)
+            .selected_text(aspect.map_or_else(|| t!("cine-no-guide"), |g| g.label().to_owned()))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut picked, None, t!("cine-no-guide"));
+                for guide in AspectGuide::ALL {
+                    ui.selectable_value(&mut picked, Some(guide), guide.label());
+                }
+            });
+        // Remembered so the menu stays open while its list is (see
+        // `capture_controls`).
+        self.aspect_list = Some(combo.response.id);
+        combo.response.on_hover_text(t!("guide-aspect-hint"));
+        if picked != aspect {
+            self.picked_aspect = Some(picked);
+            self.guides_on = true;
+        }
+        ui.add_space(6.0);
+        ui.add_enabled_ui(aspect.is_some(), |ui| {
+            ui.label(dim(t!("guide-shade")));
+            // The slider spans the menu.
+            ui.spacing_mut().slider_width = GUIDES_MENU_WIDTH;
+            // The rail would vanish into the menu's own fill.
+            theme::slider_rail(ui);
+            let (response, settled) = guides::shade_slider(ui, shade, &mut self.shade_editing);
+            response.on_hover_text(t!("guide-shade-hint"));
+            if settled.is_some() {
+                self.picked_shade = settled;
+                self.guides_on = true;
+            }
+        });
+        ui.separator();
+        let toggles = [
+            (&mut self.guides.thirds, t!("cine-thirds"), None),
+            (&mut self.guides.center, t!("cine-center"), None),
+            (
+                &mut self.guides.safe,
+                t!("guide-safe"),
+                Some(t!("guide-safe-hint")),
+            ),
+        ];
+        let mut turned_on = false;
+        for (on, label, hint) in toggles {
+            let item = ToolButton::text(label)
+                .min_width(GUIDES_MENU_WIDTH)
+                .toggle(*on);
+            let mut response = ui.add(item);
+            if let Some(hint) = hint {
+                response = response.on_hover_text(hint);
+            }
+            if response.clicked() {
+                *on = !*on;
+                turned_on |= *on;
+            }
+        }
+        if turned_on {
+            self.guides_on = true;
+        }
     }
 
     /// The overlay menu: which overlay the toggle shows, and onion
@@ -1262,12 +1408,9 @@ impl AnimationTab {
             };
             match texture {
                 Some(texture) => {
-                    ui.painter().image(
-                        texture.id(),
-                        fit(area, texture.aspect_ratio()),
-                        full_uv(),
-                        Color32::WHITE,
-                    );
+                    let (frame, uv) = self.place(area, texture, project);
+                    ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
+                    self.paint_guides(ui.painter(), frame, project);
                 }
                 None => placeholder(
                     ui,
@@ -1310,12 +1453,9 @@ impl AnimationTab {
                 match self.images.full(&ctx, &path) {
                     Image::Ready(texture) => {
                         let texture = texture.clone();
-                        ui.painter().image(
-                            texture.id(),
-                            fit(area, texture.aspect_ratio()),
-                            full_uv(),
-                            Color32::WHITE,
-                        );
+                        let (frame, uv) = self.place(area, &texture, project);
+                        ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
+                        self.paint_guides(ui.painter(), frame, project);
                     }
                     Image::Failed(e) => {
                         placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e)
@@ -1328,12 +1468,9 @@ impl AnimationTab {
                             .request(low, project.frame_path(take, number, Preview::Low));
                         match self.frames.ready(low) {
                             Some(texture) => {
-                                ui.painter().image(
-                                    texture.id(),
-                                    fit(area, texture.aspect_ratio()),
-                                    full_uv(),
-                                    Color32::WHITE,
-                                );
+                                let (frame, uv) = self.place(area, texture, project);
+                                ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
+                                self.paint_guides(ui.painter(), frame, project);
                             }
                             None => spinner(ui, area),
                         }
@@ -1347,6 +1484,30 @@ impl AnimationTab {
                 tag(ui.painter(), area, &label, Color32::from_black_alpha(200));
             }
         }
+    }
+
+    /// The guides over an image drawn in `frame`, while they are on (AT20).
+    fn paint_guides(&self, painter: &egui::Painter, frame: Rect, project: &Project) {
+        if self.guides_on {
+            let (aspect, shade) = self.framing(project);
+            guides::paint(painter, frame, aspect, shade, self.guides);
+        }
+    }
+
+    /// The aspect ratio guide and how dark its bars are, while the guides
+    /// are on (AT20).
+    fn framing(&self, project: &Project) -> (Option<AspectGuide>, f32) {
+        let shade = self.shade_editing.unwrap_or(project.aspect_shade());
+        let aspect = project.aspect_guide().filter(|_| self.guides_on);
+        (aspect, shade)
+    }
+
+    /// Where an image goes in `area` and the part of it shown there:
+    /// cropped to the aspect ratio guide while the guides are on and its
+    /// bars are opaque (AT20).
+    fn place(&self, area: Rect, texture: &egui::TextureHandle, project: &Project) -> (Rect, Rect) {
+        let (aspect, shade) = self.framing(project);
+        guides::place(area, texture.aspect_ratio(), aspect, shade)
     }
 
     /// Live view with the earlier frames onion skinned over it (AT8), or
@@ -1380,7 +1541,9 @@ impl AnimationTab {
             return;
         };
         let texture = texture.clone();
-        let frame = fit(area, texture.aspect_ratio());
+        // The difference and onion skins are live view sized, so they are
+        // cropped the same way.
+        let (frame, uv) = self.place(area, &texture, project);
         let point = self.capture_point(frames.len());
         let mut parts = Vec::new();
 
@@ -1392,8 +1555,7 @@ impl AnimationTab {
                 let difference = self.difference.get_or_insert_with(Difference::default);
                 match difference.show(&ctx, &path, live) {
                     difference::State::Ready(shown) => {
-                        ui.painter()
-                            .image(shown.id(), frame, full_uv(), Color32::WHITE);
+                        ui.painter().image(shown.id(), frame, uv, Color32::WHITE);
                     }
                     difference::State::Loading => {
                         ui.painter().rect_filled(frame, 0.0, Color32::BLACK);
@@ -1413,13 +1575,11 @@ impl AnimationTab {
             }
             (true, None, _) => {
                 // Nothing to subtract, so live view shows as it is.
-                ui.painter()
-                    .image(texture.id(), frame, full_uv(), Color32::WHITE);
+                ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
                 parts.push(t!("anim-tag-difference-none"));
             }
             _ => {
-                ui.painter()
-                    .image(texture.id(), frame, full_uv(), Color32::WHITE);
+                ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
             }
         }
 
@@ -1434,11 +1594,12 @@ impl AnimationTab {
                 if let Some(skin) = self.frames.ready(key) {
                     let alpha = self.onion_opacity * ONION_FALLOFF.powi(age as i32);
                     let tint = Color32::from_white_alpha((alpha * 255.0).round() as u8);
-                    painter.image(skin.id(), frame, full_uv(), tint);
+                    painter.image(skin.id(), frame, uv, tint);
                 }
             }
         }
 
+        self.paint_guides(painter, frame, project);
         theme::live_border(painter, frame);
 
         // Live view is told apart by its border (U6), so the tag only
@@ -2375,6 +2536,63 @@ mod tests {
     }
 
     #[test]
+    fn turning_a_guide_on_shows_the_guides() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut time = 0.0;
+        // Runs one UI frame of the menu and returns where it is.
+        let mut frame = |events: Vec<egui::Event>, tab: &mut AnimationTab| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut menu = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                menu = ui
+                    .scope(|ui| tab.guides_menu(ui, (None, guides::DEFAULT_SHADE)))
+                    .response
+                    .rect;
+            });
+            output.textures_delta.clear();
+            menu
+        };
+        let menu = frame(Vec::new(), &mut tab);
+        assert!(!tab.guides_on);
+        assert!(tab.guides.thirds);
+        let mut click = |at: Pos2, tab: &mut AnimationTab| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)], tab);
+            frame(vec![button(true)], tab);
+            frame(vec![button(false)], tab);
+        };
+        // The toggles are the last rows: thirds, center, then broadcast safe.
+        let row = |from_bottom: f32| {
+            // Near the left, as the separator spans the whole width.
+            Pos2::new(
+                menu.left() + 20.0,
+                menu.bottom() - BUTTON_HEIGHT / 2.0 - from_bottom * (BUTTON_HEIGHT + 2.0),
+            )
+        };
+        click(row(0.0), &mut tab);
+        assert!(tab.guides.safe);
+        assert!(tab.guides_on);
+
+        // Turning a guide off leaves the guides hidden.
+        tab.guides_on = false;
+        click(row(2.0), &mut tab);
+        assert!(!tab.guides.thirds);
+        assert!(!tab.guides_on);
+        assert_eq!(tab.picked_aspect, None);
+    }
+
+    #[test]
     fn listed_shortcuts_match_the_keys_read() {
         for (shortcut, label) in shortcut_list() {
             assert!(
@@ -2523,6 +2741,7 @@ mod tests {
         assert_eq!(key(Key::Escape), Some(Command::Live));
         assert_eq!(key(Key::Delete), Some(Command::Remove));
         assert_eq!(key(Key::O), Some(Command::Overlay));
+        assert_eq!(key(Key::G), Some(Command::Guides));
         assert_eq!(key(Key::L), Some(Command::Loop));
         assert_eq!(key(Key::H), Some(Command::HighRes));
         assert_eq!(key(Key::T), Some(Command::Timeline));

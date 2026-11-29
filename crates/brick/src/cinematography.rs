@@ -8,6 +8,7 @@ use eframe::egui::{
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Setting};
 use crate::direct::{dim, panel_frame, section_title};
+use crate::guides::{self, AspectGuide, Guides};
 use crate::images::{Image, Images};
 use crate::project::{Project, ShotId, ShotKey, TestShot};
 use crate::theme;
@@ -20,8 +21,6 @@ const FOCUS_ZOOM: f32 = 5.0;
 const THUMB_SIZE: Vec2 = Vec2::new(150.0, 100.0);
 /// Height of the test shot strip, with its title and scroll bar.
 const TEST_STRIP_HEIGHT: f32 = THUMB_SIZE.y + 58.0;
-/// Shade over the parts of the frame outside an aspect ratio guide.
-const GUIDE_SHADE: Color32 = Color32::from_black_alpha(170);
 /// Width of the camera controls panel.
 const CONTROLS_WIDTH: f32 = 300.0;
 /// Width of a third of a stop on the exposure rulers.
@@ -33,7 +32,8 @@ const PAIR_HEIGHT: f32 = 10.0;
 const OUT_OF_RANGE: Color32 = Color32::from_rgba_premultiplied(60, 14, 10, 160);
 /// Width of the lock beside each exposure ruler.
 const LOCK_WIDTH: f32 = 22.0;
-const OVERLAY: Color32 = Color32::from_rgba_premultiplied(110, 110, 110, 110);
+/// Width of the slider setting how dark the aspect ratio guide's bars are.
+const SHADE_WIDTH: f32 = 80.0;
 
 /// What the viewer shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,42 +55,6 @@ impl View {
     }
 }
 
-/// Safe area guides for common aspect ratios (CT4).
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Guide {
-    FourThree,
-    SixteenNine,
-    Flat,
-    Scope,
-}
-
-impl Guide {
-    const ALL: [Guide; 4] = [
-        Guide::FourThree,
-        Guide::SixteenNine,
-        Guide::Flat,
-        Guide::Scope,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Guide::FourThree => "4:3",
-            Guide::SixteenNine => "16:9",
-            Guide::Flat => "1.85:1",
-            Guide::Scope => "2.39:1",
-        }
-    }
-
-    fn ratio(self) -> f32 {
-        match self {
-            Guide::FourThree => 4.0 / 3.0,
-            Guide::SixteenNine => 16.0 / 9.0,
-            Guide::Flat => 1.85,
-            Guide::Scope => 2.39,
-        }
-    }
-}
-
 /// Requests from the tab that the app carries out.
 pub enum Action {
     /// Take a test shot for the active shot (CT5).
@@ -102,6 +66,10 @@ pub enum Action {
     /// Make the settings a test shot was taken with the active shot's
     /// settings (CT11).
     UseTestSettings(u32),
+    /// Change the project's aspect ratio guide (CT4).
+    AspectGuide(Option<AspectGuide>),
+    /// Change how dark the bars outside the aspect ratio guide are (CT4).
+    AspectShade(f32),
 }
 
 #[derive(Default)]
@@ -110,9 +78,9 @@ pub struct CinematographyTab {
     zoom: f32,
     /// The magnified point, from 0 to 1 across and down the image.
     focus: Pos2,
-    thirds: bool,
-    center_mark: bool,
-    guide: Option<Guide>,
+    guides: Guides,
+    /// The bars' shade while its slider is dragged, saved when it is let go.
+    shade_editing: Option<f32>,
     images: Images,
     /// The shot the test shots belong to, so the view resets when the active
     /// shot changes.
@@ -200,13 +168,14 @@ impl CinematographyTab {
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
-                self.toolbar(ui);
+                self.toolbar(ui, project, actions);
                 ui.add_space(8.0);
                 self.viewer(ui, project, shot, cameras);
             });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
+    fn toolbar(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
+        let aspect = project.aspect_guide();
         ui.horizontal(|ui| {
             let test = self.view.test();
             if ui
@@ -249,19 +218,35 @@ impl CinematographyTab {
             }
 
             ui.separator();
-            ui.toggle_value(&mut self.thirds, t!("cine-thirds"));
-            ui.toggle_value(&mut self.center_mark, t!("cine-center"));
+            ui.toggle_value(&mut self.guides.thirds, t!("cine-thirds"));
+            ui.toggle_value(&mut self.guides.center, t!("cine-center"));
+            ui.toggle_value(&mut self.guides.safe, t!("guide-safe"))
+                .on_hover_text(t!("guide-safe-hint"));
+            let mut picked = aspect;
             egui::ComboBox::from_id_salt("cinematography_guide")
-                .selected_text(
-                    self.guide
-                        .map_or_else(|| t!("cine-no-guide"), |g| g.label().to_owned()),
-                )
+                .selected_text(aspect.map_or_else(|| t!("cine-no-guide"), |g| g.label().to_owned()))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.guide, None, t!("cine-no-guide"));
-                    for guide in Guide::ALL {
-                        ui.selectable_value(&mut self.guide, Some(guide), guide.label());
+                    ui.selectable_value(&mut picked, None, t!("cine-no-guide"));
+                    for guide in AspectGuide::ALL {
+                        ui.selectable_value(&mut picked, Some(guide), guide.label());
                     }
-                });
+                })
+                .response
+                .on_hover_text(t!("guide-aspect-hint"));
+            if picked != aspect {
+                actions.push(Action::AspectGuide(picked));
+            }
+            ui.add_enabled_ui(aspect.is_some(), |ui| {
+                ui.spacing_mut().slider_width = SHADE_WIDTH;
+                theme::slider_rail(ui);
+                let (_, settled) =
+                    guides::shade_slider(ui, project.aspect_shade(), &mut self.shade_editing);
+                if let Some(shade) = settled {
+                    actions.push(Action::AspectShade(shade));
+                }
+            })
+            .response
+            .on_hover_text(t!("guide-shade-hint"));
         });
     }
 
@@ -302,11 +287,13 @@ impl CinematographyTab {
             }
         };
 
+        let aspect = project.aspect_guide();
+        let shade = self.shade_editing.unwrap_or(project.aspect_shade());
         let mut hovered_frame = None;
         for (rect, pane) in panes {
             let shown = match pane {
                 Pane::Live => match cameras.live_texture(&ctx) {
-                    Some(texture) => Some(self.paint(ui, rect, texture)),
+                    Some(texture) => Some(self.paint(ui, rect, texture, aspect, shade)),
                     None => {
                         live_placeholder(ui, rect, cameras.connection());
                         None
@@ -317,7 +304,7 @@ impl CinematographyTab {
                     match path.map(|p| self.images.full(&ctx, p)) {
                         Some(Image::Ready(texture)) => {
                             let texture = texture.clone();
-                            Some(self.paint(ui, rect, &texture))
+                            Some(self.paint(ui, rect, &texture, aspect, shade))
                         }
                         Some(Image::Failed(e)) => {
                             placeholder(ui, rect, &t!("cine-test-unreadable", number = n), e);
@@ -331,7 +318,7 @@ impl CinematographyTab {
                 }
             };
             if let Some(frame) = shown {
-                self.overlays(ui.painter(), frame);
+                self.overlays(ui.painter(), frame, aspect, shade);
                 if matches!(pane, Pane::Live) {
                     theme::live_border(ui.painter(), frame);
                 }
@@ -366,71 +353,39 @@ impl CinematographyTab {
         }
     }
 
-    /// Paints an image fitted into `rect` at the current zoom and returns
-    /// where it was drawn.
-    fn paint(&self, ui: &egui::Ui, rect: Rect, texture: &egui::TextureHandle) -> Rect {
-        let frame = fit(rect, texture.aspect_ratio());
+    /// Paints an image fitted into `rect` at the current zoom, cropped to
+    /// the aspect ratio guide when its bars are opaque (CT4), and returns
+    /// where it was drawn. The magnified point is a point of what is shown.
+    fn paint(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        texture: &egui::TextureHandle,
+        aspect: Option<AspectGuide>,
+        shade: f32,
+    ) -> Rect {
+        let (frame, crop) = guides::place(rect, texture.aspect_ratio(), aspect, shade);
         let half = 0.5 / self.zoom;
-        let uv = Rect::from_center_size(self.focus, Vec2::splat(half * 2.0));
+        let zoomed = Rect::from_center_size(self.focus, Vec2::splat(half * 2.0));
+        let uv = Rect::from_min_size(
+            crop.min + zoomed.min.to_vec2() * crop.size(),
+            zoomed.size() * crop.size(),
+        );
         ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
         frame
     }
 
     /// Composition overlays (CT4). They describe the whole frame, so they are
     /// hidden while magnified.
-    fn overlays(&self, painter: &egui::Painter, frame: Rect) {
-        if self.zoom > 1.0 {
-            return;
-        }
-        let painter = painter.with_clip_rect(frame);
-        let mut composed = frame;
-        if let Some(guide) = self.guide {
-            composed = fit(frame, guide.ratio());
-            for shade in [
-                Rect::from_x_y_ranges(frame.x_range(), frame.top()..=composed.top()),
-                Rect::from_x_y_ranges(frame.x_range(), composed.bottom()..=frame.bottom()),
-                Rect::from_x_y_ranges(frame.left()..=composed.left(), composed.y_range()),
-                Rect::from_x_y_ranges(composed.right()..=frame.right(), composed.y_range()),
-            ] {
-                if shade.width() > 0.0 && shade.height() > 0.0 {
-                    painter.rect_filled(shade, 0.0, GUIDE_SHADE);
-                }
-            }
-            painter.rect_stroke(
-                composed,
-                0.0,
-                Stroke::new(1.0, OVERLAY),
-                egui::StrokeKind::Outside,
-            );
-        }
-        let stroke = Stroke::new(1.0, OVERLAY);
-        if self.thirds {
-            for i in 1..3 {
-                let t = i as f32 / 3.0;
-                let x = composed.left() + composed.width() * t;
-                let y = composed.top() + composed.height() * t;
-                painter.line_segment(
-                    [
-                        Pos2::new(x, composed.top()),
-                        Pos2::new(x, composed.bottom()),
-                    ],
-                    stroke,
-                );
-                painter.line_segment(
-                    [
-                        Pos2::new(composed.left(), y),
-                        Pos2::new(composed.right(), y),
-                    ],
-                    stroke,
-                );
-            }
-        }
-        if self.center_mark {
-            let c = composed.center();
-            let arm = 14.0;
-            let stroke = Stroke::new(1.5, Color32::from_white_alpha(200));
-            painter.line_segment([c - Vec2::X * arm, c + Vec2::X * arm], stroke);
-            painter.line_segment([c - Vec2::Y * arm, c + Vec2::Y * arm], stroke);
+    fn overlays(
+        &self,
+        painter: &egui::Painter,
+        frame: Rect,
+        aspect: Option<AspectGuide>,
+        shade: f32,
+    ) {
+        if self.zoom <= 1.0 {
+            guides::paint(painter, frame, aspect, shade, self.guides);
         }
     }
 
