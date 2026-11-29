@@ -41,6 +41,10 @@ pub enum Icon {
     Redo,
     /// A filled circle, like a record button.
     Capture,
+    /// A chevron pointing down, to fold a panel away.
+    Collapse,
+    /// A chevron pointing up, to bring a folded panel back.
+    Expand,
 }
 
 impl Icon {
@@ -114,6 +118,11 @@ impl Icon {
             }
             Icon::Capture => {
                 painter.circle_filled(center, side * 0.3, color);
+            }
+            Icon::Collapse | Icon::Expand => {
+                let tip = if self == Icon::Collapse { 0.16 } else { -0.16 };
+                let points = vec![p(-0.32, -tip), p(0.0, tip), p(0.32, -tip)];
+                painter.add(Shape::line(points, stroke));
             }
         }
     }

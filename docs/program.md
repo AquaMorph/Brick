@@ -154,6 +154,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **AT14** — A transport bar sits between the viewer and the timeline. From left to right it holds the position readout (AT15); the transport controls, centred under the viewer: first frame, previous frame, play/stop, next frame, last frame, and live view, followed by loop, playing only the last N frames (AT7), and high resolution playback (AT5); and at the right, onion skinning (AT8) and the capture button (AT2). Each control does the same as its shortcut (K2), and its tooltip names the shortcut. Toggles show whether they are on.
 - **AT15** — The position readout shows the timecode of the frame in the viewer as hours, minutes, seconds, and frames at the project frame rate, starting from `00:00:00:00` at the first frame, with its frame number and the take's frame count below. In live view it shows the position the next capture takes (AT13), and during playback the frame playing.
 - **AT16** — A ruler runs above the timeline's thumbnails. It numbers every frame, marks where each second starts at the project frame rate, labels the live view card, and highlights the card shown in the viewer. When a take is made active, the timeline scrolls to the capture point.
+- **AT17** — The timeline can be collapsed to its row of frame edit controls, so the viewer takes the room the frames used, and expanded again, with a button at the end of that row or the <kbd>T</kbd> key (K2). It slides between the two. Expanding it scrolls to the frame in the viewer. Whether it is collapsed is saved with the application settings (P11), not the project.
 
 ## Export
 
@@ -181,6 +182,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
   - <kbd>O</kbd>: toggle onion skinning
   - <kbd>L</kbd>: toggle loop
   - <kbd>H</kbd>: toggle high resolution playback (AT5)
+  - <kbd>T</kbd>: collapse or expand the timeline (AT17)
   - <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>: undo / redo (Cmd on macOS)
 
 ## UI

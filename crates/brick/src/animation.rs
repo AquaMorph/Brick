@@ -1,6 +1,6 @@
 //! The Animation tab: live view with onion skinning, capture, the timeline,
 //! frame edits with undo, playback, and the transport bar and ruler (W5,
-//! AT1-AT16, K1, K2).
+//! AT1-AT17, K1, K2).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -86,6 +86,7 @@ enum Command {
     Onion,
     Loop,
     HighRes,
+    Timeline,
     Undo,
     Redo,
 }
@@ -105,6 +106,7 @@ pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
         (key(Key::O), t!("shortcut-onion")),
         (key(Key::L), t!("shortcut-loop")),
         (key(Key::H), t!("shortcut-high-res")),
+        (key(Key::T), t!("shortcut-timeline")),
         (
             KeyboardShortcut::new(Modifiers::COMMAND, Key::Z),
             t!("shortcut-undo"),
@@ -144,6 +146,7 @@ impl Command {
             Key::O => Command::Onion,
             Key::L => Command::Loop,
             Key::H => Command::HighRes,
+            Key::T => Command::Timeline,
             _ => return None,
         })
     }
@@ -329,6 +332,8 @@ impl AnimationTab {
         self.follow = true;
     }
 
+    /// Draws the tab. `collapsed` is whether the timeline is collapsed
+    /// (AT17), which the tab flips when the user asks.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -336,6 +341,7 @@ impl AnimationTab {
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
+        collapsed: &mut bool,
     ) {
         let Some(take) = project.active() else {
             if self.take.is_some() {
@@ -354,6 +360,12 @@ impl AnimationTab {
         self.frames.receive(&ctx);
 
         for command in std::mem::take(&mut self.commands) {
+            if command == Command::Timeline {
+                *collapsed = !*collapsed;
+                // Expanding shows the frame in the viewer.
+                self.follow |= !*collapsed;
+                continue;
+            }
             self.command(&ctx, command, project, take, cameras, errors, actions);
         }
         self.clamp(project, take);
@@ -361,13 +373,20 @@ impl AnimationTab {
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
 
-        egui::Panel::bottom("animation_timeline")
+        // The timeline slides between its toolbar alone and its full
+        // height (AT17).
+        let toolbar_only = egui::Panel::bottom("animation_timeline_collapsed")
+            .resizable(false)
+            .exact_size(BUTTON_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(collapsed_timeline_frame());
+        let full = egui::Panel::bottom("animation_timeline")
             .resizable(false)
             .exact_size(TIMELINE_HEIGHT + 2.0 * f32::from(PANEL_MARGIN))
-            .frame(timeline_frame())
-            .show(ui, |ui| {
-                self.timeline(ui, project, take, cameras, errors, shown)
-            });
+            .frame(timeline_frame());
+        let mut expanded = !*collapsed;
+        egui::Panel::show_switched(ui, &mut expanded, toolbar_only, full, |ui, expanded| {
+            self.timeline(ui, project, take, cameras, errors, shown, expanded)
+        });
 
         let len = frame_count(project, take);
         egui::Panel::bottom("animation_transport")
@@ -485,6 +504,8 @@ impl AnimationTab {
             }
             Command::Undo => self.undo(project, take, errors),
             Command::Redo => self.redo(project, take, errors),
+            // Handled in `ui`, which holds whether the timeline is collapsed.
+            Command::Timeline => {}
         }
     }
 
@@ -1177,9 +1198,10 @@ impl AnimationTab {
         }
     }
 
-    /// The frame edit controls, then the ruler over thumbnails of every
-    /// frame with the capture point among them (AT9, AT10, AT11, AT13,
-    /// AT16).
+    /// The frame edit controls, then, unless the timeline is collapsed
+    /// (AT17), the ruler over thumbnails of every frame with the capture
+    /// point among them (AT9, AT10, AT11, AT13, AT16).
+    #[allow(clippy::too_many_arguments)]
     fn timeline(
         &mut self,
         ui: &mut egui::Ui,
@@ -1188,6 +1210,7 @@ impl AnimationTab {
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
         shown: Shown,
+        expanded: bool,
     ) {
         let frames = project
             .take(take)
@@ -1255,6 +1278,28 @@ impl AnimationTab {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (icon, name, hint) = if expanded {
+                    (
+                        Icon::Collapse,
+                        t!("anim-hide-timeline"),
+                        t!("anim-hide-timeline-hint"),
+                    )
+                } else {
+                    (
+                        Icon::Expand,
+                        t!("anim-show-timeline"),
+                        t!("anim-show-timeline-hint"),
+                    )
+                };
+                if ui
+                    .add(ToolButton::icon(icon, name))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.commands.push(Command::Timeline);
+                    ui.ctx().request_repaint();
+                }
+                ui.add_space(12.0);
                 ui.label(dim(t!(
                     "anim-timeline-summary",
                     frames = frames.len(),
@@ -1276,6 +1321,10 @@ impl AnimationTab {
                 }
             });
         });
+        if !expanded {
+            // Anything to scroll to waits until the frames are shown again.
+            return;
+        }
         ui.add_space(6.0);
 
         let ctx = ui.ctx().clone();
@@ -1639,6 +1688,14 @@ fn viewer_frame() -> egui::Frame {
 }
 
 fn transport_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::background())
+        .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
+}
+
+/// The timeline collapsed to its toolbar (AT17), as tight as the transport
+/// bar above it.
+fn collapsed_timeline_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::background())
         .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
@@ -2099,6 +2156,7 @@ mod tests {
         assert_eq!(key(Key::O), Some(Command::Onion));
         assert_eq!(key(Key::L), Some(Command::Loop));
         assert_eq!(key(Key::H), Some(Command::HighRes));
+        assert_eq!(key(Key::T), Some(Command::Timeline));
         assert_eq!(key(Key::A), None);
         let command = egui::Modifiers::COMMAND;
         assert_eq!(Command::from_key(Key::Z, command), Some(Command::Undo));

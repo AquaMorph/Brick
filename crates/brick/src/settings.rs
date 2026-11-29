@@ -39,6 +39,9 @@ struct SettingsFile {
     /// The scale picked from View > UI Scale (U10).
     #[serde(default)]
     ui_scale: UiScale,
+    /// Whether the Animation tab's timeline is collapsed (AT17).
+    #[serde(default)]
+    timeline_collapsed: bool,
 }
 
 pub struct Settings {
@@ -126,6 +129,19 @@ impl Settings {
         self.save()
     }
 
+    pub fn timeline_collapsed(&self) -> bool {
+        self.file.timeline_collapsed
+    }
+
+    /// Remembers whether the Animation tab's timeline is collapsed (AT17).
+    pub fn set_timeline_collapsed(&mut self, collapsed: bool) -> project::Result<()> {
+        if self.file.timeline_collapsed == collapsed {
+            return Ok(());
+        }
+        self.file.timeline_collapsed = collapsed;
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -195,6 +211,22 @@ mod tests {
         );
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.ui_scale(), scale);
+    }
+
+    #[test]
+    fn collapsed_timeline_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(!settings.timeline_collapsed());
+
+        settings.set_timeline_collapsed(true).unwrap();
+        let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(reloaded.timeline_collapsed());
+
+        reloaded.set_timeline_collapsed(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(!reloaded.timeline_collapsed());
     }
 
     #[test]

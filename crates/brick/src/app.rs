@@ -625,13 +625,20 @@ impl BrickApp {
             }
             Tab::Animation => {
                 let mut actions = Vec::new();
+                // Window layout, saved with the application settings (P11).
+                let mut collapsed = self.settings.timeline_collapsed();
                 self.animation.ui(
                     ui,
                     project,
                     &mut self.cameras,
                     &mut self.errors,
                     &mut actions,
+                    &mut collapsed,
                 );
+                if let Err(e) = self.settings.set_timeline_collapsed(collapsed) {
+                    self.errors
+                        .push(t!("error-save-timeline", error = e.to_string()));
+                }
                 for action in actions {
                     self.animation_action(action);
                 }

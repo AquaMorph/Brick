@@ -57,6 +57,7 @@ copying-project = Copying project…
 error-read-settings = Could not read the application settings: { $error }
 error-save-theme = Could not save the theme: { $error }
 error-save-ui-scale = Could not save the UI scale: { $error }
+error-save-timeline = Could not save whether the timeline is collapsed: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
 error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
@@ -185,6 +186,7 @@ shortcut-remove-frame = Remove selected frame
 shortcut-onion = Toggle onion skinning
 shortcut-loop = Toggle loop
 shortcut-high-res = Toggle high resolution playback
+shortcut-timeline = Collapse or expand the timeline
 shortcut-undo = Undo
 shortcut-redo = Redo
 
@@ -459,7 +461,7 @@ canon-card-locked = The camera's memory card is write protected.
 canon-no-lens = No lens is attached to the camera.
 canon-sdk-error = Canon SDK error { $code }.
 
-## Animation tab (AT1-AT16)
+## Animation tab (AT1-AT17)
 
 anim-no-take = Make a take active on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
@@ -507,6 +509,10 @@ anim-tag-frame = FRAME { $frame } / { $total }
 anim-tag-hold = HOLD
 anim-tag-capturing = CAPTURING
 anim-tag-inserts-at = INSERTS AT { $frame }
+anim-hide-timeline = Collapse timeline
+anim-hide-timeline-hint = Collapse the timeline to give the viewer more room  (T)
+anim-show-timeline = Expand timeline
+anim-show-timeline-hint = Show the timeline's frames again  (T)
 anim-timeline-summary = { $frames ->
     [one] { $frames } frame
    *[other] { $frames } frames
