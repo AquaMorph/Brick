@@ -7,7 +7,7 @@ use eframe::egui::{
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Setting};
-use crate::controls::ToolButton;
+use crate::controls::{Icon, ToolButton};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
@@ -533,20 +533,18 @@ impl CinematographyTab {
         let label = if capturing {
             t!("cine-capturing")
         } else {
-            t!("cine-take-test-shot")
+            t!("cine-capture-test-shot")
         };
-        let button = egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
-            .fill(theme::brick())
-            .min_size(Vec2::new(ui.available_width(), 36.0));
+        let button = ToolButton::icon_text(Icon::Capture, label)
+            .primary()
+            .min_width(ui.available_width());
         if ui
             .add_enabled(usable && !capturing, button)
-            .on_disabled_hover_text(t!("cine-take-test-shot-disabled"))
+            .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"))
             .clicked()
         {
             actions.push(Action::TestShot);
         }
-        ui.add_space(4.0);
-        ui.label(dim(t!("cine-test-shot-saved")));
 
         if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
             ui.add_space(20.0);
