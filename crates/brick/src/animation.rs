@@ -399,6 +399,8 @@ pub struct AnimationTab {
     /// The frame width while its slider is dragged, saved when it is let go
     /// (AT21).
     frame_width_drag: Option<u16>,
+    /// A drag out of a frame's hold handle, adding holds (AT22).
+    hold_drag: Option<HoldDrag>,
 }
 
 impl Default for AnimationTab {
@@ -426,6 +428,7 @@ impl Default for AnimationTab {
             commands: Vec::new(),
             follow: false,
             frame_width_drag: None,
+            hold_drag: None,
         }
     }
 }
@@ -789,25 +792,24 @@ impl AnimationTab {
         }
     }
 
-    /// Holds the frame at `index` one frame longer by repeating its image
-    /// (AT10).
+    /// Holds the frame at `index` `count` frames longer by repeating its
+    /// image (AT10, AT22), as one edit to undo.
     fn hold(
         &mut self,
         project: &mut Project,
         take: TakeId,
         index: usize,
+        count: usize,
         errors: &mut Vec<String>,
     ) {
         let point = self.capture_point(frame_count(project, take));
         if self.edit(project, take, errors, |frames| {
-            if let Some(&number) = frames.get(index) {
-                frames.insert(index + 1, number);
-            }
+            hold_frames(frames, index, count);
         }) {
             if self.capture_at.is_some() && index < point {
-                self.capture_at = Some(point + 1);
+                self.capture_at = Some(point + count);
             }
-            self.view = View::Frame(index + 1);
+            self.view = View::Frame(index + count);
             self.follow = true;
         }
     }
@@ -1678,7 +1680,7 @@ impl AnimationTab {
                     .on_hover_text(t!("anim-hold-hint"))
                     .clicked()
                 {
-                    self.hold(project, take, index, errors);
+                    self.hold(project, take, index, 1, errors);
                 }
                 if ui
                     .add_enabled(index > 0, ToolButton::text(t!("anim-move-left")))
@@ -1753,6 +1755,7 @@ impl AnimationTab {
         let mut moved = None;
         let mut gap_clicked = None;
         let mut menu = None;
+        let mut held = None;
         // The scroll bar has its own strip below the frames, so grabbing it
         // never picks up a frame, and the mouse wheel scrolls sideways.
         theme::scroll_bars(ui);
@@ -1796,7 +1799,47 @@ impl AnimationTab {
                             selected: selected == Some(gap),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
-                        response.dnd_set_drag_payload(gap);
+                        // A drag from the frame's hold handle adds holds
+                        // instead of moving the frame (AT22).
+                        let on_handle = |x: f32| on_hold_handle(response.rect, x);
+                        if response.drag_started()
+                            && ctx
+                                .input(|i| i.pointer.press_origin())
+                                .is_some_and(|p| on_handle(p.x))
+                        {
+                            self.hold_drag = Some(HoldDrag {
+                                index: gap,
+                                count: 0,
+                            });
+                        }
+                        let holding = self.hold_drag.is_some_and(|d| d.index == gap);
+                        if holding {
+                            if let Some(pointer) = ctx.pointer_latest_pos() {
+                                let count = holds_dragged(response.rect, pointer.x, width);
+                                if let Some(drag) = &mut self.hold_drag {
+                                    drag.count = count;
+                                }
+                                hold_drag_preview(
+                                    &ctx,
+                                    ui.clip_rect(),
+                                    response.rect,
+                                    count,
+                                    width,
+                                );
+                            }
+                            ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+                            if response.drag_stopped() {
+                                held = self.hold_drag.take();
+                            }
+                        } else {
+                            response.dnd_set_drag_payload(gap);
+                            if response.hovered()
+                                && egui::DragAndDrop::payload::<usize>(&ctx).is_none()
+                                && ctx.pointer_latest_pos().is_some_and(|p| on_handle(p.x))
+                            {
+                                ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+                            }
+                        }
                         if let Some(from) = response.dnd_release_payload::<usize>() {
                             // Dropped on a frame: before or after it, whichever
                             // half the pointer is over.
@@ -1829,7 +1872,17 @@ impl AnimationTab {
                 });
             });
         self.follow = false;
+        // A hold drag whose frame went away, or whose release was missed,
+        // ends without adding anything.
+        if self.hold_drag.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
+            self.hold_drag = None;
+        }
 
+        if let Some(drag) = held
+            && drag.count > 0
+        {
+            self.hold(project, take, drag.index, drag.count, errors);
+        }
         if let Some((from, gap)) = moved
             && gap != from
             && gap != from + 1
@@ -1857,7 +1910,7 @@ impl AnimationTab {
             None => {}
         }
         match menu {
-            Some(MenuChoice::Hold(i)) => self.hold(project, take, i, errors),
+            Some(MenuChoice::Hold(i)) => self.hold(project, take, i, 1, errors),
             Some(MenuChoice::Remove(i)) => self.remove(project, take, i, errors),
             Some(MenuChoice::CaptureAfter(i)) => {
                 self.capture_at = (i + 1 < frames.len()).then_some(i + 1);
@@ -2097,6 +2150,75 @@ struct FrameCard {
     /// Shown in the viewer.
     current: bool,
     selected: bool,
+}
+
+/// A drag out of a frame's hold handle (AT22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HoldDrag {
+    /// Timeline position of the frame being held.
+    index: usize,
+    /// Holds added when the drag is let go.
+    count: usize,
+}
+
+/// The share of a frame, at its right, that is its hold handle (AT22).
+const HOLD_HANDLE: f32 = 0.25;
+
+/// Whether `x` is on the hold handle of the frame drawn in `rect` (AT22).
+fn on_hold_handle(rect: Rect, x: f32) -> bool {
+    x >= rect.right() - rect.width() * HOLD_HANDLE && x <= rect.right()
+}
+
+/// How many holds a drag from the hold handle of the frame in `rect` to `x`
+/// adds: one for each frame's width, gap included, dragged past the frame's
+/// right edge, counting from half way across (AT22).
+fn holds_dragged(rect: Rect, x: f32, width: f32) -> usize {
+    // A drag to the left saturates to no holds.
+    ((x - rect.right()) / (width + GAP_WIDTH) + 0.5).floor() as usize
+}
+
+/// Inserts `count` holds of the frame at `index` right after it (AT10).
+fn hold_frames(frames: &mut Vec<u32>, index: usize, count: usize) {
+    if let Some(&number) = frames.get(index) {
+        frames.splice(index + 1..index + 1, std::iter::repeat_n(number, count));
+    }
+}
+
+/// Draws the holds a hold drag adds after the frame in `rect`, over the
+/// frames they push along, within the timeline's visible `clip` (AT22).
+fn hold_drag_preview(ctx: &egui::Context, clip: Rect, rect: Rect, count: usize, width: f32) {
+    let painter = ctx
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("hold_drag"),
+        ))
+        .with_clip_rect(clip);
+    let length = count as f32 * (width + GAP_WIDTH);
+    let area = Rect::from_min_max(
+        rect.right_top(),
+        Pos2::new(rect.right() + length, rect.bottom()),
+    );
+    let handle = Rect::from_min_max(
+        Pos2::new(rect.right() - 3.0, rect.top()),
+        Pos2::new(area.right() + 3.0, rect.bottom()),
+    );
+    painter.rect_filled(area, 0.0, Color32::from_black_alpha(140));
+    painter.rect_stroke(
+        handle,
+        0.0,
+        Stroke::new(2.0, theme::brick_hover()),
+        egui::StrokeKind::Inside,
+    );
+    if count > 0 {
+        let galley = painter.layout_no_wrap(
+            t!("anim-holds-dragged", count = count),
+            FontId::proportional(12.0),
+            theme::ON_IMAGE,
+        );
+        let label = Rect::from_center_size(area.center(), galley.size() + Vec2::new(8.0, 4.0));
+        painter.rect_filled(label, 0.0, Color32::from_black_alpha(200));
+        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
+    }
 }
 
 /// A choice from a frame's context menu.
@@ -2585,6 +2707,48 @@ mod tests {
         frame(vec![button(true)], &mut opacity);
         frame(vec![button(false)], &mut opacity);
         assert_eq!(opacity, DEFAULT_ONION_OPACITY);
+    }
+
+    #[test]
+    fn hold_handle_is_the_right_quarter_of_a_frame() {
+        let card = Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(108.0, 72.0));
+        assert!(!on_hold_handle(card, 100.0));
+        assert!(!on_hold_handle(card, 180.0));
+        assert!(on_hold_handle(card, 181.0));
+        assert!(on_hold_handle(card, 208.0));
+        assert!(!on_hold_handle(card, 209.0));
+    }
+
+    #[test]
+    fn hold_drag_counts_the_frames_dragged_past() {
+        let width = 108.0;
+        let pitch = width + GAP_WIDTH;
+        let card = Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(width, 72.0));
+        let at = |frames: f32| card.right() + frames * pitch;
+        assert_eq!(holds_dragged(card, card.center().x, width), 0);
+        assert_eq!(holds_dragged(card, at(0.4), width), 0);
+        assert_eq!(holds_dragged(card, at(0.6), width), 1);
+        assert_eq!(holds_dragged(card, at(3.0), width), 3);
+        // Narrow frames take less dragging per hold.
+        let narrow = Rect::from_min_size(card.min, Vec2::new(36.0, 72.0));
+        let x = narrow.right() + 3.0 * (36.0 + GAP_WIDTH);
+        assert_eq!(holds_dragged(narrow, x, 36.0), 3);
+        // Dragging back to the left adds none.
+        assert_eq!(holds_dragged(card, 0.0, width), 0);
+    }
+
+    #[test]
+    fn holds_repeat_the_frame_right_after_it() {
+        let mut frames = vec![1, 2, 3];
+        hold_frames(&mut frames, 1, 3);
+        assert_eq!(frames, [1, 2, 2, 2, 2, 3]);
+        hold_frames(&mut frames, 5, 1);
+        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
+        hold_frames(&mut frames, 0, 0);
+        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
+        // A frame that is not there is not held.
+        hold_frames(&mut frames, 9, 2);
+        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
     }
 
     #[test]

@@ -584,7 +584,11 @@ anim-remove-frame = Remove frame
 anim-no-frames = No frames yet. Press Enter to capture the first one.
 anim-live-card-hint = Live view. The next capture goes here.
 anim-missing = Missing
-anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it, right click for more.
+anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it, drag its right edge to hold it, right click for more.
+anim-holds-dragged = { $count ->
+    [one] +{ $count } hold
+   *[other] +{ $count } holds
+}
 anim-gap-hint = Capture new frames here
 error-change-frames = Could not change the frames: { $error }
 error-undo = Could not undo: { $error }
