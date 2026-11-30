@@ -4,6 +4,7 @@
 //! (W5, AT1-AT20, K1, K2).
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -792,29 +793,47 @@ impl AnimationTab {
         }
     }
 
-    /// Holds the frame at `index` `count` frames longer by repeating its
-    /// image (AT10, AT22), as one edit to undo.
+    /// Holds the frame at `index` one frame longer by repeating its image
+    /// (AT10).
     fn hold(
         &mut self,
         project: &mut Project,
         take: TakeId,
         index: usize,
-        count: usize,
+        errors: &mut Vec<String>,
+    ) {
+        let frames = frames_of(project, take);
+        let run = run_at(&frames, index, self.capture_point(frames.len()));
+        let len = run.len() + 1;
+        self.resize_run(project, take, run, len, errors);
+    }
+
+    /// Makes the run of a frame and its holds at `run` `len` frames long,
+    /// adding or removing holds at its end, as one edit to undo (AT22).
+    fn resize_run(
+        &mut self,
+        project: &mut Project,
+        take: TakeId,
+        run: Range<usize>,
+        len: usize,
         errors: &mut Vec<String>,
     ) {
         let point = self.capture_point(frame_count(project, take));
+        let (start, old) = (run.start, run.clone());
         if self.edit(project, take, errors, |frames| {
-            hold_frames(frames, index, count);
+            resize_run(frames, run, len);
         }) {
-            if self.capture_at.is_some() && index < point {
-                self.capture_at = Some(point + count);
+            if self.capture_at.is_some() {
+                self.capture_at = Some(point_after_resize(point, old, len));
             }
-            self.view = View::Frame(index + count);
+            self.view = View::Frame(start + len.max(1) - 1);
             self.follow = true;
         }
     }
 
-    /// Moves the frame at `from` into the gap before position `gap`.
+    /// Moves the frame at `from`, with its holds (AT22), into the gap before
+    /// position `gap`. A gap between two of another frame's holds is taken
+    /// as the gap after them, so a move never splits a frame from its holds.
     fn move_frame(
         &mut self,
         project: &mut Project,
@@ -823,22 +842,28 @@ impl AnimationTab {
         gap: usize,
         errors: &mut Vec<String>,
     ) {
-        let to = if gap > from { gap - 1 } else { gap };
-        let point = self.capture_point(frame_count(project, take));
+        let frames = frames_of(project, take);
+        let point = self.capture_point(frames.len());
+        let run = run_at(&frames, from, point);
+        let gap = run_edge(&frames, gap, point);
+        if run.is_empty() || (run.start..=run.end).contains(&gap) || gap > frames.len() {
+            return;
+        }
+        let start = if gap > run.start {
+            gap - run.len()
+        } else {
+            gap
+        };
+        let offset = from - run.start;
+        let moved = run.clone();
         if self.edit(project, take, errors, |frames| {
-            if from < frames.len() && to < frames.len() {
-                let number = frames.remove(from);
-                frames.insert(to, number);
-            }
+            let numbers: Vec<u32> = frames.drain(moved).collect();
+            frames.splice(start..start, numbers);
         }) {
             if self.capture_at.is_some() {
-                if from < point && to >= point {
-                    self.capture_at = Some(point - 1);
-                } else if from >= point && to < point {
-                    self.capture_at = Some(point + 1);
-                }
+                self.capture_at = Some(point_after_move(point, run, gap));
             }
-            self.view = View::Frame(to);
+            self.view = View::Frame(start + offset);
             self.follow = true;
         }
     }
@@ -1680,24 +1705,29 @@ impl AnimationTab {
                     .on_hover_text(t!("anim-hold-hint"))
                     .clicked()
                 {
-                    self.hold(project, take, index, 1, errors);
+                    self.hold(project, take, index, errors);
                 }
+                // A frame moves with its holds, past the frame and holds
+                // beside it (AT22).
+                let run = run_at(&frames, index, point);
                 if ui
-                    .add_enabled(index > 0, ToolButton::text(t!("anim-move-left")))
+                    .add_enabled(run.start > 0, ToolButton::text(t!("anim-move-left")))
                     .on_hover_text(t!("anim-move-left-hint"))
                     .clicked()
                 {
-                    self.move_frame(project, take, index, index - 1, errors);
+                    let gap = run_at(&frames, run.start - 1, point).start;
+                    self.move_frame(project, take, index, gap, errors);
                 }
                 if ui
                     .add_enabled(
-                        index + 1 < frames.len(),
+                        run.end < frames.len(),
                         ToolButton::text(t!("anim-move-right")),
                     )
                     .on_hover_text(t!("anim-move-right-hint"))
                     .clicked()
                 {
-                    self.move_frame(project, take, index, index + 2, errors);
+                    let gap = run_at(&frames, run.end, point).end;
+                    self.move_frame(project, take, index, gap, errors);
                 }
                 if ui
                     .add(ToolButton::text(t!("anim-remove")))
@@ -1756,6 +1786,7 @@ impl AnimationTab {
         let mut gap_clicked = None;
         let mut menu = None;
         let mut held = None;
+        let mut hold_labels = Vec::new();
         // The scroll bar has its own strip below the frames, so grabbing it
         // never picks up a frame, and the mouse wheel scrolls sideways.
         theme::scroll_bars(ui);
@@ -1779,7 +1810,12 @@ impl AnimationTab {
                                 clicked = Some(Card::Live);
                             }
                         } else {
-                            let response = gap_slot(ui);
+                            // Between a frame and its holds the gap is drawn
+                            // linking them (AT22).
+                            let linked =
+                                gap > 0 && gap < frames.len() && frames[gap - 1] == frames[gap];
+                            let arrow = linked && gap >= 2 && frames[gap - 2] == frames[gap];
+                            let response = gap_slot(ui, linked, arrow);
                             if let Some(from) = response.dnd_release_payload::<usize>() {
                                 moved = Some((*from, gap));
                             }
@@ -1790,40 +1826,58 @@ impl AnimationTab {
                         let Some(&number) = frames.get(gap) else {
                             continue;
                         };
+                        let run = run_at(&frames, gap, point);
                         let card = FrameCard {
                             index: gap,
                             number,
-                            held: gap > 0 && frames[gap - 1] == number,
+                            held: gap > run.start,
+                            in_run: run.len() > 1,
+                            first_hold: gap == run.start + 1,
+                            joined_right: gap + 1 < run.end,
+                            handle: gap + 1 == run.end,
+                            resizing: self
+                                .hold_drag
+                                .is_some_and(|d| gap + 1 == run.end && d.start == run.start),
+                            lifted: egui::DragAndDrop::payload::<usize>(&ctx)
+                                .is_some_and(|p| run_at(&frames, *p, point).contains(&gap)),
                             second: second_mark(gap, fps),
                             current: current == Some(Card::Frame(gap)),
                             selected: selected == Some(gap),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
-                        // A drag from the frame's hold handle adds holds
-                        // instead of moving the frame (AT22).
-                        let on_handle = |x: f32| on_hold_handle(response.rect, x);
+                        if card.first_hold {
+                            let (_, image) = split_ruler(response.rect);
+                            hold_labels.push((image, run.len() - 1));
+                        }
+                        // A drag from the hold handle of a frame's last hold
+                        // makes it longer or shorter instead of moving it
+                        // (AT22).
+                        let last = gap + 1 == run.end;
+                        let on_handle = |x: f32| last && on_hold_handle(response.rect, x);
                         if response.drag_started()
-                            && ctx
+                            && let Some(origin) = ctx
                                 .input(|i| i.pointer.press_origin())
-                                .is_some_and(|p| on_handle(p.x))
+                                .filter(|p| on_handle(p.x))
                         {
                             self.hold_drag = Some(HoldDrag {
-                                index: gap,
-                                count: 0,
+                                start: run.start,
+                                len: run.len(),
+                                origin: origin.x,
+                                to: run.len(),
                             });
                         }
-                        let holding = self.hold_drag.is_some_and(|d| d.index == gap);
+                        let holding = self.hold_drag.is_some_and(|d| last && d.start == run.start);
                         if holding {
-                            if let Some(pointer) = ctx.pointer_latest_pos() {
-                                let count = holds_dragged(response.rect, pointer.x, width);
-                                if let Some(drag) = &mut self.hold_drag {
-                                    drag.count = count;
-                                }
+                            if let Some(pointer) = ctx.pointer_latest_pos()
+                                && let Some(drag) = &mut self.hold_drag
+                            {
+                                drag.to =
+                                    run_length_dragged(drag.len, pointer.x - drag.origin, width);
                                 hold_drag_preview(
                                     &ctx,
                                     ui.clip_rect(),
                                     response.rect,
-                                    count,
+                                    *drag,
                                     width,
                                 );
                             }
@@ -1841,13 +1895,13 @@ impl AnimationTab {
                             }
                         }
                         if let Some(from) = response.dnd_release_payload::<usize>() {
-                            // Dropped on a frame: before or after it, whichever
-                            // half the pointer is over.
+                            // Dropped on a frame: before or after it and its
+                            // holds, whichever half the pointer is over.
                             let after = response
                                 .interact_pointer_pos()
                                 .or(ctx.pointer_latest_pos())
                                 .is_some_and(|p| p.x > response.rect.center().x);
-                            moved = Some((*from, gap + usize::from(after)));
+                            moved = Some((*from, if after { run.end } else { run.start }));
                         }
                         if response.clicked() {
                             clicked = Some(Card::Frame(gap));
@@ -1865,6 +1919,14 @@ impl AnimationTab {
                             }
                         });
                     }
+                    // Labelled last, so the label of a frame's holds runs over
+                    // all of them (AT22).
+                    for (first, holds) in hold_labels.drain(..) {
+                        let right = first.left() + holds as f32 * (width + GAP_WIDTH) - GAP_WIDTH;
+                        let area = Rect::from_x_y_ranges(first.left()..=right, first.y_range());
+                        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(area));
+                        hold_label(&painter, area, holds + 1);
+                    }
                     if frames.is_empty() {
                         ui.add_space(12.0);
                         ui.label(dim(t!("anim-no-frames")));
@@ -1873,20 +1935,18 @@ impl AnimationTab {
             });
         self.follow = false;
         // A hold drag whose frame went away, or whose release was missed,
-        // ends without adding anything.
+        // ends without changing anything.
         if self.hold_drag.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
             self.hold_drag = None;
         }
 
         if let Some(drag) = held
-            && drag.count > 0
+            && drag.to != drag.len
         {
-            self.hold(project, take, drag.index, drag.count, errors);
+            let run = drag.start..drag.start + drag.len;
+            self.resize_run(project, take, run, drag.to, errors);
         }
-        if let Some((from, gap)) = moved
-            && gap != from
-            && gap != from + 1
-        {
+        if let Some((from, gap)) = moved {
             self.move_frame(project, take, from, gap, errors);
         }
         if let Some(gap) = gap_clicked {
@@ -1910,7 +1970,7 @@ impl AnimationTab {
             None => {}
         }
         match menu {
-            Some(MenuChoice::Hold(i)) => self.hold(project, take, i, 1, errors),
+            Some(MenuChoice::Hold(i)) => self.hold(project, take, i, errors),
             Some(MenuChoice::Remove(i)) => self.remove(project, take, i, errors),
             Some(MenuChoice::CaptureAfter(i)) => {
                 self.capture_at = (i + 1 < frames.len()).then_some(i + 1);
@@ -2032,17 +2092,32 @@ impl AnimationTab {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::background());
         let key = FrameKey::thumb(card.number);
-        self.frames
-            .request(key, project.frame_path(take, card.number, Preview::Low));
+        if card.held {
+            // A hold shows no image of its own: it is part of the block
+            // that extends its frame, with an arrow to where it ends
+            // (AT22).
+            painter.rect_filled(rect, 0.0, theme::border());
+            let from = if card.first_hold {
+                rect.left() + HOLD_ARROW_INSET
+            } else {
+                rect.left()
+            };
+            let to = if card.handle {
+                // Clear of the grip on the hold handle.
+                rect.right() - HOLD_ARROW_INSET - 14.0
+            } else {
+                rect.right()
+            };
+            hold_arrow(&painter, from, to, rect.center().y, card.handle);
+        } else {
+            self.frames
+                .request(key, project.frame_path(take, card.number, Preview::Low));
+        }
         match self.frames.slot(key) {
+            _ if card.held => {}
             Some(Slot::Ready(texture)) => {
-                let tint = if card.held {
-                    Color32::from_gray(150)
-                } else {
-                    Color32::WHITE
-                };
                 let (shown, uv) = cropped(rect, texture.aspect_ratio());
-                painter.image(texture.id(), shown, uv, tint);
+                painter.image(texture.id(), shown, uv, Color32::WHITE);
             }
             Some(Slot::Failed) => {
                 painter.text(
@@ -2063,24 +2138,8 @@ impl AnimationTab {
                 );
             }
         }
-        let dragging = egui::DragAndDrop::payload::<usize>(ctx).is_some_and(|p| *p == card.index)
-            && response.dragged();
-        if dragging {
+        if card.lifted {
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(160));
-        }
-
-        if card.held {
-            let galley = painter.layout_no_wrap(
-                t!("anim-tag-hold"),
-                FontId::proportional(10.0),
-                theme::ON_IMAGE,
-            );
-            let label = Rect::from_min_size(
-                Pos2::new(rect.left(), rect.bottom() - galley.size().y - 4.0),
-                galley.size() + Vec2::new(8.0, 4.0),
-            );
-            painter.rect_filled(label, 0.0, Color32::from_black_alpha(180));
-            painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
         }
 
         // Dropping a frame on this one puts it on the side the pointer is.
@@ -2098,14 +2157,36 @@ impl AnimationTab {
             );
         }
 
-        let stroke = if card.current || card.selected {
-            Stroke::new(2.0, theme::text())
-        } else if response.hovered() {
-            Stroke::new(1.0, theme::text_dim())
+        let hovered = response.hovered();
+        if card.current || card.selected {
+            painter.rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(2.0, theme::text()),
+                egui::StrokeKind::Inside,
+            );
         } else {
-            Stroke::new(1.0, theme::border())
-        };
-        painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
+            let color = if hovered || card.in_run {
+                theme::text_dim()
+            } else {
+                theme::border()
+            };
+            // A frame and its holds share one outline, open where they
+            // join (AT22).
+            strip_outline(&painter, rect, card.held, card.joined_right, color);
+        }
+
+        // A grip shows where the hold handle is (AT22).
+        let on_handle = ctx
+            .pointer_latest_pos()
+            .is_some_and(|p| hovered && on_hold_handle(rect, p.x));
+        if card.handle && (card.resizing || on_handle) && !card.lifted {
+            let grip = Rect::from_center_size(
+                Pos2::new(rect.right() - 5.0, rect.center().y),
+                Vec2::new(4.0, rect.height() * 0.4),
+            );
+            painter.rect_filled(grip, 2.0, theme::brick_hover());
+        }
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!(
@@ -2145,6 +2226,19 @@ struct FrameCard {
     number: u32,
     /// Repeats the frame before it (AT10).
     held: bool,
+    /// It has holds, or is one (AT22).
+    in_run: bool,
+    /// The first of its frame's holds, where their label goes (AT22).
+    first_hold: bool,
+    /// The frame after it is one of its holds, joined to it (AT22).
+    joined_right: bool,
+    /// The last of a frame and its holds, whose right quarter is the hold
+    /// handle (AT22).
+    handle: bool,
+    /// Its hold handle is being dragged (AT22).
+    resizing: bool,
+    /// Picked up with the frame being dragged to a new place.
+    lifted: bool,
     /// The second that starts at this frame, if one does (AT16).
     second: Option<usize>,
     /// Shown in the viewer.
@@ -2152,13 +2246,17 @@ struct FrameCard {
     selected: bool,
 }
 
-/// A drag out of a frame's hold handle (AT22).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A drag out of the hold handle of a frame's last hold (AT22).
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct HoldDrag {
     /// Timeline position of the frame being held.
-    index: usize,
-    /// Holds added when the drag is let go.
-    count: usize,
+    start: usize,
+    /// How many frames the frame and its holds took when the drag started.
+    len: usize,
+    /// Where the drag started.
+    origin: f32,
+    /// How many frames they take when the drag is let go.
+    to: usize,
 }
 
 /// The share of a frame, at its right, that is its hold handle (AT22).
@@ -2169,56 +2267,214 @@ fn on_hold_handle(rect: Rect, x: f32) -> bool {
     x >= rect.right() - rect.width() * HOLD_HANDLE && x <= rect.right()
 }
 
-/// How many holds a drag from the hold handle of the frame in `rect` to `x`
-/// adds: one for each frame's width, gap included, dragged past the frame's
-/// right edge, counting from half way across (AT22).
-fn holds_dragged(rect: Rect, x: f32, width: f32) -> usize {
-    // A drag to the left saturates to no holds.
-    ((x - rect.right()) / (width + GAP_WIDTH) + 0.5).floor() as usize
+/// The timeline positions of the frame at `index` and its holds, the frames
+/// right beside it that repeat its image (AT10, AT22). The capture point
+/// (AT13) splits them, so live view is never inside them.
+fn run_at(frames: &[u32], index: usize, point: usize) -> Range<usize> {
+    let Some(&number) = frames.get(index) else {
+        return index..index;
+    };
+    let (low, high) = if index < point {
+        (0, point.min(frames.len()))
+    } else {
+        (point, frames.len())
+    };
+    let start = frames[low..index]
+        .iter()
+        .rposition(|&n| n != number)
+        .map_or(low, |i| low + i + 1);
+    let end = frames[index..high]
+        .iter()
+        .position(|&n| n != number)
+        .map_or(high, |i| index + i);
+    start..end
 }
 
-/// Inserts `count` holds of the frame at `index` right after it (AT10).
-fn hold_frames(frames: &mut Vec<u32>, index: usize, count: usize) {
-    if let Some(&number) = frames.get(index) {
-        frames.splice(index + 1..index + 1, std::iter::repeat_n(number, count));
+/// The gap a move into `gap` uses: a gap between a frame and its holds is
+/// taken as the gap after them (AT22).
+fn run_edge(frames: &[u32], gap: usize, point: usize) -> usize {
+    if gap == 0 || gap >= frames.len() || gap == point || frames[gap - 1] != frames[gap] {
+        gap
+    } else {
+        run_at(frames, gap, point).end
     }
 }
 
-/// Draws the holds a hold drag adds after the frame in `rect`, over the
-/// frames they push along, within the timeline's visible `clip` (AT22).
-fn hold_drag_preview(ctx: &egui::Context, clip: Rect, rect: Rect, count: usize, width: f32) {
+/// How many frames a frame and its `len` frames make after the end of
+/// their hold handle is dragged `dx` across frames `width` wide: one more
+/// or less for each frame's width, gap included, counting from half way
+/// across, and never fewer than the frame itself (AT22).
+fn run_length_dragged(len: usize, dx: f32, width: f32) -> usize {
+    let frames = (dx / (width + GAP_WIDTH)).round();
+    if frames >= 0.0 {
+        len + frames as usize
+    } else {
+        len.saturating_sub((-frames) as usize).max(1)
+    }
+}
+
+/// Makes the frame and holds at `run` `len` frames long by adding or
+/// removing holds at their end (AT10). The frame itself always stays.
+fn resize_run(frames: &mut Vec<u32>, run: Range<usize>, len: usize) {
+    let Some(&number) = frames.get(run.start) else {
+        return;
+    };
+    let len = len.max(1);
+    let end = run.end.min(frames.len());
+    if len < run.len() {
+        frames.drain(run.start + len..end);
+    } else {
+        frames.splice(end..end, std::iter::repeat_n(number, len - run.len()));
+    }
+}
+
+/// Where the capture point (AT13) is after the frames at `run` are made
+/// `len` frames long. The capture point is never inside them (`run_at`).
+fn point_after_resize(point: usize, run: Range<usize>, len: usize) -> usize {
+    if point >= run.end {
+        point + len - run.len()
+    } else {
+        point
+    }
+}
+
+/// Where the capture point (AT13) is after the frames at `run` move into
+/// `gap`. Moved into the capture point, they go on the side of it they came
+/// from.
+fn point_after_move(point: usize, run: Range<usize>, gap: usize) -> usize {
+    let n = run.len();
+    let before = point >= run.end;
+    let left = if before { point - n } else { point };
+    let at = if gap >= run.end { gap - n } else { gap };
+    if left > at || (left == at && before) {
+        left + n
+    } else {
+        left
+    }
+}
+
+/// Outlines `rect` as part of a strip of a frame and its holds: always
+/// along its top and bottom, and on a side only where the strip ends
+/// (AT22).
+fn strip_outline(
+    painter: &egui::Painter,
+    rect: Rect,
+    open_left: bool,
+    open_right: bool,
+    color: Color32,
+) {
+    let rect = rect.shrink(0.5);
+    let stroke = Stroke::new(1.0, color);
+    painter.hline(rect.x_range(), rect.top(), stroke);
+    painter.hline(rect.x_range(), rect.bottom(), stroke);
+    if !open_left {
+        painter.vline(rect.left(), rect.y_range(), stroke);
+    }
+    if !open_right {
+        painter.vline(rect.right(), rect.y_range(), stroke);
+    }
+}
+
+/// Space between a frame's holds' outline and their arrow and label.
+const HOLD_ARROW_INSET: f32 = 6.0;
+/// Text size of the label giving how long a frame is held (AT22).
+const HOLD_LABEL_SIZE: f32 = 13.0;
+
+/// Draws the part of a frame's holds' arrow from `from` to `to` at `y`,
+/// with its head at `to` on the last of them (AT22).
+fn hold_arrow(painter: &egui::Painter, from: f32, to: f32, y: f32, head: bool) {
+    let stroke = Stroke::new(2.0, theme::text_dim());
+    painter.hline(from..=to, y, stroke);
+    if head {
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                Pos2::new(to + 8.0, y),
+                Pos2::new(to, y - 6.0),
+                Pos2::new(to, y + 6.0),
+            ],
+            theme::text_dim(),
+            Stroke::NONE,
+        ));
+    }
+}
+
+/// Labels a frame's holds, drawn in `area`, with how many frames the frame
+/// is `held` for (AT22). The label sits on the middle of their arrow,
+/// breaking it like a dimension line, or in their top corner when they are
+/// too narrow for that.
+fn hold_label(painter: &egui::Painter, area: Rect, held: usize) {
+    let galley = painter.layout_no_wrap(
+        t!("anim-hold-length", count = held),
+        FontId::proportional(HOLD_LABEL_SIZE),
+        theme::text(),
+    );
+    let pad = Vec2::new(8.0, 2.0);
+    let size = galley.size() + pad * 2.0;
+    // Room for the arrow either side of it, and its head.
+    let room = area.width() - 2.0 * HOLD_ARROW_INSET - 28.0;
+    let backing = if size.x <= room {
+        Rect::from_center_size(area.center() - Vec2::new(4.0, 0.0), size)
+    } else {
+        Rect::from_min_size(area.min + Vec2::new(HOLD_ARROW_INSET - pad.x, 4.0), size)
+    };
+    painter.rect_filled(backing, size.y / 2.0, theme::border());
+    painter.galley(backing.min + pad, galley, theme::text());
+}
+
+/// Draws the frame's holds a hold drag makes, ending at the frame in `rect`,
+/// within the timeline's visible `clip` (AT22). Holds added are drawn as
+/// holds over what they push along, holds removed are faded, and a label at
+/// the new end says how long the frame is held.
+fn hold_drag_preview(ctx: &egui::Context, clip: Rect, rect: Rect, drag: HoldDrag, width: f32) {
     let painter = ctx
         .layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::unique("hold_drag"),
         ))
         .with_clip_rect(clip);
-    let length = count as f32 * (width + GAP_WIDTH);
-    let area = Rect::from_min_max(
-        rect.right_top(),
-        Pos2::new(rect.right() + length, rect.bottom()),
-    );
-    let handle = Rect::from_min_max(
-        Pos2::new(rect.right() - 3.0, rect.top()),
-        Pos2::new(area.right() + 3.0, rect.bottom()),
-    );
-    painter.rect_filled(area, 0.0, Color32::from_black_alpha(140));
-    painter.rect_stroke(
-        handle,
-        0.0,
-        Stroke::new(2.0, theme::brick_hover()),
-        egui::StrokeKind::Inside,
-    );
-    if count > 0 {
-        let galley = painter.layout_no_wrap(
-            t!("anim-holds-dragged", count = count),
-            FontId::proportional(12.0),
-            theme::ON_IMAGE,
+    let pitch = width + GAP_WIDTH;
+    let end = rect.right() + (drag.to as f32 - drag.len as f32) * pitch;
+    if drag.to > drag.len {
+        // Holds already there are drawn again, so the arrow runs on to the
+        // new end.
+        let (left, from) = if drag.len == 1 {
+            (
+                rect.right() - 1.0,
+                rect.right() + GAP_WIDTH + HOLD_ARROW_INSET,
+            )
+        } else {
+            (rect.left(), rect.left())
+        };
+        let area = Rect::from_x_y_ranges(left..=end, rect.y_range());
+        painter.rect_filled(area, 0.0, theme::border());
+        hold_arrow(
+            &painter,
+            from,
+            end - HOLD_ARROW_INSET - 14.0,
+            rect.center().y,
+            true,
         );
-        let label = Rect::from_center_size(area.center(), galley.size() + Vec2::new(8.0, 4.0));
-        painter.rect_filled(label, 0.0, Color32::from_black_alpha(200));
-        painter.galley(label.min + Vec2::new(4.0, 2.0), galley, theme::ON_IMAGE);
+        strip_outline(&painter, area, true, false, theme::brick_hover());
+    } else if drag.to < drag.len {
+        let area = Rect::from_x_y_ranges(end..=rect.right(), rect.y_range());
+        painter.rect_filled(area, 0.0, theme::background().gamma_multiply(0.85));
     }
+    painter.vline(
+        end - 1.0,
+        rect.y_range(),
+        Stroke::new(2.0, theme::brick_hover()),
+    );
+
+    let galley = painter.layout_no_wrap(
+        t!("anim-hold-length", count = drag.to),
+        FontId::proportional(HOLD_LABEL_SIZE),
+        theme::on_brick(),
+    );
+    let pad = Vec2::new(10.0, 3.0);
+    let size = galley.size() + pad * 2.0;
+    let label = Rect::from_center_size(Pos2::new(end - 1.0, rect.top()), size);
+    painter.rect_filled(label, size.y / 2.0, theme::brick_hover());
+    painter.galley(label.min + pad, galley, theme::on_brick());
 }
 
 /// A choice from a frame's context menu.
@@ -2266,6 +2522,13 @@ fn take_key(project: &Project, take: TakeId) -> Option<(ShotKey, u32)> {
 
 fn frame_count(project: &Project, take: TakeId) -> usize {
     project.take(take).map_or(0, |t| t.frames().len())
+}
+
+/// The take's frame order, holds included.
+fn frames_of(project: &Project, take: TakeId) -> Vec<u32> {
+    project
+        .take(take)
+        .map_or_else(Vec::new, |t| t.frames().to_vec())
 }
 
 fn full_uv() -> Rect {
@@ -2445,7 +2708,9 @@ fn ruler_label(painter: &egui::Painter, ruler: Rect, text: String, color: Color3
 
 /// The gap before a frame. Clicking it moves the capture point there (AT13)
 /// and dropping a frame on it moves the frame there (AT10).
-fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
+/// A `linked` gap, between a frame and its holds, is drawn joining them,
+/// with their `arrow` through it when it is between two holds (AT22).
+fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
     let (cell, response) =
         ui.allocate_exact_size(Vec2::new(GAP_WIDTH, CARD_HEIGHT), Sense::click());
     if !ui.is_rect_visible(cell) {
@@ -2454,6 +2719,19 @@ fn gap_slot(ui: &mut egui::Ui) -> egui::Response {
     let (ruler, rect) = split_ruler(cell);
     ui.painter().rect_filled(ruler, 0.0, theme::surface());
     let painter = ui.painter_at(rect);
+    if linked {
+        // Fills the gap so the frame and its holds read as one strip,
+        // outlined along its top and bottom. A move into it lands after
+        // the holds, so it shows no drop line.
+        painter.rect_filled(rect, 0.0, theme::border());
+        if arrow {
+            hold_arrow(&painter, rect.left(), rect.right(), rect.center().y, false);
+        }
+        strip_outline(&painter, rect, true, true, theme::text_dim());
+        return response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(t!("anim-gap-hint"));
+    }
     let x = rect.center().x;
     let line = |color, width| {
         painter.line_segment(
@@ -2720,35 +2998,67 @@ mod tests {
     }
 
     #[test]
-    fn hold_drag_counts_the_frames_dragged_past() {
+    fn hold_drag_counts_the_frames_dragged_either_way() {
         let width = 108.0;
         let pitch = width + GAP_WIDTH;
-        let card = Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(width, 72.0));
-        let at = |frames: f32| card.right() + frames * pitch;
-        assert_eq!(holds_dragged(card, card.center().x, width), 0);
-        assert_eq!(holds_dragged(card, at(0.4), width), 0);
-        assert_eq!(holds_dragged(card, at(0.6), width), 1);
-        assert_eq!(holds_dragged(card, at(3.0), width), 3);
+        assert_eq!(run_length_dragged(1, 0.0, width), 1);
+        assert_eq!(run_length_dragged(1, 0.4 * pitch, width), 1);
+        assert_eq!(run_length_dragged(1, 0.6 * pitch, width), 2);
+        assert_eq!(run_length_dragged(1, 3.0 * pitch, width), 4);
+        assert_eq!(run_length_dragged(4, -2.0 * pitch, width), 2);
+        // The frame itself always stays.
+        assert_eq!(run_length_dragged(4, -9.0 * pitch, width), 1);
         // Narrow frames take less dragging per hold.
-        let narrow = Rect::from_min_size(card.min, Vec2::new(36.0, 72.0));
-        let x = narrow.right() + 3.0 * (36.0 + GAP_WIDTH);
-        assert_eq!(holds_dragged(narrow, x, 36.0), 3);
-        // Dragging back to the left adds none.
-        assert_eq!(holds_dragged(card, 0.0, width), 0);
+        assert_eq!(run_length_dragged(1, 3.0 * (36.0 + GAP_WIDTH), 36.0), 4);
     }
 
     #[test]
-    fn holds_repeat_the_frame_right_after_it() {
+    fn holds_are_linked_to_their_frame() {
+        let frames = [1, 2, 2, 2, 3, 3];
+        assert_eq!(run_at(&frames, 0, 6), 0..1);
+        assert_eq!(run_at(&frames, 1, 6), 1..4);
+        assert_eq!(run_at(&frames, 3, 6), 1..4);
+        assert_eq!(run_at(&frames, 5, 6), 4..6);
+        // The capture point splits them.
+        assert_eq!(run_at(&frames, 1, 2), 1..2);
+        assert_eq!(run_at(&frames, 3, 2), 2..4);
+        // A move into the gap between holds goes after them.
+        assert_eq!(run_edge(&frames, 2, 6), 4);
+        assert_eq!(run_edge(&frames, 1, 6), 1);
+        assert_eq!(run_edge(&frames, 2, 2), 2);
+    }
+
+    #[test]
+    fn holds_grow_and_shrink_at_their_end() {
         let mut frames = vec![1, 2, 3];
-        hold_frames(&mut frames, 1, 3);
+        resize_run(&mut frames, 1..2, 4);
         assert_eq!(frames, [1, 2, 2, 2, 2, 3]);
-        hold_frames(&mut frames, 5, 1);
-        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
-        hold_frames(&mut frames, 0, 0);
-        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
+        resize_run(&mut frames, 1..5, 2);
+        assert_eq!(frames, [1, 2, 2, 3]);
+        // The frame itself always stays.
+        resize_run(&mut frames, 1..3, 0);
+        assert_eq!(frames, [1, 2, 3]);
         // A frame that is not there is not held.
-        hold_frames(&mut frames, 9, 2);
-        assert_eq!(frames, [1, 2, 2, 2, 2, 3, 3]);
+        resize_run(&mut frames, 9..10, 2);
+        assert_eq!(frames, [1, 2, 3]);
+    }
+
+    #[test]
+    fn capture_point_follows_resized_and_moved_holds() {
+        // Frames before the capture point push it along.
+        assert_eq!(point_after_resize(5, 1..3, 4), 7);
+        assert_eq!(point_after_resize(3, 1..3, 1), 2);
+        // Frames after it leave it where it is.
+        assert_eq!(point_after_resize(1, 1..3, 4), 1);
+        // [a a b | c] moving a's to the end: [b | c a a]
+        assert_eq!(point_after_move(3, 0..2, 4), 1);
+        // [a | b b c] moving b's to the start: [b b a | c]
+        assert_eq!(point_after_move(1, 1..3, 0), 3);
+        // Moved into the capture point, they stay on their side of it.
+        assert_eq!(point_after_move(3, 0..2, 3), 3);
+        assert_eq!(point_after_move(1, 1..3, 1), 1);
+        // Moves on one side of it leave it alone.
+        assert_eq!(point_after_move(4, 0..1, 3), 4);
     }
 
     #[test]

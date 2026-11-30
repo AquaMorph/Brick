@@ -554,6 +554,8 @@ anim-preparing = Preparing playback  { $done } / { $total }
 anim-no-live-view = No live view
 anim-no-live-view-detail = Choose a camera on the Cinematography tab.
 anim-tag-hold = HOLD
+# Over a frame's holds in the timeline: how many frames it and its holds make.
+anim-hold-length = Hold ×{ $count }
 anim-tag-capturing = CAPTURING
 anim-tag-inserts-at = INSERTS AT { $frame }
 anim-tag-difference = DIFFERENCE FROM FRAME { $frame }
@@ -568,9 +570,9 @@ anim-shortcut-hint = { $action }  ({ $shortcut })
 anim-hold = Hold
 anim-hold-hint = Show this frame one frame longer without copying the image
 anim-move-left = Move left
-anim-move-left-hint = Move this frame one place earlier
+anim-move-left-hint = Move this frame and its holds one place earlier
 anim-move-right = Move right
-anim-move-right-hint = Move this frame one place later
+anim-move-right-hint = Move this frame and its holds one place later
 anim-remove = Remove
 anim-remove-hint = Move this frame to the project trash  (Delete)
 anim-frame-width = Frame width
@@ -584,11 +586,7 @@ anim-remove-frame = Remove frame
 anim-no-frames = No frames yet. Press Enter to capture the first one.
 anim-live-card-hint = Live view. The next capture goes here.
 anim-missing = Missing
-anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it, drag its right edge to hold it, right click for more.
-anim-holds-dragged = { $count ->
-    [one] +{ $count } hold
-   *[other] +{ $count } holds
-}
+anim-frame-card-hint = Frame { $frame }, image { $image }. Drag to move it with its holds, drag the right edge of its last hold to hold it longer or shorter, right click for more.
 anim-gap-hint = Capture new frames here
 error-change-frames = Could not change the frames: { $error }
 error-undo = Could not undo: { $error }
