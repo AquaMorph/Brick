@@ -671,3 +671,143 @@ fn an_unfinished_discard_is_deleted_on_open_and_never_copied() {
     let _reopened = Project::open(&root).unwrap();
     wait_until_gone(&root);
 }
+
+#[test]
+fn shots_move_to_another_scene_with_their_takes() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("One").unwrap();
+    let two = project.add_scene("Two").unwrap();
+    let wide = project.add_shot(one, "Wide").unwrap();
+    project.add_shot(one, "Close").unwrap();
+    project.add_shot(two, "Insert").unwrap();
+    project.add_shot(two, "Over").unwrap();
+    let take = project.add_take(wide).unwrap();
+    project.set_chosen_take(wide, Some(take.take)).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let key = project.shot(wide).unwrap().key();
+
+    let moved = project.move_shot_to(wide, two, 1).unwrap();
+    assert_eq!(
+        moved,
+        ShotId {
+            scene: two,
+            shot: 1
+        }
+    );
+    let shot_names = |project: &Project, scene: usize| -> Vec<String> {
+        project.scenes()[scene]
+            .shots()
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect()
+    };
+    assert_eq!(shot_names(&project, one), ["Close"]);
+    assert_eq!(shot_names(&project, two), ["Insert", "Wide", "Over"]);
+    assert_eq!(project.find_shot(key), Some(moved));
+    assert_eq!(project.active(), Some(moved.take(take.take)));
+    let root = project.root().to_owned();
+    assert_eq!(dirs(&root.join("0001_ONE")), ["0001_CLOSE"]);
+    assert_eq!(
+        dirs(&root.join("0002_TWO")),
+        ["0001_INSERT", "0002_WIDE", "0003_OVER"]
+    );
+
+    // Past the end it goes last; the active take follows the shots it is
+    // in, wherever they move.
+    let close = ShotId {
+        scene: one,
+        shot: 0,
+    };
+    let moved_close = project.move_shot_to(close, two, usize::MAX).unwrap();
+    assert_eq!(
+        moved_close,
+        ShotId {
+            scene: two,
+            shot: 3
+        }
+    );
+    assert!(project.scenes()[one].shots().is_empty());
+    let insert = ShotId {
+        scene: two,
+        shot: 0,
+    };
+    project.move_shot_to(insert, one, 0).unwrap();
+    assert_eq!(
+        project.active(),
+        Some(
+            ShotId {
+                scene: two,
+                shot: 0
+            }
+            .take(take.take)
+        )
+    );
+
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    let shot = reopened
+        .shot(ShotId {
+            scene: two,
+            shot: 0,
+        })
+        .unwrap();
+    assert_eq!(shot.name(), "Wide");
+    assert_eq!(shot.chosen_take(), Some(take.take));
+    assert_eq!(
+        reopened.active(),
+        Some(
+            ShotId {
+                scene: two,
+                shot: 0
+            }
+            .take(take.take)
+        )
+    );
+    assert_eq!(shot_names(&reopened, one), ["Insert"]);
+    assert_eq!(shot_names(&reopened, two), ["Wide", "Over", "Close"]);
+}
+
+#[test]
+fn moving_a_shot_within_its_scene_reorders_it() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let a = project.add_shot(scene, "A").unwrap();
+    project.add_shot(scene, "B").unwrap();
+    let moved = project.move_shot_to(a, scene, usize::MAX).unwrap();
+    assert_eq!(moved, ShotId { scene, shot: 1 });
+    assert_eq!(project.scenes()[scene].shots()[1].name(), "A");
+}
+
+#[test]
+fn scenes_are_reordered_and_keep_their_script() {
+    let (_dir, mut project) = new_project();
+    for name in ["A", "B", "C"] {
+        project.add_scene(name).unwrap();
+    }
+    let link = ScriptLink {
+        heading: "INT. B - DAY".into(),
+        number: Some("2".into()),
+    };
+    project.set_scene_script(1, Some(link.clone())).unwrap();
+    let shot = project.add_shot(0, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+
+    assert!(project.reorder_scenes(&[0, 0, 1]).is_err());
+    assert!(project.reorder_scenes(&[0, 1]).is_err());
+    project.reorder_scenes(&[2, 0, 1]).unwrap();
+    let names: Vec<&str> = project.scenes().iter().map(|s| s.name()).collect();
+    assert_eq!(names, ["C", "A", "B"]);
+    assert_eq!(project.active().unwrap().scene, 1);
+    let root = project.root().to_owned();
+    assert_eq!(dirs(&root), ["0001_C", "0002_A", "0003_B"]);
+
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.scenes()[2].script(), Some(&link));
+    assert_eq!(reopened.scenes()[0].script(), None);
+    assert_eq!(
+        reopened.active(),
+        Some(ShotId { scene: 1, shot: 0 }.take(take.take))
+    );
+}

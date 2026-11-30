@@ -54,6 +54,8 @@ copying-project = Copying project…
 
 ## Errors shown in the main window (U5)
 
+error-read-script = Could not import { $file }: { $error }
+error-import-script = Could not finish importing the script: { $error }
 error-read-settings = Could not read the application settings: { $error }
 error-save-theme = Could not save the theme: { $error }
 error-save-ui-scale = Could not save the UI scale: { $error }
@@ -284,6 +286,39 @@ direct-move-down = Move down
 direct-remove-scene = Remove scene…
 direct-remove-shot = Remove shot…
 direct-remove-take = Remove take…
+direct-import-script = Import script…
+direct-import-script-hint = Builds or updates the scene list from a film script: Fountain, Final Draft, Fade In, Highland, Celtx, PDF, Word, OpenDocument, RTF, or plain text.
+direct-script-scene = Script scene
+direct-shot-scene = Scene
+direct-shot-scene-hint = Moves the shot with its takes and test shots to another scene. Shots can also be dragged in the scene list.
+
+script-import-pick = Import Script
+script-filter = Film scripts
+script-reading = Reading script…
+script-import-title = Import script
+script-found = { $count ->
+    [one] The script has { $count } scene.
+   *[other] The script has { $count } scenes.
+}
+script-up-to-date = The scene list already matches the script.
+script-summary = { $new ->
+    [one] { $new } new scene
+   *[other] { $new } new scenes
+}, { $renamed } renamed, { $kept } not in the script.
+script-import-note = Scenes are put in the script's order. Scenes that are not in the script are kept with their shots and takes, after the scene they followed.
+script-import-confirm = Import
+script-change-new = NEW
+script-change-renamed = RENAMED
+script-change-not-in-script = NOT IN SCRIPT
+script-renamed-from = Was “{ $name }”
+script-scene-number = Scene { $number }
+script-read-stopped = Reading the script stopped unexpectedly.
+script-io-error = { $path }: { $error }
+script-unsupported = .{ $extension } files cannot be imported. Supported script formats: { $supported }
+script-unreadable = The file could not be read as a script: { $error }
+script-no-content = the file holds no script text
+script-pdf-failed = the PDF is damaged or uses features that cannot be read
+script-no-scenes = No scene headings (such as INT. or EXT.) were found in the script.
 error-save-changes = Could not save changes: { $error }
 
 ## Export tab (EX1-EX10)

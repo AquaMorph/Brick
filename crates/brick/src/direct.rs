@@ -1,11 +1,15 @@
 //! The Direct tab: break the film into scenes, shots, and takes and choose
-//! the active take (W3, DT1-DT8).
+//! the active take (W3, DT1-DT11).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::project::{self, Project, ShotId, TakeId};
+use crate::script::{self, Change, Plan, ScriptScene};
 use crate::take_preview::TakePreview;
 use crate::theme;
 
@@ -59,13 +63,44 @@ enum Action {
     AddScene,
     AddShot(usize),
     AddTake(ShotId),
-    MoveScene { from: usize, to: usize },
-    MoveShot { shot: ShotId, to: usize },
+    MoveScene {
+        from: usize,
+        to: usize,
+    },
+    MoveShot {
+        shot: ShotId,
+        to: usize,
+    },
+    /// Moves a shot into a scene, at `position` or at the end (DT9).
+    MoveShotTo {
+        shot: ShotId,
+        scene: usize,
+        position: usize,
+    },
+    ImportScript,
+    ApplyImport,
+    CancelImport,
     AskRemove(Selection),
     CancelRemove,
     Remove(Selection),
     SetActive(TakeId),
     SetChosen(ShotId, Option<u32>),
+}
+
+/// A film script being imported (DT10).
+enum Import {
+    /// Read on a background thread, so a long PDF does not stop the window
+    /// drawing.
+    Reading {
+        path: PathBuf,
+        done: mpsc::Receiver<script::Result<Vec<ScriptScene>>>,
+    },
+    /// Waiting for the user to look over the changes and confirm them.
+    Review {
+        file: String,
+        found: usize,
+        plan: Plan,
+    },
 }
 
 #[derive(Default)]
@@ -82,6 +117,8 @@ pub struct DirectTab {
     started: bool,
     /// Plays the take under the pointer in its card (DT8).
     preview: TakePreview,
+    /// The film script being imported (DT10).
+    import: Option<Import>,
 }
 
 impl DirectTab {
@@ -96,6 +133,7 @@ impl DirectTab {
             self.load_edits(project);
         }
 
+        self.poll_import(ui.ctx(), project, errors);
         let mut actions = Vec::new();
         self.preview.begin(ui.ctx());
 
@@ -120,6 +158,9 @@ impl DirectTab {
 
         if let Some(target) = self.confirm_remove {
             confirm_remove(ui.ctx(), project, target, &mut actions);
+        }
+        if let Some(import) = &self.import {
+            import_dialog(ui.ctx(), project, import, &mut actions);
         }
 
         for action in actions {
@@ -199,6 +240,32 @@ impl DirectTab {
                     shot: to,
                 });
             }),
+            Action::MoveShotTo {
+                shot,
+                scene,
+                position,
+            } => project
+                .move_shot_to(shot, scene, position)
+                .map(|id| self.selection = Selection::Shot(id)),
+            Action::ImportScript => {
+                self.start_import();
+                Ok(())
+            }
+            Action::ApplyImport => match self.import.take() {
+                Some(Import::Review { plan, .. }) => script::apply(project, &plan)
+                    .map(|()| self.selection = Selection::None)
+                    .map_err(|e| {
+                        project::Error::Invalid(t!("error-import-script", error = e.to_string()))
+                    }),
+                other => {
+                    self.import = other;
+                    Ok(())
+                }
+            },
+            Action::CancelImport => {
+                self.import = None;
+                Ok(())
+            }
             Action::AskRemove(target) => {
                 self.confirm_remove = Some(target);
                 Ok(())
@@ -233,6 +300,52 @@ impl DirectTab {
             self.selection = Selection::None;
         }
         self.load_edits(project);
+    }
+
+    /// Asks for a script file and starts reading it (DT10).
+    fn start_import(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .set_title(t!("script-import-pick"))
+            .add_filter(t!("script-filter"), script::EXTENSIONS)
+            .pick_file();
+        let Some(path) = picked else {
+            return;
+        };
+        let (sender, done) = mpsc::channel();
+        let job = path.clone();
+        thread::spawn(move || {
+            let _ = sender.send(script::read(&job));
+        });
+        self.import = Some(Import::Reading { path, done });
+    }
+
+    /// Shows the changes a script makes once it has been read.
+    fn poll_import(&mut self, ctx: &egui::Context, project: &Project, errors: &mut Vec<String>) {
+        let Some(Import::Reading { path, done }) = &self.import else {
+            return;
+        };
+        let result = match done.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                return;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(script::Error::Unreadable(t!("script-read-stopped")))
+            }
+        };
+        let file = file_name(path);
+        self.import = match result {
+            Ok(scenes) => Some(Import::Review {
+                file,
+                found: scenes.len(),
+                plan: script::plan(project, &scenes),
+            }),
+            Err(e) => {
+                errors.push(t!("error-read-script", file = file, error = e.to_string()));
+                None
+            }
+        };
     }
 
     /// Fills the edit buffers from the current selection.
@@ -273,7 +386,31 @@ impl DirectTab {
         });
         ui.add_space(8.0);
 
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            let import = egui::Button::new(t!("direct-import-script"))
+                .min_size(Vec2::new(ui.available_width(), 28.0));
+            if ui
+                .add(import)
+                .on_hover_text(t!("direct-import-script-hint"))
+                .clicked()
+            {
+                actions.push(Action::ImportScript);
+            }
+            ui.add_space(8.0);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                self.scene_list(ui, project, actions);
+            });
+        });
+    }
+
+    /// The scenes with their shots. Shots can be dragged onto another scene
+    /// or between shots to move them (DT9).
+    fn scene_list(&self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
         let active = project.active();
+        let dragging = egui::DragAndDrop::has_payload_of_type::<ShotId>(ui.ctx());
+        if dragging {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -288,8 +425,25 @@ impl DirectTab {
                     .right_text(dim(t!("count-shots", count = scene.shots().len())))
                     .truncate()
                     .min_size(Vec2::new(width, 30.0));
-                    if ui.add(row).clicked() {
+                    let response = ui.add(row);
+                    if response.clicked() {
                         actions.push(Action::Select(Selection::Scene(scene_index)));
+                    }
+                    // Dropped on a scene, a shot goes to the end of it.
+                    if response.dnd_hover_payload::<ShotId>().is_some() {
+                        ui.painter().rect_stroke(
+                            response.rect,
+                            0.0,
+                            Stroke::new(2.0, theme::brick_hover()),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(shot) = response.dnd_release_payload::<ShotId>() {
+                        actions.push(Action::MoveShotTo {
+                            shot: *shot,
+                            scene: scene_index,
+                            position: usize::MAX,
+                        });
                     }
 
                     for (shot_index, shot) in scene.shots().iter().enumerate() {
@@ -320,9 +474,47 @@ impl DirectTab {
                         let row = egui::Button::selectable(selected, label)
                             .right_text(right)
                             .truncate()
-                            .min_size(Vec2::new(width, 28.0));
-                        if ui.add(row).clicked() {
+                            .min_size(Vec2::new(width, 28.0))
+                            .sense(Sense::click_and_drag());
+                        let response = ui.add(row);
+                        if response.clicked() {
                             actions.push(Action::Select(Selection::Shot(id)));
+                        }
+                        response.dnd_set_drag_payload(id);
+                        if response.dnd_hover_payload::<ShotId>().is_some() {
+                            let after = ui
+                                .ctx()
+                                .pointer_hover_pos()
+                                .is_some_and(|pos| pos.y > response.rect.center().y);
+                            let y = if after {
+                                response.rect.bottom()
+                            } else {
+                                response.rect.top()
+                            };
+                            ui.painter().hline(
+                                response.rect.x_range(),
+                                y,
+                                Stroke::new(2.0, theme::brick_hover()),
+                            );
+                        }
+                        if let Some(shot) = response.dnd_release_payload::<ShotId>() {
+                            let after = ui
+                                .ctx()
+                                .pointer_interact_pos()
+                                .is_some_and(|pos| pos.y > response.rect.center().y);
+                            let mut position = shot_index + usize::from(after);
+                            // The shot leaves its place before it lands.
+                            if shot.scene == scene_index && shot.shot < position {
+                                position -= 1;
+                            }
+                            let unmoved = shot.scene == scene_index && shot.shot == position;
+                            if !unmoved {
+                                actions.push(Action::MoveShotTo {
+                                    shot: *shot,
+                                    scene: scene_index,
+                                    position,
+                                });
+                            }
                         }
                     }
                     ui.add_space(6.0);
@@ -385,6 +577,14 @@ impl DirectTab {
                     ui.add_space(8.0);
                     if ui.button(t!("direct-add-scene")).clicked() {
                         actions.push(Action::AddScene);
+                    }
+                    ui.add_space(4.0);
+                    if ui
+                        .button(t!("direct-import-script"))
+                        .on_hover_text(t!("direct-import-script-hint"))
+                        .clicked()
+                    {
+                        actions.push(Action::ImportScript);
                     }
                 }
                 Some(scene) if project.scene(scene).is_some_and(|s| s.shots().is_empty()) => {
@@ -566,6 +766,13 @@ impl DirectTab {
                 )));
                 self.name_field(ui, actions);
                 stat(ui, &t!("direct-shots"), &scene.shots().len().to_string());
+                if let Some(link) = scene.script() {
+                    let number = link.number.as_deref().unwrap_or("–");
+                    stat(ui, &t!("direct-script-scene"), number);
+                    if link.heading != scene.name() {
+                        ui.add(egui::Label::new(dim(&link.heading)).wrap());
+                    }
+                }
                 ui.add_space(8.0);
                 reorder_buttons(ui, index, project.scenes().len(), |to| {
                     actions.push(Action::MoveScene { from: index, to });
@@ -594,6 +801,8 @@ impl DirectTab {
                     .chosen_take()
                     .map_or_else(|| t!("direct-none"), |n| t!("take-name", number = n));
                 stat(ui, &t!("direct-chosen-take"), &chosen);
+                ui.add_space(8.0);
+                scene_picker(ui, project, id, actions);
                 ui.add_space(8.0);
                 reorder_buttons(ui, id.shot, shot_count, |to| {
                     actions.push(Action::MoveShot { shot: id, to });
@@ -761,6 +970,161 @@ fn confirm_remove(
     if modal.should_close() && !actions.iter().any(|a| matches!(a, Action::Remove(_))) {
         actions.push(Action::CancelRemove);
     }
+}
+
+/// Picks the scene a shot is in, moving it to the end of the scene picked
+/// (DT9).
+fn scene_picker(ui: &mut egui::Ui, project: &Project, id: ShotId, actions: &mut Vec<Action>) {
+    let label = |index: usize, scene: &project::Scene| format!("{}   {}", index + 1, scene.name());
+    let Some(current) = project.scene(id.scene) else {
+        return;
+    };
+    ui.label(dim(t!("direct-shot-scene")));
+    ui.add_space(2.0);
+    egui::ComboBox::from_id_salt("direct_shot_scene")
+        .width(ui.available_width())
+        .truncate()
+        .selected_text(label(id.scene, current))
+        .show_ui(ui, |ui| {
+            for (index, scene) in project.scenes().iter().enumerate() {
+                let picked = ui
+                    .selectable_label(index == id.scene, label(index, scene))
+                    .clicked();
+                if picked && index != id.scene {
+                    actions.push(Action::MoveShotTo {
+                        shot: id,
+                        scene: index,
+                        position: usize::MAX,
+                    });
+                }
+            }
+        })
+        .response
+        .on_hover_text(t!("direct-shot-scene-hint"));
+}
+
+/// Shows a script being read, then the changes importing it makes to the
+/// scene list, for the user to confirm (DT10, DT11).
+fn import_dialog(
+    ctx: &egui::Context,
+    project: &Project,
+    import: &Import,
+    actions: &mut Vec<Action>,
+) {
+    let modal =
+        egui::Modal::new(egui::Id::unique("direct_import_script")).show(ctx, |ui| match import {
+            Import::Reading { path, .. } => {
+                ui.set_width(420.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(t!("script-reading")).size(17.0).strong());
+                });
+                ui.add_space(6.0);
+                ui.label(dim(file_name(path)));
+                ui.add_space(16.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
+                        .clicked()
+                    {
+                        actions.push(Action::CancelImport);
+                    }
+                });
+            }
+            Import::Review { file, found, plan } => {
+                ui.set_width(520.0);
+                ui.label(RichText::new(t!("script-import-title")).size(17.0).strong());
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(dim(file.as_str())).truncate());
+                ui.add_space(10.0);
+                ui.label(t!("script-found", count = *found));
+                let unchanged = plan.is_empty(project);
+                if unchanged {
+                    ui.label(dim(t!("script-up-to-date")));
+                } else {
+                    ui.label(dim(t!(
+                        "script-summary",
+                        new = plan.count(|c| matches!(c, Change::New)),
+                        renamed = plan.count(|c| matches!(c, Change::Renamed { .. })),
+                        kept = plan.count(|c| matches!(c, Change::NotInScript))
+                    )));
+                }
+                ui.add_space(10.0);
+                egui::Frame::new()
+                    .fill(theme::surface())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(320.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (index, planned) in plan.scenes.iter().enumerate() {
+                                    planned_row(ui, index, planned);
+                                }
+                            });
+                    });
+                ui.add_space(8.0);
+                ui.label(dim(t!("script-import-note")));
+                ui.add_space(16.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let import = egui::Button::new(
+                        RichText::new(t!("script-import-confirm"))
+                            .strong()
+                            .color(theme::on_brick()),
+                    )
+                    .fill(theme::brick())
+                    .min_size(Vec2::new(120.0, 30.0));
+                    if ui.add_enabled(!unchanged, import).clicked() {
+                        actions.push(Action::ApplyImport);
+                    }
+                    if ui
+                        .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
+                        .clicked()
+                    {
+                        actions.push(Action::CancelImport);
+                    }
+                });
+            }
+        });
+    if modal.should_close() && !actions.iter().any(|a| matches!(a, Action::ApplyImport)) {
+        actions.push(Action::CancelImport);
+    }
+}
+
+/// One scene of the scene list an import gives, with what happens to it.
+fn planned_row(ui: &mut egui::Ui, index: usize, planned: &script::PlannedScene) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            Vec2::new(28.0, 22.0),
+            egui::Label::new(dim((index + 1).to_string())),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (text, color) = match &planned.change {
+                Change::New => (t!("script-change-new"), theme::brick_hover()),
+                Change::Renamed { .. } => (t!("script-change-renamed"), theme::text()),
+                Change::Unchanged => (String::new(), theme::text_dim()),
+                Change::NotInScript => (t!("script-change-not-in-script"), theme::text_dim()),
+            };
+            let badge = ui.label(RichText::new(text).size(11.0).strong().color(color));
+            if let Change::Renamed { from } = &planned.change {
+                badge.on_hover_text(t!("script-renamed-from", name = from.as_str()));
+            }
+            if let Some(number) = planned.script.as_ref().and_then(|s| s.number.as_deref()) {
+                ui.label(dim(t!("script-scene-number", number = number)).size(11.0));
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(planned.name.as_str()).truncate());
+            });
+        });
+    });
+}
+
+/// A file's name, for showing which script is imported.
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: impl FnMut(usize)) {

@@ -202,6 +202,23 @@ struct SceneConf {
     name: String,
     #[serde(default)]
     notes: String,
+    /// The script scene this scene was imported from (DT10). Last, as a TOML
+    /// table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    script: Option<ScriptLink>,
+}
+
+/// The scene of a film script that a project scene was imported from, so
+/// importing a revised script updates the scene instead of adding it again
+/// (DT10, DT11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptLink {
+    /// The scene heading as the script writes it, such as
+    /// `INT. KITCHEN - NIGHT`.
+    pub heading: String,
+    /// The scene number the script gives it, if any, such as `12A`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -253,6 +270,7 @@ pub struct Scene {
     dir: String,
     name: String,
     notes: String,
+    script: Option<ScriptLink>,
     shots: Vec<Shot>,
 }
 
@@ -269,10 +287,16 @@ impl Scene {
         &self.shots
     }
 
+    /// The script scene this scene was imported from (DT10).
+    pub fn script(&self) -> Option<&ScriptLink> {
+        self.script.as_ref()
+    }
+
     fn conf(&self) -> SceneConf {
         SceneConf {
             name: self.name.clone(),
             notes: self.notes.clone(),
+            script: self.script.clone(),
         }
     }
 }
@@ -542,7 +566,7 @@ impl Project {
         self.frame_rate
     }
 
-    /// Changes the project frame rate (P3, DT9). Captured frames are left as
+    /// Changes the project frame rate (P3, F20). Captured frames are left as
     /// they are; only how fast they play changes.
     pub fn set_frame_rate(&mut self, frame_rate: FrameRate) -> Result<()> {
         if frame_rate == self.frame_rate {
@@ -660,12 +684,33 @@ impl Project {
 
     /// Appends a scene and returns its position.
     pub fn add_scene(&mut self, name: &str) -> Result<usize> {
+        self.add_scene_with(name, "", None)
+    }
+
+    /// Appends a scene imported from a film script, with its notes and the
+    /// script scene it came from, and returns its position (DT10).
+    pub fn add_script_scene(
+        &mut self,
+        name: &str,
+        notes: &str,
+        script: ScriptLink,
+    ) -> Result<usize> {
+        self.add_scene_with(name, notes, Some(script))
+    }
+
+    fn add_scene_with(
+        &mut self,
+        name: &str,
+        notes: &str,
+        script: Option<ScriptLink>,
+    ) -> Result<usize> {
         let name = clean_name(name)?;
         let index = self.scenes.len();
         let scene = Scene {
             dir: disk::level_dir_name(index + 1, &name),
             name,
-            notes: String::new(),
+            notes: notes.to_owned(),
+            script,
             shots: Vec::new(),
         };
         let path = self.root.join(&scene.dir);
@@ -694,6 +739,46 @@ impl Project {
         disk::write_config(&path.join(SCENE_CONF), &conf)?;
         entry.notes = conf.notes;
         Ok(())
+    }
+
+    /// Records the script scene a scene was imported from (DT10).
+    pub fn set_scene_script(&mut self, scene: usize, script: Option<ScriptLink>) -> Result<()> {
+        let path = self.scene_path(scene);
+        let entry = self.scene_mut(scene)?;
+        if entry.script == script {
+            return Ok(());
+        }
+        let mut conf = entry.conf();
+        conf.script = script;
+        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        entry.script = conf.script;
+        Ok(())
+    }
+
+    /// Puts the scenes in a new order: `order[i]` is the current position of
+    /// the scene that ends up at position `i`.
+    pub fn reorder_scenes(&mut self, order: &[usize]) -> Result<()> {
+        let mut seen = vec![false; self.scenes.len()];
+        let valid = order.len() == self.scenes.len()
+            && order
+                .iter()
+                .all(|&i| i < seen.len() && !std::mem::replace(&mut seen[i], true));
+        if !valid {
+            return Err(Error::Invalid(t!("project-no-scene")));
+        }
+        if order.iter().enumerate().all(|(to, &from)| to == from) {
+            return Ok(());
+        }
+        let mut old: Vec<Option<Scene>> = self.scenes.drain(..).map(Some).collect();
+        self.scenes = order.iter().filter_map(|&i| old[i].take()).collect();
+        if let Some(active) = &mut self.active {
+            active.scene = order
+                .iter()
+                .position(|&i| i == active.scene)
+                .unwrap_or(active.scene);
+        }
+        self.sync_scene_dirs()?;
+        self.save_project_conf()
     }
 
     /// Moves the scene at `from` so it ends up at position `to`.
@@ -861,6 +946,57 @@ impl Project {
         }
         self.sync_shot_dirs(id.scene)?;
         self.save_project_conf()
+    }
+
+    /// Moves a shot with its takes and test shots into another scene, where
+    /// it ends up at `position`, or at the end if `position` is past it
+    /// (DT9). Within its own scene it moves like [`Project::move_shot`].
+    /// Returns where the shot ends up.
+    pub fn move_shot_to(&mut self, id: ShotId, scene: usize, position: usize) -> Result<ShotId> {
+        let name = self
+            .shot(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?
+            .name
+            .clone();
+        let target_len = self
+            .scene(scene)
+            .ok_or_else(|| Error::Invalid(t!("project-no-scene")))?
+            .shots
+            .len();
+        if scene == id.scene {
+            let to = position.min(target_len - 1);
+            self.move_shot(id, to)?;
+            return Ok(ShotId { scene, shot: to });
+        }
+        let position = position.min(target_len);
+
+        // The directory lands at the end of the target scene under the name
+        // that position gives it, so after a crash at any point the shot is
+        // in one scene with a numbered directory and the project opens (R13).
+        let from = self.root.join(self.shot_relative(id));
+        let dir = disk::level_dir_name(target_len + 1, &name);
+        disk::rename(&from, &self.scene_path(scene).join(&dir))?;
+        let mut shot = self.scenes[id.scene].shots.remove(id.shot);
+        shot.dir = dir;
+        self.scenes[scene].shots.insert(position, shot);
+        self.active = self.active.map(|mut active| {
+            if active.shot_id() == id {
+                active.scene = scene;
+                active.shot = position;
+            } else if active.scene == id.scene && active.shot > id.shot {
+                active.shot -= 1;
+            } else if active.scene == scene && active.shot >= position {
+                active.shot += 1;
+            }
+            active
+        });
+        self.sync_shot_dirs(scene)?;
+        self.sync_shot_dirs(id.scene)?;
+        self.save_project_conf()?;
+        Ok(ShotId {
+            scene,
+            shot: position,
+        })
     }
 
     /// Moves a shot with all its takes to the trash (P8).
@@ -1216,6 +1352,7 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
         dir,
         name: conf.name,
         notes: conf.notes,
+        script: conf.script,
         shots,
     })
 }
