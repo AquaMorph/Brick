@@ -240,7 +240,7 @@ impl ProjectSettingsDialog {
 }
 
 /// A section heading above a card.
-fn section(ui: &mut egui::Ui, title: &str) {
+pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(16.0);
     ui.label(
         RichText::new(title.to_uppercase())
@@ -252,7 +252,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
 }
 
 /// A flat bordered panel holding settings rows.
-fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme::background())
         .stroke(Stroke::new(1.0, theme::border()))
@@ -264,7 +264,7 @@ fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// A label on the left and its control filling the rest of the row.
-fn row(ui: &mut egui::Ui, label: &str, control: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn row(ui: &mut egui::Ui, label: &str, control: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), ROW_HEIGHT + 14.0),
         Layout::left_to_right(Align::Center),
@@ -341,13 +341,13 @@ fn divider(ui: &mut egui::Ui) {
 }
 
 /// The brick red button that confirms a dialog (U2).
-fn primary(label: &str) -> egui::Button<'static> {
+pub(crate) fn primary(label: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
         .fill(theme::brick())
         .min_size(Vec2::new(110.0, 30.0))
 }
 
-fn secondary(label: &str) -> egui::Button<'static> {
+pub(crate) fn secondary(label: &str) -> egui::Button<'static> {
     egui::Button::new(label.to_owned()).min_size(Vec2::new(90.0, 30.0))
 }
 

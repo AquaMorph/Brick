@@ -49,6 +49,10 @@ struct SettingsFile {
     /// The width of the Animation tab's timeline frames (AT21).
     #[serde(default = "default_frame_width")]
     frame_width: u16,
+    /// The folder New Project offers to save projects in, picked in
+    /// Settings (P3, F22). `None` uses the default (P3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_location: Option<PathBuf>,
 }
 
 impl Default for SettingsFile {
@@ -61,12 +65,22 @@ impl Default for SettingsFile {
             timeline_collapsed: false,
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
+            project_location: None,
         }
     }
 }
 
 fn default_frame_width() -> u16 {
     Remembered::default().frame_width
+}
+
+/// The operating system's folder for videos (Movies on macOS, Videos on
+/// Windows, `XDG_VIDEOS_DIR` on Linux), or the home folder where there is
+/// none (P3).
+pub fn default_project_location() -> Option<PathBuf> {
+    let dirs = directories::UserDirs::new()?;
+    let videos = dirs.video_dir().filter(|path| path.is_dir());
+    Some(videos.unwrap_or_else(|| dirs.home_dir()).to_owned())
 }
 
 pub struct Settings {
@@ -176,6 +190,30 @@ impl Settings {
         self.file.overlay = remembered.overlay;
         self.file.frame_width = remembered.frame_width;
         self.save()
+    }
+
+    /// The folder the user picked for new projects, if any (F22).
+    pub fn project_location(&self) -> Option<&Path> {
+        self.file.project_location.as_deref()
+    }
+
+    /// Remembers the folder for new projects, or the default with `None`
+    /// (F22).
+    pub fn set_project_location(&mut self, location: Option<PathBuf>) -> project::Result<()> {
+        if self.file.project_location == location {
+            return Ok(());
+        }
+        self.file.project_location = location;
+        self.save()
+    }
+
+    /// Where New Project offers to save the project (P3): the folder picked
+    /// in Settings while it is still there, otherwise the default.
+    pub fn new_project_location(&self) -> Option<PathBuf> {
+        self.project_location()
+            .filter(|path| path.is_dir())
+            .map(Path::to_owned)
+            .or_else(default_project_location)
     }
 
     /// Forgets every recent project. Project data is not touched (F5).
@@ -293,6 +331,36 @@ mod tests {
         std::fs::write(&path, "frame_width = 5000\n").unwrap();
         let (settings, _) = Settings::load_from(Some(path));
         assert_eq!(settings.animation().frame_width, *FRAME_WIDTHS.end());
+    }
+
+    #[test]
+    fn project_location_is_remembered_and_falls_back_to_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.project_location(), None);
+        assert_eq!(settings.new_project_location(), default_project_location());
+
+        let projects = dir.path().join("films");
+        std::fs::create_dir(&projects).unwrap();
+        settings
+            .set_project_location(Some(projects.clone()))
+            .unwrap();
+        let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.project_location(), Some(projects.as_path()));
+        assert_eq!(reloaded.new_project_location(), Some(projects.clone()));
+
+        // A folder that has gone is still remembered, but not offered.
+        std::fs::remove_dir(&projects).unwrap();
+        assert_eq!(reloaded.project_location(), Some(projects.as_path()));
+        assert_eq!(reloaded.new_project_location(), default_project_location());
+
+        reloaded.set_project_location(None).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("project_location")
+        );
     }
 
     #[test]

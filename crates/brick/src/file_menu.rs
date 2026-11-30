@@ -28,6 +28,8 @@ pub enum FileAction {
     SaveAs,
     /// File > Project Settings (F20).
     ProjectSettings,
+    /// Settings, for the application settings (F21).
+    Settings,
     Close,
     Quit,
     Help(HelpAction),
@@ -45,6 +47,7 @@ const SAVE_AS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const CLOSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 
 /// The Window menu shortcuts, one per tab in [`Tab::ALL`] order (F19).
 const TABS: [KeyboardShortcut; 4] = [
@@ -61,6 +64,7 @@ pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
         (OPEN, t!("shortcut-open-project")),
         (SAVE_AS, t!("shortcut-save-project-as")),
         (CLOSE, t!("shortcut-close-project")),
+        (SETTINGS, t!("shortcut-settings")),
         (QUIT, t!("shortcut-quit")),
     ]
 }
@@ -89,6 +93,8 @@ pub fn shortcuts(ctx: &egui::Context, has_project: bool) -> Option<FileAction> {
             has_project.then_some(FileAction::Close)
         } else if input.consume_shortcut(&QUIT) {
             Some(FileAction::Quit)
+        } else if input.consume_shortcut(&SETTINGS) {
+            Some(FileAction::Settings)
         } else {
             consume_tab_shortcut(input).and_then(|tab| has_project.then_some(FileAction::Tab(tab)))
         }
@@ -163,6 +169,9 @@ pub fn menu_bar(
                 let settings = egui::Button::new(t!("menu-project-settings"));
                 if ui.add_enabled(has_project, settings).clicked() {
                     action = Some(FileAction::ProjectSettings);
+                }
+                if menu_item(ui, &t!("menu-settings"), &SETTINGS, true) {
+                    action = Some(FileAction::Settings);
                 }
                 ui.separator();
                 if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
@@ -353,6 +362,9 @@ mod native {
             let close =
                 MenuItem::with_id("close", t!("menu-close-project"), false, cmd(Code::KeyW));
             let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, cmd(Code::KeyQ));
+            // Settings goes in the application menu on macOS (F21).
+            let settings =
+                MenuItem::with_id("settings", t!("menu-settings"), true, cmd(Code::Comma));
 
             let help_item = |index: usize, action: HelpAction| {
                 MenuItem::with_id(format!("{HELP_PREFIX}{index}"), action.label(), true, None)
@@ -365,6 +377,8 @@ mod native {
             let app = Submenu::new(t!("app-name"), true);
             app.append_items(&[
                 &help_item(about, HelpAction::About),
+                &PredefinedMenuItem::separator(),
+                &settings,
                 &PredefinedMenuItem::separator(),
                 &PredefinedMenuItem::services(None),
                 &PredefinedMenuItem::separator(),
@@ -559,6 +573,7 @@ mod native {
                     "open" => Some(FileAction::Open),
                     "save_as" => Some(FileAction::SaveAs),
                     "project_settings" => Some(FileAction::ProjectSettings),
+                    "settings" => Some(FileAction::Settings),
                     "close" => Some(FileAction::Close),
                     "quit" => Some(FileAction::Quit),
                     CLEAR_RECENT => Some(FileAction::ClearRecent),
@@ -685,6 +700,14 @@ mod tests {
         assert_eq!(
             press(Key::N, Modifiers::COMMAND, false),
             Some(FileAction::New)
+        );
+    }
+
+    #[test]
+    fn settings_shortcut_works_without_a_project() {
+        assert_eq!(
+            press(Key::Comma, Modifiers::COMMAND, false),
+            Some(FileAction::Settings)
         );
     }
 

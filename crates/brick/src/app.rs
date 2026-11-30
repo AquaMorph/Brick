@@ -9,6 +9,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::animation::{self, AnimationTab};
+use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::Icon;
@@ -89,6 +90,8 @@ pub struct BrickApp {
     help: Option<HelpDialog>,
     /// The open Project Settings dialog (F20).
     project_settings: Option<ProjectSettingsDialog>,
+    /// The open Settings dialog (F21).
+    app_settings: Option<AppSettingsDialog>,
     copy: Option<CopyJob>,
     /// The window title last sent to the window.
     title: String,
@@ -141,6 +144,7 @@ impl BrickApp {
             dialog: None,
             help: None,
             project_settings: None,
+            app_settings: None,
             copy: None,
             title: String::new(),
             #[cfg(target_os = "macos")]
@@ -208,9 +212,7 @@ impl eframe::App for BrickApp {
             .set_live_view(self.project.is_some() && live_tab);
         if self.project.is_some()
             && self.tab == Tab::Animation
-            && self.dialog.is_none()
-            && self.help.is_none()
-            && self.project_settings.is_none()
+            && !self.dialog_open()
             && !self.busy()
         {
             self.animation.read_keys(&ctx);
@@ -237,11 +239,7 @@ impl eframe::App for BrickApp {
         {
             // Tabs can be switched during an export (F19), so the shortcuts
             // are read then too; file_action ignores the File menu ones.
-            if self.dialog.is_none()
-                && self.help.is_none()
-                && self.project_settings.is_none()
-                && self.copy.is_none()
-            {
+            if !self.dialog_open() && self.copy.is_none() {
                 actions.extend(file_menu::shortcuts(&ctx, self.project.is_some()));
             }
             egui::Panel::top("menu_bar")
@@ -292,6 +290,7 @@ impl eframe::App for BrickApp {
         self.show_dialog(&ctx);
         self.show_help(&ctx);
         self.show_project_settings(&ctx);
+        self.show_app_settings(&ctx);
         if let Some(copy) = &self.copy {
             copying(&ctx, &copy.dest);
         }
@@ -337,9 +336,19 @@ impl BrickApp {
             if self.project.is_some()
                 && self.dialog.is_none()
                 && self.project_settings.is_none()
+                && self.app_settings.is_none()
                 && self.copy.is_none()
             {
                 self.tab = tab;
+            }
+            return;
+        }
+        // Application settings are not project data, so they can be changed
+        // during an export, but not behind another dialog or while copying
+        // (F21).
+        if action == FileAction::Settings {
+            if !self.dialog_open() && self.copy.is_none() {
+                self.app_settings = Some(AppSettingsDialog::new(self.settings.project_location()));
             }
             return;
         }
@@ -350,11 +359,7 @@ impl BrickApp {
         }
         match action {
             FileAction::New => {
-                let location = directories::UserDirs::new().map(|dirs| {
-                    dirs.document_dir()
-                        .unwrap_or_else(|| dirs.home_dir())
-                        .to_owned()
-                });
+                let location = self.settings.new_project_location();
                 self.dialog = Some(ProjectDialog::new(DialogKind::New, "", location.as_deref()));
             }
             FileAction::Open => {
@@ -391,7 +396,10 @@ impl BrickApp {
             FileAction::Close => self.close_project(),
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
-            FileAction::Theme(_) | FileAction::UiScale(_) | FileAction::Tab(_) => {
+            FileAction::Theme(_)
+            | FileAction::UiScale(_)
+            | FileAction::Tab(_)
+            | FileAction::Settings => {
                 unreachable!("handled above")
             }
         }
@@ -406,6 +414,14 @@ impl BrickApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(size));
             self.min_window_size = Some(size);
         }
+    }
+
+    /// Whether a dialog is open, which takes the keyboard from the tabs.
+    fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+            || self.help.is_some()
+            || self.project_settings.is_some()
+            || self.app_settings.is_some()
     }
 
     /// Whether the open project is being copied (F6) or exported (EX9).
@@ -430,6 +446,26 @@ impl BrickApp {
                 }
             }
         }
+    }
+
+    /// Shows the Settings dialog (F21) and saves what it asks.
+    fn show_app_settings(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.app_settings.take() else {
+            return;
+        };
+        match dialog.show(ctx) {
+            None => {}
+            Some(AppSettingsAction::Cancel) => return,
+            Some(AppSettingsAction::Save { project_location }) => {
+                match self.settings.set_project_location(project_location) {
+                    Ok(()) => return,
+                    Err(e) => {
+                        dialog.set_error(t!("error-save-project-location", error = e.to_string()));
+                    }
+                }
+            }
+        }
+        self.app_settings = Some(dialog);
     }
 
     /// Shows the Project Settings dialog (F20) and carries out what it asks.
