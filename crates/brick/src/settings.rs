@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::animation::{Overlay, Remembered};
+use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
 use crate::project::{self, disk};
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
@@ -26,7 +26,7 @@ impl RecentProject {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct SettingsFile {
     /// Most recently opened first.
     #[serde(default)]
@@ -46,6 +46,27 @@ struct SettingsFile {
     /// The live view overlay last picked on the Animation tab (AT18).
     #[serde(default)]
     overlay: Overlay,
+    /// The width of the Animation tab's timeline frames (AT21).
+    #[serde(default = "default_frame_width")]
+    frame_width: u16,
+}
+
+impl Default for SettingsFile {
+    fn default() -> Self {
+        Self {
+            recent: Vec::new(),
+            last_camera: None,
+            theme: ThemeChoice::default(),
+            ui_scale: UiScale::default(),
+            timeline_collapsed: false,
+            overlay: Overlay::default(),
+            frame_width: default_frame_width(),
+        }
+    }
+}
+
+fn default_frame_width() -> u16 {
+    Remembered::default().frame_width
 }
 
 pub struct Settings {
@@ -134,11 +155,16 @@ impl Settings {
     }
 
     /// What the Animation tab keeps here: whether its timeline is
-    /// collapsed (AT17) and the overlay last picked (AT18).
+    /// collapsed (AT17), the overlay last picked (AT18), and the width of
+    /// its frames (AT21), kept within the widths offered.
     pub fn animation(&self) -> Remembered {
         Remembered {
             timeline_collapsed: self.file.timeline_collapsed,
             overlay: self.file.overlay,
+            frame_width: self
+                .file
+                .frame_width
+                .clamp(*FRAME_WIDTHS.start(), *FRAME_WIDTHS.end()),
         }
     }
 
@@ -148,6 +174,7 @@ impl Settings {
         }
         self.file.timeline_collapsed = remembered.timeline_collapsed;
         self.file.overlay = remembered.overlay;
+        self.file.frame_width = remembered.frame_width;
         self.save()
     }
 
@@ -233,6 +260,7 @@ mod tests {
         let changed = Remembered {
             timeline_collapsed: true,
             overlay: Overlay::Difference,
+            frame_width: 48,
         };
         settings.set_animation(changed).unwrap();
         assert!(
@@ -246,6 +274,25 @@ mod tests {
         reloaded.set_animation(Remembered::default()).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.animation(), Remembered::default());
+    }
+
+    #[test]
+    fn frame_width_defaults_to_the_widest_and_stays_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "timeline_collapsed = true\n").unwrap();
+        let (settings, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(settings.animation().frame_width, *FRAME_WIDTHS.end());
+
+        std::fs::write(&path, "frame_width = 1\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.animation().frame_width, *FRAME_WIDTHS.start());
+
+        std::fs::write(&path, "frame_width = 5000\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path));
+        assert_eq!(settings.animation().frame_width, *FRAME_WIDTHS.end());
     }
 
     #[test]

@@ -28,13 +28,20 @@ use crate::images::{self, Image, Images};
 use crate::project::{Preview, Project, ShotKey, TakeId, TrashedImage};
 use crate::theme;
 
-/// Size of a frame in the timeline.
+/// Size of a frame in the timeline at its widest, the default width.
 const THUMB_SIZE: Vec2 = Vec2::new(108.0, 72.0);
+/// The widths the timeline's frames can be set to, narrower to fit more
+/// frames in view (AT21).
+pub const FRAME_WIDTHS: std::ops::RangeInclusive<u16> = 32..=THUMB_SIZE.x as u16;
+/// Width of the slider that sets the width of the timeline's frames.
+const FRAME_WIDTH_SLIDER: f32 = 120.0;
 /// Width of the gap between frames, which can be clicked to move the capture
 /// point there (AT13) or dropped on to move a frame there (AT10).
 const GAP_WIDTH: f32 = 12.0;
 /// Height of the ruler above the frames in the timeline (AT16).
 const RULER_HEIGHT: f32 = 18.0;
+/// Size of the frame numbers on the timeline's ruler.
+const RULER_FONT: f32 = 10.5;
 /// Height of a card in the timeline: its part of the ruler over its image.
 const CARD_HEIGHT: f32 = RULER_HEIGHT + THUMB_SIZE.y;
 /// Height of the timeline panel's content: the frame edit controls, the
@@ -73,12 +80,24 @@ const OVERLAY_MENU_WIDTH: f32 = 180.0;
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Remembered {
     /// Whether the timeline is collapsed (AT17).
     pub timeline_collapsed: bool,
     /// The overlay last picked, shown when the overlay is turned on (AT18).
     pub overlay: Overlay,
+    /// The width of the timeline's frames, within `FRAME_WIDTHS` (AT21).
+    pub frame_width: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self {
+            timeline_collapsed: false,
+            overlay: Overlay::default(),
+            frame_width: *FRAME_WIDTHS.end(),
+        }
+    }
 }
 
 /// What is shown over live view while the overlay is on (AT8, AT18).
@@ -377,6 +396,9 @@ pub struct AnimationTab {
     commands: Vec<Command>,
     /// Scroll the timeline to the frame being shown.
     follow: bool,
+    /// The frame width while its slider is dragged, saved when it is let go
+    /// (AT21).
+    frame_width_drag: Option<u16>,
 }
 
 impl Default for AnimationTab {
@@ -403,6 +425,7 @@ impl Default for AnimationTab {
             images: Images::default(),
             commands: Vec::new(),
             follow: false,
+            frame_width_drag: None,
         }
     }
 }
@@ -497,6 +520,7 @@ impl AnimationTab {
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
         self.overlay = remembered.overlay;
+        let frame_width = &mut remembered.frame_width;
         let collapsed = &mut remembered.timeline_collapsed;
 
         for command in std::mem::take(&mut self.commands) {
@@ -527,7 +551,7 @@ impl AnimationTab {
         let mut expanded = !*collapsed;
         egui::Panel::show_switched(ui, &mut expanded, hidden, full, |ui, expanded| {
             if expanded {
-                self.timeline(ui, project, take, cameras, errors, shown);
+                self.timeline(ui, project, take, cameras, errors, shown, frame_width);
             }
         });
 
@@ -1596,7 +1620,7 @@ impl AnimationTab {
     }
 
     /// The frame edit controls, then the ruler over thumbnails of every frame with the capture
-    /// point among them (AT9, AT10, AT11, AT13, AT16).
+    /// point among them (AT9, AT10, AT11, AT13, AT16, AT21).
     #[allow(clippy::too_many_arguments)]
     fn timeline(
         &mut self,
@@ -1606,6 +1630,7 @@ impl AnimationTab {
         cameras: &mut Cameras,
         errors: &mut Vec<String>,
         shown: Shown,
+        frame_width: &mut u16,
     ) {
         let frames = project
             .take(take)
@@ -1673,6 +1698,19 @@ impl AnimationTab {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (response, settled) =
+                    frame_width_slider(ui, *frame_width, &mut self.frame_width_drag);
+                if response.changed() {
+                    // The frame in the viewer stays in sight as the frames
+                    // get narrower or wider.
+                    self.follow = true;
+                }
+                if let Some(width) = settled {
+                    *frame_width = width;
+                }
+                ui.label(dim(t!("anim-frame-width")))
+                    .on_hover_text(t!("anim-frame-width-hint"));
+                ui.add_space(6.0);
                 if self.capture_at.is_some() {
                     if ui
                         .add(ToolButton::text(t!("anim-capture-at-end")))
@@ -1690,6 +1728,7 @@ impl AnimationTab {
         });
         ui.add_space(6.0);
 
+        let width = f32::from(self.frame_width_drag.unwrap_or(*frame_width));
         let ctx = ui.ctx().clone();
         // The black frame playback ends on is no card's (AT7).
         let current = match shown {
@@ -1748,7 +1787,7 @@ impl AnimationTab {
                             current: current == Some(Card::Frame(gap)),
                             selected: selected == Some(gap),
                         };
-                        let response = self.thumbnail(ui, &ctx, project, take, card);
+                        let response = self.thumbnail(ui, &ctx, project, take, card, width);
                         response.dnd_set_drag_payload(gap);
                         if let Some(from) = response.dnd_release_payload::<usize>() {
                             // Dropped on a frame: before or after it, whichever
@@ -1875,11 +1914,10 @@ impl AnimationTab {
         project: &Project,
         take: TakeId,
         card: FrameCard,
+        width: f32,
     ) -> egui::Response {
-        let (cell, response) = ui.allocate_exact_size(
-            Vec2::new(THUMB_SIZE.x, CARD_HEIGHT),
-            Sense::click_and_drag(),
-        );
+        let (cell, response) =
+            ui.allocate_exact_size(Vec2::new(width, CARD_HEIGHT), Sense::click_and_drag());
         if self.follow && card.current {
             response.scroll_to_me(None);
         }
@@ -1887,28 +1925,47 @@ impl AnimationTab {
             return response;
         }
         let (ruler, rect) = split_ruler(cell);
-        ruler_label(
-            ui.painter(),
-            ruler,
+        let number = ui.painter().layout_no_wrap(
             (card.index + 1).to_string(),
+            FontId::proportional(RULER_FONT),
             theme::text_dim(),
-            card.current,
         );
+        // The second's label comes first, and on a narrow frame the frame's
+        // number gives way to it unless the frame is in the viewer (AT21).
+        let mut number_shown = true;
+        let mut seconds_label = None;
         if let Some(seconds) = card.second {
             // The tick sits in the gap before the frame, where the second
             // starts.
             let x = ruler.left() - GAP_WIDTH / 2.0;
-            ui.painter().line_segment(
-                [Pos2::new(x, ruler.top()), Pos2::new(x, ruler.bottom())],
-                Stroke::new(1.0, theme::text_dim()),
-            );
-            ui.painter().text(
-                Pos2::new(x + 3.0, ruler.center().y),
-                Align2::LEFT_CENTER,
+            let label = ui.painter().layout_no_wrap(
                 t!("anim-ruler-seconds", seconds = seconds),
                 FontId::proportional(10.0),
                 theme::text(),
             );
+            let end = x + 3.0 + label.size().x;
+            number_shown = card.current || end + 4.0 < ruler.center().x - number.size().x / 2.0;
+            seconds_label = Some((x, label));
+        }
+        if number_shown {
+            ruler_label(
+                ui.painter(),
+                ruler,
+                (card.index + 1).to_string(),
+                theme::text_dim(),
+                card.current,
+            );
+        } else {
+            ui.painter().rect_filled(ruler, 0.0, theme::surface());
+        }
+        if let Some((x, label)) = seconds_label {
+            ui.painter().line_segment(
+                [Pos2::new(x, ruler.top()), Pos2::new(x, ruler.bottom())],
+                Stroke::new(1.0, theme::text_dim()),
+            );
+            let top = ruler.center().y - label.size().y / 2.0;
+            ui.painter()
+                .galley(Pos2::new(x + 3.0, top), label, theme::text());
         }
 
         let painter = ui.painter_at(rect);
@@ -1923,12 +1980,8 @@ impl AnimationTab {
                 } else {
                     Color32::WHITE
                 };
-                painter.image(
-                    texture.id(),
-                    fit(rect, texture.aspect_ratio()),
-                    full_uv(),
-                    tint,
-                );
+                let (shown, uv) = cropped(rect, texture.aspect_ratio());
+                painter.image(texture.id(), shown, uv, tint);
             }
             Some(Slot::Failed) => {
                 painter.text(
@@ -2089,6 +2142,20 @@ fn full_uv() -> Rect {
     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
 }
 
+/// Where a timeline frame's image is drawn in `rect`, and the part of the
+/// image shown there. The image is the size it is in a frame of the widest
+/// width, and a narrower frame crops its sides, keeping its middle (AT21).
+fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
+    let widest = Rect::from_center_size(rect.center(), Vec2::new(THUMB_SIZE.x, rect.height()));
+    let full = fit(widest, aspect);
+    let shown = full.intersect(rect);
+    if !full.is_positive() || !shown.is_positive() {
+        return (shown, full_uv());
+    }
+    let uv = |p: Pos2| ((p - full.min) / full.size()).to_pos2();
+    (shown, Rect::from_min_max(uv(shown.min), uv(shown.max)))
+}
+
 /// A tooltip naming the undo or redo shortcut (K2).
 fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
     let modifiers = if shift {
@@ -2102,6 +2169,39 @@ fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
         action = action,
         shortcut = ui.ctx().format_shortcut(&shortcut)
     )
+}
+
+/// The slider that sets the width of the timeline's frames (AT21). A double
+/// click returns it to the widest, its default. `editing` holds the width
+/// while the slider is dragged, so the settings are saved once when it is
+/// let go. Returns the width to save, if one was settled on.
+fn frame_width_slider(
+    ui: &mut egui::Ui,
+    saved: u16,
+    editing: &mut Option<u16>,
+) -> (egui::Response, Option<u16>) {
+    let mut width = editing.unwrap_or(saved);
+    ui.spacing_mut().slider_width = FRAME_WIDTH_SLIDER;
+    let slider = egui::Slider::new(&mut width, FRAME_WIDTHS)
+        .show_value(false)
+        .trailing_fill(true);
+    // A slider only senses drags, so it never reports a double click
+    // without sensing clicks as well.
+    let mut response = ui
+        .add(slider)
+        .interact(Sense::click())
+        .on_hover_text(t!("anim-frame-width-hint"));
+    if response.double_clicked() {
+        width = *FRAME_WIDTHS.end();
+        response.mark_changed();
+    }
+    if response.dragged() {
+        *editing = Some(width);
+        return (response, None);
+    }
+    *editing = None;
+    let settled = (width != saved).then_some(width);
+    (response, settled)
 }
 
 /// A number of frames to drag or type, shown as "12 frames" (AT7, AT8).
@@ -2202,7 +2302,7 @@ fn split_ruler(cell: Rect) -> (Rect, Rect) {
 fn ruler_label(painter: &egui::Painter, ruler: Rect, text: String, color: Color32, current: bool) {
     painter.rect_filled(ruler, 0.0, theme::surface());
     let color = if current { theme::on_brick() } else { color };
-    let galley = painter.layout_no_wrap(text, FontId::proportional(10.5), color);
+    let galley = painter.layout_no_wrap(text, FontId::proportional(RULER_FONT), color);
     if current {
         let flag = Rect::from_center_size(
             ruler.center(),
@@ -2477,6 +2577,73 @@ mod tests {
         frame(vec![button(true)], &mut opacity);
         frame(vec![button(false)], &mut opacity);
         assert_eq!(opacity, DEFAULT_ONION_OPACITY);
+    }
+
+    #[test]
+    fn narrow_frames_crop_the_sides_of_their_image() {
+        let card =
+            |width: f32| Rect::from_center_size(Pos2::new(100.0, 50.0), Vec2::new(width, 72.0));
+        // At the widest a 3:2 image fills the frame uncropped.
+        let (shown, uv) = cropped(card(THUMB_SIZE.x), 1.5);
+        assert_eq!(shown, card(THUMB_SIZE.x));
+        assert_eq!(uv, full_uv());
+        // A frame half as wide shows the middle half of the image, at the
+        // same height.
+        let (shown, uv) = cropped(card(54.0), 1.5);
+        assert_eq!(shown, card(54.0));
+        assert!(
+            (uv.min.x - 0.25).abs() < 1e-4 && (uv.max.x - 0.75).abs() < 1e-4,
+            "{uv:?}"
+        );
+        assert_eq!((uv.min.y, uv.max.y), (0.0, 1.0));
+        // A wide image keeps the height it has at the widest.
+        let (shown, uv) = cropped(card(54.0), 16.0 / 9.0);
+        assert!((shown.height() - THUMB_SIZE.x * 9.0 / 16.0).abs() < 1e-3);
+        assert_eq!(shown.width(), 54.0);
+        assert!(uv.min.x > 0.0 && uv.max.x < 1.0);
+    }
+
+    #[test]
+    fn frame_width_is_saved_when_let_go_and_resets_on_double_click() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut editing = None;
+        // Runs one UI frame and returns the slider and the width it settled on.
+        let mut frame = |events: Vec<egui::Event>, saved: u16, editing: &mut Option<u16>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut result = (Rect::NOTHING, None);
+            let mut output = ctx.run_ui(input, |ui| {
+                let (response, settled) = frame_width_slider(ui, saved, editing);
+                result = (response.rect, settled);
+            });
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+            result
+        };
+        let widest = *FRAME_WIDTHS.end();
+        let (slider, _) = frame(Vec::new(), widest, &mut editing);
+        let at = Pos2::new(slider.left() + 2.0, slider.center().y);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(at)], widest, &mut editing);
+        frame(vec![button(true)], widest, &mut editing);
+        let (_, settled) = frame(vec![button(false)], widest, &mut editing);
+        let narrow = settled.expect("a click settles on a width");
+        assert!(narrow < widest - 40, "{narrow}");
+        assert!(FRAME_WIDTHS.contains(&narrow));
+        frame(vec![button(true)], narrow, &mut editing);
+        let (_, settled) = frame(vec![button(false)], narrow, &mut editing);
+        assert_eq!(settled, Some(widest));
+        assert_eq!(editing, None);
     }
 
     #[test]
