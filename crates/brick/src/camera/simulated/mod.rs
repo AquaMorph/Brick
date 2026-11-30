@@ -5,9 +5,11 @@
 //! the JPEG sizes, shutter speeds (Bulb and 30" to 1/8000), apertures (f/1.4
 //! to f/22), and ISO speeds (Auto and 50 to 102400) a Canon camera offers, in
 //! thirds of a stop and named as the Canon backend names them, so the DSLR
-//! settings can be tested without one. It draws a small tabletop scene with a
-//! moving figure and a focus target, and the settings change its exposure the
-//! way they would on a real camera.
+//! settings can be tested without one. It draws one of a few scenes, each
+//! listed as its own camera, with something moving in it, and the settings
+//! change its exposure the way they would on a real camera.
+
+mod scene;
 
 use std::io::Cursor;
 use std::thread;
@@ -19,8 +21,8 @@ use super::Setting;
 use super::canon;
 use super::exposure::thirds;
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
+use scene::{Canvas, Scene};
 
-const ID: &str = "simulated";
 const LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
 /// as Canon lists them (C10).
@@ -50,17 +52,19 @@ pub struct SimulatedBackend;
 
 impl Backend for SimulatedBackend {
     fn detect(&mut self) -> Vec<CameraInfo> {
-        vec![CameraInfo {
-            id: ID.into(),
-            name: t!("camera-simulated-name"),
-        }]
+        Scene::ALL
+            .into_iter()
+            .map(|scene| CameraInfo {
+                id: scene.id().into(),
+                name: scene.name(),
+            })
+            .collect()
     }
 
     fn open(&mut self, id: &str) -> Result<Box<dyn Camera>> {
-        if id != ID {
-            return Err(Error::Failed(t!("camera-simulated-missing", id = id)));
-        }
-        Ok(Box::new(SimulatedCamera::new()))
+        let scene = Scene::from_id(id)
+            .ok_or_else(|| Error::Failed(t!("camera-simulated-missing", id = id)))?;
+        Ok(Box::new(SimulatedCamera::new(scene)))
     }
 }
 
@@ -108,6 +112,7 @@ impl Values {
 }
 
 struct SimulatedCamera {
+    scene: Scene,
     resolution: Values,
     shutter: Values,
     aperture: Values,
@@ -119,7 +124,7 @@ struct SimulatedCamera {
 }
 
 impl SimulatedCamera {
-    fn new() -> Self {
+    fn new(scene: Scene) -> Self {
         let sizes = SIZES
             .iter()
             .filter_map(|(code, _)| canon::size_label(*code))
@@ -134,6 +139,7 @@ impl SimulatedCamera {
             code == AUTO_ISO || ((0x40..=0x98).contains(&code) && is_third(code))
         });
         Self {
+            scene,
             resolution: Values::new(sizes, "Large"),
             shutter: Values::new(shutters, "1/60"),
             aperture: Values::new(apertures, "f/5.6"),
@@ -241,14 +247,20 @@ impl Camera for SimulatedCamera {
         let (width, height) = LIVE_SIZE;
         let gain = self.gain();
         if self.background.as_ref().is_none_or(|(g, _)| *g != gain) {
-            self.background = Some((gain, render(width, height, gain, None)));
+            self.background = Some((gain, render(self.scene, width, height, gain, None)));
         }
         let mut rgba = self
             .background
             .as_ref()
             .map(|(_, b)| b.clone())
             .unwrap_or_default();
-        draw_figure(&mut rgba, width, height, gain, self.time());
+        let mut canvas = Canvas {
+            rgba: &mut rgba,
+            width,
+            height,
+            gain,
+        };
+        self.scene.draw_moving(&mut canvas, self.time());
         Ok(Frame {
             width,
             height,
@@ -259,7 +271,7 @@ impl Camera for SimulatedCamera {
     fn capture(&mut self) -> Result<Capture> {
         thread::sleep(self.exposure_time() + TRANSFER_TIME);
         let (width, height) = self.size();
-        let rgba = render(width, height, self.gain(), Some(self.time()));
+        let rgba = render(self.scene, width, height, self.gain(), Some(self.time()));
         let rgb = image::RgbaImage::from_raw(width, height, rgba)
             .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
             .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
@@ -271,90 +283,27 @@ impl Camera for SimulatedCamera {
     }
 }
 
-/// Renders the scene, with the moving figure at time `figure` if given.
-fn render(width: u32, height: u32, gain: f32, figure: Option<f32>) -> Vec<u8> {
+/// Renders the scene, with what moves in it at time `moving` if given.
+fn render(scene: Scene, width: u32, height: u32, gain: f32, moving: Option<f32>) -> Vec<u8> {
+    let aspect = width as f32 / height as f32;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         let v = (y as f32 + 0.5) / height as f32;
         for x in 0..width {
             let u = (x as f32 + 0.5) / width as f32;
-            rgba.extend_from_slice(&expose(scene(u, v, width as f32 / height as f32), gain));
+            rgba.extend_from_slice(&expose(scene.still(u, v, aspect), gain));
         }
     }
-    if let Some(time) = figure {
-        draw_figure(&mut rgba, width, height, gain, time);
+    if let Some(time) = moving {
+        let mut canvas = Canvas {
+            rgba: &mut rgba,
+            width,
+            height,
+            gain,
+        };
+        scene.draw_moving(&mut canvas, time);
     }
     rgba
-}
-
-/// The still scene's linear color at `u`, `v` (0 to 1 across and down).
-fn scene(u: f32, v: f32, aspect: f32) -> [f32; 3] {
-    // Focus target: a star of alternating wedges, fine at the center.
-    let (dx, dy) = ((u - 0.5) * aspect, v - 0.38);
-    let r = (dx * dx + dy * dy).sqrt();
-    if r < 0.13 {
-        let wedge = ((dy.atan2(dx) / std::f32::consts::TAU + 0.5) * 48.0) as u32;
-        return if wedge.is_multiple_of(2) {
-            [0.03; 3]
-        } else {
-            [0.8; 3]
-        };
-    }
-    if r < 0.135 {
-        return [0.03; 3];
-    }
-
-    // Blocks standing on the table.
-    let blocks = [
-        (0.12, 0.30, 0.48, [0.42, 0.08, 0.05]),
-        (0.70, 0.86, 0.54, [0.08, 0.16, 0.42]),
-        (0.32, 0.40, 0.60, [0.62, 0.48, 0.06]),
-    ];
-    for (left, right, top, color) in blocks {
-        if (left..right).contains(&u) && (top..0.70).contains(&v) {
-            let row = ((v - top) / 0.04) as u32;
-            let offset = if row.is_multiple_of(2) { 0.0 } else { 0.03 };
-            let mortar = (v - top) % 0.04 < 0.004 || (u - left + offset) % 0.06 < 0.004;
-            return if mortar { [0.25, 0.24, 0.22] } else { color };
-        }
-    }
-
-    if v >= 0.70 {
-        // A checkered table top.
-        let check = ((u * 16.0) as u32 + ((v - 0.70) * 24.0) as u32).is_multiple_of(2);
-        return if check {
-            [0.36, 0.22, 0.12]
-        } else {
-            [0.30, 0.18, 0.10]
-        };
-    }
-    // The back wall, lit from above.
-    let light = 0.30 - v * 0.15;
-    [light, light * 0.97, light * 0.92]
-}
-
-/// Draws the moving figure, a green ball that slides along the table.
-fn draw_figure(rgba: &mut [u8], width: u32, height: u32, gain: f32, time: f32) {
-    let (w, h) = (width as f32, height as f32);
-    let cx = (0.5 + 0.32 * (time * 0.8).sin()) * w;
-    let cy = 0.64 * h;
-    let radius = 0.06 * h;
-    let color = expose([0.10, 0.45, 0.12], gain);
-    let shade = expose([0.04, 0.18, 0.05], gain);
-    let x0 = (cx - radius).max(0.0) as u32;
-    let x1 = ((cx + radius) as u32).min(width.saturating_sub(1));
-    let y0 = (cy - radius).max(0.0) as u32;
-    let y1 = ((cy + radius) as u32).min(height.saturating_sub(1));
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
-            if dx * dx + dy * dy <= radius * radius {
-                let i = ((y * width + x) * 4) as usize;
-                let lit = dx + dy < 0.0;
-                rgba[i..i + 4].copy_from_slice(if lit { &color } else { &shade });
-            }
-        }
-    }
 }
 
 /// Applies the exposure gain and the display gamma to a linear color.
@@ -369,7 +318,7 @@ mod tests {
 
     #[test]
     fn settings_change_exposure() {
-        let mut camera = SimulatedCamera::new();
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
         let base = camera.gain();
         assert!((base - 1.0).abs() < 1e-5);
         camera.set(Setting::Iso, "800").unwrap();
@@ -388,7 +337,7 @@ mod tests {
     /// The camera offers what a Canon camera does, named the same way.
     #[test]
     fn offers_canon_settings() {
-        let camera = SimulatedCamera::new();
+        let camera = SimulatedCamera::new(Scene::Tabletop);
         assert_eq!(
             choices(&camera, Setting::Resolution),
             ["Large", "Medium", "Small 1", "Small 2"]
@@ -423,7 +372,7 @@ mod tests {
 
     #[test]
     fn auto_iso_keeps_the_exposure() {
-        let mut camera = SimulatedCamera::new();
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
         camera.set(Setting::Iso, "Auto").unwrap();
         assert_eq!(camera.settings().iso.as_deref(), Some("Auto"));
         assert!((camera.gain() - 1.0).abs() < 1e-5);
@@ -437,7 +386,7 @@ mod tests {
 
     #[test]
     fn bulb_is_open_while_the_shutter_is_held() {
-        let mut camera = SimulatedCamera::new();
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
         camera.set(Setting::ShutterSpeed, "Bulb").unwrap();
         let time = camera.exposure_time().as_secs_f32();
         assert!((time - BULB_TIME.as_secs_f32()).abs() < 0.05, "{time}");
@@ -448,7 +397,7 @@ mod tests {
     #[test]
     fn trading_keeps_the_brightness() {
         use super::super::exposure::{Triangle, partner, thirds};
-        let camera = SimulatedCamera::new();
+        let camera = SimulatedCamera::new(Scene::Tabletop);
         let triangle = Triangle::new(&camera.controls());
         assert!(triangle.is_complete());
         let settings = camera.settings();
@@ -463,7 +412,7 @@ mod tests {
                     let change = triangle
                         .nearest(&settings, setting, target, Some(other))
                         .unwrap();
-                    let mut traded = SimulatedCamera::new();
+                    let mut traded = SimulatedCamera::new(Scene::Tabletop);
                     for (s, v) in &change {
                         traded.set(*s, v).unwrap();
                     }
@@ -477,7 +426,7 @@ mod tests {
 
     #[test]
     fn capture_is_a_jpeg() {
-        let mut camera = SimulatedCamera::new();
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
         let capture = camera.capture().unwrap();
         let image = image::load_from_memory(&capture.jpeg).unwrap();
         assert_eq!((image.width(), image.height()), SIZES[0].1);
