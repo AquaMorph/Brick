@@ -249,18 +249,38 @@ struct Playback {
     /// Timeline position of the first frame.
     first: usize,
     preview: Preview,
-    /// Whether live view plays after the captured frames (AT4). It is
-    /// drawn from the camera as it plays, not kept from when playback
-    /// started, so a change made while looping shows straight away.
-    live: bool,
+    /// What plays after the captured frames.
+    end: End,
     /// When the first frame was shown. `None` while frames are decoding.
     started: Option<Instant>,
 }
 
 impl Playback {
     fn len(&self) -> usize {
-        self.frames.len() + usize::from(self.live)
+        self.frames.len() + usize::from(self.end != End::Nothing)
     }
+}
+
+/// What plays after the captured frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum End {
+    Nothing,
+    /// Live view (AT4). It is drawn from the camera as it plays, not kept
+    /// from when playback started, so a change made while looping shows
+    /// straight away.
+    Live,
+    /// A black frame, so each pass of a loop is easy to tell apart, held
+    /// when playback finishes (AT7).
+    Black,
+}
+
+/// The black frame a finished playback ended on (AT7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Black {
+    /// Its timeline position: the capture point.
+    at: usize,
+    /// The frame played before it, whose size it takes.
+    last: Option<FrameKey>,
 }
 
 /// The position in a clip of `len` frames to show `elapsed` after it
@@ -301,6 +321,23 @@ pub(crate) fn play_range(
     }
 }
 
+/// What plays after the captured frames, when playback ends at the capture
+/// point (`at_point`). The default playback ends on what the camera sees, so
+/// the next frame can be judged before it is captured (AT4), when there is a
+/// camera frame (`live`). Playing the last frames can end on `black` instead
+/// (AT7), which needs no camera, so it plays in high resolution too.
+pub(crate) fn play_end(at_point: bool, black: bool, preview: Preview, live: bool) -> End {
+    if !at_point {
+        End::Nothing
+    } else if black {
+        End::Black
+    } else if matches!(preview, Preview::Low) && live {
+        End::Live
+    } else {
+        End::Nothing
+    }
+}
+
 /// How long until the frame after the one at `elapsed` is due.
 pub(crate) fn until_next(elapsed: Duration, fps: u32) -> Duration {
     let index = (elapsed.as_secs_f64() * f64::from(fps)).floor();
@@ -327,6 +364,11 @@ pub struct AnimationTab {
     looping: bool,
     limit: bool,
     limit_frames: usize,
+    /// Whether playback ends on black instead of live view (AT7).
+    end_black: bool,
+    /// The black frame playback ended on, held in the viewer until the
+    /// user does something else (AT7).
+    black: Option<Black>,
     high_res: bool,
     history: History,
     playback: Option<Playback>,
@@ -352,6 +394,8 @@ impl Default for AnimationTab {
             looping: false,
             limit: false,
             limit_frames: 12,
+            end_black: false,
+            black: None,
             high_res: false,
             history: History::default(),
             playback: None,
@@ -397,7 +441,7 @@ impl AnimationTab {
 
     /// Stops playback, for example when another tab is shown (F9).
     pub fn stop(&mut self) {
-        self.playback = None;
+        self.halt();
         self.commands.clear();
     }
 
@@ -516,13 +560,20 @@ impl AnimationTab {
         }
     }
 
+    /// Stops playback and lets go of the black frame it ended on, so the
+    /// viewer shows the view again.
+    fn halt(&mut self) {
+        self.playback = None;
+        self.black = None;
+    }
+
     /// Forgets everything about the previous take.
     fn reset(&mut self, take: Option<(ShotKey, u32)>) {
         self.take = take;
         self.view = View::Live;
         self.capture_at = None;
         self.history = History::default();
-        self.playback = None;
+        self.halt();
         self.frames = FrameCache::default();
         self.images = Images::default();
         // Open on the capture point, where animating carries on.
@@ -567,13 +618,14 @@ impl AnimationTab {
             Command::Capture => self.capture(project, take, cameras, errors, actions),
             Command::PlayStop => {
                 if self.playback.is_some() {
-                    self.playback = None;
+                    self.halt();
                 } else {
+                    self.black = None;
                     self.play(project, take, cameras);
                 }
             }
             Command::Previous => {
-                self.playback = None;
+                self.halt();
                 self.view = match self.view {
                     View::Live if point > 0 => View::Frame(point - 1),
                     View::Frame(i) if i > 0 => View::Frame(i - 1),
@@ -582,7 +634,7 @@ impl AnimationTab {
                 self.follow = true;
             }
             Command::Next => {
-                self.playback = None;
+                self.halt();
                 self.view = match self.view {
                     View::Frame(i) if i + 1 < len => View::Frame(i + 1),
                     View::Frame(_) => View::Live,
@@ -591,7 +643,7 @@ impl AnimationTab {
                 self.follow = true;
             }
             Command::First | Command::Last if len > 0 => {
-                self.playback = None;
+                self.halt();
                 self.view = View::Frame(if command == Command::First {
                     0
                 } else {
@@ -601,7 +653,7 @@ impl AnimationTab {
             }
             Command::First | Command::Last => {}
             Command::Live => {
-                self.playback = None;
+                self.halt();
                 self.view = View::Live;
                 self.follow = true;
             }
@@ -621,7 +673,7 @@ impl AnimationTab {
             Command::Loop => self.looping = !self.looping,
             Command::HighRes => {
                 self.high_res = !self.high_res;
-                self.playback = None;
+                self.halt();
             }
             Command::Undo => self.undo(project, take, errors),
             Command::Redo => self.redo(project, take, errors),
@@ -638,7 +690,7 @@ impl AnimationTab {
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
     ) {
-        self.playback = None;
+        self.halt();
         if !cameras.is_connected() {
             errors.push(t!("anim-no-camera"));
             return;
@@ -669,7 +721,7 @@ impl AnimationTab {
         if after == before {
             return false;
         }
-        self.playback = None;
+        self.halt();
         match project.set_frames(take, after.clone()) {
             Ok(trashed) => {
                 self.history.push(Edit {
@@ -803,7 +855,7 @@ impl AnimationTab {
             self.history = History::default();
             return Err(t!("error-history-out-of-date"));
         }
-        self.playback = None;
+        self.halt();
         project
             .restore_images(take, &mut edit.trashed)
             .map_err(|e| e.to_string())?;
@@ -845,8 +897,13 @@ impl AnimationTab {
         };
         // The default playback ends on what the camera sees, so the next
         // frame can be judged before it is captured (AT4).
-        let live = matches!(preview, Preview::Low) && with_live && cameras.live_frame().is_some();
-        if frames.is_empty() && !live {
+        let end = play_end(
+            with_live,
+            self.end_black,
+            preview,
+            cameras.live_frame().is_some(),
+        );
+        if frames.is_empty() && end == End::Nothing {
             return;
         }
         let wanted: HashSet<FrameKey> =
@@ -860,7 +917,7 @@ impl AnimationTab {
             frames,
             first,
             preview,
-            live,
+            end,
             started: None,
         });
         // The view is left as it is, so playback returns to the selected
@@ -889,6 +946,14 @@ impl AnimationTab {
                 Some(index)
             }
             None => {
+                // Ending on black stays on black (AT7).
+                self.black = (playback.end == End::Black).then(|| Black {
+                    at: playback.first + playback.frames.len(),
+                    last: playback
+                        .frames
+                        .last()
+                        .map(|n| FrameKey::play(*n, playback.preview)),
+                });
                 self.playback = None;
                 self.follow = true;
                 None
@@ -906,8 +971,14 @@ impl AnimationTab {
         {
             return match playback.frames.get(index) {
                 Some(_) => Shown::Frame(playback.first + index),
+                None if playback.end == End::Black => {
+                    Shown::Black(playback.first + playback.frames.len())
+                }
                 None => Shown::Live(playback.first + playback.frames.len()),
             };
+        }
+        if let Some(black) = self.black {
+            return Shown::Black(black.at);
         }
         match self.view {
             View::Frame(index) => Shown::Frame(index),
@@ -1123,9 +1194,10 @@ impl AnimationTab {
     }
 
     /// The menu of the toggle for playing only the last frames: how many it
-    /// plays (AT7). Changing the count turns the toggle on.
+    /// plays, which turns the toggle on, and whether playback ends on black
+    /// instead of live view, which is a setting of its own (AT7).
     fn last_menu(&mut self, ui: &mut egui::Ui) {
-        egui::Grid::new("animation_last_settings")
+        let grid = egui::Grid::new("animation_last_settings")
             .num_columns(2)
             .spacing(Vec2::new(8.0, 6.0))
             .show(ui, |ui| {
@@ -1141,6 +1213,18 @@ impl AnimationTab {
                 }
                 ui.end_row();
             });
+        ui.separator();
+        // As wide as the count above it, so the menu keeps its width.
+        let black = ToolButton::text(t!("anim-last-black"))
+            .min_width(grid.response.rect.width())
+            .toggle(self.end_black);
+        if ui
+            .add(black)
+            .on_hover_text(t!("anim-last-black-hint"))
+            .clicked()
+        {
+            self.end_black = !self.end_black;
+        }
     }
 
     /// Steps through the take, plays it, and returns to live view (AT3,
@@ -1281,13 +1365,20 @@ impl AnimationTab {
         if let Some(index) = playing
             && let Some(playback) = &self.playback
         {
-            let texture = match playback.frames.get(index) {
-                Some(number) => self
+            let texture = match (playback.frames.get(index), playback.end) {
+                (Some(number), _) => self
                     .frames
                     .ready(FrameKey::play(*number, playback.preview))
                     .cloned(),
+                (None, End::Black) => {
+                    let last = playback
+                        .frames
+                        .last()
+                        .map(|n| FrameKey::play(*n, playback.preview));
+                    return self.paint_black(ui, area, last, project);
+                }
                 // The newest live view frame, each time it is drawn (AT4).
-                None => cameras.live_texture(&ctx).cloned(),
+                (None, End::Live | End::Nothing) => cameras.live_texture(&ctx).cloned(),
             };
             match texture {
                 Some(texture) => {
@@ -1303,6 +1394,10 @@ impl AnimationTab {
                 ),
             }
             return;
+        }
+
+        if let Some(black) = self.black {
+            return self.paint_black(ui, area, black.last, project);
         }
 
         if let Some(playback) = &self.playback {
@@ -1367,6 +1462,17 @@ impl AnimationTab {
                 tag(ui.painter(), area, &label, Color32::from_black_alpha(200));
             }
         }
+    }
+
+    /// The black frame playback ends on, in the place of the frame `last`
+    /// played before it (AT7).
+    fn paint_black(&self, ui: &egui::Ui, area: Rect, last: Option<FrameKey>, project: &Project) {
+        let frame = match last.and_then(|key| self.frames.ready(key)) {
+            Some(texture) => self.place(area, texture, project).0,
+            None => area,
+        };
+        ui.painter().rect_filled(frame, 0.0, Color32::BLACK);
+        self.paint_guides(ui.painter(), frame, project);
     }
 
     /// The guides over an image drawn in `frame`, while they are on (AT20).
@@ -1585,9 +1691,11 @@ impl AnimationTab {
         ui.add_space(6.0);
 
         let ctx = ui.ctx().clone();
+        // The black frame playback ends on is no card's (AT7).
         let current = match shown {
-            Shown::Frame(i) => Card::Frame(i),
-            Shown::Live(_) => Card::Live,
+            Shown::Frame(i) => Some(Card::Frame(i)),
+            Shown::Live(_) => Some(Card::Live),
+            Shown::Black(_) => None,
         };
         // The timeline keeps the playing frame in sight.
         if self.playback.as_ref().is_some_and(|p| p.started.is_some()) {
@@ -1613,7 +1721,7 @@ impl AnimationTab {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for gap in 0..=frames.len() {
                         if gap == point {
-                            let response = self.live_card(ui, cameras, current == Card::Live);
+                            let response = self.live_card(ui, cameras, current == Some(Card::Live));
                             if let Some(from) = response.dnd_release_payload::<usize>() {
                                 moved = Some((*from, gap));
                             }
@@ -1637,7 +1745,7 @@ impl AnimationTab {
                             number,
                             held: gap > 0 && frames[gap - 1] == number,
                             second: second_mark(gap, fps),
-                            current: current == Card::Frame(gap),
+                            current: current == Some(Card::Frame(gap)),
                             selected: selected == Some(gap),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card);
@@ -1684,11 +1792,11 @@ impl AnimationTab {
         if let Some(gap) = gap_clicked {
             self.capture_at = (gap < frames.len()).then_some(gap);
             self.view = View::Live;
-            self.playback = None;
+            self.halt();
         }
         match clicked {
             Some(Card::Frame(i)) => {
-                self.playback = None;
+                self.halt();
                 self.view = if selected == Some(i) {
                     View::Live
                 } else {
@@ -1696,7 +1804,7 @@ impl AnimationTab {
                 };
             }
             Some(Card::Live) => {
-                self.playback = None;
+                self.halt();
                 self.view = View::Live;
             }
             None => {}
@@ -1707,7 +1815,7 @@ impl AnimationTab {
             Some(MenuChoice::CaptureAfter(i)) => {
                 self.capture_at = (i + 1 < frames.len()).then_some(i + 1);
                 self.view = View::Live;
-                self.playback = None;
+                self.halt();
             }
             None => {}
         }
@@ -1902,6 +2010,9 @@ enum Shown {
     /// Live view standing at this timeline position: where the next capture
     /// goes, or after the frames playing (AT4).
     Live(usize),
+    /// The black frame playback ends on, at this timeline position (AT7).
+    /// It is not live view, so nothing shows live view as picked.
+    Black(usize),
 }
 
 /// A card in the timeline.
@@ -2058,7 +2169,7 @@ fn second_mark(index: usize, fps: u32) -> Option<usize> {
 /// not shift as the numbers change.
 fn readout(painter: &egui::Painter, bar: Rect, fps: u32, shown: Shown) -> f32 {
     let index = match shown {
-        Shown::Frame(index) | Shown::Live(index) => index,
+        Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
     };
     let font = FontId::proportional(26.0);
     let glyph = |c: char| painter.layout_no_wrap(c.to_string(), font.clone(), theme::text());
@@ -2369,6 +2480,79 @@ mod tests {
     }
 
     #[test]
+    fn playback_ends_on_live_view_or_black() {
+        // Live view after the frames, when the camera has a frame (AT4).
+        assert_eq!(play_end(true, false, Preview::Low, true), End::Live);
+        assert_eq!(play_end(true, false, Preview::Low, false), End::Nothing);
+        assert_eq!(play_end(true, false, Preview::High, true), End::Nothing);
+        // Black instead, with or without a camera, in either mode (AT7).
+        assert_eq!(play_end(true, true, Preview::Low, true), End::Black);
+        assert_eq!(play_end(true, true, Preview::Low, false), End::Black);
+        assert_eq!(play_end(true, true, Preview::High, true), End::Black);
+        // Nothing after frames past the capture point (AT19).
+        assert_eq!(play_end(false, true, Preview::Low, true), End::Nothing);
+        assert_eq!(play_end(false, false, Preview::Low, true), End::Nothing);
+
+        let tab = AnimationTab {
+            playback: Some(Playback {
+                frames: vec![1, 2],
+                first: 0,
+                preview: Preview::Low,
+                end: End::Black,
+                started: Some(Instant::now()),
+            }),
+            ..Default::default()
+        };
+        // The black frame takes one frame after the captured ones.
+        assert_eq!(tab.playback.as_ref().map(Playback::len), Some(3));
+        assert_eq!(tab.shown(Some(2), 2), Shown::Black(2));
+    }
+
+    #[test]
+    fn ending_on_black_is_its_own_setting() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>, tab: &mut AnimationTab| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut menu = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                menu = ui
+                    .scope(|ui| {
+                        // A popup is as wide as what it holds.
+                        ui.set_max_width(0.0);
+                        tab.last_menu(ui);
+                    })
+                    .response
+                    .rect;
+            });
+            output.textures_delta.clear();
+            menu
+        };
+        let menu = frame(Vec::new(), &mut tab);
+        assert!(!tab.end_black);
+        // The toggle is the menu's last row.
+        let at = Pos2::new(menu.center().x, menu.bottom() - 8.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(at)], &mut tab);
+        frame(vec![button(true)], &mut tab);
+        frame(vec![button(false)], &mut tab);
+        assert!(tab.end_black);
+        // It leaves playing only the last frames as it was.
+        assert!(!tab.limit);
+    }
+
+    #[test]
     fn changing_the_last_frames_count_turns_the_limit_on() {
         let ctx = egui::Context::default();
         let mut tab = AnimationTab::default();
@@ -2384,15 +2568,25 @@ mod tests {
             };
             let mut menu = Rect::NOTHING;
             let mut output = ctx.run_ui(input, |ui| {
-                menu = ui.scope(|ui| tab.last_menu(ui)).response.rect;
+                menu = ui
+                    .scope(|ui| {
+                        // A popup is as wide as what it holds.
+                        ui.set_max_width(0.0);
+                        tab.last_menu(ui);
+                    })
+                    .response
+                    .rect;
             });
             output.textures_delta.clear();
             menu
         };
         let menu = frame(Vec::new(), &mut tab);
         assert!(!tab.limit);
-        // The count is the right hand column of the menu.
-        let at = Pos2::new(menu.right() - COUNT_SIZE.x / 2.0, menu.center().y);
+        // The count is the right hand column of the menu's first row.
+        let at = Pos2::new(
+            menu.right() - COUNT_SIZE.x / 2.0,
+            menu.top() + COUNT_SIZE.y / 2.0,
+        );
         let button = |pos, pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -2462,7 +2656,7 @@ mod tests {
                 frames: vec![3, 4],
                 first: 2,
                 preview: Preview::Low,
-                live: false,
+                end: End::Nothing,
                 started: Some(Instant::now() - Duration::from_secs(1)),
             }),
             ..Default::default()
@@ -2470,6 +2664,37 @@ mod tests {
         assert_eq!(tab.advance(&ctx, 12), None);
         assert!(tab.playback.is_none());
         assert_eq!(tab.view, View::Frame(2));
+    }
+
+    #[test]
+    fn finished_playback_stays_on_black() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab {
+            view: View::Frame(2),
+            playback: Some(Playback {
+                frames: vec![3, 4],
+                first: 2,
+                preview: Preview::Low,
+                end: End::Black,
+                started: Some(Instant::now() - Duration::from_secs(1)),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(tab.advance(&ctx, 12), None);
+        assert!(tab.playback.is_none());
+        // The black frame stays in the viewer, at the capture point, in
+        // the place of the frame before it.
+        assert_eq!(
+            tab.black,
+            Some(Black {
+                at: 4,
+                last: Some(FrameKey::play(4, Preview::Low)),
+            })
+        );
+        assert_eq!(tab.shown(None, 6), Shown::Black(4));
+        // Until the user does something else.
+        tab.halt();
+        assert_eq!(tab.shown(None, 6), Shown::Frame(2));
     }
 
     #[test]
@@ -2524,7 +2749,7 @@ mod tests {
             frames: vec![2, 3, 4],
             first: 1,
             preview: Preview::Low,
-            live: true,
+            end: End::Live,
             started: Some(Instant::now()),
         });
         // Live view takes one frame after the captured ones.
