@@ -37,6 +37,11 @@ pub enum Icon {
     Last,
     /// A circular arrow.
     Loop,
+    /// A strip of frames with the last ones filled and bracketed, for playing
+    /// only the most recent frames.
+    LastFrames,
+    /// A photo of a mountain under the sun, for playing the captured images.
+    HighRes,
     /// Three frames stacked, the earlier ones fainter.
     Onion,
     /// Two frames overlapping, with only where they overlap filled.
@@ -106,6 +111,29 @@ impl Icon {
                     1.4 * PI,
                     stroke,
                 );
+            }
+            Icon::LastFrames => {
+                let thin = Stroke::new(stroke.width * 0.7, color.gamma_multiply(0.45));
+                for left in [-0.44, -0.215] {
+                    let frame = Rect::from_min_max(p(left, -0.3), p(left + 0.17, 0.12));
+                    painter.rect_stroke(frame, 0.0, thin, egui::StrokeKind::Inside);
+                }
+                for left in [0.01, 0.25] {
+                    let frame = Rect::from_min_max(p(left, -0.3), p(left + 0.19, 0.12));
+                    painter.rect_filled(frame, 0.0, color);
+                }
+                // A bracket under the filled frames marks the range played.
+                let bracket = vec![p(0.01, 0.2), p(0.01, 0.34), p(0.44, 0.34), p(0.44, 0.2)];
+                painter.add(Shape::line(bracket, Stroke::new(stroke.width * 0.7, color)));
+            }
+            Icon::HighRes => {
+                let frame = Rect::from_center_size(center, Vec2::new(0.8, 0.6) * side);
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                painter.rect_stroke(frame, 0.0, outline, egui::StrokeKind::Inside);
+                // Two peaks standing on the inside of the frame's bottom edge.
+                triangle([(-0.3, 0.22), (-0.08, -0.08), (0.14, 0.22)]);
+                triangle([(0.0, 0.22), (0.16, 0.0), (0.3, 0.22)]);
+                painter.circle_filled(p(0.17, -0.12), side * 0.07, color);
             }
             Icon::Undo => {
                 // Over the top from the right, ending pointing down on the

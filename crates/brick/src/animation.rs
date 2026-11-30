@@ -1317,7 +1317,7 @@ impl AnimationTab {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let toggle = ui
-                .add(ToolButton::text(t!("anim-last")).toggle(self.limit))
+                .add(ToolButton::icon_text(Icon::LastFrames, t!("anim-last")).toggle(self.limit))
                 .on_hover_text(t!("anim-last-hint", count = self.limit_frames));
             if toggle.clicked() {
                 self.limit = !self.limit;
@@ -1338,7 +1338,7 @@ impl AnimationTab {
                 .show(|ui| self.last_menu(ui));
         });
         ui.add_space(4.0);
-        let high_res = ToolButton::text(t!("anim-high-res")).toggle(self.high_res);
+        let high_res = ToolButton::icon(Icon::HighRes, t!("anim-high-res")).toggle(self.high_res);
         if ui
             .add(high_res)
             .on_hover_text(t!("anim-high-res-hint"))
