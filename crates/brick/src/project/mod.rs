@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::camera::{CameraSettings, Capture, Setting};
 use crate::guides::Guides;
 
+pub use disk::Usage;
+
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";
@@ -505,6 +507,7 @@ impl Project {
             };
             project.take(id).map(|_| id)
         });
+        disk::finish_discards(root);
         project.sync_scene_dirs()?;
         for scene in 0..project.scenes.len() {
             project.sync_shot_dirs(scene)?;
@@ -520,8 +523,38 @@ impl Project {
         &self.name
     }
 
+    /// Renames the project (F20). Only the name shown in the program changes;
+    /// the project directory keeps its name.
+    pub fn set_name(&mut self, name: &str) -> Result<()> {
+        let name = clean_name(name)?;
+        if name == self.name {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.name, name);
+        if let Err(e) = self.save_project_conf() {
+            self.name = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     pub fn frame_rate(&self) -> FrameRate {
         self.frame_rate
+    }
+
+    /// Changes the project frame rate (P3, DT9). Captured frames are left as
+    /// they are; only how fast they play changes.
+    pub fn set_frame_rate(&mut self, frame_rate: FrameRate) -> Result<()> {
+        if frame_rate == self.frame_rate {
+            return Ok(());
+        }
+        let previous = self.frame_rate;
+        self.frame_rate = frame_rate;
+        if let Err(e) = self.save_project_conf() {
+            self.frame_rate = previous;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// The composition guides shown over camera images, shared by the
@@ -545,6 +578,29 @@ impl Project {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// What the project trash holds (P8).
+    pub fn trash_usage(&self) -> Result<Usage> {
+        disk::usage(&self.root.join(disk::TRASH_DIR))
+    }
+
+    /// Permanently deletes everything in the project trash (P8). The caller
+    /// must have the user's confirmation (R3). Frame edits that put images
+    /// in the trash can no longer be undone afterwards.
+    pub fn empty_trash(&mut self) -> Result<()> {
+        disk::discard(&self.root, disk::TRASH_DIR)
+    }
+
+    /// What the generated data in `.cache/` takes up (P9).
+    pub fn cache_usage(&self) -> Result<Usage> {
+        disk::usage(&self.root.join(CACHE_DIR))
+    }
+
+    /// Deletes the generated data in `.cache/`, which is rebuilt on demand
+    /// (P9).
+    pub fn clear_cache(&mut self) -> Result<()> {
+        disk::discard(&self.root, CACHE_DIR)
     }
 
     pub fn scenes(&self) -> &[Scene] {

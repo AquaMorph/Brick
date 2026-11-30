@@ -64,6 +64,10 @@ error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
 error-open-last-project = Could not open the last project, { $path }: { $error }
 error-save-recent = Could not save the recent projects: { $error }
+error-save-frame-rate = Could not save the frame rate: { $error }
+error-rename-project = Could not rename the project: { $error }
+error-empty-trash = Could not empty the trash: { $error }
+error-clear-cache = Could not clear the cache: { $error }
 error-open-bug-report = Could not open the bug report page: { $error }
 error-not-a-project = { $path } is not a Brick project because it has no project.conf.
 error-capture-unfinished = The camera did not finish the capture before the project closed.
@@ -100,6 +104,31 @@ dialog-location = Location
 dialog-browse = Browse…
 dialog-choose-location = Choose a location
 dialog-frame-rate = Frame rate
+project-settings-title = Project Settings
+project-settings-general = General
+project-settings-name = Name
+project-settings-storage = Storage
+project-settings-trash = Trash
+project-settings-cache = Cache
+project-settings-usage = { $files ->
+    [one] 1 file
+   *[other] { $files } files
+} · { $size }
+project-settings-usage-empty = Empty
+project-settings-usage-unknown = Could not be measured: { $error }
+project-settings-empty-trash = Empty Trash…
+project-settings-empty-trash-confirm = { $files ->
+    [one] Permanently delete 1 file?
+   *[other] Permanently delete { $files } files?
+}
+project-settings-empty-trash-warning = This cannot be undone.
+project-settings-delete = Delete Permanently
+project-settings-clear-cache = Clear Cache
+project-settings-save = Save
+size-bytes = { $size } B
+size-kb = { $size } KB
+size-mb = { $size } MB
+size-gb = { $size } GB
 dialog-project-folder = Project folder: { $path }
 dialog-error-no-name = Enter a name for the project.
 dialog-error-no-location = Choose a location for the project.
@@ -113,6 +142,7 @@ menu-new-project = New Project…
 menu-open-project = Open Project…
 menu-open-recent = Open Recent
 menu-save-project-as = Save Project As…
+menu-project-settings = Project Settings…
 menu-close-project = Close Project
 menu-quit = Quit
 menu-quit-brick = Quit Brick

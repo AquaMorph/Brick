@@ -59,7 +59,10 @@ fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
     for entry in entries {
         let entry = entry.map_err(|e| Error::io(from, e))?;
         let name = entry.file_name();
-        if is_root && (name == CACHE_DIR || name == LOCK_FILE) {
+        let discarded = name
+            .to_str()
+            .is_some_and(|name| name.contains(disk::DISCARD_MARK));
+        if is_root && (name == CACHE_DIR || name == LOCK_FILE || discarded) {
             continue;
         }
         let source = entry.path();

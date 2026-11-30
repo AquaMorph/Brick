@@ -23,6 +23,7 @@ mod images;
 mod picker;
 mod project;
 mod project_dialog;
+mod project_settings;
 mod settings;
 mod take_preview;
 mod theme;

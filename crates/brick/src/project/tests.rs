@@ -53,6 +53,26 @@ fn hierarchy_round_trips_through_disk() {
 }
 
 #[test]
+fn frame_rate_change_is_saved_and_leaves_frames_alone() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    let frames = project.take(take).unwrap().frames().to_vec();
+    assert_eq!(project.frame_rate().fps(), 12);
+
+    let rate = FrameRate::try_from(24).unwrap();
+    project.set_frame_rate(rate).unwrap();
+    assert_eq!(project.frame_rate(), rate);
+    let root = project.root().to_owned();
+    drop(project);
+
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.frame_rate(), rate);
+    assert_eq!(reopened.take(take).unwrap().frames(), frames.as_slice());
+}
+
+#[test]
 fn guides_are_saved_with_the_project() {
     let (_dir, mut project) = new_project();
     assert_eq!(project.guides(), Guides::default());
@@ -560,4 +580,94 @@ fn frames_follow_renamed_shots() {
             .join("0001_SCENE/0001_WIDE/0001_TAKE/frames/preview/high_res/000001.jpg")
             .is_file()
     );
+}
+
+#[test]
+fn rename_is_saved_and_keeps_the_directory() {
+    let (_dir, mut project) = new_project();
+    let root = project.root().to_owned();
+    project.set_name("  Second Film ").unwrap();
+    assert_eq!(project.name(), "Second Film");
+    assert!(project.set_name("   ").is_err());
+    assert!(project.set_name(&"x".repeat(MAX_NAME_LEN + 1)).is_err());
+    assert_eq!(project.name(), "Second Film");
+    drop(project);
+
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.name(), "Second Film");
+    assert_eq!(reopened.root(), root);
+}
+
+/// Waits for the background deletion of a discarded directory (P8, P9).
+fn wait_until_gone(root: &Path) {
+    let gone = || {
+        fs::read_dir(root).unwrap().flatten().all(|entry| {
+            !entry
+                .file_name()
+                .to_string_lossy()
+                .contains(disk::DISCARD_MARK)
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !gone() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "discard never finished"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn emptying_the_trash_deletes_only_the_trash() {
+    let (_dir, mut project) = new_project();
+    assert_eq!(project.trash_usage().unwrap(), Usage::default());
+    let a = project.add_scene("A").unwrap();
+    project.add_scene("B").unwrap();
+    project.remove_scene(a).unwrap();
+    let usage = project.trash_usage().unwrap();
+    assert!(usage.files > 0 && usage.bytes > 0, "{usage:?}");
+
+    project.empty_trash().unwrap();
+    assert_eq!(project.trash_usage().unwrap(), Usage::default());
+    wait_until_gone(project.root());
+    assert_eq!(dirs(project.root()), ["0001_B"]);
+    assert_eq!(project.scenes().len(), 1);
+
+    // An empty trash is nothing to do, and the trash fills again afterwards.
+    project.empty_trash().unwrap();
+    project.remove_scene(0).unwrap();
+    assert!(project.trash_usage().unwrap().files > 0);
+}
+
+#[test]
+fn clearing_the_cache_deletes_only_the_cache() {
+    let (_dir, mut project) = new_project();
+    let root = project.root().to_owned();
+    fs::create_dir_all(root.join(CACHE_DIR).join("thumbs")).unwrap();
+    fs::write(root.join(CACHE_DIR).join("thumbs/a.jpg"), "abc").unwrap();
+    fs::write(root.join(CACHE_DIR).join("b.jpg"), "de").unwrap();
+    assert_eq!(project.cache_usage().unwrap(), Usage { files: 2, bytes: 5 });
+
+    project.clear_cache().unwrap();
+    assert_eq!(project.cache_usage().unwrap(), Usage::default());
+    wait_until_gone(&root);
+    assert!(root.join(PROJECT_CONF).is_file());
+}
+
+#[test]
+fn an_unfinished_discard_is_deleted_on_open_and_never_copied() {
+    let (dir, project) = new_project();
+    let root = project.root().to_owned();
+    let leftover = root.join(format!("{}{}1", disk::TRASH_DIR, disk::DISCARD_MARK));
+    fs::create_dir_all(leftover.join("batch")).unwrap();
+    fs::write(leftover.join("batch/000001.jpg"), "x").unwrap();
+
+    let dest = dir.path().join("Copy");
+    copy_project(&root, &dest, "Copy").unwrap();
+    assert!(dirs(&dest).is_empty(), "{:?}", dirs(&dest));
+
+    drop(project);
+    let _reopened = Project::open(&root).unwrap();
+    wait_until_gone(&root);
 }

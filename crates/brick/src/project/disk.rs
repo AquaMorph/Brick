@@ -17,6 +17,95 @@ pub const TRASH_DIR: &str = ".trash";
 /// Suffix of a directory caught halfway through a rename by [`sync_dir_names`].
 const MOVING_SUFFIX: &str = ".moving";
 
+/// Marks a root directory that is being permanently deleted by [`discard`].
+/// Anything named with it is already gone as far as the project is
+/// concerned.
+pub const DISCARD_MARK: &str = ".discard-";
+
+/// How much a directory holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// The files under `dir` and their total size. A missing directory holds
+/// nothing.
+pub fn usage(dir: &Path) -> Result<Usage, Error> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Usage::default()),
+        Err(e) => return Err(Error::io(dir, e)),
+    };
+    let mut total = Usage::default();
+    for entry in entries {
+        let entry = entry.map_err(|e| Error::io(dir, e))?;
+        let path = entry.path();
+        let meta = entry.metadata().map_err(|e| Error::io(&path, e))?;
+        if meta.is_dir() {
+            let inner = usage(&path)?;
+            total.files += inner.files;
+            total.bytes += inner.bytes;
+        } else {
+            total.files += 1;
+            total.bytes += meta.len();
+        }
+    }
+    Ok(total)
+}
+
+/// Permanently deletes the directory `name` at the project root (P8, P9).
+/// It is renamed out of the way first, so it is gone from the project at
+/// once and a crash part way through never leaves half of it behind under
+/// its real name (R13). The files are then deleted on a background thread
+/// so a large trash never blocks the UI. Whatever a crash leaves is deleted
+/// by [`finish_discards`] the next time the project is opened.
+pub fn discard(root: &Path, name: &str) -> Result<(), Error> {
+    let path = root.join(name);
+    if !path.exists() {
+        return Ok(());
+    }
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let mut stamp = millis;
+    let mut target = root.join(format!("{name}{DISCARD_MARK}{stamp}"));
+    while target.exists() {
+        stamp += 1;
+        target = root.join(format!("{name}{DISCARD_MARK}{stamp}"));
+    }
+    rename(&path, &target)?;
+    std::thread::spawn(move || {
+        let _ = fs::remove_dir_all(&target);
+    });
+    Ok(())
+}
+
+/// Deletes the directories an earlier [`discard`] did not finish deleting.
+pub fn finish_discards(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    let leftovers: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.contains(DISCARD_MARK))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    if leftovers.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for path in leftovers {
+            let _ = fs::remove_dir_all(&path);
+        }
+    });
+}
+
 /// Reads and parses a TOML config file.
 pub fn read_config<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
     let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;

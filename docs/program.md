@@ -32,7 +32,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 - **P1** — A project is organized as Project > Scene > Shot > Take > Frames.
 - **P2** — The project picker lists recent projects and has actions to create a new project and open an existing one. It is shown on first launch, when R9 cannot open the last project, and after Close Project (F8).
-- **P3** — Creating a project asks for a name, a save location, and a frame rate (W1). The default frame rate is 12 fps. The frame rate can be changed later in project settings.
+- **P3** — Creating a project asks for a name, a save location, and a frame rate (W1). The default frame rate is 12 fps. The frame rate can be changed later in project settings (F20).
 - **P4** — The project directory is laid out as follows. Each level of the hierarchy (P1) is a directory containing a human readable config file describing that level.
 
   ```
@@ -66,7 +66,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **P5** — Captured images are named with a six digit number (`000001`, `000002`, ...) assigned in capture order within their folder. A number is never reused, even after the image is moved to the trash (P8). Image files are never renamed or modified after capture. All files from one capture share the same number across `high_res/`, `low_res/`, and `RAW/`. Frame order and holds are defined only by `take.conf`, not by file numbers.
 - **P6** — Every change is saved automatically. There is no save button. Config files are written atomically (write to a temporary file, then rename) so a crash can never leave a partially written config file.
 - **P7** — A captured image is written and flushed to disk before it appears in the timeline.
-- **P8** — Removing a frame, take, shot, or scene moves its images to a `.trash/` folder at the root of the project. Images are only permanently deleted when the user empties the project trash and confirms (R3).
+- **P8** — Removing a frame, take, shot, or scene moves its images to a `.trash/` folder at the root of the project. Images are only permanently deleted when the user empties the project trash and confirms (R3, F20).
 - **P9** — Generated data such as thumbnails and playback proxies is stored in `.cache/` at the root of the project. It can be deleted at any time and is rebuilt on demand.
 - **P10** — Only one instance of the program may have a project open at a time. Opening a project that is already open shows an error instead of opening it twice.
 - **P11** — Application settings that are not project data (recent projects, window layout, last used camera, theme, the Animation tab's live view overlay and timeline frame width) are stored in the operating system's standard config directory.
@@ -79,7 +79,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 ## File Menu
 
 - **F1** — The main window has a File menu. On macOS it lives in the system menu bar; on Linux and Windows it sits in a menu bar above the tab bar (U3). It is available on every tab.
-- **F2** — The File menu contains, in order: New Project, Open Project, Open Recent, Save Project As, Close Project, and Quit.
+- **F2** — The File menu contains, in order: New Project, Open Project, Open Recent, Save Project As, Project Settings (F20), Close Project, and Quit.
 - **F3** — New Project shows the create project dialog (P3). On success the new project is opened.
 - **F4** — Open Project shows the operating system's folder picker. The chosen folder must contain a `project.conf`; otherwise an error explains why it cannot be opened (U5). Opening a project that is already open in another instance follows P10.
 - **F5** — Open Recent is a submenu listing the recent projects (P11), most recent first, showing each project's name and path. Projects that no longer exist are shown disabled. The submenu ends with an action to clear the list. Clearing the list never touches project data.
@@ -97,6 +97,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 - **F17** — The main window has a Window menu between the View menu (U9) and the Help menu (F11), placed the same way as the File menu (F1). It is available on every tab and when no project is open.
 - **F18** — The Window menu lists the tabs (W2) in order, with the current one checked. Picking one switches to that tab. The tabs are disabled when no project is open, and cannot be switched while a dialog is open or the project is being copied (F6). On macOS the menu also holds Minimize, Zoom, and Bring All to Front, following platform convention.
 - **F19** — Default shortcuts (Cmd instead of Ctrl on macOS): <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> Direct, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> Cinematography, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> Animation, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> Export. They follow the tab order (W2) and work on every tab, including while a text field has focus. The digit is the key's place on the keyboard, whatever character Shift makes it type in the keyboard layout.
+- **F20** — Project Settings opens a dialog with the project name, the frame rate (P3), and the space the project trash (P8) and cache (P9) take up. Changing the frame rate is meant to be rare, so the entry has no shortcut and is not offered anywhere else. The name and frame rate change only when the user saves the dialog. Renaming changes only the name shown in the program and the recent projects (F5), not the project directory. A new frame rate leaves captured images and frame order untouched; only how fast frames play changes. The trash and cache each show their number of files and size, with an action to empty them that is disabled while they are empty. Emptying the trash asks for confirmation in the dialog before anything is deleted (R3), and afterwards frame edits whose images it held can no longer be undone (AT11). A trash or cache being emptied is moved aside at once and deleted in the background, so the UI never waits for it; what a crash leaves is deleted the next time the project is opened and is never copied by Save Project As (F6). The dialog cannot be opened while the project is being copied (F6) or exported.
 
 ## Cameras
 

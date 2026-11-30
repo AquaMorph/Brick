@@ -26,6 +26,8 @@ pub enum FileAction {
     OpenRecent(PathBuf),
     ClearRecent,
     SaveAs,
+    /// File > Project Settings (F20).
+    ProjectSettings,
     Close,
     Quit,
     Help(HelpAction),
@@ -156,6 +158,11 @@ pub fn menu_bar(
                 ui.separator();
                 if menu_item(ui, &t!("menu-save-project-as"), &SAVE_AS, has_project) {
                     action = Some(FileAction::SaveAs);
+                }
+                // No shortcut, so it is never opened by accident (F20).
+                let settings = egui::Button::new(t!("menu-project-settings"));
+                if ui.add_enabled(has_project, settings).clicked() {
+                    action = Some(FileAction::ProjectSettings);
                 }
                 ui.separator();
                 if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
@@ -310,6 +317,7 @@ mod native {
         _menu: Menu,
         recent: Submenu,
         save_as: MenuItem,
+        project_settings: MenuItem,
         close: MenuItem,
         /// The View > Theme entries, in [`ThemeChoice::MENU`] order (U9).
         themes: Vec<CheckMenuItem>,
@@ -339,6 +347,9 @@ mod native {
                     Code::KeyS,
                 )),
             );
+            // No shortcut, so it is never opened by accident (F20).
+            let project_settings =
+                MenuItem::with_id("project_settings", t!("menu-project-settings"), false, None);
             let close =
                 MenuItem::with_id("close", t!("menu-close-project"), false, cmd(Code::KeyW));
             let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, cmd(Code::KeyQ));
@@ -368,6 +379,7 @@ mod native {
                 &recent,
                 &PredefinedMenuItem::separator(),
                 &save_as,
+                &project_settings,
                 &PredefinedMenuItem::separator(),
                 &close,
                 &PredefinedMenuItem::separator(),
@@ -462,6 +474,7 @@ mod native {
                 _menu: menu,
                 recent,
                 save_as,
+                project_settings,
                 close,
                 themes,
                 scales,
@@ -509,6 +522,7 @@ mod native {
                 return;
             }
             self.save_as.set_enabled(has_project);
+            self.project_settings.set_enabled(has_project);
             self.close.set_enabled(has_project);
 
             while self.recent.remove_at(0).is_some() {}
@@ -544,6 +558,7 @@ mod native {
                     "new" => Some(FileAction::New),
                     "open" => Some(FileAction::Open),
                     "save_as" => Some(FileAction::SaveAs),
+                    "project_settings" => Some(FileAction::ProjectSettings),
                     "close" => Some(FileAction::Close),
                     "quit" => Some(FileAction::Quit),
                     CLEAR_RECENT => Some(FileAction::ClearRecent),

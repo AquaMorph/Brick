@@ -19,6 +19,7 @@ use crate::help::{self, HelpAction, HelpDialog};
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
+use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
 use crate::settings::Settings;
 use crate::theme;
 use crate::ui_scale;
@@ -86,6 +87,8 @@ pub struct BrickApp {
     dialog: Option<ProjectDialog>,
     /// The open Help menu dialog (F13, F16).
     help: Option<HelpDialog>,
+    /// The open Project Settings dialog (F20).
+    project_settings: Option<ProjectSettingsDialog>,
     copy: Option<CopyJob>,
     /// The window title last sent to the window.
     title: String,
@@ -137,6 +140,7 @@ impl BrickApp {
             settings,
             dialog: None,
             help: None,
+            project_settings: None,
             copy: None,
             title: String::new(),
             #[cfg(target_os = "macos")]
@@ -206,6 +210,7 @@ impl eframe::App for BrickApp {
             && self.tab == Tab::Animation
             && self.dialog.is_none()
             && self.help.is_none()
+            && self.project_settings.is_none()
             && !self.busy()
         {
             self.animation.read_keys(&ctx);
@@ -232,7 +237,11 @@ impl eframe::App for BrickApp {
         {
             // Tabs can be switched during an export (F19), so the shortcuts
             // are read then too; file_action ignores the File menu ones.
-            if self.dialog.is_none() && self.help.is_none() && self.copy.is_none() {
+            if self.dialog.is_none()
+                && self.help.is_none()
+                && self.project_settings.is_none()
+                && self.copy.is_none()
+            {
                 actions.extend(file_menu::shortcuts(&ctx, self.project.is_some()));
             }
             egui::Panel::top("menu_bar")
@@ -282,6 +291,7 @@ impl eframe::App for BrickApp {
 
         self.show_dialog(&ctx);
         self.show_help(&ctx);
+        self.show_project_settings(&ctx);
         if let Some(copy) = &self.copy {
             copying(&ctx, &copy.dest);
         }
@@ -324,7 +334,11 @@ impl BrickApp {
         // Switching tabs changes no project data, so it works during an
         // export, but not behind a dialog or while copying (F18).
         if let FileAction::Tab(tab) = action {
-            if self.project.is_some() && self.dialog.is_none() && self.copy.is_none() {
+            if self.project.is_some()
+                && self.dialog.is_none()
+                && self.project_settings.is_none()
+                && self.copy.is_none()
+            {
                 self.tab = tab;
             }
             return;
@@ -369,6 +383,11 @@ impl BrickApp {
                     project.root().parent(),
                 ));
             }
+            FileAction::ProjectSettings => {
+                if let Some(project) = &self.project {
+                    self.project_settings = Some(ProjectSettingsDialog::new(project));
+                }
+            }
             FileAction::Close => self.close_project(),
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
@@ -411,6 +430,54 @@ impl BrickApp {
                 }
             }
         }
+    }
+
+    /// Shows the Project Settings dialog (F20) and carries out what it asks.
+    fn show_project_settings(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.project_settings.take() else {
+            return;
+        };
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        match dialog.show(ctx) {
+            None => {}
+            Some(SettingsAction::Cancel) => return,
+            Some(SettingsAction::Save { name, frame_rate }) => {
+                let saved = project
+                    .set_name(&name)
+                    .map_err(|e| t!("error-rename-project", error = e.to_string()))
+                    .and_then(|()| {
+                        project
+                            .set_frame_rate(frame_rate)
+                            .map_err(|e| t!("error-save-frame-rate", error = e.to_string()))
+                    });
+                if let Err(e) = self.settings.add_recent(project.root(), project.name()) {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+                match saved {
+                    Ok(()) => return,
+                    Err(e) => dialog.set_error(e),
+                }
+            }
+            Some(SettingsAction::EmptyTrash) => {
+                match project.empty_trash() {
+                    // Frame edits whose images were in the trash can no
+                    // longer be undone (AT11).
+                    Ok(()) => self.animation.clear_history(),
+                    Err(e) => dialog.set_error(t!("error-empty-trash", error = e.to_string())),
+                }
+                dialog.measure(project);
+            }
+            Some(SettingsAction::ClearCache) => {
+                if let Err(e) = project.clear_cache() {
+                    dialog.set_error(t!("error-clear-cache", error = e.to_string()));
+                }
+                dialog.measure(project);
+            }
+        }
+        self.project_settings = Some(dialog);
     }
 
     fn show_help(&mut self, ctx: &egui::Context) {

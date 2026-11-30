@@ -462,6 +462,12 @@ impl AnimationTab {
         });
     }
 
+    /// Forgets the undo and redo history, for example once the trash it
+    /// restores images from has been emptied (AT11, P8).
+    pub fn clear_history(&mut self) {
+        self.history = History::default();
+    }
+
     /// Stops playback, for example when another tab is shown (F9).
     pub fn stop(&mut self) {
         self.halt();
