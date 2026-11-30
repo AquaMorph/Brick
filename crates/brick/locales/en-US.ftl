@@ -523,7 +523,6 @@ anim-frame-unreadable = Could not show frame { $frame }
 anim-preparing = Preparing playback  { $done } / { $total }
 anim-no-live-view = No live view
 anim-no-live-view-detail = Choose a camera on the Cinematography tab.
-anim-tag-frame = FRAME { $frame } / { $total }
 anim-tag-hold = HOLD
 anim-tag-capturing = CAPTURING
 anim-tag-inserts-at = INSERTS AT { $frame }

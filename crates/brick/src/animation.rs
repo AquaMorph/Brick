@@ -1478,12 +1478,14 @@ impl AnimationTab {
                         }
                     }
                 }
-                let mut label = t!("anim-tag-frame", frame = index + 1, total = frames.len());
                 if index > 0 && frames[index - 1] == number {
-                    label.push_str("  ·  ");
-                    label.push_str(&t!("anim-tag-hold"));
+                    tag(
+                        ui.painter(),
+                        area,
+                        &t!("anim-tag-hold"),
+                        Color32::from_black_alpha(200),
+                    );
                 }
-                tag(ui.painter(), area, &label, Color32::from_black_alpha(200));
             }
         }
     }
