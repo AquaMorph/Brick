@@ -41,7 +41,7 @@ fn hierarchy_round_trips_through_disk() {
     drop(project);
     let reopened = Project::open(&root).unwrap();
     assert_eq!(reopened.name(), "Film");
-    assert_eq!(reopened.frame_rate().fps(), 12);
+    assert_eq!(reopened.frame_rate().fps(), 24);
     assert_eq!(reopened.scenes()[0].name(), "Scene One");
     assert_eq!(reopened.scenes()[0].notes(), "Opening");
     let shot = reopened.shot(shot).unwrap();
@@ -59,9 +59,9 @@ fn frame_rate_change_is_saved_and_leaves_frames_alone() {
     let shot = project.add_shot(scene, "Shot").unwrap();
     let take = project.add_take(shot).unwrap();
     let frames = project.take(take).unwrap().frames().to_vec();
-    assert_eq!(project.frame_rate().fps(), 12);
+    assert_eq!(project.frame_rate().fps(), 24);
 
-    let rate = FrameRate::try_from(24).unwrap();
+    let rate = FrameRate::try_from(12).unwrap();
     project.set_frame_rate(rate).unwrap();
     assert_eq!(project.frame_rate(), rate);
     let root = project.root().to_owned();

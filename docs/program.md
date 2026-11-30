@@ -32,7 +32,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 - **P1** — A project is organized as Project > Scene > Shot > Take > Frames.
 - **P2** — The project picker lists recent projects and has actions to create a new project and open an existing one. It is shown on first launch, when R9 cannot open the last project, and after Close Project (F8).
-- **P3** — Creating a project asks for a name, a save location, and a frame rate (W1). The default frame rate is 12 fps. The frame rate can be changed later in project settings (F20).
+- **P3** — Creating a project asks for a name, a save location, and a frame rate (W1). The default frame rate is 24 fps. The frame rate can be changed later in project settings (F20).
 - **P4** — The project directory is laid out as follows. Each level of the hierarchy (P1) is a directory containing a human readable config file describing that level.
 
   ```

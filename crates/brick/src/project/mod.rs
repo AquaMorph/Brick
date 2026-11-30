@@ -100,9 +100,9 @@ impl FrameRate {
 }
 
 impl Default for FrameRate {
-    /// 12 fps (P3).
+    /// 24 fps (P3).
     fn default() -> Self {
-        FrameRate(12)
+        FrameRate(24)
     }
 }
 
