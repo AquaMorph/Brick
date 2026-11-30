@@ -1,6 +1,7 @@
-//! The scenes the simulated camera draws (C9). Each scene is a still
-//! background, drawn once for each exposure, and something that moves over
-//! it, drawn every frame, so animating and onion skinning can be tried out.
+//! The scenes the simulated camera draws (C9), in a surrealist style, and
+//! art deco apart from the neon city. Each scene is a still background,
+//! drawn once for each exposure, and something that moves over it, drawn
+//! every frame, so animating and onion skinning can be tried out.
 
 use std::f32::consts::TAU;
 
@@ -8,14 +9,15 @@ use std::f32::consts::TAU;
 /// so the camera list switches between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
-    /// Brick blocks and a focus target on a table, with a ball rolling
-    /// along it.
+    /// Stepped towers, a melting clock, and a floating focus target on an
+    /// endless checkerboard at sunset, with a ball rolling across it.
     Tabletop,
-    /// A rainy city at night, lit by neon signs, with a hover car flying
-    /// through it.
+    /// A rainy city at night under a huge moon, lit by neon signs, with men
+    /// in bowler hats hanging in the air and a hover car flying through it.
     NeonCity,
-    /// A grey studded moon base under a starry sky, with a blue and grey
-    /// spaceship flying over it.
+    /// A grey studded moon base under a starry sky, with a floating rock, a
+    /// monorail running through it, and a blue and grey spaceship flying
+    /// over it.
     MoonBase,
 }
 
@@ -65,6 +67,7 @@ impl Scene {
             }
             Scene::MoonBase => {
                 draw_beacon(canvas, time);
+                draw_monorail(canvas, time);
                 draw_spaceship(canvas, time);
             }
         }
@@ -85,6 +88,8 @@ enum Paint {
     Solid([f32; 3]),
     /// Adds linear light to the pixel, for glows, beams, and rain.
     Light([f32; 3]),
+    /// Darkens the pixel by a factor, for shadows.
+    Shade(f32),
 }
 
 impl Canvas<'_> {
@@ -103,6 +108,12 @@ impl Canvas<'_> {
             Paint::Light(light) => {
                 for (channel, add) in pixel.iter_mut().zip(light) {
                     let linear = (*channel as f32 / 255.0).powf(2.2) + add * self.gain;
+                    *channel = (linear.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+                }
+            }
+            Paint::Shade(by) => {
+                for channel in &mut pixel[..3] {
+                    let linear = (*channel as f32 / 255.0).powf(2.2) * by;
                     *channel = (linear.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
                 }
             }
@@ -163,6 +174,12 @@ fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + b[i])
 }
 
+/// Eases from 0 at `from` to 1 at `to`.
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Where something swinging from side to side is at `time`, and which way it
 /// faces.
 fn swing(time: f32, centre: f32, reach: f32, speed: f32) -> (f32, f32) {
@@ -175,11 +192,76 @@ fn swing(time: f32, centre: f32, reach: f32, speed: f32) -> (f32, f32) {
     (x, facing)
 }
 
+// Art deco
+
+/// The gold of the art deco trim on every scene.
+const GOLD: [f32; 3] = [0.80, 0.56, 0.16];
+
+/// The half width of a stepped art deco tower `above` its base, with the
+/// tier it is in (0 at the base), or `None` above its top. The tower is
+/// `rise` high and `half` wide each side at its base, and sets back twice on
+/// the way up.
+fn setback(above: f32, rise: f32, half: f32) -> Option<(usize, f32)> {
+    let t = above / rise;
+    if !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    let tier = TIERS.iter().position(|&top| t <= top).unwrap_or(2);
+    Some((tier, half * [1.0, 0.72, 0.45][tier]))
+}
+
+/// Where each tier of a stepped tower ends, as a share of its height.
+const TIERS: [f32; 3] = [0.55, 0.8, 1.0];
+
+/// A stepped art deco tower in `color`, `dx` across from its middle and
+/// `above` its base: fluted walls lit from the left, a gold ledge at each
+/// setback, gold chevrons around its top tier, and a gold spire.
+fn deco_tower(dx: f32, above: f32, half: f32, rise: f32, color: [f32; 3]) -> Option<[f32; 3]> {
+    let spire = 0.18 * rise;
+    if (rise..rise + spire).contains(&above) {
+        let width = 0.08 * half * (1.0 - (above - rise) / spire);
+        return (dx.abs() < width).then(|| scale(GOLD, if dx < 0.0 { 1.0 } else { 0.6 }));
+    }
+    let (tier, width) = setback(above, rise, half)?;
+    if dx.abs() >= width {
+        return None;
+    }
+    let lit = 1.0 - 0.3 * dx / width;
+    let to_ledge = TIERS[tier] * rise - above;
+    if to_ledge < 0.05 * half {
+        return Some(scale(GOLD, lit));
+    }
+    if tier == 2 {
+        let chevron = ((dx.abs() + to_ledge) / (0.25 * half)).fract();
+        if chevron < 0.3 {
+            return Some(scale(GOLD, 0.8 * lit));
+        }
+    }
+    let groove = (dx / (0.14 * half) + 0.5).rem_euclid(1.0) < 0.2;
+    Some(scale(color, lit * if groove { 0.55 } else { 1.0 }))
+}
+
 // Tabletop
 
+/// Where the checkerboard meets the sky.
+const BOARD: f32 = 0.62;
+const TARGET: (f32, f32) = (0.5, 0.30);
+/// The towers on the board: middle across (a share of the width), base,
+/// half width, height, and color.
+const TOWERS: [(f32, f32, f32, f32, [f32; 3]); 3] = [
+    (0.20, 0.80, 0.085, 0.36, [0.42, 0.08, 0.05]),
+    (0.38, 0.72, 0.045, 0.17, [0.62, 0.45, 0.08]),
+    (0.78, 0.76, 0.075, 0.30, [0.06, 0.14, 0.40]),
+];
+
+/// A floating focus target over an endless checkerboard at dusk, with
+/// stepped towers casting long shadows towards the camera and a clock
+/// melting over a ledge.
 fn tabletop(u: f32, v: f32, aspect: f32) -> [f32; 3] {
-    // Focus target: a star of alternating wedges, fine at the center.
-    let (dx, dy) = ((u - 0.5) * aspect, v - 0.38);
+    let x = u * aspect;
+    // Focus target: a star of alternating wedges, fine at the center, in a
+    // gold ring.
+    let (dx, dy) = (x - TARGET.0 * aspect, v - TARGET.1);
     let r = (dx * dx + dy * dy).sqrt();
     if r < 0.13 {
         let wedge = ((dy.atan2(dx) / TAU + 0.5) * 48.0) as u32;
@@ -192,47 +274,147 @@ fn tabletop(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     if r < 0.135 {
         return [0.03; 3];
     }
+    if r < 0.15 {
+        return scale(GOLD, 0.9 - 2.0 * (dx + dy) / r * 0.2);
+    }
 
-    // Blocks standing on the table.
-    let blocks = [
-        (0.12, 0.30, 0.48, [0.42, 0.08, 0.05]),
-        (0.70, 0.86, 0.54, [0.08, 0.16, 0.42]),
-        (0.32, 0.40, 0.60, [0.62, 0.48, 0.06]),
-    ];
-    for (left, right, top, color) in blocks {
-        if (left..right).contains(&u) && (top..0.70).contains(&v) {
-            let row = ((v - top) / 0.04) as u32;
-            let offset = if row.is_multiple_of(2) { 0.0 } else { 0.03 };
-            let mortar = (v - top) % 0.04 < 0.004 || (u - left + offset) % 0.06 < 0.004;
-            return if mortar { [0.25, 0.24, 0.22] } else { color };
+    // The clock hangs off the red tower's first ledge.
+    let (centre, base, half, rise, _) = TOWERS[0];
+    let ledge = (centre * aspect + half, base - TIERS[0] * rise);
+    if let Some(color) = melting_clock(x - ledge.0, v - ledge.1) {
+        return color;
+    }
+    for (centre, base, half, rise, color) in TOWERS {
+        if let Some(color) = deco_tower(x - centre * aspect, base - v, half, rise, color) {
+            return color;
         }
     }
-
-    if v >= 0.70 {
-        // A checkered table top.
-        let check = ((u * 16.0) as u32 + ((v - 0.70) * 24.0) as u32).is_multiple_of(2);
-        return if check {
-            [0.36, 0.22, 0.12]
-        } else {
-            [0.30, 0.18, 0.10]
-        };
+    let sun = 0.5 * aspect;
+    if v < BOARD {
+        return dusk_sky(x, v, sun);
     }
-    // The back wall, lit from above.
-    let light = 0.30 - v * 0.15;
-    [light, light * 0.97, light * 0.92]
+    board(x, v, aspect, sun)
 }
 
-/// A green ball that rolls along the table.
+/// A dusk sky with a gold sun setting on the horizon, its rays fanning out
+/// across the sky, and a few clouds.
+fn dusk_sky(x: f32, v: f32, sun: f32) -> [f32; 3] {
+    let clouds = [(0.18, 0.16, 1.0), (1.28, 0.09, 0.8), (0.95, 0.50, 0.6)];
+    for (cx, cy, size) in clouds {
+        if let Some(color) = cloud((x - cx) / size, (v - cy) / size) {
+            return color;
+        }
+    }
+    let (dx, dy) = (x - sun, BOARD - v);
+    let r = (dx * dx + dy * dy).sqrt();
+    if r < 0.09 {
+        return mix([1.0, 0.85, 0.55], GOLD, r / 0.09);
+    }
+    let t = (v / BOARD).clamp(0.0, 1.0);
+    let mut sky = mix([0.01, 0.03, 0.05], [0.55, 0.30, 0.16], t * t);
+    let ray = ((dy.atan2(dx) / std::f32::consts::PI * 24.0) as i32).rem_euclid(2) == 0;
+    if ray {
+        sky = add(sky, scale(GOLD, 0.12 * (-r * 2.0).exp()));
+    }
+    add(sky, scale(GOLD, 0.2 * (-r * 7.0).exp()))
+}
+
+/// A puffy cloud lit pink from below by the sun, `dx`, `dy` from its middle.
+fn cloud(dx: f32, dy: f32) -> Option<[f32; 3]> {
+    let puffs = [
+        (-0.05, 0.0, 0.032),
+        (0.0, -0.016, 0.044),
+        (0.05, -0.002, 0.03),
+    ];
+    let inside = dy < 0.018
+        && puffs
+            .iter()
+            .any(|(px, py, r)| (dx - px).powi(2) + (dy - py).powi(2) < r * r);
+    inside.then(|| mix([0.30, 0.26, 0.30], [0.70, 0.45, 0.35], (dy + 0.06) / 0.08))
+}
+
+/// The endless checkerboard, fading into the haze at the horizon, with the
+/// towers' shadows stretching towards the camera from the low sun.
+fn board(x: f32, v: f32, aspect: f32, sun: f32) -> [f32; 3] {
+    let away = 1.0 / (v - BOARD).max(1e-4);
+    let across = (x - 0.5 * aspect) * away;
+    let check = ((across * 2.0).floor() as i32 + (away * 2.0).floor() as i32).rem_euclid(2) == 0;
+    let square = if check {
+        [0.015, 0.015, 0.02]
+    } else {
+        [0.55, 0.48, 0.36]
+    };
+    // Squares too small to draw blur into grey, then into the haze.
+    let near = mix(square, [0.28, 0.25, 0.19], smoothstep(6.0, 16.0, away));
+    let glow = scale(GOLD, 0.5 * (-(x - sun).abs() * 5.0).exp());
+    let haze = add([0.50, 0.30, 0.17], glow);
+    let mut color = mix(near, haze, smoothstep(3.0, 40.0, away));
+
+    for (centre, base, half, rise, _) in TOWERS {
+        if v <= base || v - base > 0.8 * rise {
+            continue;
+        }
+        let along = (base - BOARD) / (v - BOARD);
+        let at_base = sun + (x - sun) * along;
+        if (at_base - centre * aspect).abs() < half {
+            color = scale(color, 0.2);
+        }
+    }
+    color
+}
+
+/// A clock face melting over a ledge, `dx`, `dy` from where it rests on the
+/// corner.
+fn melting_clock(dx: f32, dy: f32) -> Option<[f32; 3]> {
+    let r = 0.042;
+    let (x, y) = (dx / r, dy / r);
+    // It sags down past the corner and lies flatter on the ledge.
+    let droop = 1.0 + 2.2 * smoothstep(-0.1, 1.0, x);
+    let y = if y > 0.0 { y / droop } else { y * 1.6 };
+    let d = (x * x + y * y).sqrt();
+    if d >= 1.0 {
+        return None;
+    }
+    if d > 0.86 {
+        return Some(scale(GOLD, 0.9 - 0.3 * y));
+    }
+    let hand = |angle: f32, length: f32, width: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let along = x * cos + y * sin;
+        (0.0..length).contains(&along) && (x * sin - y * cos).abs() < width
+    };
+    if hand(-2.0, 0.75, 0.05) || hand(0.6, 0.5, 0.08) {
+        return Some([0.02, 0.02, 0.025]);
+    }
+    let tick = ((y.atan2(x) / TAU * 12.0).rem_euclid(1.0) - 0.5).abs() > 0.42;
+    if d > 0.66 && tick {
+        return Some([0.05, 0.04, 0.03]);
+    }
+    Some(scale([0.78, 0.70, 0.52], 1.0 - 0.15 * y.max(0.0)))
+}
+
+/// A ball with gold and red rays rolling along the board, turning as it
+/// rolls, over its shadow.
 fn draw_ball(canvas: &mut Canvas, time: f32) {
-    let centre = (0.5 + 0.32 * (time * 0.8).sin(), 0.64);
-    canvas.sprite(centre, 0.06, 1.0, (1.0, 1.0), |x, y| {
-        let lit = x + y < 0.0;
-        let color = if lit {
-            [0.10, 0.45, 0.12]
-        } else {
-            [0.04, 0.18, 0.05]
-        };
-        (x * x + y * y <= 1.0).then_some(Paint::Solid(color))
+    let aspect = canvas.width as f32 / canvas.height as f32;
+    let radius = 0.06;
+    let across = 0.5 + 0.32 * (time * 0.8).sin();
+    let turn = across * aspect / radius;
+    canvas.sprite((across, 0.86), radius, 1.0, (1.2, 1.3), |x, y| {
+        let d = x * x + y * y;
+        if d > 1.0 {
+            let shadow = (x / 1.1).powi(2) + ((y - 0.95) / 0.2).powi(2);
+            return (shadow < 1.0).then_some(Paint::Shade(0.3 + 0.5 * shadow));
+        }
+        let z = (1.0 - d).sqrt();
+        let light = (-0.5 * x - 0.6 * y + 0.62 * z).max(0.0);
+        let ray = ((y.atan2(x) - turn) / TAU * 10.0).rem_euclid(1.0) < 0.5;
+        let color = if ray { GOLD } else { [0.45, 0.05, 0.04] };
+        let shine = light.powi(24) * 0.8;
+        Some(Paint::Solid(add(
+            scale(color, 0.15 + 0.85 * light),
+            [shine; 3],
+        )))
     });
 }
 
@@ -241,12 +423,15 @@ fn draw_ball(canvas: &mut Canvas, time: f32) {
 /// Where the street meets the buildings.
 const STREET: f32 = 0.80;
 const NEAR_TOWER: f32 = 0.11;
+const FAR_TOWER: f32 = 0.045;
 const NEON: [[f32; 3]; 4] = [
     [0.95, 0.08, 0.55],
     [0.08, 0.75, 0.95],
     [0.95, 0.12, 0.08],
     [0.90, 0.45, 0.85],
 ];
+/// The moon hanging low and huge over the city: across, down, and radius.
+const CITY_MOON: (f32, f32, f32) = (0.55, 0.26, 0.15);
 
 fn neon_city(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     let x = u * aspect;
@@ -307,36 +492,92 @@ fn skyline(x: f32, v: f32) -> [f32; 3] {
         }
     }
 
-    let base = if has_near_tower(column) && v >= near_top(column) {
-        // A near tower, dark with a few cold windows.
-        let wx = (x / 0.012).floor() as i32;
-        let wy = (v / 0.018).floor() as i32;
-        let in_window = (x / 0.012).fract() < 0.55 && (v / 0.018).fract() < 0.5;
-        if in_window && hash(wx, wy) > 0.9 {
-            [0.10, 0.13, 0.16]
-        } else {
-            [0.010, 0.010, 0.014]
-        }
-    } else {
-        let far = (x / 0.045).floor() as i32;
-        let top = 0.16 + 0.32 * hash(far, 11);
-        if v >= top {
-            // A far tower in the smog, with warm windows.
-            let wx = (x / 0.006).floor() as i32;
-            let wy = (v / 0.010).floor() as i32;
-            let in_window = (x / 0.006).fract() < 0.6 && (v / 0.010).fract() < 0.55;
-            if in_window && hash(wx, wy) > 0.82 {
-                [0.20, 0.12, 0.05]
-            } else {
-                [0.030, 0.026, 0.032]
-            }
-        } else {
-            // A night sky, orange with smog towards the horizon.
-            let t = (v / 0.6).clamp(0.0, 1.0);
-            mix([0.004, 0.006, 0.012], [0.12, 0.05, 0.025], t * t)
-        }
-    };
+    let base = near_tower(column, x, v)
+        .or_else(|| bowler_man(x, v))
+        .or_else(|| far_tower(x, v))
+        .unwrap_or_else(|| night_sky(x, v));
     add(base, glow)
+}
+
+/// A near tower, dark with a few cold windows.
+fn near_tower(column: i32, x: f32, v: f32) -> Option<[f32; 3]> {
+    if !has_near_tower(column) || v < near_top(column) {
+        return None;
+    }
+    let wx = (x / 0.012).floor() as i32;
+    let wy = (v / 0.018).floor() as i32;
+    let in_window = (x / 0.012).fract() < 0.55 && (v / 0.018).fract() < 0.5;
+    Some(if in_window && hash(wx, wy) > 0.9 {
+        [0.10, 0.13, 0.16]
+    } else {
+        [0.010, 0.010, 0.014]
+    })
+}
+
+/// A far tower in the smog, with warm windows.
+fn far_tower(x: f32, v: f32) -> Option<[f32; 3]> {
+    let far = (x / FAR_TOWER).floor() as i32;
+    if v < 0.16 + 0.32 * hash(far, 11) {
+        return None;
+    }
+    let wx = (x / 0.006).floor() as i32;
+    let wy = (v / 0.010).floor() as i32;
+    let in_window = (x / 0.006).fract() < 0.6 && (v / 0.010).fract() < 0.55;
+    Some(if in_window && hash(wx, wy) > 0.82 {
+        [0.20, 0.12, 0.05]
+    } else {
+        [0.030, 0.026, 0.032]
+    })
+}
+
+/// Men in overcoats and bowler hats hanging still in the air over the city,
+/// lit from below by its glow.
+fn bowler_man(x: f32, v: f32) -> Option<[f32; 3]> {
+    let cell = 0.08;
+    let (cx, cy) = ((x / cell).floor() as i32, (v / cell).floor() as i32);
+    if v > 0.62 || hash(cx + 300, cy) < 0.72 {
+        return None;
+    }
+    let size = 0.03 * (0.6 + 0.4 * hash(cx, cy + 300));
+    let mx = (cx as f32 + 0.3 + 0.4 * hash(cx + 301, cy)) * cell;
+    let my = (cy as f32 + 0.3 + 0.4 * hash(cx, cy + 301)) * cell;
+    let (px, py) = ((x - mx) / size, (v - my) / size);
+    let crown = px.abs() < 0.17 && (-0.52..-0.36).contains(&py);
+    let brim = px.abs() < 0.27 && (-0.37..-0.32).contains(&py);
+    let head = px * px + (py + 0.23).powi(2) < 0.1 * 0.1;
+    let coat = (-0.14..0.5).contains(&py) && px.abs() < 0.18 + 0.08 * (py + 0.14);
+    (crown || brim || head || coat).then(|| {
+        let lit = ((py + 0.5) / 1.0).clamp(0.0, 1.0);
+        let face = if head { [0.12, 0.07, 0.05] } else { [0.0; 3] };
+        add(mix([0.012, 0.012, 0.016], [0.09, 0.04, 0.035], lit), face)
+    })
+}
+
+/// A night sky, orange with smog towards the horizon, with a huge pale moon
+/// low in it.
+fn night_sky(x: f32, v: f32) -> [f32; 3] {
+    let t = (v / 0.6).clamp(0.0, 1.0);
+    let sky = mix([0.004, 0.006, 0.012], [0.12, 0.05, 0.025], t * t);
+    let (mx, my, radius) = CITY_MOON;
+    let (dx, dy) = (x - mx, v - my);
+    let r = (dx * dx + dy * dy).sqrt();
+    if r < radius {
+        // Thin clouds drifting across its face.
+        let streak = ((dy / radius * 6.0 + 0.5 * (dx / radius * 3.0).sin()).fract() - 0.5).abs();
+        let crater = [
+            (-0.05, -0.04, 0.03),
+            (0.04, 0.03, 0.04),
+            (0.06, -0.07, 0.02),
+        ]
+        .iter()
+        .any(|(cx, cy, cr)| (dx - cx).powi(2) + (dy - cy).powi(2) < cr * cr);
+        let face = scale([0.62, 0.56, 0.42], if crater { 0.82 } else { 1.0 });
+        return mix(face, sky, (0.6 - streak * 2.0).clamp(0.0, 0.6));
+    }
+    add(
+        sky,
+        scale([0.30, 0.24, 0.16], 0.4 * (-(r - radius) * 18.0).exp()),
+    )
 }
 
 /// A hover car crossing the city with its headlights on.
@@ -425,10 +666,24 @@ const CRATERS: [(f32, f32, f32); 4] = [
     (-0.32, 1.30, 0.15),
     (0.40, 1.60, 0.22),
 ];
+/// The top of the monorail's beam.
+const TRACK: f32 = 0.43;
+const TRACK_DEPTH: f32 = 0.03;
+/// Where the monorail's pylons stand on the ground.
+const PYLON_FOOT: f32 = 0.68;
+/// The pylons, across as a share of the width.
+const PYLONS: [f32; 3] = [0.10, 0.56, 0.94];
+const BASE_BLUE: [f32; 3] = [0.03, 0.08, 0.38];
+const BASE_GREY: [f32; 3] = [0.28, 0.28, 0.30];
+/// The yellow see-through canopies and doors of the base.
+const CANOPY: [f32; 3] = [0.70, 0.48, 0.04];
 
 fn moon_base(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     let x = u * aspect;
     if let Some(color) = base_buildings(x, v, aspect) {
+        return color;
+    }
+    if let Some(color) = monorail_track(x, v, aspect) {
         return color;
     }
     if v >= HORIZON {
@@ -438,6 +693,9 @@ fn moon_base(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     let hill = HORIZON - 0.015 - 0.02 * (0.5 + 0.5 * (x * 9.0).sin() * (x * 3.7).cos());
     if v >= hill {
         return [0.07, 0.07, 0.075];
+    }
+    if let Some(color) = floating_rock(x - 0.16 * aspect, v - 0.20) {
+        return color;
     }
     if let Some(color) = ringed_planet(x - 0.8 * aspect, v - 0.18) {
         return color;
@@ -482,7 +740,7 @@ fn ground(x: f32, v: f32) -> [f32; 3] {
 
 /// The dome, antenna, and radar dish of the base, in front of the ground.
 fn base_buildings(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
-    // The dome.
+    // The dome, ribbed like a sunburst, with gold trim on its blue band.
     let (dx, dy) = (x - 0.3 * aspect, v - 0.74);
     let radius = 0.13;
     if dy <= 0.0 && dx * dx + dy * dy < radius * radius {
@@ -490,19 +748,39 @@ fn base_buildings(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
         let height = -dy / radius;
         if dx.abs() < 0.25 * radius && height < 0.32 {
             // A yellow see-through door.
-            return Some(scale([0.75, 0.52, 0.04], 0.8));
+            return Some(scale(CANOPY, 0.8));
+        }
+        if (0.36..0.38).contains(&height) || (0.52..0.54).contains(&height) {
+            return Some(scale(GOLD, shade + 0.2));
         }
         if (0.38..0.52).contains(&height) {
-            return Some(scale([0.04, 0.10, 0.42], shade));
+            return Some(scale(BASE_BLUE, shade));
         }
-        return Some(scale([0.34, 0.34, 0.36], shade));
+        let across = dx / (radius * radius - dy * dy).sqrt();
+        let rib = (across.asin() / std::f32::consts::PI * 14.0).rem_euclid(1.0) < 0.12;
+        return Some(scale(
+            [0.34, 0.34, 0.36],
+            shade * if rib { 0.7 } else { 1.0 },
+        ));
     }
     if (0.0..0.015).contains(&dy) && dx.abs() < radius {
         return Some([0.08, 0.08, 0.09]);
     }
-    // The antenna on top of the dome.
-    if dx.abs() < 0.0035 && (-radius - 0.08..-radius).contains(&dy) {
-        return Some([0.30, 0.30, 0.32]);
+    // The antenna on top of the dome, stepped at its foot.
+    let above = -dy - radius;
+    let width = if above < 0.012 {
+        0.014
+    } else if above < 0.022 {
+        0.008
+    } else {
+        0.0035
+    };
+    if dx.abs() < width && (0.0..0.08).contains(&above) {
+        return Some(if above < 0.022 {
+            scale(GOLD, 0.7)
+        } else {
+            [0.30, 0.30, 0.32]
+        });
     }
 
     // The radar dish, a bowl turned up to the sky on a pole.
@@ -520,11 +798,85 @@ fn base_buildings(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
     None
 }
 
+/// The monorail's raised grey beam, running across the base on fluted
+/// pylons that flare out to carry it.
+fn monorail_track(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
+    let beam_bottom = TRACK + TRACK_DEPTH;
+    if (TRACK..beam_bottom).contains(&v) {
+        let t = (v - TRACK) / TRACK_DEPTH;
+        let color = if t < 0.15 {
+            [0.45, 0.45, 0.47]
+        } else if (0.45..0.6).contains(&t) {
+            [0.10, 0.10, 0.11]
+        } else if t > 0.85 {
+            [0.14, 0.14, 0.15]
+        } else {
+            BASE_GREY
+        };
+        // The joins between the beam's sections.
+        let join = (x / 0.16).rem_euclid(1.0) < 0.015;
+        return Some(scale(color, if join { 0.5 } else { 1.0 }));
+    }
+    let below = v - beam_bottom;
+    if !(0.0..PYLON_FOOT - beam_bottom).contains(&below) {
+        return None;
+    }
+    for pylon in PYLONS {
+        let dx = x - pylon * aspect;
+        let flare = (1.0 - below / 0.03).max(0.0);
+        let foot = v > PYLON_FOOT - 0.012;
+        let half = if foot {
+            0.02
+        } else {
+            0.008 + below * 0.02 + 0.022 * flare * flare
+        };
+        if dx.abs() < half {
+            if foot || flare > 0.9 {
+                return Some(scale(GOLD, 0.6 - 0.2 * dx / half));
+            }
+            let groove = (dx / half * 2.0 + 0.5).rem_euclid(1.0) < 0.2;
+            let lit = 1.0 + 0.4 * dx / half;
+            return Some(scale(BASE_GREY, lit * if groove { 0.6 } else { 1.0 }));
+        }
+    }
+    None
+}
+
+/// A boulder floating in the sky with a little stepped tower on it.
+fn floating_rock(dx: f32, dy: f32) -> Option<[f32; 3]> {
+    if let Some(color) = deco_tower(dx - 0.012, -0.028 - dy, 0.02, 0.07, BASE_BLUE) {
+        return Some(color);
+    }
+    if dy < -0.028 {
+        return None;
+    }
+    let ex = dx / 0.075;
+    let ey = dy / if dy > 0.0 { 0.10 } else { 0.05 };
+    let angle = ey.atan2(ex);
+    let rough = 1.0 + 0.08 * (7.0 * angle).sin() + 0.05 * (17.0 * angle + 1.0).sin();
+    if ex * ex + ey * ey >= rough * rough {
+        return None;
+    }
+    // Lit by the ringed planet to its right, with cracks running down it.
+    let crack = ((ex * 3.0 + ey * 1.5).sin() * 2.0 + ey * 6.0).sin().abs() < 0.06;
+    let lit = (0.45 + 0.45 * ex - 0.25 * ey).clamp(0.08, 1.0);
+    Some(scale(
+        [0.34, 0.30, 0.26],
+        lit * if crack { 0.5 } else { 1.0 },
+    ))
+}
+
 fn ringed_planet(dx: f32, dy: f32) -> Option<[f32; 3]> {
     let radius = 0.08;
     let (ex, ey) = (dx / 0.17, dy / 0.035);
-    let ring = (0.7..1.0).contains(&(ex * ex + ey * ey));
-    let ring_color = [0.22, 0.19, 0.15];
+    let q = ex * ex + ey * ey;
+    let ring = (0.55..1.0).contains(&q);
+    // Rings in bands of gold and cream.
+    let ring_color = if ((q * 9.0) as i32).rem_euclid(2) == 0 {
+        scale(GOLD, 0.4)
+    } else {
+        [0.24, 0.21, 0.16]
+    };
     if ring && dy > 0.0 {
         return Some(ring_color);
     }
@@ -583,15 +935,76 @@ fn draw_beacon(canvas: &mut Canvas, time: f32) {
     });
 }
 
+/// A two car blue and grey monorail with yellow see-through windows,
+/// running back and forth along its beam, riding on top of it with its
+/// bogies wrapped around it.
+fn draw_monorail(canvas: &mut Canvas, time: f32) {
+    let (x, facing) = swing(time, 0.5, 0.55, 0.22);
+    // The beam is 0.8 sprite units deep.
+    canvas.sprite((x, TRACK), TRACK_DEPTH / 0.8, facing, (4.8, 1.8), |x, y| {
+        let end = x.abs();
+        // The headlight's glow ahead of the front car.
+        if x > 4.0 {
+            let d = ((x - 4.0) / 0.8).powi(2) + ((y + 0.35) / 0.3).powi(2);
+            return (d < 1.0).then(|| Paint::Light(scale([0.5, 0.45, 0.3], 1.0 - d)));
+        }
+        if end >= 4.0 {
+            return None;
+        }
+        // The bogies wrapped around the beam under each car.
+        if y >= 0.0 {
+            let bogie = (0.5..1.6).contains(&end) || (2.5..3.6).contains(&end);
+            return (bogie && y < 0.6).then_some(Paint::Solid([0.16, 0.16, 0.17]));
+        }
+        if end < 0.1 {
+            return ((-0.9..-0.3).contains(&y)).then_some(Paint::Solid([0.08, 0.08, 0.09]));
+        }
+        // Each car's outer end slopes down to its windscreen.
+        let top = -1.6 + (end - 2.9).max(0.0) / 1.1 * 1.0;
+        if y < top {
+            return None;
+        }
+        if end > 3.85 && (-0.45..-0.25).contains(&y) {
+            let lamp = if x > 0.0 {
+                [1.0, 0.95, 0.80]
+            } else {
+                [1.0, 0.06, 0.04]
+            };
+            return Some(Paint::Solid(lamp));
+        }
+        if end > 2.9 && y < top + 0.9 {
+            let glint = (y - top - 0.3).abs() < 0.06;
+            return Some(Paint::Solid(if glint {
+                [0.95, 0.85, 0.40]
+            } else {
+                CANOPY
+            }));
+        }
+        if y < -1.35 {
+            return Some(Paint::Solid([0.40, 0.40, 0.42]));
+        }
+        let window = ((end - 0.3) / 0.7).fract() < 0.6 && end < 2.7 && end > 0.3;
+        if (-1.25..-0.85).contains(&y) && window {
+            return Some(Paint::Solid(CANOPY));
+        }
+        if y > -0.25 {
+            return Some(Paint::Solid(BASE_GREY));
+        }
+        if (-0.75..-0.68).contains(&y) {
+            return Some(Paint::Solid(scale(GOLD, 0.8)));
+        }
+        Some(Paint::Solid(BASE_BLUE))
+    });
+}
+
 /// A blue and grey spaceship with a yellow see-through canopy, flying back
 /// and forth over the base.
 fn draw_spaceship(canvas: &mut Canvas, time: f32) {
     let (x, facing) = swing(time, 0.5, 0.36, 0.4);
-    let y = 0.30 + 0.08 * (time * 0.8).sin();
+    let y = 0.24 + 0.07 * (time * 0.8).sin();
     let flame = 0.75 + 0.25 * (time * 37.0).sin();
     let blink = (time * 2.5).fract() < 0.4;
-    let blue = [0.03, 0.08, 0.38];
-    let grey = [0.28, 0.28, 0.30];
+    let (blue, grey) = (BASE_BLUE, BASE_GREY);
     canvas.sprite((x, y), 0.06, facing, (2.8, 0.8), |x, y| {
         // The canopy over the front of the hull.
         let (cx, cy) = ((x - 0.5) / 0.45, (y + 0.25) / 0.28);
@@ -600,7 +1013,7 @@ fn draw_spaceship(canvas: &mut Canvas, time: f32) {
             return Some(Paint::Solid(if glint {
                 [0.95, 0.85, 0.40]
             } else {
-                [0.70, 0.48, 0.04]
+                CANOPY
             }));
         }
         if (-1.4..1.0).contains(&x) && (-0.25..0.25).contains(&y) {
