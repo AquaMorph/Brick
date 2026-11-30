@@ -52,6 +52,15 @@ pub enum Icon {
     Capture,
     /// A frame divided in thirds, for composition guides.
     Guides,
+    /// A clapperboard whose board is a toy brick, for the Direct tab (W3).
+    Clapperboard,
+    /// A camera body with a lens, for the Cinematography tab (W4).
+    Camera,
+    /// A ball landing on the ground at the end of a dashed bounce, for the
+    /// Animation tab (W5).
+    BouncingBall,
+    /// An arrow rising out of a tray, for the Export tab (W6).
+    Export,
     /// A chevron pointing down, to fold a panel away.
     Collapse,
     /// A chevron pointing up, to bring a folded panel back.
@@ -178,6 +187,64 @@ impl Icon {
                         thin,
                     );
                 }
+            }
+            Icon::Clapperboard => {
+                // A toy brick with a row of studs for the board.
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                let body = Rect::from_min_max(p(-0.4, -0.02), p(0.4, 0.42));
+                painter.rect_stroke(body, 0.0, outline, egui::StrokeKind::Inside);
+                for x in [-0.2, 0.0, 0.2] {
+                    painter.circle_filled(p(x, 0.2), side * 0.075, color);
+                }
+                // The clapper, three blocks tilted open about a hinge at the
+                // left. A point is given along the clapper and up from its
+                // hinge.
+                let hinge = p(-0.4, -0.08);
+                let (sin, cos) = (-0.22f32).sin_cos();
+                let clapper = |along: f32, up: f32| {
+                    let (x, y) = (along * side, -up * side);
+                    hinge + Vec2::new(x * cos - y * sin, x * sin + y * cos)
+                };
+                for along in [0.0, 0.28, 0.56] {
+                    let block = vec![
+                        clapper(along, 0.0),
+                        clapper(along + 0.24, 0.0),
+                        clapper(along + 0.24, 0.18),
+                        clapper(along, 0.18),
+                    ];
+                    painter.add(Shape::convex_polygon(block, color, Stroke::NONE));
+                }
+            }
+            Icon::Camera => {
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                let body = Rect::from_min_max(p(-0.42, -0.16), p(0.42, 0.32));
+                painter.rect_stroke(body, 0.0, outline, egui::StrokeKind::Inside);
+                // The viewfinder hump on top.
+                let hump = [(-0.18, -0.15), (-0.1, -0.32), (0.1, -0.32), (0.18, -0.15)];
+                let hump = hump.iter().map(|&(x, y)| p(x, y)).collect();
+                painter.add(Shape::convex_polygon(hump, color, Stroke::NONE));
+                painter.circle_stroke(p(0.0, 0.08), side * 0.15, outline);
+            }
+            Icon::BouncingBall => {
+                let thin = Stroke::new(stroke.width * 0.6, color);
+                painter.line_segment([p(-0.44, 0.36), p(0.44, 0.36)], thin);
+                // The path of the last bounce, from the ground at the left
+                // up and down to the ball.
+                let height = |x: f32| 0.22 - 0.58 * (1.0 - ((x + 0.05) / 0.35).powi(2));
+                let steps = 24;
+                let path: Vec<Pos2> = (0..=steps)
+                    .map(|i| -0.4 + 0.62 * i as f32 / steps as f32)
+                    .map(|x| p(x, height(x)))
+                    .collect();
+                let trail = Stroke::new(thin.width, color.gamma_multiply(0.7));
+                painter.extend(Shape::dashed_line(&path, trail, side * 0.09, side * 0.07));
+                painter.circle_filled(p(0.3, 0.22), side * 0.12, color);
+            }
+            Icon::Export => {
+                let tray = vec![p(-0.38, 0.02), p(-0.38, 0.36), p(0.38, 0.36), p(0.38, 0.02)];
+                painter.add(Shape::line(tray, stroke));
+                painter.line_segment([p(0.0, 0.18), p(0.0, -0.22)], stroke);
+                triangle([(0.0, -0.44), (0.2, -0.16), (-0.2, -0.16)]);
             }
             Icon::Collapse | Icon::Expand => {
                 let tip = if self == Icon::Collapse { 0.16 } else { -0.16 };

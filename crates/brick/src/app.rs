@@ -11,6 +11,7 @@ use eframe::egui::{self, Align, Layout, RichText};
 use crate::animation::{self, AnimationTab};
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Setting};
 use crate::cinematography::{self, CinematographyTab};
+use crate::controls::Icon;
 use crate::direct::DirectTab;
 use crate::export::ExportTab;
 use crate::file_menu::{self, FileAction};
@@ -22,8 +23,15 @@ use crate::settings::Settings;
 use crate::theme;
 use crate::ui_scale;
 
+/// Size of each tab's title.
+const TAB_TEXT: f32 = 15.0;
+/// Side of the icon before each tab's title.
+const TAB_ICON: f32 = 16.0;
+/// Space between each tab's icon and its title.
+const TAB_ICON_GAP: f32 = 8.0;
+
 /// The stages of a project, in the order the user moves through them (W2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Direct,
     Cinematography,
@@ -45,6 +53,15 @@ impl Tab {
             Tab::Cinematography => t!("tab-cinematography"),
             Tab::Animation => t!("tab-animation"),
             Tab::Export => t!("tab-export"),
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Tab::Direct => Icon::Clapperboard,
+            Tab::Cinematography => Icon::Camera,
+            Tab::Animation => Icon::BouncingBall,
+            Tab::Export => Icon::Export,
         }
     }
 }
@@ -574,18 +591,29 @@ impl BrickApp {
             ui.spacing_mut().item_spacing.x = 2.0;
             for tab in Tab::ALL {
                 let selected = self.tab == tab;
-                let mut text = RichText::new(tab.title()).size(15.0);
-                if selected {
-                    text = text.color(theme::on_brick());
-                }
-                let button = egui::Button::new(text)
+                let color = if selected {
+                    theme::on_brick()
+                } else {
+                    theme::text()
+                };
+                let text = RichText::new(tab.title()).size(TAB_TEXT).color(color);
+                // Room for the tab's icon before its title, painted once
+                // the button has laid it out.
+                let icon = egui::IdSalt::new(("tab_icon", tab));
+                let atoms = (egui::Atom::custom(icon, egui::Vec2::splat(TAB_ICON)), text);
+                let button = egui::Button::new(atoms)
+                    .gap(TAB_ICON_GAP)
                     .min_size(egui::vec2(140.0, 32.0))
                     .fill(if selected {
                         theme::brick()
                     } else {
                         theme::surface()
                     });
-                if ui.add(button).clicked() {
+                let response = button.atom_ui(ui);
+                if let Some(rect) = response.rect(icon) {
+                    tab.icon().paint(ui.painter(), rect, color);
+                }
+                if response.clicked() {
                     self.tab = tab;
                 }
             }
