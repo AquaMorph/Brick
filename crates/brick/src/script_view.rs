@@ -223,6 +223,57 @@ pub fn estimate_text(eighths: u32, seconds: f64) -> String {
     )
 }
 
+/// The length of the whole film and how much of it is recorded (DT15).
+pub struct FilmLength {
+    /// How long each of the project's scenes runs.
+    pub lengths: Vec<Length>,
+    /// The film's length in seconds: done scenes as recorded, the others as
+    /// estimated.
+    pub total: f64,
+    /// The recorded length of the done scenes, in seconds.
+    pub recorded: f64,
+    /// How many scenes are done.
+    pub done: usize,
+    /// How many scenes are left out, neither done nor in the script.
+    pub unknown: usize,
+}
+
+impl FilmLength {
+    pub fn new(project: &Project, copy: &ScriptCopy, estimate: Estimate) -> Self {
+        let lengths: Vec<Length> = (0..project.scenes().len())
+            .map(|i| copy.length(project, i, estimate))
+            .collect();
+        let total = lengths.iter().map(|l| l.seconds()).sum();
+        let recorded = lengths
+            .iter()
+            .filter_map(|l| match l {
+                Length::Recorded(seconds) => Some(*seconds),
+                _ => None,
+            })
+            .sum();
+        Self {
+            done: project.scenes().iter().filter(|s| s.done()).count(),
+            unknown: lengths.iter().filter(|l| **l == Length::Unknown).count(),
+            lengths,
+            total,
+            recorded,
+        }
+    }
+
+    /// The share of the film's length that is recorded, as a whole percent
+    /// rounded down so the film only reads 100% once all of it is recorded.
+    /// `None` while the film has no length.
+    pub fn percent(&self) -> Option<u32> {
+        (self.total > 0.0).then(|| percent(self.recorded, self.total))
+    }
+}
+
+fn percent(recorded: f64, total: f64) -> u32 {
+    // A little slack so rounding errors in summing scene lengths never turn
+    // a finished film into 99%.
+    ((recorded / total * 100.0 + 1e-6).floor() as u32).min(100)
+}
+
 /// The film's length across the top of the Direct tab (DT15): a bar with a
 /// part for each scene, as long as the scene, filled in for scenes that are
 /// done. Returns the scene clicked on.
@@ -233,19 +284,13 @@ pub fn film_bar(
     estimate: Estimate,
     selected: Option<usize>,
 ) -> Option<usize> {
-    let lengths: Vec<Length> = (0..project.scenes().len())
-        .map(|i| copy.length(project, i, estimate))
-        .collect();
-    let total: f64 = lengths.iter().map(|l| l.seconds()).sum();
-    let recorded: f64 = lengths
-        .iter()
-        .filter_map(|l| match l {
-            Length::Recorded(seconds) => Some(*seconds),
-            _ => None,
-        })
-        .sum();
-    let done = project.scenes().iter().filter(|s| s.done()).count();
-    let unknown = lengths.iter().filter(|l| **l == Length::Unknown).count();
+    let FilmLength {
+        lengths,
+        total,
+        recorded,
+        done,
+        unknown,
+    } = FilmLength::new(project, copy, estimate);
 
     ui.horizontal(|ui| {
         ui.label(section_title(&t!("film-length")));
@@ -409,5 +454,14 @@ mod tests {
         assert_eq!(format_length(59.6), "1:00");
         assert_eq!(format_length(83.0), "1:23");
         assert_eq!(format_length(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn percent_recorded_rounds_down_until_finished() {
+        assert_eq!(percent(0.0, 60.0), 0);
+        assert_eq!(percent(59.9, 60.0), 99);
+        assert_eq!(percent(30.0, 60.0), 50);
+        assert_eq!(percent(0.1 + 0.2, 0.3), 100);
+        assert_eq!(percent(60.0, 60.0), 100);
     }
 }

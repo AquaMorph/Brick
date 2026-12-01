@@ -213,7 +213,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 - **U1** — The UI design must be that of a professional piece of software. The interface design is flat.
 - **U2** — The default theme is black. Color accents in every theme (U8) are the color of a brick, dark red.
-- **U3** — The main window has the File, View, Window, and Help menus (F1, U9, F17, F11) and tab bar at the top and a status bar at the bottom. The status bar shows the active camera and its connection state, the active scene/shot/take, the project frame rate, and the frame count.
+- **U3** — The main window has the File, View, Window, and Help menus (F1, U9, F17, F11) and tab bar at the top and a status bar at the bottom. The status bar shows the active camera and its connection state, the active scene/shot/take, the project frame rate, and the frame count. While a project is open it also shows how much of the film is complete, the share of the film's length (DT15) that is recorded as a whole percent rounded down, and the length of the film shot so far, the recorded length of done scenes (DT14), on every tab.
 - **U4** — The minimum supported window size is 1280x720. Layouts must scale correctly on high DPI displays.
 - **U5** — Errors are shown inside the program window and never only in a log.
 - **U6** — Live view is framed by a brick red border (U2) wherever it is shown, so it is never mistaken for a captured frame or test shot.

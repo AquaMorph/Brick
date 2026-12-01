@@ -21,6 +21,7 @@ use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
+use crate::script_view::{FilmLength, format_length};
 use crate::settings::Settings;
 use crate::theme;
 use crate::ui_scale;
@@ -270,10 +271,19 @@ impl eframe::App for BrickApp {
                 .show(ui, |ui| self.tab_bar(ui));
         }
 
+        let film = self.project.as_ref().map(|project| {
+            self.direct.update_script(&ctx, project);
+            self.direct.film_length(project, self.settings.estimate())
+        });
         egui::Panel::bottom("status_bar")
             .frame(bar_frame())
             .show(ui, |ui| {
-                status_bar(ui, self.project.as_ref(), self.cameras.connection());
+                status_bar(
+                    ui,
+                    self.project.as_ref(),
+                    film.as_ref(),
+                    self.cameras.connection(),
+                );
             });
 
         if !self.errors.is_empty() {
@@ -1068,7 +1078,12 @@ fn copying(ctx: &egui::Context, dest: &Path) {
     });
 }
 
-fn status_bar(ui: &mut egui::Ui, project: Option<&Project>, camera: &Connection) {
+fn status_bar(
+    ui: &mut egui::Ui,
+    project: Option<&Project>,
+    film: Option<&FilmLength>,
+    camera: &Connection,
+) {
     let active = project.and_then(|p| Some((p, p.active()?)));
     let take = active.and_then(|(p, id)| {
         let scene = p.scene(id.scene)?;
@@ -1107,6 +1122,22 @@ fn status_bar(ui: &mut egui::Ui, project: Option<&Project>, camera: &Connection)
                 let fps = t!("fps", fps = project.frame_rate().fps());
                 status_item_reversed(ui, &t!("status-frame-rate"), &fps);
             }
+            if let Some(film) = film {
+                ui.separator();
+                status_item_reversed(
+                    ui,
+                    &t!("status-film-recorded"),
+                    &format_length(film.recorded),
+                )
+                .on_hover_text(t!("status-film-recorded-hint"));
+                ui.separator();
+                let percent = match film.percent() {
+                    Some(percent) => t!("status-film-percent", percent = percent),
+                    None => t!("status-film-percent-unknown"),
+                };
+                status_item_reversed(ui, &t!("status-film-complete"), &percent)
+                    .on_hover_text(t!("status-film-complete-hint"));
+            }
         });
     });
 }
@@ -1116,9 +1147,11 @@ fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.label(value);
 }
 
-fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.label(value);
-    ui.label(RichText::new(label).color(theme::text_dim()));
+/// A status item in a right-to-left layout. Returns both labels as one, so
+/// a tooltip shows over either.
+fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
+    let value = ui.label(value);
+    value | ui.label(RichText::new(label).color(theme::text_dim()))
 }
 
 #[cfg(not(target_os = "macos"))]

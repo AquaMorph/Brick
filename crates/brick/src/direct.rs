@@ -10,7 +10,7 @@ use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, S
 
 use crate::project::{self, Project, ShotId, TakeId};
 use crate::script::{self, Change, Estimate, Plan, ScriptScene};
-use crate::script_view::{self, Length, Lookup, ScriptCopy};
+use crate::script_view::{self, FilmLength, Length, Lookup, ScriptCopy};
 use crate::take_preview::TakePreview;
 use crate::theme;
 
@@ -128,11 +128,29 @@ pub struct DirectTab {
     import: Option<Import>,
     /// The film script the project keeps (DT12).
     script: ScriptCopy,
+    /// Whether the script copy has been loaded for the open project.
+    script_loaded: bool,
     /// The assumptions behind script length estimates (DT13).
     estimate: Estimate,
 }
 
 impl DirectTab {
+    /// Reads the script the project keeps and keeps track of which scene is
+    /// which. Runs on every tab, so the status bar's film length (U3) is
+    /// known without visiting this one.
+    pub fn update_script(&mut self, ctx: &egui::Context, project: &Project) {
+        if !self.script_loaded {
+            self.script_loaded = true;
+            self.script = ScriptCopy::load(project);
+        }
+        self.script.update(ctx, project);
+    }
+
+    /// The length of the whole film and how much of it is recorded (DT15).
+    pub fn film_length(&self, project: &Project, estimate: Estimate) -> FilmLength {
+        FilmLength::new(project, &self.script, estimate)
+    }
+
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -144,10 +162,9 @@ impl DirectTab {
             self.started = true;
             self.selection = project.active().map_or(Selection::None, Selection::Take);
             self.load_edits(project);
-            self.script = ScriptCopy::load(project);
         }
         self.estimate = estimate;
-        self.script.update(ui.ctx(), project);
+        self.update_script(ui.ctx(), project);
         if !self.selection.exists(project) {
             self.selection = Selection::None;
             self.load_edits(project);

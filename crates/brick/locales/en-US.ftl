@@ -45,6 +45,12 @@ status-active-take = { $scene }  /  { $shot }  /  Take { $take }
 status-no-take = No take active
 status-frames = Frames
 status-frame-rate = Frame rate
+status-film-complete = Film complete
+status-film-percent = { $percent }%
+status-film-percent-unknown = —
+status-film-complete-hint = The share of the film's length that is recorded. Done scenes count what was recorded, other scenes their estimate from the script.
+status-film-recorded = Shot
+status-film-recorded-hint = The length of the film recorded so far: the chosen takes of every scene marked as done.
 
 ## Opening, creating, and copying projects (F3-F9)
 
