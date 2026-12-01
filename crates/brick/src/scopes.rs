@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,9 @@ const LEVELS: usize = 128;
 const TRACE_GAIN: f32 = 16.0;
 /// The gap between the channels of the parade, in points.
 const PARADE_GAP: f32 = 4.0;
+/// The shortest time between measurements of live view, so the scopes keep
+/// up with the camera without measuring every frame (CT12).
+const LIVE_INTERVAL: Duration = Duration::from_millis(100);
 /// The channels, the same in every theme so they read as red, green, and
 /// blue on dark and light backgrounds alike.
 const CHANNELS: [Color32; 3] = [
@@ -320,6 +324,8 @@ pub struct Scopes {
     /// What was last sent to be measured, so the same picture is not
     /// measured twice.
     sent: Option<(Sent, Guides, Scope)>,
+    /// When the last measurement was sent.
+    sent_at: Option<Instant>,
     /// Whether a measurement is running. Only one runs at a time and live
     /// view frames that arrive meanwhile are skipped.
     busy: bool,
@@ -350,6 +356,7 @@ impl Default for Scopes {
             shown: None,
             texture: None,
             sent: None,
+            sent_at: None,
             busy: false,
             sender,
             receiver,
@@ -492,6 +499,16 @@ impl Scopes {
         {
             return;
         }
+        // A newer live view frame waits until the interval has passed. A new
+        // source, scope, or guides is measured at once.
+        let newer_frame = matches!(source, Source::Live)
+            && self.sent.as_ref().is_some_and(|(sent, g, sc)| {
+                matches!(sent, Sent::Live(_)) && g == guides && *sc == scope
+            });
+        if newer_frame && let Some(wait) = self.sent_at.and_then(|at| live_wait(at.elapsed())) {
+            ctx.request_repaint_after(wait);
+            return;
+        }
         let sender = self.sender.clone();
         let repaint = ctx.clone();
         let guides = *guides;
@@ -521,6 +538,7 @@ impl Scopes {
             }
         }
         self.busy = true;
+        self.sent_at = Some(Instant::now());
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
@@ -545,6 +563,14 @@ impl Scopes {
             self.shown = Some((source, scope, result));
         }
     }
+}
+
+/// How much longer a newer live view frame waits to be measured, `since`
+/// the last measurement was sent, or `None` when it can be measured now.
+fn live_wait(since: Duration) -> Option<Duration> {
+    LIVE_INTERVAL
+        .checked_sub(since)
+        .filter(|wait| !wait.is_zero())
 }
 
 /// Measures the part of a picture the guides frame for `scope`: the counts
@@ -778,6 +804,17 @@ mod tests {
         assert_eq!(counts.blown_share(), 0.0);
         // Too few bytes for its size.
         assert_eq!(count(&[0; 4], 2, 2, whole()).samples, 0);
+    }
+
+    #[test]
+    fn live_view_is_measured_at_most_ten_times_a_second() {
+        assert_eq!(live_wait(Duration::ZERO), Some(LIVE_INTERVAL));
+        assert_eq!(
+            live_wait(Duration::from_millis(40)),
+            Some(Duration::from_millis(60))
+        );
+        assert_eq!(live_wait(LIVE_INTERVAL), None);
+        assert_eq!(live_wait(Duration::from_secs(1)), None);
     }
 
     #[test]
