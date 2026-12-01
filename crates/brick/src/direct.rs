@@ -18,6 +18,13 @@ use crate::theme;
 const CARD_WIDTH: f32 = 220.0;
 /// Height of the text area below a take card's thumbnail.
 const CARD_TEXT_HEIGHT: f32 = 54.0;
+/// Fewest lines of notes the notes field shows when the details panel has
+/// no room to spare (DT3).
+const NOTES_MIN_ROWS: usize = 4;
+/// Space above the remove button at the bottom of the details panel.
+const REMOVE_GAP: f32 = 16.0;
+/// Height of the remove button at the bottom of the details panel.
+const REMOVE_HEIGHT: f32 = 28.0;
 
 /// What the details panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1097,14 +1104,55 @@ impl DirectTab {
         ui.add_space(12.0);
     }
 
+    /// The notes field (DT3). It fills the details panel down to the remove
+    /// button below it, and at least [`NOTES_MIN_ROWS`] lines, and scrolls
+    /// when the notes run longer, so long notes never push the rest of the
+    /// details out of the panel.
     fn notes_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         ui.add_space(16.0);
         ui.label(section_title(&t!("direct-notes")));
-        let response = ui.add(
-            egui::TextEdit::multiline(&mut self.notes)
-                .desired_rows(8)
-                .desired_width(f32::INFINITY),
+        let id = ui.make_persistent_id("direct_notes");
+        let focused = ui.memory(|m| m.has_focus(id));
+        let visuals = ui.visuals();
+        // The same width focused or not, so focusing never shifts the layout.
+        let stroke = Stroke::new(
+            1.0,
+            if focused {
+                visuals.selection.stroke.color
+            } else {
+                theme::border()
+            },
         );
+        let frame = egui::Frame::new()
+            .fill(visuals.text_edit_bg_color())
+            .stroke(stroke)
+            .inner_margin(egui::Margin::symmetric(6, 4));
+        let min_height = NOTES_MIN_ROWS as f32 * ui.text_style_height(&egui::TextStyle::Body);
+        // The room left above the remove button and the spacing before it.
+        let below = ui.spacing().item_spacing.y + REMOVE_GAP + REMOVE_HEIGHT;
+        let height = (ui.available_height() - frame.total_margin().sum().y - below)
+            .floor()
+            .max(min_height);
+        let response = frame
+            .show(ui, |ui| {
+                theme::scroll_bars(ui);
+                egui::ScrollArea::vertical()
+                    .id_salt("direct_notes_scroll")
+                    .min_scrolled_height(height)
+                    .max_height(height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.notes)
+                                .id(id)
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .min_size(Vec2::new(0.0, height)),
+                        )
+                    })
+                    .inner
+            })
+            .inner;
         if response.lost_focus() {
             actions.push(Action::CommitEdits);
         }
@@ -1372,8 +1420,8 @@ fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: imp
 }
 
 fn remove_button(ui: &mut egui::Ui, label: &str, target: Selection, actions: &mut Vec<Action>) {
-    ui.add_space(16.0);
-    let size = Vec2::new(ui.available_width(), 28.0);
+    ui.add_space(REMOVE_GAP);
+    let size = Vec2::new(ui.available_width(), REMOVE_HEIGHT);
     if theme::destructive_button(ui, label, size, true).clicked() {
         actions.push(Action::AskRemove(target));
     }
@@ -1460,5 +1508,61 @@ mod tests {
         assert_eq!(format_duration(24, 12), "2.0 s");
         assert_eq!(format_duration(1000, 12), "1:23.3");
         assert_eq!(format_duration(30 * 125, 30), "2:05.0");
+    }
+
+    /// Runs a UI frame of the notes field and the remove button below it in
+    /// a panel `panel` points tall, and returns how far below the panel's
+    /// bottom the button ends and the field's height.
+    fn notes_layout(tab: &mut DirectTab, panel: f32) -> (f32, f32) {
+        let ctx = egui::Context::default();
+        let mut layout = (0.0, 0.0);
+        // Twice, so the scroll area has measured its contents.
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(340.0, panel),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let bottom = ui.max_rect().bottom();
+                let top = ui.cursor().top();
+                tab.notes_field(ui, &mut Vec::new());
+                let field = ui.cursor().top() - top;
+                remove_button(ui, "", Selection::None, &mut Vec::new());
+                layout = (
+                    ui.cursor().top() - ui.spacing().item_spacing.y - bottom,
+                    field,
+                );
+            });
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+        }
+        layout
+    }
+
+    #[test]
+    fn notes_fill_the_panel_and_scroll_when_longer() {
+        let mut tab = DirectTab::default();
+        let (overflow, empty) = notes_layout(&mut tab, 600.0);
+        assert!(overflow.abs() <= 1.0, "ends {overflow} past the panel");
+        // Notes longer than the panel scroll instead of growing the field.
+        tab.notes = "A line of notes\n".repeat(200);
+        assert_eq!(notes_layout(&mut tab, 600.0), (overflow, empty));
+        // A taller panel gives the notes its room.
+        let (overflow, taller) = notes_layout(&mut tab, 800.0);
+        assert!(overflow.abs() <= 1.0, "ends {overflow} past the panel");
+        assert!((taller - empty - 200.0).abs() <= 1.0);
+    }
+
+    #[test]
+    fn notes_keep_a_few_lines_in_a_short_panel() {
+        let mut tab = DirectTab::default();
+        let (overflow, field) = notes_layout(&mut tab, 60.0);
+        // The panel has no room for them, so the button ends past it.
+        assert!(overflow > 0.0);
+        let line = egui::Context::default().global_style().text_styles[&egui::TextStyle::Body].size;
+        assert!(field >= NOTES_MIN_ROWS as f32 * line, "{field} points");
     }
 }
