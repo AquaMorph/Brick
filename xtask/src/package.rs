@@ -1,5 +1,6 @@
 //! Builds the installers for the platform it runs on (R1, B5), written to
-//! `dist/`. Linux gets a deb, an rpm, and an AppImage (`package/linux.rs`) and
+//! `dist/`. Linux gets a deb, an rpm, an AppImage, and a Flatpak
+//! (`package/linux.rs`) and
 //! Windows an MSI (`package/windows.rs`). On macOS it is a DMG holding
 //! `Brick.app`:
 //!
@@ -30,7 +31,7 @@ mod windows;
 const MACOS_MINIMUM: &str = "11.0";
 
 /// Builds the installers for this platform. On Linux `formats` picks some of
-/// `deb`, `rpm`, and `appimage` instead of all of them.
+/// `deb`, `rpm`, `appimage`, and `flatpak` instead of all of them.
 pub fn run(formats: &[&str]) -> Result<(), String> {
     match std::env::consts::OS {
         "linux" => linux::run(formats),

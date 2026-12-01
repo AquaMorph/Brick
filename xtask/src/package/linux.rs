@@ -1,5 +1,6 @@
-//! Builds the Linux packages (R1, B5): a deb, an rpm, and an AppImage,
-//! written to `dist/`. All three hold the same files:
+//! Builds the Linux packages (R1, B6): a deb, an rpm, an AppImage, and a
+//! Flatpak bundle, written to `dist/`. All of them hold the same files, under
+//! `/usr`, or `/app` in the Flatpak:
 //!
 //! ```text
 //! usr/
@@ -14,10 +15,12 @@
 //! ```
 //!
 //! The program finds the EDSDK through its rpath, `$ORIGIN/../lib/brick`, so
-//! the same build works installed in `/usr` and inside the AppImage.
+//! the same build works installed in `/usr`, inside the AppImage, and in the
+//! Flatpak's `/app`.
 //!
 //! Each format needs its own tool: `dpkg-deb` and `dpkg-shlibdeps` (dpkg-dev)
-//! for the deb, `rpmbuild` for the rpm, and `appimagetool` for the AppImage.
+//! for the deb, `rpmbuild` for the rpm, `appimagetool` for the AppImage, and
+//! `flatpak`, with the Freedesktop runtime installed, for the Flatpak.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,8 +36,9 @@ const SUMMARY: &str = "Stop motion animation for DSLRs and webcams";
 const DESCRIPTION: &str = "Brick is a stop motion animation program. It captures frames from \
 Canon DSLRs and webcams, with live view, onion skinning, and playback at the project frame rate.";
 const HOMEPAGE: &str = "https://github.com/AquaMorph/Brick";
-/// Where the packages install the EDSDK library, relative to the root.
-const LIBRARY_DIR: &str = "usr/lib/brick";
+/// Where the packages install the EDSDK library, relative to the prefix
+/// (`/usr`, or `/app` in the Flatpak).
+const LIBRARY_DIR: &str = "lib/brick";
 /// The program's rpath when it is built for a package.
 const RPATH: &str = "$ORIGIN/../lib/brick";
 
@@ -57,23 +61,45 @@ const RECOMMENDED: [(&str, &str); 7] = [
 ];
 const PORTAL: &str = "xdg-desktop-portal";
 
+/// The Flatpak runtime, which holds every library above. Its C library is
+/// newer than the oldest one the program is built against.
+const FLATPAK_RUNTIME: &str = "org.freedesktop.Platform";
+const FLATPAK_RUNTIME_VERSION: &str = "25.08";
+/// The branch the bundle installs as.
+const FLATPAK_BRANCH: &str = "stable";
+/// Where installing the bundle finds the runtime when it is missing.
+const FLATPAK_RUNTIME_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+/// What the Flatpak's sandbox lets the program reach. Cameras are V4L2 and
+/// USB devices that come and go (C6), projects and exports can be anywhere
+/// the user picks, including removable drives, and the program draws with
+/// the GPU. It gets no network (R12).
+const FLATPAK_PERMISSIONS: [&str; 5] = [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=all",
+    "--filesystem=host",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Format {
     Deb,
     Rpm,
     AppImage,
+    Flatpak,
 }
 
 impl Format {
-    const ALL: [Format; 3] = [Format::Deb, Format::Rpm, Format::AppImage];
+    const ALL: [Format; 4] = [Format::Deb, Format::Rpm, Format::AppImage, Format::Flatpak];
 
     fn parse(name: &str) -> Result<Format, String> {
         match name {
             "deb" => Ok(Format::Deb),
             "rpm" => Ok(Format::Rpm),
             "appimage" => Ok(Format::AppImage),
+            "flatpak" => Ok(Format::Flatpak),
             _ => Err(format!(
-                "unknown package format {name:?}; expected deb, rpm, or appimage"
+                "unknown package format {name:?}; expected deb, rpm, appimage, or flatpak"
             )),
         }
     }
@@ -87,6 +113,7 @@ impl Format {
                 "appimagetool",
                 "https://github.com/AppImage/appimagetool/releases",
             )],
+            Format::Flatpak => &[("flatpak", "flatpak")],
         }
     }
 }
@@ -156,6 +183,7 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
             Format::Deb => deb(&build)?,
             Format::Rpm => rpm(&build)?,
             Format::AppImage => appimage(&build)?,
+            Format::Flatpak => flatpak(&build)?,
         };
         eprintln!("packaged {}", package.display());
     }
@@ -168,19 +196,21 @@ fn package_version(version: &str) -> String {
     version.replace('-', "~")
 }
 
-/// Puts the packaged files under `dest` (see the module documentation).
-fn install(build: &Build, dest: &Path) -> Result<(), String> {
+/// Puts the packaged files under `root`, in `prefix`, the directory under it
+/// that becomes `/usr` (see the module documentation).
+fn install(build: &Build, root: &Path, prefix: &str) -> Result<(), String> {
+    let prefix = root.join(prefix);
     let assets = workspace_root().join("crates/brick/linux");
-    let doc = dest.join("usr/share/doc/brick");
-    install_file(&build.program, &dest.join("usr/bin/brick"), 0o755)?;
+    let doc = prefix.join("share/doc/brick");
+    install_file(&build.program, &prefix.join("bin/brick"), 0o755)?;
     install_file(
         &assets.join(format!("{ID}.desktop")),
-        &dest.join(format!("usr/share/applications/{ID}.desktop")),
+        &prefix.join(format!("share/applications/{ID}.desktop")),
         0o644,
     )?;
     install_file(
         &assets.join(format!("{ID}.svg")),
-        &dest.join(format!("usr/share/icons/hicolor/scalable/apps/{ID}.svg")),
+        &prefix.join(format!("share/icons/hicolor/scalable/apps/{ID}.svg")),
         0o644,
     )?;
     install_file(
@@ -189,7 +219,11 @@ fn install(build: &Build, dest: &Path) -> Result<(), String> {
         0o644,
     )?;
     if let Some(library) = &build.edsdk {
-        install_file(library, &dest.join(LIBRARY_DIR).join("libEDSDK.so"), 0o644)?;
+        install_file(
+            library,
+            &prefix.join(LIBRARY_DIR).join("libEDSDK.so"),
+            0o644,
+        )?;
         let notice = workspace_root().join("edsdk/readme.txt");
         if notice.exists() {
             install_file(&notice, &doc.join("EDSDK-readme.txt"), 0o644)?;
@@ -197,7 +231,7 @@ fn install(build: &Build, dest: &Path) -> Result<(), String> {
     }
     // Directories are created with the user's umask, which packages must not
     // inherit.
-    for dir in directories(dest)? {
+    for dir in directories(root)? {
         set_mode(&dir, 0o755)?;
     }
     Ok(())
@@ -205,7 +239,8 @@ fn install(build: &Build, dest: &Path) -> Result<(), String> {
 
 fn deb(build: &Build) -> Result<PathBuf, String> {
     let root = build.staging.join("deb");
-    install(build, &root)?;
+    install(build, &root, "usr")?;
+    let library_dir = root.join("usr").join(LIBRARY_DIR);
     let arch = deb_arch(std::env::consts::ARCH);
 
     // dpkg-shlibdeps works out the versions of the C libraries the program
@@ -219,13 +254,10 @@ fn deb(build: &Build) -> Result<PathBuf, String> {
     let mut shlibdeps = Command::new("dpkg-shlibdeps");
     shlibdeps
         .args(["-O", "--ignore-missing-info"])
-        .arg(format!("-l{}", root.join(LIBRARY_DIR).display()))
+        .arg(format!("-l{}", library_dir.display()))
         .arg(format!("-e{}", root.join("usr/bin/brick").display()));
     if build.edsdk.is_some() {
-        shlibdeps.arg(format!(
-            "-e{}",
-            root.join(LIBRARY_DIR).join("libEDSDK.so").display()
-        ));
+        shlibdeps.arg(format!("-e{}", library_dir.join("libEDSDK.so").display()));
     }
     let shlibs = parse_substvar(&output(shlibdeps.current_dir(&work))?, "shlibs:Depends");
 
@@ -310,7 +342,7 @@ fn parse_substvar(output: &str, name: &str) -> Option<String> {
 fn rpm(build: &Build) -> Result<PathBuf, String> {
     let rpm = build.staging.join("rpm");
     let root = rpm.join("root");
-    install(build, &root)?;
+    install(build, &root, "usr")?;
     let files = files(&root)?;
     let spec_path = rpm.join("brick.spec");
     write(
@@ -373,7 +405,7 @@ fn rpm_spec(version: &str, files: &[String], edsdk: bool) -> String {
         "MIT"
     };
     let mut listed = Vec::new();
-    for dir in ["usr/share/doc/brick", LIBRARY_DIR] {
+    for dir in ["usr/share/doc/brick", &format!("usr/{LIBRARY_DIR}")] {
         if files
             .iter()
             .any(|file| file.starts_with(&format!("{dir}/")))
@@ -397,7 +429,7 @@ fn rpm_spec(version: &str, files: &[String], edsdk: bool) -> String {
 %global debug_package %{{nil}}
 %global __os_install_post %{{nil}}
 %global _build_id_links none
-%global __provides_exclude_from ^/{LIBRARY_DIR}/
+%global __provides_exclude_from ^/usr/{LIBRARY_DIR}/
 %global __requires_exclude ^libEDSDK\\\\.so
 
 Name: brick
@@ -424,7 +456,7 @@ cp -a \"%{{brick_root}}/.\" \"%{{buildroot}}/\"
 
 fn appimage(build: &Build) -> Result<PathBuf, String> {
     let appdir = build.staging.join("Brick.AppDir");
-    install(build, &appdir)?;
+    install(build, &appdir, "usr")?;
     // appimagetool takes the desktop entry and icon from the top of the
     // AppDir, and runs AppRun when the AppImage is opened.
     copy(
@@ -457,6 +489,68 @@ fn appimage(build: &Build) -> Result<PathBuf, String> {
             .env("VERSION", &build.version)
             .arg(&appdir)
             .arg(&package),
+    )?;
+    Ok(package)
+}
+
+/// Builds a single file Flatpak bundle. The program is the same release build
+/// as the other formats, so the Flatpak is put together from it rather than
+/// built from source with flatpak-builder. The bundle names Flathub as where
+/// to get the runtime, so installing it needs nothing else.
+fn flatpak(build: &Build) -> Result<PathBuf, String> {
+    let staging = build.staging.join("flatpak");
+    let app = staging.join("app");
+    let repo = staging.join("repo");
+    // The runtime stands in for the SDK, which is only needed to build
+    // inside the sandbox, so packaging needs only the runtime installed.
+    let runtime = format!("{FLATPAK_RUNTIME}//{FLATPAK_RUNTIME_VERSION}");
+    run_command(
+        Command::new("flatpak")
+            .args(["build-init", "--arch", std::env::consts::ARCH])
+            .arg(&app)
+            .args([
+                ID,
+                FLATPAK_RUNTIME,
+                FLATPAK_RUNTIME,
+                FLATPAK_RUNTIME_VERSION,
+            ]),
+    )
+    .map_err(|e| {
+        format!(
+            "{e}; install the runtime with `flatpak install flathub {runtime}` \
+             (add Flathub with `flatpak remote-add --if-not-exists flathub {FLATPAK_RUNTIME_REPO}`)"
+        )
+    })?;
+    // `files/` is mounted as /app.
+    install(build, &app, "files")?;
+    run_command(
+        Command::new("flatpak")
+            .arg("build-finish")
+            .arg("--command=brick")
+            .args(FLATPAK_PERMISSIONS)
+            .arg(&app),
+    )?;
+    run_command(
+        Command::new("flatpak")
+            .args(["build-export", "--arch", std::env::consts::ARCH])
+            .arg(&repo)
+            .arg(&app)
+            .arg(FLATPAK_BRANCH),
+    )?;
+
+    let package = build.dist.join(format!(
+        "Brick-{}-{}.flatpak",
+        build.version,
+        std::env::consts::ARCH
+    ));
+    eprintln!("writing {}", package.display());
+    run_command(
+        Command::new("flatpak")
+            .args(["build-bundle", "--arch", std::env::consts::ARCH])
+            .arg(format!("--runtime-repo={FLATPAK_RUNTIME_REPO}"))
+            .arg(&repo)
+            .arg(&package)
+            .args([ID, FLATPAK_BRANCH]),
     )?;
     Ok(package)
 }
@@ -689,6 +783,24 @@ Dynamic section at offset 0x2b1e0d8 contains 32 entries:
         let spec = rpm_spec("0.1.0", &files[..1], false);
         assert!(spec.contains("\nLicense: MIT\n"));
         assert!(!spec.contains("%dir"));
+    }
+
+    #[test]
+    fn formats_are_named_on_the_command_line() {
+        assert_eq!(Format::parse("flatpak"), Ok(Format::Flatpak));
+        assert_eq!(Format::parse("appimage"), Ok(Format::AppImage));
+        assert!(Format::parse("snap").is_err());
+        assert!(Format::ALL.contains(&Format::Flatpak));
+    }
+
+    #[test]
+    fn flatpak_sandbox_has_no_network() {
+        // R12: the sandbox enforces that the program makes no connections.
+        assert!(
+            !FLATPAK_PERMISSIONS
+                .iter()
+                .any(|permission| permission.contains("network"))
+        );
     }
 
     #[test]

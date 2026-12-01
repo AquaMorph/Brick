@@ -1,6 +1,6 @@
 # Brick
 
-Brick is an open source stop motion program. It runs on Linux, Windows, and MacOS. The supported package types for Linux are deb and rpm. The program is primarily designed to support DSLRs, specifically those made by Canon. But webcams are supported as well.
+Brick is an open source stop motion program. It runs on Linux, Windows, and MacOS. The supported package types for Linux are deb, rpm, AppImage, and Flatpak. The program is primarily designed to support DSLRs, specifically those made by Canon. But webcams are supported as well.
 
 ## Features
 

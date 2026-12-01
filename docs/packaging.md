@@ -8,7 +8,16 @@ Builds the installers for the platform it runs on into `dist/` (B5, B6, B7). All
 
 ## Linux
 
-The Linux installers are `brick_<version>_<arch>.deb`, `brick-<version>-1.<arch>.rpm`, and `Brick-<version>-<arch>.AppImage`. Building them needs `dpkg-deb` and `dpkg-shlibdeps` (the `dpkg-dev` package), `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), `readelf`, and [appimagetool](https://github.com/AppImage/appimagetool) on the `PATH`. Name formats to build only some of them, for example `cargo xtask package deb appimage`. The packages need a C library at least as new as the one on the machine that built them, so build them on the oldest distribution they should run on. CI builds them on Ubuntu 22.04.
+The Linux installers are `brick_<version>_<arch>.deb`, `brick-<version>-1.<arch>.rpm`, `Brick-<version>-<arch>.AppImage`, and `Brick-<version>-<arch>.flatpak`. Building them needs `dpkg-deb` and `dpkg-shlibdeps` (the `dpkg-dev` package), `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), `readelf`, [appimagetool](https://github.com/AppImage/appimagetool), and `flatpak` on the `PATH`. Name formats to build only some of them, for example `cargo xtask package deb appimage`.
+
+The Flatpak is put together from the same release build as the other packages rather than built from source, so it needs only the Freedesktop runtime it runs on, not its SDK or flatpak-builder:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//25.08
+```
+
+Install the bundle with `flatpak install Brick-<version>-<arch>.flatpak`; Flatpak fetches the runtime from Flathub if it is missing. The packages need a C library at least as new as the one on the machine that built them, so build them on the oldest distribution they should run on. CI builds them on Ubuntu 22.04.
 
 ## Windows
 

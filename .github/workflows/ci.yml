@@ -85,8 +85,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install packaging tools
         run: |
+          # Ubuntu 22.04's own flatpak is too old for current runtimes.
+          sudo add-apt-repository --yes ppa:flatpak/stable
           sudo apt-get update
-          sudo apt-get install --yes dpkg-dev rpm
+          sudo apt-get install --yes dpkg-dev rpm flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08
           mkdir -p "$RUNNER_TEMP/bin"
           curl --fail --location --output "$RUNNER_TEMP/bin/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -101,6 +105,9 @@ jobs:
           rpm -qlp dist/*.rpm
           rpm -qp --requires dist/*.rpm
           test -x dist/*.AppImage
+          flatpak install --user --noninteractive dist/*.flatpak
+          flatpak info --show-permissions com.aquamorph.brick
+          flatpak info --show-location com.aquamorph.brick | xargs -I{} test -x {}/files/bin/brick
       - uses: actions/upload-artifact@v7
         with:
           name: brick-linux
@@ -108,6 +115,7 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+            dist/*.flatpak
 
   # B7: build the Windows installer, then install and uninstall it.
   package-windows:
