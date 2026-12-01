@@ -18,6 +18,13 @@ unsafe_code = "forbid"
 [profile.dev.package."*"]
 opt-level = 2
 
-# Converts every live view frame pixel by pixel.
+# The camera backends convert every live view frame pixel by pixel. The
+# "*" above only covers dependencies outside the workspace.
 [profile.dev.package.brick-v4l2]
+opt-level = 2
+
+[profile.dev.package.brick-avfoundation]
+opt-level = 2
+
+[profile.dev.package.brick-mediafoundation]
 opt-level = 2
