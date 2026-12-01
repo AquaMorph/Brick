@@ -282,6 +282,40 @@ pub fn scroll_bars(ui: &mut egui::Ui) {
     visuals.widgets.active.bg_fill = p.brick;
 }
 
+/// Adds a button for an action that removes or deletes something, labelled
+/// and outlined in the brick accent so it stands apart from other actions and
+/// from the panel behind it. While the
+/// button is hovered or pressed its fill is the accent too, so the label
+/// takes the theme's text color to stay readable (U8). A disabled button is
+/// labelled like any other.
+pub fn destructive_button(
+    ui: &mut egui::Ui,
+    label: impl Into<String>,
+    min_size: egui::Vec2,
+    enabled: bool,
+) -> egui::Response {
+    // The button's response from the last frame, since its color must be
+    // picked before it is added.
+    let lit = ui
+        .ctx()
+        .read_response(ui.next_auto_id())
+        .is_some_and(|r| r.hovered() || r.is_pointer_button_down_on());
+    let p = active();
+    let text = egui::RichText::new(label);
+    let button = if enabled {
+        egui::Button::new(text.color(destructive_text(&p, lit)))
+            .stroke(Stroke::new(1.0, p.brick_hover))
+    } else {
+        egui::Button::new(text)
+    };
+    ui.add_enabled(enabled, button.min_size(min_size))
+}
+
+/// The label color of an enabled [`destructive_button`].
+fn destructive_text(p: &Palette, lit: bool) -> Color32 {
+    if lit { p.text } else { p.brick_hover }
+}
+
 /// Makes the rail of the sliders drawn in `ui` stand out on a surface
 /// colored background such as a menu, where it would otherwise be the same
 /// color (U8): a border colored rail, filled with the brick accent up to the
@@ -327,6 +361,8 @@ mod tests {
             assert!(contrast(p.on_brick, p.brick) >= 4.5, "{choice:?}");
             assert!(contrast(p.text, p.background) >= 7.0, "{choice:?}");
             assert!(contrast(p.text, p.widget_hover) >= 3.0, "{choice:?}");
+            let hovered = destructive_text(&p, true);
+            assert!(contrast(hovered, p.widget_hover) >= 3.0, "{choice:?}");
         }
     }
 

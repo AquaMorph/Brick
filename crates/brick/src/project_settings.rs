@@ -315,13 +315,13 @@ fn storage_row(
             });
         },
         |ui| {
-            let text = if destructive && !empty {
-                RichText::new(button).color(theme::brick_hover())
+            let size = Vec2::new(120.0, 30.0);
+            clicked = if destructive {
+                theme::destructive_button(ui, button, size, !empty).clicked()
             } else {
-                RichText::new(button)
+                ui.add_enabled(!empty, egui::Button::new(button).min_size(size))
+                    .clicked()
             };
-            let action = egui::Button::new(text).min_size(Vec2::new(120.0, 30.0));
-            clicked = ui.add_enabled(!empty, action).clicked();
         },
     );
     ui.add_space(12.0);

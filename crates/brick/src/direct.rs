@@ -1356,9 +1356,8 @@ fn reorder_buttons(ui: &mut egui::Ui, index: usize, len: usize, mut move_to: imp
 
 fn remove_button(ui: &mut egui::Ui, label: &str, target: Selection, actions: &mut Vec<Action>) {
     ui.add_space(16.0);
-    let button = egui::Button::new(RichText::new(label).color(theme::brick_hover()))
-        .min_size(Vec2::new(ui.available_width(), 28.0));
-    if ui.add(button).clicked() {
+    let size = Vec2::new(ui.available_width(), 28.0);
+    if theme::destructive_button(ui, label, size, true).clicked() {
         actions.push(Action::AskRemove(target));
     }
 }
