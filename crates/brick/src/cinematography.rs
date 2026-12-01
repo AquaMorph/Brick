@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT14).
+//! test shots, and the scopes (W4, CT1-CT16).
 
 use std::ops::RangeInclusive;
 
@@ -65,6 +65,8 @@ impl View {
 pub struct Remembered {
     /// The scope shown (CT13).
     pub scope: Scope,
+    /// Whether the scopes are collapsed and switched off (CT16).
+    pub scopes_collapsed: bool,
     /// The width of the camera controls panel, within `CONTROLS_WIDTHS`
     /// (CT14).
     pub controls_width: u16,
@@ -74,6 +76,7 @@ impl Default for Remembered {
     fn default() -> Self {
         Self {
             scope: Scope::default(),
+            scopes_collapsed: false,
             controls_width: *CONTROLS_WIDTHS.start(),
         }
     }
@@ -208,10 +211,13 @@ impl CinematographyTab {
         }
 
         let scope = &mut remembered.scope;
+        let collapsed = &mut remembered.scopes_collapsed;
         controls_panel(ui, &mut remembered.controls_width, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| self.controls(ui, project, cameras, scope, actions));
+                .show(ui, |ui| {
+                    self.controls(ui, project, cameras, scope, collapsed, actions)
+                });
         });
 
         egui::Panel::bottom("cinematography_tests")
@@ -524,6 +530,7 @@ impl CinematographyTab {
         project: &Project,
         cameras: &Cameras,
         scope: &mut Scope,
+        scopes_collapsed: &mut bool,
         actions: &mut Vec<Action>,
     ) {
         camera_picker(ui, cameras, actions);
@@ -541,7 +548,8 @@ impl CinematographyTab {
             _ => live.map(|_| scopes::Source::Live),
         };
         let guides = self.guides.current(project.guides());
-        self.scopes.ui(ui, scope, source, live, &guides);
+        self.scopes
+            .ui(ui, scope, scopes_collapsed, source, live, &guides);
 
         ui.add_space(20.0);
         ui.label(section_title(&t!("cine-camera-settings")));

@@ -778,8 +778,8 @@ impl BrickApp {
             }
             Tab::Cinematography => {
                 let mut actions = Vec::new();
-                // The scope shown and the controls' width, saved with the
-                // application settings (P11).
+                // The scope shown, whether the scopes are collapsed, and the
+                // controls' width, saved with the application settings (P11).
                 let mut remembered = self.settings.cinematography();
                 self.cinematography.ui(
                     ui,

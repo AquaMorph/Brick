@@ -14,7 +14,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec
 use serde::{Deserialize, Serialize};
 
 use crate::camera::Frame;
-use crate::controls::ToolButton;
+use crate::controls::{Icon, ToolButton};
 use crate::direct::{dim, section_title};
 use crate::guides::Guides;
 use crate::images;
@@ -366,24 +366,45 @@ impl Default for Scopes {
 
 impl Scopes {
     /// Shows `scope` for `source`, measuring it again when it changes, with
-    /// a picker for the scope. `live` is the newest live view frame.
+    /// a picker for the scope. `live` is the newest live view frame. While
+    /// `collapsed`, only the title and a button to expand them are shown and
+    /// nothing is measured (CT16).
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         scope: &mut Scope,
+        collapsed: &mut bool,
         source: Option<Source>,
         live: Option<&Arc<Frame>>,
         guides: &Guides,
     ) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
-        if let Some(source) = &source {
-            self.update(&ctx, *scope, source, live, guides);
-        }
 
+        let mut toggled = false;
         ui.horizontal(|ui| {
             ui.label(section_title(&t!("cine-scopes")));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (icon, name, hint) = if *collapsed {
+                    (
+                        Icon::Expand,
+                        t!("cine-scopes-show"),
+                        t!("cine-scopes-show-hint"),
+                    )
+                } else {
+                    (
+                        Icon::Collapse,
+                        t!("cine-scopes-hide"),
+                        t!("cine-scopes-hide-hint"),
+                    )
+                };
+                toggled = ui
+                    .add(ToolButton::icon(icon, name))
+                    .on_hover_text(hint)
+                    .clicked();
+                if *collapsed {
+                    return;
+                }
                 let label = match &source {
                     Some(Source::Live) => t!("cine-scopes-live"),
                     Some(Source::Test(n, _)) => t!("cine-scopes-test", number = *n),
@@ -392,6 +413,16 @@ impl Scopes {
                 ui.label(dim(label).size(11.0));
             });
         });
+        if toggled {
+            *collapsed = !*collapsed;
+        }
+        if *collapsed {
+            self.hide();
+            return;
+        }
+        if let Some(source) = &source {
+            self.update(&ctx, *scope, source, live, guides);
+        }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -539,6 +570,16 @@ impl Scopes {
         }
         self.busy = true;
         self.sent_at = Some(Instant::now());
+    }
+
+    /// Forgets what was measured, so nothing stale shows when the scopes are
+    /// expanded again and the waveform's texture is freed. A measurement
+    /// still running is received and dropped.
+    fn hide(&mut self) {
+        self.shown = None;
+        self.texture = None;
+        self.sent = None;
+        self.sent_at = None;
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
@@ -804,6 +845,66 @@ mod tests {
         assert_eq!(counts.blown_share(), 0.0);
         // Too few bytes for its size.
         assert_eq!(count(&[0; 4], 2, 2, whole()).samples, 0);
+    }
+
+    /// Draws the scopes for one UI frame of live view showing `frame`.
+    fn draw(ctx: &egui::Context, scopes: &mut Scopes, collapsed: &mut bool, frame: &Arc<Frame>) {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut scope = Scope::Waveform;
+            let guides = Guides::default();
+            scopes.ui(
+                ui,
+                &mut scope,
+                collapsed,
+                Some(Source::Live),
+                Some(frame),
+                &guides,
+            );
+        });
+        // No renderer takes the textures in a test.
+        output.textures_delta.clear();
+    }
+
+    fn grey_frame() -> Arc<Frame> {
+        Arc::new(Frame {
+            width: 4,
+            height: 4,
+            rgba: vec![128; 4 * 4 * 4],
+        })
+    }
+
+    #[test]
+    fn collapsed_scopes_measure_nothing() {
+        let ctx = egui::Context::default();
+        let mut scopes = Scopes::default();
+        let mut collapsed = false;
+        let frame = grey_frame();
+        draw(&ctx, &mut scopes, &mut collapsed, &frame);
+        assert!(scopes.sent.is_some());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while scopes.busy {
+            assert!(Instant::now() < deadline, "the measurement never finished");
+            thread::sleep(Duration::from_millis(5));
+            scopes.receive(&ctx);
+        }
+        assert!(scopes.shown.is_some());
+        assert!(scopes.texture.is_some());
+
+        // Collapsing forgets what was measured and measures no new frames.
+        collapsed = true;
+        for _ in 0..3 {
+            draw(&ctx, &mut scopes, &mut collapsed, &grey_frame());
+        }
+        assert!(collapsed);
+        assert!(!scopes.busy);
+        assert!(scopes.sent.is_none());
+        assert!(scopes.shown.is_none());
+        assert!(scopes.texture.is_none());
+
+        // Expanding measures the newest frame at once.
+        collapsed = false;
+        draw(&ctx, &mut scopes, &mut collapsed, &grey_frame());
+        assert!(scopes.busy);
     }
 
     #[test]

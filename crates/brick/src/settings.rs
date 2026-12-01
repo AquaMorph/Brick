@@ -55,6 +55,9 @@ struct SettingsFile {
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
+    /// Whether the Cinematography tab's scopes are collapsed (CT16).
+    #[serde(default)]
+    scopes_collapsed: bool,
     /// The width of the Cinematography tab's camera controls (CT14).
     #[serde(default = "default_controls_width")]
     controls_width: u16,
@@ -79,6 +82,7 @@ impl Default for SettingsFile {
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
             scope: Scope::default(),
+            scopes_collapsed: false,
             controls_width: default_controls_width(),
             project_location: None,
             estimate: Estimate::default(),
@@ -212,12 +216,13 @@ impl Settings {
         self.save()
     }
 
-    /// What the Cinematography tab keeps here: the scope shown (CT13) and
-    /// the width of its camera controls (CT14), kept within the widths
+    /// What the Cinematography tab keeps here: the scope shown (CT13),
+    /// whether the scopes are collapsed (CT16), and the width of its camera controls (CT14), kept within the widths
     /// offered.
     pub fn cinematography(&self) -> cinematography::Remembered {
         cinematography::Remembered {
             scope: self.file.scope,
+            scopes_collapsed: self.file.scopes_collapsed,
             controls_width: self
                 .file
                 .controls_width
@@ -233,6 +238,7 @@ impl Settings {
             return Ok(());
         }
         self.file.scope = remembered.scope;
+        self.file.scopes_collapsed = remembered.scopes_collapsed;
         self.file.controls_width = remembered.controls_width;
         self.save()
     }
@@ -381,14 +387,17 @@ mod tests {
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
         let default = settings.cinematography();
         assert_eq!(default.scope, Scope::Histogram);
+        assert!(!default.scopes_collapsed);
         assert_eq!(default.controls_width, *CONTROLS_WIDTHS.start());
         let changed = cinematography::Remembered {
             scope: Scope::Parade,
+            scopes_collapsed: true,
             controls_width: 420,
         };
         settings.set_cinematography(changed).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("scope = \"parade\""));
+        assert!(text.contains("scopes_collapsed = true"));
         assert!(text.contains("controls_width = 420"));
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.cinematography(), changed);
