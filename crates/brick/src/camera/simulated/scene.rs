@@ -79,7 +79,8 @@ pub struct Canvas<'a> {
     pub rgba: &'a mut [u8],
     pub width: u32,
     pub height: u32,
-    pub gain: f32,
+    /// The exposure gain of each colour channel.
+    pub gain: [f32; 3],
 }
 
 /// How a sprite colors a pixel.
@@ -106,8 +107,8 @@ impl Canvas<'_> {
         match paint {
             Paint::Solid(color) => pixel.copy_from_slice(&super::expose(*color, self.gain)),
             Paint::Light(light) => {
-                for (channel, add) in pixel.iter_mut().zip(light) {
-                    let linear = (*channel as f32 / 255.0).powf(2.2) + add * self.gain;
+                for ((channel, add), gain) in pixel.iter_mut().zip(light).zip(self.gain) {
+                    let linear = (*channel as f32 / 255.0).powf(2.2) + add * gain;
                     *channel = (linear.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
                 }
             }
@@ -1059,12 +1060,12 @@ mod tests {
 
     fn render(scene: Scene, time: f32) -> Vec<u8> {
         let (width, height) = (240, 160);
-        let mut rgba = super::super::render(scene, width, height, 1.0, None);
+        let mut rgba = super::super::render(scene, width, height, [1.0; 3], None);
         let mut canvas = Canvas {
             rgba: &mut rgba,
             width,
             height,
-            gain: 1.0,
+            gain: [1.0; 3],
         };
         scene.draw_moving(&mut canvas, time);
         rgba

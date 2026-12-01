@@ -53,7 +53,7 @@ Debug builds optimize dependencies (see `[profile.dev.package."*"]` in `Cargo.to
 
 ### Without a Camera
 
-Debug builds include a simulated camera (C9) that shows up in the camera list beside any real cameras, once for each of its scenes: a tabletop, a neon city, and a moon base, drawn in a surrealist style. It draws the scene with something moving in it, captures images, and offers the settings of a Canon DSLR with Canon's values and names (JPEG size, shutter speed including Bulb, aperture, and ISO including Auto), which change its exposure, so every camera path can be developed and tested without hardware. It is compiled out of release builds.
+Debug builds include a simulated camera (C9) that shows up in the camera list beside any real cameras, once for each of its scenes: a tabletop, a neon city, and a moon base, drawn in a surrealist style. It draws the scene with something moving in it and captures images. The tabletop and neon city act as a Canon DSLR, with Canon's values and names (JPEG size, shutter speed including Bulb, aperture, and ISO including Auto); the moon base acts as a webcam, with a webcam's resolutions, exposure time, gain, white balance, and focus. The settings change its exposure, colour, and sharpness, so every camera path can be developed and tested without hardware. It is compiled out of release builds.
 
 ### Canon DSLRs
 

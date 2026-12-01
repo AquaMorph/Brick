@@ -1,13 +1,16 @@
 //! A simulated camera for development builds, so the program can be built
 //! and tested without hardware (C9).
 //!
-//! It acts like a Canon DSLR on its Manual mode with an f/1.4 lens: it offers
-//! the JPEG sizes, shutter speeds (Bulb and 30" to 1/8000), apertures (f/1.4
-//! to f/22), and ISO speeds (Auto and 50 to 102400) a Canon camera offers, in
-//! thirds of a stop and named as the Canon backend names them, so the DSLR
-//! settings can be tested without one. It draws one of a few scenes, each
-//! listed as its own camera, with something moving in it, and the settings
-//! change its exposure the way they would on a real camera.
+//! It draws one of a few scenes, each listed as its own camera, with
+//! something moving in it, and acts like either a Canon DSLR or a webcam
+//! depending on the scene (C9). As a DSLR it acts like a Canon camera on its
+//! Manual mode with an f/1.4 lens: it offers the JPEG sizes, shutter speeds
+//! (Bulb and 30" to 1/8000), apertures (f/1.4 to f/22), and ISO speeds (Auto
+//! and 50 to 102400) a Canon camera offers, in thirds of a stop and named as
+//! the Canon backend names them, so the DSLR settings can be tested without
+//! one. As a webcam it offers the resolutions, exposure time, gain, white
+//! balance, and focus of a webcam, as the webcam backends list them. Either
+//! way the settings change its image the way they would on a real camera.
 
 mod scene;
 
@@ -20,20 +23,21 @@ use image::codecs::jpeg::JpegEncoder;
 use super::Setting;
 use super::canon;
 use super::exposure::thirds;
+use super::webcam::{self, Range};
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
 use scene::{Canvas, Scene};
 
-const LIVE_SIZE: (u32, u32) = (960, 640);
+const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
 /// as Canon lists them (C10).
-const SIZES: [(u32, (u32, u32)); 4] = [
+const DSLR_SIZES: [(u32, (u32, u32)); 4] = [
     (0, (2400, 1600)),
     (1, (1800, 1200)),
     (14, (1200, 800)),
     (15, (720, 480)),
 ];
 const LIVE_INTERVAL: Duration = Duration::from_millis(33);
-/// How long a capture takes besides the exposure, like the shutter and
+/// How long a DSLR capture takes besides the exposure, like the shutter and
 /// transfer of a real camera.
 const TRANSFER_TIME: Duration = Duration::from_millis(400);
 /// How long the simulated shutter button is held down in Bulb.
@@ -47,6 +51,68 @@ const METERED: i32 = -18 - 15 + 6;
 /// The ISO speeds Auto ISO picks from, in thirds above ISO 100: 100 to
 /// 25600, as on a Canon camera.
 const AUTO_ISO_RANGE: (i32, i32) = (0, 24);
+
+const WEBCAM_LIVE_SIZE: (u32, u32) = (960, 540);
+/// The frame sizes the webcam offers, largest first (C10).
+const WEBCAM_SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 360)];
+/// The webcam's controls as a webcam describes them. Exposure time is in
+/// units of 100 µs, 1/2000 to 1/8 s, and white balance in kelvin.
+const WEBCAM_CONTROLS: [(Setting, Range); 4] = [
+    (
+        Setting::ShutterSpeed,
+        Range {
+            minimum: 5,
+            maximum: 1250,
+            step: 1,
+        },
+    ),
+    (
+        Setting::Gain,
+        Range {
+            minimum: 0,
+            maximum: 255,
+            step: 1,
+        },
+    ),
+    (
+        Setting::WhiteBalance,
+        Range {
+            minimum: 2800,
+            maximum: 6500,
+            step: 10,
+        },
+    ),
+    (
+        Setting::Focus,
+        Range {
+            minimum: 0,
+            maximum: 250,
+            step: 5,
+        },
+    ),
+];
+/// The webcam's defaults: fixed exposure, white balance, and focus (C8),
+/// which give a sharp picture at the metered exposure.
+const WEBCAM_DEFAULTS: [(Setting, &str); 4] = [
+    (Setting::ShutterSpeed, "1/60"),
+    (Setting::Gain, "0"),
+    (Setting::WhiteBalance, "5000 K"),
+    (Setting::Focus, "125"),
+];
+/// The exposure time of the metered exposure, in seconds.
+const WEBCAM_METERED: f32 = 1.0 / 60.0;
+/// How much gain doubles the light.
+const GAIN_PER_STOP: f32 = 85.0;
+/// The colour temperature of the light in the scene, which a white balance
+/// set to it shows neutral.
+const SCENE_KELVIN: f32 = 5000.0;
+/// The focus that brings the scene into focus.
+const SHARP_FOCUS: i32 = 125;
+/// The blur radius, as a share of the picture height, at the far ends of the
+/// focus range.
+const MOST_BLUR: f32 = 0.012;
+/// How long a webcam takes to hand over a frame.
+const WEBCAM_CAPTURE_TIME: Duration = Duration::from_millis(100);
 
 pub struct SimulatedBackend;
 
@@ -68,14 +134,31 @@ impl Backend for SimulatedBackend {
     }
 }
 
+/// What kind of camera the simulated camera acts like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Body {
+    Dslr,
+    Webcam,
+}
+
+impl Body {
+    /// The kind of camera that shows a scene, so both kinds can be tried.
+    fn of(scene: Scene) -> Body {
+        match scene {
+            Scene::Tabletop | Scene::NeonCity => Body::Dslr,
+            Scene::MoonBase => Body::Webcam,
+        }
+    }
+}
+
 /// The Canon labels of the codes `keep` picks from a Canon table, in the
 /// camera's order. Canon codes step 8 to a stop with thirds at 3 and 5, so the
 /// half stop codes at 4 are left out, as a camera set to third stops does.
-fn offered(table: &[(u32, &'static str)], keep: impl Fn(u32) -> bool) -> Vec<&'static str> {
-    let mut labels: Vec<&'static str> = Vec::new();
+fn offered(table: &[(u32, &'static str)], keep: impl Fn(u32) -> bool) -> Vec<(String, i32)> {
+    let mut labels: Vec<(String, i32)> = Vec::new();
     for (code, label) in table {
-        if keep(*code) && !labels.contains(label) {
-            labels.push(label);
+        if keep(*code) && !labels.iter().any(|(l, _)| l == label) {
+            labels.push(((*label).to_owned(), *code as i32));
         }
     }
     labels
@@ -85,79 +168,103 @@ fn is_third(code: u32) -> bool {
     matches!(code % 8, 0 | 3 | 5)
 }
 
-/// The values the camera offers for one setting and the one it is set to.
+/// The values the camera offers for one setting, each with the number the
+/// camera knows it by, and the one it is set to.
 struct Values {
-    labels: Vec<&'static str>,
+    choices: Vec<(String, i32)>,
     current: usize,
 }
 
 impl Values {
-    fn new(labels: Vec<&'static str>, default: &str) -> Self {
-        let current = labels.iter().position(|l| *l == default).unwrap_or(0);
-        Self { labels, current }
+    fn new(choices: Vec<(String, i32)>, default: &str) -> Self {
+        let current = choices.iter().position(|(l, _)| l == default).unwrap_or(0);
+        Self { choices, current }
     }
 
-    fn get(&self) -> &'static str {
-        self.labels[self.current]
+    fn get(&self) -> &str {
+        &self.choices[self.current].0
+    }
+
+    fn number(&self) -> i32 {
+        self.choices[self.current].1
     }
 
     fn set(&mut self, value: &str) -> Option<()> {
-        self.current = self.labels.iter().position(|l| *l == value)?;
+        self.current = self.choices.iter().position(|(l, _)| l == value)?;
         Some(())
     }
 
-    fn choices(&self) -> Vec<String> {
-        self.labels.iter().map(|l| (*l).to_owned()).collect()
+    fn labels(&self) -> Vec<String> {
+        self.choices.iter().map(|(l, _)| l.clone()).collect()
     }
 }
 
 struct SimulatedCamera {
     scene: Scene,
-    resolution: Values,
-    shutter: Values,
-    aperture: Values,
-    iso: Values,
+    body: Body,
+    /// The pixel size of each resolution choice.
+    sizes: Vec<(u32, u32)>,
+    /// The settings the camera offers, in the order it lists them, starting
+    /// with the resolution.
+    settings: Vec<(Setting, Values)>,
     started: Instant,
     last_frame: Instant,
     /// The still part of the live view scene at the current exposure.
-    background: Option<(f32, Vec<u8>)>,
+    background: Option<([f32; 3], Vec<u8>)>,
 }
 
 impl SimulatedCamera {
     fn new(scene: Scene) -> Self {
-        let sizes = SIZES
-            .iter()
-            .filter_map(|(code, _)| canon::size_label(*code))
-            .collect();
-        let shutters = offered(&canon::SHUTTER_SPEEDS, |code| {
-            code == BULB || ((0x10..=0xA0).contains(&code) && is_third(code))
-        });
-        let apertures = offered(&canon::APERTURES, |code| {
-            (0x10..=0x50).contains(&code) && is_third(code)
-        });
-        let isos = offered(&canon::ISOS, |code| {
-            code == AUTO_ISO || ((0x40..=0x98).contains(&code) && is_third(code))
-        });
+        let body = Body::of(scene);
+        let (sizes, settings) = match body {
+            Body::Dslr => dslr_settings(),
+            Body::Webcam => webcam_settings(),
+        };
         Self {
             scene,
-            resolution: Values::new(sizes, "Large"),
-            shutter: Values::new(shutters, "1/60"),
-            aperture: Values::new(apertures, "f/5.6"),
-            iso: Values::new(isos, "400"),
+            body,
+            sizes,
+            settings,
             started: Instant::now(),
             last_frame: Instant::now(),
             background: None,
         }
     }
 
+    fn values(&self, setting: Setting) -> Option<&Values> {
+        self.settings
+            .iter()
+            .find(|(s, _)| *s == setting)
+            .map(|(_, v)| v)
+    }
+
+    fn values_mut(&mut self, setting: Setting) -> Option<&mut Values> {
+        self.settings
+            .iter_mut()
+            .find(|(s, _)| *s == setting)
+            .map(|(_, v)| v)
+    }
+
+    fn value(&self, setting: Setting) -> &str {
+        self.values(setting).map(Values::get).unwrap_or_default()
+    }
+
     fn size(&self) -> (u32, u32) {
-        SIZES[self.resolution.current].1
+        let current = self.values(Setting::Resolution).map_or(0, |v| v.current);
+        self.sizes[current]
+    }
+
+    fn live_size(&self) -> (u32, u32) {
+        match self.body {
+            Body::Dslr => DSLR_LIVE_SIZE,
+            Body::Webcam => WEBCAM_LIVE_SIZE,
+        }
     }
 
     /// The shutter speed in thirds of a stop. Bulb is open as long as the
     /// shutter button is held.
     fn shutter_thirds(&self) -> i32 {
-        thirds(Setting::ShutterSpeed, self.shutter.get())
+        thirds(Setting::ShutterSpeed, self.value(Setting::ShutterSpeed))
             .unwrap_or_else(|| (BULB_TIME.as_secs_f32().log2() * 3.0).round() as i32)
     }
 
@@ -169,62 +276,133 @@ impl SimulatedCamera {
     /// The ISO speed in thirds of a stop. Auto ISO picks the speed that
     /// brings the exposure to the metered one, as far as its range goes.
     fn iso_thirds(&self, aperture: i32) -> i32 {
-        thirds(Setting::Iso, self.iso.get()).unwrap_or_else(|| {
+        thirds(Setting::Iso, self.value(Setting::Iso)).unwrap_or_else(|| {
             let (low, high) = AUTO_ISO_RANGE;
             (METERED - self.shutter_thirds() - aperture).clamp(low, high)
         })
     }
 
     /// Exposure relative to the metered exposure, as a factor of light.
-    fn gain(&self) -> f32 {
-        let aperture = thirds(Setting::Aperture, self.aperture.get()).unwrap_or_default();
-        let total = self.shutter_thirds() + aperture + self.iso_thirds(aperture);
-        2f32.powf((total - METERED) as f32 / 3.0)
+    fn exposure(&self) -> f32 {
+        match self.body {
+            Body::Dslr => {
+                let aperture =
+                    thirds(Setting::Aperture, self.value(Setting::Aperture)).unwrap_or_default();
+                let total = self.shutter_thirds() + aperture + self.iso_thirds(aperture);
+                2f32.powf((total - METERED) as f32 / 3.0)
+            }
+            Body::Webcam => {
+                let seconds = self.number(Setting::ShutterSpeed) as f32 / 10_000.0;
+                let gain = self.number(Setting::Gain) as f32 / GAIN_PER_STOP;
+                seconds / WEBCAM_METERED * 2f32.powf(gain)
+            }
+        }
+    }
+
+    fn number(&self, setting: Setting) -> i32 {
+        self.values(setting).map(Values::number).unwrap_or_default()
+    }
+
+    /// The exposure of each colour channel. A white balance set warmer than
+    /// the light in the scene turns the picture warmer, and cooler bluer.
+    fn gain(&self) -> [f32; 3] {
+        let exposure = self.exposure();
+        let Some(white) = self.values(Setting::WhiteBalance) else {
+            return [exposure; 3];
+        };
+        let shift = (white.number() as f32 / SCENE_KELVIN).ln();
+        [
+            exposure * (0.8 * shift).exp(),
+            exposure,
+            exposure * (-0.8 * shift).exp(),
+        ]
+    }
+
+    /// How far out of focus the picture is, as a blur radius in pixels for a
+    /// picture `height` pixels high.
+    fn blur(&self, height: u32) -> usize {
+        let Some(focus) = self.values(Setting::Focus) else {
+            return 0;
+        };
+        let off = (focus.number() - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32;
+        (off * MOST_BLUR * height as f32).round() as usize
     }
 
     fn time(&self) -> f32 {
         self.started.elapsed().as_secs_f32()
     }
+}
 
-    fn values(&mut self, setting: Setting) -> Option<&mut Values> {
-        match setting {
-            Setting::Resolution => Some(&mut self.resolution),
-            Setting::ShutterSpeed => Some(&mut self.shutter),
-            Setting::Aperture => Some(&mut self.aperture),
-            Setting::Iso => Some(&mut self.iso),
-            Setting::Gain | Setting::WhiteBalance | Setting::Focus => None,
-        }
+/// The pixel size of each resolution a camera offers, and the settings it
+/// offers in the order it lists them.
+type Offered = (Vec<(u32, u32)>, Vec<(Setting, Values)>);
+
+/// The resolutions and settings of a Canon DSLR.
+fn dslr_settings() -> Offered {
+    let (sizes, labels): (Vec<_>, Vec<_>) = DSLR_SIZES
+        .iter()
+        .filter_map(|(code, size)| {
+            canon::size_label(*code).map(|label| (*size, (label.to_owned(), *code as i32)))
+        })
+        .unzip();
+    let shutters = offered(&canon::SHUTTER_SPEEDS, |code| {
+        code == BULB || ((0x10..=0xA0).contains(&code) && is_third(code))
+    });
+    let apertures = offered(&canon::APERTURES, |code| {
+        (0x10..=0x50).contains(&code) && is_third(code)
+    });
+    let isos = offered(&canon::ISOS, |code| {
+        code == AUTO_ISO || ((0x40..=0x98).contains(&code) && is_third(code))
+    });
+    let settings = vec![
+        (Setting::Resolution, Values::new(labels, "Large")),
+        (Setting::ShutterSpeed, Values::new(shutters, "1/60")),
+        (Setting::Aperture, Values::new(apertures, "f/5.6")),
+        (Setting::Iso, Values::new(isos, "400")),
+    ];
+    (sizes, settings)
+}
+
+/// The resolutions and settings of a webcam, listed the way the webcam
+/// backends list them (CT1).
+fn webcam_settings() -> Offered {
+    let sizes = WEBCAM_SIZES.to_vec();
+    let labels = sizes
+        .iter()
+        .map(|(w, h)| (super::resolution_label(*w, *h), 0))
+        .collect();
+    let first = super::resolution_label(sizes[0].0, sizes[0].1);
+    let mut settings = vec![(Setting::Resolution, Values::new(labels, &first))];
+    for ((setting, range), (_, default)) in WEBCAM_CONTROLS.into_iter().zip(WEBCAM_DEFAULTS) {
+        settings.push((
+            setting,
+            Values::new(webcam::choices(setting, range), default),
+        ));
     }
+    (sizes, settings)
 }
 
 impl Camera for SimulatedCamera {
     fn controls(&self) -> Vec<Control> {
-        [
-            (Setting::Resolution, &self.resolution),
-            (Setting::ShutterSpeed, &self.shutter),
-            (Setting::Aperture, &self.aperture),
-            (Setting::Iso, &self.iso),
-        ]
-        .into_iter()
-        .map(|(setting, values)| Control {
-            setting,
-            choices: values.choices(),
-        })
-        .collect()
+        self.settings
+            .iter()
+            .map(|(setting, values)| Control {
+                setting: *setting,
+                choices: values.labels(),
+            })
+            .collect()
     }
 
     fn settings(&self) -> CameraSettings {
-        CameraSettings {
-            resolution: Some(self.resolution.get().into()),
-            shutter_speed: Some(self.shutter.get().into()),
-            aperture: Some(self.aperture.get().into()),
-            iso: Some(self.iso.get().into()),
-            ..CameraSettings::default()
+        let mut settings = CameraSettings::default();
+        for (setting, values) in &self.settings {
+            settings.set(*setting, Some(values.get().to_owned()));
         }
+        settings
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
-        self.values(setting)
+        self.values_mut(setting)
             .and_then(|values| values.set(value))
             .ok_or_else(|| {
                 Error::Failed(t!(
@@ -244,7 +422,7 @@ impl Camera for SimulatedCamera {
         thread::sleep(wait);
         self.last_frame = Instant::now();
 
-        let (width, height) = LIVE_SIZE;
+        let (width, height) = self.live_size();
         let gain = self.gain();
         if self.background.as_ref().is_none_or(|(g, _)| *g != gain) {
             self.background = Some((gain, render(self.scene, width, height, gain, None)));
@@ -261,6 +439,7 @@ impl Camera for SimulatedCamera {
             gain,
         };
         self.scene.draw_moving(&mut canvas, self.time());
+        box_blur(&mut rgba, width, height, self.blur(height));
         Ok(Frame {
             width,
             height,
@@ -269,9 +448,14 @@ impl Camera for SimulatedCamera {
     }
 
     fn capture(&mut self) -> Result<Capture> {
-        thread::sleep(self.exposure_time() + TRANSFER_TIME);
+        let wait = match self.body {
+            Body::Dslr => self.exposure_time() + TRANSFER_TIME,
+            Body::Webcam => WEBCAM_CAPTURE_TIME,
+        };
+        thread::sleep(wait);
         let (width, height) = self.size();
-        let rgba = render(self.scene, width, height, self.gain(), Some(self.time()));
+        let mut rgba = render(self.scene, width, height, self.gain(), Some(self.time()));
+        box_blur(&mut rgba, width, height, self.blur(height));
         let rgb = image::RgbaImage::from_raw(width, height, rgba)
             .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
             .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
@@ -283,8 +467,50 @@ impl Camera for SimulatedCamera {
     }
 }
 
+/// Blurs an RGBA image by averaging each pixel with those up to `radius`
+/// pixels away across and then down, as an out of focus lens softens it.
+fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: usize) {
+    if radius == 0 {
+        return;
+    }
+    let (width, height) = (width as usize, height as usize);
+    let mut line = Vec::new();
+    // Across each row, then down each column.
+    for (lines, length, stride, step) in
+        [(height, width, width * 4, 4), (width, height, 4, width * 4)]
+    {
+        for l in 0..lines {
+            let start = l * stride;
+            line.clear();
+            line.extend((0..length).map(|i| {
+                let p = start + i * step;
+                [rgba[p], rgba[p + 1], rgba[p + 2]]
+            }));
+            let mut sums = [0u32; 3];
+            let at = |i: isize| line[i.clamp(0, length as isize - 1) as usize];
+            let r = radius as isize;
+            for i in -r..=r {
+                for (sum, c) in sums.iter_mut().zip(at(i)) {
+                    *sum += u32::from(c);
+                }
+            }
+            let count = (2 * radius + 1) as u32;
+            for i in 0..length {
+                let p = start + i * step;
+                for c in 0..3 {
+                    rgba[p + c] = (sums[c] / count) as u8;
+                }
+                let (out, inn) = (at(i as isize - r), at(i as isize + r + 1));
+                for c in 0..3 {
+                    sums[c] = sums[c] + u32::from(inn[c]) - u32::from(out[c]);
+                }
+            }
+        }
+    }
+}
+
 /// Renders the scene, with what moves in it at time `moving` if given.
-fn render(scene: Scene, width: u32, height: u32, gain: f32, moving: Option<f32>) -> Vec<u8> {
+fn render(scene: Scene, width: u32, height: u32, gain: [f32; 3], moving: Option<f32>) -> Vec<u8> {
     let aspect = width as f32 / height as f32;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
@@ -307,9 +533,10 @@ fn render(scene: Scene, width: u32, height: u32, gain: f32, moving: Option<f32>)
 }
 
 /// Applies the exposure gain and the display gamma to a linear color.
-fn expose(color: [f32; 3], gain: f32) -> [u8; 4] {
-    let channel = |c: f32| ((c * gain).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
-    [channel(color[0]), channel(color[1]), channel(color[2]), 255]
+fn expose(color: [f32; 3], gain: [f32; 3]) -> [u8; 4] {
+    let channel =
+        |i: usize| ((color[i] * gain[i]).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    [channel(0), channel(1), channel(2), 255]
 }
 
 #[cfg(test)]
@@ -319,10 +546,10 @@ mod tests {
     #[test]
     fn settings_change_exposure() {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
-        let base = camera.gain();
+        let base = camera.exposure();
         assert!((base - 1.0).abs() < 1e-5);
         camera.set(Setting::Iso, "800").unwrap();
-        assert!((camera.gain() - 2.0 * base).abs() < 1e-5);
+        assert!((camera.exposure() - 2.0 * base).abs() < 1e-5);
         assert_eq!(camera.settings().iso.as_deref(), Some("800"));
         assert!(camera.set(Setting::Iso, "12").is_err());
         assert!(camera.set(Setting::Gain, "1").is_err());
@@ -375,13 +602,13 @@ mod tests {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
         camera.set(Setting::Iso, "Auto").unwrap();
         assert_eq!(camera.settings().iso.as_deref(), Some("Auto"));
-        assert!((camera.gain() - 1.0).abs() < 1e-5);
+        assert!((camera.exposure() - 1.0).abs() < 1e-5);
         camera.set(Setting::ShutterSpeed, "1/250").unwrap();
-        assert!((camera.gain() - 1.0).abs() < 1e-5);
+        assert!((camera.exposure() - 1.0).abs() < 1e-5);
         // Past ISO 25600 Auto ISO runs out and the image darkens.
         camera.set(Setting::ShutterSpeed, "1/8000").unwrap();
         camera.set(Setting::Aperture, "f/22").unwrap();
-        assert!(camera.gain() < 0.5);
+        assert!(camera.exposure() < 0.5);
     }
 
     #[test]
@@ -401,7 +628,7 @@ mod tests {
         let triangle = Triangle::new(&camera.controls());
         assert!(triangle.is_complete());
         let settings = camera.settings();
-        let base = camera.gain();
+        let base = camera.exposure();
         for locked in [Setting::ShutterSpeed, Setting::Aperture, Setting::Iso] {
             for setting in [Setting::ShutterSpeed, Setting::Aperture, Setting::Iso] {
                 let Some(other) = partner(locked, setting) else {
@@ -417,7 +644,7 @@ mod tests {
                         traded.set(*s, v).unwrap();
                     }
                     // Nominal values such as 1/60 are a little off true stops.
-                    let error = (traded.gain() / base).log2().abs();
+                    let error = (traded.exposure() / base).log2().abs();
                     assert!(error < 0.2, "{change:?} is {error} stops off");
                 }
             }
@@ -429,11 +656,110 @@ mod tests {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
         let capture = camera.capture().unwrap();
         let image = image::load_from_memory(&capture.jpeg).unwrap();
-        assert_eq!((image.width(), image.height()), SIZES[0].1);
+        assert_eq!((image.width(), image.height()), DSLR_SIZES[0].1);
         assert_eq!(camera.settings().resolution.as_deref(), Some("Large"));
         camera.set(Setting::Resolution, "Small 1").unwrap();
         let capture = camera.capture().unwrap();
         let image = image::load_from_memory(&capture.jpeg).unwrap();
         assert_eq!((image.width(), image.height()), (1200, 800));
+    }
+
+    #[test]
+    fn scenes_pick_their_kind_of_camera() {
+        assert_eq!(Body::of(Scene::Tabletop), Body::Dslr);
+        assert_eq!(Body::of(Scene::NeonCity), Body::Dslr);
+        assert_eq!(Body::of(Scene::MoonBase), Body::Webcam);
+    }
+
+    /// The webcam offers what the webcam backends list, named the same way.
+    #[test]
+    fn offers_webcam_settings() {
+        let camera = SimulatedCamera::new(Scene::MoonBase);
+        let settings: Vec<Setting> = camera.controls().iter().map(|c| c.setting).collect();
+        assert_eq!(
+            settings,
+            [
+                Setting::Resolution,
+                Setting::ShutterSpeed,
+                Setting::Gain,
+                Setting::WhiteBalance,
+                Setting::Focus
+            ]
+        );
+        assert_eq!(
+            choices(&camera, Setting::Resolution),
+            ["1920x1080", "1280x720", "640x360"]
+        );
+        let shutters = choices(&camera, Setting::ShutterSpeed);
+        assert_eq!(
+            (
+                shutters.first().unwrap().as_str(),
+                shutters.last().unwrap().as_str()
+            ),
+            ("1/2000", "1/8")
+        );
+        let current = camera.settings();
+        assert_eq!(current.shutter_speed.as_deref(), Some("1/60"));
+        assert_eq!(current.gain.as_deref(), Some("0"));
+        assert_eq!(current.white_balance.as_deref(), Some("5000 K"));
+        assert_eq!(current.focus.as_deref(), Some("125"));
+        assert_eq!(current.aperture, None);
+        assert_eq!(current.iso, None);
+        // Every default is offered, and gives the metered exposure in focus.
+        for (setting, value) in WEBCAM_DEFAULTS {
+            assert!(
+                choices(&camera, setting).contains(&value.to_owned()),
+                "{value}"
+            );
+        }
+        assert!((camera.exposure() - 1.0).abs() < 0.01);
+        assert_eq!(camera.gain()[0], camera.gain()[2]);
+        assert_eq!(camera.blur(1080), 0);
+    }
+
+    #[test]
+    fn webcam_settings_change_the_picture() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        camera.set(Setting::ShutterSpeed, "1/30").unwrap();
+        assert!((camera.exposure() - 2.0).abs() < 0.01);
+        let gains = choices(&camera, Setting::Gain);
+        camera.set(Setting::Gain, gains.last().unwrap()).unwrap();
+        assert!(camera.exposure() > 10.0);
+        assert!(camera.set(Setting::Aperture, "f/5.6").is_err());
+
+        camera.set(Setting::WhiteBalance, "6500 K").unwrap();
+        let [red, _, blue] = camera.gain();
+        assert!(red > blue);
+        camera.set(Setting::WhiteBalance, "2800 K").unwrap();
+        let [red, _, blue] = camera.gain();
+        assert!(red < blue);
+
+        camera.set(Setting::Focus, "0").unwrap();
+        assert!(camera.blur(540) > 3);
+    }
+
+    #[test]
+    fn blur_softens_edges() {
+        // A white column on black, three pixels high.
+        let (width, height) = (9, 3);
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in 0..height {
+            rgba[(y * width + 4) * 4..][..3].copy_from_slice(&[255; 3]);
+        }
+        box_blur(&mut rgba, width as u32, height as u32, 1);
+        let red = |x: usize| rgba[(width + x) * 4];
+        assert_eq!((red(2), red(3), red(4), red(5), red(6)), (0, 85, 85, 85, 0));
+    }
+
+    #[test]
+    fn webcam_capture_is_a_jpeg_of_the_resolution() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        camera.set(Setting::Resolution, "640x360").unwrap();
+        camera.set(Setting::Focus, "50").unwrap();
+        let capture = camera.capture().unwrap();
+        let image = image::load_from_memory(&capture.jpeg).unwrap();
+        assert_eq!((image.width(), image.height()), (640, 360));
+        let frame = camera.live_view().unwrap();
+        assert_eq!((frame.width, frame.height), WEBCAM_LIVE_SIZE);
     }
 }
