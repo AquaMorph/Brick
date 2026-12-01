@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
+use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::project::{self, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
@@ -54,6 +55,9 @@ struct SettingsFile {
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
+    /// The width of the Cinematography tab's camera controls (CT14).
+    #[serde(default = "default_controls_width")]
+    controls_width: u16,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +79,7 @@ impl Default for SettingsFile {
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
             scope: Scope::default(),
+            controls_width: default_controls_width(),
             project_location: None,
             estimate: Estimate::default(),
         }
@@ -83,6 +88,10 @@ impl Default for SettingsFile {
 
 fn default_frame_width() -> u16 {
     Remembered::default().frame_width
+}
+
+fn default_controls_width() -> u16 {
+    cinematography::Remembered::default().controls_width
 }
 
 /// The operating system's folder for videos (Movies on macOS, Videos on
@@ -203,17 +212,28 @@ impl Settings {
         self.save()
     }
 
-    /// The scope shown on the Cinematography tab (CT13).
-    pub fn scope(&self) -> Scope {
-        self.file.scope
+    /// What the Cinematography tab keeps here: the scope shown (CT13) and
+    /// the width of its camera controls (CT14), kept within the widths
+    /// offered.
+    pub fn cinematography(&self) -> cinematography::Remembered {
+        cinematography::Remembered {
+            scope: self.file.scope,
+            controls_width: self
+                .file
+                .controls_width
+                .clamp(*CONTROLS_WIDTHS.start(), *CONTROLS_WIDTHS.end()),
+        }
     }
 
-    /// Remembers the scope the user picked (CT13).
-    pub fn set_scope(&mut self, scope: Scope) -> project::Result<()> {
-        if self.file.scope == scope {
+    pub fn set_cinematography(
+        &mut self,
+        remembered: cinematography::Remembered,
+    ) -> project::Result<()> {
+        if self.cinematography() == remembered {
             return Ok(());
         }
-        self.file.scope = scope;
+        self.file.scope = remembered.scope;
+        self.file.controls_width = remembered.controls_width;
         self.save()
     }
 
@@ -355,19 +375,36 @@ mod tests {
     }
 
     #[test]
-    fn scope_is_remembered() {
+    fn cinematography_layout_is_remembered() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brick/settings.toml");
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
-        assert_eq!(settings.scope(), Scope::Histogram);
-        settings.set_scope(Scope::Parade).unwrap();
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .contains("scope = \"parade\"")
+        let default = settings.cinematography();
+        assert_eq!(default.scope, Scope::Histogram);
+        assert_eq!(default.controls_width, *CONTROLS_WIDTHS.start());
+        let changed = cinematography::Remembered {
+            scope: Scope::Parade,
+            controls_width: 420,
+        };
+        settings.set_cinematography(changed).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("scope = \"parade\""));
+        assert!(text.contains("controls_width = 420"));
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.cinematography(), changed);
+
+        std::fs::write(&path, "controls_width = 5000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(
+            reloaded.cinematography().controls_width,
+            *CONTROLS_WIDTHS.end()
         );
+        std::fs::write(&path, "controls_width = 1\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
-        assert_eq!(reloaded.scope(), Scope::Parade);
+        assert_eq!(
+            reloaded.cinematography().controls_width,
+            *CONTROLS_WIDTHS.start()
+        );
     }
 
     #[test]

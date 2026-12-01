@@ -761,13 +761,19 @@ impl BrickApp {
             }
             Tab::Cinematography => {
                 let mut actions = Vec::new();
-                // The scope shown, saved with the application settings (P11).
-                let mut scope = self.settings.scope();
-                self.cinematography
-                    .ui(ui, project, &mut self.cameras, &mut scope, &mut actions);
-                if let Err(e) = self.settings.set_scope(scope) {
+                // The scope shown and the controls' width, saved with the
+                // application settings (P11).
+                let mut remembered = self.settings.cinematography();
+                self.cinematography.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &mut remembered,
+                    &mut actions,
+                );
+                if let Err(e) = self.settings.set_cinematography(remembered) {
                     self.errors
-                        .push(t!("error-save-scope", error = e.to_string()));
+                        .push(t!("error-save-cinematography", error = e.to_string()));
                 }
                 for action in actions {
                     self.cinematography_action(action);

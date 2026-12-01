@@ -1,5 +1,7 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT13).
+//! test shots, and the scopes (W4, CT1-CT14).
+
+use std::ops::RangeInclusive;
 
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -23,8 +25,9 @@ const FOCUS_ZOOM: f32 = 5.0;
 const THUMB_SIZE: Vec2 = Vec2::new(150.0, 100.0);
 /// Height of the test shot strip, with its title and scroll bar.
 const TEST_STRIP_HEIGHT: f32 = THUMB_SIZE.y + 58.0;
-/// Width of the camera controls panel.
-const CONTROLS_WIDTH: f32 = 300.0;
+/// Widths the camera controls panel can be dragged to, the narrowest being
+/// the default (CT14).
+pub const CONTROLS_WIDTHS: RangeInclusive<u16> = 300..=640;
 /// Width of a third of a stop on the exposure rulers.
 const THIRD_WIDTH: f32 = 13.0;
 const RULER_HEIGHT: f32 = 28.0;
@@ -51,6 +54,26 @@ impl View {
         match self {
             View::Live => None,
             View::Test(n) | View::Compare(n) => Some(n),
+        }
+    }
+}
+
+/// What the tab keeps in the application settings rather than the project
+/// (P11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remembered {
+    /// The scope shown (CT13).
+    pub scope: Scope,
+    /// The width of the camera controls panel, within `CONTROLS_WIDTHS`
+    /// (CT14).
+    pub controls_width: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self {
+            scope: Scope::default(),
+            controls_width: *CONTROLS_WIDTHS.start(),
         }
     }
 }
@@ -123,7 +146,7 @@ impl CinematographyTab {
         ui: &mut egui::Ui,
         project: &Project,
         cameras: &mut Cameras,
-        scope: &mut Scope,
+        remembered: &mut Remembered,
         actions: &mut Vec<Action>,
     ) {
         if self.zoom < 1.0 {
@@ -150,15 +173,12 @@ impl CinematographyTab {
             self.view = View::Live;
         }
 
-        egui::Panel::right("cinematography_controls")
-            .resizable(false)
-            .exact_size(CONTROLS_WIDTH)
-            .frame(panel_frame())
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.controls(ui, project, cameras, scope, actions));
-            });
+        let scope = &mut remembered.scope;
+        controls_panel(ui, &mut remembered.controls_width, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.controls(ui, project, cameras, scope, actions));
+        });
 
         egui::Panel::bottom("cinematography_tests")
             .resizable(false)
@@ -1334,9 +1354,95 @@ pub(crate) fn spinner(ui: &mut egui::Ui, rect: Rect) {
     );
 }
 
+/// The camera controls panel at the right of the tab, which can be dragged
+/// wider by its left edge (CT14). `width` starts it, and takes its width once
+/// the pointer is let go, so it is saved once for each drag.
+fn controls_panel(ui: &mut egui::Ui, width: &mut u16, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let range = f32::from(*CONTROLS_WIDTHS.start())..=f32::from(*CONTROLS_WIDTHS.end());
+    let shown = egui::Panel::right("cinematography_controls")
+        .resizable(true)
+        .default_size(f32::from(*width))
+        .size_range(range)
+        .frame(panel_frame())
+        .show(ui, add_contents)
+        .response
+        .rect
+        .width();
+    if !ui.input(|i| i.pointer.any_down()) {
+        // In range, so the cast cannot overflow.
+        *width = (shown.round() as u16).clamp(*CONTROLS_WIDTHS.start(), *CONTROLS_WIDTHS.end());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controls_panel_is_dragged_wider_and_saved_when_let_go() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        // Runs one UI frame and returns the panel's contents, which fill it
+        // as the tab's scroll area does.
+        let mut frame = |events: Vec<egui::Event>, width: &mut u16| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                events,
+                ..Default::default()
+            };
+            let mut shown = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                controls_panel(ui, width, |ui| {
+                    shown = ui.max_rect();
+                    ui.allocate_space(ui.available_size());
+                });
+            });
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+            shown
+        };
+        let mut width = *CONTROLS_WIDTHS.start();
+        let panel = frame(Vec::new(), &mut width);
+        let edge = Pos2::new(1280.0 - f32::from(width), panel.center().y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(edge)], &mut width);
+        frame(vec![button(edge, true)], &mut width);
+        let to = edge - Vec2::new(120.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(to)], &mut width);
+        // Not saved while the edge is held.
+        assert_eq!(width, *CONTROLS_WIDTHS.start());
+        frame(vec![button(to, false)], &mut width);
+        frame(Vec::new(), &mut width);
+        assert_eq!(width, *CONTROLS_WIDTHS.start() + 120);
+
+        // Never past the widest, however far it is dragged.
+        let edge = Pos2::new(1280.0 - f32::from(width), panel.center().y);
+        let to = Pos2::new(10.0, edge.y);
+        frame(vec![egui::Event::PointerMoved(edge)], &mut width);
+        frame(vec![button(edge, true)], &mut width);
+        frame(vec![egui::Event::PointerMoved(to)], &mut width);
+        frame(vec![button(to, false)], &mut width);
+        frame(Vec::new(), &mut width);
+        assert_eq!(width, *CONTROLS_WIDTHS.end());
+
+        // A saved width starts a new panel at it.
+        let ctx = egui::Context::default();
+        let mut width = 400;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            controls_panel(ui, &mut width, |ui| {
+                ui.allocate_space(ui.available_size());
+            });
+        });
+        output.textures_delta.clear();
+        assert_eq!(width, 400);
+    }
 
     #[test]
     fn neighbouring_rulers_slide_together() {
