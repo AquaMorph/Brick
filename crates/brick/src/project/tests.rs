@@ -811,3 +811,106 @@ fn scenes_are_reordered_and_keep_their_script() {
         Some(ShotId { scene: 1, shot: 0 }.take(take.take))
     );
 }
+
+#[test]
+fn a_copy_of_the_script_is_kept_and_earlier_drafts_go_to_the_trash() {
+    let (_dir, mut project) = new_project();
+    assert_eq!(project.script_path(), None);
+    project.set_script("Film.fountain", b"draft one").unwrap();
+    let kept = project.root().join("script/Film.fountain");
+    assert_eq!(project.script_path(), Some(kept.clone()));
+    assert_eq!(fs::read(&kept).unwrap(), b"draft one");
+    assert!(project.has_script("/somewhere/Film.fountain", b"draft one"));
+    assert!(!project.has_script("Film.fountain", b"draft two"));
+
+    // The same script again changes nothing.
+    project.set_script("Film.fountain", b"draft one").unwrap();
+    assert!(!project.root().join(disk::TRASH_DIR).exists());
+
+    // A new draft replaces it, and the old one goes to the trash (P8).
+    project.set_script("Film v2.fdx", b"draft two").unwrap();
+    assert!(!kept.exists());
+    let trash = project.root().join(disk::TRASH_DIR);
+    let batch = dirs(&trash).pop().unwrap();
+    assert_eq!(
+        fs::read(trash.join(batch).join("script/Film.fountain")).unwrap(),
+        b"draft one"
+    );
+
+    // The copy is saved with the project.
+    let root = project.root().to_owned();
+    drop(project);
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.script_path(), Some(root.join("script/Film v2.fdx")));
+    assert!(project.has_script("Film v2.fdx", b"draft two"));
+
+    let mut project = project;
+    assert!(project.set_script(".hidden", b"x").is_err());
+}
+
+#[test]
+fn only_a_scene_with_every_shot_chosen_can_be_done() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    // A scene without shots cannot be done.
+    assert!(project.set_scene_done(scene, true).is_err());
+    let wide = project.add_shot(scene, "Wide").unwrap();
+    let close = project.add_shot(scene, "Close").unwrap();
+    let wide_take = project.add_take(wide).unwrap();
+    let close_take = project.add_take(close).unwrap();
+    project.add_frame(wide_take, 0, &capture(1), None).unwrap();
+    project.add_frame(wide_take, 1, &capture(2), None).unwrap();
+    project.add_frame(close_take, 0, &capture(3), None).unwrap();
+
+    project.set_chosen_take(wide, Some(wide_take.take)).unwrap();
+    assert!(!project.scene(scene).unwrap().complete());
+    assert!(project.set_scene_done(scene, true).is_err());
+    assert_eq!(project.scene(scene).unwrap().chosen_frames(), 2);
+
+    project
+        .set_chosen_take(close, Some(close_take.take))
+        .unwrap();
+    project.set_scene_done(scene, true).unwrap();
+    let done = project.scene(scene).unwrap();
+    assert!(done.done());
+    assert_eq!(done.chosen_frames(), 3);
+
+    // Saved with the scene.
+    let root = project.root().to_owned();
+    drop(project);
+    let mut project = Project::open(&root).unwrap();
+    assert!(project.scene(scene).unwrap().done());
+
+    // Clearing a chosen take, removing it, or adding a shot without one
+    // makes the scene not done.
+    project.set_chosen_take(close, None).unwrap();
+    assert!(!project.scene(scene).unwrap().done());
+    project
+        .set_chosen_take(close, Some(close_take.take))
+        .unwrap();
+    project.set_scene_done(scene, true).unwrap();
+    project.remove_take(close_take).unwrap();
+    assert!(!project.scene(scene).unwrap().done());
+    project.remove_shot(close).unwrap();
+    project.set_scene_done(scene, true).unwrap();
+    project.add_shot(scene, "Insert").unwrap();
+    assert!(!project.scene(scene).unwrap().done());
+
+    // The scene a chosen shot moves out of stays done; the one it lands in
+    // without a chosen take is not.
+    let other = project.add_scene("Other").unwrap();
+    let insert = ShotId { scene, shot: 1 };
+    project.move_shot_to(insert, other, 0).unwrap();
+    project.set_scene_done(scene, true).unwrap();
+    let pickup = project.add_shot(other, "Pickup").unwrap();
+    let pickup_take = project.add_take(pickup).unwrap();
+    project
+        .set_chosen_take(pickup, Some(pickup_take.take))
+        .unwrap();
+    project.move_shot_to(pickup, scene, 9).unwrap();
+    assert!(project.scene(scene).unwrap().done());
+    project.set_scene_done(scene, false).unwrap();
+    assert!(!project.scene(scene).unwrap().done());
+    let conf = fs::read_to_string(root.join("0001_SCENE/scene.conf")).unwrap();
+    assert!(!conf.contains("done"));
+}

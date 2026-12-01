@@ -1,6 +1,6 @@
 //! Fountain, the plain text screenplay format (https://fountain.io).
 
-use super::{ScriptScene, is_heading};
+use super::{Element, ElementKind, ScriptScene, is_heading};
 
 /// Title page keys. A script starting with one of them has a title page,
 /// which runs to the first blank line.
@@ -19,7 +19,8 @@ const TITLE_KEYS: &[&str] = &[
 ];
 
 /// The scenes of a Fountain script: its scene headings, with the scene
-/// numbers (`#12A#`) and synopses (`= ...`) written with them.
+/// numbers (`#12A#`) and synopses (`= ...`) written with them, and the
+/// elements of each scene.
 pub fn parse(text: &str) -> Vec<ScriptScene> {
     let text = strip_comments(text);
     let mut lines = text.lines().map(str::trim).peekable();
@@ -30,32 +31,106 @@ pub fn parse(text: &str) -> Vec<ScriptScene> {
         while lines.next().is_some_and(|line| !line.is_empty()) {}
     }
 
+    // Paragraphs are separated by blank lines.
     let lines: Vec<&str> = lines.collect();
     let mut scenes: Vec<ScriptScene> = Vec::new();
-    let mut after_blank = true;
-    for (i, &line) in lines.iter().enumerate() {
-        if line.is_empty() {
-            after_blank = true;
+    for block in lines.split(|line| line.is_empty()) {
+        let Some(&first) = block.first() else {
             continue;
-        }
+        };
         // A synopsis may follow a heading directly.
-        let before_blank = lines.get(i + 1).is_none_or(|next| {
-            next.is_empty() || next.starts_with('=') && !next.starts_with("===")
-        });
-        if after_blank && let Some(scene) = heading(line, before_blank) {
+        let before_blank = block.get(1).is_none_or(|next| synopsis(next).is_some());
+        let mut rest = block;
+        if let Some(scene) = heading(first, before_blank) {
             scenes.push(scene);
-        } else if let Some(synopsis) = line.strip_prefix('=')
-            && !synopsis.starts_with("==")
-            && let Some(scene) = scenes.last_mut()
-        {
-            if !scene.synopsis.is_empty() {
-                scene.synopsis.push('\n');
-            }
-            scene.synopsis.push_str(synopsis.trim());
+            rest = &block[1..];
         }
-        after_blank = false;
+        let Some(scene) = scenes.last_mut() else {
+            continue;
+        };
+        let mut text = Vec::new();
+        for &line in rest {
+            if let Some(synopsis) = synopsis(line) {
+                if !scene.synopsis.is_empty() {
+                    scene.synopsis.push('\n');
+                }
+                scene.synopsis.push_str(synopsis);
+            } else if !line.starts_with('#') && !line.starts_with("===") {
+                text.push(line);
+            }
+        }
+        scene.body.extend(elements(&text));
     }
     scenes
+}
+
+/// The text of a synopsis line (`= ...`).
+fn synopsis(line: &str) -> Option<&str> {
+    line.strip_prefix('=')
+        .filter(|rest| !rest.starts_with("=="))
+        .map(str::trim)
+}
+
+/// The elements of a paragraph: a speech, a transition, or action.
+fn elements(lines: &[&str]) -> Vec<Element> {
+    let Some(&first) = lines.first() else {
+        return Vec::new();
+    };
+    let element = |kind, text: &str| Element {
+        kind,
+        text: text.replace('*', ""),
+    };
+    if lines.len() == 1 {
+        if let Some(centered) = first
+            .strip_prefix('>')
+            .and_then(|rest| rest.strip_suffix('<'))
+        {
+            return vec![element(ElementKind::Action, centered.trim())];
+        }
+        if let Some(forced) = first.strip_prefix('>') {
+            return vec![element(ElementKind::Transition, forced.trim())];
+        }
+        if first.ends_with("TO:") && !first.chars().any(char::is_lowercase) {
+            return vec![element(ElementKind::Transition, first)];
+        }
+    }
+    if lines.len() > 1
+        && let Some(name) = character(first)
+    {
+        let mut speech = vec![element(ElementKind::Character, name)];
+        for &line in &lines[1..] {
+            let line = line.trim_start_matches('~');
+            let kind = if line.starts_with('(') && line.ends_with(')') {
+                ElementKind::Parenthetical
+            } else {
+                ElementKind::Dialogue
+            };
+            match speech.last_mut() {
+                Some(last) if last.kind == ElementKind::Dialogue && kind == last.kind => {
+                    last.text.push('\n');
+                    last.text.push_str(&line.replace('*', ""));
+                }
+                _ => speech.push(element(kind, line)),
+            }
+        }
+        return speech;
+    }
+    let text: Vec<&str> = lines
+        .iter()
+        .map(|line| line.strip_prefix('!').unwrap_or(line))
+        .collect();
+    vec![element(ElementKind::Action, &text.join("\n"))]
+}
+
+/// The name in a character line: upper case, or forced with `@`, with an
+/// optional extension such as `(V.O.)` and a `^` for dual dialogue.
+fn character(line: &str) -> Option<&str> {
+    let line = line.trim_end_matches('^').trim_end();
+    if let Some(forced) = line.strip_prefix('@') {
+        return Some(forced.trim());
+    }
+    let name = line.split('(').next().unwrap_or_default();
+    (name.chars().any(char::is_alphabetic) && !name.chars().any(char::is_lowercase)).then_some(line)
 }
 
 /// A scene heading line: one starting like a heading with a blank line or
@@ -77,11 +152,7 @@ fn heading(line: &str, before_blank: bool) -> Option<ScriptScene> {
         _ => (line, None),
     };
     let heading = heading.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!heading.is_empty()).then_some(ScriptScene {
-        number,
-        heading,
-        synopsis: String::new(),
-    })
+    (!heading.is_empty()).then(|| ScriptScene::new(number, heading))
 }
 
 fn is_title_key(line: &str) -> bool {

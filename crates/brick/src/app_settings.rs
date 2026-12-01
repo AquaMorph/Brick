@@ -1,11 +1,13 @@
 //! The Settings dialog (F21) for application settings that are not project
-//! data (P11), such as where new projects are saved (F22).
+//! data (P11), such as where new projects are saved (F22) and the
+//! assumptions behind script length estimates (F23).
 
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align, Key, Layout, Margin, RichText, Vec2};
 
-use crate::project_settings::{card, primary, row, secondary, section};
+use crate::project_settings::{card, divider, primary, row, secondary, section};
+use crate::script::Estimate;
 use crate::settings::default_project_location;
 use crate::theme;
 
@@ -14,9 +16,11 @@ const WIDTH: f32 = 520.0;
 
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
-    /// Save the folder for new projects, or `None` for the default (F22).
+    /// Save the folder for new projects, or `None` for the default (F22),
+    /// and the estimate assumptions (F23).
     Save {
         project_location: Option<PathBuf>,
+        estimate: Estimate,
     },
     Cancel,
 }
@@ -26,14 +30,20 @@ pub struct AppSettingsDialog {
     current: Option<PathBuf>,
     /// The folder as edited in the dialog. Empty means the default.
     location: String,
+    /// The estimate assumptions when the dialog opened.
+    current_estimate: Estimate,
+    /// The estimate assumptions as edited in the dialog.
+    estimate: Estimate,
     error: Option<String>,
 }
 
 impl AppSettingsDialog {
-    pub fn new(project_location: Option<&Path>) -> Self {
+    pub fn new(project_location: Option<&Path>, estimate: Estimate) -> Self {
         Self {
             current: project_location.map(Path::to_owned),
             location: project_location.map_or_else(String::new, |p| p.display().to_string()),
+            current_estimate: estimate,
+            estimate,
             error: None,
         }
     }
@@ -61,6 +71,15 @@ impl AppSettingsDialog {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(t!("app-settings-project-location-explanation"))
+                        .size(12.0)
+                        .color(theme::text_dim()),
+                );
+
+                section(ui, &t!("app-settings-estimates"));
+                card(ui, |ui| self.estimate_rows(ui));
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(t!("app-settings-estimates-explanation"))
                         .size(12.0)
                         .color(theme::text_dim()),
                 );
@@ -123,13 +142,50 @@ impl AppSettingsDialog {
         });
     }
 
-    /// Cancel and Save. Save is offered once the folder changed.
+    /// The assumptions behind script length estimates (F23), with a reset to
+    /// the industry standard.
+    fn estimate_rows(&mut self, ui: &mut egui::Ui) {
+        let reset_width = 70.0;
+        let default = Estimate::default();
+        row(ui, &t!("app-settings-seconds-per-page"), |ui| {
+            ui.add(
+                egui::DragValue::new(&mut self.estimate.seconds_per_page)
+                    .range(Estimate::SECONDS_PER_PAGE)
+                    .speed(0.5)
+                    .suffix(t!("app-settings-seconds-suffix")),
+            )
+            .on_hover_text(t!("app-settings-seconds-per-page-tooltip"));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let reset = egui::Button::new(t!("app-settings-reset"))
+                    .min_size(Vec2::new(reset_width, 0.0));
+                if ui
+                    .add_enabled(self.estimate != default, reset)
+                    .on_hover_text(t!("app-settings-estimates-reset-tooltip"))
+                    .clicked()
+                {
+                    self.estimate = default;
+                }
+            });
+        });
+        divider(ui);
+        row(ui, &t!("app-settings-lines-per-page"), |ui| {
+            ui.add(
+                egui::DragValue::new(&mut self.estimate.lines_per_page)
+                    .range(Estimate::LINES_PER_PAGE)
+                    .speed(0.2),
+            )
+            .on_hover_text(t!("app-settings-lines-per-page-tooltip"));
+        });
+    }
+
+    /// Cancel and Save. Save is offered once a setting changed.
     fn footer(&mut self, ui: &mut egui::Ui) -> Option<AppSettingsAction> {
         let location = parse_location(&self.location);
-        let changed = match &location {
-            Ok(location) => *location != self.current,
-            Err(_) => true,
-        };
+        let changed = self.estimate != self.current_estimate
+            || match &location {
+                Ok(location) => *location != self.current,
+                Err(_) => true,
+            };
         let mut action = None;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -140,6 +196,7 @@ impl AppSettingsDialog {
                     Ok(location) => {
                         action = Some(AppSettingsAction::Save {
                             project_location: location.clone(),
+                            estimate: self.estimate,
                         });
                     }
                     Err(e) => self.error = Some(e.clone()),

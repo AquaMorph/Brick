@@ -26,6 +26,7 @@ mod project;
 mod project_dialog;
 mod project_settings;
 mod script;
+mod script_view;
 mod settings;
 mod take_preview;
 mod theme;

@@ -59,7 +59,7 @@ error-import-script = Could not finish importing the script: { $error }
 error-read-settings = Could not read the application settings: { $error }
 error-save-theme = Could not save the theme: { $error }
 error-save-ui-scale = Could not save the UI scale: { $error }
-error-save-project-location = Could not save the project location: { $error }
+error-save-settings = Could not save the settings: { $error }
 error-save-animation = Could not save the Animation tab layout: { $error }
 error-save-guides = Could not save the project's composition guides: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
@@ -135,6 +135,14 @@ app-settings-project-location-explanation = New projects are saved here unless y
 app-settings-reset = Default
 app-settings-reset-tooltip = Use the default location: { $path }
 app-settings-error-no-folder = { $path } is not a folder.
+app-settings-estimates = Script estimates
+app-settings-estimates-explanation = Scene lengths are estimated from the imported script by laying each scene out in the standard screenplay format and counting it in eighths of a page. The industry rule of thumb is a minute a page with 55 lines a page.
+app-settings-seconds-per-page = Time a page
+app-settings-seconds-suffix = { " " }s
+app-settings-seconds-per-page-tooltip = Screen time a page of script runs, in seconds. Fast paced animation runs shorter, long silent action longer.
+app-settings-lines-per-page = Lines a page
+app-settings-lines-per-page-tooltip = Lines of text on a page of script in the standard format.
+app-settings-estimates-reset-tooltip = Use the industry standard: 60 s a page, 55 lines a page
 size-bytes = { $size } B
 size-kb = { $size } KB
 size-mb = { $size } MB
@@ -301,6 +309,40 @@ direct-import-script-hint = Builds or updates the scene list from a film script:
 direct-script-scene = Script scene
 direct-shot-scene = Scene
 direct-shot-scene-hint = Moves the shot with its takes and test shots to another scene. Shots can also be dragged in the scene list.
+direct-badge-done = DONE
+direct-script = Script
+direct-estimate = Estimate
+direct-estimate-hint = Estimated from the scene's length in the script, which can be tweaked in Settings.
+direct-script-not-in-draft = This scene is not in the script last imported, so it has no part of the script to show.
+direct-script-no-copy = The script this scene came from is not kept in the project. Import it again to read the scene here.
+direct-script-failed = The script kept in the project could not be read: { $error }
+direct-chosen-takes = Chosen takes
+direct-chosen-of = { $chosen } of { $shots ->
+    [one] { $shots } shot
+   *[other] { $shots } shots
+}
+direct-recorded = Recorded
+direct-done-note = The film length counts this scene as recorded.
+direct-mark-done = Mark scene as done
+direct-mark-done-hint = The film length counts the recorded length of a done scene instead of its estimate.
+direct-mark-done-disabled = Every shot of the scene needs a chosen take before it can be done.
+direct-mark-not-done = Mark scene as not done
+direct-mark-not-done-hint = The film length goes back to the scene's estimate.
+film-length = Film length
+film-length-total = About { $length }
+film-length-total-hint = Done scenes count what was recorded, other scenes their estimate from the script.
+film-length-recorded = { $length } recorded · { $done } of { $scenes ->
+    [one] { $scenes } scene
+   *[other] { $scenes } scenes
+} done
+film-length-empty = Import a script to estimate the film's length, or mark scenes as done to count what was recorded.
+film-length-unknown = { $count ->
+    [one] { $count } scene has no estimate
+   *[other] { $count } scenes have no estimate
+}
+film-length-unknown-hint = Scenes that are not in the script and not done are left out of the film length.
+film-scene = Scene { $number } · { $name }
+film-scene-recorded = Recorded: { $length }
 
 script-import-pick = Import Script
 script-filter = Film scripts
@@ -315,7 +357,12 @@ script-summary = { $new ->
     [one] { $new } new scene
    *[other] { $new } new scenes
 }, { $renamed } renamed, { $kept } not in the script.
-script-import-note = Scenes are put in the script's order. Scenes that are not in the script are kept with their shots and takes, after the scene they followed.
+script-import-note = Scenes are put in the script's order. Scenes that are not in the script are kept with their shots and takes, after the scene they followed. A copy of the script is kept in the project.
+script-new-draft = The scene list already matches the script, but the script has changed. Importing keeps the new draft in the project.
+script-estimate = { $eighths ->
+    [8] 1 page
+   *[other] { $pages } pages
+} · about { $length }
 script-import-confirm = Import
 script-change-new = NEW
 script-change-renamed = RENAMED
@@ -656,3 +703,5 @@ project-no-test-shot = No such test shot.
 project-image-not-in-take = Image { $image } is not in this take.
 project-name-empty = A name cannot be empty.
 project-name-too-long = A name can be at most { $max } characters.
+project-bad-script-name = “{ $name }” cannot be used as the name of the script file.
+project-scene-not-complete = A scene can only be done when every one of its shots has a chosen take.

@@ -40,6 +40,8 @@ const RAW_DIR: &str = "frames/RAW";
 const LOCK_FILE: &str = ".lock";
 /// Generated data that can be rebuilt at any time (P9).
 const CACHE_DIR: &str = ".cache";
+/// The copy of the film script imported into the project (DT12).
+const SCRIPT_DIR: &str = "script";
 
 pub use copy::copy_project;
 
@@ -181,6 +183,9 @@ impl ShotId {
 struct ProjectConf {
     name: String,
     frame_rate: FrameRate,
+    /// The file name of the imported film script in `script/` (DT12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    script: Option<String>,
     /// The active take (W7), by one based scene and shot position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active: Option<ActiveConf>,
@@ -202,6 +207,9 @@ struct SceneConf {
     name: String,
     #[serde(default)]
     notes: String,
+    /// Whether the scene is marked as done (DT14).
+    #[serde(default, skip_serializing_if = "is_false")]
+    done: bool,
     /// The script scene this scene was imported from (DT10). Last, as a TOML
     /// table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +252,10 @@ fn first_number() -> u32 {
     1
 }
 
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 /// The config file beside a test shot (P15).
 #[derive(Serialize, Deserialize)]
 struct TestConf {
@@ -270,6 +282,7 @@ pub struct Scene {
     dir: String,
     name: String,
     notes: String,
+    done: bool,
     script: Option<ScriptLink>,
     shots: Vec<Shot>,
 }
@@ -292,10 +305,32 @@ impl Scene {
         self.script.as_ref()
     }
 
+    /// Whether the scene is marked as done (DT14).
+    pub fn done(&self) -> bool {
+        self.done
+    }
+
+    /// Whether the scene can be marked as done: it has shots, and every one
+    /// has a chosen take (DT14).
+    pub fn complete(&self) -> bool {
+        !self.shots.is_empty() && self.shots.iter().all(|s| s.chosen_take.is_some())
+    }
+
+    /// How many frames the chosen takes of the scene's shots hold, holds
+    /// included (DT14, DT15).
+    pub fn chosen_frames(&self) -> usize {
+        self.shots
+            .iter()
+            .filter_map(|shot| shot.take(shot.chosen_take?))
+            .map(|take| take.frames.len())
+            .sum()
+    }
+
     fn conf(&self) -> SceneConf {
         SceneConf {
             name: self.name.clone(),
             notes: self.notes.clone(),
+            done: self.done,
             script: self.script.clone(),
         }
     }
@@ -465,6 +500,8 @@ pub struct Project {
     root: PathBuf,
     name: String,
     frame_rate: FrameRate,
+    /// The file name of the imported film script in `script/` (DT12).
+    script: Option<String>,
     guides: Guides,
     scenes: Vec<Scene>,
     active: Option<TakeId>,
@@ -488,6 +525,7 @@ impl Project {
             root: root.to_owned(),
             name,
             frame_rate,
+            script: None,
             guides: Guides::default(),
             scenes: Vec::new(),
             active: None,
@@ -516,6 +554,7 @@ impl Project {
             root: root.to_owned(),
             name: conf.name,
             frame_rate: conf.frame_rate,
+            script: conf.script,
             guides: Guides {
                 shade: conf.guides.shade.clamp(0.0, 1.0),
                 ..conf.guides
@@ -599,6 +638,60 @@ impl Project {
         self.guides = guides;
         if let Err(e) = self.save_project_conf() {
             self.guides = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// The copy of the film script last imported (DT12), if there is one.
+    /// The file may be missing if it was removed outside Brick.
+    pub fn script_path(&self) -> Option<PathBuf> {
+        Some(self.root.join(SCRIPT_DIR).join(self.script.as_ref()?))
+    }
+
+    /// Whether the copy of the film script the project keeps is named
+    /// `name` and holds `contents` (DT12).
+    pub fn has_script(&self, name: &str, contents: &[u8]) -> bool {
+        let name = Path::new(name).file_name().and_then(|n| n.to_str());
+        self.script
+            .as_deref()
+            .is_some_and(|kept| Some(kept) == name)
+            && self
+                .script_path()
+                .is_some_and(|path| std::fs::read(path).is_ok_and(|kept| kept == contents))
+    }
+
+    /// Keeps a copy of an imported film script in `script/`, named `name`
+    /// (DT12). The copy it replaces, and anything else in `script/`, goes to
+    /// the trash (P8). A script the same as the copy is left as it is.
+    pub fn set_script(&mut self, name: &str, contents: &[u8]) -> Result<()> {
+        let name = Path::new(name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.starts_with('.'))
+            .ok_or_else(|| Error::Invalid(t!("project-bad-script-name", name = name)))?
+            .to_owned();
+        if self.has_script(&name, contents) {
+            return Ok(());
+        }
+        let dir = self.root.join(SCRIPT_DIR);
+        let path = dir.join(&name);
+        let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .flatten()
+                .map(|e| Path::new(SCRIPT_DIR).join(e.file_name()))
+                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(Error::io(&dir, e)),
+        };
+        if !earlier.is_empty() {
+            disk::move_all_to_trash(&self.root, &earlier)?;
+        }
+        disk::create_dir(&dir)?;
+        disk::write_file(&path, contents)?;
+        let previous = self.script.replace(name);
+        if let Err(e) = self.save_project_conf() {
+            self.script = previous;
             return Err(e);
         }
         Ok(())
@@ -710,6 +803,7 @@ impl Project {
             dir: disk::level_dir_name(index + 1, &name),
             name,
             notes: notes.to_owned(),
+            done: false,
             script,
             shots: Vec::new(),
         };
@@ -753,6 +847,33 @@ impl Project {
         disk::write_config(&path.join(SCENE_CONF), &conf)?;
         entry.script = conf.script;
         Ok(())
+    }
+
+    /// Marks a scene as done or not done (DT14). Only a scene whose shots
+    /// all have a chosen take can be done.
+    pub fn set_scene_done(&mut self, scene: usize, done: bool) -> Result<()> {
+        let path = self.scene_path(scene);
+        let entry = self.scene_mut(scene)?;
+        if entry.done == done {
+            return Ok(());
+        }
+        if done && !entry.complete() {
+            return Err(Error::Invalid(t!("project-scene-not-complete")));
+        }
+        let mut conf = entry.conf();
+        conf.done = done;
+        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        entry.done = done;
+        Ok(())
+    }
+
+    /// Marks a done scene as not done once a shot of it has no chosen take
+    /// (DT14).
+    fn undo_incomplete(&mut self, scene: usize) -> Result<()> {
+        match self.scenes.get(scene) {
+            Some(s) if s.done && !s.complete() => self.set_scene_done(scene, false),
+            _ => Ok(()),
+        }
     }
 
     /// Puts the scenes in a new order: `order[i]` is the current position of
@@ -832,6 +953,7 @@ impl Project {
         disk::create_dir(&path)?;
         disk::write_config(&path.join(SHOT_CONF), &shot.conf())?;
         entry.shots.push(shot);
+        self.undo_incomplete(scene)?;
         Ok(ShotId { scene, shot: index })
     }
 
@@ -852,7 +974,8 @@ impl Project {
         {
             return Err(Error::Invalid(t!("project-no-take")));
         }
-        self.update_shot(id, |shot| shot.chosen_take = take)
+        self.update_shot(id, |shot| shot.chosen_take = take)?;
+        self.undo_incomplete(id.scene)
     }
 
     /// Finds the shot with `key`, wherever it has moved to.
@@ -993,6 +1116,8 @@ impl Project {
         self.sync_shot_dirs(scene)?;
         self.sync_shot_dirs(id.scene)?;
         self.save_project_conf()?;
+        self.undo_incomplete(scene)?;
+        self.undo_incomplete(id.scene)?;
         Ok(ShotId {
             scene,
             shot: position,
@@ -1012,7 +1137,8 @@ impl Project {
             Some(active)
         });
         self.sync_shot_dirs(id.scene)?;
-        self.save_project_conf()
+        self.save_project_conf()?;
+        self.undo_incomplete(id.scene)
     }
 
     // Takes
@@ -1223,7 +1349,7 @@ impl Project {
             self.active = None;
             self.save_project_conf()?;
         }
-        Ok(())
+        self.undo_incomplete(id.scene)
     }
 
     // Internals
@@ -1307,6 +1433,7 @@ impl Project {
         let conf = ProjectConf {
             name: self.name.clone(),
             frame_rate: self.frame_rate,
+            script: self.script.clone(),
             active: self.active.map(|a| ActiveConf {
                 scene: a.scene + 1,
                 shot: a.shot + 1,
@@ -1348,13 +1475,17 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
     for shot_dir in disk::level_dirs(path, SHOT_CONF)? {
         shots.push(load_shot(&path.join(&shot_dir), shot_dir)?);
     }
-    Ok(Scene {
+    let mut scene = Scene {
         dir,
         name: conf.name,
         notes: conf.notes,
+        done: conf.done,
         script: conf.script,
         shots,
-    })
+    };
+    // A chosen take removed outside Brick leaves the scene unfinished.
+    scene.done &= scene.complete();
+    Ok(scene)
 }
 
 fn load_shot(path: &Path, dir: String) -> Result<Shot> {

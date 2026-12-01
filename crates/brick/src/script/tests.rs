@@ -341,11 +341,7 @@ fn new_project() -> (tempfile::TempDir, Project) {
 }
 
 fn scene(number: Option<&str>, heading: &str) -> ScriptScene {
-    ScriptScene {
-        number: number.map(str::to_owned),
-        heading: heading.to_owned(),
-        synopsis: String::new(),
-    }
+    ScriptScene::new(number.map(str::to_owned), heading.to_owned())
 }
 
 fn names(project: &Project) -> Vec<&str> {
@@ -527,4 +523,178 @@ fn long_headings_are_shortened_at_a_word() {
     assert_eq!(names(&project), [name.as_str()]);
     assert_eq!(project.scenes()[0].script().unwrap().heading, heading);
     assert!(plan_is_empty(&project, &[scene(None, heading)]));
+}
+
+// Scene text (DT12)
+
+fn body(scene: &ScriptScene) -> Vec<(ElementKind, &str)> {
+    scene
+        .body
+        .iter()
+        .map(|e| (e.kind, e.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn fountain_scenes_keep_their_text() {
+    let scenes = fountain::parse(FOUNTAIN);
+    assert_eq!(
+        body(&scenes[0]),
+        [
+            (ElementKind::Action, "Ana opens the fridge."),
+            (ElementKind::Character, "ANA"),
+            (ElementKind::Dialogue, "Int the fridge?"),
+        ]
+    );
+    assert!(body(&scenes[1]).is_empty());
+    assert_eq!(
+        body(&scenes[3]),
+        [(
+            ElementKind::Action,
+            "Exterior of a lie, not a heading.\nEXT. NOT AFTER A BLANK LINE"
+        )]
+    );
+
+    let speech = fountain::parse(
+        "EXT. ROOF - DAWN
+
+# Act one
+
+BOB (V.O.) ^
+(quietly)
+It is *very* high.
+~La la la
+
+!LOUD NOISES.
+
+CUT TO:
+
+> THE END <
+",
+    );
+    assert_eq!(
+        body(&speech[0]),
+        [
+            (ElementKind::Character, "BOB (V.O.)"),
+            (ElementKind::Parenthetical, "(quietly)"),
+            (ElementKind::Dialogue, "It is very high.\nLa la la"),
+            (ElementKind::Action, "LOUD NOISES."),
+            (ElementKind::Transition, "CUT TO:"),
+            (ElementKind::Action, "THE END"),
+        ]
+    );
+}
+
+#[test]
+fn printed_scripts_are_told_apart_by_how_they_are_written() {
+    let text = "                                              1.
+    FADE IN:
+
+1   INT. KITCHEN - NIGHT   1
+
+    Ana walks in. She looks
+    around.
+
+                      ANA
+                (whispering)
+          Is anyone
+          home?
+    The fridge hums.
+
+                                        CUT TO:
+                                              2.
+2   EXT. GARDEN - DAY   2 *
+";
+    let scenes = from_lines(text.lines(), true);
+    assert_eq!(
+        headings(&scenes),
+        ["INT. KITCHEN - NIGHT", "EXT. GARDEN - DAY"]
+    );
+    assert_eq!(
+        body(&scenes[0]),
+        [
+            (ElementKind::Action, "Ana walks in. She looks around."),
+            (ElementKind::Character, "ANA"),
+            (ElementKind::Parenthetical, "(whispering)"),
+            (ElementKind::Dialogue, "Is anyone home?"),
+            (ElementKind::Action, "The fridge hums."),
+            (ElementKind::Transition, "CUT TO:"),
+        ]
+    );
+    assert!(scenes[1].body.is_empty());
+
+    // Formats that keep paragraphs end a speech with its dialogue.
+    let html = "<p>INT. MILL - DAY</p><p>Wheels turn.</p><p>MILLER (O.S.)</p>\
+        <p>(calling)</p><p>Lunch!</p><p>Nobody comes.</p>";
+    let scenes = parse("html", html.as_bytes()).unwrap();
+    assert_eq!(
+        body(&scenes[0]),
+        [
+            (ElementKind::Action, "Wheels turn."),
+            (ElementKind::Character, "MILLER (O.S.)"),
+            (ElementKind::Parenthetical, "(calling)"),
+            (ElementKind::Dialogue, "Lunch!"),
+            (ElementKind::Action, "Nobody comes."),
+        ]
+    );
+}
+
+#[test]
+fn marked_formats_keep_their_elements() {
+    let fdx = r#"<FinalDraft><Content>
+    <Paragraph Type="Scene Heading"><Text>INT. LAB - NIGHT</Text></Paragraph>
+    <Paragraph Type="Action"><Text>Sparks.</Text></Paragraph>
+    <Paragraph Type="Character"><Text>IDA</Text></Paragraph>
+    <Paragraph Type="Parenthetical"><Text>(to herself)</Text></Paragraph>
+    <Paragraph Type="Dialogue"><Text>It works.</Text></Paragraph>
+    <Paragraph Type="Transition"><Text>SMASH CUT TO:</Text></Paragraph>
+</Content></FinalDraft>"#;
+    let expected = [
+        (ElementKind::Action, "Sparks."),
+        (ElementKind::Character, "IDA"),
+        (ElementKind::Parenthetical, "(to herself)"),
+        (ElementKind::Dialogue, "It works."),
+        (ElementKind::Transition, "SMASH CUT TO:"),
+    ];
+    let scenes = parse("fdx", fdx.as_bytes()).unwrap();
+    assert_eq!(body(&scenes[0]), expected);
+
+    let paragraph = |style: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{}{}{}{}{}{}</w:body></w:document>"#,
+        paragraph("SceneHeading", "INT. LAB - NIGHT"),
+        paragraph("Action", "Sparks."),
+        paragraph("Character", "IDA"),
+        paragraph("Parenthetical", "(to herself)"),
+        paragraph("Dialogue", "It works."),
+        paragraph("Transition", "SMASH CUT TO:"),
+    );
+    let docx = zip(&[("word/document.xml", &document)]);
+    let scenes = parse("docx", &docx).unwrap();
+    assert_eq!(body(&scenes[0]), expected);
+}
+
+#[test]
+fn imported_scenes_are_found_in_the_script() {
+    let (_dir, mut project) = new_project();
+    let script = [
+        scene(Some("1"), "INT. KITCHEN - NIGHT"),
+        scene(Some("2"), "EXT. GARDEN - DAY"),
+        scene(Some("3"), "INT. KITCHEN - NIGHT"),
+    ];
+    import(&mut project, &script);
+    project.add_scene("EXT. GARDEN - DAY").unwrap();
+    assert_eq!(locate(&project, &script), [Some(0), Some(1), Some(2), None]);
+
+    // A scene cut from a later draft is no longer found.
+    let revision = [
+        scene(Some("1"), "INT. KITCHEN - NIGHT"),
+        scene(Some("2"), "EXT. GARDEN - DAY"),
+    ];
+    import(&mut project, &revision);
+    assert_eq!(locate(&project, &revision), [Some(0), Some(1), None, None]);
 }

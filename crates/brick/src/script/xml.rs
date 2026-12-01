@@ -5,7 +5,7 @@
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
-use super::{Error, Kind, Paragraph, Result};
+use super::{ElementKind, Error, Kind, Paragraph, Result};
 
 /// An XML element or text, with namespace prefixes left off names.
 enum Node {
@@ -115,6 +115,16 @@ fn is_heading_style(style: &str) -> bool {
     style.contains("sceneheading") || style.contains("slugline") || style == "sceneheader"
 }
 
+/// How a paragraph style marks its paragraphs: as a scene heading, as
+/// another element of a screenplay, or not at all.
+fn style_kind(style: &str) -> Option<Kind> {
+    if is_heading_style(style) {
+        Some(Kind::Heading)
+    } else {
+        ElementKind::from_style(style).map(Kind::Element)
+    }
+}
+
 /// Final Draft: `<Paragraph Type="Scene Heading" Number="12">` in the
 /// script's `<Content>`, with the scene's summary in its `<SceneProperties>`.
 pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
@@ -124,10 +134,17 @@ pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
         match node {
             Node::Start { name, attrs } => {
                 if name == "Paragraph" && path.last().is_some_and(|p| p == "Content") {
-                    let heading = attr(&attrs, "Type") == Some("Scene Heading");
+                    let kind = match attr(&attrs, "Type") {
+                        Some("Scene Heading") => Kind::Heading,
+                        style => Kind::Element(
+                            style
+                                .and_then(ElementKind::from_style)
+                                .unwrap_or(ElementKind::Action),
+                        ),
+                    };
                     paragraphs.push(Paragraph {
                         text: String::new(),
-                        kind: if heading { Kind::Heading } else { Kind::Other },
+                        kind,
                         number: attr(&attrs, "Number")
                             .map(str::trim)
                             .filter(|n| !n.is_empty())
@@ -195,11 +212,8 @@ pub fn open_screenplay(xml: &str) -> Result<Vec<Paragraph>> {
                         .map(|(_, value)| value.as_str())
                         .next();
                     if let Some(base) = base {
-                        paragraph.kind = if is_heading_style(base) {
-                            Kind::Heading
-                        } else {
-                            Kind::Other
-                        };
+                        paragraph.kind =
+                            style_kind(base).unwrap_or(Kind::Element(ElementKind::Action));
                     }
                 }
                 path.push(name);
@@ -221,8 +235,8 @@ pub fn open_screenplay(xml: &str) -> Result<Vec<Paragraph>> {
 }
 
 /// Word: `<w:p>` paragraphs, with their words in `<w:t>` runs. A paragraph
-/// styled as a scene heading is one, as screenwriting software exports it;
-/// others are read as text.
+/// styled as a scene heading, character, dialogue, and so on is one, as
+/// screenwriting software exports it; others are read as text.
 pub fn word(xml: &str) -> Result<Vec<Paragraph>> {
     let mut paragraphs = Vec::new();
     let mut path: Vec<String> = Vec::new();
@@ -241,10 +255,10 @@ pub fn word(xml: &str) -> Result<Vec<Paragraph>> {
                         });
                     }
                     "pStyle" => {
-                        if let (Some(p), Some(style)) = (&mut current, attr(&attrs, "val"))
-                            && is_heading_style(style)
+                        if let (Some(p), Some(kind)) =
+                            (&mut current, attr(&attrs, "val").and_then(style_kind))
                         {
-                            p.kind = Kind::Heading;
+                            p.kind = kind;
                         }
                     }
                     "tab" if in_run => push(&mut current, "\t"),
@@ -282,14 +296,10 @@ pub fn open_document(xml: &str) -> Result<Vec<Paragraph>> {
                 let in_paragraph = current.is_some();
                 match name.as_str() {
                     "p" | "h" if !in_paragraph => {
-                        let heading = attr(&attrs, "style-name").is_some_and(is_heading_style);
+                        let kind = attr(&attrs, "style-name").and_then(style_kind);
                         current = Some(Paragraph {
                             text: String::new(),
-                            kind: if heading {
-                                Kind::Heading
-                            } else {
-                                Kind::Unmarked
-                            },
+                            kind: kind.unwrap_or(Kind::Unmarked),
                             number: None,
                             synopsis: String::new(),
                         });

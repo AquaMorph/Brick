@@ -69,42 +69,10 @@ type Matcher = dyn Fn(&ScriptScene, &project::Scene) -> bool;
 /// script stay after the scene they followed.
 pub fn plan(project: &Project, script: &[ScriptScene]) -> Plan {
     let scenes = project.scenes();
+    let matched = match_scenes(project, script, true);
     let mut used = vec![false; scenes.len()];
-    let mut matched: Vec<Option<usize>> = vec![None; script.len()];
-
-    let passes: [&Matcher; 5] = [
-        &|s, scene| {
-            scene
-                .script()
-                .is_some_and(|l| same(&l.heading, &s.heading) && numbered(s, l))
-        },
-        &|s, scene| scene.script().is_some_and(|l| same(&l.heading, &s.heading)),
-        &|s, scene| {
-            scene
-                .script()
-                .is_some_and(|l| same(location(&l.heading), location(&s.heading)) && numbered(s, l))
-        },
-        &|s, scene| {
-            scene
-                .script()
-                .is_some_and(|l| same(location(&l.heading), location(&s.heading)))
-        },
-        &|s, scene| scene.script().is_none() && same(scene.name(), &scene_name(&s.heading)),
-    ];
-    for pass in passes {
-        for (i, script_scene) in script.iter().enumerate() {
-            if matched[i].is_some() {
-                continue;
-            }
-            let found = scenes
-                .iter()
-                .enumerate()
-                .position(|(j, scene)| !used[j] && pass(script_scene, scene));
-            if let Some(j) = found {
-                used[j] = true;
-                matched[i] = Some(j);
-            }
-        }
+    for &j in matched.iter().flatten() {
+        used[j] = true;
     }
 
     // Scenes not in the script follow the scene they followed before.
@@ -160,6 +128,64 @@ pub fn plan(project: &Project, script: &[ScriptScene]) -> Plan {
         }
     }
     Plan { scenes: planned }
+}
+
+/// Which scene of the script each of the project's scenes is, for scenes
+/// imported from it (DT12). Scenes are matched as [`plan`] matches them, so
+/// after a script is imported each of its scenes is found again.
+pub fn locate(project: &Project, script: &[ScriptScene]) -> Vec<Option<usize>> {
+    let mut located = vec![None; project.scenes().len()];
+    for (i, matched) in match_scenes(project, script, false).into_iter().enumerate() {
+        if let Some(j) = matched {
+            located[j] = Some(i);
+        }
+    }
+    located
+}
+
+/// The project scene each script scene is, if any. Scenes not imported from
+/// a script are matched by name only when `by_name` is set.
+fn match_scenes(project: &Project, script: &[ScriptScene], by_name: bool) -> Vec<Option<usize>> {
+    let scenes = project.scenes();
+    let mut used = vec![false; scenes.len()];
+    let mut matched: Vec<Option<usize>> = vec![None; script.len()];
+
+    let passes: [&Matcher; 5] = [
+        &|s, scene| {
+            scene
+                .script()
+                .is_some_and(|l| same(&l.heading, &s.heading) && numbered(s, l))
+        },
+        &|s, scene| scene.script().is_some_and(|l| same(&l.heading, &s.heading)),
+        &|s, scene| {
+            scene
+                .script()
+                .is_some_and(|l| same(location(&l.heading), location(&s.heading)) && numbered(s, l))
+        },
+        &|s, scene| {
+            scene
+                .script()
+                .is_some_and(|l| same(location(&l.heading), location(&s.heading)))
+        },
+        &|s, scene| scene.script().is_none() && same(scene.name(), &scene_name(&s.heading)),
+    ];
+    let passes = if by_name { &passes[..] } else { &passes[..4] };
+    for pass in passes {
+        for (i, script_scene) in script.iter().enumerate() {
+            if matched[i].is_some() {
+                continue;
+            }
+            let found = scenes
+                .iter()
+                .enumerate()
+                .position(|(j, scene)| !used[j] && pass(script_scene, scene));
+            if let Some(j) = found {
+                used[j] = true;
+                matched[i] = Some(j);
+            }
+        }
+    }
+    matched
 }
 
 /// Imports the scenes as planned. Each step is saved as it is made, so a

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
 use crate::project::{self, disk};
+use crate::script::Estimate;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
 
@@ -53,6 +54,10 @@ struct SettingsFile {
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project_location: Option<PathBuf>,
+    /// The assumptions behind script length estimates (DT13, F23). Last, as
+    /// a TOML table.
+    #[serde(default)]
+    estimate: Estimate,
 }
 
 impl Default for SettingsFile {
@@ -66,6 +71,7 @@ impl Default for SettingsFile {
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
             project_location: None,
+            estimate: Estimate::default(),
         }
     }
 }
@@ -216,6 +222,21 @@ impl Settings {
             .or_else(default_project_location)
     }
 
+    /// The assumptions behind script length estimates (DT13, F23), kept
+    /// within the values offered.
+    pub fn estimate(&self) -> Estimate {
+        self.file.estimate.clamped()
+    }
+
+    pub fn set_estimate(&mut self, estimate: Estimate) -> project::Result<()> {
+        let estimate = estimate.clamped();
+        if self.file.estimate == estimate {
+            return Ok(());
+        }
+        self.file.estimate = estimate;
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -360,6 +381,33 @@ mod tests {
             !std::fs::read_to_string(&path)
                 .unwrap()
                 .contains("project_location")
+        );
+    }
+
+    #[test]
+    fn estimate_is_remembered_and_kept_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.estimate(), Estimate::default());
+
+        let slower = Estimate {
+            seconds_per_page: 75,
+            lines_per_page: 50,
+        };
+        settings.set_estimate(slower).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.estimate(), slower);
+
+        std::fs::write(&path, "[estimate]\nseconds_per_page = 0\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(
+            reloaded.estimate(),
+            Estimate {
+                seconds_per_page: 5,
+                lines_per_page: 55,
+            }
         );
     }
 

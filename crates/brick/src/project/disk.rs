@@ -139,6 +139,12 @@ fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     sync_parent(path)
 }
 
+/// Writes a file atomically and flushes it to disk, replacing any file with
+/// its name.
+pub fn write_file(path: &Path, contents: &[u8]) -> Result<(), Error> {
+    write_atomic(path, contents).map_err(|e| Error::io(path, e))
+}
+
 /// Writes a captured image and flushes it to disk before returning (P7). The
 /// image is written under a temporary name first, so a crash never leaves a
 /// partial image under its real name. An existing image is never replaced

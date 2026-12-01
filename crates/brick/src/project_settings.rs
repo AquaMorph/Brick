@@ -329,7 +329,7 @@ fn storage_row(
 }
 
 /// A thin line between the rows of a card, edge to edge.
-fn divider(ui: &mut egui::Ui) {
+pub(crate) fn divider(ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     let margin = f32::from(CARD_MARGIN);
     ui.painter().hline(

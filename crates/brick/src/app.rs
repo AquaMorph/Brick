@@ -348,7 +348,10 @@ impl BrickApp {
         // (F21).
         if action == FileAction::Settings {
             if !self.dialog_open() && self.copy.is_none() {
-                self.app_settings = Some(AppSettingsDialog::new(self.settings.project_location()));
+                self.app_settings = Some(AppSettingsDialog::new(
+                    self.settings.project_location(),
+                    self.settings.estimate(),
+                ));
             }
             return;
         }
@@ -456,11 +459,18 @@ impl BrickApp {
         match dialog.show(ctx) {
             None => {}
             Some(AppSettingsAction::Cancel) => return,
-            Some(AppSettingsAction::Save { project_location }) => {
-                match self.settings.set_project_location(project_location) {
+            Some(AppSettingsAction::Save {
+                project_location,
+                estimate,
+            }) => {
+                let saved = self
+                    .settings
+                    .set_project_location(project_location)
+                    .and_then(|()| self.settings.set_estimate(estimate));
+                match saved {
                     Ok(()) => return,
                     Err(e) => {
-                        dialog.set_error(t!("error-save-project-location", error = e.to_string()));
+                        dialog.set_error(t!("error-save-settings", error = e.to_string()));
                     }
                 }
             }
@@ -745,7 +755,10 @@ impl BrickApp {
             return;
         };
         match self.tab {
-            Tab::Direct => self.direct.ui(ui, project, &mut self.errors),
+            Tab::Direct => {
+                let estimate = self.settings.estimate();
+                self.direct.ui(ui, project, estimate, &mut self.errors);
+            }
             Tab::Cinematography => {
                 let mut actions = Vec::new();
                 self.cinematography

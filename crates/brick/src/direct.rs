@@ -1,5 +1,5 @@
 //! The Direct tab: break the film into scenes, shots, and takes and choose
-//! the active take (W3, DT1-DT11).
+//! the active take (W3, DT1-DT15).
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -9,7 +9,8 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::project::{self, Project, ShotId, TakeId};
-use crate::script::{self, Change, Plan, ScriptScene};
+use crate::script::{self, Change, Estimate, Plan, ScriptScene};
+use crate::script_view::{self, Length, Lookup, ScriptCopy};
 use crate::take_preview::TakePreview;
 use crate::theme;
 
@@ -85,6 +86,8 @@ enum Action {
     Remove(Selection),
     SetActive(TakeId),
     SetChosen(ShotId, Option<u32>),
+    /// Marks a scene as done or not done (DT14).
+    SetDone(usize, bool),
 }
 
 /// A film script being imported (DT10).
@@ -93,13 +96,17 @@ enum Import {
     /// drawing.
     Reading {
         path: PathBuf,
-        done: mpsc::Receiver<script::Result<Vec<ScriptScene>>>,
+        done: mpsc::Receiver<script::Result<(Vec<ScriptScene>, Vec<u8>)>>,
     },
     /// Waiting for the user to look over the changes and confirm them.
     Review {
         file: String,
-        found: usize,
         plan: Plan,
+        scenes: Vec<ScriptScene>,
+        /// The script file, kept in the project once imported (DT12).
+        contents: Vec<u8>,
+        /// Whether the script differs from the copy the project keeps.
+        new_draft: bool,
     },
 }
 
@@ -119,15 +126,28 @@ pub struct DirectTab {
     preview: TakePreview,
     /// The film script being imported (DT10).
     import: Option<Import>,
+    /// The film script the project keeps (DT12).
+    script: ScriptCopy,
+    /// The assumptions behind script length estimates (DT13).
+    estimate: Estimate,
 }
 
 impl DirectTab {
-    pub fn ui(&mut self, ui: &mut egui::Ui, project: &mut Project, errors: &mut Vec<String>) {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        estimate: Estimate,
+        errors: &mut Vec<String>,
+    ) {
         if !self.started {
             self.started = true;
             self.selection = project.active().map_or(Selection::None, Selection::Take);
             self.load_edits(project);
+            self.script = ScriptCopy::load(project);
         }
+        self.estimate = estimate;
+        self.script.update(ui.ctx(), project);
         if !self.selection.exists(project) {
             self.selection = Selection::None;
             self.load_edits(project);
@@ -136,6 +156,21 @@ impl DirectTab {
         self.poll_import(ui.ctx(), project, errors);
         let mut actions = Vec::new();
         self.preview.begin(ui.ctx());
+
+        egui::Panel::top("direct_film")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::background())
+                    .inner_margin(egui::Margin::symmetric(14, 10)),
+            )
+            .show(ui, |ui| {
+                let selected = self.selection.scene();
+                if let Some(scene) =
+                    script_view::film_bar(ui, project, &self.script, estimate, selected)
+                {
+                    actions.push(Action::Select(Selection::Scene(scene)));
+                }
+            });
 
         egui::Panel::left("direct_tree")
             .resizable(true)
@@ -252,8 +287,18 @@ impl DirectTab {
                 Ok(())
             }
             Action::ApplyImport => match self.import.take() {
-                Some(Import::Review { plan, .. }) => script::apply(project, &plan)
-                    .map(|()| self.selection = Selection::None)
+                Some(Import::Review {
+                    file,
+                    plan,
+                    scenes,
+                    contents,
+                    ..
+                }) => script::apply(project, &plan)
+                    .and_then(|()| project.set_script(&file, &contents))
+                    .map(|()| {
+                        self.selection = Selection::None;
+                        self.script = ScriptCopy::read(scenes);
+                    })
                     .map_err(|e| {
                         project::Error::Invalid(t!("error-import-script", error = e.to_string()))
                     }),
@@ -292,6 +337,7 @@ impl DirectTab {
             }
             Action::SetActive(take) => project.set_active(Some(take)),
             Action::SetChosen(shot, take) => project.set_chosen_take(shot, take),
+            Action::SetDone(scene, done) => project.set_scene_done(scene, done),
         };
         if let Err(e) = result {
             errors.push(e.to_string());
@@ -314,7 +360,13 @@ impl DirectTab {
         let (sender, done) = mpsc::channel();
         let job = path.clone();
         thread::spawn(move || {
-            let _ = sender.send(script::read(&job));
+            let read = std::fs::read(&job)
+                .map_err(|source| script::Error::Io {
+                    path: job.clone(),
+                    source,
+                })
+                .and_then(|contents| Ok((script::read_bytes(&job, &contents)?, contents)));
+            let _ = sender.send(read);
         });
         self.import = Some(Import::Reading { path, done });
     }
@@ -336,10 +388,12 @@ impl DirectTab {
         };
         let file = file_name(path);
         self.import = match result {
-            Ok(scenes) => Some(Import::Review {
-                file,
-                found: scenes.len(),
+            Ok((scenes, contents)) => Some(Import::Review {
                 plan: script::plan(project, &scenes),
+                new_draft: !project.has_script(&file, &contents),
+                file,
+                scenes,
+                contents,
             }),
             Err(e) => {
                 errors.push(t!("error-read-script", file = file, error = e.to_string()));
@@ -418,11 +472,23 @@ impl DirectTab {
                 let width = ui.available_width();
                 for (scene_index, scene) in project.scenes().iter().enumerate() {
                     let selected = self.selection == Selection::Scene(scene_index);
+                    let right = if scene.done() {
+                        let color = if selected {
+                            theme::text()
+                        } else {
+                            theme::brick_hover()
+                        };
+                        RichText::new(t!("direct-badge-done"))
+                            .size(11.0)
+                            .color(color)
+                    } else {
+                        dim(t!("count-shots", count = scene.shots().len()))
+                    };
                     let row = egui::Button::selectable(
                         selected,
                         RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong(),
                     )
-                    .right_text(dim(t!("count-shots", count = scene.shots().len())))
+                    .right_text(right)
                     .truncate()
                     .min_size(Vec2::new(width, 30.0));
                     let response = ui.add(row);
@@ -525,6 +591,11 @@ impl DirectTab {
     // Take grid
 
     fn takes(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
+        if let Selection::Scene(scene) = self.selection
+            && self.scene_script(ui, project, scene)
+        {
+            return;
+        }
         let Some(shot_id) = self.selection.shot() else {
             self.takes_placeholder(ui, project, actions);
             return;
@@ -568,6 +639,38 @@ impl DirectTab {
             });
     }
 
+    /// The selected scene's part of the script (DT12). Returns whether it
+    /// was shown.
+    fn scene_script(&self, ui: &mut egui::Ui, project: &Project, index: usize) -> bool {
+        let (
+            Some(scene),
+            Lookup::Found {
+                scene: script,
+                lines,
+            },
+        ) = (project.scene(index), self.script.lookup(project, index))
+        else {
+            return false;
+        };
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(section_title(&t!("direct-script")));
+                ui.label(RichText::new(scene.name()).size(18.0).strong());
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let eighths = self.estimate.eighths(lines);
+                ui.label(dim(script_view::estimate_text(
+                    eighths,
+                    self.estimate.seconds(eighths),
+                )))
+                .on_hover_text(t!("direct-estimate-hint"));
+            });
+        });
+        ui.add_space(12.0);
+        script_view::page(ui, script);
+        true
+    }
+
     fn takes_placeholder(&self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.35);
@@ -593,12 +696,30 @@ impl DirectTab {
                     if ui.button(t!("direct-add-shot")).clicked() {
                         actions.push(Action::AddShot(scene));
                     }
+                    self.script_note(ui, project, scene);
+                }
+                Some(scene) if self.selection == Selection::Scene(scene) => {
+                    ui.label(dim(t!("direct-select-shot")).size(16.0));
+                    self.script_note(ui, project, scene);
                 }
                 _ => {
                     ui.label(dim(t!("direct-select-shot")).size(16.0));
                 }
             }
         });
+    }
+
+    /// Why a scene imported from a script cannot show its part of it.
+    fn script_note(&self, ui: &mut egui::Ui, project: &Project, scene: usize) {
+        let note = match self.script.lookup(project, scene) {
+            Lookup::Found { .. } | Lookup::NotImported => return,
+            Lookup::Reading => t!("script-reading"),
+            Lookup::NotInScript => t!("direct-script-not-in-draft"),
+            Lookup::NoCopy => t!("direct-script-no-copy"),
+            Lookup::Failed(error) => t!("direct-script-failed", error = error),
+        };
+        ui.add_space(16.0);
+        ui.add(egui::Label::new(dim(note)).wrap());
     }
 
     /// A card showing a take's thumbnail, frame count, and duration (DT5).
@@ -773,6 +894,7 @@ impl DirectTab {
                         ui.add(egui::Label::new(dim(&link.heading)).wrap());
                     }
                 }
+                self.scene_length(ui, project, index, actions);
                 ui.add_space(8.0);
                 reorder_buttons(ui, index, project.scenes().len(), |to| {
                     actions.push(Action::MoveScene { from: index, to });
@@ -871,6 +993,79 @@ impl DirectTab {
                 }
                 self.notes_field(ui, actions);
                 remove_button(ui, &t!("direct-remove-take"), Selection::Take(id), actions);
+            }
+        }
+    }
+
+    /// A scene's estimated and recorded length, and whether it is done
+    /// (DT13, DT14).
+    fn scene_length(
+        &self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        index: usize,
+        actions: &mut Vec<Action>,
+    ) {
+        let Some(scene) = project.scene(index) else {
+            return;
+        };
+        if let Lookup::Found { lines, .. } = self.script.lookup(project, index) {
+            let eighths = self.estimate.eighths(lines);
+            stat(
+                ui,
+                &t!("direct-estimate"),
+                &script_view::estimate_text(eighths, self.estimate.seconds(eighths)),
+            );
+        }
+        let shots = scene.shots().len();
+        let chosen = scene
+            .shots()
+            .iter()
+            .filter(|s| s.chosen_take().is_some())
+            .count();
+        stat(
+            ui,
+            &t!("direct-chosen-takes"),
+            &t!("direct-chosen-of", chosen = chosen, shots = shots),
+        );
+        if chosen > 0 {
+            let fps = f64::from(project.frame_rate().fps());
+            let seconds = scene.chosen_frames() as f64 / fps;
+            stat(
+                ui,
+                &t!("direct-recorded"),
+                &script_view::format_length(seconds),
+            );
+        }
+        if let Length::Recorded(_) = self.script.length(project, index, self.estimate) {
+            ui.label(dim(t!("direct-done-note")).size(12.0));
+        }
+
+        ui.add_space(8.0);
+        let full = Vec2::new(ui.available_width(), 32.0);
+        if scene.done() {
+            if ui
+                .add(egui::Button::new(t!("direct-mark-not-done")).min_size(full))
+                .on_hover_text(t!("direct-mark-not-done-hint"))
+                .clicked()
+            {
+                actions.push(Action::SetDone(index, false));
+            }
+        } else {
+            let button = egui::Button::new(
+                RichText::new(t!("direct-mark-done"))
+                    .strong()
+                    .color(theme::on_brick()),
+            )
+            .fill(theme::brick())
+            .min_size(full);
+            if ui
+                .add_enabled(scene.complete(), button)
+                .on_hover_text(t!("direct-mark-done-hint"))
+                .on_disabled_hover_text(t!("direct-mark-done-disabled"))
+                .clicked()
+            {
+                actions.push(Action::SetDone(index, true));
             }
         }
     }
@@ -1031,16 +1226,25 @@ fn import_dialog(
                     }
                 });
             }
-            Import::Review { file, found, plan } => {
+            Import::Review {
+                file,
+                plan,
+                scenes,
+                new_draft,
+                ..
+            } => {
                 ui.set_width(520.0);
                 ui.label(RichText::new(t!("script-import-title")).size(17.0).strong());
                 ui.add_space(2.0);
                 ui.add(egui::Label::new(dim(file.as_str())).truncate());
                 ui.add_space(10.0);
-                ui.label(t!("script-found", count = *found));
-                let unchanged = plan.is_empty(project);
+                ui.label(t!("script-found", count = scenes.len()));
+                let same_scenes = plan.is_empty(project);
+                let unchanged = same_scenes && !new_draft;
                 if unchanged {
                     ui.label(dim(t!("script-up-to-date")));
+                } else if same_scenes {
+                    ui.label(dim(t!("script-new-draft")));
                 } else {
                     ui.label(dim(t!(
                         "script-summary",
