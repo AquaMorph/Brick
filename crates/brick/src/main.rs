@@ -19,6 +19,7 @@ mod export;
 mod file_menu;
 mod guides;
 mod help;
+mod histogram;
 mod icon;
 mod images;
 mod picker;

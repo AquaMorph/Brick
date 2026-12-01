@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! and test shots (W4, CT1-CT11).
+//! test shots, and the histogram (W4, CT1-CT12).
 
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -10,6 +10,7 @@ use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Se
 use crate::controls::{Icon, ToolButton};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
+use crate::histogram::{self, Histogram};
 use crate::images::{Image, Images};
 use crate::project::{Project, ShotId, ShotKey, TestShot};
 use crate::theme;
@@ -93,6 +94,8 @@ pub struct CinematographyTab {
     /// A setting slider being dragged, with the index of the choice under the
     /// pointer. The setting changes when it is released.
     slider: Option<(Setting, usize)>,
+    /// The histogram of live view or the test shot shown (CT12).
+    histogram: Histogram,
 }
 
 /// An exposure ruler being dragged (CT9, CT10).
@@ -468,12 +471,25 @@ impl CinematographyTab {
         actions: &mut Vec<Action>,
     ) {
         camera_picker(ui, cameras, actions);
+        let active = project.active().map(|take| take.shot_id());
+        let active_shot = active.and_then(|id| project.shot(id));
+
+        // The test shot shown full size, or live view (CT12).
+        ui.add_space(20.0);
+        let live = cameras.live_frame().filter(|_| cameras.is_connected());
+        let source = match (self.view, active) {
+            (View::Test(n), Some(shot)) => {
+                Some(histogram::Source::Test(n, project.test_shot_path(shot, n)))
+            }
+            (View::Test(_), None) => None,
+            _ => live.map(|_| histogram::Source::Live),
+        };
+        let guides = self.guides.current(project.guides());
+        self.histogram.ui(ui, source, live, &guides);
 
         ui.add_space(20.0);
         ui.label(section_title(&t!("cine-camera-settings")));
         ui.add_space(4.0);
-        let active = project.active().map(|take| take.shot_id());
-        let active_shot = active.and_then(|id| project.shot(id));
         ui.add_space(4.0);
 
         let usable = cameras.is_connected() && active_shot.is_some();
