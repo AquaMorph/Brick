@@ -4,7 +4,8 @@
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, Pos2, Rect,
+    RichText, Sense, Stroke, Vec2,
 };
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
@@ -119,6 +120,8 @@ pub struct CinematographyTab {
     slider: Option<(Setting, usize)>,
     /// The scopes of live view or the test shot shown (CT12, CT13).
     scopes: Scopes,
+    /// The capture key was pressed this frame (CT15).
+    capture_key: bool,
 }
 
 /// An exposure ruler being dragged (CT9, CT10).
@@ -136,6 +139,37 @@ struct Drag {
 }
 
 impl CinematographyTab {
+    /// Reads the capture key before any widget can react to it, so it works
+    /// without focusing a control (CT15). Nothing is read while a text field
+    /// has focus, or while a menu is open so its own keys keep working.
+    pub fn read_keys(&mut self, ctx: &egui::Context) {
+        self.capture_key = false;
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        ctx.input_mut(|input| {
+            input.events.retain(|event| {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                if !is_capture_key(*key, *modifiers) {
+                    return true;
+                }
+                if !*repeat {
+                    self.capture_key = true;
+                }
+                false
+            });
+        });
+    }
+
     /// Shows a test shot that was just taken.
     pub fn show_test(&mut self, number: u32) {
         self.view = View::Test(number);
@@ -574,11 +608,17 @@ impl CinematographyTab {
         let button = ToolButton::icon_text(Icon::Capture, label)
             .primary()
             .min_width(ui.available_width());
-        if ui
+        let shortcut = ui.ctx().format_shortcut(&capture_shortcut());
+        let clicked = ui
             .add_enabled(usable && !capturing, button)
+            .on_hover_text(t!(
+                "anim-shortcut-hint",
+                action = t!("cine-capture-test-shot"),
+                shortcut = shortcut
+            ))
             .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"))
-            .clicked()
-        {
+            .clicked();
+        if clicked || (std::mem::take(&mut self.capture_key) && usable && !capturing) {
             actions.push(Action::TestShot);
         }
 
@@ -859,6 +899,22 @@ enum Pane {
 }
 
 /// The camera picker (C5).
+/// The key that captures a test shot (CT15), as Enter captures a frame on
+/// the Animation tab (AT2).
+fn capture_shortcut() -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::NONE, Key::Enter)
+}
+
+fn is_capture_key(key: Key, modifiers: Modifiers) -> bool {
+    key == Key::Enter && modifiers.is_none()
+}
+
+/// The Cinematography tab shortcuts as listed in Help > Keyboard Shortcuts
+/// (F13).
+pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
+    vec![(capture_shortcut(), t!("shortcut-capture-test-shot"))]
+}
+
 fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>) {
     ui.label(section_title(&t!("cine-camera")));
     ui.add_space(4.0);
@@ -1442,6 +1498,48 @@ mod tests {
         });
         output.textures_delta.clear();
         assert_eq!(width, 400);
+    }
+
+    #[test]
+    fn enter_captures_a_test_shot() {
+        let listed = shortcut_list();
+        assert_eq!(listed.len(), 1);
+        let shortcut = listed[0].0;
+        assert!(is_capture_key(shortcut.logical_key, shortcut.modifiers));
+        assert!(!is_capture_key(Key::Enter, Modifiers::ALT));
+        assert!(!is_capture_key(Key::Enter, Modifiers::COMMAND));
+        assert!(!is_capture_key(Key::Space, Modifiers::NONE));
+
+        let ctx = egui::Context::default();
+        let enter = |repeat| egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::NONE,
+        };
+        let mut tab = CinematographyTab::default();
+        let read = |events: Vec<egui::Event>, tab: &mut CinematographyTab| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut left = 0;
+            let mut output = ctx.run_ui(input, |ui| {
+                tab.read_keys(ui.ctx());
+                left = ui.input(|i| i.events.len());
+            });
+            output.textures_delta.clear();
+            left
+        };
+        // The key is taken before any widget sees it.
+        assert_eq!(read(vec![enter(false)], &mut tab), 0);
+        assert!(tab.capture_key);
+        // Holding it down does not take a test shot each repeat.
+        assert_eq!(read(vec![enter(true)], &mut tab), 0);
+        assert!(!tab.capture_key);
+        assert_eq!(read(Vec::new(), &mut tab), 0);
+        assert!(!tab.capture_key);
     }
 
     #[test]

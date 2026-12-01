@@ -219,6 +219,13 @@ impl eframe::App for BrickApp {
         } else {
             self.animation.stop();
         }
+        if self.project.is_some()
+            && self.tab == Tab::Cinematography
+            && !self.dialog_open()
+            && !self.busy()
+        {
+            self.cinematography.read_keys(&ctx);
+        }
         let events = self.cameras.poll();
         self.camera_events(events);
         self.apply_shot_camera();

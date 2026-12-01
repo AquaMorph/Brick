@@ -8,7 +8,7 @@ use std::thread;
 
 use eframe::egui::{self, RichText};
 
-use crate::{animation, file_menu, theme};
+use crate::{animation, cinematography, file_menu, theme};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -105,6 +105,11 @@ fn shortcuts(ui: &mut egui::Ui) {
             t!("shortcuts-window"),
             t!("shortcuts-window-scope"),
             file_menu::tab_shortcut_list(),
+        ),
+        (
+            t!("shortcuts-cinematography"),
+            t!("shortcuts-cinematography-scope"),
+            cinematography::shortcut_list(),
         ),
         (
             t!("shortcuts-animation"),
