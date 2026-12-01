@@ -652,20 +652,16 @@ impl DirectTab {
         else {
             return false;
         };
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(section_title(&t!("direct-script")));
-                ui.label(RichText::new(scene.name()).size(18.0).strong());
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let eighths = self.estimate.eighths(lines);
-                ui.label(dim(script_view::estimate_text(
-                    eighths,
-                    self.estimate.seconds(eighths),
-                )))
-                .on_hover_text(t!("direct-estimate-hint"));
-            });
-        });
+        // Stacked rather than side by side so a long scene heading wraps
+        // instead of running under the estimate.
+        ui.label(section_title(&t!("direct-script")));
+        ui.add(egui::Label::new(RichText::new(scene.name()).size(18.0).strong()).wrap());
+        let eighths = self.estimate.eighths(lines);
+        ui.label(dim(script_view::estimate_text(
+            eighths,
+            self.estimate.seconds(eighths),
+        )))
+        .on_hover_text(t!("direct-estimate-hint"));
         ui.add_space(12.0);
         script_view::page(ui, script);
         true
