@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the histogram (W4, CT1-CT12).
+//! test shots, and the scopes (W4, CT1-CT13).
 
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -10,9 +10,9 @@ use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Se
 use crate::controls::{Icon, ToolButton};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
-use crate::histogram::{self, Histogram};
 use crate::images::{Image, Images};
 use crate::project::{Project, ShotId, ShotKey, TestShot};
+use crate::scopes::{self, Scope, Scopes};
 use crate::theme;
 
 /// Magnification steps for checking focus (CT3).
@@ -94,8 +94,8 @@ pub struct CinematographyTab {
     /// A setting slider being dragged, with the index of the choice under the
     /// pointer. The setting changes when it is released.
     slider: Option<(Setting, usize)>,
-    /// The histogram of live view or the test shot shown (CT12).
-    histogram: Histogram,
+    /// The scopes of live view or the test shot shown (CT12, CT13).
+    scopes: Scopes,
 }
 
 /// An exposure ruler being dragged (CT9, CT10).
@@ -123,6 +123,7 @@ impl CinematographyTab {
         ui: &mut egui::Ui,
         project: &Project,
         cameras: &mut Cameras,
+        scope: &mut Scope,
         actions: &mut Vec<Action>,
     ) {
         if self.zoom < 1.0 {
@@ -156,7 +157,7 @@ impl CinematographyTab {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.controls(ui, project, cameras, actions));
+                    .show(ui, |ui| self.controls(ui, project, cameras, scope, actions));
             });
 
         egui::Panel::bottom("cinematography_tests")
@@ -468,24 +469,25 @@ impl CinematographyTab {
         ui: &mut egui::Ui,
         project: &Project,
         cameras: &Cameras,
+        scope: &mut Scope,
         actions: &mut Vec<Action>,
     ) {
         camera_picker(ui, cameras, actions);
         let active = project.active().map(|take| take.shot_id());
         let active_shot = active.and_then(|id| project.shot(id));
 
-        // The test shot shown full size, or live view (CT12).
+        // The test shot shown full size, or live view (CT12, CT13).
         ui.add_space(20.0);
         let live = cameras.live_frame().filter(|_| cameras.is_connected());
         let source = match (self.view, active) {
             (View::Test(n), Some(shot)) => {
-                Some(histogram::Source::Test(n, project.test_shot_path(shot, n)))
+                Some(scopes::Source::Test(n, project.test_shot_path(shot, n)))
             }
             (View::Test(_), None) => None,
-            _ => live.map(|_| histogram::Source::Live),
+            _ => live.map(|_| scopes::Source::Live),
         };
         let guides = self.guides.current(project.guides());
-        self.histogram.ui(ui, source, live, &guides);
+        self.scopes.ui(ui, scope, source, live, &guides);
 
         ui.add_space(20.0);
         ui.label(section_title(&t!("cine-camera-settings")));
