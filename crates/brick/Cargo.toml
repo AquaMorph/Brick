@@ -23,6 +23,7 @@ egui_extras = { version = "0.37", default-features = false, features = ["image",
 fluent-bundle = "0.16.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 pdf-extract = "0.12.1"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 quick-xml = "0.41.0"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1.0.229", features = ["derive"] }

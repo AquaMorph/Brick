@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::markdown;
 use crate::project::{self, Project, ShotId, TakeId};
 use crate::script::{self, Change, Estimate, Plan, ScriptScene};
 use crate::script_view::{self, FilmLength, Length, Lookup, ScriptCopy};
@@ -1107,7 +1108,7 @@ impl DirectTab {
     /// The notes field (DT3). It fills the details panel down to the remove
     /// button below it, and at least [`NOTES_MIN_ROWS`] lines, and scrolls
     /// when the notes run longer, so long notes never push the rest of the
-    /// details out of the panel.
+    /// details out of the panel. Their Markdown is styled as it is typed.
     fn notes_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         ui.add_space(16.0);
         ui.label(section_title(&t!("direct-notes")));
@@ -1133,6 +1134,12 @@ impl DirectTab {
         let height = (ui.available_height() - frame.total_margin().sum().y - below)
             .floor()
             .max(min_height);
+        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let body = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = markdown::layout_job(text.as_str(), &body);
+            job.wrap.max_width = wrap_width;
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
         let response = frame
             .show(ui, |ui| {
                 theme::scroll_bars(ui);
@@ -1146,6 +1153,7 @@ impl DirectTab {
                             egui::TextEdit::multiline(&mut self.notes)
                                 .id(id)
                                 .frame(egui::Frame::NONE)
+                                .layouter(&mut layouter)
                                 .desired_width(f32::INFINITY)
                                 .min_size(Vec2::new(0.0, height)),
                         )

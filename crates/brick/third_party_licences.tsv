@@ -1,3 +1,4 @@
+Ubuntu Bold font	0.83	Ubuntu-font-1.0
 accesskit	0.25.0	MIT OR Apache-2.0
 accesskit_atspi_common	0.20.0	MIT OR Apache-2.0
 accesskit_consumer	0.39.0	MIT OR Apache-2.0
@@ -266,6 +267,7 @@ presser	0.3.1	MIT OR Apache-2.0
 proc-macro-crate	3.5.0	MIT OR Apache-2.0
 proc-macro2	1.0.107	MIT OR Apache-2.0
 profiling	1.0.18	MIT OR Apache-2.0
+pulldown-cmark	0.13.6	MIT
 pxfm	0.1.30	BSD-3-Clause OR Apache-2.0
 quick-error	2.0.1	MIT/Apache-2.0
 quick-xml	0.38.4	MIT

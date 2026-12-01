@@ -21,6 +21,7 @@ mod guides;
 mod help;
 mod icon;
 mod images;
+mod markdown;
 mod picker;
 mod project;
 mod project_dialog;
@@ -65,6 +66,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            markdown::install_fonts(&cc.egui_ctx);
             Ok(Box::new(app::BrickApp::new(&cc.egui_ctx, open_from_args())))
         }),
     )

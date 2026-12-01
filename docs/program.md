@@ -121,7 +121,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 - **DT1** — The direct tab supports adding scenes, shots, and takes.
 - **DT2** — Scenes and shots can be renamed and reordered, and shots moved to another scene (DT9). Takes are numbered automatically within their shot.
-- **DT3** — Scenes, shots, and takes each have an optional free text notes field. The field fills the free space in the details panel, and is at least four lines tall, and scrolls, with a scroll bar, when the notes are longer, so long notes never push the rest of the details out of view.
+- **DT3** — Scenes, shots, and takes each have an optional free text notes field. The field fills the free space in the details panel, and is at least four lines tall, and scrolls, with a scroll bar, when the notes are longer, so long notes never push the rest of the details out of view. Notes are written in Markdown and styled as they are typed: headings, bold, italics, strikethrough, inline code and code blocks, lists, block quotes, and links, with the Markdown marks kept in place but dimmed. They are saved as the text typed.
 - **DT4** — Selecting a take and making it active switches the Cinematography and Animation tabs to that take and scene.
 - **DT5** — Each take shows its frame count, its duration at the project frame rate, and a thumbnail of its first frame.
 - **DT6** — One take per shot can be marked as the chosen take. Export uses the chosen take by default (EX2).

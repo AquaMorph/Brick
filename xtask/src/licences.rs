@@ -52,6 +52,19 @@ pub fn run(check: bool) -> Result<(), String> {
             .push(id);
     }
 
+    for (name, version, licence) in ASSETS {
+        let id = format!("{name} {version}");
+        match allowed(licence) {
+            Ok(true) => {}
+            Ok(false) => violations.push(format!("{id}: {licence}")),
+            Err(e) => violations.push(format!("{id}: unreadable licence expression ({e})")),
+        }
+        by_licence
+            .entry((*licence).to_owned())
+            .or_default()
+            .push(id);
+    }
+
     if !check {
         for (licence, ids) in &by_licence {
             println!("{licence} ({})", ids.len());
@@ -94,14 +107,22 @@ pub fn run(check: bool) -> Result<(), String> {
     }
 }
 
+/// Third party files bundled into the program that are not packages, as
+/// `(name, version, licence)`, listed with the packages in About Brick (F16).
+const ASSETS: &[(&str, &str, &str)] = &[
+    // crates/brick/fonts/Ubuntu-Bold.ttf, with its licence in UFL.txt.
+    ("Ubuntu Bold font", "0.83", "Ubuntu-font-1.0"),
+];
+
 /// Where the list of bundled components is written. The program includes it
 /// at compile time.
 fn bundled_path() -> PathBuf {
     crate::edsdk::workspace_root().join("crates/brick/third_party_licences.tsv")
 }
 
-/// The third party packages the program is built from on any platform, one
-/// `name<TAB>version<TAB>licence` line each, sorted. Build and dev
+/// The third party packages the program is built from on any platform, and
+/// the [`ASSETS`] bundled into it, one `name<TAB>version<TAB>licence` line
+/// each, sorted. Build and dev
 /// dependencies are not part of the program and are left out.
 fn bundled_list(metadata: &Value) -> Result<String, String> {
     let packages = metadata["packages"]
@@ -159,6 +180,11 @@ fn bundled_list(metadata: &Value) -> Result<String, String> {
             )
         })
         .collect();
+    lines.extend(
+        ASSETS
+            .iter()
+            .map(|(name, version, licence)| format!("{name}\t{version}\t{licence}")),
+    );
     lines.sort();
     lines.dedup();
     let mut list = lines.join("\n");
