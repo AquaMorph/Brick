@@ -30,14 +30,14 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all --check
 
-  licences:
-    name: Licence check (R6)
+  licenses:
+    name: License check (R6)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo xtask licences --check
+      - run: cargo xtask licenses --check
 
   # B3: build and test on every supported platform. EDSDK builds are not run
   # here because the SDK cannot be distributed with the project (R10).

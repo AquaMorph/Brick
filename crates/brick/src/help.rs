@@ -15,12 +15,12 @@ use crate::theme;
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The version shown in About Brick and in bug reports (F14, F16).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Brick's own licence (R5).
-const LICENCE: &str = include_str!("../../../LICENSE");
+/// Brick's own license (R5).
+const LICENSE: &str = include_str!("../../../LICENSE");
 /// The third party components built into the program, one
-/// `name<TAB>version<TAB>licence` line each. Written by
-/// `cargo xtask licences` (B1).
-const THIRD_PARTY: &str = include_str!("../third_party_licences.tsv");
+/// `name<TAB>version<TAB>license` line each. Written by
+/// `cargo xtask licenses` (B1).
+const THIRD_PARTY: &str = include_str!("../third_party_licenses.tsv");
 
 /// Something picked from the Help menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,17 +128,17 @@ fn shortcuts(ui: &mut egui::Ui) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 enum AboutSection {
     #[default]
-    Licence,
+    License,
     ThirdParty,
 }
 
 /// Size the icon is drawn at in About Brick, in points.
 const ABOUT_ICON_SIZE: f32 = 72.0;
-/// Height of the licence and third party list, so switching between them
+/// Height of the license and third party list, so switching between them
 /// does not resize the dialog.
 const ABOUT_LIST_HEIGHT: f32 = 260.0;
 
-/// The version, licences, and repository link (F16).
+/// The version, licenses, and repository link (F16).
 fn about(ui: &mut egui::Ui) -> Result<(), String> {
     let mut result = Ok(());
     ui.horizontal(|ui| {
@@ -173,7 +173,7 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
     ui.horizontal(|ui| {
         let third_party = t!("about-third-party", count = THIRD_PARTY.lines().count());
         for (value, label) in [
-            (AboutSection::Licence, t!("about-licence")),
+            (AboutSection::License, t!("about-license")),
             (AboutSection::ThirdParty, third_party),
         ] {
             if ui.selectable_label(section == value, label).clicked() {
@@ -194,8 +194,8 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
                 .auto_shrink(false)
                 .max_height(ABOUT_LIST_HEIGHT)
                 .show(ui, |ui| match section {
-                    AboutSection::Licence => {
-                        for paragraph in paragraphs(LICENCE) {
+                    AboutSection::License => {
+                        for paragraph in paragraphs(LICENSE) {
                             ui.label(paragraph);
                             ui.add_space(8.0);
                         }
@@ -212,7 +212,7 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
     result
 }
 
-/// Every bundled component's name, version, and licence (F16).
+/// Every bundled component's name, version, and license (F16).
 fn third_party_list(ui: &mut egui::Ui) {
     egui::Grid::new("third_party_grid")
         .num_columns(3)
@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn licence_is_reflowed_into_paragraphs() {
+    fn license_is_reflowed_into_paragraphs() {
         assert_eq!(
             paragraphs("MIT License\n\nPermission is\ngranted.\n\n\nEnd\n"),
             ["MIT License", "Permission is granted.", "End"]
@@ -445,7 +445,7 @@ mod tests {
             paragraphs("MIT License\r\n\r\nPermission is\r\ngranted.\r\n"),
             ["MIT License", "Permission is granted."]
         );
-        assert!(paragraphs(LICENCE).len() > 2);
+        assert!(paragraphs(LICENSE).len() > 2);
     }
 
     #[test]

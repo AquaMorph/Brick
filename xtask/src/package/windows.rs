@@ -78,11 +78,11 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
     create_dir(&staging)?;
     let icon = staging.join("brick.ico");
     write(&icon, &ico(&ICON_SIZES))?;
-    let licence = root.join("LICENSE");
-    let licence_rtf = staging.join("LICENSE.rtf");
-    let text = fs::read_to_string(&licence)
-        .map_err(|e| format!("cannot read {}: {e}", licence.display()))?;
-    write(&licence_rtf, rtf(&text).as_bytes())?;
+    let license = root.join("LICENSE");
+    let license_rtf = staging.join("LICENSE.rtf");
+    let text = fs::read_to_string(&license)
+        .map_err(|e| format!("cannot read {}: {e}", license.display()))?;
+    write(&license_rtf, rtf(&text).as_bytes())?;
 
     let define = |name: &str, value: &Path| format!("{name}={}", value.display());
     let mut wix = Command::new("wix");
@@ -99,9 +99,9 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
         .arg("-d")
         .arg(define("Icon", &icon))
         .arg("-d")
-        .arg(define("Licence", &licence))
+        .arg(define("License", &license))
         .arg("-d")
-        .arg(define("LicenceRtf", &licence_rtf));
+        .arg(define("LicenseRtf", &license_rtf));
     if let Some(sdk) = edsdk(&root, arch) {
         eprintln!("bundling the EDSDK from {}", sdk.display());
         wix.arg("-d").arg(define("Edsdk", &sdk));
@@ -178,7 +178,7 @@ fn ico(sizes: &[u32]) -> Vec<u8> {
         // 256 is written as 0.
         let side = if size >= 256 { 0 } else { size as u8 };
         ico.extend([side, side, 0, 0]);
-        ico.extend(1u16.to_le_bytes()); // colour planes
+        ico.extend(1u16.to_le_bytes()); // color planes
         ico.extend(32u16.to_le_bytes()); // bits per pixel
         ico.extend((image.len() as u32).to_le_bytes());
         ico.extend((offset as u32).to_le_bytes());
@@ -216,7 +216,7 @@ fn ico_bitmap(size: u32) -> Vec<u8> {
     bitmap
 }
 
-/// The licence as RTF for the installer's licence page. Lines are joined
+/// The license as RTF for the installer's license page. Lines are joined
 /// into paragraphs, which are separated by blank lines.
 fn rtf(text: &str) -> String {
     let mut rtf =
@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn licence_becomes_rtf_paragraphs() {
+    fn license_becomes_rtf_paragraphs() {
         let rtf = rtf("MIT License\r\n\r\nCopyright (c) Zoë\n{braces} and \\ here\r\n");
         assert!(rtf.starts_with("{\\rtf1\\ansi"));
         assert!(rtf.contains("{\\pard\\sa180 MIT License\\par}\n"));
@@ -341,8 +341,8 @@ mod tests {
             "Manufacturer",
             "Program",
             "Icon",
-            "Licence",
-            "LicenceRtf",
+            "License",
+            "LicenseRtf",
         ] {
             assert!(wxs.contains(&format!("$(var.{name})")), "{name}");
         }

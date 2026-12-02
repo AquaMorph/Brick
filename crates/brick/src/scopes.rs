@@ -91,7 +91,7 @@ pub struct Counts {
     /// Pixels with every channel at 0: shadows with no detail left.
     pub crushed: u32,
     /// Pixels with any channel at 255: highlights that have lost detail in
-    /// at least one colour.
+    /// at least one color.
     pub blown: u32,
 }
 
@@ -246,7 +246,7 @@ pub fn trace(rgba: &[u8], width: usize, height: usize, crop: Rect, parade: bool)
 }
 
 /// Draws a trace as an image `columns` wide for each plane, side by side,
-/// and LEVELS high, brightest at the top. Each pixel is the colour given for
+/// and LEVELS high, brightest at the top. Each pixel is the color given for
 /// its plane, as strong as the share of its column's samples at its level.
 fn trace_image(trace: &Trace, colors: &[Color32]) -> egui::ColorImage {
     let planes = trace.planes.len();
@@ -728,7 +728,7 @@ fn histogram(painter: &egui::Painter, rect: Rect, counts: &Counts) {
 
 /// Draws the waveform, or the parade's three channels side by side, over
 /// lines at every quarter of the way from black to white. The luma trace
-/// takes the text colour so it reads in every theme.
+/// takes the text color so it reads in every theme.
 fn waveform(painter: &egui::Painter, rect: Rect, texture: &egui::TextureHandle, parade: bool) {
     let inner = rect.shrink(1.0);
     let graticule = Stroke::new(1.0, theme::border().gamma_multiply(0.6));
@@ -865,7 +865,7 @@ mod tests {
         output.textures_delta.clear();
     }
 
-    fn grey_frame() -> Arc<Frame> {
+    fn gray_frame() -> Arc<Frame> {
         Arc::new(Frame {
             width: 4,
             height: 4,
@@ -878,7 +878,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut scopes = Scopes::default();
         let mut collapsed = false;
-        let frame = grey_frame();
+        let frame = gray_frame();
         draw(&ctx, &mut scopes, &mut collapsed, &frame);
         assert!(scopes.sent.is_some());
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -893,7 +893,7 @@ mod tests {
         // Collapsing forgets what was measured and measures no new frames.
         collapsed = true;
         for _ in 0..3 {
-            draw(&ctx, &mut scopes, &mut collapsed, &grey_frame());
+            draw(&ctx, &mut scopes, &mut collapsed, &gray_frame());
         }
         assert!(collapsed);
         assert!(!scopes.busy);
@@ -903,7 +903,7 @@ mod tests {
 
         // Expanding measures the newest frame at once.
         collapsed = false;
-        draw(&ctx, &mut scopes, &mut collapsed, &grey_frame());
+        draw(&ctx, &mut scopes, &mut collapsed, &gray_frame());
         assert!(scopes.busy);
     }
 

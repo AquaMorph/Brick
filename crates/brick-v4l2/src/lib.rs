@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn yuyv_grey_stays_grey() {
+    fn yuyv_gray_stays_gray() {
         let format = PixFormat {
             width: 2,
             height: 1,

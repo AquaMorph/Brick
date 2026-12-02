@@ -10,7 +10,7 @@
 //!     ├── applications/com.aquamorph.brick.desktop
 //!     ├── icons/hicolor/scalable/apps/com.aquamorph.brick.svg
 //!     └── doc/brick/
-//!         ├── copyright              the MIT licence (R5)
+//!         ├── copyright              the MIT license (R5)
 //!         └── EDSDK-readme.txt       Canon's notice, only with the EDSDK
 //! ```
 //!
@@ -398,8 +398,8 @@ fn rpm_spec(version: &str, files: &[String], edsdk: bool) -> String {
     );
     requires.push(format!("Recommends: {PORTAL}"));
 
-    let licence = if edsdk {
-        // Canon's licence for the EDSDK library.
+    let license = if edsdk {
+        // Canon's license for the EDSDK library.
         "MIT AND LicenseRef-Canon-EDSDK"
     } else {
         "MIT"
@@ -436,7 +436,7 @@ Name: brick
 Version: {version}
 Release: 1
 Summary: {SUMMARY}
-License: {licence}
+License: {license}
 URL: {HOMEPAGE}
 {requires}
 

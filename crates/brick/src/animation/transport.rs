@@ -77,7 +77,7 @@ fn timecode(index: usize, fps: u32) -> String {
 /// what the viewer shows (AT15). Returns where it ends.
 ///
 /// It is set in the interface's font rather than a monospace one, with every
-/// digit centred in a cell as wide as the widest digit so the readout does
+/// digit centered in a cell as wide as the widest digit so the readout does
 /// not shift as the numbers change.
 fn readout(painter: &egui::Painter, bar: Rect, fps: u32, shown: Shown) -> f32 {
     let index = match shown {
@@ -105,7 +105,7 @@ fn readout(painter: &egui::Painter, bar: Rect, fps: u32, shown: Shown) -> f32 {
 impl AnimationTab {
     /// The bar under the viewer: the position readout and the playback
     /// options beside it, the transport controls with the play button in
-    /// the centre of the window, and the live view overlay and capture button
+    /// the center of the window, and the live view overlay and capture button
     /// (AT14). Buttons queue the same commands as their shortcuts.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn transport(
@@ -146,19 +146,19 @@ impl AnimationTab {
             .rect
             .left();
 
-        // The play button sits in the centre of the window, kept clear of
+        // The play button sits in the center of the window, kept clear of
         // the groups beside it where the window is narrow. Where it is in
         // its group and how wide the group is are measured as they are
         // drawn and used to place them from the next frame on.
         let layout_id = egui::Id::unique("animation_transport_layout");
         let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
         let (play_offset, width) = measured.unwrap_or((0.0, 0.0));
-        let centre = ui.ctx().content_rect().center().x;
-        let left = (centre - play_offset)
+        let center = ui.ctx().content_rect().center().x;
+        let left = (center - play_offset)
             .min(right_start - BAR_GROUP_GAP - width)
             .max(options_end + BAR_GROUP_GAP);
         let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
-        let (group, play_centre) = {
+        let (group, play_center) = {
             let inner = ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(controls)
@@ -167,12 +167,12 @@ impl AnimationTab {
             );
             (inner.response.rect, inner.inner)
         };
-        let used = (play_centre - group.left(), group.width());
+        let used = (play_center - group.left(), group.width());
         match measured {
             // The first time the bar is shown, it is drawn again at once in
             // its place. egui gives the second pass no input, so nothing
             // happens twice.
-            None => ui.ctx().request_discard("centre the play button"),
+            None => ui.ctx().request_discard("center the play button"),
             Some((offset, width))
                 if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
             {
@@ -316,7 +316,7 @@ impl AnimationTab {
     }
 
     /// Steps through the take, plays it, and returns to live view (AT3,
-    /// AT14). Returns where the play button's centre is.
+    /// AT14). Returns where the play button's center is.
     fn transport_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -324,7 +324,7 @@ impl AnimationTab {
         shown: Shown,
         command: &mut Option<Command>,
     ) -> f32 {
-        let mut play_centre = ui.cursor().left();
+        let mut play_center = ui.cursor().left();
         ui.spacing_mut().item_spacing.x = 2.0;
         let playing = self.playback.is_some();
         let steps = [
@@ -370,7 +370,7 @@ impl AnimationTab {
             let hint = keymap::hint(ui.ctx(), step, hint);
             let response = ui.add_enabled(play || len > 0, button).on_hover_text(hint);
             if play {
-                play_centre = response.rect.center().x;
+                play_center = response.rect.center().x;
             }
             if response.clicked() {
                 *command = Some(step);
@@ -385,7 +385,7 @@ impl AnimationTab {
         {
             *command = Some(Command::Live);
         }
-        play_centre
+        play_center
     }
 
     /// How playback plays: looping, only the last frames, and in high

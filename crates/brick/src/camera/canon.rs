@@ -107,7 +107,7 @@ impl Dslr {
             (Setting::Iso, Property::Iso),
         ] {
             let codes = camera.choices(property).unwrap_or_default();
-            let choices = labelled(setting, &codes);
+            let choices = labeled(setting, &codes);
             if !choices.is_empty() {
                 controls.push(DslrControl {
                     setting,
@@ -285,7 +285,7 @@ fn sdk_message(code: u32) -> String {
 /// The camera's values for a setting with their labels, in the camera's
 /// order. Codes without a label are left out, and so are codes that repeat a
 /// label, such as the half stop and third stop values that are both 1/10.
-fn labelled(setting: Setting, codes: &[u32]) -> Vec<(String, u32)> {
+fn labeled(setting: Setting, codes: &[u32]) -> Vec<(String, u32)> {
     let mut choices: Vec<(String, u32)> = Vec::new();
     for code in codes {
         if let Some(label) = label(setting, *code)
@@ -654,7 +654,7 @@ mod tests {
 
     #[test]
     fn repeated_labels_are_offered_once() {
-        let choices = labelled(Setting::ShutterSpeed, &[0x50, 0x53, 0x54, 0x58, 0x01]);
+        let choices = labeled(Setting::ShutterSpeed, &[0x50, 0x53, 0x54, 0x58, 0x01]);
         let labels: Vec<&str> = choices.iter().map(|(l, _)| l.as_str()).collect();
         assert_eq!(labels, ["1/8", "1/10", "1/15"]);
         assert_eq!(choices[1].1, 0x53);

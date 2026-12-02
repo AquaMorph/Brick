@@ -1,4 +1,4 @@
-//! The licence check (R6). Every dependency must be usable under a licence
+//! The license check (R6). Every dependency must be usable under a license
 //! that is not GPL, LGPL, or AGPL.
 //!
 //! Also keeps the list of third party components bundled into the program,
@@ -28,46 +28,46 @@ pub fn run(check: bool) -> Result<(), String> {
         .as_array()
         .ok_or("cargo metadata has no package list")?;
 
-    // licence expression -> packages using it
-    let mut by_licence: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // license expression -> packages using it
+    let mut by_license: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut violations = Vec::new();
 
     for package in packages {
         let name = package["name"].as_str().unwrap_or("?");
         let version = package["version"].as_str().unwrap_or("?");
         let id = format!("{name} {version}");
-        let licence = package["license"].as_str();
+        let license = package["license"].as_str();
 
-        match licence.map(allowed) {
+        match license.map(allowed) {
             Some(Ok(true)) => {}
             Some(Ok(false)) => {
-                violations.push(format!("{id}: {}", licence.unwrap_or_default()));
+                violations.push(format!("{id}: {}", license.unwrap_or_default()));
             }
-            Some(Err(e)) => violations.push(format!("{id}: unreadable licence expression ({e})")),
-            None => violations.push(format!("{id}: no SPDX licence declared, review manually")),
+            Some(Err(e)) => violations.push(format!("{id}: unreadable license expression ({e})")),
+            None => violations.push(format!("{id}: no SPDX license declared, review manually")),
         }
-        by_licence
-            .entry(licence.unwrap_or("<none>").to_owned())
+        by_license
+            .entry(license.unwrap_or("<none>").to_owned())
             .or_default()
             .push(id);
     }
 
-    for (name, version, licence) in ASSETS {
+    for (name, version, license) in ASSETS {
         let id = format!("{name} {version}");
-        match allowed(licence) {
+        match allowed(license) {
             Ok(true) => {}
-            Ok(false) => violations.push(format!("{id}: {licence}")),
-            Err(e) => violations.push(format!("{id}: unreadable licence expression ({e})")),
+            Ok(false) => violations.push(format!("{id}: {license}")),
+            Err(e) => violations.push(format!("{id}: unreadable license expression ({e})")),
         }
-        by_licence
-            .entry((*licence).to_owned())
+        by_license
+            .entry((*license).to_owned())
             .or_default()
             .push(id);
     }
 
     if !check {
-        for (licence, ids) in &by_licence {
-            println!("{licence} ({})", ids.len());
+        for (license, ids) in &by_license {
+            println!("{license} ({})", ids.len());
             for id in ids {
                 println!("    {id}");
             }
@@ -80,7 +80,7 @@ pub fn run(check: bool) -> Result<(), String> {
     if current != bundled {
         if check {
             violations.push(format!(
-                "{} is out of date, run `cargo xtask licences`",
+                "{} is out of date, run `cargo xtask licenses`",
                 bundled_path.display()
             ));
         } else {
@@ -92,12 +92,12 @@ pub fn run(check: bool) -> Result<(), String> {
 
     if violations.is_empty() {
         if check {
-            println!("licence check passed: {} packages", packages.len());
+            println!("license check passed: {} packages", packages.len());
         }
         Ok(())
     } else {
         let list = violations.join("\n    ");
-        let message = format!("licence check failed:\n    {list}");
+        let message = format!("license check failed:\n    {list}");
         if check {
             Err(message)
         } else {
@@ -108,20 +108,20 @@ pub fn run(check: bool) -> Result<(), String> {
 }
 
 /// Third party files bundled into the program that are not packages, as
-/// `(name, version, licence)`, listed with the packages in About Brick (F16).
+/// `(name, version, license)`, listed with the packages in About Brick (F16).
 const ASSETS: &[(&str, &str, &str)] = &[
-    // crates/brick/fonts/Ubuntu-Bold.ttf, with its licence in UFL.txt.
+    // crates/brick/fonts/Ubuntu-Bold.ttf, with its license in UFL.txt.
     ("Ubuntu Bold font", "0.83", "Ubuntu-font-1.0"),
 ];
 
 /// Where the list of bundled components is written. The program includes it
 /// at compile time.
 fn bundled_path() -> PathBuf {
-    crate::edsdk::workspace_root().join("crates/brick/third_party_licences.tsv")
+    crate::edsdk::workspace_root().join("crates/brick/third_party_licenses.tsv")
 }
 
 /// The third party packages the program is built from on any platform, and
-/// the [`ASSETS`] bundled into it, one `name<TAB>version<TAB>licence` line
+/// the [`ASSETS`] bundled into it, one `name<TAB>version<TAB>license` line
 /// each, sorted. Build and dev
 /// dependencies are not part of the program and are left out.
 fn bundled_list(metadata: &Value) -> Result<String, String> {
@@ -183,7 +183,7 @@ fn bundled_list(metadata: &Value) -> Result<String, String> {
     lines.extend(
         ASSETS
             .iter()
-            .map(|(name, version, licence)| format!("{name}\t{version}\t{licence}")),
+            .map(|(name, version, license)| format!("{name}\t{version}\t{license}")),
     );
     lines.sort();
     lines.dedup();
@@ -192,8 +192,8 @@ fn bundled_list(metadata: &Value) -> Result<String, String> {
     Ok(list)
 }
 
-/// Whether an SPDX licence expression can be satisfied without any
-/// GPL-family licence.
+/// Whether an SPDX license expression can be satisfied without any
+/// GPL-family license.
 fn allowed(expression: &str) -> Result<bool, String> {
     // Older crates use `/` as a shorthand for OR.
     let expression = expression.replace('/', " OR ");
@@ -220,7 +220,7 @@ fn tokenize(expression: &str) -> Vec<String> {
 
 /// Recursive descent over `or := and (OR and)*`, `and := term (AND term)*`,
 /// `term := '(' or ')' | id [WITH id]`, evaluating whether each branch is
-/// free of GPL-family licences.
+/// free of GPL-family licenses.
 struct Parser<'a> {
     tokens: &'a [String],
     pos: usize,
@@ -277,7 +277,7 @@ mod tests {
     use super::allowed;
 
     #[test]
-    fn permissive_licences_pass() {
+    fn permissive_licenses_pass() {
         assert_eq!(allowed("MIT"), Ok(true));
         assert_eq!(allowed("MIT OR Apache-2.0"), Ok(true));
         assert_eq!(allowed("MIT/Apache-2.0"), Ok(true));

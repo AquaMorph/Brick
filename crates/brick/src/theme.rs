@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum ThemeChoice {
     #[default]
     Black,
-    DarkGrey,
+    DarkGray,
     Light,
     HighContrast,
     /// Black or Light, following the operating system's dark mode setting.
@@ -25,7 +25,7 @@ impl ThemeChoice {
     /// The View > Theme entries in order (U9).
     pub const MENU: [ThemeChoice; 5] = [
         ThemeChoice::Black,
-        ThemeChoice::DarkGrey,
+        ThemeChoice::DarkGray,
         ThemeChoice::Light,
         ThemeChoice::HighContrast,
         ThemeChoice::System,
@@ -34,7 +34,7 @@ impl ThemeChoice {
     pub fn label(self) -> String {
         match self {
             ThemeChoice::Black => t!("theme-black"),
-            ThemeChoice::DarkGrey => t!("theme-dark-grey"),
+            ThemeChoice::DarkGray => t!("theme-dark-gray"),
             ThemeChoice::Light => t!("theme-light"),
             ThemeChoice::HighContrast => t!("theme-high-contrast"),
             ThemeChoice::System => t!("theme-system"),
@@ -46,7 +46,7 @@ impl ThemeChoice {
     pub fn palette(self, system: Option<egui::Theme>) -> Palette {
         match self {
             ThemeChoice::Black => BLACK,
-            ThemeChoice::DarkGrey => DARK_GREY,
+            ThemeChoice::DarkGray => DARK_GRAY,
             ThemeChoice::Light => LIGHT,
             ThemeChoice::HighContrast => HIGH_CONTRAST,
             ThemeChoice::System => match system {
@@ -102,7 +102,7 @@ const BLACK: Palette = Palette {
     error_background: Color32::from_rgb(58, 16, 12),
 };
 
-const DARK_GREY: Palette = Palette {
+const DARK_GRAY: Palette = Palette {
     dark: true,
     background: Color32::from_rgb(30, 30, 30),
     surface: Color32::from_rgb(42, 42, 42),
@@ -282,12 +282,12 @@ pub fn scroll_bars(ui: &mut egui::Ui) {
     visuals.widgets.active.bg_fill = p.brick;
 }
 
-/// Adds a button for an action that removes or deletes something, labelled
+/// Adds a button for an action that removes or deletes something, labeled
 /// and outlined in the brick accent so it stands apart from other actions and
 /// from the panel behind it. While the
 /// button is hovered or pressed its fill is the accent too, so the label
 /// takes the theme's text color to stay readable (U8). A disabled button is
-/// labelled like any other.
+/// labeled like any other.
 pub fn destructive_button(
     ui: &mut egui::Ui,
     label: impl Into<String>,

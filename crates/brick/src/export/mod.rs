@@ -22,7 +22,7 @@ const HEIGHTS: [u32; 5] = [2160, 1440, 1080, 720, 480];
 /// How the last export ended, shown until the next one.
 enum Finished {
     Done { frames: usize, dest: PathBuf },
-    Cancelled,
+    Canceled,
 }
 
 #[derive(Default)]
@@ -97,7 +97,7 @@ impl ExportTab {
                 frames: job.total(),
                 dest: job.dest().to_owned(),
             }),
-            Ok(Outcome::Cancelled) => Some(Finished::Cancelled),
+            Ok(Outcome::Canceled) => Some(Finished::Canceled),
             Err(e) => {
                 errors.push(t!("export-error-failed", error = e));
                 None
@@ -368,9 +368,9 @@ impl ExportTab {
                     ));
                 }
             }
-            Some(Finished::Cancelled) => {
+            Some(Finished::Canceled) => {
                 ui.add_space(12.0);
-                ui.label(dim(t!("export-cancelled")));
+                ui.label(dim(t!("export-canceled")));
             }
             None => {}
         }
@@ -381,8 +381,8 @@ impl ExportTab {
 fn progress(ctx: &egui::Context, job: &Job) {
     egui::Modal::new(egui::Id::unique("export_progress")).show(ctx, |ui| {
         ui.set_width(420.0);
-        let title = if job.is_cancelling() {
-            t!("export-cancelling")
+        let title = if job.is_canceling() {
+            t!("export-canceling")
         } else {
             t!("export-running")
         };
@@ -402,7 +402,7 @@ fn progress(ctx: &egui::Context, job: &Job) {
         ui.add_space(10.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
-                .add_enabled(!job.is_cancelling(), egui::Button::new(t!("cancel")))
+                .add_enabled(!job.is_canceling(), egui::Button::new(t!("cancel")))
                 .clicked()
             {
                 job.cancel();

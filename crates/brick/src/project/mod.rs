@@ -704,7 +704,7 @@ impl Project {
 
     /// Permanently deletes everything in the project trash (P8). The caller
     /// must have the user's confirmation (R3). Frame edits that put images
-    /// in the trash can no longer be undone afterwards.
+    /// in the trash can no longer be undone afterward.
     pub fn empty_trash(&mut self) -> Result<()> {
         disk::discard(&self.root, disk::TRASH_DIR)
     }

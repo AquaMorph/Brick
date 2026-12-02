@@ -82,7 +82,7 @@ pub(super) struct FrameCache {
     ctx: Option<egui::Context>,
     /// Tells the decoding threads to skip what is left once the cache is
     /// dropped.
-    cancelled: Arc<AtomicBool>,
+    canceled: Arc<AtomicBool>,
 }
 
 impl Default for FrameCache {
@@ -94,14 +94,14 @@ impl Default for FrameCache {
             sender,
             receiver,
             ctx: None,
-            cancelled: Arc::new(AtomicBool::new(false)),
+            canceled: Arc::new(AtomicBool::new(false)),
         }
     }
 }
 
 impl Drop for FrameCache {
     fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+        self.canceled.store(true, Ordering::Relaxed);
     }
 }
 
@@ -171,7 +171,7 @@ impl FrameCache {
                 let queue = Arc::clone(&queue);
                 let sender = self.sender.clone();
                 let ctx = ctx.clone();
-                let cancelled = Arc::clone(&self.cancelled);
+                let canceled = Arc::clone(&self.canceled);
                 thread::spawn(move || {
                     loop {
                         let job = match queue.lock() {
@@ -181,7 +181,7 @@ impl FrameCache {
                         let Ok((key, path)) = job else {
                             return;
                         };
-                        if cancelled.load(Ordering::Relaxed) {
+                        if canceled.load(Ordering::Relaxed) {
                             continue;
                         }
                         let result = images::load(&path, key.size.max_side());

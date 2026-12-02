@@ -242,7 +242,7 @@ impl Command {
             Command::First => vec![key(Key::Home)],
             Command::Last => vec![key(Key::End)],
             Command::Live => vec![key(Key::Escape)],
-            // The key labelled delete on a Mac keyboard is Backspace.
+            // The key labeled delete on a Mac keyboard is Backspace.
             Command::Remove if cfg!(target_os = "macos") => {
                 vec![key(Key::Delete), key(Key::Backspace)]
             }

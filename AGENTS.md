@@ -20,7 +20,7 @@ Before committing, run the same checks CI runs (`.github/workflows/ci.yml`) and 
 cargo fmt --all --check
 RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 RUSTFLAGS="-D warnings" cargo test --workspace --locked
-cargo xtask licences --check   # R6
+cargo xtask licenses --check   # R6
 cargo xtask cross              # lint for the other platforms (B3)
 ```
 

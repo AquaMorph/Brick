@@ -73,11 +73,11 @@ impl Countdown {
     /// disc so they read over any picture, the same in every theme (U8).
     pub fn paint(&self, painter: &egui::Painter, frame: Rect) {
         let size = (frame.height() * 0.28).clamp(48.0, 160.0);
-        let centre = frame.center();
-        painter.circle_filled(centre, size * 0.75, Color32::from_black_alpha(170));
-        painter.circle_stroke(centre, size * 0.75, egui::Stroke::new(2.0, theme::brick()));
+        let center = frame.center();
+        painter.circle_filled(center, size * 0.75, Color32::from_black_alpha(170));
+        painter.circle_stroke(center, size * 0.75, egui::Stroke::new(2.0, theme::brick()));
         painter.text(
-            centre,
+            center,
             Align2::CENTER_CENTER,
             self.left().to_string(),
             FontId::proportional(size),

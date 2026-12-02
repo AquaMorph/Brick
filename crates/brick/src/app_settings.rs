@@ -624,7 +624,7 @@ impl AppSettingsDialog {
     }
 
     /// The folder for new projects, with Browse and a reset to the default.
-    /// While it is empty the default is shown greyed out in its place.
+    /// While it is empty the default is shown grayed out in its place.
     fn location_row(&mut self, ui: &mut egui::Ui) {
         let default = default_project_location()
             .map(|p| p.display().to_string())
@@ -841,7 +841,7 @@ impl Chip {
         painter.galley_with_override_text_color(text_pos, galley, color);
         if remove {
             // A small cross at the right, lit while hovered.
-            let centre = Pos2::new(rect.right() - padding - 3.0, rect.center().y);
+            let center = Pos2::new(rect.right() - padding - 3.0, rect.center().y);
             let arm = 3.0;
             let mark_color = if hovered {
                 theme::brick_hover()
@@ -849,9 +849,9 @@ impl Chip {
                 theme::text_dim()
             };
             let mark = Stroke::new(1.2, mark_color);
-            painter.line_segment([centre - Vec2::splat(arm), centre + Vec2::splat(arm)], mark);
+            painter.line_segment([center - Vec2::splat(arm), center + Vec2::splat(arm)], mark);
             painter.line_segment(
-                [centre + Vec2::new(-arm, arm), centre + Vec2::new(arm, -arm)],
+                [center + Vec2::new(-arm, arm), center + Vec2::new(arm, -arm)],
                 mark,
             );
         }

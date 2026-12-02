@@ -32,18 +32,18 @@ pub fn rgba(size: u32) -> Vec<u8> {
     let mut pixels = Vec::with_capacity(size as usize * size as usize * 4);
     for row in 0..size {
         for column in 0..size {
-            // Colour summed over the covered samples, and how many there were.
+            // Color summed over the covered samples, and how many there were.
             let mut sum = [0u32; 3];
             let mut covered = 0u32;
             for sy in 0..SAMPLES {
                 for sx in 0..SAMPLES {
                     let x = (column as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
                     let y = (row as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
-                    let Some(colour) = colour_at(x, y) else {
+                    let Some(color) = color_at(x, y) else {
                         continue;
                     };
                     covered += 1;
-                    for (sum, channel) in sum.iter_mut().zip(colour) {
+                    for (sum, channel) in sum.iter_mut().zip(color) {
                         *sum += u32::from(channel);
                     }
                 }
@@ -58,8 +58,8 @@ pub fn rgba(size: u32) -> Vec<u8> {
     pixels
 }
 
-/// The colour at a point in the icon's coordinates, or `None` outside it.
-fn colour_at(x: f32, y: f32) -> Option<[u8; 3]> {
+/// The color at a point in the icon's coordinates, or `None` outside it.
+fn color_at(x: f32, y: f32) -> Option<[u8; 3]> {
     let size = SIZE as f32;
     if !in_rounded_rect(x, y, [0.0, 0.0, size, size], BACKGROUND_RADIUS) {
         return None;

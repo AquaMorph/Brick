@@ -222,7 +222,7 @@ menu-about = About Brick
 ## Themes (U8, U9)
 
 theme-black = Black
-theme-dark-grey = Dark Grey
+theme-dark-gray = Dark Gray
 theme-light = Light
 theme-high-contrast = High Contrast
 theme-system = Match System
@@ -265,7 +265,7 @@ keymap-error-full = { $count ->
 
 about-version = Version { $version }
 about-description = Stop motion animation for DSLRs and webcams
-about-licence = Licence
+about-license = License
 about-third-party = Third party components ({ $count })
 about-edsdk = Canon DSLR support uses the Canon EDSDK. This software is based in part on the work of the Independent JPEG Group.
 error-open-in-browser = Could not open { $url } in the browser: { $error }
@@ -463,14 +463,14 @@ export-destination-rule = Choose an empty folder outside the project. A folder t
 export-choose-destination = Choose a folder to export to
 export-start = Export
 export-running = Exporting frames…
-export-cancelling = Cancelling and removing the exported frames…
+export-canceling = Canceling and removing the exported frames…
 export-progress = { $done } of { $total } frames
 export-done = { $count ->
     [one] Exported { $count } frame to { $path }.
    *[other] Exported { $count } frames to { $path }.
 }
 export-open-folder = Open folder
-export-cancelled = The export was cancelled. The frames it wrote were removed.
+export-canceled = The export was canceled. The frames it wrote were removed.
 export-error-nothing = There are no frames to export.
 export-error-no-destination = Choose a folder to export to.
 export-error-relative-destination = The destination must be a full path.
@@ -563,11 +563,11 @@ cine-scopes-show = Expand scopes
 cine-scopes-show-hint = Show the scopes and measure the picture again
 cine-scopes-failed = Could not read the picture: { $reason }
 cine-scope-histogram = Histogram
-cine-scope-histogram-hint = How many pixels have each brightness, from black at the left to white at the right. The grey fill is brightness and the lines are the red, green, and blue channels.
+cine-scope-histogram-hint = How many pixels have each brightness, from black at the left to white at the right. The gray fill is brightness and the lines are the red, green, and blue channels.
 cine-scope-waveform = Waveform
 cine-scope-waveform-hint = How bright each part of the picture is, from its left edge to its right, with black at the bottom and white at the top.
 cine-scope-parade = Parade
-cine-scope-parade-hint = The waveform of the red, green, and blue channels side by side. Channels at different heights on something neutral show a colour cast.
+cine-scope-parade-hint = The waveform of the red, green, and blue channels side by side. Channels at different heights on something neutral show a color cast.
 cine-scopes-crushed = Crushed { $percent }
 cine-scopes-crushed-hint = The share of the picture that is pure black, with no detail left in the shadows.
 cine-scopes-blown = Blown { $percent }

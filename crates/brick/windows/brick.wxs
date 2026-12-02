@@ -7,8 +7,8 @@
     Manufacturer the program's authors
     Program      brick.exe
     Icon         Brick's icon (U7)
-    Licence      the MIT licence (R5)
-    LicenceRtf   the same licence for the installer's licence page
+    License      the MIT license (R5)
+    LicenseRtf   the same license for the installer's license page
     Edsdk        the EDSDK DLLs' directory, only when built with it (R11)
     EdsdkNotice  Canon's notice, only with the EDSDK when it exists
 -->
@@ -51,7 +51,7 @@
         </File>
       </Component>
       <Component>
-        <File Source="$(var.Licence)" Name="LICENSE.txt" />
+        <File Source="$(var.License)" Name="LICENSE.txt" />
       </Component>
       <?ifdef Edsdk ?>
       <!-- Windows loads DLLs from beside the program (B2). -->
@@ -69,6 +69,6 @@
     </Feature>
 
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
-    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenceRtf)" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
   </Package>
 </Wix>

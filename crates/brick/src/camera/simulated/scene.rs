@@ -15,8 +15,8 @@ pub enum Scene {
     /// A rainy city at night under a huge moon, lit by neon signs, with men
     /// in bowler hats hanging in the air and a hover car flying through it.
     NeonCity,
-    /// A grey studded moon base under a starry sky, with a floating rock, a
-    /// monorail running through it, and a blue and grey spaceship flying
+    /// A gray studded moon base under a starry sky, with a floating rock, a
+    /// monorail running through it, and a blue and gray spaceship flying
     /// over it.
     MoonBase,
 }
@@ -79,7 +79,7 @@ pub struct Canvas<'a> {
     pub rgba: &'a mut [u8],
     pub width: u32,
     pub height: u32,
-    /// The exposure gain of each colour channel.
+    /// The exposure gain of each color channel.
     pub gain: [f32; 3],
 }
 
@@ -121,10 +121,10 @@ impl Canvas<'_> {
         }
     }
 
-    /// Draws a sprite centred on `cx`, `cy` (0 to 1 across and down).
+    /// Draws a sprite centered on `cx`, `cy` (0 to 1 across and down).
     /// `shape` is given each pixel's place in sprite units of `scale` times
     /// the picture height, mirrored across when `facing` is negative, and
-    /// reaches at most `reach` units from the centre.
+    /// reaches at most `reach` units from the center.
     fn sprite(
         &mut self,
         (cx, cy): (f32, f32),
@@ -183,8 +183,8 @@ fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
 
 /// Where something swinging from side to side is at `time`, and which way it
 /// faces.
-fn swing(time: f32, centre: f32, reach: f32, speed: f32) -> (f32, f32) {
-    let x = centre + reach * (time * speed).sin();
+fn swing(time: f32, center: f32, reach: f32, speed: f32) -> (f32, f32) {
+    let x = center + reach * (time * speed).sin();
     let facing = if (time * speed).cos() >= 0.0 {
         1.0
     } else {
@@ -256,7 +256,7 @@ const TOWERS: [(f32, f32, f32, f32, [f32; 3]); 3] = [
 ];
 
 /// A floating focus target over an endless checkerboard at dusk, with
-/// stepped towers casting long shadows towards the camera and a clock
+/// stepped towers casting long shadows toward the camera and a clock
 /// melting over a ledge.
 fn tabletop(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     let x = u * aspect;
@@ -280,13 +280,13 @@ fn tabletop(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     }
 
     // The clock hangs off the red tower's first ledge.
-    let (centre, base, half, rise, _) = TOWERS[0];
-    let ledge = (centre * aspect + half, base - TIERS[0] * rise);
+    let (center, base, half, rise, _) = TOWERS[0];
+    let ledge = (center * aspect + half, base - TIERS[0] * rise);
     if let Some(color) = melting_clock(x - ledge.0, v - ledge.1) {
         return color;
     }
-    for (centre, base, half, rise, color) in TOWERS {
-        if let Some(color) = deco_tower(x - centre * aspect, base - v, half, rise, color) {
+    for (center, base, half, rise, color) in TOWERS {
+        if let Some(color) = deco_tower(x - center * aspect, base - v, half, rise, color) {
             return color;
         }
     }
@@ -335,7 +335,7 @@ fn cloud(dx: f32, dy: f32) -> Option<[f32; 3]> {
 }
 
 /// The endless checkerboard, fading into the haze at the horizon, with the
-/// towers' shadows stretching towards the camera from the low sun.
+/// towers' shadows stretching toward the camera from the low sun.
 fn board(x: f32, v: f32, aspect: f32, sun: f32) -> [f32; 3] {
     let away = 1.0 / (v - BOARD).max(1e-4);
     let across = (x - 0.5 * aspect) * away;
@@ -345,19 +345,19 @@ fn board(x: f32, v: f32, aspect: f32, sun: f32) -> [f32; 3] {
     } else {
         [0.55, 0.48, 0.36]
     };
-    // Squares too small to draw blur into grey, then into the haze.
+    // Squares too small to draw blur into gray, then into the haze.
     let near = mix(square, [0.28, 0.25, 0.19], smoothstep(6.0, 16.0, away));
     let glow = scale(GOLD, 0.5 * (-(x - sun).abs() * 5.0).exp());
     let haze = add([0.50, 0.30, 0.17], glow);
     let mut color = mix(near, haze, smoothstep(3.0, 40.0, away));
 
-    for (centre, base, half, rise, _) in TOWERS {
+    for (center, base, half, rise, _) in TOWERS {
         if v <= base || v - base > 0.8 * rise {
             continue;
         }
         let along = (base - BOARD) / (v - BOARD);
         let at_base = sun + (x - sun) * along;
-        if (at_base - centre * aspect).abs() < half {
+        if (at_base - center * aspect).abs() < half {
             color = scale(color, 0.2);
         }
     }
@@ -554,7 +554,7 @@ fn bowler_man(x: f32, v: f32) -> Option<[f32; 3]> {
     })
 }
 
-/// A night sky, orange with smog towards the horizon, with a huge pale moon
+/// A night sky, orange with smog toward the horizon, with a huge pale moon
 /// low in it.
 fn night_sky(x: f32, v: f32) -> [f32; 3] {
     let t = (v / 0.6).clamp(0.0, 1.0);
@@ -675,7 +675,7 @@ const PYLON_FOOT: f32 = 0.68;
 /// The pylons, across as a share of the width.
 const PYLONS: [f32; 3] = [0.10, 0.56, 0.94];
 const BASE_BLUE: [f32; 3] = [0.03, 0.08, 0.38];
-const BASE_GREY: [f32; 3] = [0.28, 0.28, 0.30];
+const BASE_GRAY: [f32; 3] = [0.28, 0.28, 0.30];
 /// The yellow see-through canopies and doors of the base.
 const CANOPY: [f32; 3] = [0.70, 0.48, 0.04];
 
@@ -704,7 +704,7 @@ fn moon_base(u: f32, v: f32, aspect: f32) -> [f32; 3] {
     stars(x, v)
 }
 
-/// The ground, a grey studded plate seen at a low angle, with raised
+/// The ground, a gray studded plate seen at a low angle, with raised
 /// craters.
 fn ground(x: f32, v: f32) -> [f32; 3] {
     let away = 0.1 / (v - VANISH);
@@ -799,7 +799,7 @@ fn base_buildings(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
     None
 }
 
-/// The monorail's raised grey beam, running across the base on fluted
+/// The monorail's raised gray beam, running across the base on fluted
 /// pylons that flare out to carry it.
 fn monorail_track(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
     let beam_bottom = TRACK + TRACK_DEPTH;
@@ -812,7 +812,7 @@ fn monorail_track(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
         } else if t > 0.85 {
             [0.14, 0.14, 0.15]
         } else {
-            BASE_GREY
+            BASE_GRAY
         };
         // The joins between the beam's sections.
         let join = (x / 0.16).rem_euclid(1.0) < 0.015;
@@ -837,7 +837,7 @@ fn monorail_track(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
             }
             let groove = (dx / half * 2.0 + 0.5).rem_euclid(1.0) < 0.2;
             let lit = 1.0 + 0.4 * dx / half;
-            return Some(scale(BASE_GREY, lit * if groove { 0.6 } else { 1.0 }));
+            return Some(scale(BASE_GRAY, lit * if groove { 0.6 } else { 1.0 }));
         }
     }
     None
@@ -936,7 +936,7 @@ fn draw_beacon(canvas: &mut Canvas, time: f32) {
     });
 }
 
-/// A two car blue and grey monorail with yellow see-through windows,
+/// A two car blue and gray monorail with yellow see-through windows,
 /// running back and forth along its beam, riding on top of it with its
 /// bogies wrapped around it.
 fn draw_monorail(canvas: &mut Canvas, time: f32) {
@@ -989,7 +989,7 @@ fn draw_monorail(canvas: &mut Canvas, time: f32) {
             return Some(Paint::Solid(CANOPY));
         }
         if y > -0.25 {
-            return Some(Paint::Solid(BASE_GREY));
+            return Some(Paint::Solid(BASE_GRAY));
         }
         if (-0.75..-0.68).contains(&y) {
             return Some(Paint::Solid(scale(GOLD, 0.8)));
@@ -998,14 +998,14 @@ fn draw_monorail(canvas: &mut Canvas, time: f32) {
     });
 }
 
-/// A blue and grey spaceship with a yellow see-through canopy, flying back
+/// A blue and gray spaceship with a yellow see-through canopy, flying back
 /// and forth over the base.
 fn draw_spaceship(canvas: &mut Canvas, time: f32) {
     let (x, facing) = swing(time, 0.5, 0.36, 0.4);
     let y = 0.24 + 0.07 * (time * 0.8).sin();
     let flame = 0.75 + 0.25 * (time * 37.0).sin();
     let blink = (time * 2.5).fract() < 0.4;
-    let (blue, grey) = (BASE_BLUE, BASE_GREY);
+    let (blue, gray) = (BASE_BLUE, BASE_GRAY);
     canvas.sprite((x, y), 0.06, facing, (2.8, 0.8), |x, y| {
         // The canopy over the front of the hull.
         let (cx, cy) = ((x - 0.5) / 0.45, (y + 0.25) / 0.28);
@@ -1019,14 +1019,14 @@ fn draw_spaceship(canvas: &mut Canvas, time: f32) {
         }
         if (-1.4..1.0).contains(&x) && (-0.25..0.25).contains(&y) {
             return Some(Paint::Solid(if (-0.05..0.05).contains(&y) {
-                grey
+                gray
             } else {
                 blue
             }));
         }
         // The nose.
         if (1.0..1.7).contains(&x) && y.abs() < 0.25 * (1.7 - x) / 0.7 {
-            return Some(Paint::Solid(grey));
+            return Some(Paint::Solid(gray));
         }
         // The wing below the hull, with a light at its tip.
         if (-1.05..0.3).contains(&x) && (0.25..0.1 + (0.3 - x) / 1.3 * 0.55).contains(&y) {
@@ -1034,7 +1034,7 @@ fn draw_spaceship(canvas: &mut Canvas, time: f32) {
             return Some(Paint::Solid(match (tip, blink) {
                 (true, true) => [1.0, 0.1, 0.05],
                 (true, false) => [0.2, 0.03, 0.02],
-                _ => grey,
+                _ => gray,
             }));
         }
         // The tail fin.

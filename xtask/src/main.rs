@@ -5,7 +5,7 @@ mod commit_msg;
 mod cross;
 mod edsdk;
 mod fuzz;
-mod licences;
+mod licenses;
 mod package;
 
 use std::process::ExitCode;
@@ -34,7 +34,7 @@ tasks:
                        cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so
                        commit messages are checked (B11).
-  licences [--check]   List dependency licences and write the list of bundled
+  licenses [--check]   List dependency licenses and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
                        or AGPL (R6), or if the bundled list is out of date.
@@ -56,8 +56,8 @@ fn main() -> ExitCode {
         ["edsdk", archives @ ..] => edsdk::run(archives),
         ["fuzz", args @ ..] => fuzz::run(args),
         ["hooks"] => commit_msg::install(),
-        ["licences"] => licences::run(false),
-        ["licences", "--check"] => licences::run(true),
+        ["licenses"] => licenses::run(false),
+        ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
         _ => {
             eprintln!("{USAGE}");

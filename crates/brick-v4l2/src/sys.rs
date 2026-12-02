@@ -186,7 +186,7 @@ pub struct FrmSizeEnum {
 }
 
 /// Implements `Default` as all zero bytes, which is how V4L2 expects
-/// requests to be initialised.
+/// requests to be initialized.
 macro_rules! zeroed_default {
     ($($ty:ty),*) => {$(
         impl Default for $ty {

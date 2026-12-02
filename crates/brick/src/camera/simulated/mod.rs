@@ -105,7 +105,7 @@ const WEBCAM_DEFAULTS: [(Setting, &str); 4] = [
 const WEBCAM_METERED: f32 = 1.0 / 60.0;
 /// How much gain doubles the light.
 const GAIN_PER_STOP: f32 = 85.0;
-/// The colour temperature of the light in the scene, which a white balance
+/// The color temperature of the light in the scene, which a white balance
 /// set to it shows neutral.
 const SCENE_KELVIN: f32 = 5000.0;
 /// The focus that brings the scene into focus.
@@ -312,7 +312,7 @@ impl SimulatedCamera {
         self.values(setting).map(Values::number).unwrap_or_default()
     }
 
-    /// The exposure of each colour channel. A white balance set warmer than
+    /// The exposure of each color channel. A white balance set warmer than
     /// the light in the scene turns the picture warmer, and cooler bluer.
     fn gain(&self) -> [f32; 3] {
         let exposure = self.exposure();
@@ -808,7 +808,7 @@ mod tests {
         assert!(camera.blur(540) > 3);
     }
 
-    /// How much neighbouring pixels differ, which noise raises.
+    /// How much neighboring pixels differ, which noise raises.
     fn roughness(jpeg: &[u8]) -> f64 {
         let image = image::load_from_memory(jpeg).unwrap().into_luma8();
         let pixels = image.as_raw();

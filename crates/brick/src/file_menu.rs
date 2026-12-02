@@ -180,7 +180,7 @@ pub fn menu_bar(
 }
 
 /// Roomy menu entries whose hover highlight spans the menu edge to edge and
-/// leaves no gaps between neighbouring entries (U1).
+/// leaves no gaps between neighboring entries (U1).
 #[cfg(not(target_os = "macos"))]
 fn menu_style(style: &mut egui::Style) {
     egui::containers::menu::menu_style(style);

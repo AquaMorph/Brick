@@ -209,7 +209,7 @@ pub fn check_destination(project_root: &Path, dest: &Path) -> Result<(), String>
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Finished,
-    Cancelled,
+    Canceled,
 }
 
 /// An export running on background threads (EX9).
@@ -281,7 +281,7 @@ impl Job {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
-    pub fn is_cancelling(&self) -> bool {
+    pub fn is_canceling(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
 
@@ -310,7 +310,7 @@ struct Progress<'a> {
 }
 
 /// Writes `frames` to `dest` as a numbered sequence with its text file
-/// (EX1, EX3, EX6). A cancelled or failed export removes the files it wrote
+/// (EX1, EX3, EX6). A canceled or failed export removes the files it wrote
 /// (EX9).
 fn write(
     frames: &[Source],
@@ -427,7 +427,7 @@ fn write_frames(
         return Err(e);
     }
     if progress.cancel.load(Ordering::Relaxed) {
-        return Ok(Outcome::Cancelled);
+        return Ok(Outcome::Canceled);
     }
     Ok(Outcome::Finished)
 }

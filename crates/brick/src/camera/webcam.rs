@@ -73,7 +73,7 @@ pub fn log2_exposure_choices(range: Range) -> Vec<(String, i32)> {
         .collect()
 }
 
-/// The mean of the colour channels of RGBA pixels, from a sample of them;
+/// The mean of the color channels of RGBA pixels, from a sample of them;
 /// plenty to tell a black frame from a picture (C8).
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub fn mean_brightness(rgba: &[u8]) -> f64 {
@@ -258,8 +258,8 @@ mod tests {
     fn black_frames_are_dark() {
         let black = vec![0u8; 64 * 64 * 4];
         assert_eq!(mean_brightness(&black), 0.0);
-        let grey: Vec<u8> = [128, 128, 128, 255].repeat(64 * 64);
-        assert_eq!(mean_brightness(&grey), 128.0);
+        let gray: Vec<u8> = [128, 128, 128, 255].repeat(64 * 64);
+        assert_eq!(mean_brightness(&gray), 128.0);
         assert_eq!(mean_brightness(&[]), 0.0);
     }
 
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn average_of_noise_is_smoother() {
-        // A grey picture with noise that changes every frame.
+        // A gray picture with noise that changes every frame.
         let mut seed = 1u32;
         let mut noisy = |_| {
             let rgba = (0..4096)

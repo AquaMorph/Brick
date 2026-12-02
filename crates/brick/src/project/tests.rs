@@ -634,7 +634,7 @@ fn emptying_the_trash_deletes_only_the_trash() {
     assert_eq!(dirs(project.root()), ["0001_B"]);
     assert_eq!(project.scenes().len(), 1);
 
-    // An empty trash is nothing to do, and the trash fills again afterwards.
+    // An empty trash is nothing to do, and the trash fills again afterward.
     project.empty_trash().unwrap();
     project.remove_scene(0).unwrap();
     assert!(project.trash_usage().unwrap().files > 0);

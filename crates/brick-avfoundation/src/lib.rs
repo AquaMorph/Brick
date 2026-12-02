@@ -211,7 +211,7 @@ impl Device {
             _queue: queue,
         };
         // The session picks a preset when the input is added. Choosing the
-        // native size afterwards overrides it.
+        // native size afterward overrides it.
         if let Some(&(width, height)) = device.sizes().first() {
             device.set_size(width, height)?;
         }

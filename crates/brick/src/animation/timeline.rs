@@ -643,7 +643,7 @@ impl AnimationTab {
                             }
                         });
                     }
-                    // Labelled last, so the label of a frame's holds runs over
+                    // Labeled last, so the label of a frame's holds runs over
                     // all of them (AT22).
                     for (first, holds) in hold_labels.drain(..) {
                         let right = first.left() + holds as f32 * (width + GAP_WIDTH) - GAP_WIDTH;

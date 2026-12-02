@@ -1027,7 +1027,7 @@ fn pair_strip(ui: &mut egui::Ui, width: f32, usable: bool, active: bool) -> egui
 }
 
 /// Which way a ruler gets brighter: right for aperture, left for shutter
-/// speed and ISO. Neighbouring rulers run opposite ways, so two traded at the
+/// speed and ISO. Neighboring rulers run opposite ways, so two traded at the
 /// same exposure slide the same way under the pointer (CT10).
 fn direction(setting: Setting) -> f32 {
     if setting == Setting::Aperture {
@@ -1120,12 +1120,12 @@ fn ruler(
             Stroke::new(1.0, color),
         );
     }
-    let mut labelled = None;
+    let mut labeled = None;
     for (t, value) in scale.steps() {
-        if t.rem_euclid(3) != 0 || labelled == Some(*t) {
+        if t.rem_euclid(3) != 0 || labeled == Some(*t) {
             continue;
         }
-        labelled = Some(*t);
+        labeled = Some(*t);
         painter.text(
             Pos2::new(x(*t as f32), rect.top() + 3.0),
             Align2::CENTER_TOP,
@@ -1599,8 +1599,8 @@ mod tests {
     }
 
     #[test]
-    fn neighbouring_rulers_slide_together() {
-        // Traded, one gets brighter by what the other loses. Neighbouring
+    fn neighboring_rulers_slide_together() {
+        // Traded, one gets brighter by what the other loses. Neighboring
         // rulers run opposite ways, so both move the same way on screen.
         let moved = |setting, brighter: f32| -direction(setting) * brighter;
         let px = 26.0;

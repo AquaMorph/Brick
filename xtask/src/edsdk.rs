@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! edsdk/
-//! ├── readme.txt            Canon's notice (IJG acknowledgement)
+//! ├── readme.txt            Canon's notice (IJG acknowledgment)
 //! ├── linux/
 //! │   ├── VERSION
 //! │   ├── include/          EDSDK.h, EDSDKErrors.h, EDSDKTypes.h

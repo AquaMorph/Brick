@@ -153,7 +153,7 @@ fn check_subject(subject: &str) -> Vec<String> {
         problems.push("the subject must be all lower case".into());
     }
     if description.ends_with('.') {
-        problems.push("the subject must not end with a full stop".into());
+        problems.push("the subject must not end with a period".into());
     }
     problems
 }
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn conventional_subjects_pass() {
-        passes("feat(animation): play button centred in the window\n");
+        passes("feat(animation): play button centered in the window\n");
         passes("fix: crash when the camera disconnects");
         passes("perf(export)!: faster jpeg encoding");
         passes("chore(deps): bump `serde` to 1.0.200");

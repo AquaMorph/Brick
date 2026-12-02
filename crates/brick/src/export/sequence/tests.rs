@@ -282,7 +282,7 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
 }
 
 #[test]
-fn cancelled_export_removes_what_it_wrote() {
+fn canceled_export_removes_what_it_wrote() {
     let (dir, mut project) = new_project();
     let scene = project.add_scene("One").unwrap();
     let shot = project.add_shot(scene, "Wide").unwrap();
@@ -292,7 +292,7 @@ fn cancelled_export_removes_what_it_wrote() {
     let dest = dir.path().join("out");
     assert_eq!(
         run(&plan.frames, &dest, Options::default(), true),
-        Ok(Outcome::Cancelled)
+        Ok(Outcome::Canceled)
     );
     assert!(!dest.exists());
 }
