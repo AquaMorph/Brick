@@ -6,8 +6,8 @@
 //! names the application "Brick" rather than the executable's name when it
 //! runs outside an app bundle.
 //!
-//! In a git clone it also refuses to build until the `commit-msg` hook is
-//! turned on (B11).
+//! In a git clone it also refuses to build until the `commit-msg` and
+//! `pre-commit` hooks are turned on (B11, B13).
 
 use std::env;
 use std::fs;
@@ -105,10 +105,14 @@ fn copy_dlls(sdk: &Path) {
     }
 }
 
-/// Fails the build in a git clone whose `commit-msg` hook is not turned on, so
-/// no commit skips the checks in `docs/commits.md` (B11). Builds outside a
-/// clone, such as from a source archive, and CI (B3), which commits nothing,
-/// are not checked.
+/// The hooks in `.githooks/` a clone must run: `commit-msg` checks the
+/// message against `docs/commits.md` (B11) and `pre-commit` checks the
+/// spelling of what is committed (B13).
+const HOOKS: [&str; 2] = ["commit-msg", "pre-commit"];
+
+/// Fails the build in a git clone whose hooks (`HOOKS`) are not turned on, so
+/// no commit skips their checks (B11, B13). Builds outside a clone, such as
+/// from a source archive, and CI (B3), which commits nothing, are not checked.
 fn require_hooks() {
     println!("cargo::rerun-if-env-changed=CI");
     if env::var_os("CI").is_some_and(|ci| !ci.is_empty() && ci != "false") {
@@ -140,8 +144,36 @@ fn require_hooks() {
     if !on {
         println!(
             "cargo::error=the git hooks in .githooks/ are not turned on for this clone, so \
-             commit messages are not checked (docs/commits.md, B11). Run `cargo xtask hooks` \
-             and build again."
+             commit messages (docs/commits.md, B11) and spelling (B13) are not checked. Run \
+             `cargo xtask hooks` and build again."
         );
+        return;
+    }
+    for hook in HOOKS {
+        let path = expected.join(hook);
+        println!("cargo::rerun-if-changed={}", path.display());
+        if !runnable(&path) {
+            println!(
+                "cargo::error=the `{hook}` hook in .githooks/ is missing or cannot be run, so \
+                 commits are not checked (B11, B13). Restore it with `git checkout -- \
+                 .githooks/{hook}` and build again."
+            );
+        }
+    }
+}
+
+/// Whether git can run the hook at `path`: a file, executable on Unix.
+fn runnable(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
     }
 }

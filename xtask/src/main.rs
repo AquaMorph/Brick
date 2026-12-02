@@ -7,6 +7,7 @@ mod edsdk;
 mod fuzz;
 mod licenses;
 mod package;
+mod spelling;
 
 use std::process::ExitCode;
 
@@ -33,7 +34,8 @@ tasks:
                        rustup toolchain install nightly
                        cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so
-                       commit messages are checked (B11).
+                       commit messages (B11) and the spelling of what is
+                       committed (B13) are checked.
   licenses [--check]   List dependency licenses and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
@@ -43,7 +45,11 @@ tasks:
                        AppImage, and a Flatpak; name deb, rpm, appimage, or
                        flatpak to build only those. On Windows this is an MSI, built with the WiX
                        Toolset. On macOS this is a DMG holding Brick.app,
-                       signed with BRICK_CODESIGN_IDENTITY or ad hoc.";
+                       signed with BRICK_CODESIGN_IDENTITY or ad hoc.
+  spelling [--staged]  Fail on British spellings in the files git tracks
+                       (B13), apart from translation files and third party
+                       files. With --staged, read only the files staged for
+                       the next commit. Run by the pre-commit hook.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -59,6 +65,8 @@ fn main() -> ExitCode {
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
+        ["spelling"] => spelling::run(false),
+        ["spelling", "--staged"] => spelling::run(true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

@@ -12,7 +12,7 @@ Follow @docs/commits.md for writing git commits.
 
 ## Validation
 
-Run `cargo xtask hooks` once in a new clone. Brick does not build until the `commit-msg` hook is on (B11), and the hook must never be skipped with `--no-verify`.
+Run `cargo xtask hooks` once in a new clone. Brick does not build until the `commit-msg` and `pre-commit` hooks are on (B11, B13), and the hooks must never be skipped with `--no-verify`.
 
 Before committing, run the same checks CI runs (`.github/workflows/ci.yml`) and make sure they all pass:
 

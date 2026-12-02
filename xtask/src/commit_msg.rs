@@ -46,7 +46,7 @@ pub fn install() -> Result<(), String> {
     if !status.success() {
         return Err(format!("git config failed with {status}"));
     }
-    println!("commit messages are now checked (docs/commits.md)");
+    println!("commit messages (docs/commits.md) and spelling (B13) are now checked");
     Ok(())
 }
 
