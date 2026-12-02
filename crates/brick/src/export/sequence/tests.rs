@@ -46,7 +46,7 @@ fn take_with_frames(project: &mut Project, shot: ShotId, count: u8, raw: bool) -
     let take = project.add_take(shot).unwrap();
     for shade in 0..count {
         project
-            .add_frame(take, usize::MAX, &capture(shade * 40, raw), None)
+            .add_frame_now(take, usize::MAX, &capture(shade * 40, raw), None)
             .unwrap();
     }
     let mut frames = project.take(take).unwrap().frames().to_vec();
@@ -241,10 +241,10 @@ fn original_export_keeps_each_extension() {
     let shot = project.add_shot(scene, "Wide").unwrap();
     let take = project.add_take(shot).unwrap();
     project
-        .add_frame(take, usize::MAX, &capture(10, true), None)
+        .add_frame_now(take, usize::MAX, &capture(10, true), None)
         .unwrap();
     project
-        .add_frame(take, usize::MAX, &capture(20, false), None)
+        .add_frame_now(take, usize::MAX, &capture(20, false), None)
         .unwrap();
     let plan = Plan::new(&project, Scope::Take(take));
     let dest = dir.path().join("out");

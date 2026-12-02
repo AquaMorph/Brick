@@ -324,13 +324,13 @@ fn test_shots_are_numbered_and_never_reused() {
 
     assert_eq!(
         project
-            .add_test_shot(shot, &capture(1), &CameraSettings::default())
+            .add_test_shot_now(shot, &capture(1), &CameraSettings::default())
             .unwrap(),
         1
     );
     assert_eq!(
         project
-            .add_test_shot(shot, &capture(2), &CameraSettings::default())
+            .add_test_shot_now(shot, &capture(2), &CameraSettings::default())
             .unwrap(),
         2
     );
@@ -347,7 +347,7 @@ fn test_shots_are_numbered_and_never_reused() {
     assert_eq!(test_numbers(&project, shot), [1]);
     assert_eq!(
         project
-            .add_test_shot(shot, &capture(3), &CameraSettings::default())
+            .add_test_shot_now(shot, &capture(3), &CameraSettings::default())
             .unwrap(),
         3
     );
@@ -367,7 +367,9 @@ fn test_shots_record_their_camera_settings() {
     let mut taken = CameraSettings::default();
     taken.set(Setting::ShutterSpeed, Some("1/30".into()));
     taken.set(Setting::Iso, Some("400".into()));
-    let number = project.add_test_shot(shot, &capture(1), &taken).unwrap();
+    let number = project
+        .add_test_shot_now(shot, &capture(1), &taken)
+        .unwrap();
     let conf = project
         .root()
         .join("0001_SCENE/0001_SHOT/tests/000001.conf");
@@ -452,7 +454,9 @@ fn frames(project: &Project, take: TakeId) -> Vec<u32> {
 fn frames_are_written_where_p4_puts_them() {
     let (_dir, mut project, take) = new_take();
     assert_eq!(
-        project.add_frame(take, 0, &capture(1), Some(&[9])).unwrap(),
+        project
+            .add_frame_now(take, 0, &capture(1), Some(&[9]))
+            .unwrap(),
         1
     );
     let plain = Capture {
@@ -462,10 +466,12 @@ fn frames_are_written_where_p4_puts_them() {
         },
         high_res: vec![2; 4],
     };
-    assert_eq!(project.add_frame(take, 9, &plain, None).unwrap(), 2);
+    assert_eq!(project.add_frame_now(take, 9, &plain, None).unwrap(), 2);
     // Inserted at the capture point, not the end (AT13).
     assert_eq!(
-        project.add_frame(take, 1, &capture(3), Some(&[8])).unwrap(),
+        project
+            .add_frame_now(take, 1, &capture(3), Some(&[8]))
+            .unwrap(),
         3
     );
     assert_eq!(frames(&project, take), [1, 3, 2]);
@@ -519,10 +525,15 @@ fn frames_are_written_where_p4_puts_them() {
 fn frame_numbers_are_never_reused() {
     let (_dir, mut project, take) = new_take();
     for byte in 1..=3 {
-        project.add_frame(take, 9, &capture(byte), None).unwrap();
+        project
+            .add_frame_now(take, 9, &capture(byte), None)
+            .unwrap();
     }
     project.set_frames(take, vec![1, 2]).unwrap();
-    assert_eq!(project.add_frame(take, 9, &capture(4), None).unwrap(), 4);
+    assert_eq!(
+        project.add_frame_now(take, 9, &capture(4), None).unwrap(),
+        4
+    );
 
     // Even when take.conf lost track of the newest image (P5).
     let conf = project
@@ -532,7 +543,10 @@ fn frame_numbers_are_never_reused() {
     let root = project.root().to_owned();
     drop(project);
     let mut project = Project::open(&root).unwrap();
-    assert_eq!(project.add_frame(take, 9, &capture(5), None).unwrap(), 5);
+    assert_eq!(
+        project.add_frame_now(take, 9, &capture(5), None).unwrap(),
+        5
+    );
 }
 
 #[test]
@@ -540,7 +554,7 @@ fn removed_frames_go_to_the_trash_and_come_back() {
     let (_dir, mut project, take) = new_take();
     for byte in 1..=3 {
         project
-            .add_frame(take, 9, &capture(byte), Some(&[byte]))
+            .add_frame_now(take, 9, &capture(byte), Some(&[byte]))
             .unwrap();
     }
     let dir = project.root().join("0001_SCENE/0001_SHOT/0001_TAKE/frames");
@@ -585,7 +599,7 @@ fn removed_frames_go_to_the_trash_and_come_back() {
 #[test]
 fn frames_follow_renamed_shots() {
     let (_dir, mut project, take) = new_take();
-    project.add_frame(take, 0, &capture(1), None).unwrap();
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
     let mut trashed = project.set_frames(take, Vec::new()).unwrap();
     project.rename_shot(take.shot_id(), "Wide").unwrap();
     project.restore_images(take, &mut trashed).unwrap();
@@ -874,9 +888,15 @@ fn only_a_scene_with_every_shot_chosen_can_be_done() {
     let close = project.add_shot(scene, "Close").unwrap();
     let wide_take = project.add_take(wide).unwrap();
     let close_take = project.add_take(close).unwrap();
-    project.add_frame(wide_take, 0, &capture(1), None).unwrap();
-    project.add_frame(wide_take, 1, &capture(2), None).unwrap();
-    project.add_frame(close_take, 0, &capture(3), None).unwrap();
+    project
+        .add_frame_now(wide_take, 0, &capture(1), None)
+        .unwrap();
+    project
+        .add_frame_now(wide_take, 1, &capture(2), None)
+        .unwrap();
+    project
+        .add_frame_now(close_take, 0, &capture(3), None)
+        .unwrap();
 
     project.set_chosen_take(wide, Some(wide_take.take)).unwrap();
     assert!(!project.scene(scene).unwrap().complete());
@@ -929,4 +949,132 @@ fn only_a_scene_with_every_shot_chosen_can_be_done() {
     assert!(!project.scene(scene).unwrap().done());
     let conf = fs::read_to_string(root.join("0001_SCENE/scene.conf")).unwrap();
     assert!(!conf.contains("done"));
+}
+
+/// Waits for every capture being written and returns what was saved.
+fn saved(project: &mut Project) -> Vec<Saved> {
+    project.finish_saving();
+    project.poll_saved()
+}
+
+#[test]
+fn captures_join_the_take_once_written() {
+    let (_dir, mut project, take) = new_take();
+    project
+        .add_frame(take, 0, capture(1), Some(vec![9]))
+        .unwrap();
+    let saved = saved(&mut project);
+    let [
+        Saved::Frame {
+            at, before, after, ..
+        },
+    ] = saved.as_slice()
+    else {
+        panic!("unexpected {saved:?}");
+    };
+    assert_eq!(
+        (*at, before.as_slice(), after.as_slice()),
+        (0, &[][..], &[1][..])
+    );
+    assert_eq!(frames(&project, take), [1]);
+    assert!(project.poll_saved().is_empty());
+}
+
+#[test]
+fn captures_queued_together_keep_their_order() {
+    // Each capture is placed at the capture point as it was when it was
+    // taken, before the ones ahead of it were written (AT13).
+    let (_dir, mut project, take) = new_take();
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
+    for byte in 2..=4 {
+        project.add_frame(take, 1, capture(byte), None).unwrap();
+    }
+    let ats: Vec<usize> = saved(&mut project)
+        .into_iter()
+        .map(|s| match s {
+            Saved::Frame { at, .. } => at,
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(ats, [1, 2, 3]);
+    assert_eq!(frames(&project, take), [1, 2, 3, 4]);
+}
+
+#[test]
+fn captures_finish_before_their_shot_moves() {
+    let (_dir, mut project, take) = new_take();
+    project.add_frame(take, 0, capture(1), None).unwrap();
+    project
+        .add_test_shot(take.shot_id(), capture(2), CameraSettings::default())
+        .unwrap();
+    project.rename_shot(take.shot_id(), "Wide").unwrap();
+    assert_eq!(project.poll_saved().len(), 2);
+    assert_eq!(frames(&project, take), [1]);
+    let shot = project.root().join("0001_SCENE/0001_WIDE");
+    assert!(
+        shot.join("0001_TAKE/frames/preview/high_res/000001.jpg")
+            .is_file()
+    );
+    assert!(shot.join("tests/000001.jpg").is_file());
+    assert!(!project.root().join("0001_SCENE/0001_SHOT").exists());
+}
+
+#[test]
+fn closing_a_project_finishes_its_captures() {
+    let (_dir, mut project, take) = new_take();
+    project.add_frame(take, 0, capture(1), None).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    assert!(
+        root.join("0001_SCENE/0001_SHOT/0001_TAKE/frames/preview/high_res/000001.jpg")
+            .is_file()
+    );
+}
+
+#[test]
+fn a_capture_cut_off_part_way_keeps_its_number() {
+    // A crash after the final image was written, but before its preview,
+    // leaves a file under the number. It is never handed out again (P5).
+    let (_dir, project, take) = new_take();
+    let frames_dir = project
+        .root()
+        .join("0001_SCENE/0001_SHOT/0001_TAKE/frames/full_res");
+    fs::create_dir_all(&frames_dir).unwrap();
+    fs::write(frames_dir.join("000001.cr3"), [0]).unwrap();
+    let tests_dir = project.root().join("0001_SCENE/0001_SHOT/tests/full_res");
+    fs::create_dir_all(&tests_dir).unwrap();
+    fs::write(tests_dir.join("000001.cr3"), [0]).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+
+    let mut project = Project::open(&root).unwrap();
+    assert!(frames(&project, take).is_empty());
+    assert_eq!(
+        project.add_frame_now(take, 0, &capture(1), None).unwrap(),
+        2
+    );
+    assert_eq!(
+        project
+            .add_test_shot_now(take.shot_id(), &capture(1), &CameraSettings::default())
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn a_failed_capture_leaves_the_take_unchanged() {
+    // The image's number is already taken by a file, so writing it fails (C7).
+    let (_dir, mut project, take) = new_take();
+    let high_res = project
+        .root()
+        .join("0001_SCENE/0001_SHOT/0001_TAKE/frames/preview/high_res");
+    fs::create_dir_all(&high_res).unwrap();
+    fs::write(high_res.join("000001.jpg"), [0]).unwrap();
+    project.add_frame(take, 0, capture(1), None).unwrap();
+    let saved = saved(&mut project);
+    assert!(
+        matches!(saved.as_slice(), [Saved::FrameFailed(_)]),
+        "{saved:?}"
+    );
+    assert!(frames(&project, take).is_empty());
 }

@@ -799,6 +799,7 @@ project-no-parent = { $path } has no parent folder.
 project-no-scene = No such scene.
 project-no-shot = No such shot.
 project-no-take = No such take.
+project-writer-stopped = The capture could not be written because saving stopped.
 project-no-test-shot = No such test shot.
 project-image-not-in-take = Image { $image } is not in this take.
 project-name-empty = A name cannot be empty.

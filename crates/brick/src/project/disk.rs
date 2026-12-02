@@ -200,8 +200,12 @@ pub fn image_files(dir: &Path) -> Result<Vec<(u32, String)>, Error> {
     Ok(images)
 }
 
-/// Creates a directory and flushes the new entry to disk.
+/// Creates a directory and flushes the new entry to disk. A directory that
+/// already exists is left as it is.
 pub fn create_dir(path: &Path) -> Result<(), Error> {
+    if path.is_dir() {
+        return Ok(());
+    }
     fs::create_dir_all(path).map_err(|e| Error::io(path, e))?;
     sync_parent(path).map_err(|e| Error::io(path, e))
 }

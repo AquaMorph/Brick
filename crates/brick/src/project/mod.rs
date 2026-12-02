@@ -2,11 +2,15 @@
 //!
 //! Every change made through [`Project`] is written to disk before the call
 //! returns (P6), so the in-memory model always matches the project directory.
+//! Captures are the exception: their images are written in the background so
+//! capturing never blocks the UI (AT12), and a capture joins the project once
+//! its images are on disk (P7), when [`Project::poll_saved`] reports it.
 
 mod copy;
 pub(crate) mod disk;
+mod writer;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
@@ -19,6 +23,9 @@ use crate::camera::{CameraSettings, Capture, Setting};
 use crate::guides::Guides;
 
 pub use disk::Usage;
+pub use writer::Waker;
+
+use writer::{Step, Writer};
 
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
@@ -475,6 +482,44 @@ pub struct TrashedImage {
     files: Vec<(PathBuf, PathBuf)>,
 }
 
+/// A capture whose images the writer is writing.
+enum Pending {
+    Frame {
+        shot: ShotKey,
+        take: u32,
+        number: u32,
+        /// Where the frame goes in the take (AT13).
+        at: usize,
+        stored: StoredImage,
+    },
+    Test {
+        shot: ShotKey,
+        number: u32,
+        camera: CameraSettings,
+    },
+}
+
+/// A capture that is written, or failed to be, reported by
+/// [`Project::poll_saved`].
+#[derive(Debug)]
+pub enum Saved {
+    /// A frame joined its take at `at`, changing its frames from `before` to
+    /// `after`.
+    Frame {
+        shot: ShotKey,
+        take: u32,
+        at: usize,
+        before: Vec<u32>,
+        after: Vec<u32>,
+    },
+    /// A frame could not be saved. Its take is unchanged (C7).
+    FrameFailed(Error),
+    /// A test shot joined its shot.
+    Test { shot: ShotKey, number: u32 },
+    /// A test shot could not be saved.
+    TestFailed(Error),
+}
+
 impl Take {
     pub fn number(&self) -> u32 {
         self.number
@@ -499,6 +544,16 @@ impl Take {
 }
 
 pub struct Project {
+    /// Writes captured images in the background (AT12). Declared first so
+    /// that, when the project is dropped, its writes finish before the lock
+    /// is released (P10).
+    writer: Writer,
+    /// Captures handed to the writer, oldest first.
+    pending: VecDeque<Pending>,
+    /// Captures done since [`Project::poll_saved`] last reported them.
+    saved: Vec<Saved>,
+    /// Called when the writer finishes a capture.
+    wake: Option<Waker>,
     /// Held for as long as the project is open (P10). The operating system
     /// releases the lock when the file is dropped or the process exits.
     _lock: File,
@@ -526,6 +581,10 @@ impl Project {
         }
         disk::create_dir(root)?;
         let project = Project {
+            writer: Writer::default(),
+            pending: VecDeque::new(),
+            saved: Vec::new(),
+            wake: None,
             _lock: lock(root)?,
             root: root.to_owned(),
             name,
@@ -555,6 +614,10 @@ impl Project {
             scenes.push(load_scene(&root.join(&dir), dir)?);
         }
         let mut project = Project {
+            writer: Writer::default(),
+            pending: VecDeque::new(),
+            saved: Vec::new(),
+            wake: None,
             _lock: lock,
             root: root.to_owned(),
             name: conf.name,
@@ -923,6 +986,8 @@ impl Project {
 
     /// Moves a scene with all its shots and takes to the trash (P8).
     pub fn remove_scene(&mut self, scene: usize) -> Result<()> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         let dir = PathBuf::from(&self.scene_mut(scene)?.dir);
         disk::move_to_trash(&self.root, &dir)?;
         self.scenes.remove(scene);
@@ -1013,35 +1078,46 @@ impl Project {
     pub fn add_test_shot(
         &mut self,
         id: ShotId,
-        capture: &Capture,
-        camera: &CameraSettings,
-    ) -> Result<u32> {
+        capture: Capture,
+        camera: CameraSettings,
+    ) -> Result<()> {
         let shot = self
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
+        let key = shot.key;
         let number = shot.next_test;
-        // Reserve the number before any file exists so a crash can never hand
-        // it out twice (P5).
-        self.update_shot(id, |shot| shot.next_test = number + 1)?;
-        let dir = self.root.join(self.shot_relative(id)).join(TESTS_DIR);
-        disk::create_dir(&dir)?;
-        let full = dir.join(TEST_FULL_RES_DIR);
-        disk::create_dir(&full)?;
-        disk::write_image(
-            &full.join(image_name(number, &capture.full.extension)),
-            &capture.full.data,
-        )?;
-        let conf = TestConf {
+        let conf = toml::to_string(&TestConf {
             camera: camera.clone(),
-        };
-        disk::write_config(&dir.join(image_name(number, TEST_CONF_EXTENSION)), &conf)?;
-        // The JPEG goes last: a test shot is listed once its JPEG exists.
-        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.high_res)?;
-        self.scenes[id.scene].shots[id.shot].tests.push(TestShot {
+        })
+        .map_err(|e| Error::Config {
+            path: PathBuf::from(image_name(number, TEST_CONF_EXTENSION)),
+            message: e.to_string(),
+        })?;
+        // The number is reserved in memory, and on disk by the files written
+        // with it, so it is never handed out twice (P5).
+        self.scenes[id.scene].shots[id.shot].next_test = number + 1;
+        let dir = self.root.join(self.shot_relative(id)).join(TESTS_DIR);
+        let full = dir.join(TEST_FULL_RES_DIR);
+        let steps = vec![
+            Step::Dir(full.clone()),
+            Step::Image(
+                full.join(image_name(number, &capture.full.extension)),
+                capture.full.data,
+            ),
+            Step::File(
+                dir.join(image_name(number, TEST_CONF_EXTENSION)),
+                conf.into_bytes(),
+            ),
+            // The JPEG goes last: a test shot is listed once its JPEG exists.
+            Step::Image(dir.join(image_name(number, "jpg")), capture.high_res),
+        ];
+        self.writer.send(steps, self.wake.clone());
+        self.pending.push_back(Pending::Test {
+            shot: key,
             number,
-            camera: conf.camera,
+            camera,
         });
-        Ok(number)
+        Ok(())
     }
 
     /// Makes the camera settings a test shot was taken with the shot's
@@ -1084,6 +1160,8 @@ impl Project {
     /// (DT9). Within its own scene it moves like [`Project::move_shot`].
     /// Returns where the shot ends up.
     pub fn move_shot_to(&mut self, id: ShotId, scene: usize, position: usize) -> Result<ShotId> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         let name = self
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?
@@ -1134,6 +1212,8 @@ impl Project {
 
     /// Moves a shot with all its takes to the trash (P8).
     pub fn remove_shot(&mut self, id: ShotId) -> Result<()> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         self.shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         disk::move_to_trash(&self.root, &self.shot_relative(id))?;
@@ -1189,43 +1269,183 @@ impl Project {
         &mut self,
         id: TakeId,
         at: usize,
-        capture: &Capture,
-        preview: Option<&[u8]>,
-    ) -> Result<u32> {
-        let number = self
-            .take(id)
-            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?
-            .next_frame;
-        // Reserve the number before any file exists so a crash can never hand
-        // it out twice (P5).
-        self.update_take(id, |take| take.next_frame = number + 1)?;
+        capture: Capture,
+        preview: Option<Vec<u8>>,
+    ) -> Result<()> {
+        let key = self
+            .shot(id.shot_id())
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?
+            .key;
+        let take = self
+            .take_mut(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
+        let number = take.next_frame;
+        // The number is reserved in memory, and on disk by the files written
+        // with it, so it is never handed out twice (P5).
+        take.next_frame = number + 1;
         let path = self.take_path(id);
         let stored = StoredImage {
             low_res: preview.is_some(),
             full: Some(capture.full.extension.clone()),
         };
-        let dir = path.join(FULL_RES_DIR);
-        disk::create_dir(&dir)?;
-        disk::write_image(
-            &dir.join(image_name(number, &capture.full.extension)),
-            &capture.full.data,
-        )?;
+        let full = path.join(FULL_RES_DIR);
+        let mut steps = vec![
+            Step::Dir(full.clone()),
+            Step::Image(
+                full.join(image_name(number, &capture.full.extension)),
+                capture.full.data,
+            ),
+        ];
         if let Some(preview) = preview {
             let dir = path.join(LOW_RES_DIR);
-            disk::create_dir(&dir)?;
-            disk::write_image(&dir.join(image_name(number, "jpg")), preview)?;
+            steps.push(Step::Dir(dir.clone()));
+            steps.push(Step::Image(dir.join(image_name(number, "jpg")), preview));
         }
         // The high resolution preview goes last: an image counts as captured
         // once it exists.
         let dir = path.join(HIGH_RES_DIR);
-        disk::create_dir(&dir)?;
-        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.high_res)?;
+        steps.push(Step::Dir(dir.clone()));
+        steps.push(Step::Image(
+            dir.join(image_name(number, "jpg")),
+            capture.high_res,
+        ));
+        self.writer.send(steps, self.wake.clone());
+        self.pending.push_back(Pending::Frame {
+            shot: key,
+            take: id.take,
+            number,
+            at,
+            stored,
+        });
+        Ok(())
+    }
+
+    /// Calls `wake` each time a capture is written, so the UI can report it
+    /// without waiting for its next frame.
+    pub fn set_waker(&mut self, wake: Waker) {
+        self.wake = Some(wake);
+    }
+
+    /// Adds the captures that are written to the project, without waiting,
+    /// and reports them with any that [`Project::finish_saving`] added.
+    pub fn poll_saved(&mut self) -> Vec<Saved> {
+        while !self.pending.is_empty() {
+            let Some(result) = self.writer.try_result() else {
+                break;
+            };
+            self.saved(result);
+        }
+        std::mem::take(&mut self.saved)
+    }
+
+    /// Waits for every capture being written and adds it to the project.
+    /// [`Project::poll_saved`] reports them.
+    pub fn finish_saving(&mut self) {
+        while !self.pending.is_empty() {
+            let Some(result) = self.writer.result() else {
+                // The writer is gone, so none of the captures can finish.
+                for pending in std::mem::take(&mut self.pending) {
+                    let e = Error::Invalid(t!("project-writer-stopped"));
+                    self.saved.push(match pending {
+                        Pending::Frame { .. } => Saved::FrameFailed(e),
+                        Pending::Test { .. } => Saved::TestFailed(e),
+                    });
+                }
+                return;
+            };
+            self.saved(result);
+        }
+    }
+
+    /// Adds the oldest pending capture to the project now that the writer
+    /// has `result` for it.
+    fn saved(&mut self, result: Result<()>) {
+        let Some(pending) = self.pending.pop_front() else {
+            return;
+        };
+        let saved = match pending {
+            Pending::Frame {
+                shot,
+                take,
+                number,
+                at,
+                stored,
+            } => match result.and_then(|()| self.insert_frame(shot, take, number, at, stored)) {
+                Ok((at, before, after)) => {
+                    // Captures after this one in the same take were placed
+                    // where the capture point was then, which has moved on
+                    // past this frame (AT13).
+                    for later in &mut self.pending {
+                        if let Pending::Frame {
+                            shot: s,
+                            take: t,
+                            at: a,
+                            ..
+                        } = later
+                            && *s == shot
+                            && *t == take
+                            && *a >= at
+                        {
+                            *a += 1;
+                        }
+                    }
+                    Saved::Frame {
+                        shot,
+                        take,
+                        at,
+                        before,
+                        after,
+                    }
+                }
+                Err(e) => Saved::FrameFailed(e),
+            },
+            Pending::Test {
+                shot,
+                number,
+                camera,
+            } => match result.and_then(|()| self.insert_test(shot, number, camera)) {
+                Ok(()) => Saved::Test { shot, number },
+                Err(e) => Saved::TestFailed(e),
+            },
+        };
+        self.saved.push(saved);
+    }
+
+    /// Adds a written frame to its take at `at`, returning where it went and
+    /// the take's frames before and after.
+    fn insert_frame(
+        &mut self,
+        shot: ShotKey,
+        take: u32,
+        number: u32,
+        at: usize,
+        stored: StoredImage,
+    ) -> Result<(usize, Vec<u32>, Vec<u32>)> {
+        let id = self
+            .find_shot(shot)
+            .map(|s| s.take(take))
+            .filter(|id| self.take(*id).is_some())
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
+        let before = self.take(id).map_or_else(Vec::new, |t| t.frames.clone());
+        let at = at.min(before.len());
         self.update_take(id, |take| {
             take.images.insert(number, stored);
-            let at = at.min(take.frames.len());
             take.frames.insert(at, number);
         })?;
-        Ok(number)
+        let after = self.take(id).map_or_else(Vec::new, |t| t.frames.clone());
+        Ok((at, before, after))
+    }
+
+    /// Adds a written test shot to its shot. Its number needs no saving:
+    /// its files hold it (P5).
+    fn insert_test(&mut self, shot: ShotKey, number: u32, camera: CameraSettings) -> Result<()> {
+        let id = self
+            .find_shot(shot)
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
+        self.scenes[id.scene].shots[id.shot]
+            .tests
+            .push(TestShot { number, camera });
+        Ok(())
     }
 
     /// Replaces a take's frame order, for removing, reordering, and holding
@@ -1342,6 +1562,8 @@ impl Project {
 
     /// Moves a take and its frames to the trash (P8).
     pub fn remove_take(&mut self, id: TakeId) -> Result<()> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         self.take(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         if self.shot(id.shot_id()).and_then(Shot::chosen_take) == Some(id.take) {
@@ -1454,6 +1676,8 @@ impl Project {
     }
 
     fn sync_scene_dirs(&mut self) -> Result<()> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         let wanted: Vec<String> = self
             .scenes
             .iter()
@@ -1465,6 +1689,8 @@ impl Project {
     }
 
     fn sync_shot_dirs(&mut self, scene: usize) -> Result<()> {
+        // Captures are written to the directories as they are now.
+        self.finish_saving();
         let path = self.scene_path(scene);
         let scene = self.scene_mut(scene)?;
         let wanted: Vec<String> = scene
@@ -1510,7 +1736,15 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         let take_path = path.join(&take_dir);
         let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
         let images = load_images(&take_path)?;
-        let highest = images.keys().chain(&take.frames).max().map_or(0, |n| *n);
+        // A capture cut off part way through still holds its number (P5).
+        let highest = images
+            .keys()
+            .chain(&take.frames)
+            .copied()
+            .chain(numbers_in(&take_path.join(FULL_RES_DIR))?)
+            .chain(numbers_in(&take_path.join(LOW_RES_DIR))?)
+            .max()
+            .unwrap_or(0);
         takes.push(Take {
             number,
             notes: take.notes,
@@ -1536,7 +1770,11 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         };
         tests.push(TestShot { number, camera });
     }
-    let highest_test = tests.last().map_or(0, |t| t.number);
+    // A test shot cut off part way through still holds its number (P5).
+    let highest_test = numbers_in(&tests_dir)?
+        .chain(numbers_in(&tests_dir.join(TEST_FULL_RES_DIR))?)
+        .max()
+        .unwrap_or(0);
     Ok(Shot {
         key: ShotKey::new(),
         dir,
@@ -1576,6 +1814,67 @@ fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
         }
     }
     Ok(images)
+}
+
+#[cfg(test)]
+impl Project {
+    /// [`Project::add_frame`], waiting for the frame to be written, and
+    /// returning its number.
+    pub fn add_frame_now(
+        &mut self,
+        id: TakeId,
+        at: usize,
+        capture: &Capture,
+        preview: Option<&[u8]>,
+    ) -> Result<u32> {
+        let number = self
+            .take(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?
+            .next_frame;
+        self.add_frame(id, at, copy_capture(capture), preview.map(<[u8]>::to_vec))?;
+        self.finish_saving();
+        match self.saved.pop() {
+            Some(Saved::Frame { .. }) => Ok(number),
+            Some(Saved::FrameFailed(e)) => Err(e),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// [`Project::add_test_shot`], waiting for the test shot to be written,
+    /// and returning its number.
+    pub fn add_test_shot_now(
+        &mut self,
+        id: ShotId,
+        capture: &Capture,
+        camera: &CameraSettings,
+    ) -> Result<u32> {
+        self.add_test_shot(id, copy_capture(capture), camera.clone())?;
+        self.finish_saving();
+        match self.saved.pop() {
+            Some(Saved::Test { number, .. }) => Ok(number),
+            Some(Saved::TestFailed(e)) => Err(e),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
+fn copy_capture(capture: &Capture) -> Capture {
+    Capture {
+        full: crate::camera::Original {
+            extension: capture.full.extension.clone(),
+            data: capture.full.data.clone(),
+        },
+        high_res: capture.high_res.clone(),
+    }
+}
+
+/// The numbers of the captured images and their config files in `dir`
+/// (P5).
+fn numbers_in(dir: &Path) -> Result<impl Iterator<Item = u32>> {
+    Ok(disk::image_files(dir)?
+        .into_iter()
+        .map(|(number, _)| number))
 }
 
 /// The file name of a captured image: a six digit number (P5).

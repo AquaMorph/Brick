@@ -2,7 +2,7 @@
 //! and opening, creating, copying, and closing projects (F1-F10).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -72,6 +72,8 @@ impl Tab {
 }
 
 pub struct BrickApp {
+    /// Woken from background threads, such as when a capture is written.
+    ctx: egui::Context,
     tab: Tab,
     project: Option<Project>,
     direct: DirectTab,
@@ -136,6 +138,7 @@ impl BrickApp {
         keymap::install(ctx, settings.keymap());
         let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
         let mut app = Self {
+            ctx: ctx.clone(),
             tab: Tab::Direct,
             project: None,
             direct: DirectTab::default(),
@@ -248,6 +251,7 @@ impl eframe::App for BrickApp {
         self.cinematography.set_capture_delay(delay);
         let events = self.cameras.poll();
         self.camera_events(events);
+        self.poll_saved();
         self.apply_shot_camera();
 
         let mut actions = Vec::new();
@@ -642,7 +646,9 @@ impl BrickApp {
 
     /// Makes `project` the open project and remembers it as the most recent
     /// one (R9, P11).
-    fn set_project(&mut self, project: Project) {
+    fn set_project(&mut self, mut project: Project) {
+        let ctx = self.ctx.clone();
+        project.set_waker(Arc::new(move || ctx.request_repaint()));
         if let Err(e) = self.settings.add_recent(project.root(), project.name()) {
             self.errors
                 .push(t!("error-save-recent", error = e.to_string()));
@@ -683,6 +689,10 @@ impl BrickApp {
         if self.pending_capture.take().is_some() {
             self.errors.push(t!("error-capture-unfinished"));
         }
+        if let Some(project) = &mut self.project {
+            project.finish_saving();
+        }
+        self.poll_saved();
     }
 
     fn show_dialog(&mut self, ctx: &egui::Context) {
@@ -719,6 +729,12 @@ impl BrickApp {
             return;
         };
         self.direct.commit_edits(project, &mut self.errors);
+        // The copy holds every capture already taken.
+        project.finish_saving();
+        self.poll_saved();
+        let Some(project) = &self.project else {
+            return;
+        };
         let source = project.root().to_owned();
         let (sender, done) = mpsc::channel();
         let job_dest = dest.clone();
@@ -966,9 +982,9 @@ impl BrickApp {
                     settings,
                     preview,
                 } => match self.pending_capture.take() {
-                    Some(CaptureTarget::Test(key)) => self.save_test_shot(key, &capture, &settings),
+                    Some(CaptureTarget::Test(key)) => self.save_test_shot(key, capture, *settings),
                     Some(CaptureTarget::Frame { shot, take, at }) => {
-                        self.save_frame(shot, take, at, &capture, preview.as_deref());
+                        self.save_frame(shot, take, at, capture, preview);
                     }
                     None => self.errors.push(t!("error-unexpected-capture")),
                 },
@@ -982,8 +998,9 @@ impl BrickApp {
         }
     }
 
-    /// Writes a test shot to its shot's `tests/` folder (CT5).
-    fn save_test_shot(&mut self, key: ShotKey, capture: &Capture, settings: &CameraSettings) {
+    /// Starts writing a test shot to its shot's `tests/` folder (CT5). It
+    /// shows once it is written ([`BrickApp::poll_saved`]).
+    fn save_test_shot(&mut self, key: ShotKey, capture: Capture, settings: CameraSettings) {
         let target = self
             .project
             .as_mut()
@@ -992,27 +1009,22 @@ impl BrickApp {
             self.errors.push(t!("error-test-shot-orphaned"));
             return;
         };
-        match project.add_test_shot(shot, capture, settings) {
-            Ok(number) => {
-                if self.applied_shot == Some(key) {
-                    self.cinematography.show_test(number);
-                }
-            }
-            Err(e) => self
-                .errors
-                .push(t!("error-save-test-shot", error = e.to_string())),
+        if let Err(e) = project.add_test_shot(shot, capture, settings) {
+            self.errors
+                .push(t!("error-save-test-shot", error = e.to_string()));
         }
     }
 
-    /// Writes a captured frame into its take at the capture point (P7,
-    /// AT13). A frame that cannot be saved leaves the take unchanged (C7).
+    /// Starts writing a captured frame into its take at the capture point
+    /// (AT13). It joins the take once it is written (P7,
+    /// [`BrickApp::poll_saved`]).
     fn save_frame(
         &mut self,
         shot: ShotKey,
         take: u32,
         at: usize,
-        capture: &Capture,
-        preview: Option<&[u8]>,
+        capture: Capture,
+        preview: Option<Vec<u8>>,
     ) {
         let target = self.project.as_mut().and_then(|p| {
             let id = p.find_shot(shot)?.take(take);
@@ -1023,17 +1035,43 @@ impl BrickApp {
             self.errors.push(t!("error-frame-orphaned"));
             return;
         };
-        let frames = |p: &Project| p.take(id).map_or_else(Vec::new, |t| t.frames().to_vec());
-        let before = frames(project);
-        match project.add_frame(id, at, capture, preview) {
-            Ok(_) => {
-                let after = frames(project);
-                let at = at.min(before.len());
-                self.animation.captured(project, id, at, before, after);
+        if let Err(e) = project.add_frame(id, at, capture, preview) {
+            self.errors
+                .push(t!("error-save-frame", error = e.to_string()));
+        }
+    }
+
+    /// Shows the captures that finished writing in the background (AT12).
+    /// A frame that could not be saved leaves the take unchanged (C7).
+    fn poll_saved(&mut self) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        for saved in project.poll_saved() {
+            match saved {
+                project::Saved::Frame {
+                    shot,
+                    take,
+                    at,
+                    before,
+                    after,
+                } => {
+                    if let Some(id) = project.find_shot(shot).map(|s| s.take(take)) {
+                        self.animation.captured(project, id, at, before, after);
+                    }
+                }
+                project::Saved::FrameFailed(e) => self
+                    .errors
+                    .push(t!("error-save-frame", error = e.to_string())),
+                project::Saved::Test { shot, number } => {
+                    if self.applied_shot == Some(shot) {
+                        self.cinematography.show_test(number);
+                    }
+                }
+                project::Saved::TestFailed(e) => self
+                    .errors
+                    .push(t!("error-save-test-shot", error = e.to_string())),
             }
-            Err(e) => self
-                .errors
-                .push(t!("error-save-frame", error = e.to_string())),
         }
     }
 
