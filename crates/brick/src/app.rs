@@ -237,7 +237,13 @@ impl eframe::App for BrickApp {
             && !self.busy()
         {
             self.cinematography.read_keys(&ctx);
+        } else {
+            self.cinematography.cancel_countdown();
         }
+        // The capture delay picked in Settings (F26).
+        let delay = self.settings.capture_delay();
+        self.animation.set_capture_delay(delay);
+        self.cinematography.set_capture_delay(delay);
         let events = self.cameras.poll();
         self.camera_events(events);
         self.apply_shot_camera();
@@ -393,6 +399,7 @@ impl BrickApp {
                     self.settings.project_location(),
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
+                    self.settings.capture_delay(),
                     self.settings.estimate(),
                     self.settings.keymap(),
                 ));
@@ -513,6 +520,7 @@ impl BrickApp {
                 project_location,
                 frame_rate,
                 keep_awake,
+                capture_delay,
                 estimate,
                 keymap,
             }) => {
@@ -521,6 +529,7 @@ impl BrickApp {
                     .set_project_location(project_location)
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
+                    .and_then(|()| self.settings.set_capture_delay(capture_delay))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());

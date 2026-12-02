@@ -14,6 +14,7 @@ mod awake;
 mod camera;
 mod cinematography;
 mod controls;
+mod countdown;
 mod difference;
 mod direct;
 mod export;

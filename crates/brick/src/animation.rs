@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::{fit, placeholder, spinner};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
+use crate::countdown::{self, Countdown};
 use crate::difference::{self, Difference};
 use crate::direct::dim;
 use crate::guides::{self, Guides, GuidesControl};
@@ -314,6 +315,10 @@ pub struct AnimationTab {
     frame_width_drag: Option<u16>,
     /// A drag out of a frame's hold handle, adding holds (AT22).
     hold_drag: Option<HoldDrag>,
+    /// The seconds a capture waits, picked in Settings (F26).
+    capture_delay: u8,
+    /// A capture waiting for its delay to run out (F26).
+    countdown: Option<Countdown>,
 }
 
 impl Default for AnimationTab {
@@ -342,6 +347,8 @@ impl Default for AnimationTab {
             follow: false,
             frame_width_drag: None,
             hold_drag: None,
+            capture_delay: 0,
+            countdown: None,
         }
     }
 }
@@ -372,10 +379,17 @@ impl AnimationTab {
         self.history = History::default();
     }
 
-    /// Stops playback, for example when another tab is shown (F9).
+    /// Stops playback, and a capture counting down, for example when
+    /// another tab is shown (F9, F26).
     pub fn stop(&mut self) {
         self.halt();
         self.commands.clear();
+        self.countdown = None;
+    }
+
+    /// The seconds a capture waits before it is taken (F26).
+    pub fn set_capture_delay(&mut self, seconds: u8) {
+        self.capture_delay = seconds;
     }
 
     /// Records a frame captured into `take` at position `at`, so the capture
@@ -443,6 +457,10 @@ impl AnimationTab {
             self.command(command, project, take, cameras, errors, actions);
         }
         self.clamp(project, take);
+        if self.countdown.is_some_and(|c| c.done(&ctx)) {
+            self.countdown = None;
+            self.take_capture(project, take, cameras, errors, actions);
+        }
         let fps = project.frame_rate().fps();
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
@@ -506,6 +524,7 @@ impl AnimationTab {
         self.take = take;
         self.view = View::Live;
         self.capture_at = None;
+        self.countdown = None;
         self.history = History::default();
         self.halt();
         self.frames = FrameCache::default();
@@ -548,6 +567,10 @@ impl AnimationTab {
     ) {
         let len = frame_count(project, take);
         let point = self.capture_point(len);
+        // Doing anything else stops a capture counting down (F26).
+        if command != Command::Capture {
+            self.countdown = None;
+        }
         match command {
             Command::Capture => self.capture(project, take, cameras, errors, actions),
             Command::PlayStop => {
@@ -618,7 +641,33 @@ impl AnimationTab {
         }
     }
 
+    /// Captures a frame, or with a delay picked in Settings starts counting
+    /// down to it in live view. Capturing again while it counts down stops
+    /// it (F26).
     fn capture(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        cameras: &Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+    ) {
+        if !cameras.is_connected() {
+            self.countdown = None;
+            errors.push(t!("anim-no-camera"));
+            return;
+        }
+        if countdown::press(&mut self.countdown, self.capture_delay) {
+            self.take_capture(project, take, cameras, errors, actions);
+        } else if self.countdown.is_some() {
+            // Counting down in live view, so the set can be seen.
+            self.halt();
+            self.view = View::Live;
+        }
+    }
+
+    /// Takes the frame at the capture point as it is now (AT13).
+    fn take_capture(
         &mut self,
         project: &Project,
         take: TakeId,
@@ -1065,7 +1114,9 @@ impl AnimationTab {
         {
             *command = Some(Command::Timeline);
         }
-        let label = if cameras.is_capturing() {
+        let label = if let Some(countdown) = &self.countdown {
+            t!("capture-countdown", seconds = countdown.left())
+        } else if cameras.is_capturing() {
             t!("anim-capturing")
         } else {
             t!("anim-capture")
@@ -1553,6 +1604,9 @@ impl AnimationTab {
 
         self.paint_guides(painter, frame, project);
         theme::live_border(painter, frame);
+        if let Some(countdown) = &self.countdown {
+            countdown.paint(painter, frame);
+        }
 
         // Live view is told apart by its border (U6), so the tag only
         // shows what the view compares against and what the next capture

@@ -1,6 +1,7 @@
 //! The Settings dialog (F21) for application settings that are not project
 //! data (P11), such as where new projects are saved (F22) and their frame
-//! rate (F24), whether the computer is kept awake (F25), the assumptions
+//! rate (F24), whether the computer is kept awake (F25), the capture delay
+//! (F26), the assumptions
 //! behind script length estimates (F23), and the keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use eframe::egui::{
 };
 
 use crate::controls::ToolButton;
+use crate::countdown::MAX_DELAY;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
 use crate::project::FrameRate;
 use crate::project_settings::{
@@ -45,7 +47,7 @@ const WINDOW_MARGIN: f32 = 200.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     /// Where new projects are saved, their frame rate, keeping the computer
-    /// awake, and script estimates (F22, F23, F24, F25).
+    /// awake, the capture delay, and script estimates (F22-F26).
     General,
     /// The keyboard shortcuts (K3).
     Shortcuts,
@@ -81,6 +83,7 @@ pub enum AppSettingsAction {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
+        capture_delay: u8,
         estimate: Estimate,
         keymap: Keymap,
     },
@@ -100,6 +103,10 @@ pub struct AppSettingsDialog {
     current_keep_awake: bool,
     /// Whether the computer is kept awake as edited in the dialog (F25).
     keep_awake: bool,
+    /// The capture delay when the dialog opened.
+    current_capture_delay: u8,
+    /// The capture delay as edited in the dialog, in seconds (F26).
+    capture_delay: u8,
     /// The estimate assumptions when the dialog opened.
     current_estimate: Estimate,
     /// The estimate assumptions as edited in the dialog.
@@ -124,6 +131,7 @@ impl AppSettingsDialog {
         project_location: Option<&Path>,
         frame_rate: FrameRate,
         keep_awake: bool,
+        capture_delay: u8,
         estimate: Estimate,
         keymap: Keymap,
     ) -> Self {
@@ -134,6 +142,8 @@ impl AppSettingsDialog {
             frame_rate,
             current_keep_awake: keep_awake,
             keep_awake,
+            current_capture_delay: capture_delay,
+            capture_delay,
             current_estimate: estimate,
             estimate,
             current_keymap: keymap.clone(),
@@ -342,6 +352,11 @@ impl AppSettingsDialog {
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-project-location-explanation"));
+
+        section(ui, &t!("app-settings-capture"));
+        card(ui, |ui| self.capture_delay_row(ui));
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-capture-delay-explanation"));
 
         section(ui, &t!("app-settings-power"));
         card(ui, |ui| {
@@ -610,6 +625,19 @@ impl AppSettingsDialog {
         });
     }
 
+    /// The seconds a capture counts down before it is taken (F26).
+    fn capture_delay_row(&mut self, ui: &mut egui::Ui) {
+        row(ui, &t!("app-settings-capture-delay"), |ui| {
+            ui.add(
+                egui::DragValue::new(&mut self.capture_delay)
+                    .range(0..=MAX_DELAY)
+                    .speed(0.1)
+                    .suffix(t!("app-settings-seconds-suffix")),
+            )
+            .on_hover_text(t!("app-settings-capture-delay-tooltip"));
+        });
+    }
+
     /// The frame rate new projects start at (F24).
     fn frame_rate_row(&mut self, ui: &mut egui::Ui) {
         row(ui, &t!("dialog-frame-rate"), |ui| {
@@ -671,6 +699,7 @@ impl AppSettingsDialog {
         let changed = self.estimate != self.current_estimate
             || self.frame_rate != self.current_frame_rate
             || self.keep_awake != self.current_keep_awake
+            || self.capture_delay != self.current_capture_delay
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -688,6 +717,7 @@ impl AppSettingsDialog {
                             project_location: location.clone(),
                             frame_rate: self.frame_rate,
                             keep_awake: self.keep_awake,
+                            capture_delay: self.capture_delay,
                             estimate: self.estimate,
                             keymap: self.keymap.clone(),
                         });
@@ -857,6 +887,7 @@ mod tests {
             None,
             FrameRate::default(),
             true,
+            0,
             Estimate::default(),
             Keymap::default(),
         );
@@ -891,6 +922,7 @@ mod tests {
             None,
             FrameRate::default(),
             true,
+            0,
             Estimate::default(),
             Keymap::default(),
         );

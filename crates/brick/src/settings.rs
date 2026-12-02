@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
+use crate::countdown::MAX_DELAY;
 use crate::keymap::Keymap;
 use crate::project::{self, FrameRate, disk};
 use crate::scopes::Scope;
@@ -74,6 +75,10 @@ struct SettingsFile {
     /// Whether the computer is kept awake while a project is open (F25).
     #[serde(default = "default_keep_awake")]
     keep_awake: bool,
+    /// The seconds a capture waits, counting down, before it is taken
+    /// (F26). A longer delay than allowed gives the longest.
+    #[serde(default)]
+    capture_delay: u8,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -100,6 +105,7 @@ impl Default for SettingsFile {
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
+            capture_delay: 0,
             estimate: Estimate::default(),
             shortcuts: BTreeMap::new(),
         }
@@ -314,6 +320,19 @@ impl Settings {
             return Ok(());
         }
         self.file.keep_awake = keep_awake;
+        self.save()
+    }
+
+    /// The seconds a capture waits before it is taken (F26).
+    pub fn capture_delay(&self) -> u8 {
+        self.file.capture_delay.min(MAX_DELAY)
+    }
+
+    pub fn set_capture_delay(&mut self, seconds: u8) -> project::Result<()> {
+        if self.file.capture_delay == seconds {
+            return Ok(());
+        }
+        self.file.capture_delay = seconds;
         self.save()
     }
 
@@ -566,6 +585,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.keep_awake());
+    }
+
+    #[test]
+    fn capture_delay_is_remembered_and_kept_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.capture_delay(), 0);
+
+        settings.set_capture_delay(7).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.capture_delay(), 7);
+
+        std::fs::write(&path, "capture_delay = 200\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.capture_delay(), MAX_DELAY);
     }
 
     #[test]

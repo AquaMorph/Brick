@@ -10,6 +10,7 @@ use eframe::egui::{
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Setting};
 use crate::controls::{Icon, ToolButton};
+use crate::countdown::{self, Countdown};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
@@ -125,6 +126,10 @@ pub struct CinematographyTab {
     scopes: Scopes,
     /// The capture key was pressed this frame (CT15).
     capture_key: bool,
+    /// The seconds a test shot waits, picked in Settings (F26).
+    capture_delay: u8,
+    /// A test shot waiting for its delay to run out (F26).
+    countdown: Option<Countdown>,
 }
 
 /// An exposure ruler being dragged (CT9, CT10).
@@ -155,6 +160,17 @@ impl CinematographyTab {
             keymap.consume(input, |command, _| command == Command::CaptureTestShot)
         });
         self.capture_key = found.iter().any(|(_, repeat)| !repeat);
+    }
+
+    /// The seconds a test shot waits before it is taken (F26).
+    pub fn set_capture_delay(&mut self, seconds: u8) {
+        self.capture_delay = seconds;
+    }
+
+    /// Stops a test shot counting down, for example when another tab is
+    /// shown (F26).
+    pub fn cancel_countdown(&mut self) {
+        self.countdown = None;
     }
 
     /// Shows a test shot that was just taken.
@@ -339,6 +355,9 @@ impl CinematographyTab {
                 self.overlays(ui.painter(), frame, &guides);
                 if matches!(pane, Pane::Live) {
                     theme::live_border(ui.painter(), frame);
+                    if let Some(countdown) = &self.countdown {
+                        countdown.paint(ui.painter(), frame);
+                    }
                 }
                 pane_label(ui.painter(), rect, pane, self.zoom);
                 if response.hover_pos().is_some_and(|p| frame.contains(p)) {
@@ -592,7 +611,10 @@ impl CinematographyTab {
         ui.label(section_title(&t!("cine-test-shot")));
         ui.add_space(4.0);
         let capturing = cameras.is_capturing();
-        let label = if capturing {
+        let counting = self.countdown.is_some();
+        let label = if let Some(countdown) = &self.countdown {
+            t!("capture-countdown", seconds = countdown.left())
+        } else if capturing {
             t!("cine-capturing")
         } else {
             t!("cine-capture-test-shot")
@@ -605,13 +627,28 @@ impl CinematographyTab {
             Command::CaptureTestShot,
             t!("cine-capture-test-shot"),
         );
+        let ready = usable && (!capturing || counting);
         let clicked = ui
-            .add_enabled(usable && !capturing, button)
+            .add_enabled(ready, button)
             .on_hover_text(hint)
             .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"))
             .clicked();
-        if clicked || (std::mem::take(&mut self.capture_key) && usable && !capturing) {
-            actions.push(Action::TestShot);
+        if clicked || (std::mem::take(&mut self.capture_key) && ready) {
+            // Capturing again while it counts down stops it (F26).
+            if countdown::press(&mut self.countdown, self.capture_delay) {
+                actions.push(Action::TestShot);
+            } else if self.countdown.is_some()
+                && let View::Test(_) = self.view
+            {
+                // Counting down in live view, so the set can be seen.
+                self.view = View::Live;
+            }
+        }
+        if self.countdown.is_some_and(|c| c.done(ui.ctx())) {
+            self.countdown = None;
+            if usable && !cameras.is_capturing() {
+                actions.push(Action::TestShot);
+            }
         }
 
         if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
