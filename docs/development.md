@@ -71,7 +71,7 @@ DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10)
 | `crates/brick-script` | Reading film scripts (DT10), apart from the program so it can be fuzzed (`fuzz/`, B12). |
 | `crates/brick/locales` | Translation files (L2). All user visible text lives here, never in code (L1). |
 | `xtask` | Development tasks, run with `cargo xtask <task>` (B1). |
-| `docs` | The specification (`program.md`), commit conventions, and EDSDK setup. |
+| `docs` | The specification (`specs/`, one file per area), commit conventions, and EDSDK setup. |
 
 The FFI crates are the only place `unsafe` code may live (R4), and every `unsafe` block must document why it is sound (`clippy::undocumented_unsafe_blocks`).
 
@@ -129,7 +129,7 @@ Logs go to the operating system's standard log directory (B4): `~/Library/Logs/B
 
 ## Conventions
 
-- Every feature has a numbered spec in [program.md](program.md). Write or update the spec with the change, and reference spec numbers in code comments where they explain why code exists.
+- Every feature has a numbered spec in [specs/](specs/README.md), in the file for its area. Write or update the spec with the change, and reference spec numbers in code comments where they explain why code exists.
 - Commit messages follow [commits.md](commits.md).
 - Do not read GPL, LGPL, or AGPL code for reference (R6).
 - Brick is under active development. Remove obsolete settings and formats rather than adding compatibility code for them.

@@ -4,7 +4,7 @@ Brick is an open source stop motion program. It runs on Linux, Windows, and MacO
 
 ## Features
 
-All features must have a spec written for it with a spec number. Currently all specs are in @docs/program.md but in future as the program grows the specs will be broken into several files.
+All features must have a spec written for it with a spec number. The specs are split by area in `docs/specs/`, one file per spec prefix, indexed in @docs/specs/README.md. Read the files for the area a task touches, and follow spec numbers it refers to into their files.
 
 ## Commits
 
