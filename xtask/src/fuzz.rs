@@ -28,10 +28,10 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let (seconds, targets) = parse_args(args)?;
     let root = crate::edsdk::workspace_root();
     let dir = root.join("crates/brick-script/fuzz");
+    let host = host_target()?;
 
-    eprintln!("building the fuzz targets");
-    let status = cargo(&dir)
-        .args(["build", "-O"])
+    eprintln!("building the fuzz targets for {host}");
+    let status = cargo(&dir, "build", &host)
         .status()
         .map_err(|e| format!("cannot run cargo: {e}"))?;
     if !status.success() {
@@ -52,7 +52,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     );
     let mut running: Vec<(&str, Child)> = Vec::new();
     for &target in &targets {
-        running.push((target, spawn(&dir, &logs, target, seconds)?));
+        running.push((target, spawn(&dir, &logs, &host, target, seconds)?));
     }
 
     let mut failed = Vec::new();
@@ -110,13 +110,44 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<(u32, Vec<&'a str>), String> {
     Ok((seconds, targets))
 }
 
-/// `cargo +nightly fuzz` for the fuzz targets in `dir`.
-fn cargo(dir: &Path) -> Command {
+/// The nightly toolchain's host target triple, from `rustc -vV`.
+///
+/// cargo-fuzz builds for the target it was itself compiled for unless told
+/// otherwise, and a prebuilt cargo-fuzz (as CI installs) is a static musl
+/// binary. Address sanitizer cannot work with musl's static C library, so
+/// the targets are always built for the host.
+fn host_target() -> Result<String, String> {
+    let output = Command::new("rustc")
+        .args(["+nightly", "-vV"])
+        .output()
+        .map_err(|e| format!("cannot run rustc: {e}"))?;
+    if !output.status.success() {
+        return Err(
+            "cannot run nightly rustc (it needs `rustup toolchain install nightly`)".into(),
+        );
+    }
+    parse_host(&String::from_utf8_lossy(&output.stdout))
+        .map(str::to_owned)
+        .ok_or_else(|| "nightly rustc does not name its host target".into())
+}
+
+/// The `host:` line of `rustc -vV` output.
+fn parse_host(version: &str) -> Option<&str> {
+    version
+        .lines()
+        .find_map(|l| l.strip_prefix("host:"))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+}
+
+/// `cargo +nightly fuzz <subcommand> -O --target <host>` for the fuzz targets
+/// in `dir`.
+fn cargo(dir: &Path, subcommand: &str, host: &str) -> Command {
     // Not $CARGO: that is the toolchain running xtask, and fuzzing needs
     // nightly, picked through rustup's `cargo`.
     let mut command = Command::new("cargo");
     command
-        .args(["+nightly", "fuzz"])
+        .args(["+nightly", "fuzz", subcommand, "-O", "--target", host])
         .current_dir(dir.parent().expect("the fuzz directory is in a crate"));
     command
 }
@@ -124,7 +155,7 @@ fn cargo(dir: &Path) -> Command {
 /// Starts fuzzing `target` for `seconds`. New inputs that reach more code are
 /// kept in `corpus/<target>`, which starts from the checked in
 /// `seeds/<target>`.
-fn spawn(dir: &Path, logs: &Path, target: &str, seconds: u32) -> Result<Child, String> {
+fn spawn(dir: &Path, logs: &Path, host: &str, target: &str, seconds: u32) -> Result<Child, String> {
     let corpus = dir.join("corpus").join(target);
     std::fs::create_dir_all(&corpus)
         .map_err(|e| format!("cannot create {}: {e}", corpus.display()))?;
@@ -134,8 +165,8 @@ fn spawn(dir: &Path, logs: &Path, target: &str, seconds: u32) -> Result<Child, S
     let log_err = log
         .try_clone()
         .map_err(|e| format!("cannot open {}: {e}", log_path.display()))?;
-    cargo(dir)
-        .args(["run", "-O", target])
+    cargo(dir, "run", host)
+        .arg(target)
         .arg(&corpus)
         .arg(dir.join("seeds").join(target))
         .arg("--")
@@ -180,5 +211,13 @@ mod tests {
         );
         assert!(parse_args(&["--seconds", "0"]).is_err());
         assert!(parse_args(&["pages"]).is_err());
+    }
+
+    #[test]
+    fn host_from_rustc_version() {
+        let version = "rustc 1.95.0-nightly (abc 2026-11-30)\nbinary: rustc\n\
+                       host: x86_64-unknown-linux-gnu\nrelease: 1.95.0-nightly\n";
+        assert_eq!(parse_host(version), Some("x86_64-unknown-linux-gnu"));
+        assert_eq!(parse_host("binary: rustc\n"), None);
     }
 }
