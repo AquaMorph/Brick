@@ -1,0 +1,583 @@
+//! The Animation tab: live view with onion skinning or the difference from
+//! the previous frame (AT8, AT18), composition guides (AT20), capture, the
+//! timeline, frame edits with undo, playback, and the transport bar and ruler
+//! (W5, AT1-AT20, K1, K2).
+
+use eframe::egui::{self, Pos2, Rect};
+
+use crate::camera::Cameras;
+use crate::countdown::{self, Countdown};
+use crate::difference::Difference;
+use crate::direct::dim;
+use crate::guides::GuidesControl;
+use crate::images::Images;
+use crate::keymap::{self, Command, Group};
+use crate::project::{Project, ShotKey, TakeId};
+
+mod edit;
+mod frame_cache;
+mod overlay;
+mod playback;
+mod timeline;
+mod transport;
+mod viewer;
+
+pub use overlay::Overlay;
+pub(crate) use playback::{position, until_next};
+pub use timeline::FRAME_WIDTHS;
+
+use edit::History;
+use frame_cache::FrameCache;
+use overlay::DEFAULT_ONION_OPACITY;
+use playback::{Black, Playback};
+use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
+use transport::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
+use viewer::viewer_frame;
+
+/// What the tab keeps in the application settings rather than the project
+/// (P11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remembered {
+    /// Whether the timeline is collapsed (AT17).
+    pub timeline_collapsed: bool,
+    /// The overlay last picked, shown when the overlay is turned on (AT18).
+    pub overlay: Overlay,
+    /// The width of the timeline's frames, within `FRAME_WIDTHS` (AT21).
+    pub frame_width: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self {
+            timeline_collapsed: false,
+            overlay: Overlay::default(),
+            frame_width: *FRAME_WIDTHS.end(),
+        }
+    }
+}
+
+/// Requests from the tab that the app carries out.
+pub enum Action {
+    /// Capture a frame into the active take at this timeline position (AT2,
+    /// AT13).
+    Capture { at: usize },
+}
+
+/// What the viewer shows when nothing is playing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum View {
+    #[default]
+    Live,
+    /// A captured frame, by timeline position (AT9).
+    Frame(usize),
+}
+
+pub struct AnimationTab {
+    /// The take everything below belongs to, by its shot's key and its take
+    /// number, so the tab resets when another take becomes active.
+    take: Option<(ShotKey, u32)>,
+    view: View,
+    /// Where the next capture is inserted. `None` is the end (AT13).
+    capture_at: Option<usize>,
+    /// Whether the overlay picked in `overlay` is shown over live view.
+    overlay_on: bool,
+    overlay: Overlay,
+    onion_frames: usize,
+    onion_opacity: f32,
+    /// The difference view's frames, while it is shown (AT18).
+    difference: Option<Difference>,
+    /// The guides' toggle and menu. The guides themselves are the
+    /// project's (AT20).
+    guides: GuidesControl,
+    looping: bool,
+    limit: bool,
+    limit_frames: usize,
+    /// Whether playback ends on black instead of live view (AT7).
+    end_black: bool,
+    /// The black frame playback ended on, held in the viewer until the
+    /// user does something else (AT7).
+    black: Option<Black>,
+    high_res: bool,
+    history: History,
+    playback: Option<Playback>,
+    frames: FrameCache,
+    images: Images,
+    commands: Vec<Command>,
+    /// Scroll the timeline to the frame being shown.
+    follow: bool,
+    /// The frame width while its slider is dragged, saved when it is let go
+    /// (AT21).
+    frame_width_drag: Option<u16>,
+    /// A drag out of a frame's hold handle, adding holds (AT22).
+    hold_drag: Option<HoldDrag>,
+    /// The seconds a capture waits, picked in Settings (F26).
+    capture_delay: u8,
+    /// A capture waiting for its delay to run out (F26).
+    countdown: Option<Countdown>,
+}
+
+impl Default for AnimationTab {
+    fn default() -> Self {
+        Self {
+            take: None,
+            view: View::Live,
+            capture_at: None,
+            overlay_on: false,
+            overlay: Overlay::default(),
+            onion_frames: 1,
+            onion_opacity: DEFAULT_ONION_OPACITY,
+            difference: None,
+            guides: GuidesControl::default(),
+            looping: false,
+            limit: false,
+            limit_frames: 12,
+            end_black: false,
+            black: None,
+            high_res: false,
+            history: History::default(),
+            playback: None,
+            frames: FrameCache::default(),
+            images: Images::default(),
+            commands: Vec::new(),
+            follow: false,
+            frame_width_drag: None,
+            hold_drag: None,
+            capture_delay: 0,
+            countdown: None,
+        }
+    }
+}
+
+/// What the viewer shows, for the readout and the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// The frame at this timeline position.
+    Frame(usize),
+    /// Live view standing at this timeline position: where the next capture
+    /// goes, or after the frames playing (AT4).
+    Live(usize),
+    /// The black frame playback ends on, at this timeline position (AT7).
+    /// It is not live view, so nothing shows live view as picked.
+    Black(usize),
+}
+
+/// Space around the timeline and the viewer.
+const PANEL_MARGIN: i8 = 14;
+
+/// Identifies a take by its shot's key and its take number, which stay the
+/// same while shots are renamed or reordered.
+fn take_key(project: &Project, take: TakeId) -> Option<(ShotKey, u32)> {
+    Some((project.shot(take.shot_id())?.key(), take.take))
+}
+
+fn frame_count(project: &Project, take: TakeId) -> usize {
+    project.take(take).map_or(0, |t| t.frames().len())
+}
+
+/// The take's frame order, holds included.
+fn frames_of(project: &Project, take: TakeId) -> Vec<u32> {
+    project
+        .take(take)
+        .map_or_else(Vec::new, |t| t.frames().to_vec())
+}
+
+fn full_uv() -> Rect {
+    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
+}
+
+impl AnimationTab {
+    /// Reads the tab's keyboard shortcuts before any widget can react to the
+    /// keys, so they work without focusing a control (K1). Nothing is read
+    /// while a text field has focus, or while a menu is open so its own keys
+    /// keep working.
+    pub fn read_keys(&mut self, ctx: &egui::Context) {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let keymap = keymap::current(ctx);
+        let found = ctx.input_mut(|input| {
+            keymap.consume(input, |command, _| command.group() == Group::Animation)
+        });
+        for (command, repeat) in found {
+            if !repeat || command.repeats() {
+                self.commands.push(command);
+            }
+        }
+    }
+
+    /// Forgets the undo and redo history, for example once the trash it
+    /// restores images from has been emptied (AT11, P8).
+    pub fn clear_history(&mut self) {
+        self.history = History::default();
+    }
+
+    /// Stops playback, and a capture counting down, for example when
+    /// another tab is shown (F9, F26).
+    pub fn stop(&mut self) {
+        self.halt();
+        self.commands.clear();
+        self.countdown = None;
+    }
+
+    /// The seconds a capture waits before it is taken (F26).
+    pub fn set_capture_delay(&mut self, seconds: u8) {
+        self.capture_delay = seconds;
+    }
+
+    /// Draws the tab. `remembered` holds what the tab keeps in the
+    /// application settings, which the tab changes when the user asks.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        cameras: &mut Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+        remembered: &mut Remembered,
+    ) {
+        let Some(take) = project.active() else {
+            if self.take.is_some() {
+                self.reset(None);
+            }
+            ui.centered_and_justified(|ui| {
+                ui.label(dim(t!("anim-no-take")).size(16.0));
+            });
+            return;
+        };
+        let key = take_key(project, take);
+        if key != self.take {
+            self.reset(key);
+        }
+        let ctx = ui.ctx().clone();
+        self.frames.receive(&ctx);
+        self.overlay = remembered.overlay;
+        let frame_width = &mut remembered.frame_width;
+        let collapsed = &mut remembered.timeline_collapsed;
+
+        for command in std::mem::take(&mut self.commands) {
+            if command == Command::Timeline {
+                *collapsed = !*collapsed;
+                // Expanding shows the frame in the viewer.
+                self.follow |= !*collapsed;
+                continue;
+            }
+            self.command(command, project, take, cameras, errors, actions);
+        }
+        self.clamp(project, take);
+        if self.countdown.is_some_and(|c| c.done(&ctx)) {
+            self.countdown = None;
+            self.take_capture(project, take, cameras, errors, actions);
+        }
+        let fps = project.frame_rate().fps();
+        let playing = self.advance(&ctx, fps);
+        let shown = self.shown(playing, frame_count(project, take));
+
+        // The timeline, its frame edit controls with it, slides away
+        // entirely when collapsed (AT17).
+        let hidden = egui::Panel::bottom("animation_timeline_collapsed")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(0.0)
+            .frame(egui::Frame::NONE);
+        let full = egui::Panel::bottom("animation_timeline")
+            .resizable(false)
+            .exact_size(TIMELINE_HEIGHT + 2.0 * f32::from(PANEL_MARGIN))
+            .frame(timeline_frame());
+        let mut expanded = !*collapsed;
+        egui::Panel::show_switched(ui, &mut expanded, hidden, full, |ui, expanded| {
+            if expanded {
+                self.timeline(ui, project, take, cameras, errors, shown, frame_width);
+            }
+        });
+
+        let len = frame_count(project, take);
+        // The guides are the project's, shared with the Cinematography tab
+        // (AT20).
+        let saved = project.guides();
+        let mut guides = saved;
+        egui::Panel::bottom("animation_transport")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(transport_frame())
+            .show(ui, |ui| {
+                self.transport(ui, fps, len, shown, cameras, !*collapsed, &mut guides)
+            });
+        if guides != saved
+            && let Err(e) = project.set_guides(guides)
+        {
+            errors.push(t!("error-save-guides", error = e.to_string()));
+        }
+
+        egui::CentralPanel::no_frame()
+            .frame(viewer_frame())
+            .show(ui, |ui| self.viewer(ui, project, take, cameras, playing));
+        remembered.overlay = self.overlay;
+        // The difference view's frames are freed while it is not shown.
+        if !self.overlay_on || self.overlay != Overlay::Difference {
+            self.difference = None;
+        }
+    }
+
+    /// Stops playback and lets go of the black frame it ended on, so the
+    /// viewer shows the view again.
+    fn halt(&mut self) {
+        self.playback = None;
+        self.black = None;
+    }
+
+    /// Forgets everything about the previous take.
+    fn reset(&mut self, take: Option<(ShotKey, u32)>) {
+        self.take = take;
+        self.view = View::Live;
+        self.capture_at = None;
+        self.countdown = None;
+        self.history = History::default();
+        self.halt();
+        self.frames = FrameCache::default();
+        self.images = Images::default();
+        // Open on the capture point, where animating carries on.
+        self.follow = true;
+    }
+
+    /// Keeps the view and capture point inside the timeline after it changed.
+    fn clamp(&mut self, project: &Project, take: TakeId) {
+        let len = frame_count(project, take);
+        if let View::Frame(i) = self.view
+            && i >= len
+        {
+            self.view = if len == 0 {
+                View::Live
+            } else {
+                View::Frame(len - 1)
+            };
+        }
+        if self.capture_at.is_some_and(|at| at >= len) {
+            self.capture_at = None;
+        }
+    }
+
+    /// Where the next capture goes (AT13).
+    fn capture_point(&self, len: usize) -> usize {
+        self.capture_at.map_or(len, |at| at.min(len))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn command(
+        &mut self,
+        command: Command,
+        project: &mut Project,
+        take: TakeId,
+        cameras: &mut Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+    ) {
+        let len = frame_count(project, take);
+        let point = self.capture_point(len);
+        // Doing anything else stops a capture counting down (F26).
+        if command != Command::Capture {
+            self.countdown = None;
+        }
+        match command {
+            Command::Capture => self.capture(project, take, cameras, errors, actions),
+            Command::PlayStop => {
+                if self.playback.is_some() {
+                    self.halt();
+                } else {
+                    self.black = None;
+                    self.play(project, take, cameras);
+                }
+            }
+            Command::Previous => {
+                self.halt();
+                self.view = match self.view {
+                    View::Live if point > 0 => View::Frame(point - 1),
+                    View::Frame(i) if i > 0 => View::Frame(i - 1),
+                    view => view,
+                };
+                self.follow = true;
+            }
+            Command::Next => {
+                self.halt();
+                self.view = match self.view {
+                    View::Frame(i) if i + 1 < len => View::Frame(i + 1),
+                    View::Frame(_) => View::Live,
+                    View::Live => View::Live,
+                };
+                self.follow = true;
+            }
+            Command::First | Command::Last if len > 0 => {
+                self.halt();
+                self.view = View::Frame(if command == Command::First {
+                    0
+                } else {
+                    len - 1
+                });
+                self.follow = true;
+            }
+            Command::First | Command::Last => {}
+            Command::Live => {
+                self.halt();
+                self.view = View::Live;
+                self.follow = true;
+            }
+            Command::Remove => {
+                if let View::Frame(i) = self.view {
+                    self.remove(project, take, i, errors);
+                }
+            }
+            Command::Overlay => self.overlay_on = !self.overlay_on,
+            Command::Guides => {
+                let mut guides = project.guides();
+                guides.shown = !guides.shown;
+                if let Err(e) = project.set_guides(guides) {
+                    errors.push(t!("error-save-guides", error = e.to_string()));
+                }
+            }
+            Command::Loop => self.looping = !self.looping,
+            Command::HighRes => {
+                self.high_res = !self.high_res;
+                self.halt();
+            }
+            Command::Undo => self.undo(project, take, errors),
+            Command::Redo => self.redo(project, take, errors),
+            // Handled in `ui`, which holds whether the timeline is collapsed.
+            Command::Timeline => {}
+            // Not the Animation tab's.
+            _ => {}
+        }
+    }
+
+    /// Captures a frame, or with a delay picked in Settings starts counting
+    /// down to it in live view. Capturing again while it counts down stops
+    /// it (F26).
+    fn capture(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        cameras: &Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+    ) {
+        if !cameras.is_connected() {
+            self.countdown = None;
+            errors.push(t!("anim-no-camera"));
+            return;
+        }
+        if countdown::press(&mut self.countdown, self.capture_delay) {
+            self.take_capture(project, take, cameras, errors, actions);
+        } else if self.countdown.is_some() {
+            // Counting down in live view, so the set can be seen.
+            self.halt();
+            self.view = View::Live;
+        }
+    }
+
+    /// Takes the frame at the capture point as it is now (AT13).
+    fn take_capture(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        cameras: &Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+    ) {
+        self.halt();
+        if !cameras.is_connected() {
+            errors.push(t!("anim-no-camera"));
+            return;
+        }
+        if cameras.is_capturing() {
+            return;
+        }
+        self.view = View::Live;
+        let at = self.capture_point(frame_count(project, take));
+        actions.push(Action::Capture { at });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Key, Modifiers};
+
+    use super::*;
+
+    /// The commands the tab reads from one key press.
+    fn press(ctx: &egui::Context, key: Key, modifiers: Modifiers) -> Vec<Command> {
+        let mut tab = AnimationTab::default();
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| tab.read_keys(ui.ctx()));
+        output.textures_delta.clear();
+        // Let the key go, or egui reads the next press of it as a repeat.
+        let release = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(release, |_| {});
+        output.textures_delta.clear();
+        tab.commands
+    }
+
+    #[test]
+    fn shortcuts_match_k2() {
+        let ctx = egui::Context::default();
+        let none = Modifiers::NONE;
+        let key = |k| press(&ctx, k, none);
+        assert_eq!(key(Key::Enter), [Command::Capture]);
+        assert_eq!(key(Key::Space), [Command::PlayStop]);
+        assert_eq!(key(Key::ArrowLeft), [Command::Previous]);
+        assert_eq!(key(Key::ArrowRight), [Command::Next]);
+        assert_eq!(key(Key::Home), [Command::First]);
+        assert_eq!(key(Key::End), [Command::Last]);
+        assert_eq!(key(Key::Escape), [Command::Live]);
+        assert_eq!(key(Key::Delete), [Command::Remove]);
+        assert_eq!(key(Key::O), [Command::Overlay]);
+        assert_eq!(key(Key::G), [Command::Guides]);
+        assert_eq!(key(Key::L), [Command::Loop]);
+        assert_eq!(key(Key::H), [Command::HighRes]);
+        assert_eq!(key(Key::T), [Command::Timeline]);
+        assert_eq!(key(Key::A), []);
+        let command = Modifiers::COMMAND;
+        assert_eq!(press(&ctx, Key::Z, command), [Command::Undo]);
+        assert_eq!(
+            press(&ctx, Key::Z, command.plus(Modifiers::SHIFT)),
+            [Command::Redo]
+        );
+        // File menu shortcuts are left alone (F10).
+        assert_eq!(press(&ctx, Key::O, command), []);
+        assert_eq!(press(&ctx, Key::Enter, Modifiers::ALT), []);
+    }
+
+    #[test]
+    fn shortcuts_follow_the_keymap() {
+        let ctx = egui::Context::default();
+        let mut keymap = keymap::Keymap::default();
+        let space = keymap::Shortcut::key(Key::Space);
+        keymap.remove(Command::PlayStop, space);
+        keymap
+            .add(Command::PlayStop, keymap::Shortcut::key(Key::K))
+            .unwrap();
+        keymap
+            .add(Command::PlayStop, keymap::Shortcut::key(Key::P))
+            .unwrap();
+        keymap::install(&ctx, keymap);
+        assert_eq!(press(&ctx, Key::K, Modifiers::NONE), [Command::PlayStop]);
+        assert_eq!(press(&ctx, Key::P, Modifiers::NONE), [Command::PlayStop]);
+        assert_eq!(press(&ctx, Key::Space, Modifiers::NONE), []);
+    }
+}
