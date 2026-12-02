@@ -9,7 +9,8 @@ Follow conventional commits style (all lowercase).
 - `docs(scope): description` - Documentation changes
 - Other types: `perf`, `style`, `test`, `build`, `ci`, `chore`, `revert`
 - Add `!` after the type or scope for a breaking change, for example `feat(project)!: description`
-- Keep the subject line to 120 characters or fewer
+- Keep the subject line to 72 characters or fewer
+- The subject reads as a short line in a changelog: one change, with at most one comma. Leave the details for the body
 - Example: `feat(ui): customizable sidebar` or `fix(capture): reduce image capture time`
 
 ## Commit Content

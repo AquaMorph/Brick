@@ -13,7 +13,11 @@ const TYPES: [&str; 11] = [
 ];
 
 /// The longest a subject may be, in characters.
-const MAX_SUBJECT: usize = 120;
+const MAX_SUBJECT: usize = 72;
+
+/// The most commas a subject's description may have, so it reads as a short
+/// changelog line rather than a list of changes.
+const MAX_COMMAS: usize = 1;
 
 /// Names that mark a trailer or attribution line as written for an AI
 /// assistant, compared in lower case.
@@ -144,13 +148,16 @@ fn check_subject(subject: &str) -> Vec<String> {
     if description.starts_with(' ') {
         problems.push("put one space after the colon".into());
     }
-    // Code in backticks keeps its own case.
-    let has_upper = description
-        .split('`')
-        .step_by(2)
-        .any(|text| text.chars().any(char::is_uppercase));
-    if has_upper {
+    // Code in backticks keeps its own case and commas.
+    let prose = || description.split('`').step_by(2);
+    if prose().any(|text| text.chars().any(char::is_uppercase)) {
         problems.push("the subject must be all lower case".into());
+    }
+    let commas: usize = prose().map(|text| text.matches(',').count()).sum();
+    if commas > MAX_COMMAS {
+        problems.push(format!(
+            "the subject has {commas} commas, keep it to {MAX_COMMAS} so it reads as one short change"
+        ));
     }
     if description.ends_with('.') {
         problems.push("the subject must not end with a period".into());
@@ -198,6 +205,14 @@ mod tests {
         passes("chore(deps): bump `serde` to 1.0.200");
         passes("feat(camera): read `ISO` values from the camera");
         passes("docs(v4l2_backend): notes on `VIDIOC_DQBUF`");
+        passes("feat(camera): canon white balance and picture style, set from the shot");
+        passes("fix(ui): menus read `Ctrl+Shift+S, Ctrl+W` as set");
+    }
+
+    #[test]
+    fn listy_subjects_fail() {
+        fails("feat(camera): white balance, picture style, and drive mode");
+        fails("fix(animation): stepping, playback, decoding");
     }
 
     #[test]
@@ -261,8 +276,9 @@ mod tests {
 
     #[test]
     fn every_problem_is_reported() {
-        let problems =
-            check("Feat(ui): Themes.\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
-        assert_eq!(problems.len(), 5, "{problems:?}");
+        let problems = check(
+            "Feat(ui): Themes, a, b.\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+        );
+        assert_eq!(problems.len(), 6, "{problems:?}");
     }
 }
