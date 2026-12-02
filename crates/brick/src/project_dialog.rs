@@ -34,12 +34,19 @@ pub struct ProjectDialog {
 }
 
 impl ProjectDialog {
-    pub fn new(kind: DialogKind, name: &str, location: Option<&Path>) -> Self {
+    /// `frame_rate` is where the frame rate starts, the one picked in
+    /// Settings for a new project (P3, F24).
+    pub fn new(
+        kind: DialogKind,
+        name: &str,
+        location: Option<&Path>,
+        frame_rate: FrameRate,
+    ) -> Self {
         Self {
             kind,
             name: name.to_owned(),
             location: location.map_or_else(String::new, |p| p.display().to_string()),
-            frame_rate: FrameRate::default(),
+            frame_rate,
             error: None,
         }
     }

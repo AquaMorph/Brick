@@ -382,6 +382,7 @@ impl BrickApp {
             if !self.dialog_open() && self.copy.is_none() {
                 self.app_settings = Some(AppSettingsDialog::new(
                     self.settings.project_location(),
+                    self.settings.frame_rate(),
                     self.settings.estimate(),
                     self.settings.keymap(),
                 ));
@@ -396,7 +397,12 @@ impl BrickApp {
         match action {
             FileAction::New => {
                 let location = self.settings.new_project_location();
-                self.dialog = Some(ProjectDialog::new(DialogKind::New, "", location.as_deref()));
+                self.dialog = Some(ProjectDialog::new(
+                    DialogKind::New,
+                    "",
+                    location.as_deref(),
+                    self.settings.frame_rate(),
+                ));
             }
             FileAction::Open => {
                 let mut picker = rfd::FileDialog::new().set_title(t!("open-project-title"));
@@ -422,6 +428,7 @@ impl BrickApp {
                     DialogKind::SaveAs,
                     &t!("project-copy-name", name = project.name()),
                     project.root().parent(),
+                    project.frame_rate(),
                 ));
             }
             FileAction::ProjectSettings => {
@@ -494,12 +501,14 @@ impl BrickApp {
             Some(AppSettingsAction::Cancel) => return,
             Some(AppSettingsAction::Save {
                 project_location,
+                frame_rate,
                 estimate,
                 keymap,
             }) => {
                 let saved = self
                     .settings
                     .set_project_location(project_location)
+                    .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());

@@ -1,5 +1,6 @@
 //! The Settings dialog (F21) for application settings that are not project
-//! data (P11), such as where new projects are saved (F22), the assumptions
+//! data (P11), such as where new projects are saved (F22) and their frame
+//! rate (F24), the assumptions
 //! behind script length estimates (F23), and the keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
@@ -10,7 +11,10 @@ use eframe::egui::{
 };
 
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
-use crate::project_settings::{CARD_MARGIN, card, divider, primary, row, secondary, section};
+use crate::project::FrameRate;
+use crate::project_settings::{
+    CARD_MARGIN, card, divider, fps_label, primary, row, secondary, section,
+};
 use crate::script::Estimate;
 use crate::settings::default_project_location;
 use crate::theme;
@@ -39,7 +43,8 @@ const WINDOW_MARGIN: f32 = 200.0;
 /// A page of the dialog, picked from the list at its left (F21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
-    /// Where new projects are saved and script estimates (F22, F23).
+    /// Where new projects are saved, their frame rate, and script estimates
+    /// (F22, F23, F24).
     General,
     /// The keyboard shortcuts (K3).
     Shortcuts,
@@ -69,9 +74,10 @@ struct Recording {
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
-    /// and the estimate assumptions (F23).
+    /// their frame rate (F24), and the estimate assumptions (F23).
     Save {
         project_location: Option<PathBuf>,
+        frame_rate: FrameRate,
         estimate: Estimate,
         keymap: Keymap,
     },
@@ -83,6 +89,10 @@ pub struct AppSettingsDialog {
     current: Option<PathBuf>,
     /// The folder as edited in the dialog. Empty means the default.
     location: String,
+    /// The frame rate for new projects when the dialog opened.
+    current_frame_rate: FrameRate,
+    /// The frame rate for new projects as edited in the dialog (F24).
+    frame_rate: FrameRate,
     /// The estimate assumptions when the dialog opened.
     current_estimate: Estimate,
     /// The estimate assumptions as edited in the dialog.
@@ -103,10 +113,17 @@ pub struct AppSettingsDialog {
 }
 
 impl AppSettingsDialog {
-    pub fn new(project_location: Option<&Path>, estimate: Estimate, keymap: Keymap) -> Self {
+    pub fn new(
+        project_location: Option<&Path>,
+        frame_rate: FrameRate,
+        estimate: Estimate,
+        keymap: Keymap,
+    ) -> Self {
         Self {
             current: project_location.map(Path::to_owned),
             location: project_location.map_or_else(String::new, |p| p.display().to_string()),
+            current_frame_rate: frame_rate,
+            frame_rate,
             current_estimate: estimate,
             estimate,
             current_keymap: keymap.clone(),
@@ -304,10 +321,15 @@ impl AppSettingsDialog {
         });
     }
 
-    /// Where new projects are saved and the script estimates (F22, F23).
+    /// Where new projects are saved, their frame rate, and the script
+    /// estimates (F22, F23, F24).
     fn general(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-projects"));
-        card(ui, |ui| self.location_row(ui));
+        card(ui, |ui| {
+            self.location_row(ui);
+            divider(ui);
+            self.frame_rate_row(ui);
+        });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-project-location-explanation"));
 
@@ -557,6 +579,25 @@ impl AppSettingsDialog {
         });
     }
 
+    /// The frame rate new projects start at (F24).
+    fn frame_rate_row(&mut self, ui: &mut egui::Ui) {
+        row(ui, &t!("dialog-frame-rate"), |ui| {
+            egui::ComboBox::from_id_salt("app_settings_fps")
+                .width(120.0)
+                .selected_text(fps_label(self.frame_rate))
+                .show_ui(ui, |ui| {
+                    for rate in FrameRate::SUPPORTED
+                        .into_iter()
+                        .filter_map(|fps| FrameRate::try_from(fps).ok())
+                    {
+                        ui.selectable_value(&mut self.frame_rate, rate, fps_label(rate));
+                    }
+                })
+                .response
+                .on_hover_text(t!("app-settings-frame-rate-tooltip"));
+        });
+    }
+
     /// The assumptions behind script length estimates (F23), with a reset to
     /// the industry standard.
     fn estimate_rows(&mut self, ui: &mut egui::Ui) {
@@ -597,6 +638,7 @@ impl AppSettingsDialog {
     fn footer(&mut self, ui: &mut egui::Ui) -> Option<AppSettingsAction> {
         let location = parse_location(&self.location);
         let changed = self.estimate != self.current_estimate
+            || self.frame_rate != self.current_frame_rate
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -612,6 +654,7 @@ impl AppSettingsDialog {
                     Ok(location) => {
                         action = Some(AppSettingsAction::Save {
                             project_location: location.clone(),
+                            frame_rate: self.frame_rate,
                             estimate: self.estimate,
                             keymap: self.keymap.clone(),
                         });
@@ -777,7 +820,12 @@ mod tests {
 
     #[test]
     fn a_pressed_shortcut_is_recorded_when_let_go() {
-        let mut dialog = AppSettingsDialog::new(None, Estimate::default(), Keymap::default());
+        let mut dialog = AppSettingsDialog::new(
+            None,
+            FrameRate::default(),
+            Estimate::default(),
+            Keymap::default(),
+        );
         // Nothing is taken until a shortcut is asked for.
         assert_eq!(record(&mut dialog, vec![press(Key::K)]), 1);
 
@@ -805,7 +853,12 @@ mod tests {
 
     #[test]
     fn keys_held_together_are_recorded_as_one_shortcut() {
-        let mut dialog = AppSettingsDialog::new(None, Estimate::default(), Keymap::default());
+        let mut dialog = AppSettingsDialog::new(
+            None,
+            FrameRate::default(),
+            Estimate::default(),
+            Keymap::default(),
+        );
         dialog.start_recording(Command::Loop);
         // A held, then S with Shift, then both let go in any order.
         record(&mut dialog, vec![press(Key::A)]);

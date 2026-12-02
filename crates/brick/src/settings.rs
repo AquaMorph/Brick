@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::keymap::Keymap;
-use crate::project::{self, disk};
+use crate::project::{self, FrameRate, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
 use crate::theme::ThemeChoice;
@@ -67,6 +67,10 @@ struct SettingsFile {
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project_location: Option<PathBuf>,
+    /// The frame rate New Project starts at, picked in Settings (P3, F24).
+    /// A rate that is not supported (W1) gives the default.
+    #[serde(default = "default_frame_rate")]
+    frame_rate: u32,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -91,6 +95,7 @@ impl Default for SettingsFile {
             scopes_collapsed: false,
             controls_width: default_controls_width(),
             project_location: None,
+            frame_rate: default_frame_rate(),
             estimate: Estimate::default(),
             shortcuts: BTreeMap::new(),
         }
@@ -99,6 +104,10 @@ impl Default for SettingsFile {
 
 fn default_frame_width() -> u16 {
     Remembered::default().frame_width
+}
+
+fn default_frame_rate() -> u32 {
+    FrameRate::default().fps()
 }
 
 fn default_controls_width() -> u16 {
@@ -272,6 +281,19 @@ impl Settings {
             .filter(|path| path.is_dir())
             .map(Path::to_owned)
             .or_else(default_project_location)
+    }
+
+    /// The frame rate New Project starts at (P3, F24).
+    pub fn frame_rate(&self) -> FrameRate {
+        FrameRate::try_from(self.file.frame_rate).unwrap_or_default()
+    }
+
+    pub fn set_frame_rate(&mut self, rate: FrameRate) -> project::Result<()> {
+        if self.file.frame_rate == rate.fps() {
+            return Ok(());
+        }
+        self.file.frame_rate = rate.fps();
+        self.save()
     }
 
     /// The assumptions behind script length estimates (DT13, F23), kept
@@ -485,6 +507,27 @@ mod tests {
                 .unwrap()
                 .contains("project_location")
         );
+    }
+
+    #[test]
+    fn frame_rate_is_remembered_and_falls_back_to_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.frame_rate(), FrameRate::default());
+
+        let twelve = FrameRate::try_from(12).unwrap();
+        settings.set_frame_rate(twelve).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.frame_rate(), twelve);
+
+        // A rate that is not supported (W1) gives the default, and the
+        // other settings are still read.
+        std::fs::write(&path, "frame_rate = 25\ntheme = \"light\"\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.frame_rate(), FrameRate::default());
+        assert_eq!(reloaded.theme(), ThemeChoice::Light);
     }
 
     #[test]

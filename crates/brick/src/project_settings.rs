@@ -351,7 +351,7 @@ pub(crate) fn secondary(label: &str) -> egui::Button<'static> {
     egui::Button::new(label.to_owned()).min_size(Vec2::new(90.0, 30.0))
 }
 
-fn fps_label(rate: FrameRate) -> String {
+pub(crate) fn fps_label(rate: FrameRate) -> String {
     t!("fps", fps = rate.fps())
 }
 
