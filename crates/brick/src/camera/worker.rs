@@ -24,6 +24,8 @@ pub type Opener = Box<dyn FnOnce() -> Result<Box<dyn Camera>> + Send>;
 pub enum Command {
     Set(Setting, String),
     LiveView(bool),
+    /// Whether live view shows on the camera's own screen too (C15).
+    CameraScreen(bool),
     /// Takes a picture. With `preview`, the live view frame at the moment of
     /// capture is kept as a low resolution JPEG (P14).
     Capture {
@@ -168,6 +170,13 @@ fn run(
                 match result {
                     Err(Error::Disconnected(e)) => Some(Error::Disconnected(e)),
                     // Without live view the camera can still capture.
+                    _ => None,
+                }
+            }
+            Some(Command::CameraScreen(on)) => {
+                match camera.set_camera_screen(on) {
+                    Err(Error::Disconnected(e)) => Some(Error::Disconnected(e)),
+                    // The program's live view does not depend on it.
                     _ => None,
                 }
             }
@@ -317,6 +326,70 @@ mod tests {
         worker.send(Command::LiveView(true));
         assert!(matches!(next(&worker), Event::Lost(Error::Disconnected(_))));
         assert_eq!(worker.live_frame(0).map(|(seq, _)| seq), Some(3));
+    }
+
+    /// A camera that remembers whether its screen was asked to show live
+    /// view, and is unplugged once it is asked to turn it off.
+    struct Screened {
+        screen: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl Camera for Screened {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_camera_screen(&mut self, on: bool) -> Result<()> {
+            self.screen.lock().unwrap().push(on);
+            if on {
+                Ok(())
+            } else {
+                Err(Error::Disconnected("unplugged".into()))
+            }
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            Err(Error::Failed("no live view".into()))
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Err(Error::Failed("no capture".into()))
+        }
+    }
+
+    #[test]
+    fn the_camera_screen_is_switched() {
+        let screen = Arc::new(Mutex::new(Vec::new()));
+        let camera = Screened {
+            screen: Arc::clone(&screen),
+        };
+        let worker = Worker::spawn(
+            Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
+            Arc::new(|| {}),
+        );
+        assert!(matches!(next(&worker), Event::Opened { .. }));
+        worker.send(Command::CameraScreen(true));
+        // A setting is answered after the screen was switched.
+        worker.send(Command::Set(Setting::Iso, "100".into()));
+        assert!(matches!(next(&worker), Event::Set { result: Ok(()), .. }));
+        assert_eq!(*screen.lock().unwrap(), [true]);
+
+        // A camera gone while its screen is switched is lost.
+        worker.send(Command::CameraScreen(false));
+        assert!(matches!(next(&worker), Event::Lost(Error::Disconnected(_))));
+        assert_eq!(*screen.lock().unwrap(), [true, false]);
     }
 
     #[test]

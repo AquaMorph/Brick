@@ -280,6 +280,12 @@ pub trait Camera: Send {
     /// Starts or stops the live view stream.
     fn set_live_view(&mut self, on: bool) -> Result<()>;
 
+    /// Whether live view is shown on the camera's own screen too while it
+    /// runs (C15). Cameras without a screen ignore it.
+    fn set_camera_screen(&mut self, _on: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Waits for the next live view frame.
     fn live_view(&mut self) -> Result<Frame>;
 

@@ -84,6 +84,9 @@ struct SettingsFile {
     /// saved its own (C11, F27). A number not offered gives one.
     #[serde(default = "default_frame_averaging")]
     frame_averaging: u16,
+    /// Whether a DSLR shows live view on its own screen too (C15, F28).
+    #[serde(default)]
+    camera_screen: bool,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -112,6 +115,7 @@ impl Default for SettingsFile {
             keep_awake: default_keep_awake(),
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
+            camera_screen: false,
             estimate: Estimate::default(),
             shortcuts: BTreeMap::new(),
         }
@@ -361,6 +365,19 @@ impl Settings {
             return Ok(());
         }
         self.file.frame_averaging = frames;
+        self.save()
+    }
+
+    /// Whether a DSLR shows live view on its own screen too (C15, F28).
+    pub fn camera_screen(&self) -> bool {
+        self.file.camera_screen
+    }
+
+    pub fn set_camera_screen(&mut self, on: bool) -> project::Result<()> {
+        if self.file.camera_screen == on {
+            return Ok(());
+        }
+        self.file.camera_screen = on;
         self.save()
     }
 
@@ -641,6 +658,22 @@ mod tests {
         let (reloaded, error) = Settings::load_from(Some(path));
         assert!(error.is_none());
         assert_eq!(reloaded.capture_delay(), MAX_DELAY);
+    }
+
+    #[test]
+    fn camera_screen_is_off_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(!settings.camera_screen());
+
+        settings.set_camera_screen(true).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(reloaded.camera_screen());
+
+        settings.set_camera_screen(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(!reloaded.camera_screen());
     }
 
     #[test]

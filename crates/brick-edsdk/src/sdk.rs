@@ -368,22 +368,24 @@ impl Open {
             .collect())
     }
 
-    fn set_live_view(&mut self, on: bool) -> Result<()> {
+    fn set_live_view(&mut self, on: bool, screen: bool) -> Result<()> {
         if on {
             // Older cameras need live view switched on first. Newer ones
             // reject this, which does not matter.
             let _ = self.set(sys::PROP_EVF_MODE, 1);
-            let before = self.get(sys::PROP_EVF_OUTPUT_DEVICE)?;
+            // While live view runs, the output device is the program's, so
+            // the camera's own is the one read before it started.
+            let before = match self.live_view_before {
+                Some(before) => before,
+                None => self.get(sys::PROP_EVF_OUTPUT_DEVICE)?,
+            };
             self.set(
                 sys::PROP_EVF_OUTPUT_DEVICE,
-                before | sys::EVF_OUTPUT_DEVICE_PC,
+                crate::live_view_output(before, screen),
             )?;
             self.live_view_before.get_or_insert(before);
         } else if let Some(before) = self.live_view_before.take() {
-            self.set(
-                sys::PROP_EVF_OUTPUT_DEVICE,
-                before & !sys::EVF_OUTPUT_DEVICE_PC,
-            )?;
+            self.set(sys::PROP_EVF_OUTPUT_DEVICE, crate::stopped_output(before))?;
         }
         Ok(())
     }
@@ -547,7 +549,7 @@ impl Open {
 impl Drop for Open {
     fn drop(&mut self) {
         if self.session {
-            let _ = self.set_live_view(false);
+            let _ = self.set_live_view(false, false);
             // SAFETY: The session is open.
             unsafe {
                 sys::EdsCloseSession(self.camera.0);
@@ -752,8 +754,8 @@ pub fn choices(camera: u64, property: u32) -> Result<Vec<u32>> {
     call(move |state| state.camera(camera)?.choices(property))
 }
 
-pub fn set_live_view(camera: u64, on: bool) -> Result<()> {
-    call(move |state| state.camera(camera)?.set_live_view(on))
+pub fn set_live_view(camera: u64, on: bool, screen: bool) -> Result<()> {
+    call(move |state| state.camera(camera)?.set_live_view(on, screen))
 }
 
 pub fn live_view_frame(camera: u64) -> Result<Option<Vec<u8>>> {

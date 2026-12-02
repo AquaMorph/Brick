@@ -9,7 +9,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::animation::{self, AnimationTab};
-use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
+use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
 use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
@@ -222,6 +222,8 @@ impl eframe::App for BrickApp {
         let live_tab = matches!(self.tab, Tab::Cinematography | Tab::Animation);
         self.cameras
             .set_live_view(self.project.is_some() && live_tab);
+        self.cameras
+            .set_camera_screen(self.settings.camera_screen());
         if self.project.is_some()
             && self.tab == Tab::Animation
             && !self.dialog_open()
@@ -399,8 +401,11 @@ impl BrickApp {
                     self.settings.project_location(),
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
-                    self.settings.capture_delay(),
-                    self.settings.frame_averaging(),
+                    CaptureSettings {
+                        delay: self.settings.capture_delay(),
+                        frame_averaging: self.settings.frame_averaging(),
+                        camera_screen: self.settings.camera_screen(),
+                    },
                     self.settings.estimate(),
                     self.settings.keymap(),
                 ));
@@ -521,8 +526,7 @@ impl BrickApp {
                 project_location,
                 frame_rate,
                 keep_awake,
-                capture_delay,
-                frame_averaging,
+                capture,
                 estimate,
                 keymap,
             }) => {
@@ -531,8 +535,9 @@ impl BrickApp {
                     .set_project_location(project_location)
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
-                    .and_then(|()| self.settings.set_capture_delay(capture_delay))
-                    .and_then(|()| self.settings.set_frame_averaging(frame_averaging))
+                    .and_then(|()| self.settings.set_capture_delay(capture.delay))
+                    .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
+                    .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());

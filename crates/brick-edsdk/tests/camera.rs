@@ -82,20 +82,26 @@ fn connected_camera() {
         println!("{property:?}: {value:x?} of {choices:x?}");
     }
 
-    camera.set_live_view(true).unwrap();
-    let mut frames = 0;
-    let started = Instant::now();
-    while frames < 30 && started.elapsed() < Duration::from_secs(10) {
-        match camera.live_view_frame().unwrap() {
-            Some(jpeg) => {
-                assert_eq!(jpeg[..2], [0xFF, 0xD8], "live view is not a JPEG");
-                frames += 1;
+    let live_view = |count: usize| {
+        let mut frames = 0;
+        let started = Instant::now();
+        while frames < count && started.elapsed() < Duration::from_secs(10) {
+            match camera.live_view_frame().unwrap() {
+                Some(jpeg) => {
+                    assert_eq!(jpeg[..2], [0xFF, 0xD8], "live view is not a JPEG");
+                    frames += 1;
+                }
+                None => thread::sleep(Duration::from_millis(10)),
             }
-            None => thread::sleep(Duration::from_millis(10)),
         }
-    }
-    println!("{frames} live view frames in {:?}", started.elapsed());
-    assert_eq!(frames, 30);
+        println!("{frames} live view frames in {:?}", started.elapsed());
+        assert_eq!(frames, count);
+    };
+    // The camera's screen is off, then shows live view too (C15).
+    camera.set_live_view(true, false).unwrap();
+    live_view(30);
+    camera.set_live_view(true, true).unwrap();
+    live_view(10);
 
     // The second image of an image quality has format 0 when there is none.
     let quality = camera.get(Property::ImageQuality).unwrap();
@@ -110,5 +116,5 @@ fn connected_camera() {
         }
     }
     assert_eq!(files.len(), count);
-    camera.set_live_view(false).unwrap();
+    camera.set_live_view(false, false).unwrap();
 }

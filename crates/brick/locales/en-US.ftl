@@ -149,6 +149,9 @@ app-settings-frame-averaging-tooltip = { $frames ->
    *[other] Average { $frames } frames for each capture
 }
 app-settings-frame-averaging-explanation = Webcam captures average this many frames to lower the noise of a still set; anything that moves while they are taken blurs. A shot takes this number the first time it is used with a webcam and keeps it after, so changing it here leaves shots already used as they are. A shot's number can be changed on the Cinematography tab.
+app-settings-dslrs = DSLRs
+app-settings-camera-screen = Camera screen
+app-settings-camera-screen-explanation = While live view is shown here, a DSLR's own screen is off so it does not light the set or run down the battery. Turn it on to see live view on the camera too. Once live view stops, the camera's screen is left as it was.
 app-settings-capture-delay = Delay
 app-settings-capture-delay-tooltip = Seconds to count down before each capture, up to 60. 0 captures at once.
 app-settings-capture-delay-explanation = With a delay, capturing a frame or a test shot counts down first, so hands and shadows can leave the set. Capture again to stop the countdown. 0 captures at once.

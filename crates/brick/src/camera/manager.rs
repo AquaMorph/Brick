@@ -65,6 +65,8 @@ pub struct Cameras {
     pending_sets: usize,
     capturing: bool,
     live_view: bool,
+    /// Whether live view shows on the camera's own screen too (C15).
+    camera_screen: bool,
     live_sequence: u64,
     live_frame: Option<Arc<Frame>>,
     live_texture: Option<egui::TextureHandle>,
@@ -109,6 +111,7 @@ impl Cameras {
             pending_sets: 0,
             capturing: false,
             live_view: false,
+            camera_screen: false,
             live_sequence: 0,
             live_frame: None,
             live_texture: None,
@@ -196,6 +199,17 @@ impl Cameras {
             self.live_view = on;
             if let Some(worker) = &self.worker {
                 worker.send(Command::LiveView(on));
+            }
+        }
+    }
+
+    /// Shows live view on the camera's own screen too while it runs, or not
+    /// (C15, F28).
+    pub fn set_camera_screen(&mut self, on: bool) {
+        if self.camera_screen != on {
+            self.camera_screen = on;
+            if let Some(worker) = self.connected_worker() {
+                worker.send(Command::CameraScreen(on));
             }
         }
     }
@@ -289,10 +303,13 @@ impl Cameras {
                 if let Connection::Connecting(info) = &self.connection {
                     self.connection = Connection::Connected(info.clone());
                 }
-                if self.live_view
-                    && let Some(worker) = &self.worker
-                {
-                    worker.send(Command::LiveView(true));
+                if let Some(worker) = &self.worker {
+                    // The screen is picked before live view starts, so it
+                    // never lights up first.
+                    worker.send(Command::CameraScreen(self.camera_screen));
+                    if self.live_view {
+                        worker.send(Command::LiveView(true));
+                    }
                 }
                 events.push(CameraEvent::Connected);
             }

@@ -28,6 +28,31 @@ use std::time::Duration;
 /// Whether this build was linked with the EDSDK.
 pub const AVAILABLE: bool = cfg!(brick_edsdk);
 
+/// The bit of the live view output device for the camera's own screen.
+const OUTPUT_SCREEN: u32 = 1;
+/// The bit of the live view output device for the computer.
+const OUTPUT_COMPUTER: u32 = 2;
+
+/// Where a camera sends live view while the computer shows it, given where it
+/// sent it before: to the computer, and to its own screen only with `screen`
+/// (C15). The other bits are kept as the camera had them.
+#[cfg_attr(not(brick_edsdk), allow(dead_code))]
+fn live_view_output(before: u32, screen: bool) -> u32 {
+    let output = before | OUTPUT_COMPUTER;
+    if screen {
+        output | OUTPUT_SCREEN
+    } else {
+        output & !OUTPUT_SCREEN
+    }
+}
+
+/// Where a camera sends live view once the computer stops showing it: where
+/// it sent it before, without the computer.
+#[cfg_attr(not(brick_edsdk), allow(dead_code))]
+fn stopped_output(before: u32) -> u32 {
+    before & !OUTPUT_COMPUTER
+}
+
 /// A camera property read or written as a 32 bit code. What each code means
 /// is listed in Canon's EDSDK API reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,9 +209,12 @@ impl Camera {
         sdk::choices(self.id, property.id())
     }
 
-    /// Starts or stops sending live view to the computer.
-    pub fn set_live_view(&self, on: bool) -> Result<()> {
-        sdk::set_live_view(self.id, on)
+    /// Starts or stops sending live view to the computer. While it is on,
+    /// the camera's own screen shows it too only with `screen` (C15).
+    /// Calling it again while live view is on switches the screen. Stopping
+    /// it leaves the screen as it was before live view started.
+    pub fn set_live_view(&self, on: bool, screen: bool) -> Result<()> {
+        sdk::set_live_view(self.id, on, screen)
     }
 
     /// The newest live view image as a JPEG, or `None` if the camera has no
@@ -238,6 +266,24 @@ mod tests {
         assert_eq!(LensDrive::Near(Step::Large).code(), 0x0000_0003);
         assert_eq!(LensDrive::Far(Step::Small).code(), 0x0000_8001);
         assert_eq!(LensDrive::Far(Step::Medium).code(), 0x0000_8002);
+    }
+
+    #[test]
+    fn live_view_turns_the_camera_screen_on_or_off() {
+        // The camera's screen was showing live view, with another bit set.
+        let before = OUTPUT_SCREEN | 0x10;
+        assert_eq!(live_view_output(before, false), OUTPUT_COMPUTER | 0x10);
+        assert_eq!(
+            live_view_output(before, true),
+            OUTPUT_SCREEN | OUTPUT_COMPUTER | 0x10
+        );
+        // The screen was off, and is turned on only when asked.
+        assert_eq!(live_view_output(0, false), OUTPUT_COMPUTER);
+        assert_eq!(live_view_output(0, true), OUTPUT_SCREEN | OUTPUT_COMPUTER);
+        // Stopping leaves the screen as it was.
+        assert_eq!(stopped_output(before), before);
+        assert_eq!(stopped_output(before | OUTPUT_COMPUTER), before);
+        assert_eq!(stopped_output(0), 0);
     }
 
     #[test]

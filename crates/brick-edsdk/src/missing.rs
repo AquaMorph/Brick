@@ -27,7 +27,7 @@ pub fn choices(_camera: u64, _property: u32) -> Result<Vec<u32>> {
     Err(Error::NotInstalled)
 }
 
-pub fn set_live_view(_camera: u64, _on: bool) -> Result<()> {
+pub fn set_live_view(_camera: u64, _on: bool, _screen: bool) -> Result<()> {
     Err(Error::NotInstalled)
 }
 

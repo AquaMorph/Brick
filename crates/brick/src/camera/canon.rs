@@ -104,6 +104,8 @@ struct Dslr {
     /// Every image quality the camera offers.
     qualities: Vec<u32>,
     live_view: bool,
+    /// Whether live view shows on the camera's own screen too (C15).
+    screen: bool,
     last_frame: Instant,
 }
 
@@ -149,6 +151,7 @@ impl Dslr {
             color_temperature: white_codes.contains(&COLOR_TEMPERATURE),
             qualities,
             live_view: false,
+            screen: false,
             last_frame: Instant::now(),
         };
 
@@ -277,8 +280,19 @@ impl Camera for Dslr {
     }
 
     fn set_live_view(&mut self, on: bool) -> Result<()> {
-        self.camera.set_live_view(on).map_err(error)?;
+        self.camera.set_live_view(on, self.screen).map_err(error)?;
         self.live_view = on;
+        Ok(())
+    }
+
+    fn set_camera_screen(&mut self, on: bool) -> Result<()> {
+        if self.screen == on {
+            return Ok(());
+        }
+        self.screen = on;
+        if self.live_view {
+            self.camera.set_live_view(true, on).map_err(error)?;
+        }
         Ok(())
     }
 

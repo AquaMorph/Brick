@@ -1,8 +1,8 @@
 //! The Settings dialog (F21) for application settings that are not project
 //! data (P11), such as where new projects are saved (F22) and their frame
 //! rate (F24), whether the computer is kept awake (F25), the assumptions
-//! behind script length estimates (F23), the capture delay (F26) and frames
-//! averaged (F27), and the keyboard shortcuts (K3).
+//! behind script length estimates (F23), the capture page (F26-F28), and the
+//! keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,8 @@ enum Page {
     /// Where new projects are saved, their frame rate, keeping the computer
     /// awake, and script estimates (F22-F25).
     General,
-    /// The capture delay and the frames a webcam averages (F26, F27).
+    /// The capture delay, the frames a webcam averages, and whether a DSLR's
+    /// screen shows live view (F26-F28).
     Capture,
     /// The keyboard shortcuts (K3).
     Shortcuts,
@@ -78,18 +79,27 @@ struct Recording {
     down: Vec<Key>,
 }
 
+/// The settings on the Capture page (F26-F28).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureSettings {
+    /// The seconds a capture counts down before it is taken (F26).
+    pub delay: u8,
+    /// The frames a webcam averages for each capture by default (F27).
+    pub frame_averaging: u16,
+    /// Whether a DSLR shows live view on its own screen too (F28).
+    pub camera_screen: bool,
+}
+
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
-    /// their frame rate (F24), whether the computer is kept awake (F25), and
-    /// the estimate assumptions (F23), the capture delay (F26), and the
-    /// frames a webcam averages by default (F27).
+    /// their frame rate (F24), whether the computer is kept awake (F25), the
+    /// estimate assumptions (F23), and the Capture page (F26-F28).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
-        capture_delay: u8,
-        frame_averaging: u16,
+        capture: CaptureSettings,
         estimate: Estimate,
         keymap: Keymap,
     },
@@ -109,14 +119,10 @@ pub struct AppSettingsDialog {
     current_keep_awake: bool,
     /// Whether the computer is kept awake as edited in the dialog (F25).
     keep_awake: bool,
-    /// The capture delay when the dialog opened.
-    current_capture_delay: u8,
-    /// The capture delay as edited in the dialog, in seconds (F26).
-    capture_delay: u8,
-    /// The frames averaged by default when the dialog opened.
-    current_frame_averaging: u16,
-    /// The frames averaged by default as edited in the dialog (F27).
-    frame_averaging: u16,
+    /// The Capture page when the dialog opened.
+    current_capture: CaptureSettings,
+    /// The Capture page as edited in the dialog (F26-F28).
+    capture: CaptureSettings,
     /// The estimate assumptions when the dialog opened.
     current_estimate: Estimate,
     /// The estimate assumptions as edited in the dialog.
@@ -141,8 +147,7 @@ impl AppSettingsDialog {
         project_location: Option<&Path>,
         frame_rate: FrameRate,
         keep_awake: bool,
-        capture_delay: u8,
-        frame_averaging: u16,
+        capture: CaptureSettings,
         estimate: Estimate,
         keymap: Keymap,
     ) -> Self {
@@ -153,10 +158,8 @@ impl AppSettingsDialog {
             frame_rate,
             current_keep_awake: keep_awake,
             keep_awake,
-            current_capture_delay: capture_delay,
-            capture_delay,
-            current_frame_averaging: frame_averaging,
-            frame_averaging,
+            current_capture: capture,
+            capture,
             current_estimate: estimate,
             estimate,
             current_keymap: keymap.clone(),
@@ -394,8 +397,8 @@ impl AppSettingsDialog {
         explanation(ui, &t!("app-settings-estimates-explanation"));
     }
 
-    /// The capture delay and the frames a webcam averages for each capture
-    /// by default (F26, F27).
+    /// The capture delay, the frames a webcam averages for each capture by
+    /// default, and whether a DSLR's screen shows live view (F26-F28).
     fn capture(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-countdown"));
         card(ui, |ui| self.capture_delay_row(ui));
@@ -409,20 +412,41 @@ impl AppSettingsDialog {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for frames in FRAME_AVERAGING {
                     let button = ToolButton::text(frame_averaging_label(frames))
-                        .toggle(self.frame_averaging == frames)
+                        .toggle(self.capture.frame_averaging == frames)
                         .min_width(40.0);
                     if ui
                         .add(button)
                         .on_hover_text(t!("app-settings-frame-averaging-tooltip", frames = frames))
                         .clicked()
                     {
-                        self.frame_averaging = frames;
+                        self.capture.frame_averaging = frames;
                     }
                 }
             });
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-frame-averaging-explanation"));
+
+        section(ui, &t!("app-settings-dslrs"));
+        card(ui, |ui| {
+            row(ui, &t!("app-settings-camera-screen"), |ui| {
+                // The same flat toggles as keeping the computer awake.
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (on, label) in [
+                    (true, t!("app-settings-on")),
+                    (false, t!("app-settings-off")),
+                ] {
+                    let button = ToolButton::text(label)
+                        .toggle(self.capture.camera_screen == on)
+                        .min_width(56.0);
+                    if ui.add(button).clicked() {
+                        self.capture.camera_screen = on;
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-camera-screen-explanation"));
     }
 
     /// Every command with its shortcuts, grouped by where they work, with a
@@ -669,7 +693,7 @@ impl AppSettingsDialog {
     fn capture_delay_row(&mut self, ui: &mut egui::Ui) {
         row(ui, &t!("app-settings-capture-delay"), |ui| {
             ui.add(
-                egui::DragValue::new(&mut self.capture_delay)
+                egui::DragValue::new(&mut self.capture.delay)
                     .range(0..=MAX_DELAY)
                     .speed(0.1)
                     .suffix(t!("app-settings-seconds-suffix")),
@@ -739,8 +763,7 @@ impl AppSettingsDialog {
         let changed = self.estimate != self.current_estimate
             || self.frame_rate != self.current_frame_rate
             || self.keep_awake != self.current_keep_awake
-            || self.capture_delay != self.current_capture_delay
-            || self.frame_averaging != self.current_frame_averaging
+            || self.capture != self.current_capture
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -758,8 +781,7 @@ impl AppSettingsDialog {
                             project_location: location.clone(),
                             frame_rate: self.frame_rate,
                             keep_awake: self.keep_awake,
-                            capture_delay: self.capture_delay,
-                            frame_averaging: self.frame_averaging,
+                            capture: self.capture,
                             estimate: self.estimate,
                             keymap: self.keymap.clone(),
                         });
@@ -929,8 +951,11 @@ mod tests {
             None,
             FrameRate::default(),
             true,
-            0,
-            1,
+            CaptureSettings {
+                delay: 0,
+                frame_averaging: 1,
+                camera_screen: false,
+            },
             Estimate::default(),
             Keymap::default(),
         );
@@ -965,8 +990,11 @@ mod tests {
             None,
             FrameRate::default(),
             true,
-            0,
-            1,
+            CaptureSettings {
+                delay: 0,
+                frame_averaging: 1,
+                camera_screen: false,
+            },
             Estimate::default(),
             Keymap::default(),
         );

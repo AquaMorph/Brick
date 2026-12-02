@@ -96,7 +96,6 @@ pub const PROP_EVF_ZOOM_POSITION: EdsPropertyId = 0x0000_0508;
 pub const PROP_EVF_COORDINATE_SYSTEM: EdsPropertyId = 0x0000_0540;
 
 pub const SAVE_TO_HOST: u32 = 2;
-pub const EVF_OUTPUT_DEVICE_PC: u32 = 2;
 
 // Commands.
 pub const COMMAND_EXTEND_SHUT_DOWN_TIMER: u32 = 0x0000_0001;
