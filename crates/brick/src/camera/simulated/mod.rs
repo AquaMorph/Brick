@@ -5,10 +5,14 @@
 //! something moving in it, and acts like either a Canon DSLR or a webcam
 //! depending on the scene (C9). As a DSLR it acts like a Canon camera on its
 //! Manual mode with an f/1.4 lens: it offers the JPEG sizes, shutter speeds
-//! (Bulb and 30" to 1/8000), apertures (f/1.4 to f/22), and ISO speeds (Auto
-//! and 50 to 102400) a Canon camera offers, in thirds of a stop and named as
-//! the Canon backend names them, so the DSLR settings can be tested without
-//! one. As a webcam it offers the resolutions, exposure time, gain, white
+//! (Bulb and 30" to 1/8000), apertures (f/1.4 to f/22), ISO speeds (Auto and
+//! 50 to 102400), white balance presets and color temperatures, picture
+//! styles, and drive modes a Canon camera offers, in thirds of a stop and
+//! named as the Canon backend names them, and its lens focus is driven from
+//! live view (C13), so the DSLR settings can be tested without one. It is
+//! found on auto white balance, the Auto picture style, and continuous
+//! shooting, and switches them off when it is opened as a Canon camera does
+//! (C12). As a webcam it offers the resolutions, exposure time, gain, white
 //! balance, focus, and frames averaged (C11) of a webcam, as the webcam
 //! backends list them, and its picture has sensor noise that grows with
 //! gain, which averaging frames lowers. Either way the settings change its
@@ -26,7 +30,10 @@ use super::Setting;
 use super::canon;
 use super::exposure::thirds;
 use super::webcam::{self, Range};
-use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
+use super::{
+    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
+    Frame, Result,
+};
 use scene::{Canvas, Scene};
 
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
@@ -115,6 +122,49 @@ const SHARP_FOCUS: i32 = 125;
 const MOST_BLUR: f32 = 0.012;
 /// How long a webcam takes to hand over a frame.
 const WEBCAM_CAPTURE_TIME: Duration = Duration::from_millis(100);
+/// The DSLR's white balance presets with the color temperature each shows
+/// neutral. Auto finds the light in the scene.
+const DSLR_WHITE_BALANCES: [(&str, i32); 8] = [
+    ("Auto", SCENE_KELVIN as i32),
+    ("Auto: White priority", SCENE_KELVIN as i32),
+    ("Daylight", 5200),
+    ("Shade", 7000),
+    ("Cloudy", 6000),
+    ("Tungsten", 3200),
+    ("Fluorescent", 4000),
+    ("Flash", 6000),
+];
+/// The DSLR's picture styles with the contrast and saturation each gives,
+/// against Standard's.
+const DSLR_PICTURE_STYLES: [(&str, f32, f32); 8] = [
+    ("Auto", 1.05, 1.15),
+    ("Standard", 1.0, 1.0),
+    ("Portrait", 0.95, 0.95),
+    ("Landscape", 1.1, 1.3),
+    ("Fine Detail", 1.0, 1.0),
+    ("Neutral", 0.85, 0.8),
+    ("Faithful", 0.85, 0.85),
+    ("Monochrome", 1.0, 0.0),
+];
+const DSLR_DRIVE_MODES: [&str; 5] = [
+    "Single shooting",
+    "Silent shutter: single shooting",
+    "Continuous shooting",
+    "Self-timer: 10 sec",
+    "Self-timer: 2 sec",
+];
+/// How the DSLR is set when it is found, before it is opened (C12).
+const DSLR_FOUND: [(Setting, &str); 3] = [
+    (Setting::WhiteBalance, "Auto"),
+    (Setting::PictureStyle, "Auto"),
+    (Setting::DriveMode, "Continuous shooting"),
+];
+/// The DSLR lens's focus runs from 0, nearest, to `LENS_FAR`, and the scene
+/// is in focus at `LENS_SHARP`.
+const LENS_FAR: i32 = 1000;
+const LENS_SHARP: i32 = 500;
+/// How far the lens moves for each of the three step sizes (C13).
+const LENS_STEPS: [i32; 3] = [4, 20, 100];
 /// The webcam's sensor noise at no gain, and how much more it has at full
 /// gain, as the most a channel is moved either way.
 const WEBCAM_NOISE: f32 = 3.0;
@@ -219,6 +269,9 @@ struct SimulatedCamera {
     background: Option<([f32; 3], Vec<u8>)>,
     /// The state of the random numbers that make the webcam's noise.
     noise: u32,
+    live_view: bool,
+    /// Where the DSLR lens is focused, from 0 to `LENS_FAR` (C13).
+    lens: i32,
 }
 
 impl SimulatedCamera {
@@ -228,7 +281,7 @@ impl SimulatedCamera {
             Body::Dslr => dslr_settings(),
             Body::Webcam => webcam_settings(),
         };
-        Self {
+        let mut camera = Self {
             scene,
             body,
             sizes,
@@ -237,7 +290,16 @@ impl SimulatedCamera {
             last_frame: Instant::now(),
             background: None,
             noise: 0x2545_f491,
+            live_view: false,
+            lens: LENS_SHARP,
+        };
+        if body == Body::Dslr {
+            // C12, as on a Canon camera.
+            for (setting, value) in canon::steady(&camera.settings(), &camera.controls()) {
+                let _ = camera.set(setting, &value);
+            }
         }
+        camera
     }
 
     fn values(&self, setting: Setting) -> Option<&Values> {
@@ -330,11 +392,25 @@ impl SimulatedCamera {
     /// How far out of focus the picture is, as a blur radius in pixels for a
     /// picture `height` pixels high.
     fn blur(&self, height: u32) -> usize {
-        let Some(focus) = self.values(Setting::Focus) else {
-            return 0;
+        let off = match (self.body, self.values(Setting::Focus)) {
+            (Body::Dslr, _) => (self.lens - LENS_SHARP).abs() as f32 / LENS_SHARP as f32,
+            (Body::Webcam, Some(focus)) => {
+                (focus.number() - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32
+            }
+            (Body::Webcam, None) => return 0,
         };
-        let off = (focus.number() - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32;
         (off * MOST_BLUR * height as f32).round() as usize
+    }
+
+    /// The contrast and saturation of the DSLR's picture style.
+    fn style(&self) -> (f32, f32) {
+        let style = self.value(Setting::PictureStyle);
+        DSLR_PICTURE_STYLES
+            .iter()
+            .find(|(name, _, _)| *name == style)
+            .map_or((1.0, 1.0), |(_, contrast, saturation)| {
+                (*contrast, *saturation)
+            })
     }
 
     fn time(&self) -> f32 {
@@ -392,11 +468,46 @@ fn dslr_settings() -> Offered {
     let isos = offered(&canon::ISOS, |code| {
         code == AUTO_ISO || ((0x40..=0x98).contains(&code) && is_third(code))
     });
+    let mut whites: Vec<(String, i32)> = DSLR_WHITE_BALANCES
+        .iter()
+        .map(|(label, kelvin)| ((*label).to_owned(), *kelvin))
+        .collect();
+    whites.extend(
+        canon::KELVINS
+            .step_by(canon::KELVIN_STEP)
+            .map(|k| (super::kelvin_label(k), k as i32)),
+    );
+    let numbered = |labels: &[&str]| {
+        labels
+            .iter()
+            .zip(0..)
+            .map(|(label, n)| ((*label).to_owned(), n))
+            .collect::<Vec<_>>()
+    };
+    let styles: Vec<&str> = DSLR_PICTURE_STYLES.iter().map(|(s, _, _)| *s).collect();
+    let found = |setting| {
+        DSLR_FOUND
+            .iter()
+            .find(|(s, _)| *s == setting)
+            .map_or("", |(_, v)| *v)
+    };
     let settings = vec![
         (Setting::Resolution, Values::new(labels, "Large")),
         (Setting::ShutterSpeed, Values::new(shutters, "1/60")),
         (Setting::Aperture, Values::new(apertures, "f/5.6")),
         (Setting::Iso, Values::new(isos, "400")),
+        (
+            Setting::PictureStyle,
+            Values::new(numbered(&styles), found(Setting::PictureStyle)),
+        ),
+        (
+            Setting::DriveMode,
+            Values::new(numbered(&DSLR_DRIVE_MODES), found(Setting::DriveMode)),
+        ),
+        (
+            Setting::WhiteBalance,
+            Values::new(whites, found(Setting::WhiteBalance)),
+        ),
     ];
     (sizes, settings)
 }
@@ -436,9 +547,16 @@ impl Camera for SimulatedCamera {
     fn controls(&self) -> Vec<Control> {
         self.settings
             .iter()
-            .map(|(setting, values)| Control {
-                setting: *setting,
-                choices: values.labels(),
+            .map(|(setting, values)| {
+                let mut choices = values.labels();
+                if *setting == Setting::DriveMode {
+                    // Every capture is one picture (C12).
+                    choices.retain(|c| canon::one_picture(c));
+                }
+                Control {
+                    setting: *setting,
+                    choices,
+                }
             })
             .collect()
     }
@@ -452,7 +570,9 @@ impl Camera for SimulatedCamera {
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
+        let offered = setting != Setting::DriveMode || canon::one_picture(value);
         self.values_mut(setting)
+            .filter(|_| offered)
             .and_then(|values| values.set(value))
             .ok_or_else(|| {
                 Error::Failed(t!(
@@ -463,7 +583,8 @@ impl Camera for SimulatedCamera {
             })
     }
 
-    fn set_live_view(&mut self, _on: bool) -> Result<()> {
+    fn set_live_view(&mut self, on: bool) -> Result<()> {
+        self.live_view = on;
         Ok(())
     }
 
@@ -489,6 +610,7 @@ impl Camera for SimulatedCamera {
             gain,
         };
         self.scene.draw_moving(&mut canvas, self.time());
+        apply_style(&mut rgba, self.style());
         box_blur(&mut rgba, width, height, self.blur(height));
         self.add_noise(&mut rgba);
         Ok(Frame {
@@ -508,6 +630,7 @@ impl Camera for SimulatedCamera {
         thread::sleep(wait);
         let (width, height) = self.size();
         let mut clean = render(self.scene, width, height, self.gain(), Some(self.time()));
+        apply_style(&mut clean, self.style());
         box_blur(&mut clean, width, height, self.blur(height));
         // The scene is drawn once; only the noise changes from frame to
         // frame, which is what averaging lowers.
@@ -528,6 +651,50 @@ impl Camera for SimulatedCamera {
             .encode_image(&rgb)
             .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
         Ok(Capture { jpeg, raw: None })
+    }
+
+    fn drives_focus(&self) -> bool {
+        self.body == Body::Dslr
+    }
+
+    fn drive_focus(&mut self, drive: FocusDrive) -> Result<()> {
+        if self.body != Body::Dslr {
+            return Err(Error::Failed(t!("camera-focus-unsupported")));
+        }
+        // As on a Canon camera, the lens is only driven in live view.
+        if !self.live_view {
+            return Err(Error::Failed(t!("camera-live-view-off")));
+        }
+        let step = |step| match step {
+            FocusStep::Small => LENS_STEPS[0],
+            FocusStep::Medium => LENS_STEPS[1],
+            FocusStep::Large => LENS_STEPS[2],
+        };
+        self.lens = match drive {
+            FocusDrive::Near(s) => self.lens - step(s),
+            FocusDrive::Far(s) => self.lens + step(s),
+            // Every part of the scene is the same distance away.
+            FocusDrive::Auto(..) => LENS_SHARP,
+        }
+        .clamp(0, LENS_FAR);
+        Ok(())
+    }
+}
+
+/// Changes the contrast and saturation of an RGBA image, as a picture style
+/// does.
+fn apply_style(rgba: &mut [u8], (contrast, saturation): (f32, f32)) {
+    if contrast == 1.0 && saturation == 1.0 {
+        return;
+    }
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(f32::from);
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for channel in &mut pixel[..3] {
+            let saturated = luma + (f32::from(*channel) - luma) * saturation;
+            let contrasted = 128.0 + (saturated - 128.0) * contrast;
+            *channel = contrasted.round().clamp(0.0, 255.0) as u8;
+        }
     }
 }
 
@@ -726,6 +893,104 @@ mod tests {
         let capture = camera.capture().unwrap();
         let image = image::load_from_memory(&capture.jpeg).unwrap();
         assert_eq!((image.width(), image.height()), (1200, 800));
+    }
+
+    /// C12: the DSLR is found set to change its picture by itself, and is
+    /// switched off it when opened, as a Canon camera is.
+    #[test]
+    fn opened_dslr_holds_its_picture_steady() {
+        let camera = SimulatedCamera::new(Scene::Tabletop);
+        let current = camera.settings();
+        assert_eq!(current.white_balance.as_deref(), Some("5600 K"));
+        assert_eq!(current.picture_style.as_deref(), Some("Standard"));
+        assert_eq!(current.drive_mode.as_deref(), Some("Single shooting"));
+        assert_eq!(
+            choices(&camera, Setting::DriveMode),
+            ["Single shooting", "Silent shutter: single shooting"]
+        );
+    }
+
+    #[test]
+    fn dslr_offers_canon_image_settings() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        let whites = choices(&camera, Setting::WhiteBalance);
+        assert_eq!(whites[..3], ["Auto", "Auto: White priority", "Daylight"]);
+        assert!(whites.contains(&"2800 K".to_owned()));
+        assert_eq!(whites.last().unwrap(), "10000 K");
+        // Every value is one the Canon backend names the same way.
+        for (setting, table) in [
+            (Setting::PictureStyle, &canon::PICTURE_STYLES[..]),
+            (Setting::DriveMode, &canon::DRIVE_MODES[..]),
+        ] {
+            for choice in choices(&camera, setting) {
+                assert!(table.iter().any(|(_, l)| *l == choice), "{choice}");
+            }
+        }
+        for (white, _) in DSLR_WHITE_BALANCES {
+            assert!(canon::WHITE_BALANCES.iter().any(|(_, l)| *l == white));
+        }
+        assert!(
+            camera
+                .set(Setting::DriveMode, "Continuous shooting")
+                .is_err()
+        );
+        camera
+            .set(Setting::DriveMode, "Silent shutter: single shooting")
+            .unwrap();
+
+        camera.set(Setting::WhiteBalance, "Tungsten").unwrap();
+        let [red, _, blue] = camera.gain();
+        assert!(red < blue);
+        camera.set(Setting::WhiteBalance, "9000 K").unwrap();
+        let [red, _, blue] = camera.gain();
+        assert!(red > blue);
+    }
+
+    #[test]
+    fn picture_style_changes_the_picture() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        camera.set(Setting::PictureStyle, "Monochrome").unwrap();
+        let frame = camera.live_view().unwrap();
+        assert!(
+            frame
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[0].abs_diff(p[1]) <= 1 && p[1].abs_diff(p[2]) <= 1)
+        );
+        let mut pixel = [200, 100, 50, 255];
+        apply_style(&mut pixel, (1.0, 1.3));
+        assert!(pixel[0] > 200 && pixel[2] < 50);
+    }
+
+    /// C13: the lens is driven from live view, and autofocus finds focus.
+    #[test]
+    fn dslr_lens_focus_is_driven() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        assert!(camera.drives_focus());
+        assert!(!SimulatedCamera::new(Scene::MoonBase).drives_focus());
+        assert_eq!(camera.blur(640), 0);
+        let near = FocusDrive::Near(FocusStep::Large);
+        assert!(camera.drive_focus(near).is_err());
+        camera.set_live_view(true).unwrap();
+        camera.drive_focus(near).unwrap();
+        camera.drive_focus(near).unwrap();
+        let blurred = camera.blur(640);
+        assert!(blurred > 0);
+        camera
+            .drive_focus(FocusDrive::Far(FocusStep::Small))
+            .unwrap();
+        assert!(camera.blur(640) <= blurred);
+        camera.drive_focus(FocusDrive::Auto(0.5, 0.5)).unwrap();
+        assert_eq!(camera.blur(640), 0);
+        // The lens stops at the ends of its travel.
+        for _ in 0..20 {
+            camera
+                .drive_focus(FocusDrive::Far(FocusStep::Large))
+                .unwrap();
+        }
+        assert_eq!(camera.lens, LENS_FAR);
     }
 
     #[test]

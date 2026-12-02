@@ -23,6 +23,8 @@ pub fn thirds(setting: Setting, value: &str) -> Option<i32> {
         Setting::Resolution
         | Setting::Gain
         | Setting::WhiteBalance
+        | Setting::PictureStyle
+        | Setting::DriveMode
         | Setting::Focus
         | Setting::FrameAveraging => {
             return None;

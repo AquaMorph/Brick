@@ -42,6 +42,20 @@ pub struct EdsPropertyDesc {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EdsPoint {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EdsSize {
+    pub width: i32,
+    pub height: i32,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EdsCapacity {
     pub number_of_free_clusters: i32,
@@ -54,6 +68,8 @@ const _: () = {
     assert!(size_of::<EdsDirectoryItemInfo>() == 288);
     assert!(size_of::<EdsPropertyDesc>() == 524);
     assert!(size_of::<EdsCapacity>() == 12);
+    assert!(size_of::<EdsPoint>() == 8);
+    assert!(size_of::<EdsSize>() == 8);
 };
 
 pub type EdsObjectEventHandler =
@@ -76,6 +92,8 @@ pub const ERR_OBJECT_NOTREADY: EdsError = 0x0000_A102;
 pub const PROP_SAVE_TO: EdsPropertyId = 0x0000_000b;
 pub const PROP_EVF_OUTPUT_DEVICE: EdsPropertyId = 0x0000_0500;
 pub const PROP_EVF_MODE: EdsPropertyId = 0x0000_0501;
+pub const PROP_EVF_ZOOM_POSITION: EdsPropertyId = 0x0000_0508;
+pub const PROP_EVF_COORDINATE_SYSTEM: EdsPropertyId = 0x0000_0540;
 
 pub const SAVE_TO_HOST: u32 = 2;
 pub const EVF_OUTPUT_DEVICE_PC: u32 = 2;
@@ -83,6 +101,10 @@ pub const EVF_OUTPUT_DEVICE_PC: u32 = 2;
 // Commands.
 pub const COMMAND_EXTEND_SHUT_DOWN_TIMER: u32 = 0x0000_0001;
 pub const COMMAND_PRESS_SHUTTER_BUTTON: u32 = 0x0000_0004;
+pub const COMMAND_DO_EVF_AF: u32 = 0x0000_0102;
+pub const COMMAND_DRIVE_LENS_EVF: u32 = 0x0000_0103;
+pub const EVF_AF_OFF: i32 = 0;
+pub const EVF_AF_ON: i32 = 1;
 pub const SHUTTER_BUTTON_OFF: i32 = 0x0000_0000;
 pub const SHUTTER_BUTTON_COMPLETELY_NON_AF: i32 = 0x0001_0003;
 

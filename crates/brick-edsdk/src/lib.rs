@@ -34,6 +34,17 @@ pub const AVAILABLE: bool = cfg!(brick_edsdk);
 pub enum Property {
     /// The image size and format, such as RAW + Large Fine JPEG.
     ImageQuality,
+    /// The white balance preset, or color temperature.
+    WhiteBalance,
+    /// The color temperature in Kelvin, used while the white balance is set
+    /// to color temperature.
+    ColorTemperature,
+    PictureStyle,
+    /// Single shooting, continuous shooting, the self-timer, and so on.
+    DriveMode,
+    /// How the lens focuses: one shot, servo, or manual focus when the
+    /// lens's focus switch is on MF.
+    AfMode,
     /// The shooting mode on the mode dial, such as Manual.
     AeMode,
     Iso,
@@ -45,10 +56,44 @@ impl Property {
     fn id(self) -> u32 {
         match self {
             Property::ImageQuality => 0x0000_0100,
+            Property::WhiteBalance => 0x0000_0106,
+            Property::ColorTemperature => 0x0000_0107,
+            Property::PictureStyle => 0x0000_0114,
+            Property::DriveMode => 0x0000_0401,
+            Property::AfMode => 0x0000_0404,
             Property::AeMode => 0x0000_0400,
             Property::Iso => 0x0000_0402,
             Property::Av => 0x0000_0405,
             Property::Tv => 0x0000_0406,
+        }
+    }
+}
+
+/// How far to drive the lens's focus in live view, in the camera's three step
+/// sizes, from small to large.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LensDrive {
+    Near(Step),
+    Far(Step),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Small,
+    Medium,
+    Large,
+}
+
+impl LensDrive {
+    fn code(self) -> i32 {
+        let (far, step) = match self {
+            LensDrive::Near(step) => (0, step),
+            LensDrive::Far(step) => (0x8000, step),
+        };
+        far | match step {
+            Step::Small => 1,
+            Step::Medium => 2,
+            Step::Large => 3,
         }
     }
 }
@@ -150,6 +195,19 @@ impl Camera {
         sdk::live_view_frame(self.id)
     }
 
+    /// Drives the lens's focus nearer or farther. Only works in live view
+    /// and with the lens's focus switch on AF.
+    pub fn drive_lens(&self, drive: LensDrive) -> Result<()> {
+        sdk::drive_lens(self.id, drive.code())
+    }
+
+    /// Focuses once in live view on `point`, from 0 to 1 across and down the
+    /// live view image. The camera lets go of autofocus by itself shortly
+    /// after, so it never focuses again on its own.
+    pub fn autofocus(&self, point: (f32, f32)) -> Result<()> {
+        sdk::autofocus(self.id, point)
+    }
+
     /// Takes a picture without autofocus and waits up to `timeout` for the
     /// camera to send `files` files, such as two for RAW + JPEG.
     pub fn capture(&self, files: usize, timeout: Duration) -> Result<Vec<File>> {
@@ -172,6 +230,14 @@ mod tests {
         assert_eq!(Error::Sdk(0x1234).to_string(), "Canon SDK error 0x00001234");
         assert!(Error::Disconnected.is_disconnected());
         assert!(!Error::Timeout.is_disconnected());
+    }
+
+    #[test]
+    fn lens_drives_use_canon_codes() {
+        assert_eq!(LensDrive::Near(Step::Small).code(), 0x0000_0001);
+        assert_eq!(LensDrive::Near(Step::Large).code(), 0x0000_0003);
+        assert_eq!(LensDrive::Far(Step::Small).code(), 0x0000_8001);
+        assert_eq!(LensDrive::Far(Step::Medium).code(), 0x0000_8002);
     }
 
     #[test]

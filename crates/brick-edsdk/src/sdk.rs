@@ -35,6 +35,15 @@ const CAPTURE_POLL: Duration = Duration::from_millis(10);
 /// How long a busy camera is given before a call fails.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const BUSY_RETRY: Duration = Duration::from_millis(50);
+/// How long autofocus in live view is held before the camera is told to let
+/// go of it, long enough for a slow lens to finish focusing.
+const AF_HOLD: Duration = Duration::from_secs(2);
+/// How often an open camera is asked to put off its auto power-off (C14),
+/// well inside the shortest auto power-off a Canon camera offers.
+const KEEP_ON_INTERVAL: Duration = Duration::from_secs(20);
+/// The focus frame in live view is a fifth of the picture across and down
+/// when live view is not magnified by the camera.
+const FOCUS_FRAME_SHARE: f32 = 0.2;
 
 type Job = Box<dyn FnOnce(&mut State) + Send>;
 
@@ -231,6 +240,13 @@ struct Open {
     session: bool,
     /// Where live view went before the computer asked for it.
     live_view_before: Option<u32>,
+    /// The size of the coordinates live view positions are given in, read
+    /// from the last live view image.
+    coordinates: Option<sys::EdsSize>,
+    /// When autofocus started in live view is to be let go of.
+    release_af_at: Option<Instant>,
+    /// When the camera was last asked to put off its auto power-off.
+    kept_on: Instant,
 }
 
 impl Open {
@@ -241,6 +257,9 @@ impl Open {
             events: Box::default(),
             session: false,
             live_view_before: None,
+            coordinates: None,
+            release_af_at: None,
+            kept_on: Instant::now(),
         };
         let context = std::ptr::from_ref::<Mutex<Events>>(&open.events)
             .cast_mut()
@@ -369,7 +388,7 @@ impl Open {
         Ok(())
     }
 
-    fn live_view_frame(&self) -> Result<Option<Vec<u8>>> {
+    fn live_view_frame(&mut self) -> Result<Option<Vec<u8>>> {
         self.check_connected()?;
         // SAFETY: A size of zero makes a stream that grows as needed.
         let stream = create(|out| unsafe { sys::EdsCreateMemoryStream(0, out) })?;
@@ -381,11 +400,74 @@ impl Open {
             return Ok(None);
         }
         check(error)?;
+        // The image's coordinates are where a focus point is placed
+        // (`autofocus`). Older cameras do not report them.
+        if let Ok(size) = get_data::<sys::EdsSize>(&image, sys::PROP_EVF_COORDINATE_SYSTEM)
+            && size.width > 0
+            && size.height > 0
+        {
+            self.coordinates = Some(size);
+        }
         read_stream(&stream).map(Some)
     }
 
-    fn capture(&self, files: usize, timeout: Duration) -> Result<Vec<File>> {
+    fn drive_lens(&self, drive: i32) -> Result<()> {
         self.check_connected()?;
+        // SAFETY: The session is open.
+        retry_busy(|| unsafe {
+            sys::EdsSendCommand(self.camera.0, sys::COMMAND_DRIVE_LENS_EVF, drive)
+        })
+    }
+
+    fn autofocus(&mut self, point: (f32, f32)) -> Result<()> {
+        self.check_connected()?;
+        self.release_af();
+        if let Some(size) = self.coordinates {
+            // The position is the top left corner of the focus frame.
+            let place = |share: f32, length: i32| {
+                let length = length as f32;
+                let frame = length * FOCUS_FRAME_SHARE;
+                (share * length - frame / 2.0)
+                    .clamp(0.0, length - frame)
+                    .round() as i32
+            };
+            let position = sys::EdsPoint {
+                x: place(point.0, size.width),
+                y: place(point.1, size.height),
+            };
+            // SAFETY: The session is open and `position` has the layout of
+            // `EdsPoint`, the size passed.
+            retry_busy(|| unsafe {
+                sys::EdsSetPropertyData(
+                    self.camera.0,
+                    sys::PROP_EVF_ZOOM_POSITION,
+                    0,
+                    size_of::<sys::EdsPoint>() as u32,
+                    std::ptr::from_ref(&position).cast(),
+                )
+            })?;
+        }
+        // SAFETY: The session is open.
+        retry_busy(|| unsafe {
+            sys::EdsSendCommand(self.camera.0, sys::COMMAND_DO_EVF_AF, sys::EVF_AF_ON)
+        })?;
+        self.release_af_at = Some(Instant::now() + AF_HOLD);
+        Ok(())
+    }
+
+    /// Lets go of autofocus started by `autofocus`, if it is still held.
+    fn release_af(&mut self) {
+        if self.release_af_at.take().is_some() {
+            // SAFETY: The session is open.
+            let _ = retry_busy(|| unsafe {
+                sys::EdsSendCommand(self.camera.0, sys::COMMAND_DO_EVF_AF, sys::EVF_AF_OFF)
+            });
+        }
+    }
+
+    fn capture(&mut self, files: usize, timeout: Duration) -> Result<Vec<File>> {
+        self.check_connected()?;
+        self.release_af();
         // Files left over from an earlier capture that timed out are not
         // part of this one.
         self.cancel_transfers();
@@ -441,10 +523,16 @@ impl Open {
     }
 
     /// Deals with events that arrived while no call was waiting for them.
-    fn handle_events(&self) {
+    fn handle_events(&mut self) {
+        if self.release_af_at.is_some_and(|at| Instant::now() >= at) {
+            self.release_af();
+        }
+        // C14: an open camera never turns itself off on its auto power-off
+        // timer. It is asked to put it off now and then, and at once when it
+        // warns that it is about to, while its own setting is left alone.
         let will_shut_down = std::mem::take(&mut self.events().will_shut_down);
-        if will_shut_down {
-            // Keeps the camera from turning itself off while it is in use.
+        if will_shut_down || self.kept_on.elapsed() >= KEEP_ON_INTERVAL {
+            self.kept_on = Instant::now();
             // SAFETY: The session is open.
             unsafe {
                 sys::EdsSendCommand(self.camera.0, sys::COMMAND_EXTEND_SHUT_DOWN_TIMER, 0);
@@ -524,6 +612,24 @@ fn download(item: &Ref) -> Result<File> {
     }
 }
 
+/// Reads a property of an SDK object that is a fixed size struct, such as
+/// `EdsSize`.
+fn get_data<T: Copy + Default>(object: &Ref, property: u32) -> Result<T> {
+    let mut value = T::default();
+    // SAFETY: The object is alive and `value` is a buffer of the size passed.
+    // Callers only pass the struct type the SDK documents for `property`.
+    check(unsafe {
+        sys::EdsGetPropertyData(
+            object.0,
+            property,
+            0,
+            size_of::<T>() as u32,
+            std::ptr::from_mut(&mut value).cast(),
+        )
+    })?;
+    Ok(value)
+}
+
 /// Copies the contents of a memory stream.
 fn read_stream(stream: &Ref) -> Result<Vec<u8>> {
     let mut length = 0u64;
@@ -599,7 +705,7 @@ impl State {
 
     fn handle_events(&mut self) {
         get_event();
-        for camera in self.cameras.values() {
+        for camera in self.cameras.values_mut() {
             camera.handle_events();
         }
     }
@@ -652,6 +758,14 @@ pub fn set_live_view(camera: u64, on: bool) -> Result<()> {
 
 pub fn live_view_frame(camera: u64) -> Result<Option<Vec<u8>>> {
     call(move |state| state.camera(camera)?.live_view_frame())
+}
+
+pub fn drive_lens(camera: u64, drive: i32) -> Result<()> {
+    call(move |state| state.camera(camera)?.drive_lens(drive))
+}
+
+pub fn autofocus(camera: u64, point: (f32, f32)) -> Result<()> {
+    call(move |state| state.camera(camera)?.autofocus(point))
 }
 
 pub fn capture(camera: u64, files: usize, timeout: Duration) -> Result<Vec<File>> {

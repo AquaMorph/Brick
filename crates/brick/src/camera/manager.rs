@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use super::worker::{Command, Event, Waker, Worker};
-use super::{Backend, CameraInfo, CameraSettings, Capture, Control, Frame, Setting};
+use super::{Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, Frame, Setting};
 
 /// How often the connected cameras are listed.
 const DETECT_INTERVAL: Duration = Duration::from_secs(2);
@@ -56,6 +56,8 @@ pub struct Cameras {
     connection: Connection,
     controls: Vec<Control>,
     settings: CameraSettings,
+    /// Whether the open camera's lens focus can be driven (C13).
+    drives_focus: bool,
     /// The camera to connect to when it is available (C5).
     preferred: Option<String>,
     retry_at: Option<Instant>,
@@ -101,6 +103,7 @@ impl Cameras {
             connection: Connection::None,
             controls: Vec::new(),
             settings: CameraSettings::default(),
+            drives_focus: false,
             preferred,
             retry_at: None,
             pending_sets: 0,
@@ -147,6 +150,21 @@ impl Cameras {
     /// The open camera's current settings.
     pub fn settings(&self) -> &CameraSettings {
         &self.settings
+    }
+
+    /// Whether the open camera's lens focus can be driven from live view
+    /// (C13).
+    pub fn drives_focus(&self) -> bool {
+        self.drives_focus && self.is_connected()
+    }
+
+    /// Moves the lens's focus. A failure arrives as a [`CameraEvent`].
+    pub fn drive_focus(&mut self, drive: FocusDrive) {
+        if self.drives_focus
+            && let Some(worker) = self.connected_worker()
+        {
+            worker.send(Command::Focus(drive));
+        }
     }
 
     /// Opens the camera with `id` in place of the open one and remembers it as
@@ -260,9 +278,14 @@ impl Cameras {
 
     fn handle(&mut self, event: Event, events: &mut Vec<CameraEvent>) {
         match event {
-            Event::Opened { controls, settings } => {
+            Event::Opened {
+                controls,
+                settings,
+                focus,
+            } => {
                 self.controls = controls;
                 self.settings = settings;
+                self.drives_focus = focus;
                 if let Connection::Connecting(info) = &self.connection {
                     self.connection = Connection::Connected(info.clone());
                 }
@@ -293,6 +316,14 @@ impl Cameras {
                         value = value.as_str(),
                         error = e.to_string()
                     ))),
+                }
+            }
+            Event::Focused(result) => {
+                if let Err(e) = result {
+                    events.push(CameraEvent::Error(t!(
+                        "camera-focus-failed",
+                        error = e.to_string()
+                    )));
                 }
             }
             Event::Captured {
@@ -365,6 +396,7 @@ impl Cameras {
         self.connection = connection;
         self.controls.clear();
         self.settings = CameraSettings::default();
+        self.drives_focus = false;
         self.pending_sets = 0;
         self.capturing = false;
         self.live_sequence = 0;

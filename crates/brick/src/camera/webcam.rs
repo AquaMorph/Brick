@@ -181,7 +181,7 @@ fn kelvin_choices(range: Range) -> Vec<(String, i32)> {
     let mut choices: Vec<(String, i32)> = (range.minimum..=range.maximum)
         .step_by(100)
         .map(|k| snap(range, (k + 99) / 100 * 100))
-        .map(|k| (format!("{k} K"), k))
+        .map(|k| (super::kelvin_label(k.unsigned_abs()), k))
         .collect();
     choices.dedup_by_key(|(_, v)| *v);
     choices

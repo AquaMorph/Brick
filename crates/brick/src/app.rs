@@ -898,6 +898,9 @@ impl BrickApp {
                     self.pending_capture = Some(CaptureTarget::Test(key));
                 }
             }
+            cinematography::Action::Focus(drive) => {
+                self.cameras.drive_focus(drive);
+            }
             cinematography::Action::UseTestSettings(number) => {
                 self.use_test_settings(number);
             }

@@ -39,20 +39,29 @@ pub enum Setting {
     Aperture,
     Iso,
     Gain,
+    /// A webcam's color temperature, or a DSLR's white balance preset or
+    /// color temperature (CT1).
     WhiteBalance,
+    /// A DSLR's picture style, such as Standard (CT1).
+    PictureStyle,
+    /// A DSLR's drive mode. Only the ones that take one picture are offered
+    /// (CT1, C12).
+    DriveMode,
     Focus,
     /// How many frames a webcam averages for each capture (C11).
     FrameAveraging,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 8] = [
+    pub const ALL: [Setting; 10] = [
         Setting::Resolution,
         Setting::ShutterSpeed,
         Setting::Aperture,
         Setting::Iso,
         Setting::Gain,
         Setting::WhiteBalance,
+        Setting::PictureStyle,
+        Setting::DriveMode,
         Setting::Focus,
         Setting::FrameAveraging,
     ];
@@ -66,6 +75,8 @@ impl Setting {
             Setting::Iso => t!("setting-iso"),
             Setting::Gain => t!("setting-gain"),
             Setting::WhiteBalance => t!("setting-white-balance"),
+            Setting::PictureStyle => t!("setting-picture-style"),
+            Setting::DriveMode => t!("setting-drive-mode"),
             Setting::Focus => t!("setting-focus"),
             Setting::FrameAveraging => t!("setting-frame-averaging"),
         }
@@ -80,6 +91,8 @@ impl Setting {
             Setting::Iso => t!("setting-iso-in-sentence"),
             Setting::Gain => t!("setting-gain-in-sentence"),
             Setting::WhiteBalance => t!("setting-white-balance-in-sentence"),
+            Setting::PictureStyle => t!("setting-picture-style-in-sentence"),
+            Setting::DriveMode => t!("setting-drive-mode-in-sentence"),
             Setting::Focus => t!("setting-focus-in-sentence"),
             Setting::FrameAveraging => t!("setting-frame-averaging-in-sentence"),
         }
@@ -103,6 +116,10 @@ pub struct CameraSettings {
     pub gain: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub white_balance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +147,8 @@ impl CameraSettings {
             Setting::Iso => &self.iso,
             Setting::Gain => &self.gain,
             Setting::WhiteBalance => &self.white_balance,
+            Setting::PictureStyle => &self.picture_style,
+            Setting::DriveMode => &self.drive_mode,
             Setting::Focus => &self.focus,
             Setting::FrameAveraging => &self.frame_averaging,
         }
@@ -143,6 +162,8 @@ impl CameraSettings {
             Setting::Iso => &mut self.iso,
             Setting::Gain => &mut self.gain,
             Setting::WhiteBalance => &mut self.white_balance,
+            Setting::PictureStyle => &mut self.picture_style,
+            Setting::DriveMode => &mut self.drive_mode,
             Setting::Focus => &mut self.focus,
             Setting::FrameAveraging => &mut self.frame_averaging,
         }
@@ -162,6 +183,35 @@ pub fn frame_averaging_label(frames: u16) -> String {
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn resolution_label(width: u32, height: u32) -> String {
     format!("{width}x{height}")
+}
+
+/// The label of a color temperature, as webcams and DSLRs both name it.
+pub fn kelvin_label(kelvin: u32) -> String {
+    format!("{kelvin} K")
+}
+
+/// The color temperature a white balance label names, if it names one.
+pub fn kelvin(label: &str) -> Option<u32> {
+    label.strip_suffix(" K")?.parse().ok()
+}
+
+/// How far a lens's focus is driven at once, in the camera's three step
+/// sizes (C13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusStep {
+    Small,
+    Medium,
+    Large,
+}
+
+/// A request to move a DSLR's lens focus from live view (C13).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FocusDrive {
+    Near(FocusStep),
+    Far(FocusStep),
+    /// Focus once on a point, from 0 to 1 across and down the live view
+    /// image.
+    Auto(f32, f32),
 }
 
 /// A setting the camera supports and the values it accepts, in the order the
@@ -235,6 +285,16 @@ pub trait Camera: Send {
 
     /// Takes a picture and transfers it to the computer (C3).
     fn capture(&mut self) -> Result<Capture>;
+
+    /// Whether the program can drive the lens's focus (C13).
+    fn drives_focus(&self) -> bool {
+        false
+    }
+
+    /// Moves the lens's focus while live view runs (C13).
+    fn drive_focus(&mut self, _drive: FocusDrive) -> Result<()> {
+        Err(Error::Failed(t!("camera-focus-unsupported")))
+    }
 }
 
 /// Finds and opens cameras of one kind, such as webcams on this platform or
@@ -282,5 +342,12 @@ mod tests {
         let back: CameraSettings = toml::from_str(&text).unwrap();
         assert_eq!(back, settings);
         assert_eq!(back.get(Setting::Aperture), None);
+    }
+
+    #[test]
+    fn kelvin_labels_read_back() {
+        assert_eq!(kelvin_label(5600), "5600 K");
+        assert_eq!(kelvin("5600 K"), Some(5600));
+        assert_eq!(kelvin("Daylight"), None);
     }
 }

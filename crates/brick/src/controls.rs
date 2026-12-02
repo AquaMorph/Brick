@@ -65,6 +65,11 @@ pub enum Icon {
     Collapse,
     /// A chevron pointing up, to bring a folded panel back.
     Expand,
+    /// One to three triangles pointing left, for driving a lens's focus
+    /// nearer by a small, medium, or large step (C13).
+    Nearer(u8),
+    /// One to three triangles pointing right, for driving it farther.
+    Farther(u8),
 }
 
 impl Icon {
@@ -250,6 +255,23 @@ impl Icon {
                 let tip = if self == Icon::Collapse { 0.16 } else { -0.16 };
                 let points = vec![p(-0.32, -tip), p(0.0, tip), p(0.32, -tip)];
                 painter.add(Shape::line(points, stroke));
+            }
+            Icon::Nearer(count) | Icon::Farther(count) => {
+                // Filled triangles overlapping like the transport's first and
+                // last frame icons, one to three of them.
+                let count = count.clamp(1, 3);
+                let dir = if matches!(self, Icon::Nearer(_)) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                let (width, step) = (0.34, 0.27);
+                let span = width + step * f32::from(count - 1);
+                for i in 0..count {
+                    let back = -span / 2.0 + step * f32::from(i);
+                    let (back, tip) = (dir * back, dir * (back + width));
+                    triangle([(back, -0.32), (tip, 0.0), (back, 0.32)]);
+                }
             }
         }
     }

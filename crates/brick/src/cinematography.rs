@@ -8,8 +8,11 @@ use eframe::egui::{
 };
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
-use crate::camera::{CameraInfo, CameraSettings, Cameras, Connection, Control, Setting};
-use crate::controls::{Icon, ToolButton};
+use crate::camera::{
+    CameraInfo, CameraSettings, Cameras, Connection, Control, FocusDrive, FocusStep, Setting,
+    kelvin, kelvin_label,
+};
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::{self, Countdown};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
@@ -39,6 +42,24 @@ const PAIR_HEIGHT: f32 = 10.0;
 const OUT_OF_RANGE: Color32 = Color32::from_rgba_premultiplied(60, 14, 10, 160);
 /// Width of the lock beside each exposure ruler.
 const LOCK_WIDTH: f32 = 22.0;
+/// The color temperature picked when a DSLR's white balance is switched to
+/// Color temperature, where the camera offers it (C12).
+const PICKED_KELVIN: u32 = 5600;
+/// The share of the panel a camera setting's value takes, so the lists of
+/// every setting line up down the panel.
+const VALUE_SHARE: f32 = 0.5;
+/// The narrowest a camera setting's value column gets.
+const VALUE_MIN_WIDTH: f32 = 120.0;
+/// The height of a row of camera settings, the height of a list in it.
+const ROW_HEIGHT: f32 = 24.0;
+/// The width of the autofocus button, as wide as the transport bar's play
+/// button, so it stands out in the middle of the focus steps.
+const AUTOFOCUS_WIDTH: f32 = 40.0;
+/// The space between the focus steps and the labels beside them.
+const LABEL_GAP: f32 = 8.0;
+/// The lens focus steps from the largest nearer to the largest farther,
+/// with autofocus between them (C13).
+const FOCUS_STEPS: [FocusStep; 3] = [FocusStep::Large, FocusStep::Medium, FocusStep::Small];
 
 /// What the viewer shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -96,6 +117,8 @@ pub enum Action {
     UseTestSettings(u32),
     /// Change the project's composition guides (CT4).
     Guides(Guides),
+    /// Move the lens's focus (C13).
+    Focus(FocusDrive),
 }
 
 #[derive(Default)]
@@ -420,6 +443,24 @@ impl CinematographyTab {
         }
     }
 
+    /// The point autofocus focuses on, from 0 to 1 across and down live view
+    /// `aspect` wide for its height: the middle of the magnified area, or of
+    /// the picture when live view is not magnified (C13). The picture is the
+    /// part the aspect ratio guide frames while its bars crop it (CT4).
+    fn focus_point(&self, aspect: f32, saved: &Guides) -> (f32, f32) {
+        let guides = self.guides.current(*saved);
+        let (_, crop) = guides.place(Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)), aspect);
+        // Only live view, alone or beside a test shot, is magnified live.
+        let magnified = self.zoom > 1.0 && !matches!(self.view, View::Test(_));
+        let shown = if magnified {
+            self.focus
+        } else {
+            Pos2::new(0.5, 0.5)
+        };
+        let point = crop.min + shown.to_vec2() * crop.size();
+        (point.x, point.y)
+    }
+
     fn clamp_focus(&mut self) {
         let half = 0.5 / self.zoom;
         self.focus.x = self.focus.x.clamp(half, 1.0 - half);
@@ -594,11 +635,21 @@ impl CinematographyTab {
                 }
                 for control in others {
                     let value = settings.get(control.setting);
-                    if is_slider(control.setting) {
-                        slider_row(ui, control, value, &mut self.slider, actions);
+                    if has_presets(control) {
+                        white_balance_rows(ui, control, value, &mut self.slider, actions);
+                    } else if is_slider(control.setting) {
+                        let label = control.setting.label();
+                        slider_row(ui, control, Some(&label), value, &mut self.slider, actions);
                     } else {
                         setting_row(ui, control, value, actions);
                     }
+                }
+                if cameras.drives_focus() {
+                    let live = cameras
+                        .live_frame()
+                        .map(|f| f.width as f32 / f.height as f32);
+                    let point = live.map(|aspect| self.focus_point(aspect, &project.guides()));
+                    lens_focus(ui, point, actions);
                 }
             });
             if active_shot.is_none() {
@@ -1199,12 +1250,148 @@ fn is_slider(setting: Setting) -> bool {
     )
 }
 
+/// Whether a setting's choices mix presets with color temperatures, as a
+/// DSLR's white balance does (CT1).
+fn has_presets(control: &Control) -> bool {
+    control.setting == Setting::WhiteBalance && control.choices.iter().any(|c| kelvin(c).is_none())
+}
+
+/// A DSLR's white balance: a list of its presets and Color temperature,
+/// with a slider across the color temperatures while one is used (CT1).
+fn white_balance_rows(
+    ui: &mut egui::Ui,
+    control: &Control,
+    value: Option<&str>,
+    held: &mut Option<(Setting, usize)>,
+    actions: &mut Vec<Action>,
+) {
+    let (kelvins, presets): (Vec<String>, Vec<String>) = control
+        .choices
+        .iter()
+        .cloned()
+        .partition(|c| kelvin(c).is_some());
+    let on_kelvin = value.is_some_and(|v| kelvin(v).is_some());
+    let color_temperature = t!("cine-color-temperature");
+    let shown = if on_kelvin {
+        color_temperature.as_str()
+    } else {
+        value.unwrap_or("—")
+    };
+    setting_line(ui, control.setting.label(), |ui, width| {
+        egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
+            .selected_text(shown)
+            .width(width)
+            .show_ui(ui, |ui| {
+                for preset in &presets {
+                    let current = value == Some(preset.as_str());
+                    if ui.selectable_label(current, preset).clicked() && !current {
+                        actions.push(Action::Set(control.setting, preset.clone()));
+                    }
+                }
+                if !kelvins.is_empty()
+                    && ui.selectable_label(on_kelvin, &color_temperature).clicked()
+                    && !on_kelvin
+                {
+                    let picked = kelvin_label(PICKED_KELVIN);
+                    let picked = if kelvins.contains(&picked) {
+                        picked
+                    } else {
+                        kelvins[kelvins.len() / 2].clone()
+                    };
+                    actions.push(Action::Set(control.setting, picked));
+                }
+            });
+    });
+    if on_kelvin {
+        let temperatures = Control {
+            setting: control.setting,
+            choices: kelvins,
+        };
+        // The list above names it, so the slider needs no label of its own.
+        slider_row(ui, &temperatures, None, value, held, actions);
+    }
+}
+
+/// The buttons that drive a DSLR's lens focus nearer and farther, and
+/// autofocus on `point` (C13). They work while live view runs.
+fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Action>) {
+    ui.add_space(12.0);
+    ui.label(section_title(&t!("cine-lens-focus")));
+    ui.add_space(4.0);
+    let count = |step| match step {
+        FocusStep::Small => 1,
+        FocusStep::Medium => 2,
+        FocusStep::Large => 3,
+    };
+    let hint = |step| match step {
+        FocusStep::Small => t!("cine-focus-small"),
+        FocusStep::Medium => t!("cine-focus-medium"),
+        FocusStep::Large => t!("cine-focus-large"),
+    };
+    // A compact group like the transport bar's (AT14): the steps nearer,
+    // autofocus in the middle, and the steps farther, largest at the ends,
+    // between labels saying which way each end drives the lens, and
+    // centered in the panel.
+    let (near, far) = (t!("cine-focus-near"), t!("cine-focus-far"));
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text_width = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    let gap = 2.0;
+    let buttons = 2 * FOCUS_STEPS.len();
+    let group = text_width(&near)
+        + text_width(&far)
+        + 2.0 * LABEL_GAP
+        + buttons as f32 * BUTTON_HEIGHT
+        + AUTOFOCUS_WIDTH
+        + buttons as f32 * gap;
+    ui.add_enabled_ui(point.is_some(), |ui| {
+        let row = Vec2::new(ui.available_width(), BUTTON_HEIGHT);
+        ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.add_space(((ui.available_width() - group) / 2.0).max(0.0));
+            ui.label(dim(near));
+            ui.add_space(LABEL_GAP - gap);
+            for step in FOCUS_STEPS {
+                let name = t!("cine-focus-nearer", step = hint(step));
+                let button = ToolButton::icon(Icon::Nearer(count(step)), name.clone());
+                if ui.add(button).on_hover_text(name).clicked() {
+                    actions.push(Action::Focus(FocusDrive::Near(step)));
+                }
+            }
+            let auto = ui
+                .add(ToolButton::text(t!("cine-autofocus")).min_width(AUTOFOCUS_WIDTH))
+                .on_hover_text(t!("cine-autofocus-hint"));
+            if auto.clicked()
+                && let Some((x, y)) = point
+            {
+                actions.push(Action::Focus(FocusDrive::Auto(x, y)));
+            }
+            for step in FOCUS_STEPS.into_iter().rev() {
+                let name = t!("cine-focus-farther", step = hint(step));
+                let button = ToolButton::icon(Icon::Farther(count(step)), name.clone());
+                if ui.add(button).on_hover_text(name).clicked() {
+                    actions.push(Action::Focus(FocusDrive::Far(step)));
+                }
+            }
+            ui.add_space(LABEL_GAP - gap);
+            ui.label(dim(far));
+        });
+    })
+    .response
+    .on_disabled_hover_text(t!("cine-lens-focus-disabled"));
+}
+
 /// A slider across a setting's choices. While it is dragged the choice under
 /// the pointer is shown, and the setting changes when it is released, so the
 /// camera and the shot are not changed at every step of the drag.
 fn slider_row(
     ui: &mut egui::Ui,
     control: &Control,
+    label: Option<&str>,
     value: Option<&str>,
     held: &mut Option<(Setting, usize)>,
     actions: &mut Vec<Action>,
@@ -1221,14 +1408,42 @@ fn slider_row(
         (Some((setting, _)), _) if setting == control.setting => Some(index),
         (_, current) => current,
     };
-    ui.horizontal(|ui| {
-        ui.label(dim(control.setting.label()));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(shown.map_or("—", |i| control.choices[i].as_str()));
-        });
-    });
-    ui.spacing_mut().slider_width = ui.available_width();
-    let response = ui.add(egui::Slider::new(&mut index, 0..=last).show_value(false));
+    let shown = shown.map_or("—", |i| control.choices[i].as_str());
+    // A labeled slider has its label and value above it; one continuing the
+    // row above has its value beside it, as wide as the widest choice so the
+    // slider keeps its length as the value changes.
+    let response = match label {
+        Some(label) => {
+            setting_line(ui, label, |ui, _| {
+                ui.label(shown);
+            });
+            ui.spacing_mut().slider_width = ui.available_width();
+            colored_slider(ui, control, &mut index, last)
+        }
+        None => {
+            ui.horizontal(|ui| {
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let widest = control
+                    .choices
+                    .iter()
+                    .map(|c| {
+                        ui.painter()
+                            .layout_no_wrap(c.clone(), font.clone(), Color32::PLACEHOLDER)
+                            .size()
+                            .x
+                    })
+                    .fold(0.0, f32::max);
+                let gap = ui.spacing().item_spacing.x;
+                ui.spacing_mut().slider_width = (ui.available_width() - widest - gap).max(0.0);
+                let slider = colored_slider(ui, control, &mut index, last);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(shown);
+                });
+                slider
+            })
+            .inner
+        }
+    };
     if response.dragged() {
         *held = Some((control.setting, index));
     }
@@ -1245,6 +1460,108 @@ fn slider_row(
     ui.add_space(4.0);
 }
 
+/// A slider across `0..=last` as wide as the spacing's slider width. A
+/// color temperature slider is the same slider with its rail colored (CT1):
+/// the rail is painted in a slot reserved below the slider, which draws no
+/// rail of its own.
+fn colored_slider(
+    ui: &mut egui::Ui,
+    control: &Control,
+    index: &mut usize,
+    last: usize,
+) -> egui::Response {
+    let temperatures: Option<Vec<u32>> = control.choices.iter().map(|c| kelvin(c)).collect();
+    let temperatures = temperatures.filter(|t| t.len() > 1);
+    let rail_height = ui.spacing().slider_rail_height;
+    let rail = temperatures
+        .as_ref()
+        .map(|_| ui.painter().add(egui::Shape::Noop));
+    let response = ui
+        .scope(|ui| {
+            if rail.is_some() {
+                ui.spacing_mut().slider_rail_height = 0.0;
+            }
+            ui.add(egui::Slider::new(index, 0..=last).show_value(false))
+        })
+        .inner;
+    if let (Some(slot), Some(temperatures)) = (rail, &temperatures) {
+        let rect = Rect::from_center_size(
+            response.rect.center(),
+            Vec2::new(response.rect.width(), rail_height),
+        );
+        let shape = kelvin_rail(rect, temperatures, ui.is_enabled());
+        ui.painter().set(slot, shape);
+    }
+    response
+}
+
+/// How many bands a color temperature rail's colors are drawn in.
+const KELVIN_BANDS: usize = 48;
+/// The color temperature a white balance leaves the picture neutral at, in
+/// the middle of the rail's colors.
+const NEUTRAL_KELVIN: f32 = 6500.0;
+
+/// The rail of a color temperature slider over `rect`, `temperatures` in
+/// Kelvin from the first choice to the last (CT1). It shows what each white
+/// balance does to the picture: one set below the light turns it blue, and
+/// one set above turns it amber, so the rail runs from blue through white to
+/// amber. It is flat and square like every other rail (U1), and faded like
+/// one while the slider is disabled.
+fn kelvin_rail(rect: Rect, temperatures: &[u32], enabled: bool) -> egui::Shape {
+    let first = temperatures[0] as f32;
+    let end = temperatures[temperatures.len() - 1] as f32;
+    let mut mesh = egui::Mesh::default();
+    for band in 0..=KELVIN_BANDS {
+        let share = band as f32 / KELVIN_BANDS as f32;
+        let x = egui::lerp(rect.left()..=rect.right(), share);
+        let mut color = white_balance_tint(egui::lerp(first..=end, share));
+        if !enabled {
+            color = color.gamma_multiply(0.4);
+        }
+        let top = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
+        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
+        if band > 0 {
+            mesh.add_triangle(top - 2, top - 1, top);
+            mesh.add_triangle(top - 1, top, top + 1);
+        }
+    }
+    egui::Shape::mesh(mesh)
+}
+
+/// The tint a white balance of `kelvin` gives a picture of neutral light:
+/// the color of light as much cooler than neutral as the white balance is
+/// warmer, so a low white balance tints blue and a high one amber.
+fn white_balance_tint(kelvin: f32) -> Color32 {
+    light_color(NEUTRAL_KELVIN * NEUTRAL_KELVIN / kelvin.max(1.0))
+}
+
+/// The color of light at a color temperature in Kelvin, as sRGB, following
+/// Tanner Helland's fit of the blackbody colors: orange at 2000 K, white
+/// near 6600 K, and blue above.
+fn light_color(kelvin: f32) -> Color32 {
+    let t = (kelvin / 100.0).clamp(10.0, 400.0);
+    let red = if t <= 66.0 {
+        255.0
+    } else {
+        329.698_73 * (t - 60.0).powf(-0.133_204_76)
+    };
+    let green = if t <= 66.0 {
+        99.470_8 * t.ln() - 161.119_57
+    } else {
+        288.122_17 * (t - 60.0).powf(-0.075_514_85)
+    };
+    let blue = if t >= 66.0 {
+        255.0
+    } else if t <= 19.0 {
+        0.0
+    } else {
+        138.517_73 * (t - 10.0).ln() - 305.044_8
+    };
+    let channel = |c: f32| c.round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(channel(red), channel(green), channel(blue))
+}
+
 /// A combo box for a setting outside the exposure triangle.
 fn setting_row(
     ui: &mut egui::Ui,
@@ -1253,30 +1570,46 @@ fn setting_row(
     actions: &mut Vec<Action>,
 ) {
     let value = value.unwrap_or("—");
-    ui.horizontal(|ui| {
-        let label = ui.label(dim(control.setting.label()));
-        if control.setting == Setting::FrameAveraging {
-            label.on_hover_text(t!("cine-frame-averaging-hint"));
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let combo = egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
-                .selected_text(value)
-                .width(120.0)
-                .show_ui(ui, |ui| {
-                    for choice in &control.choices {
-                        if ui.selectable_label(choice == value, choice).clicked() && choice != value
-                        {
-                            actions.push(Action::Set(control.setting, choice.clone()));
-                        }
+    let label = setting_line(ui, control.setting.label(), |ui, width| {
+        let combo = egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
+            .selected_text(value)
+            .width(width)
+            .show_ui(ui, |ui| {
+                for choice in &control.choices {
+                    if ui.selectable_label(choice == value, choice).clicked() && choice != value {
+                        actions.push(Action::Set(control.setting, choice.clone()));
                     }
-                });
-            if control.setting == Setting::FrameAveraging {
-                combo
-                    .response
-                    .on_hover_text(t!("cine-frame-averaging-hint"));
-            }
-        });
+                }
+            });
+        if control.setting == Setting::FrameAveraging {
+            combo
+                .response
+                .on_hover_text(t!("cine-frame-averaging-hint"));
+        }
     });
+    if control.setting == Setting::FrameAveraging {
+        label.on_hover_text(t!("cine-frame-averaging-hint"));
+    }
+}
+
+/// A row of the camera settings: `label` at the left and the value that
+/// `add_value` adds at the right, given the width every value column has so
+/// the lists line up down the panel. Returns the label.
+fn setting_line(
+    ui: &mut egui::Ui,
+    label: impl Into<String>,
+    add_value: impl FnOnce(&mut egui::Ui, f32),
+) -> egui::Response {
+    let width = (ui.available_width() * VALUE_SHARE).max(VALUE_MIN_WIDTH);
+    ui.horizontal(|ui| {
+        ui.set_min_height(ROW_HEIGHT);
+        let label = ui.label(dim(label));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            add_value(ui, width);
+        });
+        label
+    })
+    .inner
 }
 
 /// The camera settings a test shot was taken with, and the button that makes
@@ -1609,6 +1942,49 @@ mod tests {
             moved(Setting::Aperture, -px)
         );
         assert_eq!(moved(Setting::Aperture, px), moved(Setting::Iso, -px));
+    }
+
+    /// A DSLR's white balance is a list of presets, with a slider for the
+    /// color temperature, and a webcam's only a slider (CT1).
+    #[test]
+    fn dslr_white_balance_lists_presets() {
+        let control = |choices: &[&str]| Control {
+            setting: Setting::WhiteBalance,
+            choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        };
+        assert!(has_presets(&control(&["Auto", "Daylight", "5600 K"])));
+        assert!(!has_presets(&control(&["2800 K", "5600 K"])));
+    }
+
+    /// C13: autofocus aims at the middle of the magnified area, or of the
+    /// picture.
+    #[test]
+    fn autofocus_aims_at_the_magnified_area() {
+        let mut tab = CinematographyTab {
+            zoom: 1.0,
+            ..Default::default()
+        };
+        let guides = Guides::default();
+        assert_eq!(tab.focus_point(1.5, &guides), (0.5, 0.5));
+        tab.zoom = 5.0;
+        tab.focus = Pos2::new(0.3, 0.7);
+        assert_eq!(tab.focus_point(1.5, &guides), (0.3, 0.7));
+        // A test shot shown full size is magnified, not live view.
+        tab.view = View::Test(1);
+        assert_eq!(tab.focus_point(1.5, &guides), (0.5, 0.5));
+    }
+
+    /// Color temperature rails show what the white balance does to the
+    /// picture, as the simulated camera does it: blue below neutral, white
+    /// at it, and amber above (CT1).
+    #[test]
+    fn white_balance_tints_as_the_picture_turns() {
+        let low = white_balance_tint(2800.0);
+        assert!(low.b() == 255 && low.r() < 200, "{low:?}");
+        let neutral = white_balance_tint(NEUTRAL_KELVIN);
+        assert!(neutral.r() > 240 && neutral.g() > 240 && neutral.b() > 230);
+        let high = white_balance_tint(10000.0);
+        assert!(high.r() == 255 && high.b() < high.r(), "{high:?}");
     }
 
     #[test]

@@ -1,19 +1,24 @@
 //! Canon DSLRs through the EDSDK (C3).
 //!
-//! The camera's shutter speed, aperture, and ISO are offered as the camera
-//! lists them, which depends on the mode dial and the lens: in Manual all
-//! three can be set. The resolution is the size of the JPEG the camera saves
-//! (C10). Whether it also saves a RAW file is left as it is set on the camera
-//! (C4), but a camera set to save no JPEG at all is switched to one when it is
-//! opened, since every capture needs a JPEG to show (P14).
+//! The camera's shutter speed, aperture, ISO, white balance, picture style,
+//! and drive mode are offered as the camera lists them, which depends on the
+//! mode dial and the lens: in Manual all of them can be set (CT1). The
+//! resolution is the size of the JPEG the camera saves (C10). Whether it also
+//! saves a RAW file is left as it is set on the camera (C4), but a camera set
+//! to save no JPEG at all is switched to one when it is opened, since every
+//! capture needs a JPEG to show (P14). Settings that would change the picture
+//! from frame to frame are switched off when it is opened (C12), and the
+//! lens's focus is driven from live view (C13).
 
 use std::thread;
 use std::time::{Duration, Instant};
 
 use brick_edsdk::{self as edsdk, Property};
 
-use super::Setting;
-use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
+use super::{
+    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
+    Frame, Result, Setting, kelvin, kelvin_label,
+};
 
 const ID_PREFIX: &str = "canon:";
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
@@ -23,6 +28,16 @@ const LIVE_INTERVAL: Duration = Duration::from_millis(33);
 const FRAME_RETRY: Duration = Duration::from_millis(10);
 /// Long enough for a 30 second exposure and the transfer after it.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The white balance code that uses the color temperature property.
+const COLOR_TEMPERATURE: u32 = 9;
+/// The color temperatures Canon cameras offer, in Kelvin.
+pub(super) const KELVINS: std::ops::RangeInclusive<u32> = 2800..=10000;
+pub(super) const KELVIN_STEP: usize = 100;
+/// The color temperature a white balance the camera works out itself is
+/// switched to (C12).
+pub(super) const STEADY_KELVIN: u32 = 5600;
+/// The AF mode the camera reports while the lens's focus switch is on MF.
+const MANUAL_FOCUS: u32 = 3;
 
 pub struct CanonBackend;
 
@@ -82,6 +97,10 @@ struct DslrControl {
 struct Dslr {
     camera: edsdk::Camera,
     controls: Vec<DslrControl>,
+    /// The white balance presets the camera offers, and whether it offers
+    /// a color temperature.
+    white_balances: Vec<(String, u32)>,
+    color_temperature: bool,
     /// Every image quality the camera offers.
     qualities: Vec<u32>,
     live_view: bool,
@@ -105,9 +124,15 @@ impl Dslr {
             (Setting::ShutterSpeed, Property::Tv),
             (Setting::Aperture, Property::Av),
             (Setting::Iso, Property::Iso),
+            (Setting::PictureStyle, Property::PictureStyle),
+            (Setting::DriveMode, Property::DriveMode),
         ] {
             let codes = camera.choices(property).unwrap_or_default();
-            let choices = labeled(setting, &codes);
+            let mut choices = labeled(setting, &codes);
+            if setting == Setting::DriveMode {
+                // Every capture is one picture (C12).
+                choices.retain(|(label, _)| one_picture(label));
+            }
             if !choices.is_empty() {
                 controls.push(DslrControl {
                     setting,
@@ -116,13 +141,23 @@ impl Dslr {
                 });
             }
         }
-        Ok(Self {
+        let white_codes = camera.choices(Property::WhiteBalance).unwrap_or_default();
+        let mut dslr = Self {
             camera,
             controls,
+            white_balances: labeled(Setting::WhiteBalance, &white_codes),
+            color_temperature: white_codes.contains(&COLOR_TEMPERATURE),
             qualities,
             live_view: false,
             last_frame: Instant::now(),
-        })
+        };
+
+        // C12: nothing the camera works out for itself changes the picture
+        // between frames. A setting the camera refuses is left as it is.
+        for (setting, value) in steady(&dslr.settings(), &dslr.controls()) {
+            let _ = dslr.set(setting, &value);
+        }
+        Ok(dslr)
     }
 
     fn quality(&self) -> Result<u32> {
@@ -146,6 +181,20 @@ impl Camera for Dslr {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
         }));
+        let mut white: Vec<String> = self
+            .white_balances
+            .iter()
+            .map(|(label, _)| label.clone())
+            .collect();
+        if self.color_temperature {
+            white.extend(KELVINS.step_by(KELVIN_STEP).map(kelvin_label));
+        }
+        if !white.is_empty() {
+            controls.push(Control {
+                setting: Setting::WhiteBalance,
+                choices: white,
+            });
+        }
         controls
     }
 
@@ -159,6 +208,18 @@ impl Camera for Dslr {
             let value = self.camera.get(control.property).ok();
             let label = value.and_then(|code| label(control.setting, code));
             settings.set(control.setting, label.map(str::to_owned));
+        }
+        if !self.white_balances.is_empty() || self.color_temperature {
+            let white = match self.camera.get(Property::WhiteBalance) {
+                Ok(COLOR_TEMPERATURE) => self
+                    .camera
+                    .get(Property::ColorTemperature)
+                    .ok()
+                    .map(kelvin_label),
+                Ok(code) => label(Setting::WhiteBalance, code).map(str::to_owned),
+                Err(_) => None,
+            };
+            settings.set(Setting::WhiteBalance, white);
         }
         settings
     }
@@ -179,6 +240,29 @@ impl Camera for Dslr {
                 .map(|(_, code)| code)
                 .ok_or_else(unsupported)?;
             return self.camera.set(Property::ImageQuality, code).map_err(error);
+        }
+        if setting == Setting::WhiteBalance {
+            // The color temperature only counts while the white balance is
+            // set to use it, so that is set first.
+            if let Some(kelvin) = kelvin(value)
+                && self.color_temperature
+                && KELVINS.contains(&kelvin)
+            {
+                self.camera
+                    .set(Property::WhiteBalance, COLOR_TEMPERATURE)
+                    .map_err(error)?;
+                return self
+                    .camera
+                    .set(Property::ColorTemperature, kelvin)
+                    .map_err(error);
+            }
+            let code = self
+                .white_balances
+                .iter()
+                .find(|(label, _)| label == value)
+                .map(|(_, code)| *code)
+                .ok_or_else(unsupported)?;
+            return self.camera.set(Property::WhiteBalance, code).map_err(error);
         }
         let (property, code) = self
             .controls
@@ -233,6 +317,89 @@ impl Camera for Dslr {
         let files = self.camera.capture(count, CAPTURE_TIMEOUT).map_err(error)?;
         split_capture(files)
     }
+
+    fn drives_focus(&self) -> bool {
+        true
+    }
+
+    fn drive_focus(&mut self, drive: FocusDrive) -> Result<()> {
+        if !self.live_view {
+            return Err(Error::Failed(t!("camera-live-view-off")));
+        }
+        // The camera only drives a lens whose focus switch is on AF.
+        if self.camera.get(Property::AfMode) == Ok(MANUAL_FOCUS) {
+            return Err(Error::Failed(t!("canon-lens-manual-focus")));
+        }
+        let step = |step| match step {
+            FocusStep::Small => edsdk::Step::Small,
+            FocusStep::Medium => edsdk::Step::Medium,
+            FocusStep::Large => edsdk::Step::Large,
+        };
+        let result = match drive {
+            FocusDrive::Near(s) => self.camera.drive_lens(edsdk::LensDrive::Near(step(s))),
+            FocusDrive::Far(s) => self.camera.drive_lens(edsdk::LensDrive::Far(step(s))),
+            FocusDrive::Auto(x, y) => self.camera.autofocus((x, y)),
+        };
+        result.map_err(error)
+    }
+}
+
+/// The settings to change on a Canon camera just opened, so that nothing the
+/// camera works out for itself changes the picture from frame to frame
+/// (C12): a white balance it works out is switched to a color temperature,
+/// the Auto picture style to Standard, and a drive mode that can take more
+/// than one picture, or waits for a self-timer, to single shooting, silent
+/// when it was silent. Only values the camera offers are picked.
+pub(super) fn steady(current: &CameraSettings, controls: &[Control]) -> Vec<(Setting, String)> {
+    let offered = |setting: Setting, value: &str| {
+        controls
+            .iter()
+            .any(|c| c.setting == setting && c.choices.iter().any(|v| v == value))
+    };
+    let mut changes = Vec::new();
+    if let Some(white) = current.get(Setting::WhiteBalance)
+        && AUTO_WHITE_BALANCES.contains(&white)
+    {
+        let steady = kelvin_label(STEADY_KELVIN);
+        if offered(Setting::WhiteBalance, &steady) {
+            changes.push((Setting::WhiteBalance, steady));
+        }
+    }
+    if current.get(Setting::PictureStyle) == Some(AUTO_PICTURE_STYLE)
+        && offered(Setting::PictureStyle, STANDARD_PICTURE_STYLE)
+    {
+        changes.push((Setting::PictureStyle, STANDARD_PICTURE_STYLE.to_owned()));
+    }
+    if let Some(drive) = current.get(Setting::DriveMode)
+        && !one_picture(drive)
+    {
+        let choices = controls
+            .iter()
+            .filter(|c| c.setting == Setting::DriveMode)
+            .flat_map(|c| c.choices.iter());
+        let mut single = None;
+        for choice in choices {
+            if silent(choice) == silent(drive) {
+                single = Some(choice);
+                break;
+            }
+            single.get_or_insert(choice);
+        }
+        if let Some(single) = single {
+            changes.push((Setting::DriveMode, single.clone()));
+        }
+    }
+    changes
+}
+
+/// Whether a drive mode takes one picture for each press of the shutter
+/// button, at once.
+pub(super) fn one_picture(drive_mode: &str) -> bool {
+    ONE_PICTURE_DRIVE_MODES.contains(&drive_mode)
+}
+
+fn silent(drive_mode: &str) -> bool {
+    drive_mode.starts_with("Silent")
 }
 
 /// Sorts the files of a capture into the JPEG and the RAW file (C4).
@@ -302,11 +469,10 @@ fn label(setting: Setting, code: u32) -> Option<&'static str> {
         Setting::ShutterSpeed => &SHUTTER_SPEEDS,
         Setting::Aperture => &APERTURES,
         Setting::Iso => &ISOS,
-        Setting::Resolution
-        | Setting::Gain
-        | Setting::WhiteBalance
-        | Setting::Focus
-        | Setting::FrameAveraging => &[],
+        Setting::WhiteBalance => &WHITE_BALANCES,
+        Setting::PictureStyle => &PICTURE_STYLES,
+        Setting::DriveMode => &DRIVE_MODES,
+        Setting::Resolution | Setting::Gain | Setting::Focus | Setting::FrameAveraging => &[],
     };
     table.iter().find(|(c, _)| *c == code).map(|(_, l)| *l)
 }
@@ -410,6 +576,80 @@ fn with_jpeg(quality: u32, available: &[u32]) -> Option<u32> {
         })
         .map(|(code, _)| code)
 }
+
+/// White balance presets, named as the camera names them. The color
+/// temperature (code 9) is offered as its values instead (CT1).
+pub(super) const WHITE_BALANCES: [(u32, &str); 19] = [
+    (0, "Auto"),
+    (23, "Auto: White priority"),
+    (1, "Daylight"),
+    (8, "Shade"),
+    (2, "Cloudy"),
+    (3, "Tungsten"),
+    (4, "Fluorescent"),
+    (5, "Flash"),
+    (6, "Custom"),
+    (15, "Custom 2"),
+    (16, "Custom 3"),
+    (18, "Custom 4"),
+    (19, "Custom 5"),
+    (10, "PC-1"),
+    (11, "PC-2"),
+    (12, "PC-3"),
+    (20, "PC-4"),
+    (21, "PC-5"),
+    (0xFFFF_FFFF, "Click"),
+];
+
+/// The white balances the camera works out for itself from the picture
+/// (C12).
+const AUTO_WHITE_BALANCES: [&str; 2] = ["Auto", "Auto: White priority"];
+
+pub(super) const PICTURE_STYLES: [(u32, &str); 14] = [
+    (0x87, "Auto"),
+    (0x81, "Standard"),
+    (0x82, "Portrait"),
+    (0x83, "Landscape"),
+    (0x88, "Fine Detail"),
+    (0x84, "Neutral"),
+    (0x85, "Faithful"),
+    (0x86, "Monochrome"),
+    (0x21, "User Def. 1"),
+    (0x22, "User Def. 2"),
+    (0x23, "User Def. 3"),
+    (0x41, "PC-1"),
+    (0x42, "PC-2"),
+    (0x43, "PC-3"),
+];
+
+/// The picture style that changes with what the camera sees, and the one it
+/// is switched to (C12).
+const AUTO_PICTURE_STYLE: &str = "Auto";
+const STANDARD_PICTURE_STYLE: &str = "Standard";
+
+pub(super) const DRIVE_MODES: [(u32, &str); 14] = [
+    (0x00, "Single shooting"),
+    (0x06, "Silent single shooting"),
+    (0x13, "Silent shutter: single shooting"),
+    (0x01, "Continuous shooting"),
+    (0x04, "High speed continuous"),
+    (0x05, "Low speed continuous"),
+    (0x12, "Super high speed continuous"),
+    (0x14, "Silent shutter: continuous"),
+    (0x15, "Silent shutter: high speed continuous"),
+    (0x16, "Silent shutter: low speed continuous"),
+    (0x10, "Self-timer: 10 sec"),
+    (0x11, "Self-timer: 2 sec"),
+    (0x07, "Self-timer: continuous"),
+    (0x02, "Video"),
+];
+
+/// The drive modes that take one picture for each capture, at once (C12).
+const ONE_PICTURE_DRIVE_MODES: [&str; 3] = [
+    "Single shooting",
+    "Silent single shooting",
+    "Silent shutter: single shooting",
+];
 
 /// Shutter speed codes. Each stop is 8, with thirds at 3 and 5 and half stops
 /// at 4.
@@ -736,6 +976,100 @@ mod tests {
         assert_eq!(capture.jpeg, [2]);
         assert_eq!(capture.raw, Some(("cr3".into(), vec![1])));
         assert!(split_capture(vec![file("IMG_0001.CR3", 1)]).is_err());
+    }
+
+    fn control(setting: Setting, choices: &[&str]) -> Control {
+        Control {
+            setting,
+            choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    fn current(values: &[(Setting, &str)]) -> CameraSettings {
+        let mut settings = CameraSettings::default();
+        for (setting, value) in values {
+            settings.set(*setting, Some((*value).to_owned()));
+        }
+        settings
+    }
+
+    /// C12: what the camera works out for itself is switched off.
+    #[test]
+    fn opened_cameras_hold_their_picture_steady() {
+        let controls = [
+            control(
+                Setting::WhiteBalance,
+                &["Auto", "Daylight", "5500 K", "5600 K"],
+            ),
+            control(Setting::PictureStyle, &["Auto", "Standard", "Neutral"]),
+            control(
+                Setting::DriveMode,
+                &["Single shooting", "Silent shutter: single shooting"],
+            ),
+        ];
+        let changes = steady(
+            &current(&[
+                (Setting::WhiteBalance, "Auto"),
+                (Setting::PictureStyle, "Auto"),
+                (Setting::DriveMode, "Silent shutter: continuous"),
+            ]),
+            &controls,
+        );
+        assert_eq!(
+            changes,
+            [
+                (Setting::WhiteBalance, "5600 K".to_owned()),
+                (Setting::PictureStyle, "Standard".to_owned()),
+                (
+                    Setting::DriveMode,
+                    "Silent shutter: single shooting".to_owned()
+                ),
+            ]
+        );
+        let changes = steady(
+            &current(&[(Setting::DriveMode, "Self-timer: 2 sec")]),
+            &controls,
+        );
+        assert_eq!(
+            changes,
+            [(Setting::DriveMode, "Single shooting".to_owned())]
+        );
+        // Settings the user picked are kept.
+        let kept = current(&[
+            (Setting::WhiteBalance, "Daylight"),
+            (Setting::PictureStyle, "Neutral"),
+            (Setting::DriveMode, "Single shooting"),
+        ]);
+        assert!(steady(&kept, &controls).is_empty());
+        // A color temperature the camera lacks is not picked.
+        let no_kelvin = [control(Setting::WhiteBalance, &["Auto", "Daylight"])];
+        let auto = current(&[(Setting::WhiteBalance, "Auto: White priority")]);
+        assert!(steady(&auto, &no_kelvin).is_empty());
+    }
+
+    #[test]
+    fn only_one_picture_drive_modes_are_offered() {
+        let choices = labeled(Setting::DriveMode, &[0x00, 0x01, 0x13, 0x11, 0x14]);
+        let offered: Vec<&str> = choices
+            .iter()
+            .map(|(l, _)| l.as_str())
+            .filter(|l| one_picture(l))
+            .collect();
+        assert_eq!(
+            offered,
+            ["Single shooting", "Silent shutter: single shooting"]
+        );
+    }
+
+    #[test]
+    fn white_balance_codes_are_named() {
+        assert_eq!(label(Setting::WhiteBalance, 1), Some("Daylight"));
+        assert_eq!(label(Setting::WhiteBalance, COLOR_TEMPERATURE), None);
+        assert_eq!(label(Setting::PictureStyle, 0x87), Some("Auto"));
+        let kelvins: Vec<u32> = KELVINS.step_by(KELVIN_STEP).collect();
+        assert_eq!(kelvins.first(), Some(&2800));
+        assert_eq!(kelvins.last(), Some(&10000));
+        assert!(kelvins.contains(&STEADY_KELVIN));
     }
 
     #[test]

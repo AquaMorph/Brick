@@ -35,6 +35,14 @@ pub fn live_view_frame(_camera: u64) -> Result<Option<Vec<u8>>> {
     Err(Error::NotInstalled)
 }
 
+pub fn drive_lens(_camera: u64, _drive: i32) -> Result<()> {
+    Err(Error::NotInstalled)
+}
+
+pub fn autofocus(_camera: u64, _point: (f32, f32)) -> Result<()> {
+    Err(Error::NotInstalled)
+}
+
 pub fn capture(_camera: u64, _files: usize, _timeout: Duration) -> Result<Vec<File>> {
     Err(Error::NotInstalled)
 }

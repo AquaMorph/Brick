@@ -8,7 +8,7 @@ use std::thread;
 
 use image::codecs::jpeg::JpegEncoder;
 
-use super::{Camera, CameraSettings, Capture, Control, Error, Frame, Result, Setting};
+use super::{Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, Result, Setting};
 
 /// How long to wait after a failed live view frame before asking again.
 const RETRY_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
@@ -29,13 +29,19 @@ pub enum Command {
     Capture {
         preview: bool,
     },
+    /// Moves the lens's focus (C13).
+    Focus(FocusDrive),
 }
 
 pub enum Event {
     Opened {
         controls: Vec<Control>,
         settings: CameraSettings,
+        /// Whether the lens's focus can be driven (C13).
+        focus: bool,
     },
+    /// The lens's focus was moved, or could not be.
+    Focused(Result<()>),
     Set {
         setting: Setting,
         value: String,
@@ -125,6 +131,7 @@ fn run(
     send(Event::Opened {
         controls: camera.controls(),
         settings: camera.settings(),
+        focus: camera.drives_focus(),
     });
 
     let mut live_view = false;
@@ -187,6 +194,12 @@ fn run(
                     settings,
                     preview,
                 });
+                lost
+            }
+            Some(Command::Focus(drive)) => {
+                let result = camera.drive_focus(drive);
+                let lost = disconnected(&result);
+                send(Event::Focused(result));
                 lost
             }
             None => match camera.live_view() {
@@ -304,6 +317,20 @@ mod tests {
         worker.send(Command::LiveView(true));
         assert!(matches!(next(&worker), Event::Lost(Error::Disconnected(_))));
         assert_eq!(worker.live_frame(0).map(|(seq, _)| seq), Some(3));
+    }
+
+    #[test]
+    fn focus_is_answered() {
+        let worker = Worker::spawn(
+            Box::new(|| Ok(Box::new(Unplugged { frames: 0 }) as Box<dyn Camera>)),
+            Arc::new(|| {}),
+        );
+        assert!(matches!(next(&worker), Event::Opened { focus: false, .. }));
+        worker.send(Command::Focus(FocusDrive::Auto(0.5, 0.5)));
+        assert!(matches!(
+            next(&worker),
+            Event::Focused(Err(Error::Failed(_)))
+        ));
     }
 
     #[test]
