@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:p><w:pPr><w:pStyle w:val="SceneHeading"/></w:pPr><w:r><w:t>INT. KITCHEN - NIGHT</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="Action"/></w:pPr><w:r><w:t xml:space="preserve">Ana opens </w:t></w:r><w:r><w:tab/><w:t>the fridge.</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="Character"/></w:pPr><w:r><w:t>ANA</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="Dialogue"/></w:pPr><w:r><w:t>In the fridge?</w:t><w:br/></w:r></w:p>
+<w:p><w:r><w:t>EXT. GARDEN - DAY</w:t></w:r></w:p>
+</w:body></w:document>

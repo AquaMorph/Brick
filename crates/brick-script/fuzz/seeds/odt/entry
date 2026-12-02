@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>
+<text:p text:style-name="Scene_20_Heading">INT. KITCHEN - NIGHT</text:p>
+<text:p text:style-name="Action">Ana opens<text:s text:c="2"/>the fridge.<text:tab/></text:p>
+<text:p text:style-name="Character">ANA</text:p>
+<text:p text:style-name="Dialogue">In the <text:span>fridge</text:span>?<text:line-break/></text:p>
+<text:h text:outline-level="1">EXT. GARDEN - DAY</text:h>
+</office:text></office:body></office:document-content>

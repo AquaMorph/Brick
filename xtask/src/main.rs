@@ -4,6 +4,7 @@ mod changelog;
 mod commit_msg;
 mod cross;
 mod edsdk;
+mod fuzz;
 mod licences;
 mod package;
 
@@ -25,6 +26,12 @@ tasks:
   edsdk [ZIP...]       Install the Canon EDSDK from its download archives into
                        edsdk/ (R10, B2). Without arguments, every EDSDK*.zip in
                        the workspace root is used. See docs/edsdk.md.
+  fuzz [--seconds N] [TARGET...]
+                       Fuzz the script importers (DT10), one target for each
+                       format, side by side for N seconds each (60 by
+                       default). Needs a nightly toolchain and cargo-fuzz:
+                       rustup toolchain install nightly
+                       cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so
                        commit messages are checked (B11).
   licences [--check]   List dependency licences and write the list of bundled
@@ -47,6 +54,7 @@ fn main() -> ExitCode {
         ["commit-msg", path] => commit_msg::run(path),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
+        ["fuzz", args @ ..] => fuzz::run(args),
         ["hooks"] => commit_msg::install(),
         ["licences"] => licences::run(false),
         ["licences", "--check"] => licences::run(true),

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+<Content>
+<Paragraph Number="1" Type="Scene Heading"><SceneProperties Length="1/8" Title=""><Summary><Paragraph><Text>Ana finds the brick.</Text></Paragraph></Summary></SceneProperties><Text>INT. KITCHEN - NIGHT</Text></Paragraph>
+<Paragraph Type="Action"><Text>Ana opens </Text><Text Style="Bold">the fridge</Text><Text>.</Text></Paragraph>
+<Paragraph Type="Character"><Text>ANA</Text></Paragraph>
+<Paragraph Type="Parenthetical"><Text>(whispering)</Text></Paragraph>
+<Paragraph Type="Dialogue"><Text>In the fridge?</Text></Paragraph>
+<Paragraph Type="Transition"><Text>CUT TO:</Text></Paragraph>
+<Paragraph Number="2A" Type="Scene Heading"><Text>EXT. GARDEN &amp; SHED - DAY</Text></Paragraph>
+</Content>
+</FinalDraft>

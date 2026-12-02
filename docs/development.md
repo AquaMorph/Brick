@@ -68,6 +68,7 @@ DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10)
 | `crates/brick-avfoundation` | Safe wrapper around AVFoundation for macOS webcams. |
 | `crates/brick-mediafoundation` | Safe wrapper around Media Foundation for Windows webcams. |
 | `crates/brick-edsdk` | Safe wrapper around the Canon EDSDK, built empty when the SDK is not installed. |
+| `crates/brick-script` | Reading film scripts (DT10), apart from the program so it can be fuzzed (`fuzz/`, B12). |
 | `crates/brick/locales` | Translation files (L2). All user visible text lives here, never in code (L1). |
 | `xtask` | Development tasks, run with `cargo xtask <task>` (B1). |
 | `docs` | The specification (`program.md`), commit conventions, and EDSDK setup. |
@@ -85,6 +86,7 @@ Run `cargo xtask` with no arguments to list them.
 | `cargo xtask edsdk [ZIP...]` | Installs the Canon EDSDK ([edsdk.md](edsdk.md)). |
 | `cargo xtask package [FORMAT...]` | Builds the installers for this platform into `dist/`. The tools each platform needs are listed in the [packaging guide](packaging.md). |
 | `cargo xtask changelog` | Prints the release notes since the previous version tag (B10). |
+| `cargo xtask fuzz [--seconds N] [TARGET...]` | Fuzzes the script importers, a target for each format (B12). See [Fuzzing](#fuzzing). |
 
 ## Checks
 
@@ -107,6 +109,19 @@ cargo +1.95 check --workspace --all-targets --locked
 `cargo xtask cross` matters because platform backends are compiled in or out with `#[cfg(target_os = ...)]`. Code used only from a backend for one platform becomes dead code on the others and fails their build, even though the host checks pass.
 
 New behavior needs tests. Use the simulated camera to test camera paths. Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
+
+## Fuzzing
+
+The script importers (DT10) read files made by other programs, so a malformed file must only fail the import, never panic (B12). Each format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, which needs a nightly toolchain:
+
+```sh
+rustup toolchain install nightly
+cargo install cargo-fuzz
+cargo xtask fuzz                         # every target, a minute each
+cargo xtask fuzz --seconds 600 pdf docx  # longer, on some targets
+```
+
+Targets run side by side and log to `crates/brick-script/fuzz/logs/`. Inputs that reach new code are kept in `corpus/<target>/`, so later runs carry on from them, and start from the seed scripts in `seeds/<target>/`. The targets for zip based formats (`docx`, `odt`, `fadein`, `highland`, `celtx`) read the first byte of an input as a flag: even, the rest is the archive; odd, the rest is the file inside one, so the fuzzer reaches the XML as well as the archive. An input a target fails on is saved in `artifacts/<target>/`; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, fix it, and add it as a test in `crates/brick-script/src/tests.rs`.
 
 ## Logs and Settings
 

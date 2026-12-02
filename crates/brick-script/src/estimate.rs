@@ -131,7 +131,7 @@ pub fn format_pages(eighths: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::script::Element;
+    use crate::Element;
 
     fn scene(body: &[(ElementKind, &str)]) -> ScriptScene {
         let mut scene = ScriptScene::new(None, "INT. KITCHEN - NIGHT".into());

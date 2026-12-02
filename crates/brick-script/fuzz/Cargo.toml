@@ -1,0 +1,107 @@
+# Fuzz targets for the script importers (DT10), one for each format. A script
+# comes from outside the program, so no file may make reading it panic, hang,
+# or run out of memory. Run them with `cargo xtask fuzz`, which needs a
+# nightly toolchain and `cargo install cargo-fuzz`.
+
+[package]
+name = "brick-script-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+brick-script = { path = ".." }
+libfuzzer-sys = "0.4.13"
+zip = { version = "9.8.2", default-features = false }
+
+# Not part of the Brick workspace: it builds only on nightly with the
+# fuzzer's instrumentation.
+[workspace]
+
+[[bin]]
+name = "fountain"
+path = "fuzz_targets/fountain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "txt"
+path = "fuzz_targets/txt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fdx"
+path = "fuzz_targets/fdx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "osf"
+path = "fuzz_targets/osf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fadein"
+path = "fuzz_targets/fadein.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "highland"
+path = "fuzz_targets/highland.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "celtx"
+path = "fuzz_targets/celtx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "docx"
+path = "fuzz_targets/docx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "odt"
+path = "fuzz_targets/odt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rtf"
+path = "fuzz_targets/rtf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf"
+path = "fuzz_targets/pdf.rs"
+test = false
+doc = false
+bench = false

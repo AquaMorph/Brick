@@ -1,0 +1,18 @@
+[package]
+name = "brick-script"
+description = "Reading the scenes of film scripts for Brick"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pdf-extract = "0.12.1"
+quick-xml = "0.41.0"
+serde = { version = "1.0.229", features = ["derive"] }
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true

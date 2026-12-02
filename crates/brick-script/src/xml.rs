@@ -27,7 +27,7 @@ fn nodes(xml: &str) -> Result<Vec<Node>> {
     loop {
         let event = reader
             .read_event()
-            .map_err(|e| Error::Unreadable(e.to_string()))?;
+            .map_err(|e| Error::Malformed(e.to_string()))?;
         match event {
             Event::Start(e) => nodes.push(start(&e)),
             Event::Empty(e) => {
@@ -43,12 +43,12 @@ fn nodes(xml: &str) -> Result<Vec<Node>> {
             }),
             Event::Text(e) => nodes.push(Node::Text(
                 e.decode()
-                    .map_err(|e| Error::Unreadable(e.to_string()))?
+                    .map_err(|e| Error::Malformed(e.to_string()))?
                     .into_owned(),
             )),
             Event::CData(e) => nodes.push(Node::Text(
                 e.decode()
-                    .map_err(|e| Error::Unreadable(e.to_string()))?
+                    .map_err(|e| Error::Malformed(e.to_string()))?
                     .into_owned(),
             )),
             Event::GeneralRef(e) => {
@@ -351,8 +351,11 @@ pub fn html_text(html: &str) -> String {
     let mut rest = html;
     while let Some(open) = rest.find('<') {
         out.push_str(&decode_entities(&rest[..open]));
-        let tag_end = rest[open..].find('>').map_or(rest.len(), |e| open + e + 1);
-        let tag = &rest[open + 1..tag_end.saturating_sub(1).max(open + 1)];
+        // A tag left open runs to the end of the page.
+        let (tag, tag_end) = match rest[open + 1..].find('>') {
+            Some(close) => (&rest[open + 1..open + 1 + close], open + close + 2),
+            None => (&rest[open + 1..], rest.len()),
+        };
         let name: String = tag
             .trim_start_matches('/')
             .chars()
@@ -362,7 +365,8 @@ pub fn html_text(html: &str) -> String {
         rest = &rest[tag_end..];
         if (name == "script" || name == "style") && !tag.starts_with('/') {
             let close = format!("</{name}");
-            let end = rest.to_lowercase().find(&close).unwrap_or(rest.len());
+            // Only ASCII is folded, so byte positions stay those of `rest`.
+            let end = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
             rest = &rest[end..];
         } else if BLOCKS.contains(&name.as_str()) {
             out.push('\n');

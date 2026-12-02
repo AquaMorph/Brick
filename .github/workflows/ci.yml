@@ -71,6 +71,32 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
 
+  # B12: fuzz each script importer briefly, so a change that lets a script
+  # panic, hang, or run out of memory fails CI.
+  fuzz:
+    name: Fuzz script importers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/brick-script/fuzz
+      - run: cargo xtask fuzz --seconds 30
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-failures
+          path: |
+            crates/brick-script/fuzz/artifacts
+            crates/brick-script/fuzz/logs
+
   # B6: build the Linux packages, on the oldest supported Ubuntu so they run
   # on distributions with an older C library.
   package-linux:
