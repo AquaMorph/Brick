@@ -26,4 +26,4 @@ Mark a breaking change with `!` after the type or scope, for example `feat(proje
 
 ## Checking
 
-Run `cargo xtask hooks` once in a clone to turn on the `commit-msg` hook, which rejects a commit message that does not follow these rules or credits an AI assistant as a co-author (B11). Code in backticks may use upper case.
+Run `cargo xtask hooks` once in a clone to turn on the `commit-msg` hook, which rejects a commit message that does not follow these rules or credits an AI assistant as a co-author (B11). Brick does not build from a clone until the hook is on. Code in backticks may use upper case.

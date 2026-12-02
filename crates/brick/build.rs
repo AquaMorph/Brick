@@ -5,13 +5,18 @@
 //! On macOS it also embeds an `Info.plist` in the program, so the menu bar
 //! names the application "Brick" rather than the executable's name when it
 //! runs outside an app bundle.
+//!
+//! In a git clone it also refuses to build until the `commit-msg` hook is
+//! turned on (B11).
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    require_hooks();
     println!("cargo::rerun-if-env-changed=DEP_EDSDK_DIR");
     println!("cargo::rerun-if-env-changed=BRICK_EDSDK_RPATH");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -97,5 +102,46 @@ fn copy_dlls(sdk: &Path) {
                 }
             }
         }
+    }
+}
+
+/// Fails the build in a git clone whose `commit-msg` hook is not turned on, so
+/// no commit skips the checks in `docs/commits.md` (B11). Builds outside a
+/// clone, such as from a source archive, and CI (B3), which commits nothing,
+/// are not checked.
+fn require_hooks() {
+    println!("cargo::rerun-if-env-changed=CI");
+    if env::var_os("CI").is_some_and(|ci| !ci.is_empty() && ci != "false") {
+        return;
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // `.git` is a directory in a clone and a file in a linked worktree.
+    if !root.join(".git").exists() {
+        return;
+    }
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    // The hooks path is kept in the config shared by every worktree.
+    if let Some(common) = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        println!("cargo::rerun-if-changed={common}/config");
+    }
+    let hooks = git(&["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    let expected = root.join(".githooks");
+    let on = !hooks.is_empty()
+        && fs::canonicalize(root.join(&hooks)).ok() == fs::canonicalize(&expected).ok();
+    if !on {
+        println!(
+            "cargo::error=the git hooks in .githooks/ are not turned on for this clone, so \
+             commit messages are not checked (docs/commits.md, B11). Run `cargo xtask hooks` \
+             and build again."
+        );
     }
 }
