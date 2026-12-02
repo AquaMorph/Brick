@@ -15,6 +15,7 @@ mod camera;
 mod cinematography;
 mod controls;
 mod countdown;
+mod develop;
 mod difference;
 mod direct;
 mod export;
@@ -29,6 +30,7 @@ mod picker;
 mod project;
 mod project_dialog;
 mod project_settings;
+mod raw;
 mod scopes;
 mod script;
 mod script_view;
@@ -47,6 +49,8 @@ use project::{FrameRate, Project};
 pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 
 fn main() -> eframe::Result {
+    // A copy of the program started only to develop a RAW file (EX10).
+    develop::run_if_asked();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(t!("app-name"))

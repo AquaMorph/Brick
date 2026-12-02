@@ -54,8 +54,11 @@
         <File Source="$(var.License)" Name="LICENSE.txt" />
       </Component>
       <?ifdef Edsdk ?>
-      <!-- Windows loads DLLs from beside the program (B2). -->
-      <Files Include="$(var.Edsdk)\*.dll" />
+      <!-- Windows loads DLLs from beside the program (B2). The EDSDK for
+           RAW Develop keeps its RAW engine in folders beside its DLLs. -->
+      <Files Include="$(var.Edsdk)\**">
+        <Exclude Files="$(var.Edsdk)\*.lib" />
+      </Files>
       <?endif?>
       <?ifdef EdsdkNotice ?>
       <Component>

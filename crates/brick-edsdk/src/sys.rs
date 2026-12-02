@@ -56,6 +56,25 @@ pub struct EdsSize {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EdsRect {
+    pub point: EdsPoint,
+    pub size: EdsSize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EdsImageInfo {
+    pub width: u32,
+    pub height: u32,
+    pub num_of_components: u32,
+    pub component_depth: u32,
+    pub effective_rect: EdsRect,
+    pub reserved1: u32,
+    pub reserved2: u32,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EdsCapacity {
     pub number_of_free_clusters: i32,
@@ -70,6 +89,8 @@ const _: () = {
     assert!(size_of::<EdsCapacity>() == 12);
     assert!(size_of::<EdsPoint>() == 8);
     assert!(size_of::<EdsSize>() == 8);
+    assert!(size_of::<EdsRect>() == 16);
+    assert!(size_of::<EdsImageInfo>() == 40);
 };
 
 pub type EdsObjectEventHandler =
@@ -79,6 +100,7 @@ pub type EdsStateEventHandler =
 
 // Errors.
 pub const ERR_OK: EdsError = 0x0000_0000;
+pub const ERR_FILE_NOT_FOUND: EdsError = 0x0000_0022;
 pub const ERR_DEVICE_NOT_FOUND: EdsError = 0x0000_0080;
 pub const ERR_DEVICE_BUSY: EdsError = 0x0000_0081;
 pub const ERR_DEVICE_INVALID: EdsError = 0x0000_0082;
@@ -90,12 +112,21 @@ pub const ERR_OBJECT_NOTREADY: EdsError = 0x0000_A102;
 
 // Properties.
 pub const PROP_SAVE_TO: EdsPropertyId = 0x0000_000b;
+pub const PROP_ORIENTATION: EdsPropertyId = 0x0000_0102;
 pub const PROP_EVF_OUTPUT_DEVICE: EdsPropertyId = 0x0000_0500;
 pub const PROP_EVF_MODE: EdsPropertyId = 0x0000_0501;
 pub const PROP_EVF_ZOOM_POSITION: EdsPropertyId = 0x0000_0508;
 pub const PROP_EVF_COORDINATE_SYSTEM: EdsPropertyId = 0x0000_0540;
 
 pub const SAVE_TO_HOST: u32 = 2;
+
+// Image sources (`EdsImageSource`) and output types (`EdsTargetImageType`).
+pub const IMAGE_SRC_RAW_FULL_VIEW: u32 = 4;
+
+// Opening files (`EdsFileCreateDisposition`, `EdsAccess`).
+pub const FILE_OPEN_EXISTING: u32 = 2;
+pub const ACCESS_READ: u32 = 0;
+pub const TARGET_IMAGE_TYPE_RGB: u32 = 9;
 
 // Commands.
 pub const COMMAND_EXTEND_SHUT_DOWN_TIMER: u32 = 0x0000_0001;
@@ -154,6 +185,22 @@ unsafe extern "system" {
     pub fn EdsCreateMemoryStream(size: u64, stream: *mut EdsBaseRef) -> EdsError;
     pub fn EdsGetPointer(stream: EdsBaseRef, pointer: *mut *mut c_void) -> EdsError;
     pub fn EdsGetLength(stream: EdsBaseRef, length: *mut u64) -> EdsError;
+    pub fn EdsCreateFileStream(
+        path: *const std::ffi::c_char,
+        disposition: u32,
+        access: u32,
+        stream: *mut EdsBaseRef,
+    ) -> EdsError;
+    pub fn EdsCreateImageRef(stream: EdsBaseRef, image: *mut EdsBaseRef) -> EdsError;
+    pub fn EdsGetImageInfo(image: EdsBaseRef, source: u32, info: *mut EdsImageInfo) -> EdsError;
+    pub fn EdsGetImage(
+        image: EdsBaseRef,
+        source: u32,
+        kind: u32,
+        source_rect: EdsRect,
+        size: EdsSize,
+        stream: EdsBaseRef,
+    ) -> EdsError;
     pub fn EdsCreateEvfImageRef(stream: EdsBaseRef, image: *mut EdsBaseRef) -> EdsError;
     pub fn EdsDownloadEvfImage(camera: EdsBaseRef, image: EdsBaseRef) -> EdsError;
     pub fn EdsSetObjectEventHandler(

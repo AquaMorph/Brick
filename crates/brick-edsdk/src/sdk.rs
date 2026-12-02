@@ -19,14 +19,15 @@
 //!   handlers are removed again when the camera is closed.
 
 use std::collections::HashMap;
-use std::ffi::c_void;
+use std::ffi::{CString, c_void};
+use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::sys::{self, EdsBaseRef, EdsError};
-use crate::{DeviceInfo, Error, File, Result};
+use crate::{DeviceInfo, Error, File, Picture, Result};
 
 /// How often camera events are collected while nothing else is happening.
 const EVENT_INTERVAL: Duration = Duration::from_millis(50);
@@ -614,6 +615,68 @@ fn download(item: &Ref) -> Result<File> {
     }
 }
 
+/// Develops a RAW file the way the camera would, with the settings it was
+/// taken with, into 8 bit RGB.
+fn develop_raw(path: &Path) -> Result<Picture> {
+    let path = path_string(path)?;
+    // SAFETY: `path` is a NUL terminated string that outlives the call, and
+    // the file is only opened for reading.
+    let stream = create(|out| unsafe {
+        sys::EdsCreateFileStream(
+            path.as_ptr(),
+            sys::FILE_OPEN_EXISTING,
+            sys::ACCESS_READ,
+            out,
+        )
+    })?;
+    // SAFETY: The stream is alive.
+    let image = create(|out| unsafe { sys::EdsCreateImageRef(stream.0, out) })?;
+    let mut info = sys::EdsImageInfo::default();
+    // SAFETY: The image is alive and `info` is the struct the call fills.
+    check(unsafe { sys::EdsGetImageInfo(image.0, sys::IMAGE_SRC_RAW_FULL_VIEW, &mut info) })?;
+    let width = i32::try_from(info.width).map_err(|_| Error::Sdk(sys::ERR_DEVICE_INVALID))?;
+    let height = i32::try_from(info.height).map_err(|_| Error::Sdk(sys::ERR_DEVICE_INVALID))?;
+    let size = sys::EdsSize { width, height };
+    let whole = sys::EdsRect {
+        point: sys::EdsPoint::default(),
+        size,
+    };
+    // SAFETY: A size of zero makes a stream that grows as needed.
+    let out = create(|out| unsafe { sys::EdsCreateMemoryStream(0, out) })?;
+    // SAFETY: The image and the output stream are alive, and the whole
+    // image is asked for at its own size.
+    check(unsafe {
+        sys::EdsGetImage(
+            image.0,
+            sys::IMAGE_SRC_RAW_FULL_VIEW,
+            sys::TARGET_IMAGE_TYPE_RGB,
+            whole,
+            size,
+            out.0,
+        )
+    })?;
+    let rgb = read_stream(&out)?;
+    // The picture is as the sensor saw it; how to turn it upright is a
+    // property of the image, 1 when it is upright already.
+    let orientation = get_data::<u32>(&image, sys::PROP_ORIENTATION).unwrap_or(1);
+    if rgb.len() != info.width as usize * info.height as usize * 3 {
+        return Err(Error::Sdk(sys::ERR_DEVICE_INVALID));
+    }
+    Ok(Picture {
+        width: info.width,
+        height: info.height,
+        rgb,
+        orientation,
+    })
+}
+
+/// A path as the SDK takes it: the bytes of the path, NUL terminated. The
+/// SDK cannot open a path that is not valid Unicode.
+fn path_string(path: &Path) -> Result<CString> {
+    let text = path.to_str().ok_or(Error::Sdk(sys::ERR_FILE_NOT_FOUND))?;
+    CString::new(text).map_err(|_| Error::Sdk(sys::ERR_FILE_NOT_FOUND))
+}
+
 /// Reads a property of an SDK object that is a fixed size struct, such as
 /// `EdsSize`.
 fn get_data<T: Copy + Default>(object: &Ref, property: u32) -> Result<T> {
@@ -772,4 +835,9 @@ pub fn autofocus(camera: u64, point: (f32, f32)) -> Result<()> {
 
 pub fn capture(camera: u64, files: usize, timeout: Duration) -> Result<Vec<File>> {
     call(move |state| state.camera(camera)?.capture(files, timeout))
+}
+
+pub fn develop(path: &Path) -> Result<Picture> {
+    let path = path.to_owned();
+    call(move |_| develop_raw(&path))
 }

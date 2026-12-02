@@ -112,13 +112,11 @@ struct Dslr {
 impl Dslr {
     fn open(camera: edsdk::Camera) -> Result<Self> {
         let qualities = camera.choices(Property::ImageQuality).unwrap_or_default();
-        let quality = camera.get(Property::ImageQuality).map_err(error)?;
-        if jpeg(quality).is_none()
-            && let Some(with_jpeg) = with_jpeg(quality, &qualities)
-        {
-            camera
-                .set(Property::ImageQuality, with_jpeg)
-                .map_err(error)?;
+        // C4: the final image starts as the default RAW, saved with a JPEG
+        // of about 2K beside it. A camera that refuses keeps its own, and a
+        // capture says so if that saves neither RAW nor JPEG.
+        if let Some((_, default)) = finals(&qualities).first() {
+            let _ = camera.set(Property::ImageQuality, *default);
         }
 
         let mut controls = Vec::new();
@@ -171,14 +169,12 @@ impl Dslr {
 impl Camera for Dslr {
     fn controls(&self) -> Vec<Control> {
         let mut controls = Vec::new();
-        if let Ok(quality) = self.quality() {
-            let resolutions = resolutions(quality, &self.qualities);
-            if !resolutions.is_empty() {
-                controls.push(Control {
-                    setting: Setting::Resolution,
-                    choices: resolutions.into_iter().map(|(label, _)| label).collect(),
-                });
-            }
+        let finals = finals(&self.qualities);
+        if !finals.is_empty() {
+            controls.push(Control {
+                setting: Setting::Resolution,
+                choices: finals.into_iter().map(|(label, _)| label).collect(),
+            });
         }
         controls.extend(self.controls.iter().map(|c| Control {
             setting: c.setting,
@@ -204,8 +200,7 @@ impl Camera for Dslr {
     fn settings(&self) -> CameraSettings {
         let mut settings = CameraSettings::default();
         if let Ok(quality) = self.quality() {
-            let size = jpeg(quality).and_then(|image| size_label(image.size));
-            settings.set(Setting::Resolution, size.map(str::to_owned));
+            settings.set(Setting::Resolution, final_label(quality));
         }
         for control in &self.controls {
             let value = self.camera.get(control.property).ok();
@@ -236,8 +231,7 @@ impl Camera for Dslr {
             ))
         };
         if setting == Setting::Resolution {
-            let quality = self.quality()?;
-            let code = resolutions(quality, &self.qualities)
+            let code = finals(&self.qualities)
                 .into_iter()
                 .find(|(label, _)| label == value)
                 .map(|(_, code)| code)
@@ -324,8 +318,8 @@ impl Camera for Dslr {
 
     fn capture(&mut self) -> Result<Capture> {
         let quality = self.quality()?;
-        if jpeg(quality).is_none() {
-            return Err(Error::Failed(t!("camera-no-jpeg-quality")));
+        if final_label(quality).is_none() {
+            return Err(Error::Failed(t!("camera-no-final-quality")));
         }
         let count = images(quality).iter().flatten().count();
         let files = self.camera.capture(count, CAPTURE_TIMEOUT).map_err(error)?;
@@ -416,7 +410,8 @@ fn silent(drive_mode: &str) -> bool {
     drive_mode.starts_with("Silent")
 }
 
-/// Sorts the files of a capture into the JPEG and the RAW file (C4).
+/// Sorts the files of a capture into its final image and the JPEG beside a
+/// RAW file (C4).
 fn split_capture(files: Vec<edsdk::File>) -> Result<Capture> {
     let mut jpeg = None;
     let mut raw = None;
@@ -432,8 +427,11 @@ fn split_capture(files: Vec<edsdk::File>) -> Result<Capture> {
             raw = Some((extension, file.data));
         }
     }
-    let jpeg = jpeg.ok_or_else(|| Error::Failed(t!("camera-no-jpeg")))?;
-    Ok(Capture { jpeg, raw })
+    match (raw, jpeg) {
+        (Some((extension, raw)), jpeg) => Capture::from_raw(&extension, raw, jpeg),
+        (None, Some(jpeg)) => Capture::from_jpeg(jpeg),
+        (None, None) => Err(Error::Failed(t!("camera-no-image"))),
+    }
 }
 
 fn error(e: edsdk::Error) -> Error {
@@ -547,48 +545,97 @@ pub(super) fn size_label(size: u32) -> Option<&'static str> {
     })
 }
 
-/// The JPEG sizes the camera can save alongside the same RAW file as
-/// `quality`, with the image quality for each, in the camera's order. The
-/// best compression of each size is used.
-fn resolutions(quality: u32, available: &[u32]) -> Vec<(String, u32)> {
-    let mut resolutions: Vec<(String, u32)> = Vec::new();
-    for code in available {
-        if raw(*code) != raw(quality) {
-            continue;
-        }
-        let Some(image) = jpeg(*code) else {
-            continue;
-        };
-        let Some(label) = size_label(image.size) else {
-            continue;
-        };
-        match resolutions.iter_mut().find(|(l, _)| l == label) {
-            Some(existing) => {
-                let better = jpeg(existing.1).is_none_or(|e| image.compression > e.compression);
-                if better {
-                    existing.1 = *code;
-                }
-            }
-            None => resolutions.push((label.to_owned(), *code)),
-        }
-    }
-    resolutions
+/// The label of a RAW image, as Canon names its RAW image qualities (C10).
+fn raw_label(image: Image) -> Option<&'static str> {
+    Some(match (image.size, image.compression) {
+        (0, COMPRESSION_COMPACT) => "C-RAW",
+        (0, _) => "RAW",
+        (1, _) => "M-RAW",
+        (2, _) => "S-RAW",
+        _ => return None,
+    })
 }
 
-/// The image quality to switch to when `quality` saves no JPEG: the largest,
-/// finest JPEG, with the same RAW file when the camera allows it.
-fn with_jpeg(quality: u32, available: &[u32]) -> Option<u32> {
-    available
+/// The label of the final image an image quality code saves (C10): its RAW
+/// image, or its JPEG when it saves no RAW. A code that saves neither, such
+/// as HEIF, has none.
+fn final_label(quality: u32) -> Option<String> {
+    match raw(quality) {
+        Some(image) => raw_label(image).map(str::to_owned),
+        None => jpeg(quality)
+            .and_then(|image| size_label(image.size))
+            .map(|size| format!("JPEG {size}")),
+    }
+}
+
+/// How well a JPEG size suits the preview beside a RAW image: the sizes
+/// that are usually about 2K come first (C4).
+fn preview_rank(size: u32) -> usize {
+    PREVIEW_SIZES
         .iter()
-        .filter_map(|code| Some((*code, jpeg(*code)?)))
-        .max_by_key(|(code, image)| {
-            (
-                raw(*code) == raw(quality),
-                image.size == 0,
-                image.compression,
-            )
-        })
-        .map(|(code, _)| code)
+        .position(|s| *s == size)
+        .unwrap_or(PREVIEW_SIZES.len())
+}
+
+/// JPEG sizes by their Canon size code in the order they are picked for the
+/// preview beside a RAW image: Small 2, Small, Small 1, Medium 2, Medium,
+/// Medium 1, Large, and Small 3, which is far smaller than 2K (C4).
+const PREVIEW_SIZES: [u32; 8] = [15, 2, 14, 6, 1, 5, 0, 16];
+
+/// The compression of a compact RAW image, C-RAW.
+const COMPRESSION_COMPACT: u32 = 3;
+
+/// The final images the camera can save, each with the image quality code
+/// to set for it (C10): the RAW images, largest and least compressed first,
+/// then the JPEG sizes in the camera's order. A RAW image is set with the
+/// JPEG beside it best suited to the preview, or alone when the camera
+/// saves no JPEG with it (C4). A JPEG size is set alone, at its finest
+/// compression.
+fn finals(available: &[u32]) -> Vec<(String, u32)> {
+    let mut raws: Vec<(Image, String, u32)> = Vec::new();
+    let mut jpegs: Vec<(String, u32)> = Vec::new();
+    for &code in available {
+        let [first, second] = images(code);
+        let Some(label) = final_label(code) else {
+            continue;
+        };
+        if let Some(image) = raw(code) {
+            // A RAW with anything but a JPEG beside it is never picked.
+            let beside = jpeg(code);
+            if first.is_some() && second.is_some() && beside.is_none() {
+                continue;
+            }
+            // The JPEG beside it: better suited first, then finer.
+            let key = |code: u32| {
+                jpeg(code).map_or((PREVIEW_SIZES.len() + 1, 0), |j| {
+                    (preview_rank(j.size), u32::MAX - j.compression)
+                })
+            };
+            match raws.iter_mut().find(|(i, _, _)| *i == image) {
+                Some(existing) => {
+                    if key(code) < key(existing.2) {
+                        existing.2 = code;
+                    }
+                }
+                None => raws.push((image, label, code)),
+            }
+        } else if second.is_none() {
+            let compression = first.map_or(0, |i| i.compression);
+            match jpegs.iter_mut().find(|(l, _)| *l == label) {
+                Some(existing) => {
+                    if jpeg(existing.1).is_none_or(|e| compression > e.compression) {
+                        existing.1 = code;
+                    }
+                }
+                None => jpegs.push((label, code)),
+            }
+        }
+    }
+    raws.sort_by_key(|(image, _, _)| (image.size, u32::MAX - image.compression));
+    raws.into_iter()
+        .map(|(_, label, code)| (label, code))
+        .chain(jpegs)
+        .collect()
 }
 
 /// White balance presets, named as the camera names them. The color
@@ -936,60 +983,110 @@ mod tests {
         assert_ne!(raw(RAW_LARGE_FINE), raw(CRAW_LARGE_FINE));
     }
 
+    const RAW_SMALL_2_FINE: u32 = 0x0064_0F13;
+    const RAW_SMALL_2_NORMAL: u32 = 0x0064_0F12;
+    const CRAW: u32 = 0x0063_FF0F;
+    const MRAW: u32 = 0x0164_FF0F;
+    const RAW_HEIF: u32 = 0x0064_0080;
+
+    /// C10: RAW images come first, largest and least compressed first, then
+    /// the JPEG sizes, each once.
     #[test]
-    fn resolutions_keep_the_raw_setting() {
+    fn finals_offer_raw_then_jpeg() {
         let available = [
             LARGE_NORMAL,
             LARGE_FINE,
             MEDIUM_FINE,
             SMALL_1_FINE,
-            RAW,
-            RAW_LARGE_FINE,
-            RAW_MEDIUM_FINE,
+            MRAW,
             CRAW_LARGE_FINE,
-        ];
-        assert_eq!(
-            resolutions(LARGE_NORMAL, &available),
-            [
-                ("Large".to_owned(), LARGE_FINE),
-                ("Medium".to_owned(), MEDIUM_FINE),
-                ("Small 1".to_owned(), SMALL_1_FINE),
-            ]
-        );
-        assert_eq!(
-            resolutions(RAW_LARGE_FINE, &available),
-            [
-                ("Large".to_owned(), RAW_LARGE_FINE),
-                ("Medium".to_owned(), RAW_MEDIUM_FINE),
-            ]
-        );
-    }
-
-    #[test]
-    fn cameras_saving_no_jpeg_get_one() {
-        let available = [
-            LARGE_FINE,
-            MEDIUM_FINE,
             RAW,
-            RAW_MEDIUM_FINE,
             RAW_LARGE_FINE,
+            RAW_MEDIUM_FINE,
+            HEIF_LARGE,
         ];
-        assert_eq!(with_jpeg(RAW, &available), Some(RAW_LARGE_FINE));
-        assert_eq!(with_jpeg(HEIF_LARGE, &available), Some(LARGE_FINE));
-        assert_eq!(with_jpeg(RAW, &[RAW, HEIF_LARGE]), None);
+        let labels: Vec<String> = finals(&available).into_iter().map(|(l, _)| l).collect();
+        assert_eq!(
+            labels,
+            [
+                "RAW",
+                "C-RAW",
+                "M-RAW",
+                "JPEG Large",
+                "JPEG Medium",
+                "JPEG Small 1"
+            ]
+        );
+        let code = |label: &str| {
+            finals(&available)
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, code)| code)
+        };
+        assert_eq!(code("JPEG Large"), Some(LARGE_FINE));
+        assert_eq!(code("M-RAW"), Some(MRAW));
+        assert_eq!(final_label(HEIF_LARGE), None);
+        assert_eq!(final_label(RAW_MEDIUM_FINE).as_deref(), Some("RAW"));
+        assert_eq!(final_label(MEDIUM_FINE).as_deref(), Some("JPEG Medium"));
+    }
+
+    /// C4: a RAW image is saved with the JPEG best suited to the preview,
+    /// and alone when the camera saves none with it.
+    #[test]
+    fn raw_finals_save_a_preview_jpeg() {
+        let available = [
+            RAW,
+            RAW_LARGE_FINE,
+            RAW_SMALL_2_NORMAL,
+            RAW_MEDIUM_FINE,
+            RAW_SMALL_2_FINE,
+            RAW_HEIF,
+            CRAW,
+        ];
+        let finals = finals(&available);
+        assert_eq!(finals[0], ("RAW".to_owned(), RAW_SMALL_2_FINE));
+        assert_eq!(finals[1], ("C-RAW".to_owned(), CRAW));
+        assert_eq!(super::finals(&[RAW, RAW_HEIF]), [("RAW".to_owned(), RAW)]);
+        assert_eq!(
+            super::finals(&[RAW_LARGE_FINE, RAW_MEDIUM_FINE]),
+            [("RAW".to_owned(), RAW_MEDIUM_FINE)]
+        );
+    }
+
+    fn jpeg_file(width: u32, height: u32) -> Vec<u8> {
+        let image = image::RgbImage::new(width, height);
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut out))
+            .encode_image(&image)
+            .unwrap();
+        out
     }
 
     #[test]
-    fn captures_split_into_jpeg_and_raw() {
-        let file = |name: &str, data: u8| edsdk::File {
+    fn captures_split_into_final_image_and_preview() {
+        let file = |name: &str, data: Vec<u8>| edsdk::File {
             name: name.into(),
-            data: vec![data],
+            data,
         };
-        let capture =
-            split_capture(vec![file("IMG_0001.CR3", 1), file("IMG_0001.JPG", 2)]).unwrap();
-        assert_eq!(capture.jpeg, [2]);
-        assert_eq!(capture.raw, Some(("cr3".into(), vec![1])));
-        assert!(split_capture(vec![file("IMG_0001.CR3", 1)]).is_err());
+        let preview = jpeg_file(32, 24);
+        let raw = crate::raw::cr3(&jpeg_file(64, 48), b"sensor");
+        let capture = split_capture(vec![
+            file("IMG_0001.CR3", raw.clone()),
+            file("IMG_0001.JPG", preview.clone()),
+        ])
+        .unwrap();
+        assert_eq!(capture.full.extension, "cr3");
+        assert_eq!(capture.full.data, raw);
+        assert_eq!(capture.high_res, preview);
+
+        let capture = split_capture(vec![file("IMG_0001.JPG", preview.clone())]).unwrap();
+        assert_eq!(capture.full.extension, "jpg");
+        assert_eq!(capture.full.data, preview);
+
+        // A RAW file alone is previewed by the JPEG it holds.
+        let capture = split_capture(vec![file("IMG_0001.CR3", raw)]).unwrap();
+        assert_eq!(capture.high_res, jpeg_file(64, 48));
+        assert!(split_capture(Vec::new()).is_err());
     }
 
     fn control(setting: Setting, choices: &[&str]) -> Control {

@@ -5,7 +5,9 @@
 //! C:\Program Files\Brick\
 //! ├── brick.exe
 //! ├── LICENSE.txt
-//! ├── EDSDK.dll, EdsImage.dll    only when built with the EDSDK (R11)
+//! ├── EDSDK.dll, EdsImage.dll    only when built with the EDSDK (R11), with
+//! │                             the RAW engine folders of the EDSDK for RAW
+//! │                             Develop
 //! └── EDSDK-readme.txt           Canon's notice, only with the EDSDK
 //! ```
 //!

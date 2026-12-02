@@ -416,7 +416,7 @@ impl Camera for Webcam {
                 })
             })?;
             let jpeg = webcam::jpeg(averaged.width, averaged.height, averaged.rgba)?;
-            return Ok(Capture { jpeg, raw: None });
+            return Capture::from_jpeg(jpeg);
         }
 
         let data = data
@@ -434,7 +434,7 @@ impl Camera for Webcam {
                 .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
             jpeg
         };
-        Ok(Capture { jpeg, raw: None })
+        Capture::from_jpeg(jpeg)
     }
 }
 

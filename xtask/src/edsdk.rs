@@ -93,10 +93,34 @@ pub fn run(archives: &[&str]) -> Result<(), String> {
     let edsdk = root.join("edsdk");
     fs::create_dir_all(&edsdk).map_err(|e| format!("failed to create {}: {e}", edsdk.display()))?;
 
-    for archive in &archives {
+    // The EDSDK for RAW Develop does everything the EDSDK does and can
+    // develop RAW files too (EX10), so when both downloads of a platform are
+    // given it is installed last and wins.
+    let mut archives: Vec<(bool, PathBuf)> = archives
+        .into_iter()
+        .map(|archive| (is_raw_develop(&archive), archive))
+        .collect();
+    archives.sort_by_key(|(raw_develop, _)| *raw_develop);
+    for (_, archive) in &archives {
         install(archive, &edsdk).map_err(|e| format!("{}: {e}", archive.display()))?;
     }
     rebuild_with_sdk(&root)
+}
+
+/// Whether an archive is the EDSDK for RAW Develop, which comes with its
+/// guide.
+fn is_raw_develop(archive: &Path) -> bool {
+    File::open(archive)
+        .ok()
+        .and_then(|file| ZipArchive::new(file).ok())
+        .and_then(|zip| entry_names(&zip).ok())
+        .is_some_and(|names| raw_develop(&names))
+}
+
+fn raw_develop(names: &[String]) -> bool {
+    names
+        .iter()
+        .any(|n| base_name(n) == "EDSDK_for_RAW_Develop.pdf")
 }
 
 /// Marks `brick-edsdk`'s build script as changed, so the next build looks for
@@ -147,7 +171,10 @@ fn install(archive: &Path, edsdk: &Path) -> Result<(), String> {
         "does not look like an EDSDK download for Linux, Windows, or macOS \
          (EDSDK/Header/EDSDK.h or Macintosh.dmg.zip not found)",
     )?;
-    let version = read_version(&mut zip, &names).unwrap_or_else(|| "unknown".into());
+    let mut version = read_version(&mut zip, &names).unwrap_or_else(|| "unknown".into());
+    if raw_develop(&names) {
+        version.push_str(" RAW Develop");
+    }
 
     // Build in a staging directory and swap it in once complete so a failed
     // install never leaves a half-populated SDK behind.
@@ -231,29 +258,36 @@ fn extract_libraries<R: Read + Seek>(
     staging: &Path,
 ) -> Result<(), String> {
     let prefix = sdk_prefix(names).unwrap_or_default();
-    let mapping: &[(&str, &str)] = match platform {
+    // Each folder to copy, where it goes, and whether its subfolders go
+    // with it. The EDSDK for RAW Develop keeps its RAW engine in subfolders
+    // beside the DLLs, where it looks for them.
+    let mapping: &[(&str, &str, bool)] = match platform {
         Platform::Linux => &[
-            ("EDSDK/Header", "include"),
-            ("EDSDK/Library/x86_64", "x86_64"),
-            ("EDSDK/Library/ARM64", "aarch64"),
-            ("EDSDK/Library/ARM32", "arm"),
+            ("EDSDK/Header", "include", false),
+            ("EDSDK/Library/x86_64", "x86_64", false),
+            ("EDSDK/Library/ARM64", "aarch64", false),
+            ("EDSDK/Library/ARM32", "arm", false),
         ],
         Platform::Windows => &[
-            ("EDSDK/Header", "include"),
-            ("EDSDK_64/Dll", "x86_64"),
-            ("EDSDK_64/Library", "x86_64"),
-            ("EDSDK/Dll", "x86"),
-            ("EDSDK/Library", "x86"),
+            ("EDSDK/Header", "include", false),
+            ("EDSDK_64/Dll", "x86_64", true),
+            ("EDSDK_64/Library", "x86_64", false),
+            ("EDSDK/Dll", "x86", true),
+            ("EDSDK/Library", "x86", false),
         ],
         Platform::Macos => unreachable!("macOS ships a disk image"),
     };
-    for (source, dest) in mapping {
+    for (source, dest, nested) in mapping {
         let dir = format!("{prefix}{source}/");
         for name in names {
             let Some(file) = name.strip_prefix(&dir) else {
                 continue;
             };
-            if file.is_empty() || file.contains('/') {
+            if file.is_empty() || file.ends_with('/') || (!nested && file.contains('/')) {
+                continue;
+            }
+            // Entries never climb out of the folder they are copied to.
+            if file.split('/').any(|part| part == ".." || part.is_empty()) {
                 continue;
             }
             extract_entry(zip, name, &staging.join(dest).join(file))?;
@@ -465,7 +499,7 @@ fn io_err(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 
 #[cfg(test)]
 mod tests {
-    use super::{Platform, detect, sdk_prefix};
+    use super::{Platform, detect, raw_develop, sdk_prefix};
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
@@ -480,6 +514,16 @@ mod tests {
         assert!(matches!(detect(&windows), Some(Platform::Windows)));
         assert!(matches!(detect(&macos), Some(Platform::Macos)));
         assert!(detect(&names(&["readme.txt"])).is_none());
+    }
+
+    #[test]
+    fn recognizes_the_raw_develop_download() {
+        let raw = names(&["EDSDK_for_RAW_Develop.pdf", "Macintosh.dmg.zip"]);
+        assert!(raw_develop(&raw));
+        assert!(!raw_develop(&names(&[
+            "EDSDK_API_EN.pdf",
+            "Macintosh.dmg.zip"
+        ])));
     }
 
     #[test]

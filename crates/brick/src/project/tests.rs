@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::*;
+use crate::camera::Original;
 use crate::guides::AspectGuide;
 
 fn new_project() -> (tempfile::TempDir, Project) {
@@ -307,8 +308,11 @@ fn copy_refuses_existing_destination() {
 
 fn capture(byte: u8) -> Capture {
     Capture {
-        jpeg: vec![byte; 4],
-        raw: Some(("cr3".into(), vec![byte; 8])),
+        full: Original {
+            extension: "cr3".into(),
+            data: vec![byte; 8],
+        },
+        high_res: vec![byte; 4],
     }
 }
 
@@ -332,7 +336,7 @@ fn test_shots_are_numbered_and_never_reused() {
     );
     let tests = project.root().join("0001_SCENE/0001_SHOT/tests");
     assert_eq!(fs::read(tests.join("000002.jpg")).unwrap(), [2; 4]);
-    assert_eq!(fs::read(tests.join("000002.cr3")).unwrap(), [2; 8]);
+    assert_eq!(fs::read(tests.join("full_res/000002.cr3")).unwrap(), [2; 8]);
     assert_eq!(project.test_shot_path(shot, 2), tests.join("000002.jpg"));
 
     // Removing the newest test by hand must not free its number (P5).
@@ -452,8 +456,11 @@ fn frames_are_written_where_p4_puts_them() {
         1
     );
     let plain = Capture {
-        jpeg: vec![2; 4],
-        raw: None,
+        full: Original {
+            extension: "jpg".into(),
+            data: vec![2; 6],
+        },
+        high_res: vec![2; 4],
     };
     assert_eq!(project.add_frame(take, 9, &plain, None).unwrap(), 2);
     // Inserted at the capture point, not the end (AT13).
@@ -472,10 +479,15 @@ fn frames_are_written_where_p4_puts_them() {
         fs::read(dir.join("preview/low_res/000001.jpg")).unwrap(),
         [9]
     );
-    assert_eq!(fs::read(dir.join("RAW/000001.cr3")).unwrap(), [1; 8]);
+    assert_eq!(fs::read(dir.join("full_res/000001.cr3")).unwrap(), [1; 8]);
+    assert_eq!(fs::read(dir.join("full_res/000002.jpg")).unwrap(), [2; 6]);
     assert!(!dir.join("preview/low_res/000002.jpg").exists());
+    assert_eq!(
+        project.full_path(take, 2),
+        Some(dir.join("full_res/000002.jpg"))
+    );
 
-    // A frame without a live view preview shows its full JPEG.
+    // A frame without a live view preview shows its high resolution one.
     assert_eq!(
         project.frame_path(take, 1, Preview::Low),
         dir.join("preview/low_res/000001.jpg")
@@ -496,6 +508,10 @@ fn frames_are_written_where_p4_puts_them() {
     assert_eq!(
         project.frame_path(take, 3, Preview::Low),
         dir.join("preview/low_res/000003.jpg")
+    );
+    assert_eq!(
+        project.full_path(take, 3),
+        Some(dir.join("full_res/000003.cr3"))
     );
 }
 
@@ -545,7 +561,7 @@ fn removed_frames_go_to_the_trash_and_come_back() {
     for gone in [
         "preview/high_res/000002.jpg",
         "preview/low_res/000002.jpg",
-        "RAW/000002.cr3",
+        "full_res/000002.cr3",
     ] {
         assert!(!dir.join(gone).exists(), "{gone} is still there");
     }
@@ -559,7 +575,7 @@ fn removed_frames_go_to_the_trash_and_come_back() {
     project.restore_images(take, &mut trashed).unwrap();
     assert!(trashed.is_empty());
     project.set_frames(take, vec![1, 2, 3]).unwrap();
-    assert_eq!(fs::read(dir.join("RAW/000002.cr3")).unwrap(), [2; 8]);
+    assert_eq!(fs::read(dir.join("full_res/000002.cr3")).unwrap(), [2; 8]);
     assert_eq!(
         fs::read(dir.join("preview/low_res/000002.jpg")).unwrap(),
         [2]

@@ -10,6 +10,12 @@ Brick talks to Canon DSLRs through Canon's EOS Digital SDK (EDSDK) (R10, C3). Ca
    - `EDSDK_v<version>_Windows.zip`
    - `EDSDK_v<version>_Macintosh.zip`
 
+### EDSDK for RAW Develop
+
+Canon also offers the EDSDK for RAW Develop for Windows and macOS (`EDSDK_v<version>_Raw_Win.zip` and `EDSDK_v<version>_Raw_Mac.zip`). It controls cameras exactly as the EDSDK does, and it can also develop RAW files with Canon's own RAW engine. Brick uses that when exporting RAW frames as JPEG or PNG, so they come out as the camera would make them (EX10). Without it, those frames are written from the full size JPEG inside each RAW file, which is more compressed than the camera's own JPEGs. There is no Linux version.
+
+Install it like the EDSDK. When the downloads of both are in the repository root, the RAW Develop one is installed. It is much larger: about 280 MB on macOS, because it carries the RAW engine, and it is bundled into packages built with it (B5, B7). Developing a 30 megapixel RAW file takes about three seconds.
+
 ## Install
 
 Put the archives in the root of the repository and run:
@@ -48,7 +54,8 @@ edsdk/
 ├── windows/
 │   ├── VERSION
 │   ├── include/
-│   ├── x86_64/                EDSDK.dll, EdsImage.dll, EDSDK.lib
+│   ├── x86_64/                EDSDK.dll, EdsImage.dll, EDSDK.lib, and the
+│   │                          RAW engine's folders for RAW Develop
 │   └── x86/                   EDSDK.dll, EdsImage.dll, EDSDK.lib
 └── macos/
     ├── VERSION

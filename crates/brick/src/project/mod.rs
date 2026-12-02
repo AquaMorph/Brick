@@ -29,13 +29,17 @@ const TAKE_CONF: &str = "take.conf";
 const TEST_CONF_EXTENSION: &str = "conf";
 /// Test shots of a shot (P15).
 const TESTS_DIR: &str = "tests";
-/// Full resolution JPEGs of a take's captures, relative to the take (P14).
+/// JPEGs of about 2K of a take's captures, relative to the take (P14).
 const HIGH_RES_DIR: &str = "frames/preview/high_res";
 /// Live view frames grabbed at the moment of capture, relative to the take
 /// (P14).
 const LOW_RES_DIR: &str = "frames/preview/low_res";
-/// Camera RAW files, relative to the take (P14).
-const RAW_DIR: &str = "frames/RAW";
+/// The final images of a take's captures, RAW files or JPEGs, relative to
+/// the take (P14).
+const FULL_RES_DIR: &str = "frames/full_res";
+/// The final images of a shot's test shots, relative to its `tests/` folder
+/// (P15).
+const TEST_FULL_RES_DIR: &str = "full_res";
 /// File locked while a project is open, so only one instance can open it (P10).
 const LOCK_FILE: &str = ".lock";
 /// Generated data that can be rebuilt at any time (P9).
@@ -429,12 +433,13 @@ pub struct Take {
     images: BTreeMap<u32, StoredImage>,
 }
 
-/// Which files a captured image has besides its full resolution JPEG (P14).
+/// Which files a captured image has besides its high resolution preview
+/// (P14).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StoredImage {
     low_res: bool,
-    /// The RAW file's extension (C4).
-    raw: Option<String>,
+    /// The final image's extension, such as `cr3` or `jpg`.
+    full: Option<String>,
 }
 
 impl StoredImage {
@@ -444,8 +449,8 @@ impl StoredImage {
         if self.low_res {
             files.push(Path::new(LOW_RES_DIR).join(image_name(number, "jpg")));
         }
-        if let Some(extension) = &self.raw {
-            files.push(Path::new(RAW_DIR).join(image_name(number, extension)));
+        if let Some(extension) = &self.full {
+            files.push(Path::new(FULL_RES_DIR).join(image_name(number, extension)));
         }
         files
     }
@@ -456,7 +461,7 @@ impl StoredImage {
 pub enum Preview {
     /// The live view frame grabbed at the moment of capture.
     Low,
-    /// The full resolution JPEG.
+    /// The JPEG of about 2K.
     High,
 }
 
@@ -749,7 +754,7 @@ impl Project {
     }
 
     /// Where a captured frame's preview is stored (P14). A frame without a
-    /// low resolution preview uses its full resolution JPEG for both.
+    /// low resolution preview uses its high resolution one for both.
     pub fn frame_path(&self, id: TakeId, number: u32, preview: Preview) -> PathBuf {
         let low_res = self
             .take(id)
@@ -763,12 +768,12 @@ impl Project {
         self.take_path(id).join(dir).join(image_name(number, "jpg"))
     }
 
-    /// Where a captured frame's RAW file is stored, if it has one (C4, P14).
-    pub fn raw_path(&self, id: TakeId, number: u32) -> Option<PathBuf> {
-        let extension = self.take(id)?.images.get(&number)?.raw.as_ref()?;
+    /// Where a captured frame's final image is stored, if it has one (P14).
+    pub fn full_path(&self, id: TakeId, number: u32) -> Option<PathBuf> {
+        let extension = self.take(id)?.images.get(&number)?.full.as_ref()?;
         Some(
             self.take_path(id)
-                .join(RAW_DIR)
+                .join(FULL_RES_DIR)
                 .join(image_name(number, extension)),
         )
     }
@@ -994,7 +999,7 @@ impl Project {
         self.update_shot(id, |shot| shot.camera = settings.clone())
     }
 
-    /// Where a test shot's JPEG is stored (P15).
+    /// Where a test shot's high resolution preview is stored (P15).
     pub fn test_shot_path(&self, id: ShotId, number: u32) -> PathBuf {
         self.root
             .join(self.shot_relative(id))
@@ -1020,15 +1025,18 @@ impl Project {
         self.update_shot(id, |shot| shot.next_test = number + 1)?;
         let dir = self.root.join(self.shot_relative(id)).join(TESTS_DIR);
         disk::create_dir(&dir)?;
-        if let Some((extension, raw)) = &capture.raw {
-            disk::write_image(&dir.join(image_name(number, extension)), raw)?;
-        }
+        let full = dir.join(TEST_FULL_RES_DIR);
+        disk::create_dir(&full)?;
+        disk::write_image(
+            &full.join(image_name(number, &capture.full.extension)),
+            &capture.full.data,
+        )?;
         let conf = TestConf {
             camera: camera.clone(),
         };
         disk::write_config(&dir.join(image_name(number, TEST_CONF_EXTENSION)), &conf)?;
         // The JPEG goes last: a test shot is listed once its JPEG exists.
-        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.jpeg)?;
+        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.high_res)?;
         self.scenes[id.scene].shots[id.shot].tests.push(TestShot {
             number,
             camera: conf.camera,
@@ -1194,23 +1202,24 @@ impl Project {
         let path = self.take_path(id);
         let stored = StoredImage {
             low_res: preview.is_some(),
-            raw: capture.raw.as_ref().map(|(extension, _)| extension.clone()),
+            full: Some(capture.full.extension.clone()),
         };
-        if let Some((extension, raw)) = &capture.raw {
-            let dir = path.join(RAW_DIR);
-            disk::create_dir(&dir)?;
-            disk::write_image(&dir.join(image_name(number, extension)), raw)?;
-        }
+        let dir = path.join(FULL_RES_DIR);
+        disk::create_dir(&dir)?;
+        disk::write_image(
+            &dir.join(image_name(number, &capture.full.extension)),
+            &capture.full.data,
+        )?;
         if let Some(preview) = preview {
             let dir = path.join(LOW_RES_DIR);
             disk::create_dir(&dir)?;
             disk::write_image(&dir.join(image_name(number, "jpg")), preview)?;
         }
-        // The full resolution JPEG goes last: an image counts as captured once
-        // it exists.
+        // The high resolution preview goes last: an image counts as captured
+        // once it exists.
         let dir = path.join(HIGH_RES_DIR);
         disk::create_dir(&dir)?;
-        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.jpeg)?;
+        disk::write_image(&dir.join(image_name(number, "jpg")), &capture.high_res)?;
         self.update_take(id, |take| {
             take.images.insert(number, stored);
             let at = at.min(take.frames.len());
@@ -1543,7 +1552,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
 }
 
 /// The captured images in a take's folders (P14). An image counts as captured
-/// once its full resolution JPEG exists.
+/// once its high resolution preview exists.
 fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
     let mut images: BTreeMap<u32, StoredImage> =
         disk::image_numbers(&take.join(HIGH_RES_DIR), "jpg")?
@@ -1551,7 +1560,7 @@ fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
             .map(|n| {
                 let stored = StoredImage {
                     low_res: false,
-                    raw: None,
+                    full: None,
                 };
                 (n, stored)
             })
@@ -1561,9 +1570,9 @@ fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
             image.low_res = true;
         }
     }
-    for (n, extension) in disk::image_files(&take.join(RAW_DIR))? {
+    for (n, extension) in disk::image_files(&take.join(FULL_RES_DIR))? {
         if let Some(image) = images.get_mut(&n) {
-            image.raw = Some(extension);
+            image.full = Some(extension);
         }
     }
     Ok(images)

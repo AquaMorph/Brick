@@ -319,7 +319,7 @@ impl Camera for Webcam {
         }
         let image = result?;
         let jpeg = webcam::jpeg(image.width, image.height, image.rgba)?;
-        Ok(Capture { jpeg, raw: None })
+        Capture::from_jpeg(jpeg)
     }
 }
 

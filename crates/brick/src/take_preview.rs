@@ -320,10 +320,7 @@ mod tests {
         let scene = project.add_scene("Scene").unwrap();
         let shot = project.add_shot(scene, "Shot").unwrap();
         let take = project.add_take(shot).unwrap();
-        let capture = Capture {
-            jpeg: jpeg(),
-            raw: None,
-        };
+        let capture = Capture::from_jpeg(jpeg()).unwrap();
         project.add_frame(take, 0, &capture, None).unwrap();
         project.add_frame(take, 1, &capture, Some(&jpeg())).unwrap();
         // A held frame plays twice but is decoded once (AT10).

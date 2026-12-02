@@ -465,10 +465,7 @@ mod preview_tests {
         }
 
         fn capture(&mut self) -> Result<Capture> {
-            Ok(Capture {
-                jpeg: jpeg(200, 100),
-                raw: None,
-            })
+            Capture::from_jpeg(jpeg(200, 100))
         }
     }
 

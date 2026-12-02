@@ -250,8 +250,6 @@ impl ExportTab {
         match self.options.format {
             Format::Original => {
                 ui.label(dim(t!("export-original-hint")));
-                ui.add_space(4.0);
-                ui.checkbox(&mut self.options.raw, t!("export-include-raw"));
             }
             Format::Jpeg | Format::Png => {
                 ui.horizontal(|ui| {

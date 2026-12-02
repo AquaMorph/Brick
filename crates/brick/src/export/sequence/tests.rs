@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::camera::Capture;
+use crate::camera::{Capture, Original};
 use crate::project::FrameRate;
 
 fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
@@ -15,10 +15,23 @@ fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
     bytes
 }
 
+/// A capture whose final image is a RAW file holding a 128x96 JPEG, or a
+/// 128x96 JPEG, with a 64x48 preview.
 fn capture(shade: u8, raw: bool) -> Capture {
+    let full = jpeg(128, 96, shade);
     Capture {
-        jpeg: jpeg(64, 48, shade),
-        raw: raw.then(|| ("cr3".to_owned(), vec![shade; 16])),
+        full: if raw {
+            Original {
+                extension: "cr3".to_owned(),
+                data: crate::raw::cr3(&full, &[shade; 16]),
+            }
+        } else {
+            Original {
+                extension: "jpg".to_owned(),
+                data: full,
+            }
+        },
+        high_res: jpeg(64, 48, shade),
     }
 }
 
@@ -103,7 +116,13 @@ fn take_plan_repeats_held_frames_in_order() {
     let numbers: Vec<String> = plan
         .frames
         .iter()
-        .map(|s| s.jpeg.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|s| {
+            s.high_res
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     assert_eq!(
         numbers,
@@ -180,7 +199,6 @@ fn original_export_copies_files_unchanged_and_writes_holds_separately() {
     let dest = dir.path().join("out");
     let options = Options {
         format: Format::Original,
-        raw: true,
         height: None,
     };
     assert_eq!(
@@ -192,47 +210,82 @@ fn original_export_copies_files_unchanged_and_writes_holds_separately() {
         names(&dest),
         [
             "frame_00001.cr3",
-            "frame_00001.jpg",
             "frame_00002.cr3",
-            "frame_00002.jpg",
             "frame_00003.cr3",
-            "frame_00003.jpg",
             "frame_00004.cr3",
-            "frame_00004.jpg",
             "sequence.txt",
         ]
     );
     for (index, source) in plan.frames.iter().enumerate() {
         let n = index + 1;
-        let jpeg = fs::read(dest.join(format!("frame_{n:05}.jpg"))).unwrap();
-        assert_eq!(jpeg, fs::read(&source.jpeg).unwrap());
         let raw = fs::read(dest.join(format!("frame_{n:05}.cr3"))).unwrap();
-        assert_eq!(raw, fs::read(source.raw.as_ref().unwrap()).unwrap());
+        assert_eq!(raw, fs::read(source.full.as_ref().unwrap()).unwrap());
     }
 
     let text = fs::read_to_string(dest.join(SEQUENCE_FILE)).unwrap();
     let info: toml::Table = toml::from_str(&text).unwrap();
     assert_eq!(info["frame_rate"].as_integer(), Some(12));
     assert_eq!(info["frame_count"].as_integer(), Some(4));
-    assert_eq!(info["pattern"].as_str(), Some("frame_%05d.jpg"));
+    assert_eq!(info["pattern"].as_str(), Some("frame_%05d.cr3"));
 
     // Export never changes the project (EX5).
     assert_eq!(snapshot(project.root()), before);
 }
 
+/// EX4: frames keep their final image's extension, so a take captured
+/// partly as RAW and partly as JPEG gives both.
 #[test]
-fn raw_files_are_left_out_unless_asked_for() {
+fn original_export_keeps_each_extension() {
     let (dir, mut project) = new_project();
     let scene = project.add_scene("One").unwrap();
     let shot = project.add_shot(scene, "Wide").unwrap();
-    let take = take_with_frames(&mut project, shot, 1, true);
+    let take = project.add_take(shot).unwrap();
+    project
+        .add_frame(take, usize::MAX, &capture(10, true), None)
+        .unwrap();
+    project
+        .add_frame(take, usize::MAX, &capture(20, false), None)
+        .unwrap();
     let plan = Plan::new(&project, Scope::Take(take));
     let dest = dir.path().join("out");
     assert_eq!(
         run(&plan.frames, &dest, Options::default(), false),
         Ok(Outcome::Finished)
     );
-    assert_eq!(names(&dest), ["frame_00001.jpg", "sequence.txt"]);
+    assert_eq!(
+        names(&dest),
+        ["frame_00001.cr3", "frame_00002.jpg", "sequence.txt"]
+    );
+    let text = fs::read_to_string(dest.join(SEQUENCE_FILE)).unwrap();
+    let info: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(info["pattern"].as_str(), Some("frame_%05d.*"));
+}
+
+/// EX10: a RAW frame is written from the full size JPEG it holds, not its
+/// preview, and from its preview when it holds none.
+#[test]
+fn raw_frames_are_written_from_the_jpeg_they_hold() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, true);
+    let mut frames = Plan::new(&project, Scope::Take(take)).frames;
+    let options = Options {
+        format: Format::Png,
+        height: None,
+    };
+    let dest = dir.path().join("out");
+    assert_eq!(run(&frames, &dest, options, false), Ok(Outcome::Finished));
+    let image = image::open(dest.join("frame_00001.png")).unwrap();
+    assert_eq!((image.width(), image.height()), (128, 96));
+
+    let unreadable = dir.path().join("000001.cr3");
+    fs::write(&unreadable, b"sensor data").unwrap();
+    frames[0].full = Some(unreadable);
+    let dest = dir.path().join("preview");
+    assert_eq!(run(&frames, &dest, options, false), Ok(Outcome::Finished));
+    let image = image::open(dest.join("frame_00001.png")).unwrap();
+    assert_eq!((image.width(), image.height()), (64, 48));
 }
 
 #[test]
@@ -246,7 +299,6 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
     let png = dir.path().join("png");
     let options = Options {
         format: Format::Png,
-        raw: true,
         height: Some(24),
     };
     assert_eq!(
@@ -270,7 +322,6 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
     let jpeg = dir.path().join("jpeg");
     let options = Options {
         format: Format::Jpeg,
-        raw: false,
         height: Some(1080),
     };
     assert_eq!(
@@ -278,7 +329,7 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
         Ok(Outcome::Finished)
     );
     let image = image::open(jpeg.join("frame_00001.jpg")).unwrap();
-    assert_eq!((image.width(), image.height()), (64, 48));
+    assert_eq!((image.width(), image.height()), (128, 96));
 }
 
 #[test]
@@ -305,8 +356,8 @@ fn failed_export_removes_what_it_wrote_and_keeps_the_destination() {
     let take = take_with_frames(&mut project, shot, 2, false);
     let mut frames = Plan::new(&project, Scope::Take(take)).frames;
     frames.push(Source {
-        jpeg: dir.path().join("missing.jpg"),
-        raw: None,
+        high_res: dir.path().join("missing.jpg"),
+        full: None,
     });
 
     let dest = dir.path().join("out");

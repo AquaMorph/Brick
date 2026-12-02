@@ -74,7 +74,8 @@ fn embed_info_plist() {
 }
 
 /// Windows looks for DLLs beside the program, so the SDK's DLLs are copied
-/// into the build's output directory and beside the test programs.
+/// into the build's output directory and beside the test programs, with the
+/// folders the EDSDK for RAW Develop keeps its RAW engine in.
 fn copy_dlls(sdk: &Path) {
     let Some(out_dir) = env::var_os("OUT_DIR").map(PathBuf::from) else {
         return;
@@ -83,24 +84,44 @@ fn copy_dlls(sdk: &Path) {
     let Some(profile) = out_dir.ancestors().nth(3) else {
         return;
     };
-    let Ok(entries) = fs::read_dir(sdk) else {
+    for dir in [profile.to_owned(), profile.join("deps")] {
+        copy_sdk_files(sdk, &dir);
+    }
+}
+
+/// Copies the DLLs in `from` to `to`, and every folder with what it holds.
+fn copy_sdk_files(from: &Path, to: &Path) {
+    let Ok(entries) = fs::read_dir(from) else {
         return;
     };
+    let _ = fs::create_dir_all(to);
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path
+        let name = entry.file_name();
+        if path.is_dir() {
+            copy_tree(&path, &to.join(&name));
+        } else if path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+            && let Err(e) = fs::copy(&path, to.join(&name))
         {
-            continue;
+            println!("cargo::warning=could not copy {}: {e}", path.display());
         }
-        for dir in [profile.to_owned(), profile.join("deps")] {
-            if let Some(name) = path.file_name() {
-                let _ = fs::create_dir_all(&dir);
-                if let Err(e) = fs::copy(&path, dir.join(name)) {
-                    println!("cargo::warning=could not copy {}: {e}", path.display());
-                }
-            }
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    let _ = fs::create_dir_all(to);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let dest = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_tree(&path, &dest);
+        } else if let Err(e) = fs::copy(&path, &dest) {
+            println!("cargo::warning=could not copy {}: {e}", path.display());
         }
     }
 }

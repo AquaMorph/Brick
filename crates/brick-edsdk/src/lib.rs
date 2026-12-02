@@ -140,6 +140,18 @@ pub struct File {
     pub data: Vec<u8>,
 }
 
+/// A developed RAW file: 8 bit RGB, row by row from the top left, as the
+/// sensor saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<u8>,
+    /// How to turn the picture upright, as an Exif orientation from 1, already
+    /// upright, to 8.
+    pub orientation: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// This build does not include the EDSDK (R11).
@@ -179,6 +191,14 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// The Canon cameras currently connected.
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     sdk::cameras()
+}
+
+/// Develops the Canon RAW file at `path`, such as a CR3, the way the camera
+/// would, with the picture style and white balance it was taken with
+/// (EX10). Works without a camera connected. Only the EDSDK for RAW
+/// Develop can develop RAW files; the plain EDSDK refuses.
+pub fn develop(path: &std::path::Path) -> Result<Picture> {
+    sdk::develop(path)
 }
 
 /// An open camera. Dropping it closes the camera's session.
@@ -296,6 +316,7 @@ mod tests {
             Camera::open("no such port").unwrap_err(),
             Error::Disconnected
         );
+        assert!(develop(std::path::Path::new("no such file.cr3")).is_err());
     }
 
     #[test]
@@ -303,5 +324,9 @@ mod tests {
     fn without_the_sdk_nothing_is_found() {
         assert_eq!(cameras(), Err(Error::NotInstalled));
         assert_eq!(Camera::open("usb").unwrap_err(), Error::NotInstalled);
+        assert_eq!(
+            develop(std::path::Path::new("a.cr3")),
+            Err(Error::NotInstalled)
+        );
     }
 }

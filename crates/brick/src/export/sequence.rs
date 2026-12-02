@@ -54,39 +54,48 @@ impl Scope {
 /// How frames are written (EX4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
-    /// The captured JPEGs, copied unchanged.
+    /// The final images, RAW files or JPEGs, copied unchanged (P14).
     #[default]
     Original,
     Jpeg,
     Png,
 }
 
-impl Format {
-    fn extension(self) -> &'static str {
-        match self {
-            Format::Original | Format::Jpeg => "jpg",
-            Format::Png => "png",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Options {
     pub format: Format,
-    /// Copy each frame's RAW file beside it. Only for [`Format::Original`]
-    /// (EX10).
-    pub raw: bool,
     /// The height frames are scaled down to, or `None` to keep their size.
     /// Only for [`Format::Jpeg`] and [`Format::Png`] (EX10).
     pub height: Option<u32>,
 }
 
-/// The captured files one frame is written from.
+/// The captured files one frame is written from (P14).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Source {
-    /// The full resolution JPEG (C4).
-    pub jpeg: PathBuf,
-    pub raw: Option<PathBuf>,
+    /// The JPEG of about 2K.
+    pub high_res: PathBuf,
+    /// The final image, a RAW file or a JPEG.
+    pub full: Option<PathBuf>,
+}
+
+impl Source {
+    /// The file written for [`Format::Original`]: the final image, or the
+    /// high resolution preview of a frame that has none.
+    fn original(&self) -> &Path {
+        self.full.as_deref().unwrap_or(&self.high_res)
+    }
+
+    /// The extension of the file written for this frame in `format`.
+    fn extension(&self, format: Format) -> String {
+        match format {
+            Format::Original => self
+                .original()
+                .extension()
+                .map_or_else(|| "jpg".to_owned(), |e| e.to_string_lossy().to_lowercase()),
+            Format::Jpeg => "jpg".to_owned(),
+            Format::Png => "png".to_owned(),
+        }
+    }
 }
 
 /// The frames an export writes, worked out from the project before
@@ -143,8 +152,8 @@ impl Plan {
         self.takes.push(id);
         self.frames
             .extend(take.frames().iter().map(|&number| Source {
-                jpeg: project.frame_path(id, number, Preview::High),
-                raw: project.raw_path(id, number),
+                high_res: project.frame_path(id, number, Preview::High),
+                full: project.full_path(id, number),
             }));
     }
 }
@@ -156,7 +165,8 @@ struct SequenceInfo {
     project: String,
     frame_rate: u32,
     frame_count: usize,
-    /// The frame file names in the `printf` style video tools read.
+    /// The frame file names in the `printf` style video tools read. When the
+    /// frames' extensions differ, it ends in `*`.
     pattern: String,
 }
 
@@ -320,26 +330,25 @@ fn write(
     progress: &Progress<'_>,
 ) -> Result<Outcome, String> {
     let digits = digits(frames.len());
-    let name = |index: usize, extension: &str| format!("frame_{:0digits$}.{extension}", index + 1);
-    let extension = options.format.extension();
-    info.pattern = format!("frame_%0{digits}d.{extension}");
-    let outputs: Vec<PathBuf> = (0..frames.len())
-        .map(|i| dest.join(name(i, extension)))
+    let extensions: Vec<String> = frames
+        .iter()
+        .map(|source| source.extension(options.format))
         .collect();
-    let raw_outputs: Vec<Option<PathBuf>> = frames
+    let shared = extensions
+        .first()
+        .filter(|first| extensions.iter().all(|e| e == *first))
+        .map_or("*", String::as_str);
+    info.pattern = format!("frame_%0{digits}d.{shared}");
+    let outputs: Vec<PathBuf> = extensions
         .iter()
         .enumerate()
-        .map(|(i, source)| {
-            let raw = source.raw.as_ref().filter(|_| copies_raw(options))?;
-            let raw_extension = raw.extension()?.to_string_lossy();
-            Some(dest.join(name(i, &raw_extension)))
-        })
+        .map(|(i, extension)| dest.join(format!("frame_{:0digits$}.{extension}", i + 1)))
         .collect();
 
     let created = !dest.exists();
     let result = fs::create_dir_all(dest)
         .map_err(|e| write_error(dest, &e))
-        .and_then(|()| write_frames(frames, &outputs, &raw_outputs, options, progress))
+        .and_then(|()| write_frames(frames, &outputs, options, progress))
         .and_then(|outcome| {
             if outcome == Outcome::Finished {
                 write_info(&dest.join(SEQUENCE_FILE), &info)?;
@@ -350,7 +359,7 @@ fn write(
     if result != Ok(Outcome::Finished) {
         // Only files this export wrote are removed. The destination held
         // none of these names before (EX8).
-        for path in outputs.iter().chain(raw_outputs.iter().flatten()) {
+        for path in &outputs {
             let _ = fs::remove_file(path);
         }
         let _ = fs::remove_file(dest.join(SEQUENCE_FILE));
@@ -367,17 +376,12 @@ fn digits(count: usize) -> usize {
     MIN_DIGITS.max(count.to_string().len())
 }
 
-fn copies_raw(options: Options) -> bool {
-    options.format == Format::Original && options.raw
-}
-
 /// Writes every frame, sharing the work between threads. Each image is read
 /// once and the frames holding it are copies of the first one written
 /// (EX3).
 fn write_frames(
     frames: &[Source],
     outputs: &[PathBuf],
-    raw_outputs: &[Option<PathBuf>],
     options: Options,
     progress: &Progress<'_>,
 ) -> Result<Outcome, String> {
@@ -410,8 +414,7 @@ fn write_frames(
                         return;
                     };
                     let source = &frames[group[0]];
-                    let result =
-                        write_group(source, group, outputs, raw_outputs, options, progress);
+                    let result = write_group(source, group, outputs, options, progress);
                     if let Err(e) = result {
                         stop.store(true, Ordering::Relaxed);
                         let mut failure = failure.lock().unwrap_or_else(|e| e.into_inner());
@@ -437,24 +440,20 @@ fn write_group(
     source: &Source,
     indices: &[usize],
     outputs: &[PathBuf],
-    raw_outputs: &[Option<PathBuf>],
     options: Options,
     progress: &Progress<'_>,
 ) -> Result<(), String> {
     let first = &outputs[indices[0]];
     match options.format {
-        Format::Original => copy(&source.jpeg, first)?,
+        Format::Original => copy(source.original(), first)?,
         Format::Jpeg | Format::Png => {
-            let image = scale(decode(&source.jpeg)?, options.height);
+            let image = scale(full_image(source)?, options.height);
             encode(&image, options.format, first)?;
         }
     }
     for &index in indices {
         if index != indices[0] {
             copy(first, &outputs[index])?;
-        }
-        if let (Some(from), Some(to)) = (&source.raw, &raw_outputs[index]) {
-            copy(from, to)?;
         }
         progress.written.fetch_add(1, Ordering::Relaxed);
         (progress.notify)();
@@ -475,18 +474,47 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| write_error(to, &e))
 }
 
-/// Decodes a captured JPEG and turns it upright according to its
-/// orientation tag (EX10).
-fn decode(path: &Path) -> Result<DynamicImage, String> {
-    let read_error = |e: &dyn std::fmt::Display| {
-        t!(
-            "export-error-read",
-            path = path.display().to_string(),
-            error = e.to_string()
-        )
+/// The picture a frame is written from as JPEG or PNG (EX10): its final
+/// image when that is a JPEG; a RAW final image developed by the EDSDK for
+/// RAW Develop, or the full size JPEG it holds when it cannot be developed;
+/// and the high resolution preview when there is neither.
+fn full_image(source: &Source) -> Result<DynamicImage, String> {
+    let Some(full) = &source.full else {
+        return decode(&source.high_res);
     };
-    let mut decoder = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
+    if ImageFormat::from_path(full).is_ok_and(|f| f == ImageFormat::Jpeg) {
+        return decode(full);
+    }
+    if let Some(image) = crate::develop::develop(full) {
+        return Ok(image);
+    }
+    let data = fs::read(full).map_err(|e| read_error(full, &e))?;
+    match crate::raw::embedded_jpeg(&data) {
+        Some(jpeg) => decode_bytes(full, jpeg),
+        None => decode(&source.high_res),
+    }
+}
+
+fn read_error(path: &Path, error: &dyn std::fmt::Display) -> String {
+    t!(
+        "export-error-read",
+        path = path.display().to_string(),
+        error = error.to_string()
+    )
+}
+
+/// Decodes a captured JPEG file.
+fn decode(path: &Path) -> Result<DynamicImage, String> {
+    let data = fs::read(path).map_err(|e| read_error(path, &e))?;
+    decode_bytes(path, &data)
+}
+
+/// Decodes a captured image read from `path` and turns it upright
+/// according to its orientation tag (EX10).
+fn decode_bytes(path: &Path, data: &[u8]) -> Result<DynamicImage, String> {
+    let read_error = |e: &dyn std::fmt::Display| read_error(path, e);
+    let mut decoder = ImageReader::new(io::Cursor::new(data))
+        .with_guessed_format()
         .map_err(|e| read_error(&e))?
         .into_decoder()
         .map_err(|e| read_error(&e))?;

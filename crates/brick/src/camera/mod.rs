@@ -238,12 +238,100 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
-/// The files produced by one capture.
+/// The files produced by one capture (P14).
 pub struct Capture {
-    pub jpeg: Vec<u8>,
-    /// The RAW file and its extension without the dot, when the camera
-    /// captures RAW (C4).
-    pub raw: Option<(String, Vec<u8>)>,
+    /// The final image exactly as the camera made it, at the resolution the
+    /// shot captures at (C10): a RAW file or a JPEG.
+    pub full: Original,
+    /// The JPEG of about 2K used to show and play the frame.
+    pub high_res: Vec<u8>,
+}
+
+/// A file exactly as the camera made it.
+pub struct Original {
+    /// The file's extension, lower case and without the dot, such as `cr3`
+    /// or `jpg`.
+    pub extension: String,
+    pub data: Vec<u8>,
+}
+
+/// The long edge of the high resolution preview a capture is scaled down to
+/// (P14).
+pub const HIGH_RES_EDGE: u32 = 2048;
+/// The longest edge a JPEG can have and still be kept as the high
+/// resolution preview without scaling it down (P14).
+const HIGH_RES_LIMIT: u32 = 2560;
+/// Quality of the high resolution previews the program makes.
+const HIGH_RES_QUALITY: u8 = 90;
+
+impl Capture {
+    /// A capture whose final image is a JPEG, such as every webcam capture.
+    pub fn from_jpeg(jpeg: Vec<u8>) -> Result<Self> {
+        let high_res = high_res(&jpeg)?;
+        Ok(Self {
+            full: Original {
+                extension: "jpg".to_owned(),
+                data: jpeg,
+            },
+            high_res,
+        })
+    }
+
+    /// A capture whose final image is a RAW file, with the JPEG the camera
+    /// saved beside it, if any (C4). Without one the preview is made from
+    /// the full size JPEG the RAW file holds.
+    pub fn from_raw(extension: &str, raw: Vec<u8>, jpeg: Option<Vec<u8>>) -> Result<Self> {
+        let high_res = match &jpeg {
+            Some(jpeg) => high_res(jpeg)?,
+            None => high_res(
+                crate::raw::embedded_jpeg(&raw)
+                    .ok_or_else(|| Error::Failed(t!("camera-raw-without-jpeg")))?,
+            )?,
+        };
+        Ok(Self {
+            full: Original {
+                extension: extension.to_ascii_lowercase(),
+                data: raw,
+            },
+            high_res,
+        })
+    }
+}
+
+/// The high resolution preview of a JPEG (P14): the JPEG itself when it is
+/// about 2K or smaller, and otherwise the JPEG turned upright and scaled
+/// down to [`HIGH_RES_EDGE`] on its long edge.
+fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
+    use image::{ImageDecoder, ImageReader};
+    let unreadable = |e: &dyn fmt::Display| {
+        Error::Failed(t!("camera-unreadable-capture", error = e.to_string()))
+    };
+    let reader = ImageReader::with_format(std::io::Cursor::new(jpeg), image::ImageFormat::Jpeg);
+    let mut decoder = reader.into_decoder().map_err(|e| unreadable(&e))?;
+    let (width, height) = decoder.dimensions();
+    if width.max(height) <= HIGH_RES_LIMIT {
+        return Ok(jpeg.to_vec());
+    }
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(|e| unreadable(&e))?;
+    image.apply_orientation(orientation);
+    let scale = f64::from(HIGH_RES_EDGE) / f64::from(image.width().max(image.height()));
+    let size = |edge: u32| ((f64::from(edge) * scale).round() as u32).max(1);
+    let image = image.resize_exact(
+        size(image.width()),
+        size(image.height()),
+        image::imageops::FilterType::Triangle,
+    );
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::io::Cursor::new(&mut out),
+        HIGH_RES_QUALITY,
+    )
+    .encode_image(&image.to_rgb8())
+    .map_err(|e| unreadable(&e))?;
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]
@@ -348,6 +436,53 @@ mod tests {
         let back: CameraSettings = toml::from_str(&text).unwrap();
         assert_eq!(back, settings);
         assert_eq!(back.get(Setting::Aperture), None);
+    }
+
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let image = image::RgbImage::from_pixel(width, height, image::Rgb([90, 60, 30]));
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut out))
+            .encode_image(&image)
+            .unwrap();
+        out
+    }
+
+    fn size(jpeg: &[u8]) -> (u32, u32) {
+        let image = image::load_from_memory(jpeg).unwrap();
+        (image.width(), image.height())
+    }
+
+    /// P14: a large final image gets a preview of about 2K, and a small one
+    /// is its own preview.
+    #[test]
+    fn previews_are_about_2k() {
+        let large = Capture::from_jpeg(jpeg(3000, 2000)).unwrap();
+        assert_eq!(large.full.extension, "jpg");
+        assert_eq!(size(&large.full.data), (3000, 2000));
+        assert_eq!(size(&large.high_res), (2048, 1365));
+
+        let small = jpeg(1920, 1080);
+        let capture = Capture::from_jpeg(small.clone()).unwrap();
+        assert_eq!(capture.high_res, small);
+
+        assert!(Capture::from_jpeg(b"not a jpeg".to_vec()).is_err());
+    }
+
+    /// C4: a RAW file is previewed with the camera's JPEG beside it, or the
+    /// one inside it.
+    #[test]
+    fn raw_captures_are_previewed_by_a_jpeg() {
+        let beside = jpeg(2400, 1600);
+        let raw = crate::raw::cr3(&jpeg(3600, 2400), b"sensor data");
+        let capture = Capture::from_raw("CR3", raw.clone(), Some(beside.clone())).unwrap();
+        assert_eq!(capture.full.extension, "cr3");
+        assert_eq!(capture.full.data, raw);
+        assert_eq!(capture.high_res, beside);
+
+        let capture = Capture::from_raw("cr3", raw, None).unwrap();
+        assert_eq!(size(&capture.high_res), (2048, 1365));
+
+        assert!(Capture::from_raw("cr3", b"sensor data".to_vec(), None).is_err());
     }
 
     #[test]

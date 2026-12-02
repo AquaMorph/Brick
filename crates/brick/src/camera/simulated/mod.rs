@@ -4,7 +4,7 @@
 //! It draws one of a few scenes, each listed as its own camera, with
 //! something moving in it, and acts like either a Canon DSLR or a webcam
 //! depending on the scene (C9). As a DSLR it acts like a Canon camera on its
-//! Manual mode with an f/1.4 lens: it offers the JPEG sizes, shutter speeds
+//! Manual mode with an f/1.4 lens: it offers RAW and the JPEG sizes, shutter speeds
 //! (Bulb and 30" to 1/8000), apertures (f/1.4 to f/22), ISO speeds (Auto and
 //! 50 to 102400), white balance presets and color temperatures, picture
 //! styles, and drive modes a Canon camera offers, in thirds of a stop and
@@ -38,13 +38,21 @@ use scene::{Canvas, Scene};
 
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
-/// as Canon lists them (C10).
+/// as Canon lists them (C10). The RAW image is the size of the largest.
 const DSLR_SIZES: [(u32, (u32, u32)); 4] = [
-    (0, (2400, 1600)),
-    (1, (1800, 1200)),
-    (14, (1200, 800)),
-    (15, (720, 480)),
+    (0, (3600, 2400)),
+    (1, (2700, 1800)),
+    (14, (2400, 1600)),
+    (15, (1920, 1280)),
 ];
+/// The final image the DSLR saves by default, a RAW file (C4).
+const DSLR_RAW: &str = "RAW";
+/// The size of the JPEG the DSLR saves beside a RAW file, Small 2, as a
+/// Canon camera is set to (C4).
+const DSLR_PREVIEW_SIZE: (u32, u32) = (1920, 1280);
+/// What the DSLR's RAW files hold besides their JPEG, in place of the
+/// sensor data of a real camera.
+const DSLR_SENSOR: &[u8] = b"simulated sensor data";
 const LIVE_INTERVAL: Duration = Duration::from_millis(33);
 /// How long a DSLR capture takes besides the exposure, like the shutter and
 /// transfer of a real camera.
@@ -453,12 +461,13 @@ type Offered = (Vec<(u32, u32)>, Vec<(Setting, Values)>);
 
 /// The resolutions and settings of a Canon DSLR.
 fn dslr_settings() -> Offered {
-    let (sizes, labels): (Vec<_>, Vec<_>) = DSLR_SIZES
-        .iter()
-        .filter_map(|(code, size)| {
-            canon::size_label(*code).map(|label| (*size, (label.to_owned(), *code as i32)))
-        })
-        .unzip();
+    let (mut sizes, mut labels) = (vec![DSLR_SIZES[0].1], vec![(DSLR_RAW.to_owned(), -1)]);
+    for (code, size) in DSLR_SIZES {
+        if let Some(label) = canon::size_label(code) {
+            sizes.push(size);
+            labels.push((format!("JPEG {label}"), code as i32));
+        }
+    }
     let shutters = offered(&canon::SHUTTER_SPEEDS, |code| {
         code == BULB || ((0x10..=0xA0).contains(&code) && is_third(code))
     });
@@ -492,7 +501,7 @@ fn dslr_settings() -> Offered {
             .map_or("", |(_, v)| *v)
     };
     let settings = vec![
-        (Setting::Resolution, Values::new(labels, "Large")),
+        (Setting::Resolution, Values::new(labels, DSLR_RAW)),
         (Setting::ShutterSpeed, Values::new(shutters, "1/60")),
         (Setting::Aperture, Values::new(apertures, "f/5.6")),
         (Setting::Iso, Values::new(isos, "400")),
@@ -541,6 +550,15 @@ fn webcam_settings() -> Offered {
         Values::new(averaging, &super::frame_averaging_label(1)),
     ));
     (sizes, settings)
+}
+
+/// A captured picture as a camera's JPEG.
+fn encode(rgb: &image::RgbImage) -> Result<Vec<u8>> {
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 90)
+        .encode_image(rgb)
+        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
+    Ok(jpeg)
 }
 
 impl Camera for SimulatedCamera {
@@ -646,11 +664,17 @@ impl Camera for SimulatedCamera {
         let rgb = image::RgbaImage::from_raw(width, height, averaged.rgba)
             .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
             .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 90)
-            .encode_image(&rgb)
-            .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
-        Ok(Capture { jpeg, raw: None })
+        let jpeg = encode(&rgb)?;
+        if self.body == Body::Dslr && self.value(Setting::Resolution) == DSLR_RAW {
+            // A RAW file holds a full size JPEG, as a Canon RAW file does,
+            // and is saved with a smaller JPEG beside it (C4).
+            let (width, height) = DSLR_PREVIEW_SIZE;
+            let beside =
+                image::imageops::resize(&rgb, width, height, image::imageops::FilterType::Triangle);
+            let raw = crate::raw::cr3(&jpeg, DSLR_SENSOR);
+            return Capture::from_raw("cr3", raw, Some(encode(&beside)?));
+        }
+        Capture::from_jpeg(jpeg)
     }
 
     fn drives_focus(&self) -> bool {
@@ -798,7 +822,13 @@ mod tests {
         let camera = SimulatedCamera::new(Scene::Tabletop);
         assert_eq!(
             choices(&camera, Setting::Resolution),
-            ["Large", "Medium", "Small 1", "Small 2"]
+            [
+                "RAW",
+                "JPEG Large",
+                "JPEG Medium",
+                "JPEG Small 1",
+                "JPEG Small 2"
+            ]
         );
         let shutters = choices(&camera, Setting::ShutterSpeed);
         assert_eq!(shutters.len(), 1 + 3 * 18 + 1);
@@ -882,17 +912,28 @@ mod tests {
         }
     }
 
+    fn size(jpeg: &[u8]) -> (u32, u32) {
+        let image = image::load_from_memory(jpeg).unwrap();
+        (image.width(), image.height())
+    }
+
+    /// C4: the DSLR saves a RAW file holding a full size JPEG by default,
+    /// with a JPEG of about 2K beside it, and a JPEG alone when set to one.
     #[test]
-    fn capture_is_a_jpeg() {
+    fn capture_is_raw_or_jpeg() {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        assert_eq!(camera.settings().resolution.as_deref(), Some("RAW"));
         let capture = camera.capture().unwrap();
-        let image = image::load_from_memory(&capture.jpeg).unwrap();
-        assert_eq!((image.width(), image.height()), DSLR_SIZES[0].1);
-        assert_eq!(camera.settings().resolution.as_deref(), Some("Large"));
-        camera.set(Setting::Resolution, "Small 1").unwrap();
+        assert_eq!(capture.full.extension, "cr3");
+        let inside = crate::raw::embedded_jpeg(&capture.full.data).unwrap();
+        assert_eq!(size(inside), DSLR_SIZES[0].1);
+        assert_eq!(size(&capture.high_res), DSLR_PREVIEW_SIZE);
+
+        camera.set(Setting::Resolution, "JPEG Small 1").unwrap();
         let capture = camera.capture().unwrap();
-        let image = image::load_from_memory(&capture.jpeg).unwrap();
-        assert_eq!((image.width(), image.height()), (1200, 800));
+        assert_eq!(capture.full.extension, "jpg");
+        assert_eq!(size(&capture.full.data), (2400, 1600));
+        assert_eq!(capture.high_res, capture.full.data);
     }
 
     /// C12: the DSLR is found set to change its picture by itself, and is
@@ -1099,13 +1140,13 @@ mod tests {
         camera.set(Setting::Gain, gain).unwrap();
         assert!((camera.exposure() - 1.0).abs() < 0.2);
 
-        let single = roughness(&camera.capture().unwrap().jpeg);
+        let single = roughness(&camera.capture().unwrap().high_res);
         camera.set(Setting::FrameAveraging, "16").unwrap();
         assert_eq!(camera.settings().frame_averaging.as_deref(), Some("16"));
         let averaged = camera.capture().unwrap();
-        let image = image::load_from_memory(&averaged.jpeg).unwrap();
+        let image = image::load_from_memory(&averaged.high_res).unwrap();
         assert_eq!((image.width(), image.height()), (640, 360));
-        let averaged = roughness(&averaged.jpeg);
+        let averaged = roughness(&averaged.high_res);
         assert!(averaged * 2.0 < single, "{averaged} against {single}");
         assert!(camera.set(Setting::FrameAveraging, "3").is_err());
     }
@@ -1136,7 +1177,7 @@ mod tests {
         camera.set(Setting::Resolution, "640x360").unwrap();
         camera.set(Setting::Focus, "50").unwrap();
         let capture = camera.capture().unwrap();
-        let image = image::load_from_memory(&capture.jpeg).unwrap();
+        let image = image::load_from_memory(&capture.high_res).unwrap();
         assert_eq!((image.width(), image.height()), (640, 360));
         let frame = camera.live_view().unwrap();
         assert_eq!((frame.width, frame.height), WEBCAM_LIVE_SIZE);
