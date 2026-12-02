@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::animation::{self, AnimationTab};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
+use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::Icon;
@@ -103,6 +104,8 @@ pub struct BrickApp {
     errors: Vec<String>,
     /// The minimum window size last sent to the window (U4, U10).
     min_window_size: Option<egui::Vec2>,
+    /// Keeps the computer awake while a project is open (F25).
+    keep_awake: KeepAwake,
 }
 
 /// Where a capture is saved once the camera delivers it.
@@ -154,6 +157,7 @@ impl BrickApp {
             native_menu: None,
             errors: Vec::new(),
             min_window_size: None,
+            keep_awake: KeepAwake::new(t!("keep-awake-reason")),
         };
         if let Some(e) = settings_error {
             app.errors
@@ -210,6 +214,11 @@ impl eframe::App for BrickApp {
         self.update_min_window_size(&ctx);
         self.update_title(&ctx);
         self.poll_copy(&ctx);
+        self.keep_awake
+            .set(self.project.is_some() && self.settings.keep_awake());
+        if let Some(e) = self.keep_awake.error() {
+            self.errors.push(t!("error-keep-awake", error = e));
+        }
         let live_tab = matches!(self.tab, Tab::Cinematography | Tab::Animation);
         self.cameras
             .set_live_view(self.project.is_some() && live_tab);
@@ -383,6 +392,7 @@ impl BrickApp {
                 self.app_settings = Some(AppSettingsDialog::new(
                     self.settings.project_location(),
                     self.settings.frame_rate(),
+                    self.settings.keep_awake(),
                     self.settings.estimate(),
                     self.settings.keymap(),
                 ));
@@ -502,6 +512,7 @@ impl BrickApp {
             Some(AppSettingsAction::Save {
                 project_location,
                 frame_rate,
+                keep_awake,
                 estimate,
                 keymap,
             }) => {
@@ -509,6 +520,7 @@ impl BrickApp {
                     .settings
                     .set_project_location(project_location)
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
+                    .and_then(|()| self.settings.set_keep_awake(keep_awake))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());

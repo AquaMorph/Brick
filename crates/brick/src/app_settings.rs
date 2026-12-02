@@ -1,6 +1,6 @@
 //! The Settings dialog (F21) for application settings that are not project
 //! data (P11), such as where new projects are saved (F22) and their frame
-//! rate (F24), the assumptions
+//! rate (F24), whether the computer is kept awake (F25), the assumptions
 //! behind script length estimates (F23), and the keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 
+use crate::controls::ToolButton;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
 use crate::project::FrameRate;
 use crate::project_settings::{
@@ -43,8 +44,8 @@ const WINDOW_MARGIN: f32 = 200.0;
 /// A page of the dialog, picked from the list at its left (F21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
-    /// Where new projects are saved, their frame rate, and script estimates
-    /// (F22, F23, F24).
+    /// Where new projects are saved, their frame rate, keeping the computer
+    /// awake, and script estimates (F22, F23, F24, F25).
     General,
     /// The keyboard shortcuts (K3).
     Shortcuts,
@@ -74,10 +75,12 @@ struct Recording {
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
-    /// their frame rate (F24), and the estimate assumptions (F23).
+    /// their frame rate (F24), whether the computer is kept awake (F25), and
+    /// the estimate assumptions (F23).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
+        keep_awake: bool,
         estimate: Estimate,
         keymap: Keymap,
     },
@@ -93,6 +96,10 @@ pub struct AppSettingsDialog {
     current_frame_rate: FrameRate,
     /// The frame rate for new projects as edited in the dialog (F24).
     frame_rate: FrameRate,
+    /// Whether the computer is kept awake when the dialog opened.
+    current_keep_awake: bool,
+    /// Whether the computer is kept awake as edited in the dialog (F25).
+    keep_awake: bool,
     /// The estimate assumptions when the dialog opened.
     current_estimate: Estimate,
     /// The estimate assumptions as edited in the dialog.
@@ -116,6 +123,7 @@ impl AppSettingsDialog {
     pub fn new(
         project_location: Option<&Path>,
         frame_rate: FrameRate,
+        keep_awake: bool,
         estimate: Estimate,
         keymap: Keymap,
     ) -> Self {
@@ -124,6 +132,8 @@ impl AppSettingsDialog {
             location: project_location.map_or_else(String::new, |p| p.display().to_string()),
             current_frame_rate: frame_rate,
             frame_rate,
+            current_keep_awake: keep_awake,
+            keep_awake,
             current_estimate: estimate,
             estimate,
             current_keymap: keymap.clone(),
@@ -332,6 +342,27 @@ impl AppSettingsDialog {
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-project-location-explanation"));
+
+        section(ui, &t!("app-settings-power"));
+        card(ui, |ui| {
+            row(ui, &t!("app-settings-keep-awake"), |ui| {
+                // The same flat toggles as the scope picker (CT13).
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (on, label) in [
+                    (true, t!("app-settings-on")),
+                    (false, t!("app-settings-off")),
+                ] {
+                    let button = ToolButton::text(label)
+                        .toggle(self.keep_awake == on)
+                        .min_width(56.0);
+                    if ui.add(button).clicked() {
+                        self.keep_awake = on;
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-keep-awake-explanation"));
 
         section(ui, &t!("app-settings-estimates"));
         card(ui, |ui| self.estimate_rows(ui));
@@ -639,6 +670,7 @@ impl AppSettingsDialog {
         let location = parse_location(&self.location);
         let changed = self.estimate != self.current_estimate
             || self.frame_rate != self.current_frame_rate
+            || self.keep_awake != self.current_keep_awake
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -655,6 +687,7 @@ impl AppSettingsDialog {
                         action = Some(AppSettingsAction::Save {
                             project_location: location.clone(),
                             frame_rate: self.frame_rate,
+                            keep_awake: self.keep_awake,
                             estimate: self.estimate,
                             keymap: self.keymap.clone(),
                         });
@@ -823,6 +856,7 @@ mod tests {
         let mut dialog = AppSettingsDialog::new(
             None,
             FrameRate::default(),
+            true,
             Estimate::default(),
             Keymap::default(),
         );
@@ -856,6 +890,7 @@ mod tests {
         let mut dialog = AppSettingsDialog::new(
             None,
             FrameRate::default(),
+            true,
             Estimate::default(),
             Keymap::default(),
         );

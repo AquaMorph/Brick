@@ -71,6 +71,9 @@ struct SettingsFile {
     /// A rate that is not supported (W1) gives the default.
     #[serde(default = "default_frame_rate")]
     frame_rate: u32,
+    /// Whether the computer is kept awake while a project is open (F25).
+    #[serde(default = "default_keep_awake")]
+    keep_awake: bool,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -96,6 +99,7 @@ impl Default for SettingsFile {
             controls_width: default_controls_width(),
             project_location: None,
             frame_rate: default_frame_rate(),
+            keep_awake: default_keep_awake(),
             estimate: Estimate::default(),
             shortcuts: BTreeMap::new(),
         }
@@ -108,6 +112,10 @@ fn default_frame_width() -> u16 {
 
 fn default_frame_rate() -> u32 {
     FrameRate::default().fps()
+}
+
+fn default_keep_awake() -> bool {
+    true
 }
 
 fn default_controls_width() -> u16 {
@@ -293,6 +301,19 @@ impl Settings {
             return Ok(());
         }
         self.file.frame_rate = rate.fps();
+        self.save()
+    }
+
+    /// Whether the computer is kept awake while a project is open (F25).
+    pub fn keep_awake(&self) -> bool {
+        self.file.keep_awake
+    }
+
+    pub fn set_keep_awake(&mut self, keep_awake: bool) -> project::Result<()> {
+        if self.file.keep_awake == keep_awake {
+            return Ok(());
+        }
+        self.file.keep_awake = keep_awake;
         self.save()
     }
 
@@ -528,6 +549,23 @@ mod tests {
         assert!(error.is_none());
         assert_eq!(reloaded.frame_rate(), FrameRate::default());
         assert_eq!(reloaded.theme(), ThemeChoice::Light);
+    }
+
+    #[test]
+    fn keep_awake_is_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.keep_awake());
+
+        settings.set_keep_awake(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.keep_awake());
+
+        // Settings saved before it existed keep the computer awake.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.keep_awake());
     }
 
     #[test]

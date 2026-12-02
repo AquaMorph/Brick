@@ -10,6 +10,7 @@ mod i18n;
 mod animation;
 mod app;
 mod app_settings;
+mod awake;
 mod camera;
 mod cinematography;
 mod controls;
