@@ -302,7 +302,11 @@ fn label(setting: Setting, code: u32) -> Option<&'static str> {
         Setting::ShutterSpeed => &SHUTTER_SPEEDS,
         Setting::Aperture => &APERTURES,
         Setting::Iso => &ISOS,
-        Setting::Resolution | Setting::Gain | Setting::WhiteBalance | Setting::Focus => &[],
+        Setting::Resolution
+        | Setting::Gain
+        | Setting::WhiteBalance
+        | Setting::Focus
+        | Setting::FrameAveraging => &[],
     };
     table.iter().find(|(c, _)| *c == code).map(|(_, l)| *l)
 }

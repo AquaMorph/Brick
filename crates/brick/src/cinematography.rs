@@ -1254,9 +1254,12 @@ fn setting_row(
 ) {
     let value = value.unwrap_or("—");
     ui.horizontal(|ui| {
-        ui.label(dim(control.setting.label()));
+        let label = ui.label(dim(control.setting.label()));
+        if control.setting == Setting::FrameAveraging {
+            label.on_hover_text(t!("cine-frame-averaging-hint"));
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
+            let combo = egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
                 .selected_text(value)
                 .width(120.0)
                 .show_ui(ui, |ui| {
@@ -1267,6 +1270,11 @@ fn setting_row(
                         }
                     }
                 });
+            if control.setting == Setting::FrameAveraging {
+                combo
+                    .response
+                    .on_hover_text(t!("cine-frame-averaging-hint"));
+            }
         });
     });
 }

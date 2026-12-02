@@ -9,8 +9,10 @@
 //! and 50 to 102400) a Canon camera offers, in thirds of a stop and named as
 //! the Canon backend names them, so the DSLR settings can be tested without
 //! one. As a webcam it offers the resolutions, exposure time, gain, white
-//! balance, and focus of a webcam, as the webcam backends list them. Either
-//! way the settings change its image the way they would on a real camera.
+//! balance, focus, and frames averaged (C11) of a webcam, as the webcam
+//! backends list them, and its picture has sensor noise that grows with
+//! gain, which averaging frames lowers. Either way the settings change its
+//! image the way they would on a real camera.
 
 mod scene;
 
@@ -113,6 +115,10 @@ const SHARP_FOCUS: i32 = 125;
 const MOST_BLUR: f32 = 0.012;
 /// How long a webcam takes to hand over a frame.
 const WEBCAM_CAPTURE_TIME: Duration = Duration::from_millis(100);
+/// The webcam's sensor noise at no gain, and how much more it has at full
+/// gain, as the most a channel is moved either way.
+const WEBCAM_NOISE: f32 = 3.0;
+const WEBCAM_GAIN_NOISE: f32 = 24.0;
 
 pub struct SimulatedBackend;
 
@@ -211,6 +217,8 @@ struct SimulatedCamera {
     last_frame: Instant,
     /// The still part of the live view scene at the current exposure.
     background: Option<([f32; 3], Vec<u8>)>,
+    /// The state of the random numbers that make the webcam's noise.
+    noise: u32,
 }
 
 impl SimulatedCamera {
@@ -228,6 +236,7 @@ impl SimulatedCamera {
             started: Instant::now(),
             last_frame: Instant::now(),
             background: None,
+            noise: 0x2545_f491,
         }
     }
 
@@ -331,6 +340,35 @@ impl SimulatedCamera {
     fn time(&self) -> f32 {
         self.started.elapsed().as_secs_f32()
     }
+
+    /// Adds the webcam's sensor noise to a picture, different each time, so
+    /// no two frames are the same. A DSLR's noise is too low to matter.
+    fn add_noise(&mut self, rgba: &mut [u8]) {
+        if self.body != Body::Webcam {
+            return;
+        }
+        let gain = self.number(Setting::Gain) as f32 / 255.0;
+        let most = (WEBCAM_NOISE + gain * WEBCAM_GAIN_NOISE).round() as u32;
+        let span = 2 * most + 1;
+        let mut state = self.noise;
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            for channel in &mut pixel[..3] {
+                // Xorshift: plenty random for noise, and fast.
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                let moved = i32::from(*channel) + (state % span) as i32 - most as i32;
+                *channel = moved.clamp(0, 255) as u8;
+            }
+        }
+        self.noise = state;
+    }
+
+    /// How many frames a webcam capture averages (C11).
+    fn averaging(&self) -> u16 {
+        self.values(Setting::FrameAveraging)
+            .map_or(1, |values| values.number().max(1) as u16)
+    }
 }
 
 /// The pixel size of each resolution a camera offers, and the settings it
@@ -379,6 +417,18 @@ fn webcam_settings() -> Offered {
             Values::new(webcam::choices(setting, range), default),
         ));
     }
+    let averaging = webcam::averaging_control()
+        .choices
+        .into_iter()
+        .filter_map(|label| {
+            let frames = webcam::averaging(&label).ok()?;
+            Some((label, i32::from(frames)))
+        })
+        .collect();
+    settings.push((
+        Setting::FrameAveraging,
+        Values::new(averaging, &super::frame_averaging_label(1)),
+    ));
     (sizes, settings)
 }
 
@@ -440,6 +490,7 @@ impl Camera for SimulatedCamera {
         };
         self.scene.draw_moving(&mut canvas, self.time());
         box_blur(&mut rgba, width, height, self.blur(height));
+        self.add_noise(&mut rgba);
         Ok(Frame {
             width,
             height,
@@ -448,15 +499,28 @@ impl Camera for SimulatedCamera {
     }
 
     fn capture(&mut self) -> Result<Capture> {
+        let averaging = self.averaging();
         let wait = match self.body {
             Body::Dslr => self.exposure_time() + TRANSFER_TIME,
-            Body::Webcam => WEBCAM_CAPTURE_TIME,
+            // Each frame averaged after the first takes a frame's time more.
+            Body::Webcam => WEBCAM_CAPTURE_TIME + LIVE_INTERVAL * u32::from(averaging - 1),
         };
         thread::sleep(wait);
         let (width, height) = self.size();
-        let mut rgba = render(self.scene, width, height, self.gain(), Some(self.time()));
-        box_blur(&mut rgba, width, height, self.blur(height));
-        let rgb = image::RgbaImage::from_raw(width, height, rgba)
+        let mut clean = render(self.scene, width, height, self.gain(), Some(self.time()));
+        box_blur(&mut clean, width, height, self.blur(height));
+        // The scene is drawn once; only the noise changes from frame to
+        // frame, which is what averaging lowers.
+        let averaged = webcam::average(averaging, |_| {
+            let mut rgba = clean.clone();
+            self.add_noise(&mut rgba);
+            Ok(Frame {
+                width,
+                height,
+                rgba,
+            })
+        })?;
+        let rgb = image::RgbaImage::from_raw(width, height, averaged.rgba)
             .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
             .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
         let mut jpeg = Vec::new();
@@ -683,8 +747,13 @@ mod tests {
                 Setting::ShutterSpeed,
                 Setting::Gain,
                 Setting::WhiteBalance,
-                Setting::Focus
+                Setting::Focus,
+                Setting::FrameAveraging
             ]
+        );
+        assert_eq!(
+            choices(&camera, Setting::FrameAveraging),
+            ["1", "2", "4", "8", "16"]
         );
         assert_eq!(
             choices(&camera, Setting::Resolution),
@@ -703,6 +772,7 @@ mod tests {
         assert_eq!(current.gain.as_deref(), Some("0"));
         assert_eq!(current.white_balance.as_deref(), Some("5000 K"));
         assert_eq!(current.focus.as_deref(), Some("125"));
+        assert_eq!(current.frame_averaging.as_deref(), Some("1"));
         assert_eq!(current.aperture, None);
         assert_eq!(current.iso, None);
         // Every default is offered, and gives the metered exposure in focus.
@@ -736,6 +806,50 @@ mod tests {
 
         camera.set(Setting::Focus, "0").unwrap();
         assert!(camera.blur(540) > 3);
+    }
+
+    /// How much neighbouring pixels differ, which noise raises.
+    fn roughness(jpeg: &[u8]) -> f64 {
+        let image = image::load_from_memory(jpeg).unwrap().into_luma8();
+        let pixels = image.as_raw();
+        let total: u64 = pixels
+            .windows(2)
+            .map(|w| u64::from(w[0].abs_diff(w[1])))
+            .sum();
+        total as f64 / pixels.len() as f64
+    }
+
+    #[test]
+    fn averaging_frames_lowers_the_noise() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        camera.set(Setting::Resolution, "640x360").unwrap();
+        // Two stops of gain make up for two stops less exposure time, so the
+        // noise is high and the picture is not blown out.
+        camera.set(Setting::ShutterSpeed, "1/250").unwrap();
+        let gains = choices(&camera, Setting::Gain);
+        let gain = gains
+            .iter()
+            .find(|g| g.parse::<f32>().unwrap() >= 2.0 * GAIN_PER_STOP)
+            .unwrap();
+        camera.set(Setting::Gain, gain).unwrap();
+        assert!((camera.exposure() - 1.0).abs() < 0.2);
+
+        let single = roughness(&camera.capture().unwrap().jpeg);
+        camera.set(Setting::FrameAveraging, "16").unwrap();
+        assert_eq!(camera.settings().frame_averaging.as_deref(), Some("16"));
+        let averaged = camera.capture().unwrap();
+        let image = image::load_from_memory(&averaged.jpeg).unwrap();
+        assert_eq!((image.width(), image.height()), (640, 360));
+        let averaged = roughness(&averaged.jpeg);
+        assert!(averaged * 2.0 < single, "{averaged} against {single}");
+        assert!(camera.set(Setting::FrameAveraging, "3").is_err());
+    }
+
+    #[test]
+    fn dslr_does_not_average_frames() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        assert!(camera.set(Setting::FrameAveraging, "4").is_err());
+        assert_eq!(camera.settings().frame_averaging, None);
     }
 
     #[test]

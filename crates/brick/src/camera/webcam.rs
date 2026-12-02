@@ -1,11 +1,10 @@
 //! The values offered for webcam settings, shared by the platform backends
 //! that control webcams directly (CT1). Webcams describe each setting as a
 //! range of integers, which is turned into a short list of values the user
-//! can pick from.
+//! can pick from. It also averages frames for a capture (C11), which every
+//! webcam backend does the same way.
 
-use super::Setting;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-use super::{Error, Result};
+use super::{Control, Error, FRAME_AVERAGING, Frame, Result, Setting, frame_averaging_label};
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
@@ -90,8 +89,67 @@ pub fn mean_brightness(rgba: &[u8]) -> f64 {
     sum as f64 / count.max(1) as f64
 }
 
+/// The frames averaged setting, which webcams offer on top of the controls of
+/// the device (C11).
+pub fn averaging_control() -> Control {
+    Control {
+        setting: Setting::FrameAveraging,
+        choices: FRAME_AVERAGING
+            .into_iter()
+            .map(frame_averaging_label)
+            .collect(),
+    }
+}
+
+/// The number of frames a choice of [`averaging_control`] averages.
+pub fn averaging(value: &str) -> Result<u16> {
+    value
+        .parse()
+        .ok()
+        .filter(|frames| FRAME_AVERAGING.contains(frames))
+        .ok_or_else(|| {
+            Error::Failed(t!(
+                "camera-webcam-unsupported-setting",
+                setting = Setting::FrameAveraging.in_sentence(),
+                value = value
+            ))
+        })
+}
+
+/// Averages `frames` consecutive frames, each from `next`, pixel by pixel, to
+/// lower the sensor noise of a still picture (C11). `next` is given the index
+/// of the frame it reads, so the first can skip frames taken before the
+/// capture was asked for. One frame is returned as it is.
+pub fn average(frames: u16, mut next: impl FnMut(u16) -> Result<Frame>) -> Result<Frame> {
+    let first = next(0)?;
+    if frames <= 1 {
+        return Ok(first);
+    }
+    // At most 16 frames of 255 fit in a `u16` with room to spare.
+    let mut sums: Vec<u16> = first.rgba.iter().map(|v| u16::from(*v)).collect();
+    for index in 1..frames {
+        let frame = next(index)?;
+        if (frame.width, frame.height) != (first.width, first.height)
+            || frame.rgba.len() != sums.len()
+        {
+            return Err(Error::Failed(t!("camera-webcam-averaging-size-changed")));
+        }
+        for (sum, value) in sums.iter_mut().zip(&frame.rgba) {
+            *sum += u16::from(*value);
+        }
+    }
+    let half = frames / 2;
+    Ok(Frame {
+        width: first.width,
+        height: first.height,
+        rgba: sums
+            .into_iter()
+            .map(|sum| ((sum + half) / frames) as u8)
+            .collect(),
+    })
+}
+
 /// A webcam frame as a JPEG, for a capture.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
     use image::codecs::jpeg::JpegEncoder;
 
@@ -221,6 +279,72 @@ mod tests {
         assert_eq!(choices.first().map(|c| c.0.as_str()), Some("2800 K"));
         assert_eq!(choices.last().map(|c| c.0.as_str()), Some("6500 K"));
         assert_eq!(choices.len(), 38);
+    }
+
+    fn frame(rgba: Vec<u8>) -> Frame {
+        Frame {
+            width: 1,
+            height: rgba.len() as u32 / 4,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn averaging_choices_parse_back() {
+        let control = averaging_control();
+        assert_eq!(control.choices, ["1", "2", "4", "8", "16"]);
+        for choice in &control.choices {
+            assert_eq!(frame_averaging_label(averaging(choice).unwrap()), *choice);
+        }
+        assert!(averaging("3").is_err());
+        assert!(averaging("0").is_err());
+        assert!(averaging("many").is_err());
+    }
+
+    #[test]
+    fn average_rounds_each_channel() {
+        let frames = [
+            [0, 10, 255, 255],
+            [1, 20, 255, 255],
+            [1, 31, 254, 255],
+            [1, 0, 0, 255],
+        ];
+        let mut read = Vec::new();
+        let averaged = average(4, |index| {
+            read.push(index);
+            Ok(frame(frames[usize::from(index)].to_vec()))
+        })
+        .unwrap();
+        assert_eq!(read, [0, 1, 2, 3]);
+        assert_eq!(averaged.rgba, [1, 15, 191, 255]);
+    }
+
+    #[test]
+    fn average_of_noise_is_smoother() {
+        // A grey picture with noise that changes every frame.
+        let mut seed = 1u32;
+        let mut noisy = |_| {
+            let rgba = (0..4096)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (118 + seed % 21) as u8
+                })
+                .collect();
+            Ok(frame(rgba))
+        };
+        let spread = |f: &Frame| f.rgba.iter().map(|v| v.abs_diff(128) as u32).sum::<u32>();
+        let one = average(1, &mut noisy).unwrap();
+        let sixteen = average(16, &mut noisy).unwrap();
+        assert!(spread(&sixteen) * 3 < spread(&one));
+    }
+
+    #[test]
+    fn average_refuses_frames_of_another_size() {
+        let result = average(2, |index| Ok(frame(vec![0; 4 * (usize::from(index) + 1)])));
+        assert!(result.is_err());
+        assert!(average(2, |_| Err(Error::Failed("gone".into()))).is_err());
     }
 
     #[test]

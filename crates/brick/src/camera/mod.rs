@@ -41,10 +41,12 @@ pub enum Setting {
     Gain,
     WhiteBalance,
     Focus,
+    /// How many frames a webcam averages for each capture (C11).
+    FrameAveraging,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 7] = [
+    pub const ALL: [Setting; 8] = [
         Setting::Resolution,
         Setting::ShutterSpeed,
         Setting::Aperture,
@@ -52,6 +54,7 @@ impl Setting {
         Setting::Gain,
         Setting::WhiteBalance,
         Setting::Focus,
+        Setting::FrameAveraging,
     ];
 
     /// The setting's name on its own, as a label.
@@ -64,6 +67,7 @@ impl Setting {
             Setting::Gain => t!("setting-gain"),
             Setting::WhiteBalance => t!("setting-white-balance"),
             Setting::Focus => t!("setting-focus"),
+            Setting::FrameAveraging => t!("setting-frame-averaging"),
         }
     }
 
@@ -77,6 +81,7 @@ impl Setting {
             Setting::Gain => t!("setting-gain-in-sentence"),
             Setting::WhiteBalance => t!("setting-white-balance-in-sentence"),
             Setting::Focus => t!("setting-focus-in-sentence"),
+            Setting::FrameAveraging => t!("setting-frame-averaging-in-sentence"),
         }
     }
 }
@@ -100,6 +105,8 @@ pub struct CameraSettings {
     pub white_balance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_averaging: Option<String>,
 }
 
 impl CameraSettings {
@@ -124,6 +131,7 @@ impl CameraSettings {
             Setting::Gain => &self.gain,
             Setting::WhiteBalance => &self.white_balance,
             Setting::Focus => &self.focus,
+            Setting::FrameAveraging => &self.frame_averaging,
         }
     }
 
@@ -136,8 +144,18 @@ impl CameraSettings {
             Setting::Gain => &mut self.gain,
             Setting::WhiteBalance => &mut self.white_balance,
             Setting::Focus => &mut self.focus,
+            Setting::FrameAveraging => &mut self.frame_averaging,
         }
     }
+}
+
+/// The numbers of frames a webcam capture can average, fewest first (C11).
+/// One keeps a single frame.
+pub const FRAME_AVERAGING: [u16; 5] = [1, 2, 4, 8, 16];
+
+/// The label of a number of frames averaged, as saved in `shot.conf`.
+pub fn frame_averaging_label(frames: u16) -> String {
+    frames.to_string()
 }
 
 /// The label of a resolution setting.

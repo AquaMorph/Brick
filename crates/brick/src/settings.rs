@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
+use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
 use crate::keymap::Keymap;
@@ -79,6 +80,10 @@ struct SettingsFile {
     /// (F26). A longer delay than allowed gives the longest.
     #[serde(default)]
     capture_delay: u8,
+    /// The frames a webcam averages for each capture in a shot that has not
+    /// saved its own (C11, F27). A number not offered gives one.
+    #[serde(default = "default_frame_averaging")]
+    frame_averaging: u16,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -106,6 +111,7 @@ impl Default for SettingsFile {
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
             capture_delay: 0,
+            frame_averaging: default_frame_averaging(),
             estimate: Estimate::default(),
             shortcuts: BTreeMap::new(),
         }
@@ -118,6 +124,10 @@ fn default_frame_width() -> u16 {
 
 fn default_frame_rate() -> u32 {
     FrameRate::default().fps()
+}
+
+fn default_frame_averaging() -> u16 {
+    1
 }
 
 fn default_keep_awake() -> bool {
@@ -334,6 +344,35 @@ impl Settings {
         }
         self.file.capture_delay = seconds;
         self.save()
+    }
+
+    /// The frames a webcam averages for each capture in a shot that has not
+    /// saved its own (C11, F27).
+    pub fn frame_averaging(&self) -> u16 {
+        if FRAME_AVERAGING.contains(&self.file.frame_averaging) {
+            self.file.frame_averaging
+        } else {
+            default_frame_averaging()
+        }
+    }
+
+    pub fn set_frame_averaging(&mut self, frames: u16) -> project::Result<()> {
+        if self.file.frame_averaging == frames {
+            return Ok(());
+        }
+        self.file.frame_averaging = frames;
+        self.save()
+    }
+
+    /// The camera settings a shot starts with where it has saved none
+    /// (CT7): the frames averaged picked in Settings (F27).
+    pub fn camera_defaults(&self) -> CameraSettings {
+        let mut defaults = CameraSettings::default();
+        defaults.set(
+            Setting::FrameAveraging,
+            Some(frame_averaging_label(self.frame_averaging())),
+        );
+        defaults
     }
 
     /// The assumptions behind script length estimates (DT13, F23), kept
@@ -602,6 +641,31 @@ mod tests {
         let (reloaded, error) = Settings::load_from(Some(path));
         assert!(error.is_none());
         assert_eq!(reloaded.capture_delay(), MAX_DELAY);
+    }
+
+    #[test]
+    fn frame_averaging_is_remembered_and_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.frame_averaging(), 1);
+        assert_eq!(
+            settings.camera_defaults().get(Setting::FrameAveraging),
+            Some("1")
+        );
+
+        settings.set_frame_averaging(8).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.frame_averaging(), 8);
+        assert_eq!(
+            reloaded.camera_defaults().get(Setting::FrameAveraging),
+            Some("8")
+        );
+
+        std::fs::write(&path, "frame_averaging = 3\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.frame_averaging(), 1);
     }
 
     #[test]

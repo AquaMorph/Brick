@@ -7,7 +7,8 @@
 //! and focus are turned off when the webcam is opened, so the picture does
 //! not flicker between frames (C8). Webcams that are not USB Video Class
 //! devices, such as built in cameras, only offer the resolution; their
-//! automatic settings are locked once they have settled instead.
+//! automatic settings are locked once they have settled instead. Every
+//! webcam can average several frames for a capture to lower the noise (C11).
 
 use std::io;
 use std::time::Duration;
@@ -68,6 +69,8 @@ struct Webcam {
     device: Device,
     uvc: Option<Uvc>,
     controls: Vec<WebcamControl>,
+    /// How many frames a capture averages (C11).
+    averaging: u16,
 }
 
 impl Webcam {
@@ -76,6 +79,7 @@ impl Webcam {
             device,
             uvc: Uvc::open(unique_id),
             controls: Vec::new(),
+            averaging: 1,
         };
         webcam.streaming(|webcam| {
             if webcam.uvc.is_some() {
@@ -243,13 +247,20 @@ impl Camera for Webcam {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
         });
-        std::iter::once(resolution).chain(others).collect()
+        std::iter::once(resolution)
+            .chain(others)
+            .chain([webcam::averaging_control()])
+            .collect()
     }
 
     fn settings(&self) -> CameraSettings {
         let (width, height) = self.device.size();
         let mut settings = CameraSettings::default();
         settings.set(Setting::Resolution, Some(resolution_label(width, height)));
+        settings.set(
+            Setting::FrameAveraging,
+            Some(super::frame_averaging_label(self.averaging)),
+        );
         if let Some(uvc) = &self.uvc {
             for control in &self.controls {
                 let Ok(value) = uvc.get(control.control) else {
@@ -263,8 +274,13 @@ impl Camera for Webcam {
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
-        if setting == Setting::Resolution {
-            return self.set_resolution(value);
+        match setting {
+            Setting::Resolution => return self.set_resolution(value),
+            Setting::FrameAveraging => {
+                self.averaging = webcam::averaging(value)?;
+                return Ok(());
+            }
+            _ => {}
         }
         let unsupported = || {
             Error::Failed(t!(
@@ -315,7 +331,8 @@ impl Camera for Webcam {
         })
     }
 
-    /// Webcams have no shutter: a capture is the next frame the webcam sends.
+    /// Webcams have no shutter: a capture is the next frame the webcam sends,
+    /// or the average of the next few (C11).
     /// Frames already waiting were taken before the capture was asked for,
     /// possibly with the animator's hand still in the shot, so they are
     /// skipped.
@@ -324,7 +341,16 @@ impl Camera for Webcam {
         if !was_running {
             self.set_live_view(true)?;
         }
-        let result = self.take(if was_running { 0 } else { WARM_UP_FRAMES });
+        // Frames after the first follow it, for averaging (C11).
+        let skip = if was_running { 0 } else { WARM_UP_FRAMES };
+        let result = webcam::average(self.averaging, |index| {
+            let image = self.take(if index == 0 { skip } else { 0 })?;
+            Ok(Frame {
+                width: image.width,
+                height: image.height,
+                rgba: image.rgba,
+            })
+        });
         if !was_running {
             let _ = self.device.set_running(false);
         }

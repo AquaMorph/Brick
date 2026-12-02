@@ -11,7 +11,7 @@ use eframe::egui::{self, Align, Layout, RichText};
 use crate::animation::{self, AnimationTab};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::awake::KeepAwake;
-use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Setting};
+use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::Icon;
 use crate::direct::DirectTab;
@@ -400,6 +400,7 @@ impl BrickApp {
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
                     self.settings.capture_delay(),
+                    self.settings.frame_averaging(),
                     self.settings.estimate(),
                     self.settings.keymap(),
                 ));
@@ -521,6 +522,7 @@ impl BrickApp {
                 frame_rate,
                 keep_awake,
                 capture_delay,
+                frame_averaging,
                 estimate,
                 keymap,
             }) => {
@@ -530,6 +532,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
                     .and_then(|()| self.settings.set_capture_delay(capture_delay))
+                    .and_then(|()| self.settings.set_frame_averaging(frame_averaging))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());
@@ -1074,7 +1077,8 @@ impl BrickApp {
     /// Sets the camera to the active shot's saved settings whenever the
     /// active shot or the camera changes, so every take of a shot uses the
     /// same exposure (CT7). Settings the shot has not saved yet are taken
-    /// from the camera and saved.
+    /// from Settings where it has a default for them (F27), and otherwise
+    /// from the camera, and saved.
     fn apply_shot_camera(&mut self) {
         if !self.cameras.is_connected() {
             return;
@@ -1094,16 +1098,10 @@ impl BrickApp {
         self.applied_shot = Some(shot.key());
         let saved = shot.camera().clone();
         let current = self.cameras.settings().clone();
-        let mut complete = saved.clone();
-        let settings: Vec<Setting> = self.cameras.controls().iter().map(|c| c.setting).collect();
-        for setting in settings {
-            match saved.get(setting) {
-                Some(value) if current.get(setting) != Some(value) => {
-                    self.cameras.set(setting, value);
-                }
-                Some(_) => {}
-                None => complete.set(setting, current.get(setting).map(str::to_owned)),
-            }
+        let defaults = self.settings.camera_defaults();
+        let (changes, complete) = shot_camera(&saved, &current, &defaults, self.cameras.controls());
+        for (setting, value) in changes {
+            self.cameras.set(setting, &value);
         }
         if complete != saved
             && let Err(e) = project.set_shot_camera(id, &complete)
@@ -1112,6 +1110,36 @@ impl BrickApp {
                 .push(t!("error-save-camera-settings", error = e.to_string()));
         }
     }
+}
+
+/// The settings a camera is set to for a shot, and the shot's settings with
+/// every setting the camera offers filled in (CT7). A setting the shot saved
+/// is used; one it did not is taken from `defaults` where the camera offers
+/// that value (F27), and otherwise left as the camera has it.
+fn shot_camera(
+    saved: &CameraSettings,
+    current: &CameraSettings,
+    defaults: &CameraSettings,
+    controls: &[Control],
+) -> (Vec<(Setting, String)>, CameraSettings) {
+    let mut changes = Vec::new();
+    let mut complete = saved.clone();
+    for control in controls {
+        let setting = control.setting;
+        let default = defaults
+            .get(setting)
+            .filter(|value| control.choices.iter().any(|c| c == value));
+        match saved.get(setting).or(default) {
+            Some(value) => {
+                if current.get(setting) != Some(value) {
+                    changes.push((setting, value.to_owned()));
+                }
+                complete.set(setting, Some(value.to_owned()));
+            }
+            None => complete.set(setting, current.get(setting).map(str::to_owned)),
+        }
+    }
+    (changes, complete)
 }
 
 /// Shown while Save Project As copies the project (F6).
@@ -1214,4 +1242,72 @@ fn bar_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::surface())
         .inner_margin(egui::Margin::symmetric(8, 6))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn control(setting: Setting, choices: &[&str]) -> Control {
+        Control {
+            setting,
+            choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    fn settings(values: &[(Setting, &str)]) -> CameraSettings {
+        let mut settings = CameraSettings::default();
+        for (setting, value) in values {
+            settings.set(*setting, Some((*value).to_owned()));
+        }
+        settings
+    }
+
+    #[test]
+    fn a_new_shot_takes_the_default_frames_averaged() {
+        let controls = [
+            control(Setting::Gain, &["0", "10"]),
+            control(Setting::FrameAveraging, &["1", "2", "4", "8", "16"]),
+        ];
+        let current = settings(&[(Setting::Gain, "10"), (Setting::FrameAveraging, "1")]);
+        let defaults = settings(&[(Setting::FrameAveraging, "4")]);
+
+        // Nothing saved: the camera's gain and the default averaging.
+        let (changes, complete) =
+            shot_camera(&CameraSettings::default(), &current, &defaults, &controls);
+        assert_eq!(changes, [(Setting::FrameAveraging, "4".to_owned())]);
+        assert_eq!(
+            complete,
+            settings(&[(Setting::Gain, "10"), (Setting::FrameAveraging, "4")])
+        );
+
+        // A shot that saved its own keeps it.
+        let saved = settings(&[(Setting::Gain, "0"), (Setting::FrameAveraging, "2")]);
+        let (changes, complete) = shot_camera(&saved, &current, &defaults, &controls);
+        assert_eq!(
+            changes,
+            [
+                (Setting::Gain, "0".to_owned()),
+                (Setting::FrameAveraging, "2".to_owned())
+            ]
+        );
+        assert_eq!(complete, saved);
+    }
+
+    #[test]
+    fn a_default_the_camera_does_not_offer_is_left_out() {
+        let controls = [control(Setting::Iso, &["100", "200"])];
+        let current = settings(&[(Setting::Iso, "100")]);
+        let defaults = settings(&[(Setting::FrameAveraging, "4")]);
+        let (changes, complete) =
+            shot_camera(&CameraSettings::default(), &current, &defaults, &controls);
+        assert!(changes.is_empty());
+        assert_eq!(complete, current);
+
+        let controls = [control(Setting::FrameAveraging, &["1", "2"])];
+        let (changes, complete) =
+            shot_camera(&CameraSettings::default(), &current, &defaults, &controls);
+        assert!(changes.is_empty());
+        assert_eq!(complete.get(Setting::FrameAveraging), None);
+    }
 }

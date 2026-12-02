@@ -20,7 +20,11 @@ pub fn thirds(setting: Setting, value: &str) -> Option<i32> {
         Setting::ShutterSpeed => shutter_seconds(value)?.log2(),
         Setting::Aperture => -2.0 * f_number(value)?.log2(),
         Setting::Iso => (iso(value)? / 100.0).log2(),
-        Setting::Resolution | Setting::Gain | Setting::WhiteBalance | Setting::Focus => {
+        Setting::Resolution
+        | Setting::Gain
+        | Setting::WhiteBalance
+        | Setting::Focus
+        | Setting::FrameAveraging => {
             return None;
         }
     };

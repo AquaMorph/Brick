@@ -142,6 +142,13 @@ app-settings-projects = Projects
 app-settings-project-location = Location
 app-settings-project-location-explanation = New projects are saved here at this frame rate unless you choose another location or frame rate when creating them.
 app-settings-capture = Capture
+app-settings-countdown = Countdown
+app-settings-webcams = Webcams
+app-settings-frame-averaging-tooltip = { $frames ->
+    [one] Capture a single frame
+   *[other] Average { $frames } frames for each capture
+}
+app-settings-frame-averaging-explanation = Webcam captures average this many frames to lower the noise of a still set; anything that moves while they are taken blurs. A shot takes this number the first time it is used with a webcam and keeps it after, so changing it here leaves shots already used as they are. A shot's number can be changed on the Cinematography tab.
 app-settings-capture-delay = Delay
 app-settings-capture-delay-tooltip = Seconds to count down before each capture, up to 60. 0 captures at once.
 app-settings-capture-delay-explanation = With a delay, capturing a frame or a test shot counts down first, so hands and shadows can leave the set. Capture again to stop the countdown. 0 captures at once.
@@ -507,6 +514,7 @@ setting-iso = ISO
 setting-gain = Gain
 setting-white-balance = White balance
 setting-focus = Focus
+setting-frame-averaging = Frames averaged
 # The setting's name in the middle of a sentence, such as "Drag to change
 # shutter speed."
 setting-resolution-in-sentence = resolution
@@ -516,6 +524,7 @@ setting-iso-in-sentence = ISO
 setting-gain-in-sentence = gain
 setting-white-balance-in-sentence = white balance
 setting-focus-in-sentence = focus
+setting-frame-averaging-in-sentence = frames averaged
 
 ## Cinematography tab (CT1-CT11)
 
@@ -565,6 +574,7 @@ cine-scopes-blown = Blown { $percent }
 cine-scopes-blown-hint = The share of the picture with a channel at full brightness, losing detail in the highlights.
 cine-settings-no-camera = Connect a camera to change its settings.
 cine-image = Image
+cine-frame-averaging-hint = Each capture averages this many frames from the webcam to lower its noise. Anything that moves while they are taken blurs.
 cine-settings-no-take = Make a take active on the Direct tab to change settings.
 cine-test-shot = Test shot
 cine-capturing = Capturing…
@@ -628,6 +638,7 @@ camera-webcam-not-streaming = The webcam is not streaming.
 camera-webcam-no-picture = The webcam sent no picture
 camera-webcam-unreadable-frame = The webcam sent an unreadable frame.
 camera-webcam-unreadable-frame-error = The webcam sent an unreadable frame: { $error }
+camera-webcam-averaging-size-changed = The webcam changed its picture size while frames were being averaged.
 camera-webcam-unsupported-resolution = This webcam does not support the resolution { $value }.
 camera-webcam-refused-resolution = The webcam refused the resolution
 camera-webcam-chose-resolution = The webcam chose { $chosen } instead of { $value }.

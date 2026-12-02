@@ -4,7 +4,8 @@
 //! V4L2 exposes instead: exposure time (shown as a shutter speed), gain,
 //! white balance, and focus, where the device has them. Automatic exposure,
 //! white balance, and focus are turned off when the webcam is opened, so the
-//! picture does not flicker between frames (C8).
+//! picture does not flicker between frames (C8). A capture can average
+//! several frames to lower the noise (C11).
 
 use std::io::{self, Cursor};
 use std::time::Duration;
@@ -79,6 +80,8 @@ struct Webcam {
     sizes: Vec<(u32, u32)>,
     stream: Option<Stream>,
     controls: Vec<WebcamControl>,
+    /// How many frames a capture averages (C11).
+    averaging: u16,
 }
 
 impl Webcam {
@@ -150,6 +153,7 @@ impl Webcam {
             sizes,
             stream: None,
             controls,
+            averaging: 1,
         };
         webcam.check_manual_exposure();
         Ok(webcam)
@@ -281,7 +285,10 @@ impl Camera for Webcam {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
         });
-        std::iter::once(resolution).chain(others).collect()
+        std::iter::once(resolution)
+            .chain(others)
+            .chain([webcam::averaging_control()])
+            .collect()
     }
 
     fn settings(&self) -> CameraSettings {
@@ -289,6 +296,10 @@ impl Camera for Webcam {
         settings.set(
             Setting::Resolution,
             Some(resolution_label(self.format.width, self.format.height)),
+        );
+        settings.set(
+            Setting::FrameAveraging,
+            Some(super::frame_averaging_label(self.averaging)),
         );
         for control in &self.controls {
             let Ok(value) = self.device.control(control.id) else {
@@ -301,8 +312,13 @@ impl Camera for Webcam {
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
-        if setting == Setting::Resolution {
-            return self.set_resolution(value);
+        match setting {
+            Setting::Resolution => return self.set_resolution(value),
+            Setting::FrameAveraging => {
+                self.averaging = webcam::averaging(value)?;
+                return Ok(());
+            }
+            _ => {}
         }
         let (id, raw) = self
             .controls
@@ -351,9 +367,11 @@ impl Camera for Webcam {
         })
     }
 
-    /// Webcams have no shutter: a capture is the next frame from the stream.
+    /// Webcams have no shutter: a capture is the next frame from the stream,
+    /// or the average of the next few (C11).
     fn capture(&mut self) -> Result<Capture> {
         let was_streaming = self.stream.is_some();
+        let frames = usize::from(self.averaging.max(1));
         let stream = self.start()?;
         let read = |stream: &mut Stream| {
             stream
@@ -374,11 +392,36 @@ impl Camera for Webcam {
                 read(stream)?;
             }
         }
-        let data = read(stream)?;
+        // Every frame is read before any is decoded, so they follow each
+        // other as closely as the webcam sends them.
+        let mut data = Vec::with_capacity(frames);
+        for _ in 0..frames {
+            data.push(read(stream)?);
+        }
         if !was_streaming {
             self.stream = None;
         }
 
+        if frames > 1 {
+            let mut data = data.into_iter();
+            let averaged = webcam::average(self.averaging, |_| {
+                let data = data
+                    .next()
+                    .ok_or_else(|| Error::Failed(t!("camera-webcam-no-picture")))?;
+                let rgba = self.decode(&data)?.into_rgba8();
+                Ok(Frame {
+                    width: rgba.width(),
+                    height: rgba.height(),
+                    rgba: rgba.into_raw(),
+                })
+            })?;
+            let jpeg = webcam::jpeg(averaged.width, averaged.height, averaged.rgba)?;
+            return Ok(Capture { jpeg, raw: None });
+        }
+
+        let data = data
+            .pop()
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-no-picture")))?;
         let rgb = self.decode(&data)?.into_rgb8();
         // A motion JPEG frame is a complete JPEG when it carries its Huffman
         // tables, so it can be kept as the camera sent it.
