@@ -1,0 +1,1010 @@
+//! The keyboard shortcuts and the commands they run (F10, F19, CT15, K2),
+//! which the user can change in Settings (K3-K5).
+//!
+//! The shortcuts are kept in the egui context, so menus and tooltips deep in
+//! a tab can name them without having them passed down.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+use eframe::egui::{self, Key, Modifiers};
+
+use crate::app::Tab;
+
+/// The most shortcuts a command can have (K3).
+pub const MAX_SHORTCUTS: usize = 3;
+
+/// Where a group of shortcuts works, as Help > Keyboard Shortcuts groups
+/// them (F13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// The File menu, on every tab (F10).
+    File,
+    /// The Window menu, on every tab with a project open (F19).
+    Window,
+    /// The Cinematography tab (CT15).
+    Cinematography,
+    /// The Animation tab (K2).
+    Animation,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [
+        Group::File,
+        Group::Window,
+        Group::Cinematography,
+        Group::Animation,
+    ];
+
+    pub fn title(self) -> String {
+        match self {
+            Group::File => t!("shortcuts-file"),
+            Group::Window => t!("shortcuts-window"),
+            Group::Cinematography => t!("shortcuts-cinematography"),
+            Group::Animation => t!("shortcuts-animation"),
+        }
+    }
+
+    /// Where the group's shortcuts work.
+    pub fn scope(self) -> String {
+        match self {
+            Group::File => t!("shortcuts-file-scope"),
+            Group::Window => t!("shortcuts-window-scope"),
+            Group::Cinematography => t!("shortcuts-cinematography-scope"),
+            Group::Animation => t!("shortcuts-animation-scope"),
+        }
+    }
+
+    /// Whether the group's shortcuts work on every tab, even while a text
+    /// field has focus (F10, F19).
+    pub fn everywhere(self) -> bool {
+        matches!(self, Group::File | Group::Window)
+    }
+
+    /// Whether shortcuts of the two groups can be pressed at the same time,
+    /// so they cannot share a shortcut (K4). The tabs never overlap each
+    /// other, so Enter can capture on both.
+    fn overlaps(self, other: Group) -> bool {
+        self == other || self.everywhere() || other.everywhere()
+    }
+}
+
+/// Something a keyboard shortcut does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Command {
+    NewProject,
+    OpenProject,
+    SaveProjectAs,
+    CloseProject,
+    Settings,
+    Quit,
+    /// Switch to a tab from the Window menu (F19).
+    Tab(Tab),
+    /// Capture a test shot on the Cinematography tab (CT15).
+    CaptureTestShot,
+    Capture,
+    PlayStop,
+    Previous,
+    Next,
+    First,
+    Last,
+    Live,
+    Remove,
+    Overlay,
+    Guides,
+    Loop,
+    HighRes,
+    Timeline,
+    Undo,
+    Redo,
+}
+
+impl Command {
+    /// Every command, in the order Help > Keyboard Shortcuts and Settings
+    /// list them.
+    pub const ALL: [Command; 26] = [
+        Command::NewProject,
+        Command::OpenProject,
+        Command::SaveProjectAs,
+        Command::CloseProject,
+        Command::Settings,
+        Command::Quit,
+        Command::Tab(Tab::Direct),
+        Command::Tab(Tab::Cinematography),
+        Command::Tab(Tab::Animation),
+        Command::Tab(Tab::Export),
+        Command::CaptureTestShot,
+        Command::Capture,
+        Command::PlayStop,
+        Command::Previous,
+        Command::Next,
+        Command::First,
+        Command::Last,
+        Command::Live,
+        Command::Remove,
+        Command::Overlay,
+        Command::Guides,
+        Command::Loop,
+        Command::HighRes,
+        Command::Timeline,
+        Command::Undo,
+        Command::Redo,
+    ];
+
+    pub fn group(self) -> Group {
+        match self {
+            Command::NewProject
+            | Command::OpenProject
+            | Command::SaveProjectAs
+            | Command::CloseProject
+            | Command::Settings
+            | Command::Quit => Group::File,
+            Command::Tab(_) => Group::Window,
+            Command::CaptureTestShot => Group::Cinematography,
+            _ => Group::Animation,
+        }
+    }
+
+    /// What the command does, as listed in Help > Keyboard Shortcuts and
+    /// Settings.
+    pub fn label(self) -> String {
+        match self {
+            Command::NewProject => t!("shortcut-new-project"),
+            Command::OpenProject => t!("shortcut-open-project"),
+            Command::SaveProjectAs => t!("shortcut-save-project-as"),
+            Command::CloseProject => t!("shortcut-close-project"),
+            Command::Settings => t!("shortcut-settings"),
+            Command::Quit => t!("shortcut-quit"),
+            Command::Tab(tab) => t!("shortcut-switch-tab", tab = tab.title()),
+            Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
+            Command::Capture => t!("shortcut-capture"),
+            Command::PlayStop => t!("shortcut-play-stop"),
+            Command::Previous => t!("shortcut-previous-frame"),
+            Command::Next => t!("shortcut-next-frame"),
+            Command::First => t!("shortcut-first-frame"),
+            Command::Last => t!("shortcut-last-frame"),
+            Command::Live => t!("shortcut-live-view"),
+            Command::Remove => t!("shortcut-remove-frame"),
+            Command::Overlay => t!("shortcut-overlay"),
+            Command::Guides => t!("shortcut-guides"),
+            Command::Loop => t!("shortcut-loop"),
+            Command::HighRes => t!("shortcut-high-res"),
+            Command::Timeline => t!("shortcut-timeline"),
+            Command::Undo => t!("shortcut-undo"),
+            Command::Redo => t!("shortcut-redo"),
+        }
+    }
+
+    /// The name the command is saved under in the application settings
+    /// (P11). Not translated (L6).
+    fn id(self) -> &'static str {
+        match self {
+            Command::NewProject => "new-project",
+            Command::OpenProject => "open-project",
+            Command::SaveProjectAs => "save-project-as",
+            Command::CloseProject => "close-project",
+            Command::Settings => "settings",
+            Command::Quit => "quit",
+            Command::Tab(Tab::Direct) => "tab-direct",
+            Command::Tab(Tab::Cinematography) => "tab-cinematography",
+            Command::Tab(Tab::Animation) => "tab-animation",
+            Command::Tab(Tab::Export) => "tab-export",
+            Command::CaptureTestShot => "capture-test-shot",
+            Command::Capture => "capture",
+            Command::PlayStop => "play-stop",
+            Command::Previous => "previous-frame",
+            Command::Next => "next-frame",
+            Command::First => "first-frame",
+            Command::Last => "last-frame",
+            Command::Live => "live-view",
+            Command::Remove => "remove-frame",
+            Command::Overlay => "overlay",
+            Command::Guides => "guides",
+            Command::Loop => "loop",
+            Command::HighRes => "high-res",
+            Command::Timeline => "timeline",
+            Command::Undo => "undo",
+            Command::Redo => "redo",
+        }
+    }
+
+    /// Whether holding a shortcut down repeats the command.
+    pub fn repeats(self) -> bool {
+        matches!(self, Command::Previous | Command::Next)
+    }
+
+    /// The shortcuts the command has until the user changes them (F10,
+    /// F19, CT15, K2). Ctrl on Linux and Windows is Cmd on macOS.
+    pub fn defaults(self) -> Vec<Shortcut> {
+        let key = Shortcut::key;
+        let command = |k| Shortcut::key(k).with_command();
+        match self {
+            Command::NewProject => vec![command(Key::N)],
+            Command::OpenProject => vec![command(Key::O)],
+            Command::SaveProjectAs => vec![command(Key::S).with_shift()],
+            Command::CloseProject => vec![command(Key::W)],
+            Command::Settings => vec![command(Key::Comma)],
+            Command::Quit => vec![command(Key::Q)],
+            Command::Tab(tab) => {
+                let digit = match tab {
+                    Tab::Direct => Key::Num1,
+                    Tab::Cinematography => Key::Num2,
+                    Tab::Animation => Key::Num3,
+                    Tab::Export => Key::Num4,
+                };
+                vec![command(digit).with_shift()]
+            }
+            Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
+            Command::PlayStop => vec![key(Key::Space)],
+            Command::Previous => vec![key(Key::ArrowLeft)],
+            Command::Next => vec![key(Key::ArrowRight)],
+            Command::First => vec![key(Key::Home)],
+            Command::Last => vec![key(Key::End)],
+            Command::Live => vec![key(Key::Escape)],
+            // The key labelled delete on a Mac keyboard is Backspace.
+            Command::Remove if cfg!(target_os = "macos") => {
+                vec![key(Key::Delete), key(Key::Backspace)]
+            }
+            Command::Remove => vec![key(Key::Delete)],
+            Command::Overlay => vec![key(Key::O)],
+            Command::Guides => vec![key(Key::G)],
+            Command::Loop => vec![key(Key::L)],
+            Command::HighRes => vec![key(Key::H)],
+            Command::Timeline => vec![key(Key::T)],
+            Command::Undo => vec![command(Key::Z)],
+            Command::Redo => vec![command(Key::Z).with_shift()],
+        }
+    }
+}
+
+/// The most keys, besides modifiers, a shortcut can hold together (K3).
+pub const MAX_KEYS: usize = 3;
+
+/// One key, or several held together, with the modifiers held with them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shortcut {
+    /// Ctrl on Linux and Windows, Cmd on macOS.
+    pub command: bool,
+    /// The Control key on macOS, where it is not [`Self::command`]. Always
+    /// false elsewhere.
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// The keys held together, in [`Key`] order with the unused places
+    /// last, so the order they are pressed in does not matter.
+    keys: [Option<Key>; MAX_KEYS],
+}
+
+impl Shortcut {
+    pub const fn key(key: Key) -> Self {
+        Self {
+            command: false,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            keys: [Some(key), None, None],
+        }
+    }
+
+    pub const fn with_command(mut self) -> Self {
+        self.command = true;
+        self
+    }
+
+    pub const fn with_shift(mut self) -> Self {
+        self.shift = true;
+        self
+    }
+
+    /// The shortcut with `key` held too. Returns `None` when it already
+    /// holds [`MAX_KEYS`] keys.
+    pub fn with_key(mut self, key: Key) -> Option<Self> {
+        if self.keys().any(|k| k == key) {
+            return Some(self);
+        }
+        *self.keys.iter_mut().find(|k| k.is_none())? = Some(key);
+        // Somes before Nones, each in key order.
+        self.keys.sort_by_key(|k| (k.is_none(), *k));
+        Some(self)
+    }
+
+    /// The keys held together, in [`Key`] order.
+    pub fn keys(&self) -> impl Iterator<Item = Key> + '_ {
+        self.keys.iter().flatten().copied()
+    }
+
+    /// The key, when the shortcut holds only one.
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn single_key(&self) -> Option<Key> {
+        match self.keys {
+            [Some(key), None, None] => Some(key),
+            _ => None,
+        }
+    }
+
+    /// The modifiers of a key press, with `key` as the only key held.
+    /// Digits are read by their place on the keyboard, since Shift turns
+    /// them into other characters (`!` for 1 on a US layout, other ones
+    /// elsewhere) (F19).
+    pub fn from_event(key: Key, physical_key: Option<Key>, modifiers: Modifiers) -> Self {
+        let key = match physical_key {
+            Some(digit) if is_digit(digit) => digit,
+            _ => key,
+        };
+        let mac = cfg!(target_os = "macos");
+        Self {
+            command: if mac {
+                modifiers.mac_cmd || modifiers.command
+            } else {
+                modifiers.ctrl || modifiers.command
+            },
+            ctrl: mac && modifiers.ctrl,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            keys: [Some(key), None, None],
+        }
+    }
+
+    fn modifiers(self) -> Modifiers {
+        Modifiers {
+            alt: self.alt,
+            ctrl: self.ctrl,
+            shift: self.shift,
+            mac_cmd: false,
+            command: self.command,
+        }
+    }
+
+    /// The shortcut as the platform shows it, for example `Ctrl+Shift+S`,
+    /// `⇧⌘S`, `Ctrl+,`, or `A+S` for keys held together.
+    pub fn format(self, ctx: &egui::Context) -> String {
+        let modifiers = ctx.format_modifiers(self.modifiers());
+        let keys = self.keys().map(key_label).collect::<Vec<_>>().join("+");
+        match modifiers.as_str() {
+            "" => keys,
+            // Symbols such as ⇧⌘ run straight into the key.
+            symbols if !symbols.is_ascii() => format!("{symbols}{keys}"),
+            names => format!("{names}+{keys}"),
+        }
+    }
+
+    /// Whether the shortcut can work while a text field has focus without
+    /// taking a key from typing: it holds Ctrl (Cmd on macOS), Control, or
+    /// Alt, or only function keys (K4).
+    pub fn leaves_typing_alone(self) -> bool {
+        self.command || self.ctrl || self.alt || self.keys().all(is_function_key)
+    }
+
+    /// Reads a shortcut written by [`Shortcut`]'s `Display`, such as
+    /// `Command+Shift+S` or `A+S`. `Ctrl` is the Control key on macOS and
+    /// the same as `Command` elsewhere.
+    fn parse(text: &str) -> Option<Self> {
+        let mut shortcut: Option<Self> = None;
+        let mut modifiers = Self::key(Key::A);
+        for part in text.split('+').map(str::trim) {
+            match part {
+                "Command" => modifiers.command = true,
+                "Ctrl" if cfg!(target_os = "macos") => modifiers.ctrl = true,
+                "Ctrl" => modifiers.command = true,
+                "Alt" => modifiers.alt = true,
+                "Shift" => modifiers.shift = true,
+                name => {
+                    let key = Key::from_name(name).filter(|key| !is_modifier(*key))?;
+                    shortcut = Some(match shortcut {
+                        None => Self::key(key),
+                        Some(held) if held.keys().any(|k| k == key) => return None,
+                        Some(held) => held.with_key(key)?,
+                    });
+                }
+            }
+        }
+        let mut shortcut = shortcut?;
+        shortcut.command = modifiers.command;
+        shortcut.ctrl = modifiers.ctrl;
+        shortcut.alt = modifiers.alt;
+        shortcut.shift = modifiers.shift;
+        Some(shortcut)
+    }
+}
+
+/// How a shortcut is saved in the application settings (P11), for example
+/// `Command+Shift+S` or `A+S`. Not translated (L6).
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let modifiers = [
+            (self.command, "Command"),
+            (self.ctrl, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+        ];
+        let names = modifiers
+            .into_iter()
+            .filter(|(held, _)| *held)
+            .map(|(_, name)| name)
+            .chain(self.keys().map(Key::name));
+        for (index, name) in names.enumerate() {
+            if index > 0 {
+                f.write_str("+")?;
+            }
+            f.write_str(name)?;
+        }
+        Ok(())
+    }
+}
+
+/// How a key is shown: its character where it types one, such as `,` or
+/// `[`, and its name otherwise, such as `Space` or `Left`.
+fn key_label(key: Key) -> &'static str {
+    match key {
+        Key::ArrowLeft => "Left",
+        Key::ArrowRight => "Right",
+        Key::ArrowUp => "Up",
+        Key::ArrowDown => "Down",
+        _ => {
+            let symbol = key.symbol_or_name();
+            if symbol.len() == 1 && symbol.is_ascii() && !symbol.starts_with(' ') {
+                symbol
+            } else {
+                key.name()
+            }
+        }
+    }
+}
+
+/// Whether the key is a modifier or lock key, which is never a key of a
+/// shortcut: modifiers are held with keys (K3).
+pub fn is_modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+            | Key::CapsLock
+            | Key::NumLock
+            | Key::ScrollLock
+    )
+}
+
+fn is_digit(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Num0
+            | Key::Num1
+            | Key::Num2
+            | Key::Num3
+            | Key::Num4
+            | Key::Num5
+            | Key::Num6
+            | Key::Num7
+            | Key::Num8
+            | Key::Num9
+    )
+}
+
+fn is_function_key(key: Key) -> bool {
+    let name = key.name();
+    name.len() > 1 && name.starts_with('F') && name[1..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Why a shortcut cannot be given to a command (K4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Another command that works at the same time has it.
+    Taken(Command),
+    /// The command works while typing, so the shortcut would take a key
+    /// from text fields.
+    Typing,
+    /// The command already has the most shortcuts it can.
+    Full,
+}
+
+impl Refusal {
+    pub fn message(self, ctx: &egui::Context, shortcut: Shortcut) -> String {
+        let keys = shortcut.format(ctx);
+        match self {
+            Refusal::Taken(other) => t!(
+                "keymap-error-taken",
+                shortcut = keys,
+                command = other.label(),
+                group = other.group().title()
+            ),
+            Refusal::Typing => t!("keymap-error-typing", shortcut = keys),
+            Refusal::Full => t!("keymap-error-full", count = MAX_SHORTCUTS),
+        }
+    }
+}
+
+/// The shortcuts of every command (K3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keymap {
+    /// The shortcuts of each command, in [`Command::ALL`] order.
+    shortcuts: Vec<Vec<Shortcut>>,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self {
+            shortcuts: Command::ALL.iter().map(|c| c.defaults()).collect(),
+        }
+    }
+}
+
+fn index(command: Command) -> usize {
+    Command::ALL
+        .iter()
+        .position(|c| *c == command)
+        .expect("every command is listed")
+}
+
+impl Keymap {
+    /// The command's shortcuts, the first one shown in menus (K5).
+    pub fn get(&self, command: Command) -> &[Shortcut] {
+        &self.shortcuts[index(command)]
+    }
+
+    /// Whether the command has the shortcuts it has by default.
+    pub fn is_default(&self, command: Command) -> bool {
+        self.get(command) == command.defaults()
+    }
+
+    /// Whether every command has its default shortcuts.
+    pub fn all_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn reset(&mut self, command: Command) {
+        self.shortcuts[index(command)] = command.defaults();
+    }
+
+    pub fn remove(&mut self, command: Command, shortcut: Shortcut) {
+        self.shortcuts[index(command)].retain(|s| *s != shortcut);
+    }
+
+    /// Whether `shortcut` can be given to `command` (K4). A shortcut the
+    /// command already has can always be given again.
+    pub fn check(&self, command: Command, shortcut: Shortcut) -> Result<(), Refusal> {
+        let own = self.get(command);
+        if own.contains(&shortcut) {
+            return Ok(());
+        }
+        if own.len() >= MAX_SHORTCUTS {
+            return Err(Refusal::Full);
+        }
+        if command.group().everywhere() && !shortcut.leaves_typing_alone() {
+            return Err(Refusal::Typing);
+        }
+        let taken = Command::ALL.iter().find(|other| {
+            **other != command
+                && other.group().overlaps(command.group())
+                && self.get(**other).contains(&shortcut)
+        });
+        match taken {
+            Some(other) => Err(Refusal::Taken(*other)),
+            None => Ok(()),
+        }
+    }
+
+    /// Gives `shortcut` to `command` if [`Self::check`] allows it.
+    pub fn add(&mut self, command: Command, shortcut: Shortcut) -> Result<(), Refusal> {
+        self.check(command, shortcut)?;
+        let own = &mut self.shortcuts[index(command)];
+        if !own.contains(&shortcut) {
+            own.push(shortcut);
+        }
+        Ok(())
+    }
+
+    /// The first command `wanted` accepts that has `shortcut`.
+    pub fn find(&self, shortcut: Shortcut, wanted: impl Fn(Command) -> bool) -> Option<Command> {
+        Command::ALL
+            .iter()
+            .copied()
+            .find(|command| wanted(*command) && self.get(*command).contains(&shortcut))
+    }
+
+    /// Removes the key presses of the shortcuts `wanted` accepts from
+    /// `input`, and returns their commands in order, with whether the key
+    /// was held down and repeated.
+    pub fn consume(
+        &self,
+        input: &mut egui::InputState,
+        wanted: impl Fn(Command, Shortcut) -> bool,
+    ) -> Vec<(Command, bool)> {
+        let mut found = Vec::new();
+        let held: Vec<Key> = input
+            .keys_down
+            .iter()
+            .copied()
+            .filter(|key| !is_modifier(*key))
+            .collect();
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                repeat,
+                modifiers,
+            } = event
+            else {
+                return true;
+            };
+            if is_modifier(*key) {
+                return true;
+            }
+            let single = Shortcut::from_event(*key, *physical_key, *modifiers);
+            // The keys held with it make a shortcut of keys held together,
+            // and failing that the key counts on its own, so holding an
+            // unrelated key never blocks a shortcut (K3).
+            let together = held
+                .iter()
+                .try_fold(single, |shortcut, held| shortcut.with_key(*held))
+                .filter(|together| *together != single);
+            let command = together
+                .into_iter()
+                .chain([single])
+                .find_map(|shortcut| self.find(shortcut, |command| wanted(command, shortcut)));
+            match command {
+                Some(command) => {
+                    found.push((command, *repeat));
+                    false
+                }
+                None => true,
+            }
+        });
+        found
+    }
+
+    /// Reads the shortcuts saved in the application settings (P11). A
+    /// command that is not saved has its defaults, and a shortcut that
+    /// cannot be read or given to the command is left out.
+    pub fn from_config(config: &BTreeMap<String, Vec<String>>) -> Self {
+        let mut keymap = Self::default();
+        let saved: Vec<(Command, &Vec<String>)> = Command::ALL
+            .iter()
+            .filter_map(|command| Some((*command, config.get(command.id())?)))
+            .collect();
+        // Cleared first, so a command can take a default of one listed
+        // after it.
+        for (command, _) in &saved {
+            keymap.shortcuts[index(*command)].clear();
+        }
+        for (command, shortcuts) in saved {
+            for shortcut in shortcuts.iter().filter_map(|s| Shortcut::parse(s)) {
+                let _ = keymap.add(command, shortcut);
+            }
+        }
+        keymap
+    }
+
+    /// The shortcuts to save in the application settings: only those of
+    /// commands the user changed, so changed defaults reach everyone else.
+    pub fn to_config(&self) -> BTreeMap<String, Vec<String>> {
+        Command::ALL
+            .iter()
+            .filter(|command| !self.is_default(**command))
+            .map(|command| {
+                let saved = self.get(*command).iter().map(|s| s.to_string()).collect();
+                (command.id().to_owned(), saved)
+            })
+            .collect()
+    }
+}
+
+fn id() -> egui::Id {
+    egui::Id::unique("brick_keymap")
+}
+
+/// Makes `keymap` the shortcuts the program reads and shows.
+pub fn install(ctx: &egui::Context, keymap: Keymap) {
+    ctx.data_mut(|data| data.insert_temp(id(), Arc::new(keymap)));
+}
+
+/// The shortcuts the program reads and shows: the defaults until
+/// [`install`] is called.
+pub fn current(ctx: &egui::Context) -> Arc<Keymap> {
+    ctx.data(|data| data.get_temp::<Arc<Keymap>>(id()))
+        .unwrap_or_default()
+}
+
+/// A command's shortcuts as text, for example `Delete, Backspace`, or
+/// `None` when it has none.
+pub fn format(ctx: &egui::Context, command: Command) -> Option<String> {
+    let keymap = current(ctx);
+    let shortcuts = keymap.get(command);
+    (!shortcuts.is_empty()).then(|| {
+        shortcuts
+            .iter()
+            .map(|s| s.format(ctx))
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+/// A tooltip naming the command's shortcuts after `text` (AT14, CT15, K5).
+pub fn hint(ctx: &egui::Context, command: Command, text: impl Into<String>) -> String {
+    let text = text.into();
+    match format(ctx, command) {
+        Some(shortcut) => t!("shortcut-hint", action = text, shortcut = shortcut),
+        None => text,
+    }
+}
+
+/// The command's first shortcut as a menu shows it, or nothing (K5). The
+/// macOS menu bar shows its own.
+#[cfg(any(test, not(target_os = "macos")))]
+pub fn menu_text(ctx: &egui::Context, command: Command) -> String {
+    current(ctx)
+        .get(command)
+        .first()
+        .map(|s| s.format(ctx))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_listed_once() {
+        let all = Command::ALL;
+        for (i, command) in all.iter().enumerate() {
+            assert!(!all[i + 1..].contains(command), "{command:?} twice");
+        }
+        for tab in Tab::ALL {
+            assert!(all.contains(&Command::Tab(tab)));
+        }
+        let mut ids: Vec<_> = all.iter().map(|c| c.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len());
+    }
+
+    #[test]
+    fn defaults_follow_the_spec() {
+        let keymap = Keymap::default();
+        let find = |shortcut| keymap.find(shortcut, |_| true);
+        assert_eq!(
+            find(Shortcut::key(Key::N).with_command()),
+            Some(Command::NewProject)
+        );
+        assert_eq!(
+            find(Shortcut::key(Key::Num3).with_command().with_shift()),
+            Some(Command::Tab(Tab::Animation))
+        );
+        assert_eq!(
+            find(Shortcut::key(Key::Z).with_command().with_shift()),
+            Some(Command::Redo)
+        );
+        assert_eq!(find(Shortcut::key(Key::Space)), Some(Command::PlayStop));
+        // Enter captures on both tabs.
+        assert_eq!(
+            keymap.find(Shortcut::key(Key::Enter), |c| c.group()
+                == Group::Cinematography),
+            Some(Command::CaptureTestShot)
+        );
+        assert_eq!(
+            keymap.find(Shortcut::key(Key::Enter), |c| c.group() == Group::Animation),
+            Some(Command::Capture)
+        );
+        assert_eq!(find(Shortcut::key(Key::A)), None);
+    }
+
+    #[test]
+    fn defaults_can_be_given_back() {
+        // Every default would pass the rules a user's shortcut must follow.
+        let mut keymap = Keymap::default();
+        for command in Command::ALL {
+            keymap.shortcuts[index(command)].clear();
+        }
+        for command in Command::ALL {
+            for shortcut in command.defaults() {
+                assert_eq!(keymap.add(command, shortcut), Ok(()), "{command:?}");
+            }
+        }
+        assert!(keymap.all_default());
+    }
+
+    #[test]
+    fn digits_follow_their_place_on_the_keyboard() {
+        let shift_command = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        // Shift+1 types `!` on a US layout.
+        let pressed = Shortcut::from_event(Key::Exclamationmark, Some(Key::Num1), shift_command);
+        assert_eq!(
+            pressed,
+            Shortcut::key(Key::Num1).with_command().with_shift()
+        );
+        // Letters follow the layout, not their place.
+        let pressed = Shortcut::from_event(Key::A, Some(Key::Q), Modifiers::COMMAND);
+        assert_eq!(pressed, Shortcut::key(Key::A).with_command());
+    }
+
+    #[test]
+    fn a_command_takes_up_to_three_shortcuts() {
+        let mut keymap = Keymap::default();
+        let play = Command::PlayStop;
+        assert_eq!(keymap.add(play, Shortcut::key(Key::K)), Ok(()));
+        assert_eq!(keymap.add(play, Shortcut::key(Key::P)), Ok(()));
+        assert_eq!(keymap.add(play, Shortcut::key(Key::J)), Err(Refusal::Full));
+        assert_eq!(keymap.get(play).len(), MAX_SHORTCUTS);
+        for key in [Key::Space, Key::K, Key::P] {
+            assert_eq!(keymap.find(Shortcut::key(key), |_| true), Some(play));
+        }
+        keymap.remove(play, Shortcut::key(Key::Space));
+        assert_eq!(keymap.find(Shortcut::key(Key::Space), |_| true), None);
+        keymap.reset(play);
+        assert!(keymap.is_default(play));
+    }
+
+    #[test]
+    fn shortcuts_are_never_shared_where_both_work() {
+        let mut keymap = Keymap::default();
+        // Taken on the same tab.
+        assert_eq!(
+            keymap.add(Command::Loop, Shortcut::key(Key::Space)),
+            Err(Refusal::Taken(Command::PlayStop))
+        );
+        // A File menu shortcut works on every tab.
+        let undo = Shortcut::key(Key::Z).with_command();
+        assert_eq!(
+            keymap.add(Command::Quit, undo),
+            Err(Refusal::Taken(Command::Undo))
+        );
+        let new = Shortcut::key(Key::N).with_command();
+        assert_eq!(
+            keymap.add(Command::Undo, new),
+            Err(Refusal::Taken(Command::NewProject))
+        );
+        // The tabs never work at the same time.
+        assert_eq!(
+            keymap.add(Command::CaptureTestShot, Shortcut::key(Key::Space)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn shortcuts_on_every_tab_leave_typing_alone() {
+        let mut keymap = Keymap::default();
+        assert_eq!(
+            keymap.add(Command::Quit, Shortcut::key(Key::Q)),
+            Err(Refusal::Typing)
+        );
+        assert_eq!(
+            keymap.add(Command::Quit, Shortcut::key(Key::Q).with_shift()),
+            Err(Refusal::Typing)
+        );
+        assert_eq!(keymap.add(Command::Quit, Shortcut::key(Key::F12)), Ok(()));
+        let mut alt = Shortcut::key(Key::Q);
+        alt.alt = true;
+        assert_eq!(keymap.add(Command::Settings, alt), Ok(()));
+        assert!(!is_function_key(Key::F));
+    }
+
+    #[test]
+    fn saved_shortcuts_are_read_back() {
+        let mut keymap = Keymap::default();
+        keymap.remove(Command::Loop, Shortcut::key(Key::L));
+        keymap
+            .add(Command::PlayStop, Shortcut::key(Key::K))
+            .unwrap();
+        let mut alt = Shortcut::key(Key::Num5).with_command();
+        alt.alt = true;
+        keymap.add(Command::Tab(Tab::Export), alt).unwrap();
+
+        let config = keymap.to_config();
+        assert_eq!(config.len(), 3, "only changed commands are saved");
+        assert_eq!(config["play-stop"], ["Space", "K"]);
+        assert_eq!(config["loop"], Vec::<String>::new());
+        assert_eq!(config["tab-export"], ["Command+Shift+4", "Command+Alt+5"]);
+        assert_eq!(Keymap::from_config(&config), keymap);
+    }
+
+    #[test]
+    fn unreadable_or_refused_saved_shortcuts_are_left_out() {
+        let config = BTreeMap::from([
+            (
+                "play-stop".to_owned(),
+                vec!["Hyper+K".to_owned(), "Banana".to_owned(), "K".to_owned()],
+            ),
+            // Enter is taken by capture.
+            ("loop".to_owned(), vec!["Enter".to_owned()]),
+            ("no-such-command".to_owned(), vec!["J".to_owned()]),
+        ]);
+        let keymap = Keymap::from_config(&config);
+        assert_eq!(keymap.get(Command::PlayStop), [Shortcut::key(Key::K)]);
+        assert!(keymap.get(Command::Loop).is_empty());
+        assert!(keymap.is_default(Command::Undo));
+    }
+
+    #[test]
+    fn hints_name_every_shortcut() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx();
+            let mut keymap = Keymap::default();
+            keymap.add(Command::Loop, Shortcut::key(Key::K)).unwrap();
+            install(ctx, keymap);
+            assert_eq!(
+                hint(ctx, Command::Loop, "Loop"),
+                t!("shortcut-hint", action = "Loop", shortcut = "L, K")
+            );
+            assert_eq!(menu_text(ctx, Command::Loop), "L");
+            let mut keymap = Keymap::default();
+            keymap.remove(Command::Loop, Shortcut::key(Key::L));
+            install(ctx, keymap);
+            assert_eq!(hint(ctx, Command::Loop, "Loop"), "Loop");
+            assert_eq!(menu_text(ctx, Command::Loop), "");
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn keys_held_together_are_one_shortcut() {
+        let a_s = Shortcut::key(Key::S).with_key(Key::A).unwrap();
+        // The order they are pressed in does not matter.
+        assert_eq!(a_s, Shortcut::key(Key::A).with_key(Key::S).unwrap());
+        assert_eq!(a_s.keys().collect::<Vec<_>>(), [Key::A, Key::S]);
+        assert_eq!(a_s.single_key(), None);
+        assert_eq!(a_s.with_key(Key::A), Some(a_s));
+        let three = a_s.with_key(Key::D).unwrap();
+        assert_eq!(three.with_key(Key::F), None, "at most {MAX_KEYS} keys");
+
+        // Saved and read back, modifiers first.
+        let saved = a_s.with_command().with_shift();
+        assert_eq!(saved.to_string(), "Command+Shift+A+S");
+        assert_eq!(Shortcut::parse("Command+Shift+A+S"), Some(saved));
+        assert_eq!(Shortcut::parse("S+Shift+A+Command"), Some(saved));
+        assert_eq!(Shortcut::parse("A+A"), None);
+        assert_eq!(Shortcut::parse("A+S+D+F"), None);
+        assert_eq!(Shortcut::parse("Shift"), None);
+
+        // Plain keys held together would still take keys from typing.
+        assert!(!a_s.leaves_typing_alone());
+        assert!(a_s.with_command().leaves_typing_alone());
+        let functions = Shortcut::key(Key::F1).with_key(Key::F2).unwrap();
+        assert!(functions.leaves_typing_alone());
+    }
+
+    #[test]
+    fn keys_held_together_run_their_command() {
+        let ctx = egui::Context::default();
+        let mut keymap = Keymap::default();
+        let space_right = Shortcut::key(Key::Space).with_key(Key::ArrowRight).unwrap();
+        keymap.add(Command::Last, space_right).unwrap();
+        let event = |key, pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut found = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| {
+                found = ui.input_mut(|input| keymap.consume(input, |_, _| true));
+            });
+            output.textures_delta.clear();
+            found.into_iter().map(|(c, _)| c).collect::<Vec<_>>()
+        };
+        // Space alone plays; Right pressed while it is held runs the
+        // shortcut holding both.
+        assert_eq!(frame(vec![event(Key::Space, true)]), [Command::PlayStop]);
+        assert_eq!(frame(vec![event(Key::ArrowRight, true)]), [Command::Last]);
+        frame(vec![
+            event(Key::Space, false),
+            event(Key::ArrowRight, false),
+        ]);
+        // Holding a key that makes no shortcut with it leaves a key alone.
+        frame(vec![event(Key::A, true)]);
+        assert_eq!(frame(vec![event(Key::Space, true)]), [Command::PlayStop]);
+    }
+}

@@ -16,7 +16,7 @@ const LABEL_WIDTH: f32 = 110.0;
 /// Height of a settings row.
 const ROW_HEIGHT: f32 = 30.0;
 /// Space inside a card around its rows.
-const CARD_MARGIN: i8 = 12;
+pub(crate) const CARD_MARGIN: i8 = 12;
 
 /// What the user asked the dialog to do.
 pub enum SettingsAction {

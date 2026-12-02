@@ -4,8 +4,7 @@
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, Pos2, Rect,
-    RichText, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
@@ -14,6 +13,7 @@ use crate::controls::{Icon, ToolButton};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
+use crate::keymap::{self, Command};
 use crate::project::{Project, ShotId, ShotKey, TestShot};
 use crate::scopes::{self, Scope, Scopes};
 use crate::theme;
@@ -150,27 +150,11 @@ impl CinematographyTab {
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
-        ctx.input_mut(|input| {
-            input.events.retain(|event| {
-                let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers,
-                    ..
-                } = event
-                else {
-                    return true;
-                };
-                if !is_capture_key(*key, *modifiers) {
-                    return true;
-                }
-                if !*repeat {
-                    self.capture_key = true;
-                }
-                false
-            });
+        let keymap = keymap::current(ctx);
+        let found = ctx.input_mut(|input| {
+            keymap.consume(input, |command, _| command == Command::CaptureTestShot)
         });
+        self.capture_key = found.iter().any(|(_, repeat)| !repeat);
     }
 
     /// Shows a test shot that was just taken.
@@ -616,14 +600,14 @@ impl CinematographyTab {
         let button = ToolButton::icon_text(Icon::Capture, label)
             .primary()
             .min_width(ui.available_width());
-        let shortcut = ui.ctx().format_shortcut(&capture_shortcut());
+        let hint = keymap::hint(
+            ui.ctx(),
+            Command::CaptureTestShot,
+            t!("cine-capture-test-shot"),
+        );
         let clicked = ui
             .add_enabled(usable && !capturing, button)
-            .on_hover_text(t!(
-                "anim-shortcut-hint",
-                action = t!("cine-capture-test-shot"),
-                shortcut = shortcut
-            ))
+            .on_hover_text(hint)
             .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"))
             .clicked();
         if clicked || (std::mem::take(&mut self.capture_key) && usable && !capturing) {
@@ -907,22 +891,6 @@ enum Pane {
 }
 
 /// The camera picker (C5).
-/// The key that captures a test shot (CT15), as Enter captures a frame on
-/// the Animation tab (AT2).
-fn capture_shortcut() -> KeyboardShortcut {
-    KeyboardShortcut::new(Modifiers::NONE, Key::Enter)
-}
-
-fn is_capture_key(key: Key, modifiers: Modifiers) -> bool {
-    key == Key::Enter && modifiers.is_none()
-}
-
-/// The Cinematography tab shortcuts as listed in Help > Keyboard Shortcuts
-/// (F13).
-pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
-    vec![(capture_shortcut(), t!("shortcut-capture-test-shot"))]
-}
-
 fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>) {
     ui.label(section_title(&t!("cine-camera")));
     ui.add_space(4.0);
@@ -1440,6 +1408,8 @@ fn controls_panel(ui: &mut egui::Ui, width: &mut u16, add_contents: impl FnOnce(
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Key, Modifiers};
+
     use super::*;
 
     #[test]
@@ -1510,22 +1480,15 @@ mod tests {
 
     #[test]
     fn enter_captures_a_test_shot() {
-        let listed = shortcut_list();
-        assert_eq!(listed.len(), 1);
-        let shortcut = listed[0].0;
-        assert!(is_capture_key(shortcut.logical_key, shortcut.modifiers));
-        assert!(!is_capture_key(Key::Enter, Modifiers::ALT));
-        assert!(!is_capture_key(Key::Enter, Modifiers::COMMAND));
-        assert!(!is_capture_key(Key::Space, Modifiers::NONE));
-
         let ctx = egui::Context::default();
-        let enter = |repeat| egui::Event::Key {
-            key: Key::Enter,
+        let key = |key, modifiers, repeat| egui::Event::Key {
+            key,
             physical_key: None,
             pressed: true,
             repeat,
-            modifiers: Modifiers::NONE,
+            modifiers,
         };
+        let enter = |repeat| key(Key::Enter, Modifiers::NONE, repeat);
         let mut tab = CinematographyTab::default();
         let read = |events: Vec<egui::Event>, tab: &mut CinematographyTab| {
             let input = egui::RawInput {
@@ -1540,6 +1503,21 @@ mod tests {
             output.textures_delta.clear();
             left
         };
+        // Lets a key go, or egui reads the next press of it as a repeat.
+        let release = |key| {
+            let input = egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |_| {});
+            output.textures_delta.clear();
+        };
         // The key is taken before any widget sees it.
         assert_eq!(read(vec![enter(false)], &mut tab), 0);
         assert!(tab.capture_key);
@@ -1548,6 +1526,31 @@ mod tests {
         assert!(!tab.capture_key);
         assert_eq!(read(Vec::new(), &mut tab), 0);
         assert!(!tab.capture_key);
+        release(Key::Enter);
+        // Other keys are left for the widgets.
+        for (other, modifiers) in [
+            (Key::Enter, Modifiers::ALT),
+            (Key::Enter, Modifiers::COMMAND),
+            (Key::Space, Modifiers::NONE),
+        ] {
+            assert_eq!(read(vec![key(other, modifiers, false)], &mut tab), 1);
+            assert!(!tab.capture_key);
+            release(other);
+        }
+
+        // The key follows the keymap (K3).
+        let mut keymap = keymap::Keymap::default();
+        keymap.remove(Command::CaptureTestShot, keymap::Shortcut::key(Key::Enter));
+        keymap
+            .add(Command::CaptureTestShot, keymap::Shortcut::key(Key::Space))
+            .unwrap();
+        keymap::install(&ctx, keymap);
+        assert_eq!(read(vec![enter(false)], &mut tab), 1);
+        assert!(!tab.capture_key);
+        release(Key::Enter);
+        let space = key(Key::Space, Modifiers::NONE, false);
+        assert_eq!(read(vec![space], &mut tab), 0);
+        assert!(tab.capture_key);
     }
 
     #[test]

@@ -13,8 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, Pos2, Rect,
-    RichText, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +25,7 @@ use crate::difference::{self, Difference};
 use crate::direct::dim;
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{self, Image, Images};
+use crate::keymap::{self, Command, Group};
 use crate::project::{Preview, Project, ShotKey, TakeId, TrashedImage};
 use crate::theme;
 
@@ -149,94 +149,6 @@ enum View {
     Live,
     /// A captured frame, by timeline position (AT9).
     Frame(usize),
-}
-
-/// A keyboard shortcut of the Animation tab (K2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Command {
-    Capture,
-    PlayStop,
-    Previous,
-    Next,
-    First,
-    Last,
-    Live,
-    Remove,
-    Overlay,
-    Guides,
-    Loop,
-    HighRes,
-    Timeline,
-    Undo,
-    Redo,
-}
-
-/// The Animation tab shortcuts as listed in Help > Keyboard Shortcuts (F13).
-pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
-    let key = |key| KeyboardShortcut::new(Modifiers::NONE, key);
-    vec![
-        (key(Key::Enter), t!("shortcut-capture")),
-        (key(Key::Space), t!("shortcut-play-stop")),
-        (key(Key::ArrowLeft), t!("shortcut-previous-frame")),
-        (key(Key::ArrowRight), t!("shortcut-next-frame")),
-        (key(Key::Home), t!("shortcut-first-frame")),
-        (key(Key::End), t!("shortcut-last-frame")),
-        (key(Key::Escape), t!("shortcut-live-view")),
-        (key(Key::Delete), t!("shortcut-remove-frame")),
-        (key(Key::O), t!("shortcut-overlay")),
-        (key(Key::G), t!("shortcut-guides")),
-        (key(Key::L), t!("shortcut-loop")),
-        (key(Key::H), t!("shortcut-high-res")),
-        (key(Key::T), t!("shortcut-timeline")),
-        (
-            KeyboardShortcut::new(Modifiers::COMMAND, Key::Z),
-            t!("shortcut-undo"),
-        ),
-        (
-            KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
-            t!("shortcut-redo"),
-        ),
-    ]
-}
-
-impl Command {
-    /// The command a key press stands for (K2). Ctrl on Linux and Windows,
-    /// Cmd on macOS.
-    fn from_key(key: Key, modifiers: egui::Modifiers) -> Option<Command> {
-        if modifiers.command && !modifiers.alt {
-            return match key {
-                Key::Z if modifiers.shift => Some(Command::Redo),
-                Key::Z => Some(Command::Undo),
-                _ => None,
-            };
-        }
-        if modifiers.ctrl || modifiers.alt || modifiers.mac_cmd {
-            return None;
-        }
-        Some(match key {
-            Key::Enter => Command::Capture,
-            Key::Space => Command::PlayStop,
-            Key::ArrowLeft => Command::Previous,
-            Key::ArrowRight => Command::Next,
-            Key::Home => Command::First,
-            Key::End => Command::Last,
-            Key::Escape => Command::Live,
-            Key::Delete => Command::Remove,
-            // The key labelled delete on a Mac keyboard.
-            Key::Backspace if cfg!(target_os = "macos") => Command::Remove,
-            Key::O => Command::Overlay,
-            Key::G => Command::Guides,
-            Key::L => Command::Loop,
-            Key::H => Command::HighRes,
-            Key::T => Command::Timeline,
-            _ => return None,
-        })
-    }
-
-    /// Whether holding the key down repeats the command.
-    fn repeats(self) -> bool {
-        matches!(self, Command::Previous | Command::Next)
-    }
 }
 
 /// One change to a take's frame order, kept so it can be undone (AT11).
@@ -443,27 +355,15 @@ impl AnimationTab {
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
-        ctx.input_mut(|input| {
-            input.events.retain(|event| {
-                let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers,
-                    ..
-                } = event
-                else {
-                    return true;
-                };
-                let Some(command) = Command::from_key(*key, *modifiers) else {
-                    return true;
-                };
-                if !*repeat || command.repeats() {
-                    self.commands.push(command);
-                }
-                false
-            });
+        let keymap = keymap::current(ctx);
+        let found = ctx.input_mut(|input| {
+            keymap.consume(input, |command, _| command.group() == Group::Animation)
         });
+        for (command, repeat) in found {
+            if !repeat || command.repeats() {
+                self.commands.push(command);
+            }
+        }
     }
 
     /// Forgets the undo and redo history, for example once the trash it
@@ -713,6 +613,8 @@ impl AnimationTab {
             Command::Redo => self.redo(project, take, errors),
             // Handled in `ui`, which holds whether the timeline is collapsed.
             Command::Timeline => {}
+            // Not the Animation tab's.
+            _ => {}
         }
     }
 
@@ -1155,6 +1057,7 @@ impl AnimationTab {
                 t!("anim-show-timeline-hint"),
             )
         };
+        let hint = keymap::hint(ui.ctx(), Command::Timeline, hint);
         if ui
             .add(ToolButton::icon(icon, name).min_width(BUTTON_HEIGHT))
             .on_hover_text(hint)
@@ -1172,7 +1075,11 @@ impl AnimationTab {
             .min_width(CAPTURE_WIDTH);
         if ui
             .add_enabled(cameras.is_connected(), capture)
-            .on_hover_text(t!("anim-capture-hint"))
+            .on_hover_text(keymap::hint(
+                ui.ctx(),
+                Command::Capture,
+                t!("anim-capture-hint"),
+            ))
             .on_disabled_hover_text(t!("anim-capture-disabled"))
             .clicked()
         {
@@ -1191,7 +1098,8 @@ impl AnimationTab {
         let pick = ui.add(pick).on_hover_text(t!("anim-overlay-pick"));
         let toggle = ToolButton::icon_text(self.overlay.icon(), self.overlay.label())
             .toggle(self.overlay_on);
-        let toggle = ui.add(toggle).on_hover_text(self.overlay.hint());
+        let hint = keymap::hint(ui.ctx(), Command::Overlay, self.overlay.hint());
+        let toggle = ui.add(toggle).on_hover_text(hint);
         if toggle.clicked() {
             *command = Some(Command::Overlay);
         }
@@ -1209,7 +1117,8 @@ impl AnimationTab {
         ui.add_space(4.0);
         // The guides' toggle and menu, laid out the same way as the
         // overlay's.
-        self.guides.ui(ui, guides, t!("anim-guides-hint"));
+        let hint = keymap::hint(ui.ctx(), Command::Guides, t!("anim-guides-hint"));
+        self.guides.ui(ui, guides, hint);
     }
 
     /// The overlay menu: which overlay the toggle shows, and onion
@@ -1336,6 +1245,7 @@ impl AnimationTab {
                 BUTTON_HEIGHT
             });
             // Playing with no frames still plays the live view frame (AT4).
+            let hint = keymap::hint(ui.ctx(), step, hint);
             let response = ui.add_enabled(play || len > 0, button).on_hover_text(hint);
             if play {
                 play_centre = response.rect.center().x;
@@ -1348,7 +1258,7 @@ impl AnimationTab {
         let live = matches!(shown, Shown::Live(_)) && !playing;
         if ui
             .add(ToolButton::text(t!("anim-live")).toggle(live))
-            .on_hover_text(t!("anim-live-hint"))
+            .on_hover_text(keymap::hint(ui.ctx(), Command::Live, t!("anim-live-hint")))
             .clicked()
         {
             *command = Some(Command::Live);
@@ -1363,7 +1273,7 @@ impl AnimationTab {
         let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
         if ui
             .add(looping)
-            .on_hover_text(t!("anim-loop-hint"))
+            .on_hover_text(keymap::hint(ui.ctx(), Command::Loop, t!("anim-loop-hint")))
             .clicked()
         {
             *command = Some(Command::Loop);
@@ -1398,7 +1308,11 @@ impl AnimationTab {
         let high_res = ToolButton::icon(Icon::HighRes, t!("anim-high-res")).toggle(self.high_res);
         if ui
             .add(high_res)
-            .on_hover_text(t!("anim-high-res-hint"))
+            .on_hover_text(keymap::hint(
+                ui.ctx(),
+                Command::HighRes,
+                t!("anim-high-res-hint"),
+            ))
             .clicked()
         {
             *command = Some(Command::HighRes);
@@ -1682,7 +1596,7 @@ impl AnimationTab {
             let undo = ToolButton::icon(Icon::Undo, t!("anim-undo"));
             if ui
                 .add_enabled(!self.history.undo.is_empty(), undo)
-                .on_hover_text(shortcut_text(ui, &t!("anim-undo"), false))
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Undo, t!("anim-undo")))
                 .clicked()
             {
                 self.undo(project, take, errors);
@@ -1690,7 +1604,7 @@ impl AnimationTab {
             let redo = ToolButton::icon(Icon::Redo, t!("anim-redo"));
             if ui
                 .add_enabled(!self.history.redo.is_empty(), redo)
-                .on_hover_text(shortcut_text(ui, &t!("anim-redo"), true))
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Redo, t!("anim-redo")))
                 .clicked()
             {
                 self.redo(project, take, errors);
@@ -1731,7 +1645,11 @@ impl AnimationTab {
                 }
                 if ui
                     .add(ToolButton::text(t!("anim-remove")))
-                    .on_hover_text(t!("anim-remove-hint"))
+                    .on_hover_text(keymap::hint(
+                        ui.ctx(),
+                        Command::Remove,
+                        t!("anim-remove-hint"),
+                    ))
                     .clicked()
                 {
                     self.remove(project, take, index, errors);
@@ -2549,21 +2467,6 @@ fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
     (shown, Rect::from_min_max(uv(shown.min), uv(shown.max)))
 }
 
-/// A tooltip naming the undo or redo shortcut (K2).
-fn shortcut_text(ui: &egui::Ui, action: &str, shift: bool) -> String {
-    let modifiers = if shift {
-        egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT)
-    } else {
-        egui::Modifiers::COMMAND
-    };
-    let shortcut = egui::KeyboardShortcut::new(modifiers, Key::Z);
-    t!(
-        "anim-shortcut-hint",
-        action = action,
-        shortcut = ui.ctx().format_shortcut(&shortcut)
-    )
-}
-
 /// The slider that sets the width of the timeline's frames (AT21). A double
 /// click returns it to the widest, its default. `editing` holds the width
 /// while the slider is dragged, so the settings are saved once when it is
@@ -2939,6 +2842,8 @@ impl FrameCache {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Key, Modifiers};
+
     use super::*;
 
     #[test]
@@ -3251,16 +3156,6 @@ mod tests {
         assert!(tab.limit);
     }
 
-    #[test]
-    fn listed_shortcuts_match_the_keys_read() {
-        for (shortcut, label) in shortcut_list() {
-            assert!(
-                Command::from_key(shortcut.logical_key, shortcut.modifiers).is_some(),
-                "{label} is listed but not read",
-            );
-        }
-    }
-
     fn ms(ms: u64) -> Duration {
         Duration::from_millis(ms)
     }
@@ -3420,32 +3315,82 @@ mod tests {
         assert_eq!(parse_count("frames"), None);
     }
 
+    /// The commands the tab reads from one key press.
+    fn press(ctx: &egui::Context, key: Key, modifiers: Modifiers) -> Vec<Command> {
+        let mut tab = AnimationTab::default();
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| tab.read_keys(ui.ctx()));
+        output.textures_delta.clear();
+        // Let the key go, or egui reads the next press of it as a repeat.
+        let release = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(release, |_| {});
+        output.textures_delta.clear();
+        tab.commands
+    }
+
     #[test]
     fn shortcuts_match_k2() {
-        let none = egui::Modifiers::NONE;
-        let key = |k| Command::from_key(k, none);
-        assert_eq!(key(Key::Enter), Some(Command::Capture));
-        assert_eq!(key(Key::Space), Some(Command::PlayStop));
-        assert_eq!(key(Key::ArrowLeft), Some(Command::Previous));
-        assert_eq!(key(Key::ArrowRight), Some(Command::Next));
-        assert_eq!(key(Key::Home), Some(Command::First));
-        assert_eq!(key(Key::End), Some(Command::Last));
-        assert_eq!(key(Key::Escape), Some(Command::Live));
-        assert_eq!(key(Key::Delete), Some(Command::Remove));
-        assert_eq!(key(Key::O), Some(Command::Overlay));
-        assert_eq!(key(Key::G), Some(Command::Guides));
-        assert_eq!(key(Key::L), Some(Command::Loop));
-        assert_eq!(key(Key::H), Some(Command::HighRes));
-        assert_eq!(key(Key::T), Some(Command::Timeline));
-        assert_eq!(key(Key::A), None);
-        let command = egui::Modifiers::COMMAND;
-        assert_eq!(Command::from_key(Key::Z, command), Some(Command::Undo));
+        let ctx = egui::Context::default();
+        let none = Modifiers::NONE;
+        let key = |k| press(&ctx, k, none);
+        assert_eq!(key(Key::Enter), [Command::Capture]);
+        assert_eq!(key(Key::Space), [Command::PlayStop]);
+        assert_eq!(key(Key::ArrowLeft), [Command::Previous]);
+        assert_eq!(key(Key::ArrowRight), [Command::Next]);
+        assert_eq!(key(Key::Home), [Command::First]);
+        assert_eq!(key(Key::End), [Command::Last]);
+        assert_eq!(key(Key::Escape), [Command::Live]);
+        assert_eq!(key(Key::Delete), [Command::Remove]);
+        assert_eq!(key(Key::O), [Command::Overlay]);
+        assert_eq!(key(Key::G), [Command::Guides]);
+        assert_eq!(key(Key::L), [Command::Loop]);
+        assert_eq!(key(Key::H), [Command::HighRes]);
+        assert_eq!(key(Key::T), [Command::Timeline]);
+        assert_eq!(key(Key::A), []);
+        let command = Modifiers::COMMAND;
+        assert_eq!(press(&ctx, Key::Z, command), [Command::Undo]);
         assert_eq!(
-            Command::from_key(Key::Z, command.plus(egui::Modifiers::SHIFT)),
-            Some(Command::Redo)
+            press(&ctx, Key::Z, command.plus(Modifiers::SHIFT)),
+            [Command::Redo]
         );
         // File menu shortcuts are left alone (F10).
-        assert_eq!(Command::from_key(Key::O, command), None);
-        assert_eq!(Command::from_key(Key::Enter, egui::Modifiers::ALT), None);
+        assert_eq!(press(&ctx, Key::O, command), []);
+        assert_eq!(press(&ctx, Key::Enter, Modifiers::ALT), []);
+    }
+
+    #[test]
+    fn shortcuts_follow_the_keymap() {
+        let ctx = egui::Context::default();
+        let mut keymap = keymap::Keymap::default();
+        let space = keymap::Shortcut::key(Key::Space);
+        keymap.remove(Command::PlayStop, space);
+        keymap
+            .add(Command::PlayStop, keymap::Shortcut::key(Key::K))
+            .unwrap();
+        keymap
+            .add(Command::PlayStop, keymap::Shortcut::key(Key::P))
+            .unwrap();
+        keymap::install(&ctx, keymap);
+        assert_eq!(press(&ctx, Key::K, Modifiers::NONE), [Command::PlayStop]);
+        assert_eq!(press(&ctx, Key::P, Modifiers::NONE), [Command::PlayStop]);
+        assert_eq!(press(&ctx, Key::Space, Modifiers::NONE), []);
     }
 }

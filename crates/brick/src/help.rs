@@ -8,7 +8,8 @@ use std::thread;
 
 use eframe::egui::{self, RichText};
 
-use crate::{animation, cinematography, file_menu, theme};
+use crate::keymap::{self, Group};
+use crate::theme;
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -92,46 +93,31 @@ fn close_button(ui: &mut egui::Ui) -> bool {
     .inner
 }
 
-/// Every shortcut grouped by where it works (F13).
+/// Every shortcut grouped by where it works (F13), as the user set them
+/// (K3, K5).
 fn shortcuts(ui: &mut egui::Ui) {
     ui.label(RichText::new(t!("shortcuts-title")).size(17.0).strong());
-    let groups = [
-        (
-            t!("shortcuts-file"),
-            t!("shortcuts-file-scope"),
-            file_menu::shortcut_list(),
-        ),
-        (
-            t!("shortcuts-window"),
-            t!("shortcuts-window-scope"),
-            file_menu::tab_shortcut_list(),
-        ),
-        (
-            t!("shortcuts-cinematography"),
-            t!("shortcuts-cinematography-scope"),
-            cinematography::shortcut_list(),
-        ),
-        (
-            t!("shortcuts-animation"),
-            t!("shortcuts-animation-scope"),
-            animation::shortcut_list(),
-        ),
-    ];
-    for (title, scope, list) in groups {
+    ui.add_space(4.0);
+    ui.label(RichText::new(t!("shortcuts-change")).color(theme::text_dim()));
+    for group in Group::ALL {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&title).strong());
-            ui.label(RichText::new(&scope).color(theme::text_dim()));
+            ui.label(RichText::new(group.title()).strong());
+            ui.label(RichText::new(group.scope()).color(theme::text_dim()));
         });
         ui.add_space(4.0);
-        egui::Grid::new(("shortcuts", &title))
+        egui::Grid::new(("shortcuts", group.title()))
             .num_columns(2)
             .spacing([24.0, 6.0])
             .show(ui, |ui| {
-                for (shortcut, label) in &list {
-                    let keys = ui.ctx().format_shortcut(shortcut);
+                for command in keymap::Command::ALL
+                    .into_iter()
+                    .filter(|c| c.group() == group)
+                {
+                    let keys =
+                        keymap::format(ui.ctx(), command).unwrap_or_else(|| t!("shortcuts-none"));
                     ui.label(RichText::new(keys).monospace().color(theme::text_dim()));
-                    ui.label(label);
+                    ui.label(command.label());
                     ui.end_row();
                 }
             });

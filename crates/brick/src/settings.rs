@@ -1,12 +1,14 @@
 //! Application settings that are not project data, stored in the operating
 //! system's config directory (P11).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
+use crate::keymap::Keymap;
 use crate::project::{self, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
@@ -65,10 +67,14 @@ struct SettingsFile {
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project_location: Option<PathBuf>,
-    /// The assumptions behind script length estimates (DT13, F23). Last, as
-    /// a TOML table.
+    /// The assumptions behind script length estimates (DT13, F23). After
+    /// the plain values, as a TOML table.
     #[serde(default)]
     estimate: Estimate,
+    /// The keyboard shortcuts of the commands the user changed, by command
+    /// (K3). A TOML table.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    shortcuts: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for SettingsFile {
@@ -86,6 +92,7 @@ impl Default for SettingsFile {
             controls_width: default_controls_width(),
             project_location: None,
             estimate: Estimate::default(),
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -288,6 +295,21 @@ impl Settings {
         self.save()
     }
 
+    /// The keyboard shortcuts (K3).
+    pub fn keymap(&self) -> Keymap {
+        Keymap::from_config(&self.file.shortcuts)
+    }
+
+    /// Remembers the keyboard shortcuts the user set in Settings (K3).
+    pub fn set_keymap(&mut self, keymap: &Keymap) -> project::Result<()> {
+        let shortcuts = keymap.to_config();
+        if self.file.shortcuts == shortcuts {
+            return Ok(());
+        }
+        self.file.shortcuts = shortcuts;
+        self.save()
+    }
+
     fn save(&self) -> project::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
@@ -463,6 +485,34 @@ mod tests {
                 .unwrap()
                 .contains("project_location")
         );
+    }
+
+    #[test]
+    fn keymap_is_remembered() {
+        use crate::keymap::{Command, Shortcut};
+        use eframe::egui::Key;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.keymap().all_default());
+
+        let mut keymap = Keymap::default();
+        keymap
+            .add(Command::PlayStop, Shortcut::key(Key::K))
+            .unwrap();
+        keymap.remove(Command::Loop, Shortcut::key(Key::L));
+        settings.set_keymap(&keymap).unwrap();
+        // Saved beside the other settings, which are still read.
+        settings.set_theme(ThemeChoice::Light).unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(reloaded.keymap(), keymap);
+        assert_eq!(reloaded.theme(), ThemeChoice::Light);
+
+        settings.set_keymap(&Keymap::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("shortcuts"), "{text}");
     }
 
     #[test]

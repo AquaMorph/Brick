@@ -2,17 +2,17 @@
 //! U10) and their shortcuts (F10, F19).
 //!
 //! On macOS the menus live in the system menu bar, which also handles the
-//! shortcuts. On Linux and Windows they are drawn in a menu bar above the tab
-//! bar and the shortcuts are read from egui input.
+//! first shortcut of each entry. On Linux and Windows they are drawn in a
+//! menu bar above the tab bar. Every other shortcut is read from egui input
+//! (K5).
 
 use std::path::PathBuf;
 
-#[cfg(not(target_os = "macos"))]
 use eframe::egui;
-use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::app::Tab;
 use crate::help::HelpAction;
+use crate::keymap::{self, Command, Shortcut};
 use crate::settings::RecentProject;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
@@ -41,95 +41,38 @@ pub enum FileAction {
     Tab(Tab),
 }
 
-const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
-const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
-const SAVE_AS: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
-const CLOSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
-const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
-const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
-
-/// The Window menu shortcuts, one per tab in [`Tab::ALL`] order (F19).
-const TABS: [KeyboardShortcut; 4] = [
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Num1),
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Num2),
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Num3),
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Num4),
-];
-
-/// The File menu shortcuts as listed in Help > Keyboard Shortcuts (F13).
-pub fn shortcut_list() -> Vec<(KeyboardShortcut, String)> {
-    vec![
-        (NEW, t!("shortcut-new-project")),
-        (OPEN, t!("shortcut-open-project")),
-        (SAVE_AS, t!("shortcut-save-project-as")),
-        (CLOSE, t!("shortcut-close-project")),
-        (SETTINGS, t!("shortcut-settings")),
-        (QUIT, t!("shortcut-quit")),
-    ]
-}
-
-/// The Window menu shortcuts as listed in Help > Keyboard Shortcuts (F13).
-pub fn tab_shortcut_list() -> Vec<(KeyboardShortcut, String)> {
-    Tab::ALL
-        .into_iter()
-        .zip(TABS)
-        .map(|(tab, shortcut)| (shortcut, t!("shortcut-switch-tab", tab = tab.title())))
-        .collect()
-}
-
 /// Reads the File and Window menu shortcuts. They work on every tab, even
-/// while a text field has focus (F10, F19).
-#[cfg(not(target_os = "macos"))]
-pub fn shortcuts(ctx: &egui::Context, has_project: bool) -> Option<FileAction> {
-    ctx.input_mut(|input| {
-        if input.consume_shortcut(&SAVE_AS) {
-            has_project.then_some(FileAction::SaveAs)
-        } else if input.consume_shortcut(&NEW) {
-            Some(FileAction::New)
-        } else if input.consume_shortcut(&OPEN) {
-            Some(FileAction::Open)
-        } else if input.consume_shortcut(&CLOSE) {
-            has_project.then_some(FileAction::Close)
-        } else if input.consume_shortcut(&QUIT) {
-            Some(FileAction::Quit)
-        } else if input.consume_shortcut(&SETTINGS) {
-            Some(FileAction::Settings)
-        } else {
-            consume_tab_shortcut(input).and_then(|tab| has_project.then_some(FileAction::Tab(tab)))
-        }
-    })
+/// while a text field has focus (F10, F19). Shortcuts `in_menu` accepts are
+/// left to the system menu bar, which reads them itself (K5).
+pub fn shortcuts(
+    ctx: &egui::Context,
+    has_project: bool,
+    in_menu: impl Fn(Command, Shortcut) -> bool,
+) -> Option<FileAction> {
+    let keymap = keymap::current(ctx);
+    let found = ctx.input_mut(|input| {
+        keymap.consume(input, |command, shortcut| {
+            command.group().everywhere() && !in_menu(command, shortcut)
+        })
+    });
+    found
+        .into_iter()
+        .filter(|(_, repeat)| !repeat)
+        .find_map(|(command, _)| command_action(command, has_project))
 }
 
-/// Consumes a Window menu shortcut (F19) and returns its tab. Shift turns
-/// the digit into another character (`!` for 1 on a US layout, other ones
-/// elsewhere), so the key is matched by where it is on the keyboard.
-#[cfg(not(target_os = "macos"))]
-fn consume_tab_shortcut(input: &mut egui::InputState) -> Option<Tab> {
-    let found = input.events.iter().enumerate().find_map(|(index, event)| {
-        let egui::Event::Key {
-            key,
-            physical_key,
-            pressed: true,
-            modifiers,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        if !modifiers.command || !modifiers.shift || modifiers.alt {
-            return None;
-        }
-        let digit = physical_key.unwrap_or(*key);
-        Tab::ALL
-            .into_iter()
-            .zip(TABS)
-            .find(|(_, shortcut)| shortcut.logical_key == digit)
-            .map(|(tab, _)| (index, tab))
-    })?;
-    let (index, tab) = found;
-    input.events.remove(index);
-    Some(tab)
+/// The action a File or Window menu shortcut stands for, if it can be done.
+fn command_action(command: Command, has_project: bool) -> Option<FileAction> {
+    match command {
+        Command::NewProject => Some(FileAction::New),
+        Command::OpenProject => Some(FileAction::Open),
+        Command::SaveProjectAs => has_project.then_some(FileAction::SaveAs),
+        Command::CloseProject => has_project.then_some(FileAction::Close),
+        Command::Settings => Some(FileAction::Settings),
+        Command::Quit => Some(FileAction::Quit),
+        Command::Tab(tab) => has_project.then_some(FileAction::Tab(tab)),
+        _ => None,
+    }
 }
 
 /// The menu bar drawn above the tab bar on Linux and Windows (F1, F11, F17,
@@ -150,10 +93,10 @@ pub fn menu_bar(
         .ui(ui, |ui| {
             ui.menu_button(t!("menu-file"), |ui| {
                 ui.set_min_width(240.0);
-                if menu_item(ui, &t!("menu-new-project"), &NEW, true) {
+                if menu_item(ui, &t!("menu-new-project"), Command::NewProject, true) {
                     action = Some(FileAction::New);
                 }
-                if menu_item(ui, &t!("menu-open-project"), &OPEN, true) {
+                if menu_item(ui, &t!("menu-open-project"), Command::OpenProject, true) {
                     action = Some(FileAction::Open);
                 }
                 ui.menu_button(t!("menu-open-recent"), |ui| {
@@ -162,7 +105,12 @@ pub fn menu_bar(
                     }
                 });
                 ui.separator();
-                if menu_item(ui, &t!("menu-save-project-as"), &SAVE_AS, has_project) {
+                if menu_item(
+                    ui,
+                    &t!("menu-save-project-as"),
+                    Command::SaveProjectAs,
+                    has_project,
+                ) {
                     action = Some(FileAction::SaveAs);
                 }
                 // No shortcut, so it is never opened by accident (F20).
@@ -170,15 +118,20 @@ pub fn menu_bar(
                 if ui.add_enabled(has_project, settings).clicked() {
                     action = Some(FileAction::ProjectSettings);
                 }
-                if menu_item(ui, &t!("menu-settings"), &SETTINGS, true) {
+                if menu_item(ui, &t!("menu-settings"), Command::Settings, true) {
                     action = Some(FileAction::Settings);
                 }
                 ui.separator();
-                if menu_item(ui, &t!("menu-close-project"), &CLOSE, has_project) {
+                if menu_item(
+                    ui,
+                    &t!("menu-close-project"),
+                    Command::CloseProject,
+                    has_project,
+                ) {
                     action = Some(FileAction::Close);
                 }
                 ui.separator();
-                if menu_item(ui, &t!("menu-quit"), &QUIT, true) {
+                if menu_item(ui, &t!("menu-quit"), Command::Quit, true) {
                     action = Some(FileAction::Quit);
                 }
             });
@@ -205,8 +158,8 @@ pub fn menu_bar(
             });
             ui.menu_button(t!("menu-window"), |ui| {
                 ui.set_min_width(240.0);
-                for (choice, shortcut) in Tab::ALL.into_iter().zip(TABS) {
-                    let shortcut = ui.ctx().format_shortcut(&shortcut);
+                for choice in Tab::ALL {
+                    let shortcut = keymap::menu_text(ui.ctx(), Command::Tab(choice));
                     let check = check_mark(has_project && choice == tab);
                     let button = egui::Button::new((check, choice.title())).shortcut_text(shortcut);
                     if ui.add_enabled(has_project, button).clicked() {
@@ -255,10 +208,11 @@ fn check_mark<'a>(checked: bool) -> egui::Atom<'a> {
     })
 }
 
-/// A menu entry showing its shortcut. Returns whether it was clicked.
+/// A menu entry showing its command's first shortcut (K5). Returns whether
+/// it was clicked.
 #[cfg(not(target_os = "macos"))]
-fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &KeyboardShortcut, enabled: bool) -> bool {
-    let shortcut = ui.ctx().format_shortcut(shortcut);
+fn menu_item(ui: &mut egui::Ui, label: &str, command: Command, enabled: bool) -> bool {
+    let shortcut = keymap::menu_text(ui.ctx(), command);
     let button = egui::Button::new(label).shortcut_text(shortcut);
     ui.add_enabled(enabled, button).clicked()
 }
@@ -308,10 +262,14 @@ pub use native::NativeMenu;
 mod native {
     use std::sync::{Arc, mpsc};
 
-    use muda::accelerator::{Accelerator, Code, Modifiers};
+    use muda::accelerator::{Accelerator, Modifiers};
     use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
-    use super::{FileAction, HelpAction, RecentProject, Tab, ThemeChoice, UiScale, recent_label};
+    use super::{
+        Command, FileAction, HelpAction, RecentProject, Shortcut, Tab, ThemeChoice, UiScale,
+        recent_label,
+    };
+    use crate::keymap::Keymap;
 
     const CLEAR_RECENT: &str = "clear_recent";
     const RECENT_PREFIX: &str = "recent:";
@@ -319,8 +277,21 @@ mod native {
     const THEME_PREFIX: &str = "theme:";
     const SCALE_PREFIX: &str = "scale:";
     const TAB_PREFIX: &str = "tab:";
-    /// The Window menu shortcut keys, in [`Tab::ALL`] order (F19).
-    const TAB_KEYS: [Code; 4] = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4];
+
+    /// A menu entry that shows its command's first shortcut (K5).
+    enum Entry {
+        Item(MenuItem),
+        Check(CheckMenuItem),
+    }
+
+    impl Entry {
+        fn set_accelerator(&self, accelerator: Option<Accelerator>) -> muda::Result<()> {
+            match self {
+                Entry::Item(item) => item.set_accelerator(accelerator),
+                Entry::Check(item) => item.set_accelerator(accelerator),
+            }
+        }
+    }
 
     pub struct NativeMenu {
         _menu: Menu,
@@ -334,37 +305,60 @@ mod native {
         scales: Vec<CheckMenuItem>,
         /// The Window menu tab entries, in [`Tab::ALL`] order (F18).
         tabs: Vec<CheckMenuItem>,
+        /// The entries with a command's shortcut.
+        entries: Vec<(Command, Entry)>,
+        /// The shortcut each command's entry shows and reads, so egui input
+        /// leaves it alone (K5).
+        accelerators: Vec<(Command, Shortcut)>,
+        /// The shortcuts the entries were last given, `Some(None)` for none.
+        shown_keymap: Option<Option<Keymap>>,
         /// What the menu currently shows, to rebuild it only on change.
         shown: Option<(bool, Vec<(RecentProject, bool)>)>,
         events: mpsc::Receiver<MenuEvent>,
     }
 
+    /// The menu accelerator of a shortcut, or `None` when the menu bar
+    /// cannot show its key, which egui input then reads instead.
+    fn accelerator(shortcut: Shortcut) -> Option<Accelerator> {
+        use eframe::egui::Key;
+        let mut mods = Modifiers::empty();
+        for (held, modifier) in [
+            (shortcut.command, Modifiers::META),
+            (shortcut.ctrl, Modifiers::CONTROL),
+            (shortcut.alt, Modifiers::ALT),
+            (shortcut.shift, Modifiers::SHIFT),
+        ] {
+            if held {
+                mods |= modifier;
+            }
+        }
+        let name = match shortcut.single_key()? {
+            Key::Equals => "Equal",
+            Key::OpenBracket => "BracketLeft",
+            Key::CloseBracket => "BracketRight",
+            Key::Backtick => "Backquote",
+            key => key.name(),
+        };
+        let code = name.parse::<Accelerator>().ok()?.key();
+        Some(Accelerator::new(mods, code))
+    }
+
     impl NativeMenu {
         /// Installs the menu bar. Must run on the main thread after the
-        /// application has launched.
+        /// application has launched. The shortcuts are shown once
+        /// [`Self::update`] is called.
         pub fn install(ctx: &eframe::egui::Context) -> muda::Result<Self> {
-            let cmd = |code| Some(Accelerator::new(Modifiers::META, code));
-            let new = MenuItem::with_id("new", t!("menu-new-project"), true, cmd(Code::KeyN));
-            let open = MenuItem::with_id("open", t!("menu-open-project"), true, cmd(Code::KeyO));
+            let new = MenuItem::with_id("new", t!("menu-new-project"), true, None);
+            let open = MenuItem::with_id("open", t!("menu-open-project"), true, None);
             let recent = Submenu::new(t!("menu-open-recent"), true);
-            let save_as = MenuItem::with_id(
-                "save_as",
-                t!("menu-save-project-as"),
-                false,
-                Some(Accelerator::new(
-                    Modifiers::META | Modifiers::SHIFT,
-                    Code::KeyS,
-                )),
-            );
+            let save_as = MenuItem::with_id("save_as", t!("menu-save-project-as"), false, None);
             // No shortcut, so it is never opened by accident (F20).
             let project_settings =
                 MenuItem::with_id("project_settings", t!("menu-project-settings"), false, None);
-            let close =
-                MenuItem::with_id("close", t!("menu-close-project"), false, cmd(Code::KeyW));
-            let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, cmd(Code::KeyQ));
+            let close = MenuItem::with_id("close", t!("menu-close-project"), false, None);
+            let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, None);
             // Settings goes in the application menu on macOS (F21).
-            let settings =
-                MenuItem::with_id("settings", t!("menu-settings"), true, cmd(Code::Comma));
+            let settings = MenuItem::with_id("settings", t!("menu-settings"), true, None);
 
             let help_item = |index: usize, action: HelpAction| {
                 MenuItem::with_id(format!("{HELP_PREFIX}{index}"), action.label(), true, None)
@@ -437,15 +431,14 @@ mod native {
             view.append_items(&[&theme, &scale])?;
             let tabs: Vec<CheckMenuItem> = Tab::ALL
                 .iter()
-                .zip(TAB_KEYS)
                 .enumerate()
-                .map(|(index, (tab, key))| {
+                .map(|(index, tab)| {
                     CheckMenuItem::with_id(
                         format!("{TAB_PREFIX}{index}"),
                         tab.title(),
                         false,
                         false,
-                        Some(Accelerator::new(Modifiers::META | Modifiers::SHIFT, key)),
+                        None,
                     )
                 })
                 .collect();
@@ -484,6 +477,18 @@ mod native {
                 ctx.request_repaint();
             })));
 
+            let mut entries = vec![
+                (Command::NewProject, Entry::Item(new)),
+                (Command::OpenProject, Entry::Item(open)),
+                (Command::SaveProjectAs, Entry::Item(save_as.clone())),
+                (Command::CloseProject, Entry::Item(close.clone())),
+                (Command::Settings, Entry::Item(settings)),
+                (Command::Quit, Entry::Item(quit)),
+            ];
+            for (tab, item) in Tab::ALL.into_iter().zip(&tabs) {
+                entries.push((Command::Tab(tab), Entry::Check(item.clone())));
+            }
+
             Ok(Self {
                 _menu: menu,
                 recent,
@@ -493,13 +498,40 @@ mod native {
                 themes,
                 scales,
                 tabs,
+                entries,
+                accelerators: Vec::new(),
+                shown_keymap: None,
                 shown: None,
                 events,
             })
         }
 
-        /// Brings the enabled items, the Open Recent submenu, and the checked
-        /// theme, UI scale, and tab up to date.
+        /// Whether the menu bar reads `shortcut` for `command` itself (K5).
+        pub fn handles(&self, command: Command, shortcut: Shortcut) -> bool {
+            self.accelerators.contains(&(command, shortcut))
+        }
+
+        /// Gives each entry its command's first shortcut, or none while
+        /// `keymap` is `None`, so a shortcut being recorded in Settings
+        /// reaches the program instead of the menu (K3, K5).
+        fn update_accelerators(&mut self, keymap: Option<&Keymap>) {
+            if self.shown_keymap.as_ref().map(Option::as_ref) == Some(keymap) {
+                return;
+            }
+            self.accelerators.clear();
+            for (command, entry) in &self.entries {
+                let first = keymap.and_then(|k| k.get(*command).first().copied());
+                let accelerator = first.and_then(accelerator);
+                if let (Some(shortcut), Some(_)) = (first, &accelerator) {
+                    self.accelerators.push((*command, shortcut));
+                }
+                let _ = entry.set_accelerator(accelerator);
+            }
+            self.shown_keymap = Some(keymap.cloned());
+        }
+
+        /// Brings the shortcuts, the enabled items, the Open Recent submenu,
+        /// and the checked theme, UI scale, and tab up to date.
         pub fn update(
             &mut self,
             has_project: bool,
@@ -507,7 +539,9 @@ mod native {
             theme: ThemeChoice,
             scale: UiScale,
             tab: Tab,
+            keymap: Option<&Keymap>,
         ) {
+            self.update_accelerators(keymap);
             // Clicking a check item toggles it, so set every one each time.
             for (item, choice) in self.themes.iter().zip(ThemeChoice::MENU) {
                 if item.is_checked() != (choice == theme) {
@@ -612,9 +646,9 @@ mod native {
     }
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(test)]
 mod tests {
-    use eframe::egui::{Event, RawInput};
+    use eframe::egui::{Event, Key, Modifiers, RawInput};
 
     use super::*;
 
@@ -643,7 +677,9 @@ mod tests {
             ..Default::default()
         };
         let mut action = None;
-        let mut output = ctx.run_ui(input, |ui| action = shortcuts(ui.ctx(), has_project));
+        let mut output = ctx.run_ui(input, |ui| {
+            action = shortcuts(ui.ctx(), has_project, |_, _| false)
+        });
         // No renderer takes the textures in a test.
         output.textures_delta.clear();
         action
@@ -704,15 +740,69 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_follow_the_keymap() {
+        let ctx = egui::Context::default();
+        let mut keymap = keymap::Keymap::default();
+        keymap
+            .add(Command::NewProject, Shortcut::key(Key::F2))
+            .unwrap();
+        keymap.remove(Command::Quit, Shortcut::key(Key::Q).with_command());
+        keymap::install(&ctx, keymap);
+        let press = |key, modifiers, in_menu: &dyn Fn(Command, Shortcut) -> bool| {
+            let input = RawInput {
+                events: vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut action = None;
+            let mut output = ctx.run_ui(input, |ui| action = shortcuts(ui.ctx(), true, in_menu));
+            output.textures_delta.clear();
+            let release = RawInput {
+                events: vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(release, |_| {});
+            output.textures_delta.clear();
+            action
+        };
+        let none = |_, _| false;
+        // Every shortcut of a command works.
+        assert_eq!(
+            press(Key::F2, Modifiers::NONE, &none),
+            Some(FileAction::New)
+        );
+        assert_eq!(
+            press(Key::N, Modifiers::COMMAND, &none),
+            Some(FileAction::New)
+        );
+        assert_eq!(press(Key::Q, Modifiers::COMMAND, &none), None);
+        // A shortcut the system menu bar reads is left to it.
+        let menu = |command, shortcut| {
+            command == Command::NewProject && shortcut == Shortcut::key(Key::N).with_command()
+        };
+        assert_eq!(press(Key::N, Modifiers::COMMAND, &menu), None);
+        assert_eq!(
+            press(Key::F2, Modifiers::NONE, &menu),
+            Some(FileAction::New)
+        );
+    }
+
+    #[test]
     fn settings_shortcut_works_without_a_project() {
         assert_eq!(
             press(Key::Comma, Modifiers::COMMAND, false),
             Some(FileAction::Settings)
         );
-    }
-
-    #[test]
-    fn every_tab_has_a_listed_shortcut() {
-        assert_eq!(tab_shortcut_list().len(), Tab::ALL.len());
     }
 }

@@ -150,6 +150,20 @@ app-settings-seconds-per-page-tooltip = Screen time a page of script runs, in se
 app-settings-lines-per-page = Lines a page
 app-settings-lines-per-page-tooltip = Lines of text on a page of script in the standard format.
 app-settings-estimates-reset-tooltip = Use the industry standard: 60 s a page, 55 lines a page
+app-settings-shortcuts = Keyboard Shortcuts
+app-settings-shortcuts-explanation = A command can have up to three shortcuts: a key, or up to three keys held together, with Ctrl, Cmd, Alt, or Shift. Click a shortcut to remove it.
+app-settings-general = General
+app-settings-shortcut-add-tooltip = Click, then press the keys. The shortcut is added when they are let go
+app-settings-shortcut-press = Press keys…
+app-settings-shortcut-pressing = { $shortcut }…
+app-settings-shortcut-press-tooltip = Press the keys and let go, or click to cancel
+app-settings-shortcut-remove-tooltip = Remove this shortcut
+app-settings-shortcut-reset-tooltip = Use this command's default shortcuts
+app-settings-shortcuts-reset-all = Reset All
+app-settings-shortcuts-search = Search commands or keys
+app-settings-shortcuts-no-match = No command matches the search.
+app-settings-shortcut-add = + Add
+app-settings-shortcuts-reset-all-tooltip = Use the default shortcuts for every command
 size-bytes = { $size } B
 size-kb = { $size } KB
 size-mb = { $size } MB
@@ -215,6 +229,17 @@ shortcut-close-project = Close project
 shortcut-quit = Quit
 shortcut-settings = Settings
 shortcut-switch-tab = Go to the { $tab } tab
+shortcuts-change = Shortcuts can be changed in Settings.
+shortcuts-none = None
+# A tooltip followed by the shortcuts that do the same, for example
+# "Play or stop  (Space, K)".
+shortcut-hint = { $action }  ({ $shortcut })
+keymap-error-taken = { $shortcut } is already used for "{ $command }" ({ $group }). Remove it there first.
+keymap-error-typing = { $shortcut } would stop that key being typed in text fields. Shortcuts that work on every tab need Ctrl, Cmd, or Alt, or a function key.
+keymap-error-full = { $count ->
+    [one] A command can have only one shortcut.
+   *[other] A command can have at most { $count } shortcuts.
+}
 
 ## About Brick (F16)
 
@@ -626,15 +651,15 @@ canon-sdk-error = Canon SDK error { $code }.
 
 anim-no-take = Make a take active on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
-anim-first-hint = First frame  (Home)
-anim-previous-hint = Previous frame  (Left arrow)
-anim-play-hint = Play or stop  (Space)
-anim-next-hint = Next frame  (Right arrow)
-anim-last-frame-hint = Last frame  (End)
+anim-first-hint = First frame
+anim-previous-hint = Previous frame
+anim-play-hint = Play or stop
+anim-next-hint = Next frame
+anim-last-frame-hint = Last frame
 anim-live = Live
-anim-live-hint = Return to live view  (Escape)
+anim-live-hint = Return to live view
 anim-loop = Loop
-anim-loop-hint = Play over and over  (L)
+anim-loop-hint = Play over and over
 # A toggle that plays only the most recent frames. How many is set in the
 # menu beside it and given in its hint.
 anim-last = Last
@@ -648,17 +673,17 @@ anim-last-frames-hint = How many of the most recent frames to play
 anim-last-black = End on black
 anim-last-black-hint = End playback on a black frame instead of live view, and stay on it when playback finishes
 anim-high-res = High resolution
-anim-high-res-hint = Play the captured images instead of the live view frames  (H)
+anim-high-res-hint = Play the captured images instead of the live view frames
 anim-onion = Onion skin
-anim-onion-hint = Show earlier frames over live view  (O)
+anim-onion-hint = Show earlier frames over live view
 anim-onion-frames-hint = How many earlier frames to show
 anim-opacity-hint = How strongly earlier frames show over live view. Double click to reset
 anim-difference = Difference
-anim-difference-hint = Show only what changed since the previous frame  (O)
+anim-difference-hint = Show only what changed since the previous frame
 anim-overlay-pick = Choose the overlay and set up onion skinning
 anim-onion-opacity = Opacity
 anim-onion-frames = Earlier frames
-anim-guides-hint = Show composition guides over the viewer. Saved with the project and shared with the Cinematography tab  (G)
+anim-guides-hint = Show composition guides over the viewer. Saved with the project and shared with the Cinematography tab
 # The position readout under the viewer. The timecode is hours, minutes,
 # seconds, and frames, each given as two digits.
 anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }
@@ -668,7 +693,7 @@ anim-ruler-live = LIVE
 anim-ruler-seconds = { $seconds }s
 anim-capture = Capture
 anim-capturing = Capturing…
-anim-capture-hint = Capture a frame at the capture point  (Enter)
+anim-capture-hint = Capture a frame at the capture point
 anim-capture-disabled = Needs a connected camera.
 anim-missing-frame = Missing frame
 anim-missing-frame-detail = This frame's image could not be read.
@@ -684,12 +709,11 @@ anim-tag-inserts-at = INSERTS AT { $frame }
 anim-tag-difference = DIFFERENCE FROM FRAME { $frame }
 anim-tag-difference-none = DIFFERENCE  ·  NO EARLIER FRAME
 anim-hide-timeline = Collapse timeline
-anim-hide-timeline-hint = Collapse the timeline to give the viewer more room  (T)
+anim-hide-timeline-hint = Collapse the timeline to give the viewer more room
 anim-show-timeline = Expand timeline
-anim-show-timeline-hint = Show the timeline's frames again  (T)
+anim-show-timeline-hint = Show the timeline's frames again
 anim-undo = Undo
 anim-redo = Redo
-anim-shortcut-hint = { $action }  ({ $shortcut })
 anim-hold = Hold
 anim-hold-hint = Show this frame one frame longer without copying the image
 anim-move-left = Move left
@@ -697,7 +721,7 @@ anim-move-left-hint = Move this frame and its holds one place earlier
 anim-move-right = Move right
 anim-move-right-hint = Move this frame and its holds one place later
 anim-remove = Remove
-anim-remove-hint = Move this frame to the project trash  (Delete)
+anim-remove-hint = Move this frame to the project trash
 anim-frame-width = Frame width
 anim-frame-width-hint = Make the timeline's frames narrower to fit more in view. Double click for the widest
 anim-capture-at-end = Capture at end

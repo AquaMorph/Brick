@@ -17,6 +17,7 @@ use crate::direct::DirectTab;
 use crate::export::ExportTab;
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
+use crate::keymap::{self, Command, Shortcut};
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
@@ -129,6 +130,7 @@ impl BrickApp {
         let (settings, settings_error) = Settings::load();
         theme::apply(ctx, settings.theme());
         ui_scale::apply(ctx, settings.ui_scale());
+        keymap::install(ctx, settings.keymap());
         let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
         let mut app = Self {
             tab: Tab::Direct,
@@ -234,22 +236,35 @@ impl eframe::App for BrickApp {
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.native_menu {
+            // A shortcut being recorded in Settings must reach the dialog,
+            // not the menu (K3).
+            let recording = self.app_settings.as_ref().is_some_and(|d| d.recording());
+            let keymap = keymap::current(&ctx);
             menu.update(
                 self.project.is_some(),
                 self.settings.recent(),
                 self.settings.theme(),
                 self.settings.ui_scale(),
                 self.tab,
+                (!recording).then_some(&*keymap),
             );
             actions.extend(menu.poll());
         }
+        // Tabs can be switched during an export (F19), so the shortcuts are
+        // read then too; file_action ignores the File menu ones.
+        if !self.dialog_open() && self.copy.is_none() {
+            #[cfg(target_os = "macos")]
+            let menu = self.native_menu.as_ref();
+            #[cfg(target_os = "macos")]
+            let in_menu = |command: Command, shortcut: Shortcut| {
+                menu.is_some_and(|m| m.handles(command, shortcut))
+            };
+            #[cfg(not(target_os = "macos"))]
+            let in_menu = |_: Command, _: Shortcut| false;
+            actions.extend(file_menu::shortcuts(&ctx, self.project.is_some(), in_menu));
+        }
         #[cfg(not(target_os = "macos"))]
         {
-            // Tabs can be switched during an export (F19), so the shortcuts
-            // are read then too; file_action ignores the File menu ones.
-            if !self.dialog_open() && self.copy.is_none() {
-                actions.extend(file_menu::shortcuts(&ctx, self.project.is_some()));
-            }
             egui::Panel::top("menu_bar")
                 .frame(menu_bar_frame())
                 .show(ui, |ui| {
@@ -368,6 +383,7 @@ impl BrickApp {
                 self.app_settings = Some(AppSettingsDialog::new(
                     self.settings.project_location(),
                     self.settings.estimate(),
+                    self.settings.keymap(),
                 ));
             }
             return;
@@ -479,11 +495,14 @@ impl BrickApp {
             Some(AppSettingsAction::Save {
                 project_location,
                 estimate,
+                keymap,
             }) => {
                 let saved = self
                     .settings
                     .set_project_location(project_location)
-                    .and_then(|()| self.settings.set_estimate(estimate));
+                    .and_then(|()| self.settings.set_estimate(estimate))
+                    .and_then(|()| self.settings.set_keymap(&keymap));
+                keymap::install(ctx, self.settings.keymap());
                 match saved {
                     Ok(()) => return,
                     Err(e) => {

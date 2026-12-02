@@ -21,6 +21,7 @@ mod guides;
 mod help;
 mod icon;
 mod images;
+mod keymap;
 mod markdown;
 mod picker;
 mod project;
