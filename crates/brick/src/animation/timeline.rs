@@ -843,7 +843,7 @@ impl AnimationTab {
                 let (shown, uv) = cropped(rect, texture.aspect_ratio());
                 painter.image(texture.id(), shown, uv, Color32::WHITE);
             }
-            Some(Slot::Failed) => {
+            Some(Slot::Failed(_)) => {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,

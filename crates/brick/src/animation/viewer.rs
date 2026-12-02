@@ -1,17 +1,37 @@
 //! The viewer: the frame playing, a captured frame, or live view (AT9, U6).
 
+use std::collections::HashSet;
+
 use eframe::egui::{self, Color32, FontId, Rect, Sense, Vec2};
 
 use crate::camera::Cameras;
 use crate::cinematography::{placeholder, spinner};
 use crate::guides;
-use crate::images::Image;
 use crate::project::{Preview, Project, TakeId};
 use crate::theme;
 
-use super::frame_cache::FrameKey;
+use super::frame_cache::{FrameKey, Slot};
 use super::playback::End;
 use super::{AnimationTab, PANEL_MARGIN, View};
+
+/// How many frames on each side of the one in the viewer are decoded ahead,
+/// so stepping through the timeline shows each frame at once (AT9).
+const DECODE_AROUND: usize = 8;
+
+/// The timeline positions decoded while the frame at `index` of `len` is in
+/// the viewer: it first, then the others nearest first, the next frame
+/// before the previous one.
+fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
+    (0..=DECODE_AROUND)
+        .flat_map(move |d| {
+            [
+                index.checked_add(d),
+                (d > 0).then(|| index.checked_sub(d)).flatten(),
+            ]
+        })
+        .flatten()
+        .filter(move |i| *i < len)
+}
 
 /// The viewer, framed on every side but the bottom, where the transport bar
 /// sits against it.
@@ -72,11 +92,7 @@ impl AnimationTab {
                 (None, End::Live | End::Nothing) => cameras.live_texture(&ctx).cloned(),
             };
             match texture {
-                Some(texture) => {
-                    let (frame, uv) = self.place(area, &texture, project);
-                    ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
-                    self.paint_guides(ui.painter(), frame, project);
-                }
+                Some(texture) => self.paint_frame(ui, area, &texture, project),
                 None => placeholder(
                     ui,
                     area,
@@ -118,29 +134,26 @@ impl AnimationTab {
                 let Some(&number) = frames.get(index) else {
                     return;
                 };
-                let path = project.frame_path(take, number, Preview::High);
-                match self.images.full(&ctx, &path) {
-                    Image::Ready(texture) => {
+                // The frame is shown as playback shows it, from the same
+                // decoded frames, so stepping never swaps one preview for
+                // another (AT9).
+                let preview = self.preview();
+                self.decode_around(project, take, frames, index, preview);
+                let key = FrameKey::play(number, preview);
+                match self.frames.slot(key) {
+                    Some(Slot::Ready(texture)) => {
                         let texture = texture.clone();
-                        let (frame, uv) = self.place(area, &texture, project);
-                        ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
-                        self.paint_guides(ui.painter(), frame, project);
+                        self.paint_frame(ui, area, &texture, project);
+                        self.viewed = Some(key);
                     }
-                    Image::Failed(e) => {
+                    Some(Slot::Failed(e)) => {
                         placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e)
                     }
-                    Image::Loading => {
-                        // The live view frame stands in until the full image
-                        // is decoded.
-                        let low = FrameKey::play(number, Preview::Low);
-                        self.frames
-                            .request(low, project.frame_path(take, number, Preview::Low));
-                        match self.frames.ready(low) {
-                            Some(texture) => {
-                                let (frame, uv) = self.place(area, texture, project);
-                                ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
-                                self.paint_guides(ui.painter(), frame, project);
-                            }
+                    Some(Slot::Loading) | None => {
+                        // The frame shown before stays until this one is
+                        // decoded, as a late frame does in playback.
+                        match self.viewed.and_then(|k| self.frames.ready(k)).cloned() {
+                            Some(texture) => self.paint_frame(ui, area, &texture, project),
                             None => spinner(ui, area),
                         }
                     }
@@ -155,6 +168,53 @@ impl AnimationTab {
                 }
             }
         }
+    }
+
+    /// Decodes the frame at `index` and the frames around it, nearest first,
+    /// so stepping through the timeline keeps up (AT9). Frames decoded for
+    /// earlier positions are freed once the view moves on.
+    fn decode_around(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        frames: &[u32],
+        index: usize,
+        preview: Preview,
+    ) {
+        let wanted: Vec<u32> = around(index, frames.len()).map(|i| frames[i]).collect();
+        for number in &wanted {
+            self.frames.request(
+                FrameKey::play(*number, preview),
+                project.frame_path(take, *number, preview),
+            );
+        }
+        if self.decoded_around == Some((index, preview)) {
+            return;
+        }
+        self.decoded_around = Some((index, preview));
+        let point = self.capture_point(frames.len());
+        let onion = &frames[point.saturating_sub(self.onion_frames)..point];
+        let keep: HashSet<FrameKey> = wanted
+            .iter()
+            .map(|n| FrameKey::play(*n, preview))
+            .chain(onion.iter().map(|n| FrameKey::play(*n, Preview::Low)))
+            .chain(self.viewed)
+            .chain(self.black.and_then(|b| b.last))
+            .collect();
+        self.frames.retain_playback(&keep);
+    }
+
+    /// Draws a frame in `area` with the guides over it.
+    fn paint_frame(
+        &self,
+        ui: &egui::Ui,
+        area: Rect,
+        texture: &egui::TextureHandle,
+        project: &Project,
+    ) {
+        let (frame, uv) = self.place(area, texture, project);
+        ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
+        self.paint_guides(ui.painter(), frame, project);
     }
 
     /// The black frame playback ends on, in the place of the frame `last`
@@ -185,5 +245,20 @@ impl AnimationTab {
         self.guides
             .current(project.guides())
             .place(area, texture.aspect_ratio())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_the_viewed_frame_first_then_its_neighbors() {
+        let order: Vec<usize> = around(5, 100).take(5).collect();
+        assert_eq!(order, vec![5, 6, 4, 7, 3]);
+        assert_eq!(around(50, 100).count(), 2 * DECODE_AROUND + 1);
+        // Clipped to the take.
+        assert_eq!(around(0, 3).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!(around(2, 3).collect::<Vec<_>>(), vec![2, 1, 0]);
     }
 }

@@ -129,11 +129,7 @@ impl AnimationTab {
         let (first, end, with_live) =
             play_range(all.len(), self.capture_point(all.len()), selected, limit);
         let frames = all[first..end].to_vec();
-        let preview = if self.high_res {
-            Preview::High
-        } else {
-            Preview::Low
-        };
+        let preview = self.preview();
         // The default playback ends on what the camera sees, so the next
         // frame can be judged before it is captured (AT4).
         let end = play_end(
@@ -148,6 +144,7 @@ impl AnimationTab {
         let wanted: HashSet<FrameKey> =
             frames.iter().map(|n| FrameKey::play(*n, preview)).collect();
         self.frames.retain_playback(&wanted);
+        self.decoded_around = None;
         for number in &frames {
             let path = project.frame_path(take, *number, preview);
             self.frames.request(FrameKey::play(*number, preview), path);

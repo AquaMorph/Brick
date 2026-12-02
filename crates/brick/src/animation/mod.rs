@@ -10,9 +10,8 @@ use crate::countdown::{self, Countdown};
 use crate::difference::Difference;
 use crate::direct::dim;
 use crate::guides::GuidesControl;
-use crate::images::Images;
 use crate::keymap::{self, Command, Group};
-use crate::project::{Project, ShotKey, TakeId};
+use crate::project::{Preview, Project, ShotKey, TakeId};
 
 mod edit;
 mod frame_cache;
@@ -27,7 +26,7 @@ pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
 
 use edit::History;
-use frame_cache::FrameCache;
+use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
@@ -101,7 +100,12 @@ pub struct AnimationTab {
     history: History,
     playback: Option<Playback>,
     frames: FrameCache,
-    images: Images,
+    /// The captured frame the viewer last drew, kept in sight while the
+    /// next one stepped to is decoded (AT9).
+    viewed: Option<FrameKey>,
+    /// The timeline position and preview the frames around the viewed
+    /// frame were last decoded for (AT9).
+    decoded_around: Option<(usize, Preview)>,
     commands: Vec<Command>,
     /// Scroll the timeline to the frame being shown.
     follow: bool,
@@ -137,7 +141,8 @@ impl Default for AnimationTab {
             history: History::default(),
             playback: None,
             frames: FrameCache::default(),
-            images: Images::default(),
+            viewed: None,
+            decoded_around: None,
             commands: Vec::new(),
             follow: false,
             frame_width_drag: None,
@@ -335,7 +340,8 @@ impl AnimationTab {
         self.history = History::default();
         self.halt();
         self.frames = FrameCache::default();
-        self.images = Images::default();
+        self.viewed = None;
+        self.decoded_around = None;
         // Open on the capture point, where animating carries on.
         self.follow = true;
     }
@@ -354,6 +360,17 @@ impl AnimationTab {
         }
         if self.capture_at.is_some_and(|at| at >= len) {
             self.capture_at = None;
+        }
+    }
+
+    /// The preview playback and the viewer show captured frames from: the
+    /// live view frame, or the high resolution preview while high
+    /// resolution playback is on (AT5, AT9).
+    fn preview(&self) -> Preview {
+        if self.high_res {
+            Preview::High
+        } else {
+            Preview::Low
         }
     }
 

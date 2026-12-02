@@ -16,7 +16,8 @@ use crate::project::Preview;
 /// Longest side of a timeline thumbnail, in pixels.
 const THUMB_SIDE: u32 = 256;
 
-/// Longest side of a frame decoded for playback and onion skinning. Playback
+/// Longest side of a frame decoded for playback, viewing a captured frame,
+/// and onion skinning. Playback
 /// must keep the project frame rate, so it never uses full resolution frames
 /// (AT5).
 const PLAY_SIDE: u32 = 1280;
@@ -65,7 +66,7 @@ impl FrameKey {
 pub(super) enum Slot {
     Loading,
     Ready(egui::TextureHandle),
-    Failed,
+    Failed(String),
 }
 
 type Job = (FrameKey, PathBuf);
@@ -120,7 +121,7 @@ impl FrameCache {
                     image,
                     egui::TextureOptions::LINEAR,
                 )),
-                Err(_) => Slot::Failed,
+                Err(e) => Slot::Failed(e),
             };
         }
     }
@@ -145,16 +146,17 @@ impl FrameCache {
     pub(super) fn ready(&self, key: FrameKey) -> Option<&egui::TextureHandle> {
         match self.slots.get(&key)? {
             Slot::Ready(texture) => Some(texture),
-            Slot::Loading | Slot::Failed => None,
+            Slot::Loading | Slot::Failed(_) => None,
         }
     }
 
     /// Whether a frame is decoded, or failed to decode and never will.
     pub(super) fn is_done(&self, key: FrameKey) -> bool {
-        matches!(self.slots.get(&key), Some(Slot::Ready(_) | Slot::Failed))
+        matches!(self.slots.get(&key), Some(Slot::Ready(_) | Slot::Failed(_)))
     }
 
-    /// Frees playback frames that are not in `wanted`, keeping thumbnails.
+    /// Frees playback size frames that are not in `wanted`, keeping
+    /// thumbnails.
     pub(super) fn retain_playback(&mut self, wanted: &HashSet<FrameKey>) {
         self.slots
             .retain(|key, _| key.size == Size::Thumb || wanted.contains(key));
