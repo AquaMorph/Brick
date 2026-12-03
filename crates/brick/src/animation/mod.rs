@@ -11,7 +11,7 @@ use crate::difference::Difference;
 use crate::direct::dim;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
-use crate::project::{Preview, Project, ShotKey, TakeId};
+use crate::project::{Preview, Project, ShotKey, TakeId, Titles};
 
 mod edit;
 mod frame_cache;
@@ -25,7 +25,7 @@ mod xsheet;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
-pub use xsheet::XSHEET_WIDTHS;
+pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use edit::History;
 use frame_cache::{FrameCache, FrameKey};
@@ -132,6 +132,8 @@ pub struct AnimationTab {
     /// The X-sheet's width as last drawn, so it is saved only once it
     /// stops changing, not while it slides in or out (AT26).
     xsheet_drawn: f32,
+    /// The default X-sheet column titles, picked in Settings (F29).
+    xsheet_titles: Titles,
 }
 
 impl Default for AnimationTab {
@@ -165,6 +167,7 @@ impl Default for AnimationTab {
             countdown: None,
             xsheet_view: XSheetView::default(),
             xsheet_drawn: 0.0,
+            xsheet_titles: Titles::default(),
         }
     }
 }
@@ -246,6 +249,11 @@ impl AnimationTab {
     /// The seconds a capture waits before it is taken (F26).
     pub fn set_capture_delay(&mut self, seconds: u8) {
         self.capture_delay = seconds;
+    }
+
+    /// The default X-sheet column titles, picked in Settings (F29).
+    pub fn set_xsheet_titles(&mut self, titles: Titles) {
+        self.xsheet_titles = titles;
     }
 
     /// Draws the tab. `remembered` holds what the tab keeps in the

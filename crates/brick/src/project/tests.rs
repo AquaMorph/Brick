@@ -1093,12 +1093,19 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
         .set_xsheet_cell(shot, 0, Column::Action, "reach for the cup")
         .unwrap();
     project
-        .set_xsheet_cell(shot, 11, Column::Dialogue, " M ")
+        .set_xsheet_cell(shot, 11, Column::Audio, " M ")
+        .unwrap();
+    project
+        .set_xsheet_title(shot, Column::Audio, "Sound")
         .unwrap();
     let text = fs::read_to_string(&conf).unwrap();
     assert!(text.contains("[xsheet]\nlength = 36\n"), "{text}");
     assert!(
-        text.contains("[[xsheet.rows]]\nframe = 12\ndialogue = \"M\"\n"),
+        text.contains("[xsheet.titles]\naudio = \"Sound\"\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[[xsheet.rows]]\nframe = 12\naudio = \"M\"\n"),
         "{text}"
     );
 
@@ -1112,8 +1119,9 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
     let xsheet = reopened.shot(shot).unwrap().xsheet();
     assert_eq!(xsheet.length(), 36);
     assert_eq!(xsheet.cell(0, Column::Action), "reach for the cup");
-    assert_eq!(xsheet.cell(11, Column::Dialogue), "M");
+    assert_eq!(xsheet.cell(11, Column::Audio), "M");
     assert_eq!(xsheet.written(), 12);
+    assert_eq!(xsheet.titles().get(Column::Audio), "Sound");
 }
 
 #[test]

@@ -173,6 +173,10 @@ app-settings-seconds-per-page-tooltip = Screen time a page of script runs, in se
 app-settings-lines-per-page = Lines a page
 app-settings-lines-per-page-tooltip = Lines of text on a page of script in the standard format.
 app-settings-estimates-reset-tooltip = Use the industry standard: 60 s a page, 55 lines a page
+app-settings-xsheet = X-sheet
+app-settings-xsheet-column = { $column } column
+app-settings-xsheet-reset-tooltip = Use the program's own titles
+app-settings-xsheet-explanation = The titles the X-sheet's columns show in every shot that has not renamed them. A shot renames a column by clicking its title on the Animation tab. Leave a title empty for the program's own.
 app-settings-shortcuts = Keyboard Shortcuts
 app-settings-shortcuts-explanation = A command can have up to three shortcuts: a key, or up to three keys held together, with Ctrl, Cmd, Alt, or Shift. Click a shortcut to remove it.
 app-settings-general = General
@@ -792,16 +796,18 @@ error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take was changed in a way the history does not know about.
 
-## X-sheet (AT23-AT26)
+## X-sheet (AT23-AT27)
 
 xsheet-title = X-sheet
 xsheet-length = Planned
 xsheet-length-hint = How long the shot is planned to run. The X-sheet is the shot's, so every take follows it.
-# Column titles. Frame numbers the rows; the others are written in.
+# Column titles. Frame numbers the rows; the others are written in, and are
+# the titles used where neither the shot nor Settings gives one.
 xsheet-frame = Frame
 xsheet-action = Action
-xsheet-dialogue = Dialogue
+xsheet-audio = Audio
 xsheet-camera = Camera
+xsheet-title-hint = Click to rename this column for the shot. Leave it empty for the default title from Settings.
 xsheet-frame-hint = Show frame { $frame }
 xsheet-live-hint = Live view. The next capture is frame { $frame }.
 error-save-xsheet = Could not save the X-sheet: { $error }

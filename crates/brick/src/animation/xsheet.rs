@@ -1,5 +1,5 @@
 //! The X-sheet beside the viewer: the shot's plan frame by frame, with the
-//! active take's frames against it (AT23-AT26).
+//! active take's frames against it (AT23-AT27).
 
 use eframe::egui::{
     self, Align, Align2, FontId, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke, Vec2,
@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 
 use crate::direct::{dim, format_duration};
-use crate::project::{Column, Project, ShotId, TakeId, XSheet};
+use crate::project::{Column, Project, ShotId, TakeId, Titles, XSheet};
 use crate::theme;
 
 use super::transport::{COUNT_SIZE, frame_count_value};
@@ -26,8 +26,8 @@ const NUMBER_WIDTH: f32 = 40.0;
 /// Width of the exposure column beside the frame numbers (AT24).
 const EXPOSURE_WIDTH: f32 = 16.0;
 
-/// Width of the Dialogue column, narrow as on a paper exposure sheet.
-const DIALOGUE_WIDTH: f32 = 72.0;
+/// Width of the Audio column, narrow as on a paper exposure sheet.
+const AUDIO_WIDTH: f32 = 72.0;
 
 /// Width of the Camera column. The Action column takes the rest.
 const CAMERA_WIDTH: f32 = 96.0;
@@ -55,10 +55,23 @@ struct Editing {
     focus: bool,
 }
 
+/// A column title being edited (AT27).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TitleEditing {
+    column: Column,
+    /// The shot's own title as typed, empty for the default.
+    text: String,
+    /// The shot's own title before, put back by Escape.
+    original: String,
+    /// The text field still has to take the keyboard focus.
+    focus: bool,
+}
+
 /// What the tab keeps about its X-sheet between frames.
 #[derive(Debug, Default)]
 pub(super) struct XSheetView {
     editing: Option<Editing>,
+    title: Option<TitleEditing>,
     /// The row last scrolled into sight (AT24).
     followed: Option<usize>,
     /// A row to scroll into sight.
@@ -125,30 +138,49 @@ fn cell_rects(row: Rect) -> (Rect, Rect, [(Column, Rect); 3]) {
         Vec2::new(EXPOSURE_WIDTH, row.height()),
     );
     let camera = Rect::from_min_max(egui::pos2(row.right() - CAMERA_WIDTH, row.top()), row.max);
-    let dialogue = Rect::from_min_max(
-        egui::pos2(camera.left() - DIALOGUE_WIDTH, row.top()),
+    let audio = Rect::from_min_max(
+        egui::pos2(camera.left() - AUDIO_WIDTH, row.top()),
         egui::pos2(camera.left(), row.bottom()),
     );
     let action = Rect::from_min_max(
         egui::pos2(exposure.right(), row.top()),
-        egui::pos2(dialogue.left(), row.bottom()),
+        egui::pos2(audio.left(), row.bottom()),
     );
     (
         number,
         exposure,
         [
             (Column::Action, action),
-            (Column::Dialogue, dialogue),
+            (Column::Audio, audio),
             (Column::Camera, camera),
         ],
     )
 }
 
-fn column_title(column: Column) -> String {
+/// The program's own title of a column, used where neither the shot nor
+/// Settings gives it one (AT27, F29).
+pub fn column_title(column: Column) -> String {
     match column {
         Column::Action => t!("xsheet-action"),
-        Column::Dialogue => t!("xsheet-dialogue"),
+        Column::Audio => t!("xsheet-audio"),
         Column::Camera => t!("xsheet-camera"),
+    }
+}
+
+/// The title a column shows when the shot gives it none: the default picked
+/// in Settings, or the program's own (AT27, F29).
+fn default_title(column: Column, defaults: &Titles) -> String {
+    match defaults.get(column) {
+        "" => column_title(column),
+        title => title.to_owned(),
+    }
+}
+
+/// The title a column shows: the shot's own, or its default (AT27).
+fn shown_title(column: Column, sheet: &XSheet, defaults: &Titles) -> String {
+    match sheet.titles().get(column) {
+        "" => default_title(column, defaults),
+        title => title.to_owned(),
     }
 }
 
@@ -165,7 +197,7 @@ pub(super) fn xsheet_frame() -> egui::Frame {
 
 impl AnimationTab {
     /// The X-sheet: its planned length, its column titles, and a row for
-    /// every frame (AT23-AT25).
+    /// every frame (AT23-AT25, AT27).
     pub(super) fn xsheet(
         &mut self,
         ui: &mut egui::Ui,
@@ -202,36 +234,7 @@ impl AnimationTab {
         });
         ui.add_space(6.0);
 
-        // The column titles, lined up with the cells under them.
-        let (titles, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width() - theme::SCROLL_BAR_SPACE, ROW_HEIGHT),
-            Sense::hover(),
-        );
-        let painter = ui.painter();
-        let (number, _, cells) = cell_rects(titles);
-        let font = FontId::proportional(CELL_FONT);
-        let title = |rect: Rect, text: String, align: Align2| {
-            let x = match align {
-                Align2::RIGHT_CENTER => rect.right() - CELL_PADDING,
-                _ => rect.left() + CELL_PADDING,
-            };
-            painter.text(
-                egui::pos2(x, rect.center().y),
-                align,
-                text,
-                font.clone(),
-                theme::text_dim(),
-            );
-        };
-        title(number, t!("xsheet-frame"), Align2::RIGHT_CENTER);
-        for (column, rect) in cells {
-            title(rect, column_title(column), Align2::LEFT_CENTER);
-        }
-        painter.hline(
-            titles.x_range(),
-            titles.bottom() - 0.5,
-            Stroke::new(1.0, theme::border()),
-        );
+        self.xsheet_titles(ui, project, shot, &sheet, errors);
 
         // The row of what the viewer shows. The black frame playback ends
         // on is no row's (AT7).
@@ -305,6 +308,7 @@ impl AnimationTab {
             }
         }
         if let Some((index, column)) = clicked_cell {
+            self.xsheet_view.title = None;
             let text = sheet.cell(index, column).to_owned();
             self.xsheet_view.editing = Some(Editing {
                 index,
@@ -314,6 +318,165 @@ impl AnimationTab {
                 focus: true,
             });
         }
+    }
+
+    /// The column titles, lined up with the cells under them. Clicking a
+    /// written column's title edits it as the shot's own: saved as it is
+    /// typed, Enter or a click elsewhere stops editing, Tab and Shift+Tab
+    /// edit the title beside it, and Escape puts back what it was. An empty
+    /// title shows the default (AT27).
+    fn xsheet_titles(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        shot: ShotId,
+        sheet: &XSheet,
+        errors: &mut Vec<String>,
+    ) {
+        let (strip, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width() - theme::SCROLL_BAR_SPACE, ROW_HEIGHT),
+            Sense::hover(),
+        );
+        let (number, _, cells) = cell_rects(strip);
+        let font = FontId::proportional(CELL_FONT);
+        let painter = ui.painter_at(strip);
+        painter.text(
+            egui::pos2(number.right() - CELL_PADDING, number.center().y),
+            Align2::RIGHT_CENTER,
+            t!("xsheet-frame"),
+            font.clone(),
+            theme::text_dim(),
+        );
+        painter.hline(
+            strip.x_range(),
+            strip.bottom() - 0.5,
+            Stroke::new(1.0, theme::border()),
+        );
+        let mut clicked = None;
+        for (column, rect) in cells {
+            if self
+                .xsheet_view
+                .title
+                .as_ref()
+                .is_some_and(|e| e.column == column)
+            {
+                self.edit_title(ui, project, shot, rect, column, errors);
+                continue;
+            }
+            let id = ui.scope_id().with(("xsheet_title", column_id(column)));
+            let response = ui
+                .interact(rect, id, Sense::click())
+                .on_hover_cursor(egui::CursorIcon::Text)
+                .on_hover_text(t!("xsheet-title-hint"));
+            let mut job = LayoutJob::simple_singleline(
+                shown_title(column, sheet, &self.xsheet_titles),
+                font.clone(),
+                theme::text_dim(),
+            );
+            job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * CELL_PADDING);
+            let galley = painter.layout_job(job);
+            let top = rect.center().y - galley.size().y / 2.0;
+            painter.galley(
+                egui::pos2(rect.left() + CELL_PADDING, top),
+                galley,
+                theme::text_dim(),
+            );
+            if response.hovered() {
+                painter.rect_stroke(
+                    rect.shrink(0.5),
+                    0.0,
+                    Stroke::new(1.0, theme::text_dim()),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if response.clicked() {
+                clicked = Some(column);
+            }
+        }
+        if let Some(column) = clicked {
+            self.xsheet_view.editing = None;
+            self.xsheet_view.title = Some(title_editing(sheet, column));
+        }
+    }
+
+    /// The text field of the column title being edited (AT27).
+    fn edit_title(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        shot: ShotId,
+        rect: Rect,
+        column: Column,
+        errors: &mut Vec<String>,
+    ) {
+        let hint = default_title(column, &self.xsheet_titles);
+        let Some(editing) = self.xsheet_view.title.as_mut() else {
+            return;
+        };
+        let id = ui.scope_id().with(("xsheet_title_edit", column_id(column)));
+        let just_focused = editing.focus;
+        let (enter, escape, tab, back_tab) = if !just_focused {
+            ui.input_mut(|i| {
+                let back_tab = i.consume_key(Modifiers::SHIFT, Key::Tab);
+                (
+                    i.consume_key(Modifiers::NONE, Key::Enter),
+                    i.consume_key(Modifiers::NONE, Key::Escape),
+                    i.consume_key(Modifiers::NONE, Key::Tab),
+                    back_tab,
+                )
+            })
+        } else {
+            (false, false, false, false)
+        };
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, theme::surface());
+        painter.rect_stroke(
+            rect.shrink(0.5),
+            0.0,
+            Stroke::new(1.0, theme::brick()),
+            egui::StrokeKind::Inside,
+        );
+        let field = egui::TextEdit::singleline(&mut editing.text)
+            .id(id)
+            .hint_text(hint)
+            .font(FontId::proportional(CELL_FONT))
+            .frame(egui::Frame::NONE)
+            .margin(Vec2::new(CELL_PADDING, 0.0))
+            .align(Align2::LEFT_CENTER)
+            .lock_focus(true)
+            .desired_width(rect.width());
+        let response = ui.put(rect, field);
+        if just_focused {
+            response.request_focus();
+            editing.focus = false;
+        }
+        let save = |project: &mut Project, text: &str, errors: &mut Vec<String>| {
+            if let Err(e) = project.set_xsheet_title(shot, column, text) {
+                errors.push(t!("error-save-xsheet", error = e.to_string()));
+            }
+        };
+        if response.changed() {
+            save(project, &editing.text, errors);
+        }
+        let next = if escape {
+            save(project, &editing.original, errors);
+            ui.memory_mut(|m| m.surrender_focus(id));
+            None
+        } else if enter {
+            ui.memory_mut(|m| m.surrender_focus(id));
+            None
+        } else if tab || back_tab {
+            Some(column.beside(back_tab).unwrap_or(column))
+        } else if !just_focused && !response.has_focus() {
+            None
+        } else {
+            return;
+        };
+        self.xsheet_view.title = next.and_then(|column| {
+            project
+                .shot(shot)
+                .map(|s| title_editing(s.xsheet(), column))
+        });
     }
 
     /// Draws a row of the X-sheet, and returns what on it was clicked.
@@ -584,15 +747,27 @@ impl AnimationTab {
         self.xsheet_view = XSheetView::default();
     }
 
-    /// Whether a cell of the X-sheet is being edited, so the tab's
-    /// shortcuts are off (AT25, K1).
+    /// Whether a cell or column title of the X-sheet is being edited, so
+    /// the tab's shortcuts are off (AT25, AT27, K1).
     pub(super) fn editing_xsheet(&self) -> bool {
-        self.xsheet_view.editing.is_some()
+        self.xsheet_view.editing.is_some() || self.xsheet_view.title.is_some()
     }
 
-    /// Stops editing a cell, keeping what is typed in it.
+    /// Stops editing a cell or column title, keeping what is typed in it.
     pub(super) fn stop_editing_xsheet(&mut self) {
         self.xsheet_view.editing = None;
+        self.xsheet_view.title = None;
+    }
+}
+
+/// Starts editing a column's title, from the shot's own.
+fn title_editing(sheet: &XSheet, column: Column) -> TitleEditing {
+    let text = sheet.titles().get(column).to_owned();
+    TitleEditing {
+        column,
+        original: text.clone(),
+        text,
+        focus: true,
     }
 }
 
@@ -606,7 +781,7 @@ enum RowClick {
 fn column_id(column: Column) -> &'static str {
     match column {
         Column::Action => "action",
-        Column::Dialogue => "dialogue",
+        Column::Audio => "audio",
         Column::Camera => "camera",
     }
 }
@@ -710,7 +885,7 @@ mod tests {
             take,
             key(Key::Tab, Modifiers::NONE),
         );
-        assert_eq!(editing(&tab), Some((1, Column::Dialogue)));
+        assert_eq!(editing(&tab), Some((1, Column::Audio)));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         let text = vec![egui::Event::Text("OO".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
@@ -722,7 +897,7 @@ mod tests {
             key(Key::Tab, Modifiers::SHIFT),
         );
         assert_eq!(editing(&tab), Some((1, Column::Action)));
-        assert_eq!(cell(&project, 1, Column::Dialogue), "OO");
+        assert_eq!(cell(&project, 1, Column::Audio), "OO");
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
 
         // Escape puts back what the cell held and stops editing.
@@ -741,6 +916,92 @@ mod tests {
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         assert!(!ctx.text_edit_focused());
         assert_eq!(cell(&project, 0, Column::Action), "lift");
+    }
+
+    #[test]
+    fn titles_are_the_shots_then_settings_then_the_programs() {
+        let mut sheet = XSheet::default();
+        let mut defaults = Titles::default();
+        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Audio");
+        defaults.set(Column::Audio, "Sound");
+        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Sound");
+        sheet.set_title(Column::Audio, "Lip sync");
+        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Lip sync");
+        assert_eq!(shown_title(Column::Action, &sheet, &defaults), "Action");
+    }
+
+    #[test]
+    fn titles_save_as_typed_and_escape_puts_them_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let title = |project: &Project, column| {
+            project
+                .shot(shot)
+                .unwrap()
+                .xsheet()
+                .titles()
+                .get(column)
+                .to_owned()
+        };
+        let editing = |tab: &AnimationTab| tab.xsheet_view.title.as_ref().map(|e| e.column);
+
+        tab.xsheet_view.title = Some(title_editing(&XSheet::default(), Column::Audio));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert!(ctx.text_edit_focused());
+        assert!(tab.editing_xsheet());
+        let text = vec![egui::Event::Text("Sound".into())];
+        frame(&ctx, &mut tab, &mut project, take, text);
+        assert_eq!(title(&project, Column::Audio), "Sound");
+
+        // Tab edits the title beside it.
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            key(Key::Tab, Modifiers::NONE),
+        );
+        assert_eq!(editing(&tab), Some(Column::Camera));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let text = vec![egui::Event::Text("Cam".into())];
+        frame(&ctx, &mut tab, &mut project, take, text);
+        assert_eq!(title(&project, Column::Camera), "Cam");
+
+        // Escape puts back what it was and stops editing.
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            key(Key::Escape, Modifiers::NONE),
+        );
+        assert_eq!(title(&project, Column::Camera), "");
+        assert_eq!(editing(&tab), None);
+
+        // Enter keeps it.
+        tab.xsheet_view.title = Some(title_editing(
+            project.shot(shot).unwrap().xsheet(),
+            Column::Action,
+        ));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let text = vec![egui::Event::Text("Move".into())];
+        frame(&ctx, &mut tab, &mut project, take, text);
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            key(Key::Enter, Modifiers::NONE),
+        );
+        assert_eq!(editing(&tab), None);
+        assert_eq!(title(&project, Column::Action), "Move");
+        assert_eq!(title(&project, Column::Audio), "Sound");
     }
 
     #[test]

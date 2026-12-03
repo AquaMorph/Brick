@@ -25,7 +25,7 @@ use crate::guides::Guides;
 
 pub use disk::Usage;
 pub use writer::Waker;
-pub use xsheet::{Column, XSheet};
+pub use xsheet::{Column, Titles, XSheet};
 
 use writer::{Step, Writer};
 
@@ -1088,6 +1088,14 @@ impl Project {
     ) -> Result<()> {
         let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
         xsheet.set_cell(index, column, text);
+        self.set_xsheet(id, xsheet)
+    }
+
+    /// Gives a column of a shot's X-sheet `title`, or its default when
+    /// empty (AT27).
+    pub fn set_xsheet_title(&mut self, id: ShotId, column: Column, title: &str) -> Result<()> {
+        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        xsheet.set_title(column, title);
         self.set_xsheet(id, xsheet)
     }
 

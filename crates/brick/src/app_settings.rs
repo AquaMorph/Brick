@@ -1,8 +1,8 @@
 //! The Settings dialog (F21) for application settings that are not project
 //! data (P11), such as where new projects are saved (F22) and their frame
 //! rate (F24), whether the computer is kept awake (F25), the assumptions
-//! behind script length estimates (F23), the capture page (F26-F28), and the
-//! keyboard shortcuts (K3).
+//! behind script length estimates (F23), the default X-sheet column titles
+//! (F29), the capture page (F26-F28), and the keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
 
@@ -11,11 +11,12 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 
+use crate::animation::column_title;
 use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::ToolButton;
 use crate::countdown::MAX_DELAY;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
-use crate::project::FrameRate;
+use crate::project::{Column, FrameRate, Titles};
 use crate::project_settings::{
     CARD_MARGIN, card, divider, fps_label, primary, row, secondary, section,
 };
@@ -48,7 +49,7 @@ const WINDOW_MARGIN: f32 = 200.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     /// Where new projects are saved, their frame rate, keeping the computer
-    /// awake, and script estimates (F22-F25).
+    /// awake, script estimates, and X-sheet column titles (F22-F25, F29).
     General,
     /// The capture delay, the frames a webcam averages, and whether a DSLR's
     /// screen shows live view (F26-F28).
@@ -94,13 +95,15 @@ pub struct CaptureSettings {
 pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
     /// their frame rate (F24), whether the computer is kept awake (F25), the
-    /// estimate assumptions (F23), and the Capture page (F26-F28).
+    /// estimate assumptions (F23), the default X-sheet column titles (F29),
+    /// and the Capture page (F26-F28).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
         capture: CaptureSettings,
         estimate: Estimate,
+        xsheet_titles: Titles,
         keymap: Keymap,
     },
     Cancel,
@@ -127,6 +130,10 @@ pub struct AppSettingsDialog {
     current_estimate: Estimate,
     /// The estimate assumptions as edited in the dialog.
     estimate: Estimate,
+    /// The default X-sheet column titles when the dialog opened.
+    current_xsheet_titles: Titles,
+    /// The default X-sheet column titles as edited in the dialog (F29).
+    xsheet_titles: Titles,
     /// The keyboard shortcuts when the dialog opened.
     current_keymap: Keymap,
     /// The keyboard shortcuts as edited in the dialog (K3).
@@ -149,6 +156,7 @@ impl AppSettingsDialog {
         keep_awake: bool,
         capture: CaptureSettings,
         estimate: Estimate,
+        xsheet_titles: Titles,
         keymap: Keymap,
     ) -> Self {
         Self {
@@ -162,6 +170,8 @@ impl AppSettingsDialog {
             capture,
             current_estimate: estimate,
             estimate,
+            current_xsheet_titles: xsheet_titles.clone(),
+            xsheet_titles,
             current_keymap: keymap.clone(),
             keymap,
             page: Page::General,
@@ -359,7 +369,8 @@ impl AppSettingsDialog {
     }
 
     /// Where new projects are saved, their frame rate, keeping the computer
-    /// awake, and the script estimates (F22-F25).
+    /// awake, the script estimates, and the X-sheet column titles (F22-F25,
+    /// F29).
     fn general(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-projects"));
         card(ui, |ui| {
@@ -395,6 +406,11 @@ impl AppSettingsDialog {
         card(ui, |ui| self.estimate_rows(ui));
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-estimates-explanation"));
+
+        section(ui, &t!("app-settings-xsheet"));
+        card(ui, |ui| self.xsheet_title_rows(ui));
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-xsheet-explanation"));
     }
 
     /// The capture delay, the frames a webcam averages for each capture by
@@ -757,10 +773,49 @@ impl AppSettingsDialog {
         });
     }
 
+    /// The default title of each column of the X-sheet, the program's own
+    /// shown grayed out while one is empty, with a reset to them all (F29).
+    fn xsheet_title_rows(&mut self, ui: &mut egui::Ui) {
+        let reset_width = 70.0;
+        for (i, column) in Column::ALL.into_iter().enumerate() {
+            if i > 0 {
+                divider(ui);
+            }
+            let builtin = column_title(column);
+            row(
+                ui,
+                &t!("app-settings-xsheet-column", column = builtin.as_str()),
+                |ui| {
+                    let mut title = self.xsheet_titles.get(column).to_owned();
+                    let field = egui::TextEdit::singleline(&mut title)
+                        .hint_text(&builtin)
+                        .desired_width(200.0);
+                    if ui.add(field).changed() {
+                        self.xsheet_titles.set(column, &title);
+                    }
+                    if i == 0 {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let reset = egui::Button::new(t!("app-settings-reset"))
+                                .min_size(Vec2::new(reset_width, 0.0));
+                            if ui
+                                .add_enabled(!self.xsheet_titles.is_empty(), reset)
+                                .on_hover_text(t!("app-settings-xsheet-reset-tooltip"))
+                                .clicked()
+                            {
+                                self.xsheet_titles = Titles::default();
+                            }
+                        });
+                    }
+                },
+            );
+        }
+    }
+
     /// Cancel and Save. Save is offered once a setting changed.
     fn footer(&mut self, ui: &mut egui::Ui) -> Option<AppSettingsAction> {
         let location = parse_location(&self.location);
         let changed = self.estimate != self.current_estimate
+            || self.xsheet_titles != self.current_xsheet_titles
             || self.frame_rate != self.current_frame_rate
             || self.keep_awake != self.current_keep_awake
             || self.capture != self.current_capture
@@ -783,6 +838,7 @@ impl AppSettingsDialog {
                             keep_awake: self.keep_awake,
                             capture: self.capture,
                             estimate: self.estimate,
+                            xsheet_titles: self.xsheet_titles.clone(),
                             keymap: self.keymap.clone(),
                         });
                     }
@@ -957,6 +1013,7 @@ mod tests {
                 camera_screen: false,
             },
             Estimate::default(),
+            Titles::default(),
             Keymap::default(),
         );
         // Nothing is taken until a shortcut is asked for.
@@ -996,6 +1053,7 @@ mod tests {
                 camera_screen: false,
             },
             Estimate::default(),
+            Titles::default(),
             Keymap::default(),
         );
         dialog.start_recording(Command::Loop);

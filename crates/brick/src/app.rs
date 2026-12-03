@@ -249,6 +249,9 @@ impl eframe::App for BrickApp {
         let delay = self.settings.capture_delay();
         self.animation.set_capture_delay(delay);
         self.cinematography.set_capture_delay(delay);
+        // The default X-sheet column titles picked in Settings (F29).
+        self.animation
+            .set_xsheet_titles(self.settings.xsheet_titles());
         let events = self.cameras.poll();
         self.camera_events(events);
         self.poll_saved();
@@ -411,6 +414,7 @@ impl BrickApp {
                         camera_screen: self.settings.camera_screen(),
                     },
                     self.settings.estimate(),
+                    self.settings.xsheet_titles(),
                     self.settings.keymap(),
                 ));
             }
@@ -532,6 +536,7 @@ impl BrickApp {
                 keep_awake,
                 capture,
                 estimate,
+                xsheet_titles,
                 keymap,
             }) => {
                 let saved = self
@@ -543,6 +548,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
                     .and_then(|()| self.settings.set_estimate(estimate))
+                    .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());
                 match saved {

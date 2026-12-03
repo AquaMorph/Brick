@@ -11,7 +11,7 @@ use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_la
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
 use crate::keymap::Keymap;
-use crate::project::{self, FrameRate, disk};
+use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
 use crate::theme::ThemeChoice;
@@ -97,6 +97,10 @@ struct SettingsFile {
     /// the plain values, as a TOML table.
     #[serde(default)]
     estimate: Estimate,
+    /// The default titles of the X-sheet's columns, each empty where the
+    /// program's own is used (AT27, F29). A TOML table.
+    #[serde(default, skip_serializing_if = "Titles::is_empty")]
+    xsheet_titles: Titles,
     /// The keyboard shortcuts of the commands the user changed, by command
     /// (K3). A TOML table.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -125,6 +129,7 @@ impl Default for SettingsFile {
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
             estimate: Estimate::default(),
+            xsheet_titles: Titles::default(),
             shortcuts: BTreeMap::new(),
         }
     }
@@ -427,6 +432,21 @@ impl Settings {
         self.save()
     }
 
+    /// The default titles of the X-sheet's columns, each empty where the
+    /// program's own is used (AT27, F29).
+    pub fn xsheet_titles(&self) -> Titles {
+        self.file.xsheet_titles.clone().trimmed()
+    }
+
+    pub fn set_xsheet_titles(&mut self, titles: Titles) -> project::Result<()> {
+        let titles = titles.trimmed();
+        if self.file.xsheet_titles == titles {
+            return Ok(());
+        }
+        self.file.xsheet_titles = titles;
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -462,6 +482,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Column;
 
     #[test]
     fn recent_projects_are_most_recent_first_and_unique() {
@@ -767,6 +788,30 @@ mod tests {
         settings.set_keymap(&Keymap::default()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("shortcuts"), "{text}");
+    }
+
+    #[test]
+    fn xsheet_titles_are_remembered_and_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.xsheet_titles().is_empty());
+
+        let mut titles = Titles::default();
+        titles.set(Column::Audio, "Sound");
+        titles.set(Column::Camera, "Cam");
+        settings.set_xsheet_titles(titles.clone()).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.xsheet_titles(), titles);
+
+        std::fs::write(&path, "[xsheet_titles]\naction = \" Move \"\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(reloaded.xsheet_titles().get(Column::Action), "Move");
+
+        settings.set_xsheet_titles(Titles::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("xsheet_titles"), "{text}");
     }
 
     #[test]
