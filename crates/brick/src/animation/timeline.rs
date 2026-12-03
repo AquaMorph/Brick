@@ -17,7 +17,9 @@ use crate::theme;
 
 use super::edit::run_at;
 use super::frame_cache::{FrameKey, Slot};
-use super::waveform::{WAVE_GAP, WaveSlot, waveform_strip};
+use super::waveform::{
+    DEFAULT_WAVE_HEIGHT, WAVE_GAP, WAVE_HEIGHTS, WaveSlot, wave_open, waveform_strip,
+};
 use super::{AnimationTab, PANEL_MARGIN, Shown, View, full_uv};
 
 /// Size of a frame in the timeline at its widest, the default width.
@@ -29,6 +31,10 @@ pub const FRAME_WIDTHS: std::ops::RangeInclusive<u16> = 32..=THUMB_SIZE.x as u16
 
 /// Width of the slider that sets the width of the timeline's frames.
 const FRAME_WIDTH_SLIDER: f32 = 120.0;
+
+/// How far into the waveform its top edge can be grabbed to make it
+/// taller or shorter, besides the gap above it (AU9).
+const WAVE_GRAB: f32 = 3.0;
 
 /// Width of the gap between frames, which can be clicked to move the capture
 /// point there (AT13) or dropped on to move a frame there (AT10).
@@ -302,6 +308,30 @@ fn frame_width_slider(
     (response, settled)
 }
 
+/// The waveform's height when its top edge, at `from` high, is dragged
+/// `up` (down where negative), within the heights offered (AU9).
+fn dragged_wave_height(from: u16, up: f32) -> u16 {
+    let (low, high) = (*WAVE_HEIGHTS.start(), *WAVE_HEIGHTS.end());
+    (f32::from(from) + up)
+        .round()
+        .clamp(f32::from(low), f32::from(high)) as u16
+}
+
+/// The part of the waveform under the card laid out in `rect` at timeline
+/// `position` (AU9). A frame's part reaches halfway into the gaps beside it,
+/// and the live view card, which has its gaps inside it, gives their outer
+/// halves to the frames beside it, so the parts meet and the waveform runs
+/// unbroken.
+fn wave_slot(rect: Rect, position: usize, live: bool) -> WaveSlot {
+    let reach = if live { -GAP_WIDTH } else { GAP_WIDTH } / 2.0;
+    WaveSlot {
+        left: rect.left() - reach,
+        right: rect.right() + reach,
+        position,
+        live,
+    }
+}
+
 /// The second that starts at timeline position `index` at `fps`, if one
 /// does. The first second is not marked, as the ruler starts there (AT16).
 fn second_mark(index: usize, fps: u32) -> Option<usize> {
@@ -378,7 +408,8 @@ fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
 impl AnimationTab {
     /// The frame edit controls, then the ruler over thumbnails of every frame with the capture
     /// point among them (AT9, AT10, AT11, AT13, AT16, AT21), and the
-    /// `waveform` of the shot's audio under them, `minimized` or not (AU9).
+    /// `waveform` of the shot's audio under them while it is `shown`, as
+    /// tall as `wave_height`, which dragging its top edge sets (AU9).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn timeline(
         &mut self,
@@ -390,7 +421,8 @@ impl AnimationTab {
         shown: Shown,
         frame_width: &mut u16,
         waveform: Option<&Peaks>,
-        minimized: &mut bool,
+        wave_shown: &mut bool,
+        wave_height: &mut u16,
     ) {
         let frames = project
             .take(take)
@@ -477,26 +509,28 @@ impl AnimationTab {
                 if let Some(width) = settled {
                     *frame_width = width;
                 }
+                ui.add_space(6.0);
                 ui.label(dim(t!("anim-frame-width")))
                     .on_hover_text(t!("anim-frame-width-hint"));
-                ui.add_space(6.0);
                 if waveform.is_some() {
-                    let (name, hint) = if *minimized {
-                        (t!("anim-expand-waveform"), t!("anim-expand-waveform-hint"))
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    let (name, hint) = if *wave_shown {
+                        (t!("anim-hide-waveform"), t!("anim-hide-waveform-hint"))
                     } else {
-                        (
-                            t!("anim-minimize-waveform"),
-                            t!("anim-minimize-waveform-hint"),
-                        )
+                        (t!("anim-show-waveform"), t!("anim-show-waveform-hint"))
                     };
-                    // On while the waveform is shown in full.
-                    let button = ToolButton::icon(Icon::Waveform, name).toggle(!*minimized);
+                    // On while the waveform is shown.
+                    let button = ToolButton::icon(Icon::Waveform, name).toggle(*wave_shown);
                     if ui.add(button).on_hover_text(hint).clicked() {
-                        *minimized = !*minimized;
+                        *wave_shown = !*wave_shown;
                     }
-                    ui.add_space(6.0);
                 }
                 if self.capture_at.is_some() {
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.add_space(10.0);
                     if ui
                         .add(ToolButton::text(t!("anim-capture-at-end")))
                         .on_hover_text(t!("anim-capture-at-end-hint"))
@@ -545,18 +579,20 @@ impl AnimationTab {
                 ..Default::default()
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = WAVE_GAP;
+                // The waveform and the gap above it slide open and shut
+                // together, as the panel does (AU9).
+                let open = waveform.map_or(0.0, |_| wave_open(ui.ctx(), *wave_shown));
+                ui.spacing_mut().item_spacing.y = WAVE_GAP * open;
+                // A drag of its edge ends if it is hidden part way through.
+                if open < 1.0 {
+                    self.wave_height_drag = None;
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for gap in 0..=frames.len() {
                         if gap == point {
                             let response = self.live_card(ui, cameras, current == Some(Card::Live));
-                            slots.push(WaveSlot {
-                                left: response.rect.left() + GAP_WIDTH,
-                                right: response.rect.right() - GAP_WIDTH,
-                                position: point,
-                                live: true,
-                            });
+                            slots.push(wave_slot(response.rect, point, true));
                             if let Some(from) = response.dnd_release_payload::<usize>() {
                                 moved = Some((*from, gap));
                             }
@@ -599,12 +635,7 @@ impl AnimationTab {
                             selected: selected == Some(gap),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
-                        slots.push(WaveSlot {
-                            left: response.rect.left(),
-                            right: response.rect.right(),
-                            position: gap,
-                            live: false,
-                        });
+                        slots.push(wave_slot(response.rect, gap, false));
                         if card.first_hold {
                             let (_, image) = split_ruler(response.rect);
                             hold_labels.push((image, run.len() - 1));
@@ -692,22 +723,30 @@ impl AnimationTab {
                         ui.label(dim(t!("anim-no-frames")));
                     }
                 });
-                if let Some(peaks) = waveform {
+                if let Some(peaks) = waveform.filter(|_| open > 0.0) {
                     let current = match shown {
                         Shown::Frame(i) => Some((i, false)),
                         Shown::Live(i) => Some((i, true)),
                         Shown::Black(_) => None,
                     };
+                    let top = ui.cursor().top();
                     waveform_strip(
                         ui,
                         peaks,
                         fps,
                         &slots,
-                        width,
                         width + GAP_WIDTH,
-                        *minimized,
+                        f32::from(self.wave_height_drag.unwrap_or(*wave_height)) * open,
                         current,
                     );
+                    // Its top edge, with the gap above it, is dragged to
+                    // make it taller or shorter, once it is fully open.
+                    if open >= 1.0 {
+                        let clip = ui.clip_rect();
+                        let edge =
+                            Rect::from_x_y_ranges(clip.x_range(), top - WAVE_GAP..=top + WAVE_GRAB);
+                        self.wave_edge(ui, edge, wave_height);
+                    }
                 }
             });
         self.follow = false;
@@ -755,6 +794,48 @@ impl AnimationTab {
                 self.halt();
             }
             None => {}
+        }
+    }
+
+    /// The waveform's top edge, in `edge`, dragged to make it taller or
+    /// shorter and saved as `saved` when let go, or double clicked to
+    /// return it to its default height (AU9).
+    fn wave_edge(&mut self, ui: &mut egui::Ui, edge: Rect, saved: &mut u16) {
+        let response = ui
+            .interact(
+                edge,
+                egui::Id::unique("animation_waveform_edge"),
+                Sense::click_and_drag(),
+            )
+            .on_hover_text(t!("anim-waveform-resize-hint"));
+        let ctx = ui.ctx();
+        if response.dragged()
+            && let (Some(origin), Some(pointer)) = (
+                ctx.input(|i| i.pointer.press_origin()),
+                ctx.pointer_latest_pos(),
+            )
+        {
+            self.wave_height_drag = Some(dragged_wave_height(*saved, origin.y - pointer.y));
+        }
+        if response.drag_stopped() {
+            if let Some(height) = self.wave_height_drag.take() {
+                *saved = height;
+            }
+        } else if !response.dragged() {
+            self.wave_height_drag = None;
+        }
+        if response.double_clicked() {
+            *saved = DEFAULT_WAVE_HEIGHT;
+        }
+        let active = response.dragged() || response.hovered();
+        if active {
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            let y = edge.bottom() - WAVE_GRAB;
+            ui.painter().with_clip_rect(ui.clip_rect()).hline(
+                edge.x_range(),
+                y,
+                Stroke::new(2.0, theme::brick_hover()),
+            );
         }
     }
 
@@ -979,6 +1060,38 @@ mod tests {
     use eframe::egui::Modifiers;
 
     use super::*;
+
+    #[test]
+    fn waveform_is_taller_when_its_top_is_dragged_up() {
+        assert_eq!(dragged_wave_height(40, 20.0), 60);
+        assert_eq!(dragged_wave_height(40, -10.4), 30);
+        assert_eq!(dragged_wave_height(40, 5000.0), *WAVE_HEIGHTS.end());
+        assert_eq!(dragged_wave_height(40, -5000.0), *WAVE_HEIGHTS.start());
+    }
+
+    #[test]
+    fn waveform_parts_meet_across_the_gaps() {
+        // A gap, a frame, the live view card with its gaps, then a frame.
+        let width = 60.0;
+        let frame = |left: f32| Rect::from_min_size(Pos2::new(left, 0.0), Vec2::new(width, 90.0));
+        let first = frame(GAP_WIDTH);
+        let live = Rect::from_min_size(
+            Pos2::new(first.right(), 0.0),
+            Vec2::new(THUMB_SIZE.x + 2.0 * GAP_WIDTH, 90.0),
+        );
+        let second = frame(live.right());
+        let slots = [
+            wave_slot(first, 0, false),
+            wave_slot(live, 1, true),
+            wave_slot(second, 2, false),
+        ];
+        for pair in slots.windows(2) {
+            assert_eq!(pair[0].right, pair[1].left);
+        }
+        // Each frame's part is as wide as the frames are apart, so the audio
+        // still to come lines up with them.
+        assert_eq!(slots[2].right - slots[2].left, width + GAP_WIDTH);
+    }
 
     #[test]
     fn hold_handle_is_the_right_quarter_of_a_frame() {

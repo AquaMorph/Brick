@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, XSHEET_WIDTHS};
+use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, WAVE_HEIGHTS, XSHEET_WIDTHS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
@@ -71,10 +71,13 @@ struct SettingsFile {
     /// Whether the Animation tab's playback is muted (AU8).
     #[serde(default)]
     muted: bool,
-    /// Whether the waveform under the Animation tab's timeline is
-    /// minimized (AU9).
-    #[serde(default)]
-    waveform_minimized: bool,
+    /// Whether the waveform under the Animation tab's timeline is shown
+    /// (AU9).
+    #[serde(default = "default_waveform_shown")]
+    waveform_shown: bool,
+    /// The height of the waveform under the Animation tab's timeline (AU9).
+    #[serde(default = "default_waveform_height")]
+    waveform_height: u16,
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
@@ -135,7 +138,8 @@ impl Default for SettingsFile {
             reference_shown: false,
             reference_window: false,
             muted: false,
-            waveform_minimized: false,
+            waveform_shown: default_waveform_shown(),
+            waveform_height: default_waveform_height(),
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
@@ -154,6 +158,14 @@ impl Default for SettingsFile {
 
 fn default_xsheet_width() -> u16 {
     Remembered::default().xsheet_width
+}
+
+fn default_waveform_shown() -> bool {
+    Remembered::default().waveform_shown
+}
+
+fn default_waveform_height() -> u16 {
+    Remembered::default().waveform_height
 }
 
 fn default_frame_width() -> u16 {
@@ -275,7 +287,7 @@ impl Settings {
     /// frames (AT21), whether its X-sheet is shown and how wide it is
     /// (AT26), the widths kept within those offered, whether and where the
     /// reference video is shown (AU10, AU11), whether playback is muted
-    /// (AU8), and whether the waveform is minimized (AU9).
+    /// (AU8), and whether the waveform is shown and how tall it is (AU9).
     pub fn animation(&self) -> Remembered {
         Remembered {
             timeline_collapsed: self.file.timeline_collapsed,
@@ -292,7 +304,11 @@ impl Settings {
             reference_shown: self.file.reference_shown,
             reference_window: self.file.reference_window,
             muted: self.file.muted,
-            waveform_minimized: self.file.waveform_minimized,
+            waveform_shown: self.file.waveform_shown,
+            waveform_height: self
+                .file
+                .waveform_height
+                .clamp(*WAVE_HEIGHTS.start(), *WAVE_HEIGHTS.end()),
         }
     }
 
@@ -308,7 +324,8 @@ impl Settings {
         self.file.reference_shown = remembered.reference_shown;
         self.file.reference_window = remembered.reference_window;
         self.file.muted = remembered.muted;
-        self.file.waveform_minimized = remembered.waveform_minimized;
+        self.file.waveform_shown = remembered.waveform_shown;
+        self.file.waveform_height = remembered.waveform_height;
         self.save()
     }
 
@@ -578,7 +595,8 @@ mod tests {
             reference_shown: true,
             reference_window: true,
             muted: true,
-            waveform_minimized: true,
+            waveform_shown: false,
+            waveform_height: 96,
         };
         settings.set_animation(changed).unwrap();
         assert!(
@@ -628,6 +646,28 @@ mod tests {
             reloaded.cinematography().controls_width,
             *CONTROLS_WIDTHS.start()
         );
+    }
+
+    #[test]
+    fn waveform_is_shown_by_default_and_its_height_stays_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "muted = true\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.animation().waveform_shown);
+        assert_eq!(
+            settings.animation().waveform_height,
+            crate::animation::DEFAULT_WAVE_HEIGHT
+        );
+
+        std::fs::write(&path, "waveform_height = 1\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.animation().waveform_height, *WAVE_HEIGHTS.start());
+
+        std::fs::write(&path, "waveform_height = 5000\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path));
+        assert_eq!(settings.animation().waveform_height, *WAVE_HEIGHTS.end());
     }
 
     #[test]

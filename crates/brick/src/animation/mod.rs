@@ -39,7 +39,8 @@ use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use transport::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use viewer::viewer_frame;
-use waveform::{WAVE_GAP, wave_height};
+pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
+use waveform::{WAVE_GAP, wave_open};
 use xsheet::{XSheetView, xsheet_frame};
 
 /// What the tab keeps in the application settings rather than the project
@@ -64,8 +65,10 @@ pub struct Remembered {
     pub reference_window: bool,
     /// Whether playback is heard (AU8).
     pub muted: bool,
-    /// Whether the waveform under the timeline is minimized (AU9).
-    pub waveform_minimized: bool,
+    /// Whether the waveform under the timeline is shown (AU9).
+    pub waveform_shown: bool,
+    /// The height of the waveform, within `WAVE_HEIGHTS` (AU9).
+    pub waveform_height: u16,
 }
 
 impl Default for Remembered {
@@ -79,7 +82,8 @@ impl Default for Remembered {
             reference_shown: false,
             reference_window: false,
             muted: false,
-            waveform_minimized: false,
+            waveform_shown: true,
+            waveform_height: DEFAULT_WAVE_HEIGHT,
         }
     }
 }
@@ -193,6 +197,8 @@ pub struct AnimationTab {
     /// The frame width while its slider is dragged, saved when it is let go
     /// (AT21).
     frame_width_drag: Option<u16>,
+    /// The waveform's height while its slider is dragged (AU9).
+    wave_height_drag: Option<u16>,
     /// A drag out of a frame's hold handle, adding holds (AT22).
     hold_drag: Option<HoldDrag>,
     /// The seconds a capture waits, picked in Settings (F26).
@@ -237,6 +243,7 @@ impl Default for AnimationTab {
             commands: Vec::new(),
             follow: false,
             frame_width_drag: None,
+            wave_height_drag: None,
             hold_drag: None,
             capture_delay: 0,
             countdown: None,
@@ -416,8 +423,16 @@ impl AnimationTab {
         // The waveform of the shot's audio under the frames, when it has
         // any (AU9).
         let waveform = media.waveform();
-        let minimized = &mut remembered.waveform_minimized;
-        let wave = waveform.map_or(0.0, |_| WAVE_GAP + wave_height(*minimized));
+        let wave_shown = &mut remembered.waveform_shown;
+        let wave_height = &mut remembered.waveform_height;
+        // It slides open and shut rather than jumping.
+        let wave = match waveform {
+            Some(_) => {
+                let height = f32::from(self.wave_height_drag.unwrap_or(*wave_height));
+                (WAVE_GAP + height) * wave_open(&ctx, *wave_shown)
+            }
+            None => 0.0,
+        };
         let full = egui::Panel::bottom("animation_timeline")
             .resizable(false)
             .exact_size(TIMELINE_HEIGHT + wave + 2.0 * f32::from(PANEL_MARGIN))
@@ -434,7 +449,8 @@ impl AnimationTab {
                     shown,
                     frame_width,
                     waveform,
-                    minimized,
+                    wave_shown,
+                    wave_height,
                 );
             }
         });

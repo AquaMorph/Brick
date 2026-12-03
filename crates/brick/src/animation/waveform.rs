@@ -8,11 +8,13 @@ use eframe::egui::{self, Rect, Sense, Stroke, Vec2};
 use crate::audio::Peaks;
 use crate::theme;
 
-/// Height of the waveform under the timeline's cards.
-const EXPANDED_HEIGHT: f32 = 40.0;
+/// The heights the waveform under the timeline's cards can be set to
+/// (AU9).
+pub const WAVE_HEIGHTS: std::ops::RangeInclusive<u16> = 20..=160;
 
-/// Height of the waveform while it is minimized (AU9).
-const MINIMIZED_HEIGHT: f32 = 12.0;
+/// The waveform's height until it is set, and after a double click on its
+/// slider (AU9).
+pub const DEFAULT_WAVE_HEIGHT: u16 = 40;
 
 /// Space between the cards and the waveform.
 pub(super) const WAVE_GAP: f32 = 4.0;
@@ -20,16 +22,22 @@ pub(super) const WAVE_GAP: f32 = 4.0;
 /// Width of the columns the waveform is drawn in.
 const COLUMN: f32 = 2.0;
 
-/// How tall the waveform is drawn, minimized or not.
-pub(super) fn wave_height(minimized: bool) -> f32 {
-    if minimized {
-        MINIMIZED_HEIGHT
-    } else {
-        EXPANDED_HEIGHT
-    }
+/// Seconds the waveform takes to slide open or shut (AU9).
+const WAVE_SLIDE: f32 = 0.15;
+
+/// How far open the waveform is as it slides open or shut when it is
+/// `shown` or hidden, from 0, hidden, to 1, shown (AU9).
+pub(super) fn wave_open(ctx: &egui::Context, shown: bool) -> f32 {
+    ctx.animate_bool_with_time_and_easing(
+        egui::Id::unique("animation_waveform_open"),
+        shown,
+        WAVE_SLIDE,
+        egui::emath::easing::cubic_out,
+    )
 }
 
-/// A card's place on the timeline: where it is across, and the timeline
+/// A card's part of the waveform: where it is across, reaching halfway
+/// into the gaps beside the card so the parts meet, and the timeline
 /// position, from 0, whose audio it is heard with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct WaveSlot {
@@ -47,60 +55,66 @@ pub(super) fn frames_after(seconds: f64, fps: u32, next: usize) -> usize {
     frames.saturating_sub(next)
 }
 
-/// Draws the waveform under the cards laid out in `slots`, and the audio
-/// still to come after them in frames `pitch` apart and `width` wide.
+/// Draws the waveform `height` tall under the cards laid out in `slots`,
+/// and the audio still to come after them in frames `pitch` apart.
 /// `current` is the position shown in the viewer, and whether it is live
 /// view there.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn waveform_strip(
     ui: &mut egui::Ui,
     peaks: &Peaks,
     fps: u32,
     slots: &[WaveSlot],
-    width: f32,
     pitch: f32,
-    minimized: bool,
+    height: f32,
     current: Option<(usize, bool)>,
 ) {
-    let height = wave_height(minimized);
     let last = slots.last().copied();
     let next = last.map_or(0, |s| s.position + 1);
-    let start = last.map_or(0.0, |s| s.right) + pitch - width;
+    let start = last.map_or(ui.cursor().left(), |s| s.right);
     let after = frames_after(peaks.seconds(), fps, next);
-    let end = start + after as f32 * pitch;
     let left = slots.first().map_or(start, |s| s.left);
-    let right = end.max(last.map_or(left, |s| s.right));
-    let (rect, _) = ui.allocate_exact_size(
+    let right = start + after as f32 * pitch;
+    // The first part starts halfway into the gap before the first card,
+    // left of where the strip is laid out.
+    let (laid, _) = ui.allocate_exact_size(
         Vec2::new((right - ui.cursor().left()).max(1.0), height),
         Sense::hover(),
     );
+    let rect = Rect::from_x_y_ranges(left..=right.max(left + 1.0), laid.y_range());
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let painter = ui.painter_at(rect);
-    let clip = ui.clip_rect();
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+    let clip = painter.clip_rect();
+    // One background under every part, so nothing breaks it between cards.
+    painter.rect_filled(rect, 0.0, theme::surface());
     let cell = |l: f32, r: f32| Rect::from_x_y_ranges(l..=r, rect.y_range());
     let fps = f64::from(fps.max(1));
     let draw = |area: Rect, position: usize, color: egui::Color32| {
         if area.right() < clip.left() || area.left() > clip.right() {
             return;
         }
-        painter.rect_filled(area, 0.0, theme::surface());
+        let half_height = area.height() / 2.0 - 1.0;
         let mut x = area.left().max(clip.left() - COLUMN);
-        while x < area.right().min(clip.right() + COLUMN) {
+        let right = area.right().min(clip.right() + COLUMN);
+        while x < right {
+            // The last column of a part may be narrower, so it ends where
+            // the next part starts.
+            let column = COLUMN.min(area.right() - x);
             let along = f64::from((x - area.left()) / area.width());
-            let step = f64::from(COLUMN / area.width());
+            let step = f64::from(column / area.width());
             let from = (position as f64 + along) / fps;
             let peak = peaks.between(from, from + step / fps);
-            let half = (peak * (area.height() / 2.0 - 1.0)).max(0.5);
+            let half = (peak * half_height).max(0.5);
             painter.vline(
-                x + COLUMN / 2.0,
+                x + column / 2.0,
                 (area.center().y - half)..=(area.center().y + half),
-                Stroke::new(COLUMN - 0.5, color),
+                Stroke::new((column - 0.5).max(0.5), color),
             );
-            x += COLUMN;
+            x += column;
         }
     };
+    let mut outline = None;
     for slot in slots {
         let area = cell(slot.left, slot.right);
         let color = if slot.live {
@@ -110,21 +124,25 @@ pub(super) fn waveform_strip(
         };
         draw(area, slot.position, color);
         if current == Some((slot.position, slot.live)) {
-            painter.rect_stroke(
-                area,
-                0.0,
-                Stroke::new(1.5, theme::text()),
-                egui::StrokeKind::Inside,
-            );
+            outline = Some(area);
         }
     }
     // What is still to come, fainter, so the animator sees it coming.
     for index in 0..after {
         let l = start + index as f32 * pitch;
         draw(
-            cell(l, l + width),
+            cell(l, l + pitch),
             next + index,
             theme::text_dim().gamma_multiply(0.5),
+        );
+    }
+    // Drawn last, so the next part's columns do not cover it.
+    if let Some(area) = outline {
+        painter.rect_stroke(
+            area,
+            0.0,
+            Stroke::new(1.5, theme::text()),
+            egui::StrokeKind::Inside,
         );
     }
 }
@@ -134,12 +152,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn waveform_slides_open_and_shut() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        // How open the waveform is after a UI frame `seconds` later.
+        let mut after = |seconds: f64, shown: bool| {
+            time += seconds;
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut open = 0.0;
+            let mut output = ctx.run_ui(input, |ui| open = wave_open(ui.ctx(), shown));
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+            open
+        };
+        assert_eq!(after(0.0, true), 1.0);
+        assert_eq!(after(1.0, true), 1.0);
+        let sliding = after(0.0, false);
+        let partway = after(f64::from(WAVE_SLIDE) / 2.0, false);
+        assert!(partway > 0.0 && partway < 1.0, "{sliding} {partway}");
+        assert_eq!(after(1.0, false), 0.0);
+    }
+
+    #[test]
     fn audio_to_come_is_counted_in_frames() {
         // Two seconds at 12 fps is 24 frames; 10 are on cards already.
         assert_eq!(frames_after(2.0, 12, 10), 14);
         assert_eq!(frames_after(2.0, 12, 30), 0);
         // A part of a frame counts as one.
         assert_eq!(frames_after(1.01, 10, 0), 11);
-        assert!(wave_height(true) < wave_height(false));
+        assert!(WAVE_HEIGHTS.contains(&DEFAULT_WAVE_HEIGHT));
     }
 }
