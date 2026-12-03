@@ -10,12 +10,14 @@ Follow conventional commits style (all lowercase).
 - Other types: `perf`, `style`, `test`, `build`, `ci`, `chore`, `revert`
 - Add `!` after the type or scope for a breaking change, for example `feat(project)!: description`
 - Keep the subject line to 72 characters or fewer
-- The subject reads as a short line in a changelog: one change, with at most one comma. Leave the details for the body
+- The subject reads as a short line in a changelog: one change, with at most one comma
 - Example: `feat(ui): customizable sidebar` or `fix(capture): reduce image capture time`
 
 ## Commit Content
 
-Commit messages should describe at a high level what the change accomplishes. Never reference what files are changed. This is tracked by git and is useless information. Avoid using words like add, changed, or other obviously useless filler words. If the commit is particularly complicated it's fine to add detail to the commit message rather than just filling a title but this should be rare.
+Commit messages should describe at a high level what the change accomplishes. Never reference what files are changed. This is tracked by git and is useless information. Avoid using words like add, changed, or other obviously useless filler words.
+
+A commit message is the subject line alone. Write no body by default. The spec already describes the behavior, and the diff shows the details, so a body that repeats either is noise. Add a body only when the commit is very complicated and it carries details that are really needed and found nowhere else, such as why an approach was taken or what a fuzzing run found. Nearly every commit should not have one. The one exception is a breaking change, whose body says what breaks (see below).
 
 Never put a coauthor by an AI assistant like claude or codex. All AI activity is the responsibility of the human and I expect you to take complete ownership of all AI driven development.
 
