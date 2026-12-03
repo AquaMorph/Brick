@@ -593,7 +593,10 @@ fn stage(source: &Path, staged: &Path) -> Result<(), String> {
         fs::create_dir_all(folder).map_err(failed)?;
     }
     fs::copy(source, staged).map_err(failed)?;
-    fs::File::open(staged)
+    // Windows flushes only a file opened for writing.
+    fs::File::options()
+        .write(true)
+        .open(staged)
         .and_then(|f| f.sync_all())
         .map_err(failed)
 }
