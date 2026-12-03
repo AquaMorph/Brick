@@ -6,6 +6,7 @@
 //! capturing never blocks the UI (AT12), and a capture joins the project once
 //! its images are on disk (P7), when [`Project::poll_saved`] reports it.
 
+mod audio;
 mod copy;
 pub(crate) mod disk;
 mod writer;
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::camera::{CameraSettings, Capture, Setting};
 use crate::guides::Guides;
 
+pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
 pub use disk::Usage;
 pub use writer::Waker;
 pub use xsheet::{Column, Titles, XSheet};
@@ -55,6 +57,13 @@ const LOCK_FILE: &str = ".lock";
 const CACHE_DIR: &str = ".cache";
 /// The copy of the film script imported into the project (DT12).
 const SCRIPT_DIR: &str = "script";
+/// A shot's audio files (P16, AU2).
+const AUDIO_DIR: &str = "audio";
+/// A shot's reference video (P16, AU4).
+const REFERENCE_DIR: &str = "reference";
+/// Where an audio file or video is copied while it is imported, before it
+/// joins its shot (AU2, AU4).
+const IMPORT_DIR: &str = "import";
 
 pub use copy::copy_project;
 
@@ -259,9 +268,12 @@ struct ShotConf {
     /// Camera settings applied whenever a take of this shot is active (CT7).
     #[serde(default, skip_serializing_if = "CameraSettings::is_empty")]
     camera: CameraSettings,
-    /// The shot's plan, frame by frame (AT23). Last, as a TOML table.
+    /// The shot's plan, frame by frame (AT23). As a TOML table.
     #[serde(default, skip_serializing_if = "XSheet::is_empty")]
     xsheet: XSheet,
+    /// The shot's audio and reference video (AU1). Last, as a TOML table.
+    #[serde(default, skip_serializing_if = "ShotAudio::is_empty")]
+    audio: ShotAudio,
 }
 
 fn first_number() -> u32 {
@@ -362,6 +374,7 @@ pub struct Shot {
     next_test: u32,
     camera: CameraSettings,
     xsheet: XSheet,
+    audio: ShotAudio,
     /// Test shots in capture order (CT5).
     tests: Vec<TestShot>,
     takes: Vec<Take>,
@@ -412,6 +425,11 @@ impl Shot {
         &self.xsheet
     }
 
+    /// The shot's audio files and reference video (AU1).
+    pub fn audio(&self) -> &ShotAudio {
+        &self.audio
+    }
+
     fn conf(&self) -> ShotConf {
         ShotConf {
             name: self.name.clone(),
@@ -421,6 +439,7 @@ impl Shot {
             next_test: self.next_test,
             camera: self.camera.clone(),
             xsheet: self.xsheet.clone(),
+            audio: self.audio.clone(),
         }
     }
 }
@@ -1029,6 +1048,7 @@ impl Project {
             next_test: 1,
             camera: CameraSettings::default(),
             xsheet: XSheet::default(),
+            audio: ShotAudio::default(),
             tests: Vec::new(),
             takes: Vec::new(),
         };
@@ -1111,6 +1131,189 @@ impl Project {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.xsheet = xsheet)
+    }
+
+    // Audio (AU1-AU6)
+
+    /// Where an audio file or video is copied while it is imported, before
+    /// it joins a shot (AU2, AU4). It is generated data (P9).
+    pub fn import_dir(&self) -> PathBuf {
+        self.root.join(CACHE_DIR).join(IMPORT_DIR)
+    }
+
+    /// Where a shot keeps its audio file `file` (P16).
+    pub fn audio_path(&self, id: ShotId, file: &str) -> PathBuf {
+        self.root
+            .join(self.shot_relative(id))
+            .join(AUDIO_DIR)
+            .join(file)
+    }
+
+    /// Where a shot keeps its reference video `file` (P16).
+    pub fn reference_path(&self, id: ShotId, file: &str) -> PathBuf {
+        self.root
+            .join(self.shot_relative(id))
+            .join(REFERENCE_DIR)
+            .join(file)
+    }
+
+    /// Places the audio file `staged`, copied into the import folder, on a
+    /// shot's timeline starting on `frame` (AU2, AU3). It is kept in the
+    /// shot's `audio/` folder as `name`, numbered when a file there has the
+    /// name. Returns its file name.
+    pub fn add_audio_clip(
+        &mut self,
+        id: ShotId,
+        staged: &Path,
+        name: &str,
+        frame: i32,
+    ) -> Result<String> {
+        let shot = self
+            .shot(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
+        let dir = self.root.join(self.shot_relative(id)).join(AUDIO_DIR);
+        let file = audio::unique_name(&kept_name(name)?, |n| {
+            dir.join(n).exists() || shot.audio.clip(n).is_some()
+        });
+        let mut audio = shot.audio.clone();
+        audio.clips.push(Clip {
+            file: file.clone(),
+            frame,
+            volume: DEFAULT_VOLUME,
+        });
+        disk::create_dir(&dir)?;
+        let path = dir.join(&file);
+        disk::rename(staged, &path)?;
+        if let Err(e) = self.set_audio(id, audio) {
+            // The copy was never part of the project.
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(file)
+    }
+
+    /// Changes where an audio clip of a shot starts and how loud it plays
+    /// (AU3, AU6). The clip is found by its file.
+    pub fn set_audio_clip(&mut self, id: ShotId, clip: Clip) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let slot = audio
+            .clips
+            .iter_mut()
+            .find(|c| c.file == clip.file)
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        *slot = Clip {
+            volume: clip.volume.min(MAX_VOLUME),
+            ..clip
+        };
+        self.set_audio(id, audio)
+    }
+
+    /// Takes an audio clip off a shot's timeline, and its file to the trash
+    /// (AU2, P8).
+    pub fn remove_audio_clip(&mut self, id: ShotId, file: &str) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let index = audio
+            .clips
+            .iter()
+            .position(|c| c.file == file)
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        audio.clips.remove(index);
+        let relative = self.shot_relative(id).join(AUDIO_DIR).join(file);
+        self.set_audio_trashing(id, audio, &relative)
+    }
+
+    /// Makes the video `staged`, copied into the import folder, a shot's
+    /// reference video, starting on its first frame with its audio heard
+    /// (AU4, AU5). It is kept in the shot's `reference/` folder as `name`.
+    /// The video it replaces, and anything else in the folder, goes to the
+    /// trash (P8).
+    pub fn set_reference(&mut self, id: ShotId, staged: &Path, name: &str) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let name = kept_name(name)?;
+        let relative_dir = self.shot_relative(id).join(REFERENCE_DIR);
+        let dir = self.root.join(&relative_dir);
+        let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .flatten()
+                .map(|e| relative_dir.join(e.file_name()))
+                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(Error::io(&dir, e)),
+        };
+        if !earlier.is_empty() {
+            disk::move_all_to_trash(&self.root, &earlier)?;
+        }
+        disk::create_dir(&dir)?;
+        disk::rename(staged, &dir.join(&name))?;
+        audio.reference = Some(Reference {
+            file: name,
+            frame: 1,
+            audio: true,
+            volume: DEFAULT_VOLUME,
+        });
+        self.set_audio(id, audio)
+    }
+
+    /// Changes where a shot's reference video starts, whether its audio is
+    /// heard, and how loud (AU4-AU6). Its file stays the same.
+    pub fn set_reference_settings(&mut self, id: ShotId, settings: Reference) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let reference = audio
+            .reference
+            .as_mut()
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        *reference = Reference {
+            file: reference.file.clone(),
+            volume: settings.volume.min(MAX_VOLUME),
+            ..settings
+        };
+        self.set_audio(id, audio)
+    }
+
+    /// Takes a shot's reference video away, its file to the trash (AU4,
+    /// P8).
+    pub fn remove_reference(&mut self, id: ShotId) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let reference = audio
+            .reference
+            .take()
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        let relative = self
+            .shot_relative(id)
+            .join(REFERENCE_DIR)
+            .join(&reference.file);
+        self.set_audio_trashing(id, audio, &relative)
+    }
+
+    fn shot_audio(&self, id: ShotId) -> Result<ShotAudio> {
+        self.shot(id)
+            .map(|shot| shot.audio.clone())
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))
+    }
+
+    fn set_audio(&mut self, id: ShotId, audio: ShotAudio) -> Result<()> {
+        if self.shot(id).is_some_and(|shot| shot.audio == audio) {
+            return Ok(());
+        }
+        self.update_shot(id, |shot| shot.audio = audio)
+    }
+
+    /// Saves `audio`, which no longer has the file at `relative`, and moves
+    /// the file to the trash (P8). A file already gone is no matter.
+    fn set_audio_trashing(&mut self, id: ShotId, audio: ShotAudio, relative: &Path) -> Result<()> {
+        let path = self.root.join(relative);
+        let trashed = if path.exists() {
+            Some(disk::move_to_trash(&self.root, relative)?)
+        } else {
+            None
+        };
+        if let Err(e) = self.set_audio(id, audio) {
+            if let Some(trashed) = trashed {
+                let _ = disk::restore_from_trash(&trashed, &path);
+            }
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Where a test shot's high resolution preview is stored (P15).
@@ -1705,6 +1908,7 @@ impl Project {
             shot.next_test = old.next_test;
             shot.camera = old.camera;
             shot.xsheet = old.xsheet;
+            shot.audio = old.audio;
             return Err(e);
         }
         Ok(())
@@ -1776,6 +1980,7 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
 fn load_shot(path: &Path, dir: String) -> Result<Shot> {
     let mut conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
     conf.xsheet.tidy();
+    conf.audio.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
         let Some(number) = disk::dir_number(&take_dir) else {
@@ -1836,6 +2041,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         next_test: conf.next_test.max(highest_test + 1),
         camera: conf.camera,
         xsheet: conf.xsheet,
+        audio: conf.audio,
         tests,
         takes,
     })
@@ -1919,6 +2125,17 @@ fn copy_capture(capture: &Capture) -> Capture {
         },
         high_res: capture.high_res.clone(),
     }
+}
+
+/// The name a file the user picked is kept under in the project: its own
+/// name, which must not be hidden (DT12, AU2, AU4).
+fn kept_name(name: &str) -> Result<String> {
+    Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.starts_with('.'))
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Invalid(t!("project-bad-file-name", name = name)))
 }
 
 /// The numbers of the captured images and their config files in `dir`

@@ -17,7 +17,7 @@ pub(super) struct Playback {
     /// Image numbers in playback order, holds included.
     pub(super) frames: Vec<u32>,
     /// Timeline position of the first frame.
-    first: usize,
+    pub(super) first: usize,
     pub(super) preview: Preview,
     /// What plays after the captured frames.
     pub(super) end: End,
@@ -26,7 +26,9 @@ pub(super) struct Playback {
 }
 
 impl Playback {
-    fn len(&self) -> usize {
+    /// How many frames play, the live view or black frame after the
+    /// captured ones included.
+    pub(super) fn len(&self) -> usize {
         self.frames.len() + usize::from(self.end != End::Nothing)
     }
 }

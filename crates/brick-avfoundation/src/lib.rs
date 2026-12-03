@@ -3,7 +3,8 @@
 //!
 //! This crate holds all of the unsafe code needed to talk to AVFoundation
 //! (R4). The rest of Brick only sees the safe API: [`devices`], [`Device`],
-//! and [`usb::UsbDevice`] for the webcam controls AVFoundation does not offer.
+//! [`usb::UsbDevice`] for the webcam controls AVFoundation does not offer,
+//! and [`video::VideoReader`] for reference videos.
 //!
 //! Almost every AVFoundation call is `unsafe` in the Rust bindings only
 //! because the bindings cannot check Objective-C's rules for themselves. The
@@ -19,6 +20,7 @@
 #![cfg(target_os = "macos")]
 
 pub mod usb;
+pub mod video;
 
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, mpsc};

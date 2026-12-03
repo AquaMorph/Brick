@@ -3,7 +3,7 @@
 //!
 //! This crate holds all of the unsafe code needed to talk to Media Foundation
 //! (R4). The rest of Brick only sees the safe API: [`devices`] and
-//! [`Device`].
+//! [`Device`], and [`video::VideoReader`] for reference videos.
 //!
 //! Almost every Media Foundation call is `unsafe` in the Rust bindings only
 //! because the bindings cannot check COM's rules for themselves. The
@@ -22,6 +22,8 @@
 //!   and only within the bounds the lock reports.
 
 #![cfg(target_os = "windows")]
+
+pub mod video;
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};

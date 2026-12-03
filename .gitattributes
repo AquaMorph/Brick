@@ -5,3 +5,6 @@
 # offsets, so a CRLF checkout on Windows would break it.
 crates/brick-script/fuzz/seeds/** binary
 *.pdf binary
+
+# Test videos are read byte for byte.
+*.mp4 binary

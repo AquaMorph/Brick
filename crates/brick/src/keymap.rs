@@ -23,6 +23,8 @@ pub enum Group {
     File,
     /// The Window menu, on every tab with a project open (F19).
     Window,
+    /// The Audio tab (AU12).
+    Audio,
     /// The Cinematography tab (CT15).
     Cinematography,
     /// The Animation tab (K2).
@@ -30,9 +32,10 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [
+    pub const ALL: [Group; 5] = [
         Group::File,
         Group::Window,
+        Group::Audio,
         Group::Cinematography,
         Group::Animation,
     ];
@@ -41,6 +44,7 @@ impl Group {
         match self {
             Group::File => t!("shortcuts-file"),
             Group::Window => t!("shortcuts-window"),
+            Group::Audio => t!("shortcuts-audio"),
             Group::Cinematography => t!("shortcuts-cinematography"),
             Group::Animation => t!("shortcuts-animation"),
         }
@@ -51,6 +55,7 @@ impl Group {
         match self {
             Group::File => t!("shortcuts-file-scope"),
             Group::Window => t!("shortcuts-window-scope"),
+            Group::Audio => t!("shortcuts-audio-scope"),
             Group::Cinematography => t!("shortcuts-cinematography-scope"),
             Group::Animation => t!("shortcuts-animation-scope"),
         }
@@ -81,6 +86,8 @@ pub enum Command {
     Quit,
     /// Switch to a tab from the Window menu (F19).
     Tab(Tab),
+    /// Play or stop the shot's audio on the Audio tab (AU12).
+    PlayAudio,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -97,6 +104,10 @@ pub enum Command {
     HighRes,
     Timeline,
     XSheet,
+    /// Show or hide the reference video (AU10, AU11).
+    Reference,
+    /// Mute or unmute the audio of playback (AU8).
+    Mute,
     Undo,
     Redo,
 }
@@ -104,7 +115,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 27] = [
+    pub const ALL: [Command; 31] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -112,9 +123,11 @@ impl Command {
         Command::Settings,
         Command::Quit,
         Command::Tab(Tab::Direct),
+        Command::Tab(Tab::Audio),
         Command::Tab(Tab::Cinematography),
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
+        Command::PlayAudio,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -130,6 +143,8 @@ impl Command {
         Command::HighRes,
         Command::Timeline,
         Command::XSheet,
+        Command::Reference,
+        Command::Mute,
         Command::Undo,
         Command::Redo,
     ];
@@ -143,6 +158,7 @@ impl Command {
             | Command::Settings
             | Command::Quit => Group::File,
             Command::Tab(_) => Group::Window,
+            Command::PlayAudio => Group::Audio,
             Command::CaptureTestShot => Group::Cinematography,
             _ => Group::Animation,
         }
@@ -159,6 +175,7 @@ impl Command {
             Command::Settings => t!("shortcut-settings"),
             Command::Quit => t!("shortcut-quit"),
             Command::Tab(tab) => t!("shortcut-switch-tab", tab = tab.title()),
+            Command::PlayAudio => t!("shortcut-play-audio"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -174,6 +191,8 @@ impl Command {
             Command::HighRes => t!("shortcut-high-res"),
             Command::Timeline => t!("shortcut-timeline"),
             Command::XSheet => t!("shortcut-xsheet"),
+            Command::Reference => t!("shortcut-reference"),
+            Command::Mute => t!("shortcut-mute"),
             Command::Undo => t!("shortcut-undo"),
             Command::Redo => t!("shortcut-redo"),
         }
@@ -190,9 +209,11 @@ impl Command {
             Command::Settings => "settings",
             Command::Quit => "quit",
             Command::Tab(Tab::Direct) => "tab-direct",
+            Command::Tab(Tab::Audio) => "tab-audio",
             Command::Tab(Tab::Cinematography) => "tab-cinematography",
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
+            Command::PlayAudio => "play-audio",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -208,6 +229,8 @@ impl Command {
             Command::HighRes => "high-res",
             Command::Timeline => "timeline",
             Command::XSheet => "xsheet",
+            Command::Reference => "reference",
+            Command::Mute => "mute",
             Command::Undo => "undo",
             Command::Redo => "redo",
         }
@@ -233,14 +256,15 @@ impl Command {
             Command::Tab(tab) => {
                 let digit = match tab {
                     Tab::Direct => Key::Num1,
-                    Tab::Cinematography => Key::Num2,
-                    Tab::Animation => Key::Num3,
-                    Tab::Export => Key::Num4,
+                    Tab::Audio => Key::Num2,
+                    Tab::Cinematography => Key::Num3,
+                    Tab::Animation => Key::Num4,
+                    Tab::Export => Key::Num5,
                 };
                 vec![command(digit).with_shift()]
             }
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
-            Command::PlayStop => vec![key(Key::Space)],
+            Command::PlayStop | Command::PlayAudio => vec![key(Key::Space)],
             Command::Previous => vec![key(Key::ArrowLeft)],
             Command::Next => vec![key(Key::ArrowRight)],
             Command::First => vec![key(Key::Home)],
@@ -257,6 +281,8 @@ impl Command {
             Command::HighRes => vec![key(Key::H)],
             Command::Timeline => vec![key(Key::T)],
             Command::XSheet => vec![key(Key::X)],
+            Command::Reference => vec![key(Key::V)],
+            Command::Mute => vec![key(Key::M)],
             Command::Undo => vec![command(Key::Z)],
             Command::Redo => vec![command(Key::Z).with_shift()],
         }
@@ -779,14 +805,29 @@ mod tests {
             Some(Command::NewProject)
         );
         assert_eq!(
-            find(Shortcut::key(Key::Num3).with_command().with_shift()),
+            find(Shortcut::key(Key::Num4).with_command().with_shift()),
             Some(Command::Tab(Tab::Animation))
         );
         assert_eq!(
             find(Shortcut::key(Key::Z).with_command().with_shift()),
             Some(Command::Redo)
         );
-        assert_eq!(find(Shortcut::key(Key::Space)), Some(Command::PlayStop));
+        // Space plays on both the Animation and the Audio tab.
+        let space = Shortcut::key(Key::Space);
+        assert_eq!(
+            keymap.find(space, |c| c.group() == Group::Animation),
+            Some(Command::PlayStop)
+        );
+        assert_eq!(
+            keymap.find(space, |c| c.group() == Group::Audio),
+            Some(Command::PlayAudio)
+        );
+        assert_eq!(
+            find(Shortcut::key(Key::Num2).with_command().with_shift()),
+            Some(Command::Tab(Tab::Audio))
+        );
+        assert_eq!(find(Shortcut::key(Key::M)), Some(Command::Mute));
+        assert_eq!(find(Shortcut::key(Key::V)), Some(Command::Reference));
         // Enter captures on both tabs.
         assert_eq!(
             keymap.find(Shortcut::key(Key::Enter), |c| c.group()
@@ -837,11 +878,12 @@ mod tests {
         assert_eq!(keymap.add(play, Shortcut::key(Key::P)), Ok(()));
         assert_eq!(keymap.add(play, Shortcut::key(Key::J)), Err(Refusal::Full));
         assert_eq!(keymap.get(play).len(), MAX_SHORTCUTS);
+        let animation = |c: Command| c.group() == Group::Animation;
         for key in [Key::Space, Key::K, Key::P] {
-            assert_eq!(keymap.find(Shortcut::key(key), |_| true), Some(play));
+            assert_eq!(keymap.find(Shortcut::key(key), animation), Some(play));
         }
         keymap.remove(play, Shortcut::key(Key::Space));
-        assert_eq!(keymap.find(Shortcut::key(Key::Space), |_| true), None);
+        assert_eq!(keymap.find(Shortcut::key(Key::Space), animation), None);
         keymap.reset(play);
         assert!(keymap.is_default(play));
     }
@@ -897,7 +939,7 @@ mod tests {
         keymap
             .add(Command::PlayStop, Shortcut::key(Key::K))
             .unwrap();
-        let mut alt = Shortcut::key(Key::Num5).with_command();
+        let mut alt = Shortcut::key(Key::Num6).with_command();
         alt.alt = true;
         keymap.add(Command::Tab(Tab::Export), alt).unwrap();
 
@@ -905,7 +947,7 @@ mod tests {
         assert_eq!(config.len(), 3, "only changed commands are saved");
         assert_eq!(config["play-stop"], ["Space", "K"]);
         assert_eq!(config["loop"], Vec::<String>::new());
-        assert_eq!(config["tab-export"], ["Command+Shift+4", "Command+Alt+5"]);
+        assert_eq!(config["tab-export"], ["Command+Shift+5", "Command+Alt+6"]);
         assert_eq!(Keymap::from_config(&config), keymap);
     }
 
@@ -995,7 +1037,8 @@ mod tests {
             };
             let mut found = Vec::new();
             let mut output = ctx.run_ui(input, |ui| {
-                found = ui.input_mut(|input| keymap.consume(input, |_, _| true));
+                found = ui
+                    .input_mut(|input| keymap.consume(input, |c, _| c.group() == Group::Animation));
             });
             output.textures_delta.clear();
             found.into_iter().map(|(c, _)| c).collect::<Vec<_>>()

@@ -1154,3 +1154,167 @@ fn xsheet_moves_with_its_shot() {
         "push in"
     );
 }
+
+/// Stages a file to import, as importing an audio file or video does.
+fn stage(project: &Project, name: &str, contents: &[u8]) -> PathBuf {
+    let dir = project.import_dir().join(name);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    fs::write(&path, contents).unwrap();
+    path
+}
+
+/// Files in the project trash, by name.
+fn trashed(project: &Project) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut dirs = vec![project.root().join(disk::TRASH_DIR)];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                dirs.push(entry.path());
+            } else {
+                names.push(entry.file_name().into_string().unwrap());
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+#[test]
+fn audio_clips_are_kept_in_the_shot_and_round_trip_through_disk() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
+    assert!(!fs::read_to_string(&conf).unwrap().contains("audio"));
+
+    let staged = stage(&project, "line.wav", b"one");
+    let first = project
+        .add_audio_clip(shot, &staged, "line.wav", 1)
+        .unwrap();
+    assert_eq!(first, "line.wav");
+    assert!(!staged.exists());
+    // A second file with the same name is numbered.
+    let staged = stage(&project, "line.wav", b"two");
+    let second = project
+        .add_audio_clip(shot, &staged, "line.wav", 13)
+        .unwrap();
+    assert_eq!(second, "line (2).wav");
+    let path = project.audio_path(shot, &second);
+    assert!(path.ends_with("0001_SCENE/0001_SHOT/audio/line (2).wav"));
+    assert_eq!(fs::read(&path).unwrap(), b"two");
+
+    // Moved before the shot and turned down, kept within the volumes
+    // offered.
+    project
+        .set_audio_clip(
+            shot,
+            Clip {
+                file: second.clone(),
+                frame: -24,
+                volume: 500,
+            },
+        )
+        .unwrap();
+    let text = fs::read_to_string(&conf).unwrap();
+    assert!(text.contains("[[audio.clips]]"), "{text}");
+
+    let root = project.root().to_owned();
+    drop(project);
+    let mut project = Project::open(&root).unwrap();
+    let audio = project.shot(shot).unwrap().audio().clone();
+    assert_eq!(audio.clips.len(), 2);
+    assert_eq!(
+        audio.clip(&second),
+        Some(&Clip {
+            file: second.clone(),
+            frame: -24,
+            volume: MAX_VOLUME,
+        })
+    );
+
+    // Removing a clip puts its file in the trash (P8).
+    project.remove_audio_clip(shot, &first).unwrap();
+    assert!(!project.audio_path(shot, &first).exists());
+    assert_eq!(trashed(&project), ["line.wav"]);
+    assert_eq!(project.shot(shot).unwrap().audio().clips.len(), 1);
+    assert!(project.remove_audio_clip(shot, &first).is_err());
+    // Hidden or empty names are refused.
+    let staged = stage(&project, "x", b"x");
+    assert!(project.add_audio_clip(shot, &staged, ".hidden", 1).is_err());
+}
+
+#[test]
+fn reference_video_is_replaced_and_removed_through_the_trash() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let staged = stage(&project, "walk.mp4", b"walk");
+    project.set_reference(shot, &staged, "walk.mp4").unwrap();
+    let reference = project.shot(shot).unwrap().audio().reference.clone();
+    assert_eq!(
+        reference,
+        Some(Reference {
+            file: "walk.mp4".into(),
+            frame: 1,
+            audio: true,
+            volume: DEFAULT_VOLUME,
+        })
+    );
+    project
+        .set_reference_settings(
+            shot,
+            Reference {
+                file: "ignored.mp4".into(),
+                frame: 5,
+                audio: false,
+                volume: 50,
+            },
+        )
+        .unwrap();
+    let reference = project
+        .shot(shot)
+        .unwrap()
+        .audio()
+        .reference
+        .clone()
+        .unwrap();
+    assert_eq!(reference.file, "walk.mp4");
+    assert_eq!((reference.frame, reference.audio), (5, false));
+
+    // A new video replaces it, and the old one goes to the trash.
+    let staged = stage(&project, "run.mov", b"run");
+    project.set_reference(shot, &staged, "run.mov").unwrap();
+    assert!(project.reference_path(shot, "run.mov").is_file());
+    assert!(!project.reference_path(shot, "walk.mp4").exists());
+    assert_eq!(trashed(&project), ["walk.mp4"]);
+    let reference = project
+        .shot(shot)
+        .unwrap()
+        .audio()
+        .reference
+        .clone()
+        .unwrap();
+    assert_eq!((reference.frame, reference.audio), (1, true));
+
+    project.remove_reference(shot).unwrap();
+    assert!(project.shot(shot).unwrap().audio().is_empty());
+    assert_eq!(trashed(&project), ["run.mov", "walk.mp4"]);
+    assert!(project.remove_reference(shot).is_err());
+}
+
+#[test]
+fn audio_moves_with_its_shot() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("One").unwrap();
+    let two = project.add_scene("Two").unwrap();
+    let shot = project.add_shot(one, "Shot").unwrap();
+    let staged = stage(&project, "line.wav", b"line");
+    project
+        .add_audio_clip(shot, &staged, "line.wav", 3)
+        .unwrap();
+    let moved = project.move_shot_to(shot, two, 0).unwrap();
+    assert_eq!(project.shot(moved).unwrap().audio().clips[0].frame, 3);
+    assert!(project.audio_path(moved, "line.wav").is_file());
+}

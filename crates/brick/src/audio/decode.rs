@@ -1,0 +1,186 @@
+//! Reading an audio file, or the audio of a video, into a [`Sound`] (AU2,
+//! AU4).
+
+use std::fs::File;
+use std::path::Path;
+
+use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::errors::Error;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+
+use super::{MAX_LENGTH, RATE, Sound};
+
+/// Reads the first audio track of the file at `path` into memory, resampled
+/// to [`RATE`] in stereo. A mono sound plays in both channels, and only the
+/// first two channels of a sound with more are kept. Only the first
+/// [`MAX_LENGTH`] is read. The error says why the file cannot be read, ready
+/// to show.
+pub fn decode(path: &Path) -> Result<Sound, String> {
+    let file = File::open(path).map_err(|e| t!("audio-unreadable", error = e.to_string()))?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(extension);
+    }
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(unreadable)?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| t!("audio-no-track"))?;
+    let track_id = track.id;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .ok_or_else(|| t!("audio-no-track"))?
+        .clone();
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
+        .map_err(unreadable)?;
+
+    let mut rate = params.sample_rate.unwrap_or(RATE);
+    // Left and right at the file's sample rate, interleaved.
+    let mut stereo: Vec<f32> = Vec::new();
+    let mut samples: Vec<f32> = Vec::new();
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(packet)) => packet,
+            Ok(None) | Err(Error::ResetRequired) => break,
+            // A file cut short keeps what was read of it.
+            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(unreadable(e)),
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(decoded) => decoded,
+            // A damaged packet is skipped, as players do.
+            Err(Error::DecodeError(_)) => continue,
+            Err(e) => return Err(unreadable(e)),
+        };
+        rate = decoded.spec().rate();
+        let channels = decoded.spec().channels().count().max(1);
+        decoded.copy_to_vec_interleaved(&mut samples);
+        for frame in samples.chunks_exact(channels) {
+            let left = frame[0];
+            stereo.push(left);
+            stereo.push(frame.get(1).copied().unwrap_or(left));
+        }
+        if stereo.len() as f64 / 2.0 >= MAX_LENGTH.as_secs_f64() * f64::from(rate) {
+            stereo.truncate((MAX_LENGTH.as_secs_f64() * f64::from(rate)) as usize * 2);
+            break;
+        }
+    }
+    if stereo.is_empty() {
+        return Err(t!("audio-silent"));
+    }
+    Ok(Sound::from_stereo(&resample(&stereo, rate)))
+}
+
+fn unreadable(error: Error) -> String {
+    match error {
+        Error::Unsupported(_) => t!("audio-unsupported"),
+        e => t!("audio-unreadable", error = e.to_string()),
+    }
+}
+
+/// Stereo samples at `rate`, interleaved, at [`RATE`] instead, each new
+/// sample read between the two around it.
+fn resample(stereo: &[f32], rate: u32) -> Vec<f32> {
+    if rate == RATE || rate == 0 {
+        return stereo.to_vec();
+    }
+    let frames = stereo.len() / 2;
+    let out_frames = (frames as u64 * u64::from(RATE) / u64::from(rate)) as usize;
+    let step = f64::from(rate) / f64::from(RATE);
+    let mut out = Vec::with_capacity(out_frames * 2);
+    for index in 0..out_frames {
+        let at = index as f64 * step;
+        let before = (at.floor() as usize).min(frames - 1);
+        let after = (before + 1).min(frames - 1);
+        let t = (at - before as f64) as f32;
+        for channel in 0..2 {
+            let a = stereo[before * 2 + channel];
+            let b = stereo[after * 2 + channel];
+            out.push(a + (b - a) * t);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A 16 bit PCM WAV file of `channels` channels at `rate`, holding
+    /// `samples` interleaved.
+    pub(crate) fn wav(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
+        let data = (samples.len() * 2) as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+        out.extend_from_slice(&(channels * 2).to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data.to_le_bytes());
+        for sample in samples {
+            out.extend_from_slice(&sample.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn a_wav_file_is_read_in_stereo_at_the_mixing_rate() {
+        let dir = tempfile::tempdir().unwrap();
+        // Half a second of mono at 24 kHz, half loud.
+        let path = dir.path().join("line.wav");
+        std::fs::write(&path, wav(24_000, 1, &vec![16_384; 12_000])).unwrap();
+        let sound = decode(&path).unwrap();
+        assert_eq!(sound.frames(), RATE as usize / 2);
+        let [left, right] = sound.frame(1000);
+        assert!((left - 0.5).abs() < 1e-3 && (right - 0.5).abs() < 1e-3);
+
+        // Stereo keeps its channels apart.
+        let path = dir.path().join("stereo.wav");
+        let samples: Vec<i16> = (0..4800).flat_map(|_| [8_192, -8_192]).collect();
+        std::fs::write(&path, wav(RATE, 2, &samples)).unwrap();
+        let sound = decode(&path).unwrap();
+        assert_eq!(sound.frames(), 4800);
+        let [left, right] = sound.frame(10);
+        assert!((left - 0.25).abs() < 1e-3 && (right + 0.25).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_file_that_is_not_audio_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.wav");
+        std::fs::write(&path, b"not a sound").unwrap();
+        assert!(decode(&path).is_err());
+        assert!(decode(&dir.path().join("missing.wav")).is_err());
+    }
+
+    #[test]
+    fn resampling_keeps_the_length_in_time() {
+        let stereo: Vec<f32> = (0..441).flat_map(|i| [i as f32, 0.0]).collect();
+        let out = resample(&stereo, 44_100);
+        assert_eq!(out.len() / 2, 480);
+        // Read between the samples around it.
+        assert!((out[2] - 44_100.0 / 48_000.0).abs() < 1e-3);
+    }
+}

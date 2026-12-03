@@ -60,7 +60,7 @@ fn parse_count(text: &str) -> Option<f64> {
 
 /// The timecode of the frame at timeline position `index`, as hours,
 /// minutes, seconds, and frames at `fps` (AT15).
-fn timecode(index: usize, fps: u32) -> String {
+pub(crate) fn timecode(index: usize, fps: u32) -> String {
     let fps = fps.max(1) as usize;
     let seconds = index / fps;
     let two = |n: usize| format!("{n:02}");
@@ -107,6 +107,8 @@ impl AnimationTab {
     /// options beside it, the transport controls with the play button in
     /// the center of the window, and the live view overlay and capture button
     /// (AT14). Buttons queue the same commands as their shortcuts.
+    /// `muted` says whether playback is heard, when the shot has audio
+    /// (AU8).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn transport(
         &mut self,
@@ -117,6 +119,7 @@ impl AnimationTab {
         cameras: &Cameras,
         expanded: bool,
         guides: &mut Guides,
+        muted: Option<bool>,
     ) {
         let bar = ui.max_rect();
         let mut command = None;
@@ -129,7 +132,7 @@ impl AnimationTab {
                 egui::UiBuilder::new()
                     .max_rect(options)
                     .layout(Layout::left_to_right(Align::Center)),
-                |ui| self.playback_options(ui, &mut command),
+                |ui| self.playback_options(ui, muted, &mut command),
             )
             .response
             .rect
@@ -388,9 +391,15 @@ impl AnimationTab {
         play_center
     }
 
-    /// How playback plays: looping, only the last frames, and in high
-    /// resolution (AT5, AT7, AT14).
-    fn playback_options(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+    /// How playback plays: looping, only the last frames, in high
+    /// resolution, and whether the shot's audio is heard when it has any
+    /// (AT5, AT7, AT14, AU8).
+    fn playback_options(
+        &mut self,
+        ui: &mut egui::Ui,
+        muted: Option<bool>,
+        command: &mut Option<Command>,
+    ) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
         if ui
@@ -438,6 +447,23 @@ impl AnimationTab {
             .clicked()
         {
             *command = Some(Command::HighRes);
+        }
+        if let Some(muted) = muted {
+            ui.add_space(4.0);
+            let (icon, name, hint) = if muted {
+                (Icon::Muted, t!("anim-unmute"), t!("anim-unmute-hint"))
+            } else {
+                (Icon::Speaker, t!("anim-mute"), t!("anim-mute-hint"))
+            };
+            // On while the audio is heard.
+            let button = ToolButton::icon(icon, name).toggle(!muted);
+            if ui
+                .add(button)
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Mute, hint))
+                .clicked()
+            {
+                *command = Some(Command::Mute);
+            }
         }
     }
 }

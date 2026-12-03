@@ -71,12 +71,14 @@ const FLATPAK_BRANCH: &str = "stable";
 const FLATPAK_RUNTIME_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 /// What the Flatpak's sandbox lets the program reach. Cameras are V4L2 and
 /// USB devices that come and go (C6), projects and exports can be anywhere
-/// the user picks, including removable drives, and the program draws with
-/// the GPU. It gets no network (R12).
-const FLATPAK_PERMISSIONS: [&str; 5] = [
+/// the user picks, including removable drives, the program draws with the
+/// GPU, and a shot's audio plays through the sound server (AU8). It gets no
+/// network (R12).
+const FLATPAK_PERMISSIONS: [&str; 6] = [
     "--share=ipc",
     "--socket=wayland",
     "--socket=fallback-x11",
+    "--socket=pulseaudio",
     "--device=all",
     "--filesystem=host",
 ];

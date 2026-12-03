@@ -1,7 +1,8 @@
 //! The Animation tab: live view with onion skinning or the difference from
 //! the previous frame (AT8, AT18), composition guides (AT20), capture, the
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
-//! (W5, AT1-AT20, K1, K2).
+//! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
+//! under the timeline, and its reference video beside it (AU8-AU11).
 
 use eframe::egui::{self, Pos2, Rect};
 
@@ -11,20 +12,24 @@ use crate::difference::Difference;
 use crate::direct::dim;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
+use crate::media::{Cue, ShotMedia};
 use crate::project::{Preview, Project, ShotKey, TakeId, Titles};
 
 mod edit;
 mod frame_cache;
 mod overlay;
 mod playback;
+mod reference;
 mod timeline;
 mod transport;
 mod viewer;
+mod waveform;
 mod xsheet;
 
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
+pub(crate) use transport::timecode;
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use edit::History;
@@ -34,6 +39,7 @@ use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use transport::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use viewer::viewer_frame;
+use waveform::{WAVE_GAP, wave_height};
 use xsheet::{XSheetView, xsheet_frame};
 
 /// What the tab keeps in the application settings rather than the project
@@ -48,8 +54,18 @@ pub struct Remembered {
     pub frame_width: u16,
     /// Whether the X-sheet is shown (AT26).
     pub xsheet_shown: bool,
-    /// The width of the X-sheet, within `XSHEET_WIDTHS` (AT26).
+    /// The width of the X-sheet, within `XSHEET_WIDTHS` (AT26), which the
+    /// reference video takes when it is in its place (AU10).
     pub xsheet_width: u16,
+    /// Whether the reference video is shown (AU10).
+    pub reference_shown: bool,
+    /// Whether the reference video is in a window of its own rather than
+    /// in the X-sheet's place (AU11).
+    pub reference_window: bool,
+    /// Whether playback is heard (AU8).
+    pub muted: bool,
+    /// Whether the waveform under the timeline is minimized (AU9).
+    pub waveform_minimized: bool,
 }
 
 impl Default for Remembered {
@@ -60,6 +76,62 @@ impl Default for Remembered {
             frame_width: *FRAME_WIDTHS.end(),
             xsheet_shown: false,
             xsheet_width: *XSHEET_WIDTHS.start(),
+            reference_shown: false,
+            reference_window: false,
+            muted: false,
+            waveform_minimized: false,
+        }
+    }
+}
+
+/// What the panel at the right of the viewer shows (AT26, AU10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sidebar {
+    None,
+    XSheet,
+    Reference,
+}
+
+impl Remembered {
+    /// What the panel at the right of the viewer shows. The reference
+    /// video, while it is not in its own window, takes the X-sheet's place
+    /// (AU10).
+    pub fn sidebar(&self) -> Sidebar {
+        if self.reference_shown && !self.reference_window {
+            Sidebar::Reference
+        } else if self.xsheet_shown {
+            Sidebar::XSheet
+        } else {
+            Sidebar::None
+        }
+    }
+
+    /// Shows or hides the X-sheet, in the reference video's place if it is
+    /// there (AT26, AU10).
+    pub fn toggle_xsheet(&mut self) {
+        let shown = self.sidebar() != Sidebar::XSheet;
+        self.xsheet_shown = shown;
+        if shown && self.sidebar() == Sidebar::Reference {
+            self.reference_shown = false;
+        }
+    }
+
+    /// Shows or hides the reference video. Beside the viewer it takes the
+    /// X-sheet's place (AU10, AU11).
+    pub fn toggle_reference(&mut self) {
+        self.reference_shown = !self.reference_shown;
+        if self.reference_shown && !self.reference_window {
+            self.xsheet_shown = false;
+        }
+    }
+
+    /// Shows the reference video in a window of its own, or beside the
+    /// viewer in the X-sheet's place (AU10, AU11).
+    pub fn show_reference_in(&mut self, window: bool) {
+        self.reference_window = window;
+        self.reference_shown = true;
+        if !window {
+            self.xsheet_shown = false;
         }
     }
 }
@@ -134,6 +206,9 @@ pub struct AnimationTab {
     xsheet_drawn: f32,
     /// The default X-sheet column titles, picked in Settings (F29).
     xsheet_titles: Titles,
+    /// What the panel at the right of the viewer showed last, kept in it
+    /// while it slides away.
+    sidebar_drawn: Sidebar,
 }
 
 impl Default for AnimationTab {
@@ -168,6 +243,7 @@ impl Default for AnimationTab {
             xsheet_view: XSheetView::default(),
             xsheet_drawn: 0.0,
             xsheet_titles: Titles::default(),
+            sidebar_drawn: Sidebar::XSheet,
         }
     }
 }
@@ -256,13 +332,27 @@ impl AnimationTab {
         self.xsheet_titles = titles;
     }
 
+    /// What of the shot's audio plays with the frames playing, if any
+    /// (AU8).
+    pub fn cue(&self) -> Option<Cue> {
+        let playback = self.playback.as_ref()?;
+        Some(Cue {
+            from: playback.first,
+            frames: playback.len(),
+            looping: self.looping,
+            started: playback.started?,
+        })
+    }
+
     /// Draws the tab. `remembered` holds what the tab keeps in the
     /// application settings, which the tab changes when the user asks.
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         project: &mut Project,
         cameras: &mut Cameras,
+        media: &mut ShotMedia,
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
         remembered: &mut Remembered,
@@ -283,22 +373,30 @@ impl AnimationTab {
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
         self.overlay = remembered.overlay;
-        let frame_width = &mut remembered.frame_width;
-        let collapsed = &mut remembered.timeline_collapsed;
 
         for command in std::mem::take(&mut self.commands) {
             if command == Command::Timeline {
-                *collapsed = !*collapsed;
+                remembered.timeline_collapsed = !remembered.timeline_collapsed;
                 // Expanding shows the frame in the viewer.
-                self.follow |= !*collapsed;
+                self.follow |= !remembered.timeline_collapsed;
                 continue;
             }
             if command == Command::XSheet {
-                remembered.xsheet_shown = !remembered.xsheet_shown;
+                remembered.toggle_xsheet();
+                continue;
+            }
+            if command == Command::Reference {
+                remembered.toggle_reference();
+                continue;
+            }
+            if command == Command::Mute {
+                remembered.muted = !remembered.muted;
                 continue;
             }
             self.command(command, project, take, cameras, errors, actions);
         }
+        let frame_width = &mut remembered.frame_width;
+        let collapsed = &mut remembered.timeline_collapsed;
         self.clamp(project, take);
         if self.countdown.is_some_and(|c| c.done(&ctx)) {
             self.countdown = None;
@@ -315,14 +413,29 @@ impl AnimationTab {
             .show_separator_line(false)
             .exact_size(0.0)
             .frame(egui::Frame::NONE);
+        // The waveform of the shot's audio under the frames, when it has
+        // any (AU9).
+        let waveform = media.waveform();
+        let minimized = &mut remembered.waveform_minimized;
+        let wave = waveform.map_or(0.0, |_| WAVE_GAP + wave_height(*minimized));
         let full = egui::Panel::bottom("animation_timeline")
             .resizable(false)
-            .exact_size(TIMELINE_HEIGHT + 2.0 * f32::from(PANEL_MARGIN))
+            .exact_size(TIMELINE_HEIGHT + wave + 2.0 * f32::from(PANEL_MARGIN))
             .frame(timeline_frame());
         let mut expanded = !*collapsed;
         egui::Panel::show_switched(ui, &mut expanded, hidden, full, |ui, expanded| {
             if expanded {
-                self.timeline(ui, project, take, cameras, errors, shown, frame_width);
+                self.timeline(
+                    ui,
+                    project,
+                    take,
+                    cameras,
+                    errors,
+                    shown,
+                    frame_width,
+                    waveform,
+                    minimized,
+                );
             }
         });
 
@@ -331,14 +444,24 @@ impl AnimationTab {
         // (AT20).
         let saved = project.guides();
         let mut guides = saved;
-        let xsheet_shown = remembered.xsheet_shown;
+        let has_audio = !media.mix().is_empty();
         egui::Panel::bottom("animation_transport")
             .resizable(false)
             .show_separator_line(false)
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                self.transport(ui, fps, len, shown, cameras, !*collapsed, &mut guides)
+                let muted = has_audio.then_some(remembered.muted);
+                self.transport(
+                    ui,
+                    fps,
+                    len,
+                    shown,
+                    cameras,
+                    !remembered.timeline_collapsed,
+                    &mut guides,
+                    muted,
+                )
             });
         if guides != saved
             && let Err(e) = project.set_guides(guides)
@@ -346,8 +469,14 @@ impl AnimationTab {
             errors.push(t!("error-save-guides", error = e.to_string()));
         }
 
-        // The X-sheet beside the viewer, above the transport bar, slides in
-        // and out as the timeline does (AT26).
+        // The X-sheet, or the reference video in its place, beside the
+        // viewer, above the transport bar, slides in and out as the
+        // timeline does (AT26, AU10).
+        let sidebar = remembered.sidebar();
+        if sidebar != Sidebar::None {
+            self.sidebar_drawn = sidebar;
+        }
+        let drawing = self.sidebar_drawn;
         let hidden = egui::Panel::right("animation_xsheet_hidden")
             .resizable(false)
             .show_separator_line(false)
@@ -360,24 +489,35 @@ impl AnimationTab {
             .default_size(f32::from(remembered.xsheet_width))
             .size_range(widths.clone())
             .frame(xsheet_frame());
-        let mut shown_sheet = xsheet_shown;
+        let open = sidebar != Sidebar::None;
+        let mut still_open = open;
         let drawn =
-            egui::Panel::show_switched(ui, &mut shown_sheet, hidden, full, |ui, expanded| {
-                if expanded {
-                    self.xsheet(ui, project, take, shown, errors);
+            egui::Panel::show_switched(ui, &mut still_open, hidden, full, |ui, expanded| {
+                if !expanded {
+                    return;
+                }
+                match drawing {
+                    Sidebar::Reference => self.reference_panel(ui, project, media, shown),
+                    _ => self.xsheet(ui, project, take, shown, errors),
                 }
             })
             .response
             .rect
             .width();
-        remembered.xsheet_shown = shown_sheet;
-        if !xsheet_shown {
+        // Dragged shut.
+        if open && !still_open {
+            match sidebar {
+                Sidebar::Reference => remembered.reference_shown = false,
+                _ => remembered.xsheet_shown = false,
+            }
+        }
+        if sidebar != Sidebar::XSheet {
             self.reset_xsheet();
         }
         // The width is saved once the pointer is let go and the panel has
         // stopped sliding.
         let settled = drawn == self.xsheet_drawn && !ui.input(|i| i.pointer.any_down());
-        if xsheet_shown && settled && widths.contains(&drawn) {
+        if open && settled && widths.contains(&drawn) {
             // In range, so the cast cannot overflow.
             remembered.xsheet_width = drawn.round() as u16;
         }
@@ -386,6 +526,13 @@ impl AnimationTab {
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
             .show(ui, |ui| self.viewer(ui, project, take, cameras, playing));
+        // The reference video in a window of its own (AU11).
+        if remembered.reference_shown && remembered.reference_window {
+            let ctx = ui.ctx().clone();
+            if !reference::reference_window(&ctx, project, media, shown) {
+                remembered.reference_shown = false;
+            }
+        }
         remembered.overlay = self.overlay;
         // The difference view's frames are freed while it is not shown.
         if !self.overlay_on || self.overlay != Overlay::Difference {

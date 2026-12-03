@@ -62,6 +62,19 @@ struct SettingsFile {
     /// The width of the Animation tab's X-sheet (AT26).
     #[serde(default = "default_xsheet_width")]
     xsheet_width: u16,
+    /// Whether the Animation tab shows the reference video (AU10).
+    #[serde(default)]
+    reference_shown: bool,
+    /// Whether the reference video is in a window of its own (AU11).
+    #[serde(default)]
+    reference_window: bool,
+    /// Whether the Animation tab's playback is muted (AU8).
+    #[serde(default)]
+    muted: bool,
+    /// Whether the waveform under the Animation tab's timeline is
+    /// minimized (AU9).
+    #[serde(default)]
+    waveform_minimized: bool,
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
@@ -119,6 +132,10 @@ impl Default for SettingsFile {
             frame_width: default_frame_width(),
             xsheet_shown: false,
             xsheet_width: default_xsheet_width(),
+            reference_shown: false,
+            reference_window: false,
+            muted: false,
+            waveform_minimized: false,
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
@@ -255,8 +272,10 @@ impl Settings {
 
     /// What the Animation tab keeps here: whether its timeline is
     /// collapsed (AT17), the overlay last picked (AT18), the width of its
-    /// frames (AT21), and whether its X-sheet is shown and how wide it is
-    /// (AT26), the widths kept within those offered.
+    /// frames (AT21), whether its X-sheet is shown and how wide it is
+    /// (AT26), the widths kept within those offered, whether and where the
+    /// reference video is shown (AU10, AU11), whether playback is muted
+    /// (AU8), and whether the waveform is minimized (AU9).
     pub fn animation(&self) -> Remembered {
         Remembered {
             timeline_collapsed: self.file.timeline_collapsed,
@@ -270,6 +289,10 @@ impl Settings {
                 .file
                 .xsheet_width
                 .clamp(*XSHEET_WIDTHS.start(), *XSHEET_WIDTHS.end()),
+            reference_shown: self.file.reference_shown,
+            reference_window: self.file.reference_window,
+            muted: self.file.muted,
+            waveform_minimized: self.file.waveform_minimized,
         }
     }
 
@@ -282,6 +305,10 @@ impl Settings {
         self.file.frame_width = remembered.frame_width;
         self.file.xsheet_shown = remembered.xsheet_shown;
         self.file.xsheet_width = remembered.xsheet_width;
+        self.file.reference_shown = remembered.reference_shown;
+        self.file.reference_window = remembered.reference_window;
+        self.file.muted = remembered.muted;
+        self.file.waveform_minimized = remembered.waveform_minimized;
         self.save()
     }
 
@@ -548,6 +575,10 @@ mod tests {
             frame_width: 48,
             xsheet_shown: true,
             xsheet_width: 560,
+            reference_shown: true,
+            reference_window: true,
+            muted: true,
+            waveform_minimized: true,
         };
         settings.set_animation(changed).unwrap();
         assert!(

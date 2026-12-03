@@ -1,0 +1,157 @@
+//! Showing a reference video's pictures (AU10, AU11): decoded from their
+//! JPEGs on a thread of their own as they are needed, with the frames after
+//! the one shown decoded ahead so playback keeps up (AT1).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use eframe::egui;
+
+use super::Video;
+
+/// Frames after the one shown decoded ahead.
+const AHEAD: usize = 8;
+
+/// The most pictures kept as textures.
+const MAX_TEXTURES: usize = 48;
+
+type Job = (u64, usize, Arc<[u8]>);
+type Done = (u64, usize, Option<egui::ColorImage>);
+
+pub struct ReferenceView {
+    /// The video the textures are of.
+    video: Option<Arc<Video>>,
+    /// Counts videos shown, so pictures decoded for an earlier one are
+    /// dropped.
+    generation: u64,
+    textures: HashMap<usize, (egui::TextureHandle, u64)>,
+    asked: HashSet<usize>,
+    /// The picture last shown, kept in sight while the next decodes.
+    shown: Option<egui::TextureHandle>,
+    /// Counts pictures shown, to forget the longest unused first.
+    clock: u64,
+    jobs: Option<Sender<Job>>,
+    done_sender: Sender<Done>,
+    done: Receiver<Done>,
+}
+
+impl Default for ReferenceView {
+    fn default() -> Self {
+        let (done_sender, done) = mpsc::channel();
+        Self {
+            video: None,
+            generation: 0,
+            textures: HashMap::new(),
+            asked: HashSet::new(),
+            shown: None,
+            clock: 0,
+            jobs: None,
+            done_sender,
+            done,
+        }
+    }
+}
+
+impl ReferenceView {
+    /// The picture shown `index` frames after `video` starts, or `None`
+    /// when the video does not run over that frame. Until it is decoded the
+    /// picture shown before stays.
+    pub fn picture(
+        &mut self,
+        ctx: &egui::Context,
+        video: &Arc<Video>,
+        index: Option<usize>,
+    ) -> Option<egui::TextureHandle> {
+        if !self.video.as_ref().is_some_and(|v| Arc::ptr_eq(v, video)) {
+            self.video = Some(video.clone());
+            self.generation += 1;
+            self.textures.clear();
+            self.asked.clear();
+            self.shown = None;
+        }
+        self.receive(ctx);
+        let index = index.filter(|&i| i < video.len())?;
+        self.clock += 1;
+        for ahead in index..(index + AHEAD).min(video.len()) {
+            self.ask(ctx, video, ahead);
+        }
+        if let Some((texture, used)) = self.textures.get_mut(&index) {
+            *used = self.clock;
+            self.shown = Some(texture.clone());
+        }
+        self.forget(index);
+        self.shown.clone()
+    }
+
+    fn ask(&mut self, ctx: &egui::Context, video: &Video, index: usize) {
+        if self.textures.contains_key(&index) || !self.asked.insert(index) {
+            return;
+        }
+        let Some(jpeg) = video.frame(index) else {
+            return;
+        };
+        let jobs = self.jobs.get_or_insert_with(|| {
+            let (jobs, asked) = mpsc::channel::<Job>();
+            let done = self.done_sender.clone();
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                while let Ok((generation, index, jpeg)) = asked.recv() {
+                    let image =
+                        image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+                            .ok()
+                            .map(|image| {
+                                let rgba = image.to_rgba8();
+                                egui::ColorImage::from_rgba_unmultiplied(
+                                    [rgba.width() as usize, rgba.height() as usize],
+                                    rgba.as_raw(),
+                                )
+                            });
+                    if done.send((generation, index, image)).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+            jobs
+        });
+        let _ = jobs.send((self.generation, index, jpeg.clone()));
+    }
+
+    fn receive(&mut self, ctx: &egui::Context) {
+        for (generation, index, image) in self.done.try_iter() {
+            if generation != self.generation {
+                continue;
+            }
+            self.asked.remove(&index);
+            if let Some(image) = image {
+                let texture = ctx.load_texture(
+                    format!("reference_{generation}_{index}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.textures.insert(index, (texture, self.clock));
+            }
+        }
+    }
+
+    /// Lets go of the longest unused pictures beyond [`MAX_TEXTURES`],
+    /// keeping the ones from `index` on that are decoded ahead.
+    fn forget(&mut self, index: usize) {
+        while self.textures.len() > MAX_TEXTURES {
+            let oldest = self
+                .textures
+                .iter()
+                .filter(|(i, _)| !(index..index + AHEAD).contains(*i))
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(i, _)| *i);
+            match oldest {
+                Some(i) => {
+                    self.textures.remove(&i);
+                }
+                None => break,
+            }
+        }
+    }
+}

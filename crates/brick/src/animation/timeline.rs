@@ -1,11 +1,12 @@
 //! The timeline: frame edit controls, the ruler, and a card for every frame
-//! and live view, with holds linked to their frame (AT9, AT10, AT13, AT16,
-//! AT21, AT22).
+//! and live view, with holds linked to their frame, and the shot's audio
+//! under them (AT9, AT10, AT13, AT16, AT21, AT22, AU9).
 
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
+use crate::audio::Peaks;
 use crate::camera::Cameras;
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
@@ -16,6 +17,7 @@ use crate::theme;
 
 use super::edit::run_at;
 use super::frame_cache::{FrameKey, Slot};
+use super::waveform::{WAVE_GAP, WaveSlot, waveform_strip};
 use super::{AnimationTab, PANEL_MARGIN, Shown, View, full_uv};
 
 /// Size of a frame in the timeline at its widest, the default width.
@@ -375,7 +377,8 @@ fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
 
 impl AnimationTab {
     /// The frame edit controls, then the ruler over thumbnails of every frame with the capture
-    /// point among them (AT9, AT10, AT11, AT13, AT16, AT21).
+    /// point among them (AT9, AT10, AT11, AT13, AT16, AT21), and the
+    /// `waveform` of the shot's audio under them, `minimized` or not (AU9).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn timeline(
         &mut self,
@@ -386,6 +389,8 @@ impl AnimationTab {
         errors: &mut Vec<String>,
         shown: Shown,
         frame_width: &mut u16,
+        waveform: Option<&Peaks>,
+        minimized: &mut bool,
     ) {
         let frames = project
             .take(take)
@@ -475,6 +480,22 @@ impl AnimationTab {
                 ui.label(dim(t!("anim-frame-width")))
                     .on_hover_text(t!("anim-frame-width-hint"));
                 ui.add_space(6.0);
+                if waveform.is_some() {
+                    let (name, hint) = if *minimized {
+                        (t!("anim-expand-waveform"), t!("anim-expand-waveform-hint"))
+                    } else {
+                        (
+                            t!("anim-minimize-waveform"),
+                            t!("anim-minimize-waveform-hint"),
+                        )
+                    };
+                    // On while the waveform is shown in full.
+                    let button = ToolButton::icon(Icon::Waveform, name).toggle(!*minimized);
+                    if ui.add(button).on_hover_text(hint).clicked() {
+                        *minimized = !*minimized;
+                    }
+                    ui.add_space(6.0);
+                }
                 if self.capture_at.is_some() {
                     if ui
                         .add(ToolButton::text(t!("anim-capture-at-end")))
@@ -511,6 +532,8 @@ impl AnimationTab {
         let mut menu = None;
         let mut held = None;
         let mut hold_labels = Vec::new();
+        // Where each card is, for the waveform under them (AU9).
+        let mut slots = Vec::new();
         // The scroll bar has its own strip below the frames, so grabbing it
         // never picks up a frame, and the mouse wheel scrolls sideways.
         theme::scroll_bars(ui);
@@ -522,11 +545,18 @@ impl AnimationTab {
                 ..Default::default()
             })
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = WAVE_GAP;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for gap in 0..=frames.len() {
                         if gap == point {
                             let response = self.live_card(ui, cameras, current == Some(Card::Live));
+                            slots.push(WaveSlot {
+                                left: response.rect.left() + GAP_WIDTH,
+                                right: response.rect.right() - GAP_WIDTH,
+                                position: point,
+                                live: true,
+                            });
                             if let Some(from) = response.dnd_release_payload::<usize>() {
                                 moved = Some((*from, gap));
                             }
@@ -569,6 +599,12 @@ impl AnimationTab {
                             selected: selected == Some(gap),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
+                        slots.push(WaveSlot {
+                            left: response.rect.left(),
+                            right: response.rect.right(),
+                            position: gap,
+                            live: false,
+                        });
                         if card.first_hold {
                             let (_, image) = split_ruler(response.rect);
                             hold_labels.push((image, run.len() - 1));
@@ -656,6 +692,23 @@ impl AnimationTab {
                         ui.label(dim(t!("anim-no-frames")));
                     }
                 });
+                if let Some(peaks) = waveform {
+                    let current = match shown {
+                        Shown::Frame(i) => Some((i, false)),
+                        Shown::Live(i) => Some((i, true)),
+                        Shown::Black(_) => None,
+                    };
+                    waveform_strip(
+                        ui,
+                        peaks,
+                        fps,
+                        &slots,
+                        width,
+                        width + GAP_WIDTH,
+                        *minimized,
+                        current,
+                    );
+                }
             });
         self.follow = false;
         // A hold drag whose frame went away, or whose release was missed,

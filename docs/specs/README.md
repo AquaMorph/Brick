@@ -14,6 +14,7 @@ New specs take the next free number of their prefix and go in that prefix's file
 | F | File Menu | [file-menu.md](file-menu.md) |
 | C | Cameras | [cameras.md](cameras.md) |
 | DT | Direct Tab | [direct-tab.md](direct-tab.md) |
+| AU | Audio Tab | [audio-tab.md](audio-tab.md) |
 | CT | Cinematography Tab | [cinematography-tab.md](cinematography-tab.md) |
 | AT | Animation Tab | [animation-tab.md](animation-tab.md) |
 | EX | Export | [export.md](export.md) |

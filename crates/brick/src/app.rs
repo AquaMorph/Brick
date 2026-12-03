@@ -8,17 +8,19 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText};
 
-use crate::animation::{self, AnimationTab};
+use crate::animation::{self, AnimationTab, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
+use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
-use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
 use crate::direct::DirectTab;
 use crate::export::ExportTab;
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::keymap::{self, Command, Shortcut};
+use crate::media::ShotMedia;
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
@@ -39,14 +41,16 @@ const TAB_ICON_GAP: f32 = 8.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Direct,
+    Audio,
     Cinematography,
     Animation,
     Export,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [
+    pub const ALL: [Tab; 5] = [
         Tab::Direct,
+        Tab::Audio,
         Tab::Cinematography,
         Tab::Animation,
         Tab::Export,
@@ -55,6 +59,7 @@ impl Tab {
     pub fn title(self) -> String {
         match self {
             Tab::Direct => t!("tab-direct"),
+            Tab::Audio => t!("tab-audio"),
             Tab::Cinematography => t!("tab-cinematography"),
             Tab::Animation => t!("tab-animation"),
             Tab::Export => t!("tab-export"),
@@ -64,6 +69,7 @@ impl Tab {
     pub fn icon(self) -> Icon {
         match self {
             Tab::Direct => Icon::Clapperboard,
+            Tab::Audio => Icon::Speaker,
             Tab::Cinematography => Icon::Camera,
             Tab::Animation => Icon::BouncingBall,
             Tab::Export => Icon::Export,
@@ -77,9 +83,13 @@ pub struct BrickApp {
     tab: Tab,
     project: Option<Project>,
     direct: DirectTab,
+    audio: AudioTab,
     cinematography: CinematographyTab,
     animation: AnimationTab,
     export: ExportTab,
+    /// The active shot's audio and reference video, shared by the Audio
+    /// and Animation tabs (AU1-AU12).
+    media: ShotMedia,
     cameras: Cameras,
     /// Where the running capture goes.
     pending_capture: Option<CaptureTarget>,
@@ -142,9 +152,11 @@ impl BrickApp {
             tab: Tab::Direct,
             project: None,
             direct: DirectTab::default(),
+            audio: AudioTab::default(),
             cinematography: CinematographyTab::default(),
             animation: AnimationTab::default(),
             export: ExportTab::default(),
+            media: ShotMedia::default(),
             cameras,
             pending_capture: None,
             pending_settings: Vec::new(),
@@ -245,6 +257,11 @@ impl eframe::App for BrickApp {
         } else {
             self.cinematography.cancel_countdown();
         }
+        if self.project.is_some() && self.tab == Tab::Audio && !self.dialog_open() && !self.busy() {
+            self.audio.read_keys(&ctx);
+        } else {
+            self.audio.stop();
+        }
         // The capture delay picked in Settings (F26).
         let delay = self.settings.capture_delay();
         self.animation.set_capture_delay(delay);
@@ -256,6 +273,9 @@ impl eframe::App for BrickApp {
         self.camera_events(events);
         self.poll_saved();
         self.apply_shot_camera();
+        if let Some(project) = &mut self.project {
+            self.media.update(&ctx, project, &mut self.errors);
+        }
 
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
@@ -342,6 +362,14 @@ impl eframe::App for BrickApp {
                 actions.extend(picker::ui(ui, self.settings.recent()));
             }
         });
+        // The shot's audio plays with the animation, unless muted, and on
+        // the Audio tab (AU8, AU12).
+        let cue = match self.tab {
+            Tab::Animation if !self.settings.animation().muted => self.animation.cue(),
+            Tab::Audio => self.audio.cue(),
+            _ => None,
+        };
+        self.media.follow(cue.filter(|_| self.project.is_some()));
 
         self.show_dialog(&ctx);
         self.show_help(&ctx);
@@ -661,6 +689,8 @@ impl BrickApp {
         }
         self.project = Some(project);
         self.direct = DirectTab::default();
+        self.audio = AudioTab::default();
+        self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
         self.export = ExportTab::default();
@@ -677,6 +707,8 @@ impl BrickApp {
         }
         self.project = None;
         self.direct = DirectTab::default();
+        self.audio = AudioTab::default();
+        self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
         self.export = ExportTab::default();
@@ -829,6 +861,8 @@ impl BrickApp {
             if self.tab == Tab::Animation {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.xsheet_button(ui);
+                    ui.add_space(4.0);
+                    self.reference_button(ui);
                 });
             }
         });
@@ -838,7 +872,7 @@ impl BrickApp {
     /// Animation tab's X-sheet (AT26).
     fn xsheet_button(&mut self, ui: &mut egui::Ui) {
         let mut remembered = self.settings.animation();
-        let shown = remembered.xsheet_shown;
+        let shown = remembered.sidebar() == Sidebar::XSheet;
         let (name, hint) = if shown {
             (t!("anim-hide-xsheet"), t!("anim-hide-xsheet-hint"))
         } else {
@@ -849,11 +883,72 @@ impl BrickApp {
             .min_width(BUTTON_HEIGHT)
             .toggle(shown);
         if ui.add(button).on_hover_text(hint).clicked() {
-            remembered.xsheet_shown = !shown;
-            if let Err(e) = self.settings.set_animation(remembered) {
-                self.errors
-                    .push(t!("error-save-animation", error = e.to_string()));
-            }
+            remembered.toggle_xsheet();
+            self.save_animation(remembered);
+        }
+    }
+
+    /// The button beside the X-sheet's that shows and hides the reference
+    /// video, with the arrow beside it opening a menu that picks whether it
+    /// shows in the X-sheet's place or in a window of its own (AU10, AU11).
+    fn reference_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.reference_shown;
+        // The right to left layout puts the arrow first.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let pick = ToolButton::icon(Icon::Collapse, t!("anim-reference-pick"))
+            .min_width(PICK_WIDTH)
+            .toggle(shown);
+        let pick = ui.add(pick).on_hover_text(t!("anim-reference-pick"));
+        let (name, hint) = if shown {
+            (t!("anim-hide-reference"), t!("anim-hide-reference-hint"))
+        } else {
+            (t!("anim-show-reference"), t!("anim-show-reference-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::Reference, hint);
+        let toggle = ToolButton::icon(Icon::Film, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        let toggle = ui.add(toggle).on_hover_text(hint);
+        if toggle.clicked() {
+            remembered.toggle_reference();
+        }
+        let button = toggle.rect.union(pick.rect);
+        egui::Popup::menu(&pick)
+            .anchor(button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .align_alternatives(&[egui::RectAlign::TOP_END])
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (window, label, hint) in [
+                    (
+                        false,
+                        t!("anim-reference-beside"),
+                        t!("anim-reference-beside-hint"),
+                    ),
+                    (
+                        true,
+                        t!("anim-reference-window"),
+                        t!("anim-reference-window-hint"),
+                    ),
+                ] {
+                    let item = ToolButton::text(label)
+                        .min_width(200.0)
+                        .toggle(shown && remembered.reference_window == window);
+                    if ui.add(item).on_hover_text(hint).clicked() {
+                        remembered.show_reference_in(window);
+                    }
+                }
+            });
+        self.save_animation(remembered);
+    }
+
+    /// Saves what the Animation tab keeps in the application settings
+    /// (P11).
+    fn save_animation(&mut self, remembered: animation::Remembered) {
+        if let Err(e) = self.settings.set_animation(remembered) {
+            self.errors
+                .push(t!("error-save-animation", error = e.to_string()));
         }
     }
 
@@ -883,6 +978,9 @@ impl BrickApp {
                 let estimate = self.settings.estimate();
                 self.direct.ui(ui, project, estimate, &mut self.errors);
             }
+            Tab::Audio => self
+                .audio
+                .ui(ui, project, &mut self.media, &mut self.errors),
             Tab::Cinematography => {
                 let mut actions = Vec::new();
                 // The scope shown, whether the scopes are collapsed, and the
@@ -911,6 +1009,7 @@ impl BrickApp {
                     ui,
                     project,
                     &mut self.cameras,
+                    &mut self.media,
                     &mut self.errors,
                     &mut actions,
                     &mut remembered,

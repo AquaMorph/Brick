@@ -11,18 +11,7 @@ use std::process::Command;
 use serde_json::Value;
 
 pub fn run(check: bool) -> Result<(), String> {
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["metadata", "--format-version", "1", "--locked"])
-        .output()
-        .map_err(|e| format!("failed to run cargo metadata: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    let metadata: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("cargo metadata returned invalid JSON: {e}"))?;
+    let metadata = metadata(None)?;
 
     let packages = metadata["packages"]
         .as_array()
@@ -74,7 +63,7 @@ pub fn run(check: bool) -> Result<(), String> {
         }
     }
 
-    let bundled = bundled_list(&metadata)?;
+    let bundled = bundled_list()?;
     let bundled_path = bundled_path();
     let current = std::fs::read_to_string(&bundled_path).unwrap_or_default();
     if current != bundled {
@@ -120,11 +109,55 @@ fn bundled_path() -> PathBuf {
     crate::edsdk::workspace_root().join("crates/brick/third_party_licenses.tsv")
 }
 
+/// The workspace's packages and dependency graph, only with the
+/// dependencies built for `target` when one is given.
+fn metadata(target: Option<&str>) -> Result<Value, String> {
+    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    command.args(["metadata", "--format-version", "1", "--locked"]);
+    if let Some(target) = target {
+        command.args(["--filter-platform", target]);
+    }
+    let output = command
+        .output()
+        .map_err(|e| format!("failed to run cargo metadata: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("cargo metadata returned invalid JSON: {e}"))
+}
+
 /// The third party packages the program is built from on any platform, and
 /// the [`ASSETS`] bundled into it, one `name<TAB>version<TAB>license` line
 /// each, sorted. Build and dev
-/// dependencies are not part of the program and are left out.
-fn bundled_list(metadata: &Value) -> Result<String, String> {
+/// dependencies are not part of the program and are left out. Each
+/// platform's dependencies are followed on their own, so a package one
+/// platform's dependency needs only on another platform is left out too.
+fn bundled_list() -> Result<String, String> {
+    let mut lines = BTreeSet::new();
+    for (_, target) in crate::cross::TARGETS {
+        lines.extend(bundled_on(&metadata(Some(target))?)?);
+    }
+    let mut lines: Vec<String> = lines.into_iter().collect();
+    lines.extend(
+        ASSETS
+            .iter()
+            .map(|(name, version, license)| format!("{name}\t{version}\t{license}")),
+    );
+    lines.sort();
+    lines.dedup();
+    let mut list = lines.join("\n");
+    list.push('\n');
+    Ok(list)
+}
+
+/// The third party packages the program is built from on the platform
+/// `metadata` was filtered for, one `name<TAB>version<TAB>license` line
+/// each.
+fn bundled_on(metadata: &Value) -> Result<Vec<String>, String> {
     let packages = metadata["packages"]
         .as_array()
         .ok_or("cargo metadata has no package list")?;
@@ -165,7 +198,7 @@ fn bundled_list(metadata: &Value) -> Result<String, String> {
         }
     }
 
-    let mut lines: Vec<String> = packages
+    Ok(packages
         .iter()
         .filter(|p| {
             let id = p["id"].as_str().unwrap_or_default();
@@ -179,17 +212,7 @@ fn bundled_list(metadata: &Value) -> Result<String, String> {
                 p["license"].as_str().unwrap_or("unknown"),
             )
         })
-        .collect();
-    lines.extend(
-        ASSETS
-            .iter()
-            .map(|(name, version, license)| format!("{name}\t{version}\t{license}")),
-    );
-    lines.sort();
-    lines.dedup();
-    let mut list = lines.join("\n");
-    list.push('\n');
-    Ok(list)
+        .collect())
 }
 
 /// Whether an SPDX license expression can be satisfied without any

@@ -73,6 +73,16 @@ pub enum Icon {
     Nearer(u8),
     /// One to three triangles pointing right, for driving it farther.
     Farther(u8),
+    /// A speaker sounding, for the Audio tab (AU1) and for audio that
+    /// plays (AU8).
+    Speaker,
+    /// A speaker crossed out, for audio that is muted (AU8).
+    Muted,
+    /// Bars of a waveform, for the waveform under the timeline (AU9).
+    Waveform,
+    /// A strip of film with its sprocket holes, for a reference video
+    /// (AU4).
+    Film,
 }
 
 impl Icon {
@@ -278,6 +288,64 @@ impl Icon {
                 let tip = if self == Icon::Collapse { 0.16 } else { -0.16 };
                 let points = vec![p(-0.32, -tip), p(0.0, tip), p(0.32, -tip)];
                 painter.add(Shape::line(points, stroke));
+            }
+            Icon::Speaker | Icon::Muted => {
+                // A box and the cone opening out of it to the right.
+                let cone = [
+                    p(-0.42, -0.12),
+                    p(-0.24, -0.12),
+                    p(0.02, -0.36),
+                    p(0.02, 0.36),
+                    p(-0.24, 0.12),
+                    p(-0.42, 0.12),
+                ];
+                painter.add(Shape::convex_polygon(
+                    cone[1..5].to_vec(),
+                    color,
+                    Stroke::NONE,
+                ));
+                painter.rect_filled(Rect::from_min_max(cone[0], cone[4]), 0.0, color);
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                if self == Icon::Speaker {
+                    // Two waves, the farther one larger.
+                    for (radius, reach) in [(0.2, 0.7), (0.36, 0.75)] {
+                        let center = p(-0.02, 0.0);
+                        let points = (0..=12)
+                            .map(|i| {
+                                let angle = -reach + 2.0 * reach * i as f32 / 12.0;
+                                center + Vec2::angled(angle) * side * radius
+                            })
+                            .collect();
+                        painter.add(Shape::line(points, thin));
+                    }
+                } else {
+                    painter.line_segment([p(0.14, -0.14), p(0.42, 0.14)], thin);
+                    painter.line_segment([p(0.14, 0.14), p(0.42, -0.14)], thin);
+                }
+            }
+            Icon::Waveform => {
+                let bars = [0.18, 0.4, 0.7, 0.46, 0.8, 0.34, 0.22];
+                let step = 0.84 / bars.len() as f32;
+                for (i, height) in bars.iter().enumerate() {
+                    let x = -0.42 + step * (i as f32 + 0.5);
+                    let bar =
+                        Rect::from_center_size(p(x, 0.0), Vec2::new(step * 0.55, *height) * side);
+                    painter.rect_filled(bar, side * 0.03, color);
+                }
+            }
+            Icon::Film => {
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                let strip = Rect::from_min_max(p(-0.42, -0.34), p(0.42, 0.34));
+                painter.rect_stroke(strip, 0.0, outline, egui::StrokeKind::Inside);
+                // The picture between the rows of sprocket holes.
+                let frame = Rect::from_min_max(p(-0.26, -0.16), p(0.26, 0.16));
+                painter.rect_filled(frame, 0.0, color);
+                for x in [-0.3, -0.1, 0.1, 0.3] {
+                    for y in [-0.25, 0.25] {
+                        let hole = Rect::from_center_size(p(x, y), Vec2::splat(side * 0.07));
+                        painter.rect_filled(hole, 0.0, color);
+                    }
+                }
             }
             Icon::Nearer(count) | Icon::Farther(count) => {
                 // Filled triangles overlapping like the transport's first and

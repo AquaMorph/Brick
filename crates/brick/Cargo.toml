@@ -26,6 +26,21 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# Audio files, and the audio of a reference video (AU2, AU4). Pure Rust.
+symphonia = { version = "0.6.1", default-features = false, features = [
+    "aac",
+    "adpcm",
+    "aiff",
+    "alac",
+    "caf",
+    "flac",
+    "isomp4",
+    "mp3",
+    "ogg",
+    "pcm",
+    "vorbis",
+    "wav",
+] }
 sys-locale = "0.3.2"
 toml = "1.2.3"
 unic-langid = "0.9.6"
@@ -39,13 +54,25 @@ tempfile = "3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 brick-avfoundation = { path = "../brick-avfoundation" }
+# Audio playback through Core Audio (AU8).
+cpal = { version = "0.18.2", default-features = false }
 keepawake = "0.6.1"
 muda = { version = "0.22.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 brick-v4l2 = { path = "../brick-v4l2" }
+# Audio playback speaks the PulseAudio protocol itself, which PipeWire
+# serves too, so no LGPL sound library is loaded (R6, AU8).
+futures-executor = "0.3.31"
+pulseaudio = "0.3.2"
+# The reference video's H.264 pictures (AU4). Linux has no video decoder
+# that is not LGPL, so OpenH264 is built from its BSD licensed source.
+openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
+re_mp4 = "0.6.0"
 zbus = "5.13.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 brick-mediafoundation = { path = "../brick-mediafoundation" }
+# Audio playback through WASAPI (AU8).
+cpal = { version = "0.18.2", default-features = false }
 keepawake = "0.6.1"

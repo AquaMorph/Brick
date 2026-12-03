@@ -13,7 +13,7 @@ use std::process::Command;
 
 /// The operating system name (`std::env::consts::OS`) and target linted for
 /// each supported platform (R1).
-const TARGETS: [(&str, &str); 3] = [
+pub const TARGETS: [(&str, &str); 3] = [
     ("linux", "x86_64-unknown-linux-gnu"),
     ("windows", "x86_64-pc-windows-msvc"),
     ("macos", "aarch64-apple-darwin"),

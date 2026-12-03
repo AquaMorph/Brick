@@ -24,7 +24,7 @@ rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-
 
 ### Platform requirements
 
-**Linux.** A C toolchain (`gcc` or `clang`) for crates with build scripts. The program loads these libraries while it runs, and any desktop already has them: `libxkbcommon`, plus `libwayland-client` on Wayland or `libX11`, `libX11-xcb`, `libXcursor`, `libXi`, `libXrandr`, and `libxkbcommon-x11` on X11. File dialogs go through the XDG desktop portal, so `xdg-desktop-portal` and a backend for your desktop must be running. To use webcams your user needs access to `/dev/video*`, usually by being in the `video` group.
+**Linux.** A C and C++ toolchain (`gcc` and `g++`, or `clang`) for crates with build scripts; OpenH264, which reads reference videos (AU4), is built from source. The audio of a shot plays through the PulseAudio protocol, which PipeWire also serves, so a sound server must be running to hear it (AU8). The program loads these libraries while it runs, and any desktop already has them: `libxkbcommon`, plus `libwayland-client` on Wayland or `libX11`, `libX11-xcb`, `libXcursor`, `libXi`, `libXrandr`, and `libxkbcommon-x11` on X11. File dialogs go through the XDG desktop portal, so `xdg-desktop-portal` and a backend for your desktop must be running. To use webcams your user needs access to `/dev/video*`, usually by being in the `video` group.
 
 **Windows.** The Visual Studio Build Tools with the "Desktop development with C++" workload, which rustup offers to install. The program links the C runtime statically (B7).
 
@@ -65,8 +65,8 @@ DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10)
 | --- | --- |
 | `crates/brick` | The program: UI, projects, and the camera abstraction (`src/camera/`). No `unsafe` code is allowed here (R4). |
 | `crates/brick-v4l2` | Safe wrapper around V4L2 for Linux webcams. |
-| `crates/brick-avfoundation` | Safe wrapper around AVFoundation for macOS webcams. |
-| `crates/brick-mediafoundation` | Safe wrapper around Media Foundation for Windows webcams. |
+| `crates/brick-avfoundation` | Safe wrapper around AVFoundation for macOS webcams and reference videos. |
+| `crates/brick-mediafoundation` | Safe wrapper around Media Foundation for Windows webcams and reference videos. |
 | `crates/brick-edsdk` | Safe wrapper around the Canon EDSDK, built empty when the SDK is not installed. |
 | `crates/brick-script` | Reading film scripts (DT10), apart from the program so it can be fuzzed (`fuzz/`, B12). |
 | `crates/brick/locales` | Translation files (L2). All user visible text lives here, never in code (L1). |

@@ -29,6 +29,7 @@ fps = { $fps } fps
 ## Tabs (W2)
 
 tab-direct = Direct
+tab-audio = Audio
 tab-cinematography = Cinematography
 tab-animation = Animation
 tab-export = Export
@@ -95,6 +96,9 @@ error-frame-orphaned = The frame was not saved because its take no longer exists
 error-save-frame = Could not save the frame: { $error }
 error-use-test-settings = Could not use the test shot's settings: { $error }
 error-save-camera-settings = Could not save the camera settings: { $error }
+error-add-audio = Could not add { $file }: { $error }
+error-add-reference = Could not use { $file } as the reference video: { $error }
+error-save-audio = Could not save the shot's audio: { $error }
 
 ## Project picker (P2)
 
@@ -245,6 +249,8 @@ shortcuts-file = File
 shortcuts-file-scope = Every tab
 shortcuts-window = Window
 shortcuts-window-scope = Every tab, with a project open
+shortcuts-audio = Audio
+shortcuts-audio-scope = Audio tab
 shortcuts-cinematography = Cinematography
 shortcuts-cinematography-scope = Cinematography tab
 shortcuts-animation = Animation
@@ -302,6 +308,9 @@ shortcut-loop = Toggle loop
 shortcut-high-res = Toggle high resolution playback
 shortcut-timeline = Collapse or expand the timeline
 shortcut-xsheet = Show or hide the X-sheet
+shortcut-reference = Show or hide the reference video
+shortcut-mute = Mute or unmute the audio of playback
+shortcut-play-audio = Play / stop the shot's audio
 shortcut-undo = Undo
 shortcut-redo = Redo
 
@@ -768,6 +777,23 @@ anim-show-xsheet = Show X-sheet
 anim-show-xsheet-hint = Plan the shot frame by frame beside the viewer
 anim-hide-xsheet = Hide X-sheet
 anim-hide-xsheet-hint = Hide the X-sheet to give the viewer more room
+anim-show-reference = Show reference video
+anim-show-reference-hint = Show the shot's reference video at the frame in the viewer
+anim-hide-reference = Hide reference video
+anim-hide-reference-hint = Hide the reference video
+anim-reference-pick = Choose where the reference video is shown
+anim-reference-beside = Beside the viewer
+anim-reference-beside-hint = Show the reference video in the X-sheet's place
+anim-reference-window = In its own window
+anim-reference-window-hint = Show the reference video in a window of its own, which can go on another screen
+anim-mute = Mute
+anim-mute-hint = The shot's audio plays with the frames. Click to mute it
+anim-unmute = Unmute
+anim-unmute-hint = The shot's audio is muted. Click to hear it with the frames
+anim-minimize-waveform = Minimize waveform
+anim-minimize-waveform-hint = Make the waveform under the frames small to give the viewer more room
+anim-expand-waveform = Expand waveform
+anim-expand-waveform-hint = Show the waveform under the frames at full height
 anim-undo = Undo
 anim-redo = Redo
 anim-hold = Hold
@@ -795,6 +821,82 @@ error-change-frames = Could not change the frames: { $error }
 error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take was changed in a way the history does not know about.
+
+## Audio tab (AU1-AU12)
+
+audio-no-take = Make a take active on the Direct tab to add audio to its shot.
+audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to.
+audio-add = Add Audio…
+audio-add-hint = Add audio files to the shot, starting at the playhead
+audio-add-title = Add Audio
+audio-files = Audio files
+audio-set-reference = Set Reference Video…
+audio-replace-reference = Replace Reference Video…
+audio-reference-hint = Pick a video to animate to. A video it replaces goes to the project trash
+audio-reference-title = Reference Video
+audio-videos = Videos
+audio-importing = { $count ->
+    [one] Adding 1 file…
+   *[other] Adding { $count } files…
+}
+audio-play = Play
+audio-stop = Stop
+audio-play-hint = Play the shot's audio from the playhead
+audio-zoom = Zoom
+audio-zoom-hint = How wide each frame is on the timeline. Double click to reset
+audio-ruler-hint = Click or drag to move the playhead
+audio-lane-hint = Drag to change the frame it starts on
+audio-starts-on = Starts on frame { $frame }
+audio-reference-lane = Reference video · { $file }
+audio-mix = Mix
+audio-take-end = Take: { $count ->
+    [one] 1 frame
+   *[other] { $count } frames
+}
+audio-planned-end = Planned: { $count ->
+    [one] 1 frame
+   *[other] { $count } frames
+}
+audio-frame = Frame { $frame }
+audio-select-hint = Select an audio file or the reference video on the timeline to change it.
+audio-length = { $length } ({ $frames ->
+    [one] 1 frame
+   *[other] { $frames } frames
+})
+audio-reading = Reading…
+audio-starts = Starts on frame
+audio-starts-hint = The frame it starts on. Before frame 1 it is already playing when the shot starts
+audio-volume = Volume
+audio-volume-hint = How loud it plays, 100% being as recorded. Double click to reset
+audio-its-audio = Its audio
+audio-included = Heard
+audio-left-out = Left out
+audio-its-audio-hint = Whether the video's own audio is part of the shot's audio
+audio-reference-silent = Its audio cannot be heard: { $error }
+audio-remove = Remove from shot
+audio-remove-reference = Remove reference video
+audio-remove-hint = Take it off the shot. Its file goes to the project trash
+audio-no-track = The file has no audio.
+audio-silent = The file's audio is empty.
+audio-unsupported = The file's format or codec is not supported.
+audio-unreadable = The file cannot be read: { $error }
+audio-output-none = There is no audio output to play on.
+audio-output-unavailable = The shot's audio cannot be played: { $error }
+
+## Reference video (AU4, AU10, AU11)
+
+reference-title = Reference video
+reference-window-title = Reference Video
+reference-none = This shot has no reference video. Add one on the Audio tab.
+reference-reading = Reading the reference video…
+reference-not-started = The reference video starts on frame { $frame }.
+reference-ended = The reference video has ended.
+reference-canceled = Reading the video was stopped.
+reference-empty = The video has no pictures.
+reference-no-video = The file has no video.
+reference-unreadable = The video cannot be read: { $error }
+reference-unsupported-format = The video's format is not supported. Use an MP4 or QuickTime (MOV) file.
+reference-unsupported-codec = The video's codec ({ $codec }) is not supported. Use H.264 video.
 
 ## X-sheet (AT23-AT27)
 
@@ -830,4 +932,6 @@ project-image-not-in-take = Image { $image } is not in this take.
 project-name-empty = A name cannot be empty.
 project-name-too-long = A name can be at most { $max } characters.
 project-bad-script-name = “{ $name }” cannot be used as the name of the script file.
+project-bad-file-name = “{ $name }” cannot be used as the name of a file in the project.
+project-no-audio = No such audio in the shot.
 project-scene-not-complete = A scene can only be done when every one of its shots has a chosen take.
