@@ -23,7 +23,7 @@ pub enum Group {
     File,
     /// The Window menu, on every tab with a project open (F19).
     Window,
-    /// The Audio tab (AU12).
+    /// The Audio tab (AU12, AU13).
     Audio,
     /// The Cinematography tab (CT15).
     Cinematography,
@@ -88,6 +88,12 @@ pub enum Command {
     Tab(Tab),
     /// Play or stop the shot's audio on the Audio tab (AU12).
     PlayAudio,
+    /// Move the Audio tab's playhead to the first frame, a frame back, a
+    /// frame on, or the end of the shot's audio (AU13).
+    AudioFirst,
+    AudioPrevious,
+    AudioNext,
+    AudioLast,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -115,7 +121,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 31] = [
+    pub const ALL: [Command; 35] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -128,6 +134,10 @@ impl Command {
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
         Command::PlayAudio,
+        Command::AudioFirst,
+        Command::AudioPrevious,
+        Command::AudioNext,
+        Command::AudioLast,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -158,7 +168,11 @@ impl Command {
             | Command::Settings
             | Command::Quit => Group::File,
             Command::Tab(_) => Group::Window,
-            Command::PlayAudio => Group::Audio,
+            Command::PlayAudio
+            | Command::AudioFirst
+            | Command::AudioPrevious
+            | Command::AudioNext
+            | Command::AudioLast => Group::Audio,
             Command::CaptureTestShot => Group::Cinematography,
             _ => Group::Animation,
         }
@@ -176,6 +190,10 @@ impl Command {
             Command::Quit => t!("shortcut-quit"),
             Command::Tab(tab) => t!("shortcut-switch-tab", tab = tab.title()),
             Command::PlayAudio => t!("shortcut-play-audio"),
+            Command::AudioFirst => t!("shortcut-audio-first"),
+            Command::AudioPrevious => t!("shortcut-previous-frame"),
+            Command::AudioNext => t!("shortcut-next-frame"),
+            Command::AudioLast => t!("shortcut-audio-last"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -214,6 +232,10 @@ impl Command {
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
             Command::PlayAudio => "play-audio",
+            Command::AudioFirst => "audio-first-frame",
+            Command::AudioPrevious => "audio-previous-frame",
+            Command::AudioNext => "audio-next-frame",
+            Command::AudioLast => "audio-end",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -238,7 +260,10 @@ impl Command {
 
     /// Whether holding a shortcut down repeats the command.
     pub fn repeats(self) -> bool {
-        matches!(self, Command::Previous | Command::Next)
+        matches!(
+            self,
+            Command::Previous | Command::Next | Command::AudioPrevious | Command::AudioNext
+        )
     }
 
     /// The shortcuts the command has until the user changes them (F10,
@@ -265,10 +290,10 @@ impl Command {
             }
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
             Command::PlayStop | Command::PlayAudio => vec![key(Key::Space)],
-            Command::Previous => vec![key(Key::ArrowLeft)],
-            Command::Next => vec![key(Key::ArrowRight)],
-            Command::First => vec![key(Key::Home)],
-            Command::Last => vec![key(Key::End)],
+            Command::Previous | Command::AudioPrevious => vec![key(Key::ArrowLeft)],
+            Command::Next | Command::AudioNext => vec![key(Key::ArrowRight)],
+            Command::First | Command::AudioFirst => vec![key(Key::Home)],
+            Command::Last | Command::AudioLast => vec![key(Key::End)],
             Command::Live => vec![key(Key::Escape)],
             // The key labeled delete on a Mac keyboard is Backspace.
             Command::Remove if cfg!(target_os = "macos") => {
@@ -821,6 +846,15 @@ mod tests {
         assert_eq!(
             keymap.find(space, |c| c.group() == Group::Audio),
             Some(Command::PlayAudio)
+        );
+        // The arrows step on both tabs.
+        assert_eq!(
+            keymap.find(Shortcut::key(Key::ArrowLeft), |c| c.group() == Group::Audio),
+            Some(Command::AudioPrevious)
+        );
+        assert_eq!(
+            keymap.find(Shortcut::key(Key::End), |c| c.group() == Group::Audio),
+            Some(Command::AudioLast)
         );
         assert_eq!(
             find(Shortcut::key(Key::Num2).with_command().with_shift()),

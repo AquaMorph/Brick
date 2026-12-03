@@ -98,6 +98,10 @@ struct SettingsFile {
     /// Whether the computer is kept awake while a project is open (F25).
     #[serde(default = "default_keep_awake")]
     keep_awake: bool,
+    /// Whether the Audio tab plays each frame the playhead is stepped or
+    /// dragged to (AU13, F30).
+    #[serde(default = "default_scrub_audio")]
+    scrub_audio: bool,
     /// The seconds a capture waits, counting down, before it is taken
     /// (F26). A longer delay than allowed gives the longest.
     #[serde(default)]
@@ -146,6 +150,7 @@ impl Default for SettingsFile {
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
+            scrub_audio: default_scrub_audio(),
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
@@ -181,6 +186,10 @@ fn default_frame_averaging() -> u16 {
 }
 
 fn default_keep_awake() -> bool {
+    true
+}
+
+fn default_scrub_audio() -> bool {
     true
 }
 
@@ -403,6 +412,20 @@ impl Settings {
             return Ok(());
         }
         self.file.keep_awake = keep_awake;
+        self.save()
+    }
+
+    /// Whether the Audio tab plays each frame the playhead is stepped or
+    /// dragged to (AU13, F30).
+    pub fn scrub_audio(&self) -> bool {
+        self.file.scrub_audio
+    }
+
+    pub fn set_scrub_audio(&mut self, on: bool) -> project::Result<()> {
+        if self.file.scrub_audio == on {
+            return Ok(());
+        }
+        self.file.scrub_audio = on;
         self.save()
     }
 
@@ -773,6 +796,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.keep_awake());
+    }
+
+    #[test]
+    fn scrub_audio_is_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.scrub_audio());
+
+        settings.set_scrub_audio(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.scrub_audio());
+
+        // Settings saved before it existed play frames while scrubbing.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.scrub_audio());
     }
 
     #[test]

@@ -49,7 +49,8 @@ const WINDOW_MARGIN: f32 = 200.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     /// Where new projects are saved, their frame rate, keeping the computer
-    /// awake, script estimates, and X-sheet column titles (F22-F25, F29).
+    /// awake, script estimates, X-sheet column titles, and hearing frames
+    /// while scrubbing audio (F22-F25, F29, F30).
     General,
     /// The capture delay, the frames a webcam averages, and whether a DSLR's
     /// screen shows live view (F26-F28).
@@ -96,11 +97,13 @@ pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
     /// their frame rate (F24), whether the computer is kept awake (F25), the
     /// estimate assumptions (F23), the default X-sheet column titles (F29),
-    /// and the Capture page (F26-F28).
+    /// whether frames are heard while scrubbing audio (F30), and the Capture
+    /// page (F26-F28).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
+        scrub_audio: bool,
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
@@ -122,6 +125,11 @@ pub struct AppSettingsDialog {
     current_keep_awake: bool,
     /// Whether the computer is kept awake as edited in the dialog (F25).
     keep_awake: bool,
+    /// Whether frames are heard while scrubbing when the dialog opened.
+    current_scrub_audio: bool,
+    /// Whether frames are heard while scrubbing as edited in the dialog
+    /// (F30).
+    scrub_audio: bool,
     /// The Capture page when the dialog opened.
     current_capture: CaptureSettings,
     /// The Capture page as edited in the dialog (F26-F28).
@@ -150,10 +158,12 @@ pub struct AppSettingsDialog {
 }
 
 impl AppSettingsDialog {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         project_location: Option<&Path>,
         frame_rate: FrameRate,
         keep_awake: bool,
+        scrub_audio: bool,
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
@@ -166,6 +176,8 @@ impl AppSettingsDialog {
             frame_rate,
             current_keep_awake: keep_awake,
             keep_awake,
+            current_scrub_audio: scrub_audio,
+            scrub_audio,
             current_capture: capture,
             capture,
             current_estimate: estimate,
@@ -401,6 +413,27 @@ impl AppSettingsDialog {
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-keep-awake-explanation"));
+
+        section(ui, &t!("app-settings-audio"));
+        card(ui, |ui| {
+            row(ui, &t!("app-settings-scrub-audio"), |ui| {
+                // The same flat toggles as keeping the computer awake.
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (on, label) in [
+                    (true, t!("app-settings-on")),
+                    (false, t!("app-settings-off")),
+                ] {
+                    let button = ToolButton::text(label)
+                        .toggle(self.scrub_audio == on)
+                        .min_width(56.0);
+                    if ui.add(button).clicked() {
+                        self.scrub_audio = on;
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-scrub-audio-explanation"));
 
         section(ui, &t!("app-settings-estimates"));
         card(ui, |ui| self.estimate_rows(ui));
@@ -818,6 +851,7 @@ impl AppSettingsDialog {
             || self.xsheet_titles != self.current_xsheet_titles
             || self.frame_rate != self.current_frame_rate
             || self.keep_awake != self.current_keep_awake
+            || self.scrub_audio != self.current_scrub_audio
             || self.capture != self.current_capture
             || self.keymap != self.current_keymap
             || match &location {
@@ -836,6 +870,7 @@ impl AppSettingsDialog {
                             project_location: location.clone(),
                             frame_rate: self.frame_rate,
                             keep_awake: self.keep_awake,
+                            scrub_audio: self.scrub_audio,
                             capture: self.capture,
                             estimate: self.estimate,
                             xsheet_titles: self.xsheet_titles.clone(),
@@ -1007,6 +1042,7 @@ mod tests {
             None,
             FrameRate::default(),
             true,
+            true,
             CaptureSettings {
                 delay: 0,
                 frame_averaging: 1,
@@ -1046,6 +1082,7 @@ mod tests {
         let mut dialog = AppSettingsDialog::new(
             None,
             FrameRate::default(),
+            true,
             true,
             CaptureSettings {
                 delay: 0,

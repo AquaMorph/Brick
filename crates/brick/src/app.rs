@@ -266,6 +266,8 @@ impl eframe::App for BrickApp {
         let delay = self.settings.capture_delay();
         self.animation.set_capture_delay(delay);
         self.cinematography.set_capture_delay(delay);
+        // Whether frames are heard while scrubbing audio (F30).
+        self.audio.set_scrub_audio(self.settings.scrub_audio());
         // The default X-sheet column titles picked in Settings (F29).
         self.animation
             .set_xsheet_titles(self.settings.xsheet_titles());
@@ -363,7 +365,7 @@ impl eframe::App for BrickApp {
             }
         });
         // The shot's audio plays with the animation, unless muted, and on
-        // the Audio tab (AU8, AU12).
+        // the Audio tab (AU8, AU12, AU13).
         let cue = match self.tab {
             Tab::Animation if !self.settings.animation().muted => self.animation.cue(),
             Tab::Audio => self.audio.cue(),
@@ -436,6 +438,7 @@ impl BrickApp {
                     self.settings.project_location(),
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
+                    self.settings.scrub_audio(),
                     CaptureSettings {
                         delay: self.settings.capture_delay(),
                         frame_averaging: self.settings.frame_averaging(),
@@ -562,6 +565,7 @@ impl BrickApp {
                 project_location,
                 frame_rate,
                 keep_awake,
+                scrub_audio,
                 capture,
                 estimate,
                 xsheet_titles,
@@ -572,6 +576,7 @@ impl BrickApp {
                     .set_project_location(project_location)
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
+                    .and_then(|()| self.settings.set_scrub_audio(scrub_audio))
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))

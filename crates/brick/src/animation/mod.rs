@@ -29,7 +29,7 @@ mod xsheet;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
-pub(crate) use transport::timecode;
+pub(crate) use transport::{readout, timecode};
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use edit::History;

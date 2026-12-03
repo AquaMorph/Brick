@@ -73,17 +73,22 @@ pub(crate) fn timecode(index: usize, fps: u32) -> String {
     )
 }
 
-/// The position readout at the left of the transport bar: the timecode of
-/// what the viewer shows (AT15). Returns where it ends.
+/// A position readout: the timecode of timeline position `index`, at the
+/// left of `bar` and `size` points high, as the transport bar shows what the
+/// viewer shows (AT15) and the Audio tab its playhead (AU12). Returns where
+/// it ends.
 ///
 /// It is set in the interface's font rather than a monospace one, with every
 /// digit centered in a cell as wide as the widest digit so the readout does
 /// not shift as the numbers change.
-fn readout(painter: &egui::Painter, bar: Rect, fps: u32, shown: Shown) -> f32 {
-    let index = match shown {
-        Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
-    };
-    let font = FontId::proportional(26.0);
+pub(crate) fn readout(
+    painter: &egui::Painter,
+    bar: Rect,
+    fps: u32,
+    index: usize,
+    size: f32,
+) -> f32 {
+    let font = FontId::proportional(size);
     let glyph = |c: char| painter.layout_no_wrap(c.to_string(), font.clone(), theme::text());
     let digit_width = ('0'..='9').map(|c| glyph(c).size().x).fold(0.0, f32::max);
     let mut x = bar.left();
@@ -123,7 +128,10 @@ impl AnimationTab {
     ) {
         let bar = ui.max_rect();
         let mut command = None;
-        let readout_end = readout(ui.painter(), bar, fps, shown);
+        let index = match shown {
+            Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
+        };
+        let readout_end = readout(ui.painter(), bar, fps, index, 26.0);
 
         let options =
             Rect::from_min_max(Pos2::new(readout_end + BAR_GROUP_GAP, bar.top()), bar.max);
