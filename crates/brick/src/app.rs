@@ -13,7 +13,7 @@ use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings}
 use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
-use crate::controls::Icon;
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::DirectTab;
 use crate::export::ExportTab;
 use crate::file_menu::{self, FileAction};
@@ -820,7 +820,35 @@ impl BrickApp {
                     self.tab = tab;
                 }
             }
+            if self.tab == Tab::Animation {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.xsheet_button(ui);
+                });
+            }
         });
+    }
+
+    /// The button at the right of the tab bar that shows and hides the
+    /// Animation tab's X-sheet (AT26).
+    fn xsheet_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.xsheet_shown;
+        let (name, hint) = if shown {
+            (t!("anim-hide-xsheet"), t!("anim-hide-xsheet-hint"))
+        } else {
+            (t!("anim-show-xsheet"), t!("anim-show-xsheet-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::XSheet, hint);
+        let button = ToolButton::icon(Icon::XSheet, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            remembered.xsheet_shown = !shown;
+            if let Err(e) = self.settings.set_animation(remembered) {
+                self.errors
+                    .push(t!("error-save-animation", error = e.to_string()));
+            }
+        }
     }
 
     fn error_list(&mut self, ui: &mut egui::Ui) {

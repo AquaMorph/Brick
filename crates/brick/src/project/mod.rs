@@ -9,6 +9,7 @@
 mod copy;
 pub(crate) mod disk;
 mod writer;
+mod xsheet;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -24,6 +25,7 @@ use crate::guides::Guides;
 
 pub use disk::Usage;
 pub use writer::Waker;
+pub use xsheet::{Column, XSheet};
 
 use writer::{Step, Writer};
 
@@ -257,6 +259,9 @@ struct ShotConf {
     /// Camera settings applied whenever a take of this shot is active (CT7).
     #[serde(default, skip_serializing_if = "CameraSettings::is_empty")]
     camera: CameraSettings,
+    /// The shot's plan, frame by frame (AT23). Last, as a TOML table.
+    #[serde(default, skip_serializing_if = "XSheet::is_empty")]
+    xsheet: XSheet,
 }
 
 fn first_number() -> u32 {
@@ -356,6 +361,7 @@ pub struct Shot {
     next_take: u32,
     next_test: u32,
     camera: CameraSettings,
+    xsheet: XSheet,
     /// Test shots in capture order (CT5).
     tests: Vec<TestShot>,
     takes: Vec<Take>,
@@ -401,6 +407,11 @@ impl Shot {
         self.tests.iter().find(|t| t.number == number)
     }
 
+    /// The shot's plan, frame by frame (AT23).
+    pub fn xsheet(&self) -> &XSheet {
+        &self.xsheet
+    }
+
     fn conf(&self) -> ShotConf {
         ShotConf {
             name: self.name.clone(),
@@ -409,6 +420,7 @@ impl Shot {
             next_take: self.next_take,
             next_test: self.next_test,
             camera: self.camera.clone(),
+            xsheet: self.xsheet.clone(),
         }
     }
 }
@@ -1016,6 +1028,7 @@ impl Project {
             next_take: 1,
             next_test: 1,
             camera: CameraSettings::default(),
+            xsheet: XSheet::default(),
             tests: Vec::new(),
             takes: Vec::new(),
         };
@@ -1062,6 +1075,34 @@ impl Project {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.camera = settings.clone())
+    }
+
+    /// Writes `text` in a cell of a shot's X-sheet, on the row at timeline
+    /// position `index` (AT23, AT25).
+    pub fn set_xsheet_cell(
+        &mut self,
+        id: ShotId,
+        index: usize,
+        column: Column,
+        text: &str,
+    ) -> Result<()> {
+        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        xsheet.set_cell(index, column, text);
+        self.set_xsheet(id, xsheet)
+    }
+
+    /// Sets the planned length of a shot's X-sheet, in frames (AT23).
+    pub fn set_xsheet_length(&mut self, id: ShotId, length: u32) -> Result<()> {
+        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        xsheet.set_length(length);
+        self.set_xsheet(id, xsheet)
+    }
+
+    fn set_xsheet(&mut self, id: ShotId, xsheet: XSheet) -> Result<()> {
+        if self.shot(id).is_some_and(|shot| shot.xsheet == xsheet) {
+            return Ok(());
+        }
+        self.update_shot(id, |shot| shot.xsheet = xsheet)
     }
 
     /// Where a test shot's high resolution preview is stored (P15).
@@ -1655,6 +1696,7 @@ impl Project {
             shot.next_take = old.next_take;
             shot.next_test = old.next_test;
             shot.camera = old.camera;
+            shot.xsheet = old.xsheet;
             return Err(e);
         }
         Ok(())
@@ -1724,7 +1766,8 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
 }
 
 fn load_shot(path: &Path, dir: String) -> Result<Shot> {
-    let conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
+    let mut conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
+    conf.xsheet.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
         let Some(number) = disk::dir_number(&take_dir) else {
@@ -1784,6 +1827,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         next_take: conf.next_take.max(highest + 1),
         next_test: conf.next_test.max(highest_test + 1),
         camera: conf.camera,
+        xsheet: conf.xsheet,
         tests,
         takes,
     })

@@ -52,6 +52,9 @@ pub enum Icon {
     Capture,
     /// A frame divided in thirds, for composition guides.
     Guides,
+    /// A sheet ruled in rows, with a column at its left, for the X-sheet
+    /// (AT26).
+    XSheet,
     /// A clapperboard whose board is a toy brick, for the Direct tab (W3).
     Clapperboard,
     /// A camera body with a lens, for the Cinematography tab (W4).
@@ -189,6 +192,26 @@ impl Icon {
                     );
                     painter.line_segment(
                         [Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)],
+                        thin,
+                    );
+                }
+            }
+            Icon::XSheet => {
+                let sheet = Rect::from_min_max(p(-0.3, -0.4), p(0.3, 0.4));
+                let thin = Stroke::new(stroke.width * 0.6, color);
+                painter.rect_stroke(sheet, 0.0, thin, egui::StrokeKind::Inside);
+                let column = sheet.left() + sheet.width() * 0.3;
+                painter.line_segment(
+                    [
+                        Pos2::new(column, sheet.top()),
+                        Pos2::new(column, sheet.bottom()),
+                    ],
+                    thin,
+                );
+                for t in [0.2, 0.4, 0.6, 0.8] {
+                    let y = sheet.top() + sheet.height() * t;
+                    painter.line_segment(
+                        [Pos2::new(sheet.left(), y), Pos2::new(sheet.right(), y)],
                         thin,
                     );
                 }

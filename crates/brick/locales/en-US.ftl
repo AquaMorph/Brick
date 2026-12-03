@@ -297,6 +297,7 @@ shortcut-guides = Toggle the composition guides
 shortcut-loop = Toggle loop
 shortcut-high-res = Toggle high resolution playback
 shortcut-timeline = Collapse or expand the timeline
+shortcut-xsheet = Show or hide the X-sheet
 shortcut-undo = Undo
 shortcut-redo = Redo
 
@@ -759,6 +760,10 @@ anim-hide-timeline = Collapse timeline
 anim-hide-timeline-hint = Collapse the timeline to give the viewer more room
 anim-show-timeline = Expand timeline
 anim-show-timeline-hint = Show the timeline's frames again
+anim-show-xsheet = Show X-sheet
+anim-show-xsheet-hint = Plan the shot frame by frame beside the viewer
+anim-hide-xsheet = Hide X-sheet
+anim-hide-xsheet-hint = Hide the X-sheet to give the viewer more room
 anim-undo = Undo
 anim-redo = Redo
 anim-hold = Hold
@@ -786,6 +791,20 @@ error-change-frames = Could not change the frames: { $error }
 error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take was changed in a way the history does not know about.
+
+## X-sheet (AT23-AT26)
+
+xsheet-title = X-sheet
+xsheet-length = Planned
+xsheet-length-hint = How long the shot is planned to run. The X-sheet is the shot's, so every take follows it.
+# Column titles. Frame numbers the rows; the others are written in.
+xsheet-frame = Frame
+xsheet-action = Action
+xsheet-dialogue = Dialogue
+xsheet-camera = Camera
+xsheet-frame-hint = Show frame { $frame }
+xsheet-live-hint = Live view. The next capture is frame { $frame }.
+error-save-xsheet = Could not save the X-sheet: { $error }
 
 ## Project errors (P1-P16)
 

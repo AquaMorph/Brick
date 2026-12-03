@@ -96,6 +96,7 @@ pub enum Command {
     Loop,
     HighRes,
     Timeline,
+    XSheet,
     Undo,
     Redo,
 }
@@ -103,7 +104,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 26] = [
+    pub const ALL: [Command; 27] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -128,6 +129,7 @@ impl Command {
         Command::Loop,
         Command::HighRes,
         Command::Timeline,
+        Command::XSheet,
         Command::Undo,
         Command::Redo,
     ];
@@ -171,6 +173,7 @@ impl Command {
             Command::Loop => t!("shortcut-loop"),
             Command::HighRes => t!("shortcut-high-res"),
             Command::Timeline => t!("shortcut-timeline"),
+            Command::XSheet => t!("shortcut-xsheet"),
             Command::Undo => t!("shortcut-undo"),
             Command::Redo => t!("shortcut-redo"),
         }
@@ -204,6 +207,7 @@ impl Command {
             Command::Loop => "loop",
             Command::HighRes => "high-res",
             Command::Timeline => "timeline",
+            Command::XSheet => "xsheet",
             Command::Undo => "undo",
             Command::Redo => "redo",
         }
@@ -252,6 +256,7 @@ impl Command {
             Command::Loop => vec![key(Key::L)],
             Command::HighRes => vec![key(Key::H)],
             Command::Timeline => vec![key(Key::T)],
+            Command::XSheet => vec![key(Key::X)],
             Command::Undo => vec![command(Key::Z)],
             Command::Redo => vec![command(Key::Z).with_shift()],
         }

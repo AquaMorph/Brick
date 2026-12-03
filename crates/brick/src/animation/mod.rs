@@ -20,10 +20,12 @@ mod playback;
 mod timeline;
 mod transport;
 mod viewer;
+mod xsheet;
 
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
+pub use xsheet::XSHEET_WIDTHS;
 
 use edit::History;
 use frame_cache::{FrameCache, FrameKey};
@@ -32,6 +34,7 @@ use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use transport::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use viewer::viewer_frame;
+use xsheet::{XSheetView, xsheet_frame};
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -43,6 +46,10 @@ pub struct Remembered {
     pub overlay: Overlay,
     /// The width of the timeline's frames, within `FRAME_WIDTHS` (AT21).
     pub frame_width: u16,
+    /// Whether the X-sheet is shown (AT26).
+    pub xsheet_shown: bool,
+    /// The width of the X-sheet, within `XSHEET_WIDTHS` (AT26).
+    pub xsheet_width: u16,
 }
 
 impl Default for Remembered {
@@ -51,6 +58,8 @@ impl Default for Remembered {
             timeline_collapsed: false,
             overlay: Overlay::default(),
             frame_width: *FRAME_WIDTHS.end(),
+            xsheet_shown: false,
+            xsheet_width: *XSHEET_WIDTHS.start(),
         }
     }
 }
@@ -118,6 +127,11 @@ pub struct AnimationTab {
     capture_delay: u8,
     /// A capture waiting for its delay to run out (F26).
     countdown: Option<Countdown>,
+    /// The X-sheet's cell being edited and where it is scrolled (AT23-AT26).
+    xsheet_view: XSheetView,
+    /// The X-sheet's width as last drawn, so it is saved only once it
+    /// stops changing, not while it slides in or out (AT26).
+    xsheet_drawn: f32,
 }
 
 impl Default for AnimationTab {
@@ -149,6 +163,8 @@ impl Default for AnimationTab {
             hold_drag: None,
             capture_delay: 0,
             countdown: None,
+            xsheet_view: XSheetView::default(),
+            xsheet_drawn: 0.0,
         }
     }
 }
@@ -194,9 +210,11 @@ impl AnimationTab {
     /// Reads the tab's keyboard shortcuts before any widget can react to the
     /// keys, so they work without focusing a control (K1). Nothing is read
     /// while a text field has focus, or while a menu is open so its own keys
-    /// keep working.
+    /// keep working. A cell of the X-sheet being edited counts as a text
+    /// field even as Escape takes its focus away, so Escape is the cell's
+    /// (AT25).
     pub fn read_keys(&mut self, ctx: &egui::Context) {
-        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+        if ctx.text_edit_focused() || self.editing_xsheet() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let keymap = keymap::current(ctx);
@@ -222,6 +240,7 @@ impl AnimationTab {
         self.halt();
         self.commands.clear();
         self.countdown = None;
+        self.stop_editing_xsheet();
     }
 
     /// The seconds a capture waits before it is taken (F26).
@@ -266,6 +285,10 @@ impl AnimationTab {
                 self.follow |= !*collapsed;
                 continue;
             }
+            if command == Command::XSheet {
+                remembered.xsheet_shown = !remembered.xsheet_shown;
+                continue;
+            }
             self.command(command, project, take, cameras, errors, actions);
         }
         self.clamp(project, take);
@@ -300,6 +323,7 @@ impl AnimationTab {
         // (AT20).
         let saved = project.guides();
         let mut guides = saved;
+        let xsheet_shown = remembered.xsheet_shown;
         egui::Panel::bottom("animation_transport")
             .resizable(false)
             .show_separator_line(false)
@@ -313,6 +337,43 @@ impl AnimationTab {
         {
             errors.push(t!("error-save-guides", error = e.to_string()));
         }
+
+        // The X-sheet beside the viewer, above the transport bar, slides in
+        // and out as the timeline does (AT26).
+        let hidden = egui::Panel::right("animation_xsheet_hidden")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(0.0)
+            .frame(egui::Frame::NONE);
+        // It can be dragged wider by its left edge (AT26).
+        let widths = f32::from(*XSHEET_WIDTHS.start())..=f32::from(*XSHEET_WIDTHS.end());
+        let full = egui::Panel::right("animation_xsheet")
+            .resizable(true)
+            .default_size(f32::from(remembered.xsheet_width))
+            .size_range(widths.clone())
+            .frame(xsheet_frame());
+        let mut shown_sheet = xsheet_shown;
+        let drawn =
+            egui::Panel::show_switched(ui, &mut shown_sheet, hidden, full, |ui, expanded| {
+                if expanded {
+                    self.xsheet(ui, project, take, shown, errors);
+                }
+            })
+            .response
+            .rect
+            .width();
+        remembered.xsheet_shown = shown_sheet;
+        if !xsheet_shown {
+            self.reset_xsheet();
+        }
+        // The width is saved once the pointer is let go and the panel has
+        // stopped sliding.
+        let settled = drawn == self.xsheet_drawn && !ui.input(|i| i.pointer.any_down());
+        if xsheet_shown && settled && widths.contains(&drawn) {
+            // In range, so the cast cannot overflow.
+            remembered.xsheet_width = drawn.round() as u16;
+        }
+        self.xsheet_drawn = drawn;
 
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
@@ -342,6 +403,7 @@ impl AnimationTab {
         self.frames = FrameCache::default();
         self.viewed = None;
         self.decoded_around = None;
+        self.reset_xsheet();
         // Open on the capture point, where animating carries on.
         self.follow = true;
     }
@@ -458,8 +520,9 @@ impl AnimationTab {
             }
             Command::Undo => self.undo(project, take, errors),
             Command::Redo => self.redo(project, take, errors),
-            // Handled in `ui`, which holds whether the timeline is collapsed.
-            Command::Timeline => {}
+            // Handled in `ui`, which holds whether the timeline is collapsed
+            // and the X-sheet shown.
+            Command::Timeline | Command::XSheet => {}
             // Not the Animation tab's.
             _ => {}
         }
@@ -568,6 +631,7 @@ mod tests {
         assert_eq!(key(Key::L), [Command::Loop]);
         assert_eq!(key(Key::H), [Command::HighRes]);
         assert_eq!(key(Key::T), [Command::Timeline]);
+        assert_eq!(key(Key::X), [Command::XSheet]);
         assert_eq!(key(Key::A), []);
         let command = Modifiers::COMMAND;
         assert_eq!(press(&ctx, Key::Z, command), [Command::Undo]);

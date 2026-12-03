@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::animation::{FRAME_WIDTHS, Overlay, Remembered};
+use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, XSHEET_WIDTHS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
@@ -56,6 +56,12 @@ struct SettingsFile {
     /// The width of the Animation tab's timeline frames (AT21).
     #[serde(default = "default_frame_width")]
     frame_width: u16,
+    /// Whether the Animation tab's X-sheet is shown (AT26).
+    #[serde(default)]
+    xsheet_shown: bool,
+    /// The width of the Animation tab's X-sheet (AT26).
+    #[serde(default = "default_xsheet_width")]
+    xsheet_width: u16,
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
@@ -107,6 +113,8 @@ impl Default for SettingsFile {
             timeline_collapsed: false,
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
+            xsheet_shown: false,
+            xsheet_width: default_xsheet_width(),
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
@@ -120,6 +128,10 @@ impl Default for SettingsFile {
             shortcuts: BTreeMap::new(),
         }
     }
+}
+
+fn default_xsheet_width() -> u16 {
+    Remembered::default().xsheet_width
 }
 
 fn default_frame_width() -> u16 {
@@ -237,8 +249,9 @@ impl Settings {
     }
 
     /// What the Animation tab keeps here: whether its timeline is
-    /// collapsed (AT17), the overlay last picked (AT18), and the width of
-    /// its frames (AT21), kept within the widths offered.
+    /// collapsed (AT17), the overlay last picked (AT18), the width of its
+    /// frames (AT21), and whether its X-sheet is shown and how wide it is
+    /// (AT26), the widths kept within those offered.
     pub fn animation(&self) -> Remembered {
         Remembered {
             timeline_collapsed: self.file.timeline_collapsed,
@@ -247,6 +260,11 @@ impl Settings {
                 .file
                 .frame_width
                 .clamp(*FRAME_WIDTHS.start(), *FRAME_WIDTHS.end()),
+            xsheet_shown: self.file.xsheet_shown,
+            xsheet_width: self
+                .file
+                .xsheet_width
+                .clamp(*XSHEET_WIDTHS.start(), *XSHEET_WIDTHS.end()),
         }
     }
 
@@ -257,6 +275,8 @@ impl Settings {
         self.file.timeline_collapsed = remembered.timeline_collapsed;
         self.file.overlay = remembered.overlay;
         self.file.frame_width = remembered.frame_width;
+        self.file.xsheet_shown = remembered.xsheet_shown;
+        self.file.xsheet_width = remembered.xsheet_width;
         self.save()
     }
 
@@ -505,6 +525,8 @@ mod tests {
             timeline_collapsed: true,
             overlay: Overlay::Difference,
             frame_width: 48,
+            xsheet_shown: true,
+            xsheet_width: 560,
         };
         settings.set_animation(changed).unwrap();
         assert!(
@@ -573,6 +595,24 @@ mod tests {
         std::fs::write(&path, "frame_width = 5000\n").unwrap();
         let (settings, _) = Settings::load_from(Some(path));
         assert_eq!(settings.animation().frame_width, *FRAME_WIDTHS.end());
+    }
+
+    #[test]
+    fn xsheet_width_defaults_to_the_narrowest_and_stays_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "xsheet_shown = true\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.animation().xsheet_width, *XSHEET_WIDTHS.start());
+
+        std::fs::write(&path, "xsheet_width = 1\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.animation().xsheet_width, *XSHEET_WIDTHS.start());
+
+        std::fs::write(&path, "xsheet_width = 5000\n").unwrap();
+        let (settings, _) = Settings::load_from(Some(path));
+        assert_eq!(settings.animation().xsheet_width, *XSHEET_WIDTHS.end());
     }
 
     #[test]

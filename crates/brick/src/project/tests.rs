@@ -1078,3 +1078,71 @@ fn a_failed_capture_leaves_the_take_unchanged() {
     );
     assert!(frames(&project, take).is_empty());
 }
+
+#[test]
+fn xsheet_is_the_shots_and_round_trips_through_disk() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
+    // An empty X-sheet is left out of `shot.conf`.
+    assert!(!fs::read_to_string(&conf).unwrap().contains("xsheet"));
+
+    project.set_xsheet_length(shot, 36).unwrap();
+    project
+        .set_xsheet_cell(shot, 0, Column::Action, "reach for the cup")
+        .unwrap();
+    project
+        .set_xsheet_cell(shot, 11, Column::Dialogue, " M ")
+        .unwrap();
+    let text = fs::read_to_string(&conf).unwrap();
+    assert!(text.contains("[xsheet]\nlength = 36\n"), "{text}");
+    assert!(
+        text.contains("[[xsheet.rows]]\nframe = 12\ndialogue = \"M\"\n"),
+        "{text}"
+    );
+
+    // Every take of the shot shares it.
+    project.add_take(shot).unwrap();
+    project.add_take(shot).unwrap();
+
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    let xsheet = reopened.shot(shot).unwrap().xsheet();
+    assert_eq!(xsheet.length(), 36);
+    assert_eq!(xsheet.cell(0, Column::Action), "reach for the cup");
+    assert_eq!(xsheet.cell(11, Column::Dialogue), "M");
+    assert_eq!(xsheet.written(), 12);
+}
+
+#[test]
+fn xsheet_moves_with_its_shot() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("One").unwrap();
+    let two = project.add_scene("Two").unwrap();
+    let shot = project.add_shot(one, "Shot").unwrap();
+    project
+        .set_xsheet_cell(shot, 4, Column::Camera, "push in")
+        .unwrap();
+    let moved = project.move_shot_to(shot, two, 0).unwrap();
+    assert_eq!(
+        project
+            .shot(moved)
+            .unwrap()
+            .xsheet()
+            .cell(4, Column::Camera),
+        "push in"
+    );
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(
+        reopened
+            .shot(moved)
+            .unwrap()
+            .xsheet()
+            .cell(4, Column::Camera),
+        "push in"
+    );
+}
