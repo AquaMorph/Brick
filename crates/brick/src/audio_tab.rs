@@ -108,33 +108,12 @@ struct Edit {
 struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
-    /// The sound whose setting is being changed in one go, from pressing a
-    /// slider or field until it is let go or loses focus, so its changes
-    /// are one edit to undo.
-    open: Option<Item>,
 }
 
 impl History {
-    /// Records a change, adding it to the open one when it continues it.
-    fn record(&mut self, edit: Edit, continues: Option<Item>) {
-        self.redo.clear();
-        if let Some(item) = &continues
-            && self.open.as_ref() == Some(item)
-            && let Some(last) = self.undo.last_mut()
-            && last.trashed.is_empty()
-            && edit.trashed.is_empty()
-        {
-            last.after = edit.after;
-            if last.after == last.before {
-                // Back where it started: nothing to undo, and what follows
-                // is no part of the edit before.
-                self.undo.pop();
-                self.open = None;
-            }
-            return;
-        }
+    fn record(&mut self, edit: Edit) {
         self.undo.push(edit);
-        self.open = continues;
+        self.redo.clear();
     }
 }
 
@@ -202,6 +181,10 @@ pub struct AudioTab {
     reveal: bool,
     commands: Vec<Command>,
     history: History,
+    /// A sound's settings being changed in its details, from pressing a
+    /// slider or field until it is let go or typing in it ends, shown on
+    /// the timeline meanwhile and saved once then (AU6).
+    held: Option<Selection>,
     /// The shot's audio as the tab last left it, to notice what changed
     /// without it, such as an audio file done being added (AU14).
     known: Option<ShotAudio>,
@@ -226,6 +209,7 @@ impl Default for AudioTab {
             reveal: false,
             commands: Vec::new(),
             history: History::default(),
+            held: None,
             known: None,
         }
     }
@@ -330,11 +314,6 @@ impl AudioTab {
                 ..Self::default()
             };
         }
-        // A slider or field is changed in one go until it is let go or
-        // loses focus (AU14).
-        if !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused() {
-            self.history.open = None;
-        }
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
@@ -350,10 +329,12 @@ impl AudioTab {
             _ => true,
         });
         let fps = project.frame_rate().fps();
-        let audio = project
+        let saved = project
             .shot(id)
             .map(|s| s.audio().clone())
             .unwrap_or_default();
+        // What the shot has, with the settings held in the details.
+        let audio = self.holding(&saved);
         let lanes = lanes_of(&audio, media, fps);
         let span = Span {
             end: frames_of(media.mix().end(), fps),
@@ -406,18 +387,23 @@ impl AudioTab {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
                 }
             });
+        // Held settings are saved once the slider or field is let go, or
+        // typing in it ends, as one change (AU6, AU14).
+        let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
+        if letting_go && let Some(held) = self.held.take() {
+            changes.insert(
+                0,
+                match held {
+                    Selection::Clip(clip) => Change::Clip(clip),
+                    Selection::Reference(reference) => Change::Reference(reference),
+                },
+            );
+        }
         let mut trashed = Vec::new();
-        let mut continues = None;
         for change in changes {
             let result = match change {
-                Change::Clip(clip) => {
-                    continues = Some(Item::Clip(clip.file.clone()));
-                    project.set_audio_clip(id, clip)
-                }
-                Change::Reference(reference) => {
-                    continues = Some(Item::Reference);
-                    project.set_reference_settings(id, reference)
-                }
+                Change::Clip(clip) => project.set_audio_clip(id, clip),
+                Change::Reference(reference) => project.set_reference_settings(id, reference),
                 Change::RemoveClip(file) => {
                     self.selected = None;
                     project
@@ -436,19 +422,41 @@ impl AudioTab {
             }
         }
         let after = project.shot(id).map(|s| s.audio().clone());
-        if let Some(after) = after.filter(|after| *after != audio) {
-            // A removal is a change of its own.
-            let continues = continues.filter(|_| trashed.is_empty());
-            self.history.record(
-                Edit {
-                    before: audio,
-                    after: after.clone(),
-                    trashed,
-                },
-                continues,
-            );
+        if let Some(after) = after.filter(|after| *after != saved) {
+            self.history.record(Edit {
+                before: saved,
+                after: after.clone(),
+                trashed,
+            });
             self.known = Some(after);
         }
+    }
+
+    /// `saved` with the settings held in the details, while the shot still
+    /// has their sound (AU6).
+    fn holding(&mut self, saved: &ShotAudio) -> ShotAudio {
+        let mut audio = saved.clone();
+        let held = match self.held.take() {
+            Some(Selection::Clip(clip)) => audio
+                .clips
+                .iter_mut()
+                .find(|c| c.file == clip.file)
+                .map(|slot| {
+                    *slot = clip.clone();
+                    Selection::Clip(clip)
+                }),
+            Some(Selection::Reference(reference)) => audio
+                .reference
+                .as_mut()
+                .filter(|r| r.file == reference.file)
+                .map(|slot| {
+                    *slot = reference.clone();
+                    Selection::Reference(reference)
+                }),
+            None => None,
+        };
+        self.held = held;
+        audio
     }
 
     /// Records what changed in the shot's audio since the tab last left it,
@@ -477,14 +485,11 @@ impl AudioTab {
                 .is_some_and(|r| r.file == reference.file)
         });
         if clips_kept && reference_kept {
-            self.history.record(
-                Edit {
-                    before: known,
-                    after: current,
-                    trashed: Vec::new(),
-                },
-                None,
-            );
+            self.history.record(Edit {
+                before: known,
+                after: current,
+                trashed: Vec::new(),
+            });
         } else {
             self.history = History::default();
         }
@@ -535,7 +540,7 @@ impl AudioTab {
             return Err(t!("error-audio-history-out-of-date"));
         }
         self.drag = None;
-        self.history.open = None;
+        self.held = None;
         edit.trashed = project
             .restore_audio(id, to.clone(), &mut edit.trashed)
             .map_err(|e| e.to_string())?;
@@ -1005,7 +1010,7 @@ impl AudioTab {
                         volume_field(ui, &mut edited.volume, true);
                     });
                 if edited != clip {
-                    changes.push(Change::Clip(edited));
+                    self.held = Some(Selection::Clip(edited));
                 }
                 ui.add_space(12.0);
                 if theme::destructive_button(
@@ -1064,7 +1069,7 @@ impl AudioTab {
                     _ => {}
                 }
                 if edited != reference {
-                    changes.push(Change::Reference(edited));
+                    self.held = Some(Selection::Reference(edited));
                 }
                 ui.add_space(12.0);
                 if theme::destructive_button(
@@ -1537,6 +1542,7 @@ impl AudioTab {
 }
 
 /// What is selected, as the shot has it now.
+#[derive(Debug, Clone, PartialEq)]
 enum Selection {
     Clip(Clip),
     Reference(Reference),
@@ -1887,49 +1893,39 @@ mod tests {
         }
     }
 
-    fn edit(before: u16, after: u16) -> Edit {
-        Edit {
-            before: with_clip(before),
-            after: with_clip(after),
-            trashed: Vec::new(),
-        }
-    }
-
     #[test]
-    fn a_slider_moved_in_one_go_is_one_change() {
-        let clip = || Some(Item::Clip("line.wav".into()));
-        let mut history = History::default();
-        history.record(edit(100, 110), clip());
-        history.record(edit(110, 120), clip());
-        history.record(edit(120, 130), clip());
-        assert_eq!(history.undo.len(), 1);
-        assert_eq!(history.undo[0].before, with_clip(100));
-        assert_eq!(history.undo[0].after, with_clip(130));
-        // Let go, the next change is one of its own.
-        history.open = None;
-        history.record(edit(130, 140), clip());
-        assert_eq!(history.undo.len(), 2);
-        // Another sound's change is too.
-        history.record(edit(140, 150), Some(Item::Reference));
-        assert_eq!(history.undo.len(), 3);
-        // A change recording anew forgets what was undone.
-        history.redo.push(edit(150, 160));
-        history.record(edit(150, 160), None);
-        assert!(history.redo.is_empty());
-    }
-
-    #[test]
-    fn a_slider_moved_back_leaves_nothing_to_undo() {
-        let clip = || Some(Item::Clip("line.wav".into()));
-        let mut history = History::default();
-        history.record(edit(90, 100), None);
-        history.record(edit(100, 120), clip());
-        history.record(edit(120, 100), clip());
-        assert_eq!(history.undo.len(), 1);
-        // Moved on again, it doesn't join the change before.
-        history.record(edit(100, 110), clip());
-        assert_eq!(history.undo.len(), 2);
-        assert_eq!(history.undo[0].after, with_clip(100));
+    fn held_settings_show_until_saved() {
+        let saved = with_clip(100);
+        let mut tab = AudioTab {
+            held: Some(Selection::Clip(Clip {
+                frame: 9,
+                ..with_clip(150).clips[0].clone()
+            })),
+            ..AudioTab::default()
+        };
+        let shown = tab.holding(&saved);
+        assert_eq!((shown.clips[0].frame, shown.clips[0].volume), (9, 150));
+        assert!(tab.held.is_some());
+        // Gone from the shot, as by undoing its adding, they are dropped.
+        assert_eq!(tab.holding(&ShotAudio::default()), ShotAudio::default());
+        assert!(tab.held.is_none());
+        let reference = Reference {
+            file: "walk.mp4".into(),
+            frame: 1,
+            audio: true,
+            volume: 100,
+        };
+        tab.held = Some(Selection::Reference(Reference {
+            file: "run.mp4".into(),
+            ..reference.clone()
+        }));
+        let saved = ShotAudio {
+            reference: Some(reference),
+            clips: Vec::new(),
+        };
+        // A video replaced since is not given the settings.
+        assert_eq!(tab.holding(&saved), saved);
+        assert!(tab.held.is_none());
     }
 
     #[test]
