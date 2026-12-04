@@ -3,7 +3,7 @@
 //! shown where they would play (EX11, EX12).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -689,6 +689,7 @@ impl Preview {
         }
         let tile_width = (area.height() * 1.5).max(8.0);
         let count = (area.width() / tile_width).ceil() as usize;
+        let frames_per_tile = len.div_ceil(count.max(1));
         let painter = painter.with_clip_rect(painter.clip_rect().intersect(area));
         for tile in 0..count {
             let left = area.left() + tile as f32 * tile_width;
@@ -698,24 +699,38 @@ impl Preview {
                 continue;
             };
             let path = project.frame_path(take, number, Resolution::Low);
-            let key = Key {
-                path: path.clone(),
-                size: Size::Thumb,
-            };
             let cell = Rect::from_min_size(
                 Pos2::new(left, area.top()),
                 Vec2::new(tile_width, area.height()),
             );
-            if let Some(texture) = self.frames.ready(&key) {
+            // Until the tile's own frame is decoded it shows the nearest one
+            // that is, which is kept, so resizing the strip, which moves
+            // which frame each tile shows, does not blank the tiles.
+            let shown = self.thumb(&path).map(|t| (t, None)).or_else(|| {
+                near(offset, len, frames_per_tile).find_map(|offset| {
+                    let number = *numbers.get(offset)?;
+                    let path = project.frame_path(take, number, Resolution::Low);
+                    self.thumb(&path).map(|t| (t, Some(path)))
+                })
+            });
+            if let Some((texture, fallback)) = shown {
                 painter.image(
                     texture.id(),
                     cell,
                     cover(texture.aspect_ratio(), 1.5),
                     Color32::WHITE,
                 );
+                thumbs.extend(fallback);
             }
             thumbs.push(path);
         }
+    }
+
+    fn thumb(&self, path: &Path) -> Option<&egui::TextureHandle> {
+        self.frames.ready(&Key {
+            path: path.to_path_buf(),
+            size: Size::Thumb,
+        })
     }
 }
 
@@ -734,6 +749,15 @@ fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
                 (d > 0).then(|| index.checked_sub(d)).flatten(),
             ]
         })
+        .flatten()
+        .filter(move |i| *i < len)
+}
+
+/// The offsets within `reach` of `offset` in a take of `len` frames, nearest
+/// first, `offset` left out.
+fn near(offset: usize, len: usize, reach: usize) -> impl Iterator<Item = usize> {
+    (1..=reach)
+        .flat_map(move |d| [offset.checked_sub(d), offset.checked_add(d)])
         .flatten()
         .filter(move |i| *i < len)
 }
@@ -1287,6 +1311,12 @@ mod tests {
         assert_eq!(around(0, 2).collect::<Vec<_>>(), [0, 1]);
         assert!(ahead(1) >= 8);
         assert_eq!(ahead(24), 36);
+    }
+
+    #[test]
+    fn stand_ins_for_a_thumbnail_are_its_nearest_frames_in_the_take() {
+        assert_eq!(near(3, 10, 2).collect::<Vec<_>>(), [2, 4, 1, 5]);
+        assert_eq!(near(0, 3, 4).collect::<Vec<_>>(), [1, 2]);
     }
 
     #[test]
