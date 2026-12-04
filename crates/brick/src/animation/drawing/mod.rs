@@ -206,7 +206,11 @@ impl DrawingView {
 impl AnimationTab {
     /// The shot's drawings as they are shown: as being changed, or as
     /// saved.
-    fn drawings<'a>(&'a self, project: &'a Project, take: TakeId) -> Option<&'a Drawings> {
+    pub(super) fn drawings<'a>(
+        &'a self,
+        project: &'a Project,
+        take: TakeId,
+    ) -> Option<&'a Drawings> {
         match &self.drawing.pending {
             Some(pending) => Some(pending),
             None => project.shot(take.shot_id()).map(|s| s.drawings()),
@@ -215,7 +219,11 @@ impl AnimationTab {
 
     /// The shot's drawings, to change. The change is saved once the pointer
     /// is let go (`save_drawings`).
-    fn drawings_mut(&mut self, project: &Project, take: TakeId) -> Option<&mut Drawings> {
+    pub(super) fn drawings_mut(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+    ) -> Option<&mut Drawings> {
         if self.drawing.pending.is_none() {
             let saved = project.shot(take.shot_id())?.drawings().clone();
             self.drawing.pending = Some(saved);

@@ -116,7 +116,8 @@ impl AnimationTab {
     /// the center of the window, and the live view overlay and capture button
     /// (AT14). Buttons queue the same commands as their shortcuts.
     /// `muted` says whether playback is heard, when the shot has audio
-    /// (AU8).
+    /// (AU8). `drawings` is whether the shot's drawings show, when it has
+    /// them to show, which its toggle in the bar changes (AT29).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn transport(
         &mut self,
@@ -127,6 +128,7 @@ impl AnimationTab {
         cameras: &Cameras,
         expanded: bool,
         guides: &mut Guides,
+        drawings: &mut Option<bool>,
         muted: Option<bool>,
     ) {
         let bar = ui.max_rect();
@@ -154,7 +156,7 @@ impl AnimationTab {
                 egui::UiBuilder::new()
                     .max_rect(bar)
                     .layout(Layout::right_to_left(Align::Center)),
-                |ui| self.capture_controls(ui, cameras, expanded, guides, &mut command),
+                |ui| self.capture_controls(ui, cameras, expanded, guides, drawings, &mut command),
             )
             .response
             .rect
@@ -202,16 +204,17 @@ impl AnimationTab {
         }
     }
 
-    /// The guides and the live view overlay, onion skinning or the
-    /// difference view, each with its menu, the capture button, and the
-    /// button collapsing or expanding the timeline, at the right of the
-    /// transport bar (AT2, AT8, AT14, AT17, AT18, AT20).
+    /// The drawings' toggle, the guides and the live view overlay, onion
+    /// skinning or the difference view, each with its menu, the capture
+    /// button, and the button collapsing or expanding the timeline, at the
+    /// right of the transport bar (AT2, AT8, AT14, AT17, AT18, AT20, AT29).
     fn capture_controls(
         &mut self,
         ui: &mut egui::Ui,
         cameras: &Cameras,
         expanded: bool,
         guides: &mut Guides,
+        drawings: &mut Option<bool>,
         command: &mut Option<Command>,
     ) {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -293,6 +296,21 @@ impl AnimationTab {
         // overlay's.
         let hint = keymap::hint(ui.ctx(), Command::Guides, t!("anim-guides-hint"));
         self.guides.ui(ui, guides, hint);
+
+        // The toggle showing or hiding all the shot's drawings, the same
+        // switch as the drawing panel's (AT29).
+        if let Some(shown) = drawings {
+            ui.add_space(4.0);
+            let (icon, hint) = if *shown {
+                (Icon::Eye, t!("drawing-hide-all-hint"))
+            } else {
+                (Icon::EyeClosed, t!("drawing-show-all-hint"))
+            };
+            let toggle = ToolButton::icon_text(icon, t!("drawing-list")).toggle(*shown);
+            if ui.add(toggle).on_hover_text(hint).clicked() {
+                *shown = !*shown;
+            }
+        }
     }
 
     /// The menu of the toggle for playing only the last frames: how many it

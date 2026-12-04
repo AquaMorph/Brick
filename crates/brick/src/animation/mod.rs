@@ -516,6 +516,9 @@ impl AnimationTab {
         // (AT20).
         let saved = project.guides();
         let mut guides = saved;
+        // The transport bar can show or hide the drawings too (AT29).
+        let drawings_saved = self.drawings(project, take).map(|d| !d.hidden);
+        let mut drawings_shown = drawings_saved;
         let has_audio = !media.mix().is_empty();
         egui::Panel::bottom("animation_transport")
             .resizable(false)
@@ -532,9 +535,16 @@ impl AnimationTab {
                     cameras,
                     !remembered.timeline_collapsed,
                     &mut guides,
+                    &mut drawings_shown,
                     muted,
                 )
             });
+        if drawings_shown != drawings_saved
+            && let Some(shown) = drawings_shown
+            && let Some(drawings) = self.drawings_mut(project, take)
+        {
+            drawings.hidden = !shown;
+        }
         if guides != saved
             && let Err(e) = project.set_guides(guides)
         {
