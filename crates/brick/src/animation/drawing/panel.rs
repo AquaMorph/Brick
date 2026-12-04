@@ -265,7 +265,7 @@ impl AnimationTab {
             });
     }
 
-    /// The tools, one picked at a time, and what the picked one does.
+    /// The tools, one picked at a time.
     fn drawing_tools(&mut self, ui: &mut egui::Ui) {
         let tools = [
             (
@@ -293,15 +293,11 @@ impl AnimationTab {
                 t!("drawing-tool-curve-hint"),
             ),
         ];
-        let mut picked_hint = String::new();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let width = ((ui.available_width() - 6.0) / tools.len() as f32).floor();
             for (tool, icon, label, hint) in tools {
                 let on = self.drawing.tool == tool;
-                if on {
-                    picked_hint.clone_from(&hint);
-                }
                 let button = ToolButton::icon_text(icon, label)
                     .min_width(width)
                     .toggle(on);
@@ -311,7 +307,6 @@ impl AnimationTab {
                 }
             }
         });
-        ui.add(egui::Label::new(dim(picked_hint).size(11.0)).wrap());
     }
 
     /// The color and width of the selected drawing's line, and of new
