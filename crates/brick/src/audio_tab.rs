@@ -3,6 +3,7 @@
 //! them, a preview of the reference video at the playhead, and undo for
 //! changes to them (W8, AU1-AU7, AU12-AU14).
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -298,9 +299,14 @@ impl AudioTab {
             .active()
             .map(|take| take.shot_id())
             .and_then(|id| Some((id, project.shot(id)?.key())));
+        let tab = ui.max_rect();
+        let dropped = dropped_files(ui.ctx());
         let Some((id, key)) = active else {
             self.shot = None;
             self.stop();
+            if !dropped.is_empty() {
+                errors.push(t!("error-drop-no-take"));
+            }
             ui.centered_and_justified(|ui| {
                 ui.label(dim(t!("audio-no-take")).size(16.0));
             });
@@ -315,6 +321,7 @@ impl AudioTab {
             };
         }
         self.catch_up(project, id);
+        self.take_drops(dropped, project, media, key, errors);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
         commands.retain(|command| match command {
@@ -387,6 +394,7 @@ impl AudioTab {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
                 }
             });
+        drop_overlay(ui.ctx(), tab, self.playhead);
         // Held settings are saved once the slider or field is let go, or
         // typing in it ends, as one change (AU6, AU14).
         let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
@@ -429,6 +437,38 @@ impl AudioTab {
                 trashed,
             });
             self.known = Some(after);
+        }
+    }
+
+    /// Adds the files dropped on the tab: audio files starting on the frame
+    /// of the playhead, as Add Audio does, and a video as the reference
+    /// video (AU2, AU4).
+    fn take_drops(
+        &mut self,
+        dropped: Vec<PathBuf>,
+        project: &Project,
+        media: &mut ShotMedia,
+        key: ShotKey,
+        errors: &mut Vec<String>,
+    ) {
+        if dropped.is_empty() {
+            return;
+        }
+        let drops = Drops::sort(dropped);
+        for path in &drops.other {
+            errors.push(t!("error-drop-not-audio", file = file_name(path)));
+        }
+        match drops.videos.as_slice() {
+            [] => {}
+            [video] => {
+                media.import_video(project, key, video.clone());
+                self.selected = Some(Item::Reference);
+            }
+            _ => errors.push(t!("error-drop-videos")),
+        }
+        if !drops.audio.is_empty() {
+            let frame = i32::try_from(self.playhead + 1).unwrap_or(1);
+            media.import_audio(project, key, drops.audio, frame);
         }
     }
 
@@ -1558,6 +1598,84 @@ impl Item {
     }
 }
 
+/// Files dropped on the tab, by what they are added as (AU2, AU4).
+#[derive(Debug, Default, PartialEq)]
+struct Drops {
+    audio: Vec<PathBuf>,
+    videos: Vec<PathBuf>,
+    /// Neither, such as a folder or an image.
+    other: Vec<PathBuf>,
+}
+
+impl Drops {
+    /// Sorts files by their extension, as the file pickers offer them.
+    fn sort(paths: Vec<PathBuf>) -> Self {
+        let mut drops = Self::default();
+        for path in paths {
+            let extension = path
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let list = if path.is_dir() {
+                &mut drops.other
+            } else if AUDIO_EXTENSIONS.contains(&extension.as_str()) {
+                &mut drops.audio
+            } else if VIDEO_EXTENSIONS.contains(&extension.as_str()) {
+                &mut drops.videos
+            } else {
+                &mut drops.other
+            };
+            list.push(path);
+        }
+        drops
+    }
+}
+
+/// The files dropped on the window this frame.
+fn dropped_files(ctx: &egui::Context) -> Vec<PathBuf> {
+    ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .map(|file| file.path().to_owned())
+            .collect()
+    })
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+/// While files are dragged over the window, says over the tab what
+/// dropping them does (AU2).
+fn drop_overlay(ctx: &egui::Context, tab: Rect, playhead: usize) {
+    if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("audio_drop"),
+    ));
+    let area = tab.shrink(8.0);
+    painter.rect_filled(area, 6.0, theme::background().gamma_multiply(0.85));
+    painter.rect_stroke(
+        area,
+        6.0,
+        Stroke::new(2.0, theme::brick_hover()),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        area.center(),
+        Align2::CENTER_CENTER,
+        t!("audio-drop", frame = playhead + 1),
+        FontId::proportional(16.0),
+        theme::text(),
+    );
+}
+
 /// The sound a change from `from` to `to` changed, if `to` still has it:
 /// the reference video, or else the first audio file changed.
 fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
@@ -1951,6 +2069,27 @@ mod tests {
         assert_eq!(changed(&moved, &before), Some(Item::Reference));
         // Nothing to select once it is gone.
         assert_eq!(changed(&moved, &ShotAudio::default()), None);
+    }
+
+    #[test]
+    fn dropped_files_are_sorted_by_what_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("takes.wav");
+        std::fs::create_dir(&folder).unwrap();
+        let paths: Vec<PathBuf> = ["line.WAV", "song.m4a", "walk.MOV", "notes.txt", "readme"]
+            .into_iter()
+            .map(PathBuf::from)
+            .chain([folder.clone()])
+            .collect();
+        assert_eq!(
+            Drops::sort(paths),
+            Drops {
+                audio: vec!["line.WAV".into(), "song.m4a".into()],
+                videos: vec!["walk.MOV".into()],
+                // A folder is never added, whatever its name.
+                other: vec!["notes.txt".into(), "readme".into(), folder],
+            }
+        );
     }
 
     #[test]

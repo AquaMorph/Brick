@@ -828,11 +828,15 @@ error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take was changed in a way the history does not know about.
 error-audio-history-out-of-date = the shot's audio was changed in a way the history does not know about.
+error-drop-no-take = Make a take active on the Direct tab to add audio to its shot.
+error-drop-not-audio = Not added: { $file } is not an audio file or a video.
+error-drop-videos = No video was added: a shot has one reference video, so drop one at a time.
 
 ## Audio tab (AU1-AU14)
 
 audio-no-take = Make a take active on the Direct tab to add audio to its shot.
-audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to.
+audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to, or drop them here.
+audio-drop = Drop audio files to add them at frame { $frame }, or a video to animate to
 audio-add = Add Audio…
 audio-undo = Undo
 audio-redo = Redo
