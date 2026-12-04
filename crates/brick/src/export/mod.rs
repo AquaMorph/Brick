@@ -2,7 +2,9 @@
 //! sequence (W6, EX1-EX10), with a preview of what is exported and how
 //! much room it takes (EX11-EX13).
 //!
-//! The tab only reads the project (EX5).
+//! Exporting only reads the project (EX5). The one change the tab asks for
+//! is which take of a shot is chosen (EX14), done by the rest of the
+//! program through an [`Action`].
 
 mod estimate;
 mod preview;
@@ -14,14 +16,22 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
 use crate::direct::{dim, format_duration, panel_frame, section_title};
-use crate::project::{Project, ShotId};
+use crate::project::{Project, Shot, ShotId, TakeId};
 use crate::theme;
 
 use estimate::{Estimate, Size, format_bytes};
 use preview::Preview;
-use sequence::{Format, Job, Options, Outcome, Plan, Scope};
+use sequence::{Format, Job, Options, Outcome, Part, Plan, Scope};
 
-pub use preview::Action;
+/// What the tab asks of the rest of the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Show a shot on the Direct tab, to choose its take there (EX12).
+    ShowShot(ShotId),
+    /// Mark a take as the shot's chosen take, or clear it with `None`
+    /// (DT6, EX14).
+    SetChosen(ShotId, Option<u32>),
+}
 
 /// Heights frames can be scaled down to (EX4, EX10).
 const HEIGHTS: [u32; 5] = [2160, 1440, 1080, 720, 480];
@@ -67,7 +77,9 @@ impl ExportTab {
             .default_size(300.0)
             .min_size(240.0)
             .frame(panel_frame())
-            .show(ui, |ui| self.tree(ui, project));
+            .show(ui, |ui| {
+                action = self.tree(ui, project);
+            });
 
         let plan = Plan::new(project, self.scope);
         egui::Panel::right("export_settings")
@@ -79,8 +91,10 @@ impl ExportTab {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        if let Some(shot) = self.summary(ui, project, &plan) {
-                            action = Some(Action::ShowShot(shot));
+                        self.summary(ui, project, &plan);
+                        ui.add_space(24.0);
+                        if let Some(asked) = self.takes(ui, project, &plan) {
+                            action = Some(asked);
                         }
                         ui.add_space(24.0);
                         self.settings(ui, project);
@@ -148,7 +162,9 @@ impl ExportTab {
 
     // What is exported (EX2, EX7)
 
-    fn tree(&mut self, ui: &mut egui::Ui, project: &Project) {
+    /// Returns a take chosen or cleared from a take's menu (EX14).
+    fn tree(&mut self, ui: &mut egui::Ui, project: &Project) -> Option<Action> {
+        let mut action = None;
         ui.label(section_title(&t!("export-what")));
         ui.add_space(8.0);
         egui::ScrollArea::vertical()
@@ -161,12 +177,12 @@ impl ExportTab {
                         .right_text(right)
                         .truncate()
                         .min_size(Vec2::new(width, 28.0));
-                    ui.add(button).clicked()
+                    ui.add(button)
                 };
 
                 let film = RichText::new(t!("export-film")).strong();
                 let scenes = dim(t!("count-scenes", count = project.scenes().len()));
-                if row(ui, self.scope == Scope::Film, film, scenes) {
+                if row(ui, self.scope == Scope::Film, film, scenes).clicked() {
                     self.select(Scope::Film);
                 }
                 ui.add_space(6.0);
@@ -176,7 +192,7 @@ impl ExportTab {
                         RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
                     let shots = dim(t!("count-shots", count = scene.shots().len()));
                     let selected = self.scope == Scope::Scene(scene_index);
-                    if row(ui, selected, label, shots) {
+                    if row(ui, selected, label, shots).clicked() {
                         self.select(Scope::Scene(scene_index));
                     }
                     for (shot_index, shot) in scene.shots().iter().enumerate() {
@@ -196,7 +212,7 @@ impl ExportTab {
                                 .size(11.0)
                                 .color(theme::brick_hover()),
                         };
-                        if row(ui, self.scope == Scope::Shot(id), label, right) {
+                        if row(ui, self.scope == Scope::Shot(id), label, right).clicked() {
                             self.select(Scope::Shot(id));
                         }
                         for take in shot.takes() {
@@ -212,14 +228,23 @@ impl ExportTab {
                             } else {
                                 dim(t!("count-frames", count = take.frames().len()))
                             };
-                            if row(ui, self.scope == Scope::Take(take_id), label, right) {
+                            let response =
+                                row(ui, self.scope == Scope::Take(take_id), label, right);
+                            if response.clicked() {
                                 self.select(Scope::Take(take_id));
                             }
+                            response.context_menu(|ui| {
+                                if let Some(asked) = chosen_button(ui, shot, take_id) {
+                                    action = Some(asked);
+                                    ui.close();
+                                }
+                            });
                         }
                     }
                     ui.add_space(6.0);
                 }
             });
+        action
     }
 
     fn select(&mut self, scope: Scope) {
@@ -227,9 +252,8 @@ impl ExportTab {
         self.finished = None;
     }
 
-    /// What is exported and how long it plays. Returns a shot left out that
-    /// was clicked, to choose its take (EX12).
-    fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) -> Option<ShotId> {
+    /// What is exported and how long it plays (EX7, EX13).
+    fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
         ui.label(section_title(&t!("export-title")));
         let title = match self.scope {
             Scope::Film => t!("export-film"),
@@ -268,34 +292,68 @@ impl ExportTab {
         };
         stat(ui, &t!("export-size"), &size);
 
-        let mut clicked = None;
         if !plan.skipped.is_empty() {
             ui.add_space(12.0);
             ui.label(
                 RichText::new(t!("export-skipped", count = plan.skipped.len()))
                     .color(theme::brick_hover()),
             );
-            for &id in &plan.skipped {
-                let label = format!(
-                    "{}.{}   {}",
-                    id.scene + 1,
-                    id.shot + 1,
-                    shot_name(project, id)
-                );
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
+        }
+    }
+
+    // Which take of each shot is exported (EX14)
+
+    /// The chosen take of each shot in what is exported, which can be
+    /// changed here, or for a single take, a button to choose it. Returns a
+    /// take chosen or a shot whose name was clicked.
+    fn takes(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) -> Option<Action> {
+        ui.label(section_title(&t!("export-takes")));
+        ui.add_space(4.0);
+        if let Scope::Take(id) = self.scope {
+            let shot = project.shot(id.shot_id())?;
+            let action = chosen_button(ui, shot, id);
+            ui.label(dim(t!("direct-chosen-hint")));
+            return action;
+        }
+
+        let mut action = None;
+        let shots = plan.parts.iter().map(|part| match *part {
+            Part::Take { take, .. } => take.shot_id(),
+            Part::Missing(id) => id,
+        });
+        for id in shots {
+            let Some(shot) = project.shot(id) else {
+                continue;
+            };
+            ui.horizontal(|ui| {
+                let name = format!("{}.{}   {}", id.scene + 1, id.shot + 1, shot.name());
+                let name = match shot.chosen_take() {
+                    Some(_) => RichText::new(name),
+                    None => RichText::new(name).color(theme::brick_hover()),
+                };
+                let combo_width = 170.0;
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - combo_width - 8.0).max(0.0));
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    let link = egui::Link::new(name);
                     if ui
-                        .link(label)
+                        .add(link)
                         .on_hover_text(t!("export-skipped-link-hint"))
                         .clicked()
                     {
-                        clicked = Some(id);
+                        action = Some(Action::ShowShot(id));
                     }
                 });
-            }
-            ui.label(dim(t!("export-skipped-hint")));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(take) = take_picker(ui, id, shot, combo_width) {
+                        action = Some(Action::SetChosen(id, take));
+                    }
+                });
+            });
         }
-        clicked
+        ui.add_space(4.0);
+        ui.label(dim(t!("export-takes-hint")));
+        action
     }
 
     // How and where frames are written (EX1, EX4, EX10)
@@ -504,6 +562,52 @@ fn progress(ctx: &egui::Context, job: &Job) {
             }
         });
     });
+}
+
+/// Marks `id` as its shot's chosen take, or clears it if it is (DT6).
+fn chosen_button(ui: &mut egui::Ui, shot: &Shot, id: TakeId) -> Option<Action> {
+    let is_chosen = shot.chosen_take() == Some(id.take);
+    let label = if is_chosen {
+        t!("direct-clear-chosen")
+    } else {
+        t!("direct-mark-chosen")
+    };
+    ui.button(label)
+        .clicked()
+        .then(|| Action::SetChosen(id.shot_id(), (!is_chosen).then_some(id.take)))
+}
+
+/// Picks the chosen take of a shot, or none. Returns the take picked when
+/// it differs from the chosen one.
+fn take_picker(ui: &mut egui::Ui, id: ShotId, shot: &Shot, width: f32) -> Option<Option<u32>> {
+    let label = |take: Option<u32>| match take {
+        Some(number) => t!("take-name", number = number),
+        None => t!("export-no-chosen-option"),
+    };
+    let chosen = shot.chosen_take();
+    if shot.takes().is_empty() {
+        ui.add_enabled(
+            false,
+            egui::Button::new(t!("export-no-takes")).min_size(Vec2::new(width, 0.0)),
+        );
+        return None;
+    }
+    let mut picked = chosen;
+    egui::ComboBox::from_id_salt(("export_take", id.scene, id.shot))
+        .selected_text(label(chosen))
+        .width(width)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut picked, None, label(None));
+            for take in shot.takes() {
+                let text = format!(
+                    "{}   {}",
+                    label(Some(take.number())),
+                    t!("count-frames", count = take.frames().len())
+                );
+                ui.selectable_value(&mut picked, Some(take.number()), text);
+            }
+        });
+    (picked != chosen).then_some(picked)
 }
 
 fn shot_name(project: &Project, id: ShotId) -> String {

@@ -472,10 +472,13 @@ export-chosen-explanation = The chosen take of each shot is exported.
 export-take-explanation = Only this take is exported, whether or not it is the chosen take.
 export-frames = Frames
 export-skipped = { $count ->
-    [one] This shot has no chosen take and is left out:
-   *[other] These { $count } shots have no chosen take and are left out:
+    [one] This shot has no chosen take and is left out.
+   *[other] These { $count } shots have no chosen take and are left out.
 }
-export-skipped-hint = Click a shot to choose its take on the Direct tab.
+export-takes = Takes
+export-takes-hint = Pick the take of each shot to export. It becomes the shot's chosen take. Click a shot to see it on the Direct tab.
+export-no-chosen-option = No chosen take
+export-no-takes = No takes yet
 export-skipped-link-hint = Show this shot on the Direct tab
 export-format = Format
 export-format-original = Original files, unchanged

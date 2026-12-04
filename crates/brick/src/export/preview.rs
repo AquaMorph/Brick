@@ -26,6 +26,7 @@ use crate::media;
 use crate::project::{Preview as Resolution, Project, ShotId, TakeId};
 use crate::theme;
 
+use super::Action;
 use super::sequence::{Part, Plan, Scope};
 
 /// Longest side of a filmstrip thumbnail, in pixels.
@@ -74,13 +75,6 @@ impl CacheKey for Key {
             Size::Play => PLAY_SIDE,
         }
     }
-}
-
-/// What the preview asks of the rest of the program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    /// Show a shot on the Direct tab, to choose its take (EX12).
-    ShowShot(ShotId),
 }
 
 /// Playback of the preview.

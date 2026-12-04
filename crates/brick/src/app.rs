@@ -1056,6 +1056,12 @@ impl BrickApp {
                     self.direct.show_shot(project, shot, &mut self.errors);
                     self.tab = Tab::Direct;
                 }
+                // A take chosen on the Export tab (EX14).
+                Some(export::Action::SetChosen(shot, take)) => {
+                    if let Err(e) = project.set_chosen_take(shot, take) {
+                        self.errors.push(e.to_string());
+                    }
+                }
                 None => {}
             },
         }
