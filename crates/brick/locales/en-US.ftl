@@ -863,6 +863,7 @@ audio-lane-hint = Drag to change the frame it starts on
 audio-starts-on = Starts on frame { $frame }
 audio-reference-lane = Reference video · { $file }
 audio-mix = Mix
+audio-mix-hint = All the sounds below mixed together, as the shot plays them. Click to move the playhead
 audio-take-end = Take: { $count ->
     [one] 1 frame
    *[other] { $count } frames

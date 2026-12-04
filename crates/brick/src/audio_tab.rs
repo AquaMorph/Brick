@@ -23,8 +23,11 @@ use crate::theme;
 /// frames and the playhead's frame in its lower half.
 const RULER_HEIGHT: f32 = 34.0;
 
-/// Height of a lane: the reference video, an audio file, or the mix.
+/// Height of a lane: the reference video or an audio file.
 const LANE_HEIGHT: f32 = 58.0;
+
+/// Height of the mix's band, pinned under the ruler.
+const MIX_HEIGHT: f32 = 52.0;
 
 /// Space between lanes.
 const LANE_GAP: f32 = 6.0;
@@ -854,9 +857,9 @@ impl AudioTab {
         }
     }
 
-    /// The ruler, a lane for the reference video and for each audio file,
-    /// and the mix's waveform, with the playhead across them (AU3, AU7,
-    /// AU13).
+    /// The ruler, the mix's waveform pinned under it, and a lane for the
+    /// reference video and for each audio file, with the playhead across
+    /// them (AU3, AU7, AU13).
     #[allow(clippy::too_many_arguments)]
     fn lanes(
         &mut self,
@@ -882,7 +885,8 @@ impl AudioTab {
             }
         }
         let zoom = self.zoom;
-        let height = RULER_HEIGHT + (lanes.len() + 1) as f32 * (LANE_HEIGHT + LANE_GAP);
+        let height =
+            RULER_HEIGHT + MIX_HEIGHT + LANE_GAP + lanes.len() as f32 * (LANE_HEIGHT + LANE_GAP);
         let width = reach as f32 * zoom;
 
         theme::scroll_bars(ui);
@@ -911,7 +915,7 @@ impl AudioTab {
             );
             self.scrub_with(ui, &background, left);
 
-            let mut top = below.top() + LANE_GAP;
+            let mut top = below.top() + MIX_HEIGHT + LANE_GAP;
             for (item, frame, len) in lanes {
                 let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
                 self.sound_lane(
@@ -919,8 +923,13 @@ impl AudioTab {
                 );
                 top += LANE_HEIGHT + LANE_GAP;
             }
-            let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
-            mix_lane(ui, lane, media.waveform(), fps, zoom, left);
+            // The mix stays under the ruler as the lanes scroll under it,
+            // over them, so a lane hidden there can't be dragged.
+            let mix = Rect::from_min_size(
+                Pos2::new(left, area.top().max(clip.top()) + RULER_HEIGHT),
+                Vec2::new(width, MIX_HEIGHT),
+            );
+            self.mix_band(ui, mix, media.waveform(), fps, left);
 
             // Where the take's frames end and the planned length, from the
             // X-sheet (AT23).
@@ -1228,6 +1237,78 @@ impl AudioTab {
             .on_hover_cursor(cursor)
             .on_hover_text(t!("audio-lane-hint"));
     }
+
+    /// The mix's waveform (AU7), on a band of its own across the timeline
+    /// rather than a bar, set apart from the lanes: it follows the sounds
+    /// rather than being moved itself. Pressing or dragging on it
+    /// moves the playhead, as on the ruler.
+    fn mix_band(
+        &mut self,
+        ui: &mut egui::Ui,
+        band: Rect,
+        peaks: Option<&Peaks>,
+        fps: u32,
+        left: f32,
+    ) {
+        let response = ui.interact(band, egui::Id::unique("audio_mix"), Sense::click_and_drag());
+        self.scrub_with(ui, &response, left);
+        let zoom = self.zoom;
+        let clip = ui.clip_rect();
+        let painter = ui.painter_at(band);
+        painter.rect_filled(band, 0.0, theme::surface());
+        // Faint diagonal hatching, to set it apart from the lanes.
+        let hatch = Stroke::new(1.0, theme::border().gamma_multiply(0.6));
+        let step = 10.0;
+        // From the first line that reaches into view, on the band's grid so
+        // the lines scroll with it.
+        let skipped = ((clip.left() - band.height() - band.left()) / step)
+            .floor()
+            .max(-1.0);
+        let mut x = band.left() + skipped * step;
+        while x < clip.right().min(band.right()) {
+            painter.line_segment(
+                [
+                    Pos2::new(x, band.bottom()),
+                    Pos2::new(x + band.height(), band.top()),
+                ],
+                hatch,
+            );
+            x += step;
+        }
+        if let Some(peaks) = peaks {
+            let end = left + (peaks.seconds() * f64::from(fps)) as f32 * zoom;
+            let area =
+                Rect::from_x_y_ranges(left..=end, band.y_range()).shrink2(Vec2::new(0.0, 12.0));
+            draw_waveform(&painter, area, clip, theme::brick_hover(), |from, to| {
+                let seconds = |x: f32| f64::from((x - left) / zoom) / f64::from(fps.max(1));
+                peaks.between(seconds(from), seconds(to))
+            });
+        }
+        painter.hline(
+            band.x_range(),
+            band.bottom() - 1.0,
+            Stroke::new(2.0, theme::border()),
+        );
+        // Its name on a tag of its own, always in sight.
+        let tag = painter.layout_no_wrap(
+            t!("audio-mix"),
+            FontId::proportional(11.0),
+            theme::text_dim(),
+        );
+        let at = Pos2::new(band.left().max(clip.left()) + 6.0, band.top() + 4.0);
+        let back = Rect::from_min_size(at, tag.size()).expand2(Vec2::new(5.0, 2.0));
+        painter.rect_filled(back, 3.0, theme::background());
+        painter.rect_stroke(
+            back,
+            3.0,
+            Stroke::new(1.0, theme::border()),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(at, tag, theme::text_dim());
+        response
+            .on_hover_cursor(egui::CursorIcon::Default)
+            .on_hover_text(t!("audio-mix-hint"));
+    }
 }
 
 /// What is selected, as the shot has it now.
@@ -1293,36 +1374,6 @@ fn flag(painter: &egui::Painter, ruler: Rect, x: f32, index: usize, fill: Color3
     let rect = Rect::from_center_size(Pos2::new(x, ruler.bottom() - 1.0 - size.y / 2.0), size);
     painter.rect_filled(rect, 3.0, fill);
     painter.galley(rect.center() - galley.size() / 2.0, galley, text);
-}
-
-/// The mix of the shot's sounds, from its first frame (AU7).
-fn mix_lane(ui: &mut egui::Ui, lane: Rect, peaks: Option<&Peaks>, fps: u32, zoom: f32, left: f32) {
-    let painter = ui.painter_at(lane);
-    painter.rect_filled(lane, 0.0, theme::surface());
-    if let Some(peaks) = peaks {
-        let end = left + (peaks.seconds() * f64::from(fps)) as f32 * zoom;
-        let area = Rect::from_x_y_ranges(left..=end, lane.y_range()).shrink2(Vec2::new(0.0, 14.0));
-        draw_waveform(
-            &painter,
-            area,
-            ui.clip_rect(),
-            theme::brick_hover(),
-            |from, to| {
-                let seconds = |x: f32| f64::from((x - left) / zoom) / f64::from(fps.max(1));
-                peaks.between(seconds(from), seconds(to))
-            },
-        );
-    }
-    painter.text(
-        Pos2::new(
-            lane.left().max(ui.clip_rect().left()) + 6.0,
-            lane.top() + 3.0,
-        ),
-        Align2::LEFT_TOP,
-        t!("audio-mix"),
-        FontId::proportional(12.0),
-        theme::text(),
-    );
 }
 
 /// Draws a waveform across `area`, in columns, each as loud as `peak`
