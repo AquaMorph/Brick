@@ -1013,7 +1013,7 @@ impl AnimationTab {
             self.frames
                 .request(key, project.frame_path(take, card.number, Preview::Low));
         }
-        match self.frames.slot(key) {
+        match self.frames.slot(&key) {
             _ if card.held => {}
             Some(Slot::Ready(texture)) => {
                 let (shown, uv) = cropped(rect, texture.aspect_ratio());

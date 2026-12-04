@@ -120,6 +120,19 @@ pub struct Source {
     pub offset: i64,
     /// How loud it is, 1 being as it was recorded (AU6).
     pub gain: f32,
+    /// Where it is cut off, in frames at [`RATE`] from the start of the
+    /// shot's first frame, or `None` to play to its end. Shots played one
+    /// after another are each cut at their last frame (EX11).
+    pub cut: Option<i64>,
+}
+
+impl Source {
+    /// Where it stops being heard, in frames at [`RATE`] from the start of
+    /// the shot's first frame.
+    fn end(&self) -> i64 {
+        let end = self.offset + self.sound.frames() as i64;
+        self.cut.map_or(end, |cut| end.min(cut))
+    }
 }
 
 /// The sounds of a shot's audio, mixed as it plays (AU7).
@@ -138,7 +151,7 @@ impl Mix {
     pub fn end(&self) -> u64 {
         self.sources
             .iter()
-            .map(|s| s.offset + s.sound.frames() as i64)
+            .map(Source::end)
             .max()
             .map_or(0, |end| end.max(0) as u64)
     }
@@ -148,10 +161,9 @@ impl Mix {
     pub fn add_to(&self, at: i64, out: &mut [f32]) {
         let frames = (out.len() / 2) as i64;
         for source in &self.sources {
-            let len = source.sound.frames() as i64;
             // The part of `out` the source plays in.
             let start = (source.offset - at).clamp(0, frames);
-            let end = (source.offset + len - at).clamp(0, frames);
+            let end = (source.end() - at).clamp(0, frames);
             for index in start..end {
                 let [left, right] = source.sound.frame((at + index - source.offset) as usize);
                 let index = index as usize * 2;
@@ -199,11 +211,13 @@ mod tests {
                     sound: tone(4, 0.25),
                     offset: 2,
                     gain: 1.0,
+                    cut: None,
                 },
                 Source {
                     sound: tone(4, 0.25),
                     offset: -2,
                     gain: 2.0,
+                    cut: None,
                 },
             ],
         };
@@ -223,12 +237,33 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_sound_stops_where_it_is_cut() {
+        let mix = Mix {
+            sources: vec![Source {
+                sound: tone(8, 0.5),
+                offset: 1,
+                gain: 1.0,
+                cut: Some(4),
+            }],
+        };
+        assert_eq!(mix.end(), 4);
+        let mut out = vec![0.0; 12];
+        mix.add_to(0, &mut out);
+        let left: Vec<f32> = out
+            .chunks(2)
+            .map(|f| (f[0] * 10.0).round() / 10.0)
+            .collect();
+        assert_eq!(left, [0.0, 0.5, 0.5, 0.5, 0.0, 0.0]);
+    }
+
+    #[test]
     fn a_sound_before_the_shot_does_not_count() {
         let mix = Mix {
             sources: vec![Source {
                 sound: tone(4, 0.5),
                 offset: -10,
                 gain: 1.0,
+                cut: None,
             }],
         };
         assert_eq!(mix.end(), 0);
@@ -261,11 +296,13 @@ mod tests {
                     sound: tone(PEAK_FRAMES, 0.75),
                     offset: 0,
                     gain: 1.0,
+                    cut: None,
                 },
                 Source {
                     sound: tone(PEAK_FRAMES * 2, 0.75),
                     offset: 0,
                     gain: 1.0,
+                    cut: None,
                 },
             ],
         };

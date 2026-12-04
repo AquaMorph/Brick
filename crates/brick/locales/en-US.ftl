@@ -259,6 +259,8 @@ shortcuts-cinematography = Cinematography
 shortcuts-cinematography-scope = Cinematography tab
 shortcuts-animation = Animation
 shortcuts-animation-scope = Animation tab
+shortcuts-export = Export
+shortcuts-export-scope = Export tab
 shortcut-new-project = New project
 shortcut-open-project = Open project
 shortcut-save-project-as = Save project as
@@ -473,7 +475,8 @@ export-skipped = { $count ->
     [one] This shot has no chosen take and is left out:
    *[other] These { $count } shots have no chosen take and are left out:
 }
-export-skipped-hint = Mark a chosen take for a shot on the Direct tab.
+export-skipped-hint = Click a shot to choose its take on the Direct tab.
+export-skipped-link-hint = Show this shot on the Direct tab
 export-format = Format
 export-format-original = Original files, unchanged
 export-format-jpeg = JPEG
@@ -509,6 +512,38 @@ export-error-write = Could not write { $path }: { $error }
 export-error-stopped = The export stopped unexpectedly.
 export-error-failed = Could not export: { $error }
 export-error-open-folder = Could not open { $path }: { $error }
+export-error-sound = Could not read the sound { $path }: { $error }
+# How much room an export takes (EX13).
+export-size = Size
+export-size-about = About { $size }
+export-size-working = Working it out…
+export-size-unknown = Unknown
+export-free-space = { $size } free on this disk
+# A number of bytes, for example "1.4 GB". The units are B, KB, MB, GB, and
+# TB.
+export-bytes = { $number } { $unit }
+export-error-no-room = Not enough room: the export needs { $needed } and the disk has { $free } free.
+export-warning-no-room = The export needs about { $needed } and the disk has { $free } free, so it may not fit.
+
+## The Export tab's preview (EX11, EX12)
+
+export-position = Frame { $frame } of { $frames }
+export-preview-empty = Nothing to play
+export-preview-empty-detail = Capture frames for these shots to see them here.
+export-preview-empty-skipped = No shot here has a chosen take yet. Click one in the filmstrip to choose its take on the Direct tab.
+export-preview-unreadable = This frame could not be read
+export-play-hint = Play what is exported with its sound, or from the start once it has reached the end
+export-first-hint = Go to the first frame
+export-previous-hint = Step back a frame
+export-next-hint = Step forward a frame
+export-last-hint = Go to the last frame
+export-loop-hint = Play over and over
+export-mute-hint = The shots' audio plays with the frames. Click to mute it
+export-unmute-hint = The shots' audio is muted. Click to hear it with the frames
+export-reading-sound = Reading the shots' audio…
+# A shot left out of the export, in the filmstrip, for example
+# "1.3  Opening / Wide shot".
+export-missing-hint = { $shot } has no chosen take and is left out. Click to choose one on the Direct tab.
 
 ## Removing a scene, shot, or take (DT7, P8)
 

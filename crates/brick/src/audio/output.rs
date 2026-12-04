@@ -400,6 +400,7 @@ mod tests {
                 sound: Arc::new(Sound::from_stereo(&samples)),
                 offset: 0,
                 gain: 1.0,
+                cut: None,
             }],
         };
         // Playback started half a second ago, so the sound written now is
@@ -435,6 +436,7 @@ mod tests {
                 sound: Arc::new(Sound::from_stereo(&[0.5; 200])),
                 offset: 0,
                 gain: 1.0,
+                cut: None,
             }],
         };
         let mut playing = Playing {

@@ -16,7 +16,7 @@ use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, C
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
 use crate::direct::DirectTab;
-use crate::export::ExportTab;
+use crate::export::{self, ExportTab};
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::keymap::{self, Command, Shortcut};
@@ -263,6 +263,12 @@ impl eframe::App for BrickApp {
             self.audio.stop();
             // Every sound is heard off the Audio tab (AU15).
             self.media.set_solo(Vec::new());
+        }
+        if self.project.is_some() && self.tab == Tab::Export && !self.dialog_open() && !self.busy()
+        {
+            self.export.read_keys(&ctx);
+        } else {
+            self.export.stop();
         }
         // The capture delay picked in Settings (F26).
         let delay = self.settings.capture_delay();
@@ -1043,7 +1049,15 @@ impl BrickApp {
                     self.animation_action(action);
                 }
             }
-            Tab::Export => self.export.ui(ui, project, &mut self.errors),
+            Tab::Export => match self.export.ui(ui, project, &mut self.errors) {
+                // A shot left out of the export, shown on the Direct tab to
+                // choose its take (EX12).
+                Some(export::Action::ShowShot(shot)) => {
+                    self.direct.show_shot(project, shot, &mut self.errors);
+                    self.tab = Tab::Direct;
+                }
+                None => {}
+            },
         }
     }
 }

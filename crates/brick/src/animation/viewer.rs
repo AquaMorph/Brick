@@ -79,7 +79,7 @@ impl AnimationTab {
             let texture = match (playback.frames.get(index), playback.end) {
                 (Some(number), _) => self
                     .frames
-                    .ready(FrameKey::play(*number, playback.preview))
+                    .ready(&FrameKey::play(*number, playback.preview))
                     .cloned(),
                 (None, End::Black) => {
                     let last = playback
@@ -112,7 +112,7 @@ impl AnimationTab {
             let done = playback
                 .frames
                 .iter()
-                .filter(|n| self.frames.is_done(FrameKey::play(**n, playback.preview)))
+                .filter(|n| self.frames.is_done(&FrameKey::play(**n, playback.preview)))
                 .count();
             let total = playback.frames.len();
             let rect = Rect::from_center_size(area.center(), Vec2::new(320.0, 60.0));
@@ -140,7 +140,7 @@ impl AnimationTab {
                 let preview = self.preview();
                 self.decode_around(project, take, frames, index, preview);
                 let key = FrameKey::play(number, preview);
-                match self.frames.slot(key) {
+                match self.frames.slot(&key) {
                     Some(Slot::Ready(texture)) => {
                         let texture = texture.clone();
                         self.paint_frame(ui, area, &texture, project);
@@ -152,7 +152,7 @@ impl AnimationTab {
                     Some(Slot::Loading) | None => {
                         // The frame shown before stays until this one is
                         // decoded, as a late frame does in playback.
-                        match self.viewed.and_then(|k| self.frames.ready(k)).cloned() {
+                        match self.viewed.and_then(|k| self.frames.ready(&k)).cloned() {
                             Some(texture) => self.paint_frame(ui, area, &texture, project),
                             None => spinner(ui, area),
                         }
@@ -220,7 +220,7 @@ impl AnimationTab {
     /// The black frame playback ends on, in the place of the frame `last`
     /// played before it (AT7).
     fn paint_black(&self, ui: &egui::Ui, area: Rect, last: Option<FrameKey>, project: &Project) {
-        let frame = match last.and_then(|key| self.frames.ready(key)) {
+        let frame = match last.and_then(|key| self.frames.ready(&key)) {
             Some(texture) => self.place(area, texture, project).0,
             None => area,
         };

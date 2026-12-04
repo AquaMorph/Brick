@@ -228,6 +228,13 @@ impl DirectTab {
         }
     }
 
+    /// Selects a shot, as clicking it in the tree does, so its take can be
+    /// chosen when the Export tab points at it (EX12).
+    pub fn show_shot(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        self.started = true;
+        self.apply(Action::Select(Selection::Shot(id)), project, errors);
+    }
+
     /// Writes any name or notes still being edited to the project.
     pub fn commit_edits(&mut self, project: &mut Project, errors: &mut Vec<String>) {
         let name = self.name.trim().to_owned();

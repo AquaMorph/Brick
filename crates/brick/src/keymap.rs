@@ -29,15 +29,18 @@ pub enum Group {
     Cinematography,
     /// The Animation tab (K2).
     Animation,
+    /// The Export tab's preview (EX11).
+    Export,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
+    pub const ALL: [Group; 6] = [
         Group::File,
         Group::Window,
         Group::Audio,
         Group::Cinematography,
         Group::Animation,
+        Group::Export,
     ];
 
     pub fn title(self) -> String {
@@ -47,6 +50,7 @@ impl Group {
             Group::Audio => t!("shortcuts-audio"),
             Group::Cinematography => t!("shortcuts-cinematography"),
             Group::Animation => t!("shortcuts-animation"),
+            Group::Export => t!("shortcuts-export"),
         }
     }
 
@@ -58,6 +62,7 @@ impl Group {
             Group::Audio => t!("shortcuts-audio-scope"),
             Group::Cinematography => t!("shortcuts-cinematography-scope"),
             Group::Animation => t!("shortcuts-animation-scope"),
+            Group::Export => t!("shortcuts-export-scope"),
         }
     }
 
@@ -125,12 +130,19 @@ pub enum Command {
     Mute,
     Undo,
     Redo,
+    /// Play or stop the Export tab's preview, and move it to the first
+    /// frame, a frame back, a frame on, or the last frame (EX11).
+    ExportPlay,
+    ExportFirst,
+    ExportPrevious,
+    ExportNext,
+    ExportLast,
 }
 
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 41] = [
+    pub const ALL: [Command; 46] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -172,6 +184,11 @@ impl Command {
         Command::Mute,
         Command::Undo,
         Command::Redo,
+        Command::ExportPlay,
+        Command::ExportFirst,
+        Command::ExportPrevious,
+        Command::ExportNext,
+        Command::ExportLast,
     ];
 
     pub fn group(self) -> Group {
@@ -195,6 +212,11 @@ impl Command {
             | Command::AudioLater
             | Command::AudioDeselect => Group::Audio,
             Command::CaptureTestShot => Group::Cinematography,
+            Command::ExportPlay
+            | Command::ExportFirst
+            | Command::ExportPrevious
+            | Command::ExportNext
+            | Command::ExportLast => Group::Export,
             _ => Group::Animation,
         }
     }
@@ -240,6 +262,11 @@ impl Command {
             Command::Mute => t!("shortcut-mute"),
             Command::Undo => t!("shortcut-undo"),
             Command::Redo => t!("shortcut-redo"),
+            Command::ExportPlay => t!("shortcut-play-stop"),
+            Command::ExportFirst => t!("shortcut-first-frame"),
+            Command::ExportPrevious => t!("shortcut-previous-frame"),
+            Command::ExportNext => t!("shortcut-next-frame"),
+            Command::ExportLast => t!("shortcut-last-frame"),
         }
     }
 
@@ -288,6 +315,11 @@ impl Command {
             Command::Mute => "mute",
             Command::Undo => "undo",
             Command::Redo => "redo",
+            Command::ExportPlay => "export-play-stop",
+            Command::ExportFirst => "export-first-frame",
+            Command::ExportPrevious => "export-previous-frame",
+            Command::ExportNext => "export-next-frame",
+            Command::ExportLast => "export-last-frame",
         }
     }
 
@@ -301,6 +333,8 @@ impl Command {
                 | Command::AudioNext
                 | Command::AudioEarlier
                 | Command::AudioLater
+                | Command::ExportPrevious
+                | Command::ExportNext
         )
     }
 
@@ -327,11 +361,13 @@ impl Command {
                 vec![command(digit).with_shift()]
             }
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
-            Command::PlayStop | Command::PlayAudio => vec![key(Key::Space)],
-            Command::Previous | Command::AudioPrevious => vec![key(Key::ArrowLeft)],
-            Command::Next | Command::AudioNext => vec![key(Key::ArrowRight)],
-            Command::First | Command::AudioFirst => vec![key(Key::Home)],
-            Command::Last | Command::AudioLast => vec![key(Key::End)],
+            Command::PlayStop | Command::PlayAudio | Command::ExportPlay => vec![key(Key::Space)],
+            Command::Previous | Command::AudioPrevious | Command::ExportPrevious => {
+                vec![key(Key::ArrowLeft)]
+            }
+            Command::Next | Command::AudioNext | Command::ExportNext => vec![key(Key::ArrowRight)],
+            Command::First | Command::AudioFirst | Command::ExportFirst => vec![key(Key::Home)],
+            Command::Last | Command::AudioLast | Command::ExportLast => vec![key(Key::End)],
             Command::Live => vec![key(Key::Escape)],
             // The key labeled delete on a Mac keyboard is Backspace.
             Command::Remove | Command::AudioRemove if cfg!(target_os = "macos") => {

@@ -203,7 +203,7 @@ impl AnimationTab {
                 let key = FrameKey::play(*number, Preview::Low);
                 self.frames
                     .request(key, project.frame_path(take, *number, Preview::Low));
-                if let Some(skin) = self.frames.ready(key) {
+                if let Some(skin) = self.frames.ready(&key) {
                     let alpha = self.onion_opacity * ONION_FALLOFF.powi(age as i32);
                     let tint = Color32::from_white_alpha((alpha * 255.0).round() as u8);
                     painter.image(skin.id(), frame, uv, tint);

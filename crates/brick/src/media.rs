@@ -390,6 +390,7 @@ impl ShotMedia {
                 sound: sound.clone(),
                 offset,
                 gain: f32::from(volume) / 100.0,
+                cut: None,
             });
         }
         if arrangement != self.arrangement {

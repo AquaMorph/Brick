@@ -170,7 +170,7 @@ impl AnimationTab {
             let ready = playback
                 .frames
                 .iter()
-                .all(|n| self.frames.is_done(FrameKey::play(*n, playback.preview)));
+                .all(|n| self.frames.is_done(&FrameKey::play(*n, playback.preview)));
             if ready {
                 playback.started = Some(Instant::now());
                 ctx.request_repaint();

@@ -98,6 +98,20 @@ impl Source {
     }
 }
 
+/// One part of what is exported, in the order the film plays (EX11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// A take's frames, `len` of them from position `start` in the plan's
+    /// frames.
+    Take {
+        take: TakeId,
+        start: usize,
+        len: usize,
+    },
+    /// A shot left out because it has no chosen take (EX7).
+    Missing(ShotId),
+}
+
 /// The frames an export writes, worked out from the project before
 /// anything is written.
 #[derive(Debug, Default)]
@@ -109,6 +123,8 @@ pub struct Plan {
     pub takes: Vec<TakeId>,
     /// Shots in the scope left out because they have no chosen take (EX7).
     pub skipped: Vec<ShotId>,
+    /// The takes and the shots left out, in order.
+    pub parts: Vec<Part>,
 }
 
 impl Plan {
@@ -120,7 +136,10 @@ impl Plan {
             .and_then(|shot| shot.chosen_take())
         {
             Some(take) => plan.add_take(project, id.take(take)),
-            None => plan.skipped.push(id),
+            None => {
+                plan.skipped.push(id);
+                plan.parts.push(Part::Missing(id));
+            }
         };
         let shots_of = |scene: usize| {
             let count = project.scene(scene).map_or(0, |s| s.shots().len());
@@ -145,11 +164,27 @@ impl Plan {
         plan
     }
 
+    /// The take the frame at position `index` comes from, and where it is
+    /// in the take's frames.
+    pub fn locate(&self, index: usize) -> Option<(TakeId, usize)> {
+        self.parts.iter().find_map(|part| match *part {
+            Part::Take { take, start, len } if (start..start + len).contains(&index) => {
+                Some((take, index - start))
+            }
+            Part::Take { .. } | Part::Missing(_) => None,
+        })
+    }
+
     fn add_take(&mut self, project: &Project, id: TakeId) {
         let Some(take) = project.take(id) else {
             return;
         };
         self.takes.push(id);
+        self.parts.push(Part::Take {
+            take: id,
+            start: self.frames.len(),
+            len: take.frames().len(),
+        });
         self.frames
             .extend(take.frames().iter().map(|&number| Source {
                 high_res: project.frame_path(id, number, Preview::High),
@@ -542,20 +577,42 @@ pub fn scale(image: DynamicImage, height: Option<u32>) -> DynamicImage {
 }
 
 fn encode(image: &DynamicImage, format: Format, path: &Path) -> Result<(), String> {
-    let rgb = image.to_rgb8();
     let file = File::create(path).map_err(|e| write_error(path, &e))?;
     let mut writer = BufWriter::new(file);
-    let result = match format {
-        Format::Png => rgb.write_to(&mut writer, ImageFormat::Png),
-        Format::Original | Format::Jpeg => {
-            JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY).encode_image(&rgb)
-        }
-    };
-    result.map_err(|e| write_error(path, &e))?;
+    encode_to(image, format, &mut writer).map_err(|e| write_error(path, &e))?;
     writer
         .into_inner()
         .map_err(|e| write_error(path, e.error()))
         .map(|_| ())
+}
+
+/// Encodes `image` as a frame written in `format` into `writer`.
+fn encode_to(
+    image: &DynamicImage,
+    format: Format,
+    writer: &mut (impl io::Write + io::Seek),
+) -> image::ImageResult<()> {
+    let rgb = image.to_rgb8();
+    match format {
+        Format::Png => rgb.write_to(writer, ImageFormat::Png),
+        Format::Original | Format::Jpeg => {
+            JpegEncoder::new_with_quality(writer, JPEG_QUALITY).encode_image(&rgb)
+        }
+    }
+}
+
+/// How many bytes `source` takes written as JPEG or PNG at `height`, made
+/// as an export makes it (EX10, EX13).
+pub fn encoded_len(source: &Source, format: Format, height: Option<u32>) -> Result<u64, String> {
+    let image = scale(full_image(source)?, height);
+    let mut bytes = io::Cursor::new(Vec::new());
+    encode_to(&image, format, &mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.into_inner().len() as u64)
+}
+
+/// The file written for `source` in [`Format::Original`].
+pub fn original_path(source: &Source) -> &Path {
+    source.original()
 }
 
 fn write_info(path: &Path, info: &SequenceInfo) -> Result<(), String> {

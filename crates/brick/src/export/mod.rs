@@ -1,8 +1,11 @@
 //! The Export tab: writes frames out of the project as a numbered image
-//! sequence (W6, EX1-EX10).
+//! sequence (W6, EX1-EX10), with a preview of what is exported and how
+//! much room it takes (EX11-EX13).
 //!
 //! The tab only reads the project (EX5).
 
+mod estimate;
+mod preview;
 mod sequence;
 
 use std::path::PathBuf;
@@ -14,7 +17,11 @@ use crate::direct::{dim, format_duration, panel_frame, section_title};
 use crate::project::{Project, ShotId};
 use crate::theme;
 
+use estimate::{Estimate, Size, format_bytes};
+use preview::Preview;
 use sequence::{Format, Job, Options, Outcome, Plan, Scope};
+
+pub use preview::Action;
 
 /// Heights frames can be scaled down to (EX4, EX10).
 const HEIGHTS: [u32; 5] = [2160, 1440, 1080, 720, 480];
@@ -33,14 +40,27 @@ pub struct ExportTab {
     dest: String,
     job: Option<Job>,
     finished: Option<Finished>,
+    /// What is exported, played back (EX11, EX12).
+    preview: Preview,
+    /// How much room it takes (EX13).
+    estimate: Estimate,
 }
 
 impl ExportTab {
-    pub fn ui(&mut self, ui: &mut egui::Ui, project: &Project, errors: &mut Vec<String>) {
+    /// The tab: what can be exported at the left, the preview in the
+    /// middle, and how and where it is written at the right. Returns what
+    /// the preview asks of the rest of the program.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        errors: &mut Vec<String>,
+    ) -> Option<Action> {
         if !self.scope.exists(project) {
             self.scope = Scope::Film;
         }
         self.poll(ui.ctx(), errors);
+        let mut action = None;
 
         egui::Panel::left("export_tree")
             .resizable(true)
@@ -50,24 +70,44 @@ impl ExportTab {
             .show(ui, |ui| self.tree(ui, project));
 
         let plan = Plan::new(project, self.scope);
-        egui::CentralPanel::no_frame()
+        egui::Panel::right("export_settings")
+            .resizable(true)
+            .default_size(360.0)
+            .min_size(300.0)
             .frame(panel_frame())
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        ui.set_max_width(640.0);
-                        self.summary(ui, project, &plan);
+                        if let Some(shot) = self.summary(ui, project, &plan) {
+                            action = Some(Action::ShowShot(shot));
+                        }
                         ui.add_space(24.0);
                         self.settings(ui, project);
                         ui.add_space(24.0);
-                        self.export_button(ui, project, plan, errors);
+                        self.export_button(ui, project, &plan, errors);
                     });
             });
+
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let asked = self.preview.ui(ui, project, &plan, self.scope, errors);
+            action = action.or(asked);
+        });
 
         if let Some(job) = &self.job {
             progress(ui.ctx(), job);
         }
+        action
+    }
+
+    /// Reads the preview's shortcuts (EX11).
+    pub fn read_keys(&mut self, ctx: &egui::Context) {
+        self.preview.read_keys(ctx);
+    }
+
+    /// Stops the preview playing, for example when another tab is shown.
+    pub fn stop(&mut self) {
+        self.preview.stop();
     }
 
     /// Whether an export is running. Nothing may close the project meanwhile.
@@ -187,7 +227,9 @@ impl ExportTab {
         self.finished = None;
     }
 
-    fn summary(&self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
+    /// What is exported and how long it plays. Returns a shot left out that
+    /// was clicked, to choose its take (EX12).
+    fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) -> Option<ShotId> {
         ui.label(section_title(&t!("export-title")));
         let title = match self.scope {
             Scope::Film => t!("export-film"),
@@ -217,7 +259,16 @@ impl ExportTab {
         if !matches!(self.scope, Scope::Take(_)) {
             stat(ui, &t!("direct-takes"), &plan.takes.len().to_string());
         }
+        let size = self.estimate.size(ui.ctx(), &plan.frames, self.options);
+        let size = match size {
+            Some(Size::Exact(bytes)) => format_bytes(bytes),
+            Some(Size::About(bytes)) => t!("export-size-about", size = format_bytes(bytes)),
+            None if self.estimate.is_working() => t!("export-size-working"),
+            None => t!("export-size-unknown"),
+        };
+        stat(ui, &t!("export-size"), &size);
 
+        let mut clicked = None;
         if !plan.skipped.is_empty() {
             ui.add_space(12.0);
             ui.label(
@@ -225,15 +276,26 @@ impl ExportTab {
                     .color(theme::brick_hover()),
             );
             for &id in &plan.skipped {
-                ui.label(format!(
-                    "    {}.{}   {}",
+                let label = format!(
+                    "{}.{}   {}",
                     id.scene + 1,
                     id.shot + 1,
                     shot_name(project, id)
-                ));
+                );
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    if ui
+                        .link(label)
+                        .on_hover_text(t!("export-skipped-link-hint"))
+                        .clicked()
+                    {
+                        clicked = Some(id);
+                    }
+                });
             }
             ui.label(dim(t!("export-skipped-hint")));
         }
+        clicked
     }
 
     // How and where frames are written (EX1, EX4, EX10)
@@ -292,6 +354,10 @@ impl ExportTab {
             }
         });
         ui.label(dim(t!("export-destination-rule")));
+        let dest = PathBuf::from(self.dest.trim());
+        if let Some(free) = self.estimate.free_space(&dest) {
+            ui.label(dim(t!("export-free-space", size = format_bytes(free))));
+        }
     }
 
     fn browse(&mut self, project: &Project) {
@@ -315,14 +381,41 @@ impl ExportTab {
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
-        plan: Plan,
+        plan: &Plan,
         errors: &mut Vec<String>,
     ) {
         let dest = PathBuf::from(self.dest.trim());
+        // Room is checked only once the destination is fine, so its
+        // problems are told first.
+        let mut room = || {
+            let needed = self.estimate.size(ui.ctx(), &plan.frames, self.options)?;
+            let free = self.estimate.free_space(&dest)?;
+            (needed.bytes() > free).then_some((needed, free))
+        };
+        let mut warning = None;
         let problem = if plan.frames.is_empty() {
             Some(t!("export-error-nothing"))
+        } else if let Err(e) = sequence::check_destination(project.root(), &dest) {
+            Some(e)
         } else {
-            sequence::check_destination(project.root(), &dest).err()
+            match room() {
+                // Copied files are known to the byte, so an export that
+                // cannot fit is not started (EX13).
+                Some((Size::Exact(needed), free)) => Some(t!(
+                    "export-error-no-room",
+                    needed = format_bytes(needed),
+                    free = format_bytes(free)
+                )),
+                Some((Size::About(needed), free)) => {
+                    warning = Some(t!(
+                        "export-warning-no-room",
+                        needed = format_bytes(needed),
+                        free = format_bytes(free)
+                    ));
+                    None
+                }
+                None => None,
+            }
         };
         let button = egui::Button::new(
             RichText::new(t!("export-start"))
@@ -335,9 +428,13 @@ impl ExportTab {
         if let Some(problem) = &problem {
             ui.label(dim(problem));
         }
+        if let Some(warning) = warning {
+            ui.label(RichText::new(warning).color(theme::brick_hover()));
+        }
         if response.clicked() {
             let ctx = ui.ctx().clone();
-            match Job::start(project, plan.frames, dest, self.options, move || {
+            let frames = plan.frames.clone();
+            match Job::start(project, frames, dest, self.options, move || {
                 ctx.request_repaint();
             }) {
                 Ok(job) => {

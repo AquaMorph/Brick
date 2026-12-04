@@ -22,6 +22,7 @@ mod difference;
 mod direct;
 mod export;
 mod file_menu;
+mod frame_cache;
 mod guides;
 mod help;
 mod icon;

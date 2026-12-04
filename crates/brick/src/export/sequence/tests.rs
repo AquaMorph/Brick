@@ -163,6 +163,42 @@ fn film_plan_uses_chosen_takes_and_names_shots_without_one() {
 }
 
 #[test]
+fn plan_parts_play_in_film_order_with_the_shots_left_out() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let wide = project.add_shot(scene, "Wide").unwrap();
+    let close = project.add_shot(scene, "Close").unwrap();
+    let insert = project.add_shot(scene, "Insert").unwrap();
+    let first = take_with_frames(&mut project, wide, 2, false);
+    project.set_chosen_take(wide, Some(first.take)).unwrap();
+    let last = take_with_frames(&mut project, insert, 1, false);
+    project.set_chosen_take(insert, Some(last.take)).unwrap();
+
+    let film = Plan::new(&project, Scope::Film);
+    assert_eq!(
+        film.parts,
+        [
+            Part::Take {
+                take: first,
+                start: 0,
+                len: 3,
+            },
+            Part::Missing(close),
+            Part::Take {
+                take: last,
+                start: 3,
+                len: 1,
+            },
+        ]
+    );
+    // Each frame is found in its take, holds included (EX3).
+    assert_eq!(film.locate(0), Some((first, 0)));
+    assert_eq!(film.locate(2), Some((first, 2)));
+    assert_eq!(film.locate(3), Some((last, 0)));
+    assert_eq!(film.locate(4), None);
+}
+
+#[test]
 fn destination_must_be_empty_and_outside_the_project() {
     let (dir, project) = new_project();
     let root = project.root();
