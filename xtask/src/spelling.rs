@@ -250,7 +250,7 @@ fn british(text: &str) -> Vec<String> {
 }
 
 /// Runs git in `root` and returns what it prints.
-fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new("git")
         .args(args)
         .current_dir(root)

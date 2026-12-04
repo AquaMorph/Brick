@@ -7,6 +7,7 @@ mod edsdk;
 mod fuzz;
 mod licenses;
 mod package;
+mod specs;
 mod spelling;
 
 use std::process::ExitCode;
@@ -46,6 +47,9 @@ tasks:
                        flatpak to build only those. On Windows this is an MSI, built with the WiX
                        Toolset. On macOS this is a DMG holding Brick.app,
                        signed with BRICK_CODESIGN_IDENTITY or ad hoc.
+  specs                Check that every spec is defined once, in the file of
+                       its prefix, and that every spec number cited resolves
+                       (B14).
   spelling [--staged]  Fail on British spellings in the files git tracks
                        (B13), apart from translation files and third party
                        files. With --staged, read only the files staged for
@@ -65,6 +69,7 @@ fn main() -> ExitCode {
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
+        ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),
         ["spelling", "--staged"] => spelling::run(true),
         _ => {
