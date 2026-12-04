@@ -13,7 +13,7 @@ use crate::theme;
 use super::{AnimationTab, PANEL_MARGIN, Shown};
 
 /// Height of the transport bar's content (AT14).
-pub(super) const TRANSPORT_HEIGHT: f32 = 36.0;
+pub(crate) const TRANSPORT_HEIGHT: f32 = 36.0;
 
 /// Width of the play button, wider than the other transport buttons.
 const PLAY_WIDTH: f32 = 40.0;
@@ -22,7 +22,10 @@ const PLAY_WIDTH: f32 = 40.0;
 const CAPTURE_WIDTH: f32 = 132.0;
 
 /// Space between the groups of controls in the transport bar.
-const BAR_GROUP_GAP: f32 = 20.0;
+pub(crate) const BAR_GROUP_GAP: f32 = 20.0;
+
+/// Size of the position readout's text at the left of a transport bar.
+pub(crate) const READOUT_SIZE: f32 = 26.0;
 
 /// Size of a frame count the user can drag or type (AT7, AT8).
 pub(super) const COUNT_SIZE: Vec2 = Vec2::new(76.0, 22.0);
@@ -31,9 +34,9 @@ pub(super) const COUNT_SIZE: Vec2 = Vec2::new(76.0, 22.0);
 const MAX_LIMIT_FRAMES: usize = 9999;
 
 /// Space above and below the transport bar's controls.
-pub(super) const BAR_MARGIN: i8 = 8;
+pub(crate) const BAR_MARGIN: i8 = 8;
 
-pub(super) fn transport_frame() -> egui::Frame {
+pub(crate) fn transport_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::background())
         .inner_margin(egui::Margin::symmetric(PANEL_MARGIN, BAR_MARGIN))
@@ -131,7 +134,7 @@ impl AnimationTab {
         let index = match shown {
             Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
         };
-        let readout_end = readout(ui.painter(), bar, fps, index, 26.0);
+        let readout_end = readout(ui.painter(), bar, fps, index, READOUT_SIZE);
 
         let options =
             Rect::from_min_max(Pos2::new(readout_end + BAR_GROUP_GAP, bar.top()), bar.max);

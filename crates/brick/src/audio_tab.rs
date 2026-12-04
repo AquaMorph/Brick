@@ -7,10 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, TextStyle,
+    Vec2,
 };
 
-use crate::animation::{readout, timecode, until_next};
+use crate::animation::{
+    BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame, until_next,
+};
 use crate::audio::{self, Peaks};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
@@ -92,9 +95,6 @@ const FOLLOW_START: f32 = 0.1;
 /// Width of the play button, wider than the other transport buttons, as on
 /// the Animation tab.
 const PLAY_WIDTH: f32 = 40.0;
-
-/// Height of the playhead's timecode in the toolbar.
-const READOUT_SIZE: f32 = 22.0;
 
 /// Audio file extensions offered when adding audio (AU2).
 const AUDIO_EXTENSIONS: [&str; 12] = [
@@ -438,9 +438,15 @@ impl AudioTab {
                     .fill(theme::background())
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
-            .show(ui, |ui| {
-                self.toolbar(ui, project, media, key, &audio, fps, span)
-            });
+            .show(ui, |ui| self.toolbar(ui, project, media, key, &audio, span));
+        // The transport bar under everything else, as on the Animation tab
+        // (AT14, AU12).
+        egui::Panel::bottom("audio_transport")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(transport_frame())
+            .show(ui, |ui| self.transport_bar(ui, fps, span));
         // The details are as wide as their left edge is dragged, saved once
         // let go (AU17).
         let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
@@ -879,9 +885,7 @@ impl AudioTab {
         }
     }
 
-    /// Adding audio and the reference video, the transport, the playhead's
-    /// position, and the zoom (AU2, AU4, AU12, AU13).
-    #[allow(clippy::too_many_arguments)]
+    /// Adding audio and the reference video, and the zoom (AU2, AU4, AU13).
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -889,38 +893,9 @@ impl AudioTab {
         media: &mut ShotMedia,
         key: ShotKey,
         audio: &ShotAudio,
-        fps: u32,
         span: Span,
     ) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (icon, label, command, enabled) in [
-                (
-                    Icon::Undo,
-                    t!("audio-undo"),
-                    Command::AudioUndo,
-                    !self.history.undo.is_empty(),
-                ),
-                (
-                    Icon::Redo,
-                    t!("audio-redo"),
-                    Command::AudioRedo,
-                    !self.history.redo.is_empty(),
-                ),
-            ] {
-                let hint = keymap::hint(ui.ctx(), command, label.clone());
-                if ui
-                    .add_enabled(enabled, ToolButton::icon(icon, label))
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    self.commands.push(command);
-                    ui.ctx().request_repaint();
-                }
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(6.0);
             ui.spacing_mut().item_spacing.x = 4.0;
             if ui
                 .add(ToolButton::icon_text(Icon::Speaker, t!("audio-add")))
@@ -962,32 +937,6 @@ impl AudioTab {
                 ui.label(dim(t!("audio-importing", count = importing)));
             }
 
-            ui.add_space(20.0);
-            self.transport(ui, span);
-            ui.add_space(12.0);
-            // The timecode, as the Animation tab's transport bar shows it,
-            // and the frame under it in words.
-            let font = FontId::proportional(READOUT_SIZE);
-            let width = ui
-                .painter()
-                .layout_no_wrap(timecode(0, fps), font, theme::text())
-                .size()
-                .x;
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(width + 4.0, BUTTON_HEIGHT), Sense::hover());
-            readout(ui.painter(), rect, fps, self.playhead, READOUT_SIZE);
-            ui.add_space(8.0);
-            let position = if span.end > 0 {
-                t!(
-                    "audio-position",
-                    frame = self.playhead + 1,
-                    frames = span.end
-                )
-            } else {
-                t!("audio-frame", frame = self.playhead + 1)
-            };
-            ui.label(dim(position));
-
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(span.frames() > 0, ToolButton::text(t!("audio-fit")))
@@ -1021,9 +970,117 @@ impl AudioTab {
         });
     }
 
+    /// The bar under the timeline, laid out as the Animation tab's
+    /// transport bar (AT14): the playhead's position as a timecode and as a
+    /// frame of the audio, the transport controls with the play button in
+    /// the center of the window, and undo and redo (AU12, AU13, AU14).
+    fn transport_bar(&mut self, ui: &mut egui::Ui, fps: u32, span: Span) {
+        let bar = ui.max_rect();
+        let readout_end = readout(ui.painter(), bar, fps, self.playhead, READOUT_SIZE);
+        let position = if span.end > 0 {
+            t!(
+                "audio-position",
+                frame = self.playhead + 1,
+                frames = span.end
+            )
+        } else {
+            t!("audio-frame", frame = self.playhead + 1)
+        };
+        // As wide as the longest position the audio can have, so the
+        // controls beside it never move as the playhead does.
+        let widest = t!(
+            "audio-position",
+            frame = span.end.max(1),
+            frames = span.end.max(1)
+        );
+        let width = ui
+            .painter()
+            .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
+            .size()
+            .x;
+        let label = Rect::from_min_size(
+            Pos2::new(readout_end + 12.0, bar.top()),
+            Vec2::new(width, bar.height()),
+        );
+        ui.put(label, egui::Label::new(dim(position)).selectable(false));
+
+        let right_start = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(bar)
+                    .layout(Layout::right_to_left(Align::Center)),
+                |ui| self.history_buttons(ui),
+            )
+            .response
+            .rect
+            .left();
+
+        // The play button sits in the center of the window, as on the
+        // Animation tab, kept clear of the groups beside it where the window
+        // is narrow. Where it is in its group and how wide the group is are
+        // measured as they are drawn and used from the next frame on.
+        let layout_id = egui::Id::unique("audio_transport_layout");
+        let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
+        let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
+        let center = ui.ctx().content_rect().center().x;
+        let left = (center - play_offset)
+            .min(right_start - BAR_GROUP_GAP - group_width)
+            .max(label.right() + BAR_GROUP_GAP);
+        let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
+        let inner = ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(controls)
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| self.transport(ui, span),
+        );
+        let group = inner.response.rect;
+        let used = (inner.inner - group.left(), group.width());
+        match measured {
+            None => ui.ctx().request_discard("center the audio play button"),
+            Some((offset, width))
+                if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
+            {
+                ui.ctx().request_repaint();
+            }
+            Some(_) => {}
+        }
+        ui.data_mut(|d| d.insert_temp(layout_id, used));
+    }
+
+    /// Undo and redo, at the right of the transport bar (AU14). The right
+    /// to left layout puts redo first.
+    fn history_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (icon, label, command, enabled) in [
+            (
+                Icon::Redo,
+                t!("audio-redo"),
+                Command::AudioRedo,
+                !self.history.redo.is_empty(),
+            ),
+            (
+                Icon::Undo,
+                t!("audio-undo"),
+                Command::AudioUndo,
+                !self.history.undo.is_empty(),
+            ),
+        ] {
+            let hint = keymap::hint(ui.ctx(), command, label.clone());
+            if ui
+                .add_enabled(enabled, ToolButton::icon(icon, label))
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.commands.push(command);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
     /// The buttons going to the first frame, a frame back, playing, a frame
-    /// on, and to the end, as on the Animation tab (AU12, AU13).
-    fn transport(&mut self, ui: &mut egui::Ui, span: Span) {
+    /// on, and to the end, as on the Animation tab (AU12, AU13). Returns
+    /// where the play button's center is.
+    fn transport(&mut self, ui: &mut egui::Ui, span: Span) -> f32 {
         let playing = self.playing.is_some() || self.resume;
         let buttons = [
             (
@@ -1066,31 +1123,31 @@ impl AudioTab {
                 Command::AudioLast,
             ),
         ];
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (icon, name, hint, command) in buttons {
-                let play = command == Command::PlayAudio;
-                let button = ToolButton::icon(icon, name).min_width(if play {
-                    PLAY_WIDTH
-                } else {
-                    BUTTON_HEIGHT
-                });
-                let enabled = match command {
-                    Command::PlayAudio => playing || span.end > 0,
-                    Command::AudioLast => span.end > 0,
-                    _ => span.frames() > 0 || self.playhead > 0,
-                };
-                let hint = keymap::hint(ui.ctx(), command, hint);
-                if ui
-                    .add_enabled(enabled, button)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    self.run(command, span);
-                    ui.ctx().request_repaint();
-                }
+        let mut play_center = ui.cursor().left();
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (icon, name, hint, command) in buttons {
+            let play = command == Command::PlayAudio;
+            let button = ToolButton::icon(icon, name).min_width(if play {
+                PLAY_WIDTH
+            } else {
+                BUTTON_HEIGHT
+            });
+            let enabled = match command {
+                Command::PlayAudio => playing || span.end > 0,
+                Command::AudioLast => span.end > 0,
+                _ => span.frames() > 0 || self.playhead > 0,
+            };
+            let hint = keymap::hint(ui.ctx(), command, hint);
+            let response = ui.add_enabled(enabled, button).on_hover_text(hint);
+            if play {
+                play_center = response.rect.center().x;
             }
-        });
+            if response.clicked() {
+                self.run(command, span);
+                ui.ctx().request_repaint();
+            }
+        }
+        play_center
     }
 
     /// The selected sound's settings, under the reference video's picture

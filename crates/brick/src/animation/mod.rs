@@ -29,7 +29,9 @@ mod xsheet;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use timeline::FRAME_WIDTHS;
-pub(crate) use transport::{readout, timecode};
+pub(crate) use transport::{
+    BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame,
+};
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use edit::History;
@@ -37,7 +39,6 @@ use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
-use transport::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
 use waveform::{WAVE_GAP, wave_open};
