@@ -111,14 +111,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install packaging tools
         run: |
+          # Launchpad answers 503 now and then, so apt retries each fetch.
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           # Ubuntu 22.04's own flatpak is too old for current runtimes.
           sudo add-apt-repository --yes ppa:flatpak/stable
           sudo apt-get update
           sudo apt-get install --yes dpkg-dev rpm flatpak
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08
+          # Flathub drops large downloads now and then, and flatpak never retries.
+          for _ in 1 2 3; do
+            flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08 && break
+            sleep 15
+          done
+          flatpak info --user org.freedesktop.Platform//25.08 > /dev/null
           mkdir -p "$RUNNER_TEMP/bin"
-          curl --fail --location --output "$RUNNER_TEMP/bin/appimagetool" \
+          curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/bin/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/bin/appimagetool"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
