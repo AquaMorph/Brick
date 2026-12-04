@@ -13,7 +13,7 @@ mod sequence;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use eframe::egui::{self, Align, Layout, RichText, Vec2};
+use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
 use crate::direct::{dim, format_duration, panel_frame, section_title};
 use crate::project::{Project, Shot, ShotId, TakeId};
@@ -35,6 +35,11 @@ pub enum Action {
 
 /// Heights frames can be scaled down to (EX4, EX10).
 const HEIGHTS: [u32; 5] = [2160, 1440, 1080, 720, 480];
+
+/// Room between the sections of the settings panel.
+const SECTION_GAP: f32 = 28.0;
+/// Height of the format choices, the destination, and similar controls.
+const CONTROL_HEIGHT: f32 = 30.0;
 
 /// How the last export ended, shown until the next one.
 enum Finished {
@@ -92,13 +97,13 @@ impl ExportTab {
                     .auto_shrink(false)
                     .show(ui, |ui| {
                         self.summary(ui, project, &plan);
-                        ui.add_space(24.0);
+                        ui.add_space(SECTION_GAP);
                         if let Some(asked) = self.takes(ui, project, &plan) {
                             action = Some(asked);
                         }
-                        ui.add_space(24.0);
-                        self.settings(ui, project);
-                        ui.add_space(24.0);
+                        ui.add_space(SECTION_GAP);
+                        self.settings(ui, project, &plan);
+                        ui.add_space(SECTION_GAP);
                         self.export_button(ui, project, &plan, errors);
                     });
             });
@@ -255,6 +260,7 @@ impl ExportTab {
     /// What is exported and how long it plays (EX7, EX13).
     fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
         ui.label(section_title(&t!("export-title")));
+        ui.add_space(2.0);
         let title = match self.scope {
             Scope::Film => t!("export-film"),
             Scope::Scene(scene) => project
@@ -267,21 +273,22 @@ impl ExportTab {
                 t!("take-name", number = id.take)
             ),
         };
-        ui.label(RichText::new(title).size(18.0).strong());
+        ui.add(egui::Label::new(RichText::new(title).size(22.0).strong()).wrap());
         let explanation = match self.scope {
             Scope::Take(_) => t!("export-take-explanation"),
             Scope::Film | Scope::Scene(_) | Scope::Shot(_) => t!("export-chosen-explanation"),
         };
         ui.label(dim(explanation));
-        ui.add_space(12.0);
+        ui.add_space(14.0);
 
         let frames = plan.frames.len();
         let fps = project.frame_rate().fps();
-        stat(ui, &t!("export-frames"), &frames.to_string());
-        stat(ui, &t!("direct-duration"), &format_duration(frames, fps));
-        stat(ui, &t!("direct-frame-rate"), &t!("fps", fps = fps));
+        let mut stats = vec![
+            (t!("export-frames"), frames.to_string()),
+            (t!("direct-duration"), format_duration(frames, fps)),
+        ];
         if !matches!(self.scope, Scope::Take(_)) {
-            stat(ui, &t!("direct-takes"), &plan.takes.len().to_string());
+            stats.push((t!("direct-takes"), plan.takes.len().to_string()));
         }
         let size = self.estimate.size(ui.ctx(), &plan.frames, self.options);
         let size = match size {
@@ -290,14 +297,17 @@ impl ExportTab {
             None if self.estimate.is_working() => t!("export-size-working"),
             None => t!("export-size-unknown"),
         };
-        stat(ui, &t!("export-size"), &size);
+        stats.push((t!("export-size"), size));
+        stat_tiles(ui, &stats);
 
         if !plan.skipped.is_empty() {
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(t!("export-skipped", count = plan.skipped.len()))
-                    .color(theme::brick_hover()),
-            );
+            ui.add_space(10.0);
+            callout(ui, |ui| {
+                ui.label(
+                    RichText::new(t!("export-skipped", count = plan.skipped.len()))
+                        .color(theme::brick_hover()),
+                );
+            });
         }
     }
 
@@ -317,104 +327,117 @@ impl ExportTab {
         }
 
         let mut action = None;
-        let shots = plan.parts.iter().map(|part| match *part {
-            Part::Take { take, .. } => take.shot_id(),
-            Part::Missing(id) => id,
-        });
-        for id in shots {
-            let Some(shot) = project.shot(id) else {
-                continue;
-            };
-            ui.horizontal(|ui| {
-                let name = format!("{}.{}   {}", id.scene + 1, id.shot + 1, shot.name());
-                let name = match shot.chosen_take() {
-                    Some(_) => RichText::new(name),
-                    None => RichText::new(name).color(theme::brick_hover()),
-                };
-                let combo_width = 170.0;
-                ui.scope(|ui| {
-                    ui.set_max_width((ui.available_width() - combo_width - 8.0).max(0.0));
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    let link = egui::Link::new(name);
-                    if ui
-                        .add(link)
-                        .on_hover_text(t!("export-skipped-link-hint"))
-                        .clicked()
-                    {
-                        action = Some(Action::ShowShot(id));
+        let shots: Vec<ShotId> = plan
+            .parts
+            .iter()
+            .map(|part| match *part {
+                Part::Take { take, .. } => take.shot_id(),
+                Part::Missing(id) => id,
+            })
+            .collect();
+        egui::Frame::new()
+            .stroke(Stroke::new(1.0, theme::border()))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut first = true;
+                for id in shots {
+                    let Some(shot) = project.shot(id) else {
+                        continue;
+                    };
+                    if !first {
+                        hairline(ui);
                     }
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(take) = take_picker(ui, id, shot, combo_width) {
-                        action = Some(Action::SetChosen(id, take));
+                    first = false;
+                    if let Some(asked) = take_row(ui, id, shot) {
+                        action = Some(asked);
                     }
-                });
+                }
             });
-        }
-        ui.add_space(4.0);
-        ui.label(dim(t!("export-takes-hint")));
+        ui.add_space(6.0);
+        ui.label(hint(t!("export-takes-hint")));
         action
     }
 
     // How and where frames are written (EX1, EX4, EX10)
 
-    fn settings(&mut self, ui: &mut egui::Ui, project: &Project) {
+    fn settings(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
         ui.label(section_title(&t!("export-format")));
-        ui.add_space(4.0);
-        let format = &mut self.options.format;
-        ui.radio_value(format, Format::Original, t!("export-format-original"));
-        ui.radio_value(format, Format::Jpeg, t!("export-format-jpeg"));
-        ui.radio_value(format, Format::Png, t!("export-format-png"));
+        ui.add_space(6.0);
+        segmented(
+            ui,
+            &mut self.options.format,
+            &[
+                (Format::Original, t!("export-format-original")),
+                (Format::Jpeg, t!("export-format-jpeg")),
+                (Format::Png, t!("export-format-png")),
+            ],
+        );
         ui.add_space(8.0);
 
         match self.options.format {
             Format::Original => {
-                ui.label(dim(t!("export-original-hint")));
+                ui.label(hint(t!("export-original-hint")));
             }
             Format::Jpeg | Format::Png => {
                 ui.horizontal(|ui| {
+                    ui.set_min_height(CONTROL_HEIGHT);
                     ui.label(t!("export-resolution"));
                     let label = |height: Option<u32>| match height {
                         Some(height) => t!("export-height", height = height),
                         None => t!("export-full-resolution"),
                     };
-                    egui::ComboBox::from_id_salt("export_height")
-                        .selected_text(label(self.options.height))
-                        .width(200.0)
-                        .show_ui(ui, |ui| {
-                            let height = &mut self.options.height;
-                            ui.selectable_value(height, None, label(None));
-                            for h in HEIGHTS {
-                                ui.selectable_value(height, Some(h), label(Some(h)));
-                            }
-                        });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        egui::ComboBox::from_id_salt("export_height")
+                            .selected_text(label(self.options.height))
+                            .width(ui.available_width().min(220.0))
+                            .show_ui(ui, |ui| {
+                                let height = &mut self.options.height;
+                                ui.selectable_value(height, None, label(None));
+                                for h in HEIGHTS {
+                                    ui.selectable_value(height, Some(h), label(Some(h)));
+                                }
+                            });
+                    });
                 });
-                ui.label(dim(t!("export-resolution-hint")));
+                ui.add_space(4.0);
+                ui.label(hint(t!("export-resolution-hint")));
             }
         }
-        ui.add_space(24.0);
+        ui.add_space(SECTION_GAP);
 
         ui.label(section_title(&t!("export-destination")));
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.0;
             let browse = t!("dialog-browse");
-            let button_width = 90.0;
+            let button_width = 96.0;
             ui.add(
                 egui::TextEdit::singleline(&mut self.dest)
                     .hint_text(t!("export-destination-hint"))
-                    .desired_width(ui.available_width() - button_width - 8.0),
+                    .align(egui::Align2::LEFT_CENTER)
+                    .margin(Margin::symmetric(10, 0))
+                    .min_size(Vec2::new(0.0, CONTROL_HEIGHT))
+                    .desired_width(ui.available_width() - button_width - 1.0),
             );
             if ui
-                .add(egui::Button::new(browse).min_size(Vec2::new(button_width, 0.0)))
+                .add(egui::Button::new(browse).min_size(Vec2::new(button_width, CONTROL_HEIGHT)))
                 .clicked()
             {
                 self.browse(project);
             }
         });
-        ui.label(dim(t!("export-destination-rule")));
+        ui.add_space(6.0);
+        ui.label(hint(t!("export-destination-rule")));
         let dest = PathBuf::from(self.dest.trim());
         if let Some(free) = self.estimate.free_space(&dest) {
-            ui.label(dim(t!("export-free-space", size = format_bytes(free))));
+            ui.add_space(10.0);
+            let needed = self
+                .estimate
+                .size(ui.ctx(), &plan.frames, self.options)
+                .map(Size::bytes);
+            room_bar(ui, needed, free);
+            ui.add_space(4.0);
+            ui.label(hint(t!("export-free-space", size = format_bytes(free))));
         }
     }
 
@@ -475,19 +498,27 @@ impl ExportTab {
                 None => None,
             }
         };
-        let button = egui::Button::new(
-            RichText::new(t!("export-start"))
-                .size(15.0)
-                .color(theme::on_brick()),
-        )
-        .fill(theme::brick())
-        .min_size(Vec2::new(160.0, 34.0));
-        let response = ui.add_enabled(problem.is_none(), button);
+        let ready = problem.is_none();
+        let label = RichText::new(t!("export-start")).size(16.0).strong();
+        let button = if ready {
+            egui::Button::new(label.color(theme::on_brick())).fill(theme::brick())
+        } else {
+            // Disabled widgets are faded, so this starts from full text.
+            egui::Button::new(label.color(theme::text())).fill(theme::surface())
+        };
+        let button = button.min_size(Vec2::new(ui.available_width(), 42.0));
+        let response = ui
+            .vertical_centered(|ui| ui.add_enabled(ready, button))
+            .inner;
         if let Some(problem) = &problem {
-            ui.label(dim(problem));
+            ui.add_space(6.0);
+            ui.label(hint(problem));
         }
         if let Some(warning) = warning {
-            ui.label(RichText::new(warning).color(theme::brick_hover()));
+            ui.add_space(8.0);
+            callout(ui, |ui| {
+                ui.label(RichText::new(warning).color(theme::brick_hover()));
+            });
         }
         if response.clicked() {
             let ctx = ui.ctx().clone();
@@ -505,15 +536,23 @@ impl ExportTab {
 
         match &self.finished {
             Some(Finished::Done { frames, dest }) => {
-                ui.add_space(12.0);
-                ui.label(t!(
-                    "export-done",
-                    count = *frames,
-                    path = dest.display().to_string()
-                ));
-                if ui.button(t!("export-open-folder")).clicked()
-                    && let Err(e) = crate::help::open_external(&dest.to_string_lossy())
-                {
+                ui.add_space(14.0);
+                let mut open = false;
+                callout(ui, |ui| {
+                    ui.label(t!(
+                        "export-done",
+                        count = *frames,
+                        path = dest.display().to_string()
+                    ));
+                    ui.add_space(8.0);
+                    open = ui
+                        .add(
+                            egui::Button::new(t!("export-open-folder"))
+                                .min_size(Vec2::new(0.0, 26.0)),
+                        )
+                        .clicked();
+                });
+                if open && let Err(e) = crate::help::open_external(&dest.to_string_lossy()) {
                     errors.push(t!(
                         "export-error-open-folder",
                         path = dest.display().to_string(),
@@ -522,8 +561,10 @@ impl ExportTab {
                 }
             }
             Some(Finished::Canceled) => {
-                ui.add_space(12.0);
-                ui.label(dim(t!("export-canceled")));
+                ui.add_space(14.0);
+                callout(ui, |ui| {
+                    ui.label(dim(t!("export-canceled")));
+                });
             }
             None => {}
         }
@@ -617,9 +658,210 @@ fn shot_name(project: &Project, id: ShotId) -> String {
     }
 }
 
-fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
+/// Explanatory text under a control, a step quieter than other dim text.
+fn hint(text: impl Into<String>) -> RichText {
+    dim(text).size(12.5)
+}
+
+/// A one pixel line across the width of `ui`.
+fn hairline(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::border());
+}
+
+/// A note set apart by a brick bar down its left edge.
+fn callout(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let response = egui::Frame::new()
+        .fill(theme::surface())
+        .inner_margin(Margin {
+            left: 14,
+            right: 12,
+            top: 10,
+            bottom: 10,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        })
+        .response;
+    let mut bar = response.rect;
+    bar.set_width(3.0);
+    ui.painter().rect_filled(bar, 0.0, theme::brick());
+}
+
+/// The figures of an export as tiles, each a large value over its name,
+/// as many to a row as fit. The last row's tiles widen to fill it, and a
+/// value too long for its tile, such as a size still being worked out, is
+/// drawn smaller so the tiles never jump between rows.
+fn stat_tiles(ui: &mut egui::Ui, stats: &[(String, String)]) {
+    const GAP: f32 = 2.0;
+    const PADDING: Vec2 = Vec2::new(12.0, 10.0);
+    const MIN_WIDTH: f32 = 72.0;
+    const MAX_WIDTH: f32 = 96.0;
+    const VALUE_SIZE: f32 = 20.0;
+    const LABEL_SIZE: f32 = 10.5;
+    if stats.is_empty() {
+        return;
+    }
+    let painter = ui.painter().clone();
+    let labels: Vec<_> = stats
+        .iter()
+        .map(|(label, _)| {
+            painter.layout_no_wrap(
+                label.to_uppercase(),
+                FontId::proportional(LABEL_SIZE),
+                theme::text_dim(),
+            )
+        })
+        .collect();
+    let widest = labels
+        .iter()
+        .map(|label| label.size().x)
+        .fold(MIN_WIDTH, f32::max)
+        .min(MAX_WIDTH)
+        + PADDING.x * 2.0;
+    let width = ui.available_width();
+    let fit = (((width + GAP) / (widest + GAP)).floor() as usize).clamp(1, stats.len());
+    // As few rows as fit, with the tiles shared out evenly between them, so
+    // four tiles are two rows of two rather than three and one.
+    let rows = stats.len().div_ceil(fit);
+    let columns = stats.len().div_ceil(rows);
+    let height = PADDING.y * 2.0 + VALUE_SIZE * 1.25 + 4.0 + LABEL_SIZE * 1.3;
+
+    ui.spacing_mut().item_spacing.y = GAP;
+    let tiles: Vec<_> = stats.iter().map(|(_, value)| value).zip(labels).collect();
+    for row in tiles.chunks(columns) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let tile_width = (width - GAP * (row.len() - 1) as f32) / row.len() as f32;
+        for (i, (value, label)) in row.iter().enumerate() {
+            let left = rect.left() + i as f32 * (tile_width + GAP);
+            let tile = egui::Rect::from_min_size(
+                egui::pos2(left, rect.top()),
+                Vec2::new(tile_width, height),
+            );
+            painter.rect_filled(tile, 0.0, theme::surface());
+            let room = tile_width - PADDING.x * 2.0;
+            let mut galley = painter.layout_no_wrap(
+                (*value).clone(),
+                FontId::proportional(VALUE_SIZE),
+                theme::text(),
+            );
+            if galley.size().x > room {
+                let size = (VALUE_SIZE * room / galley.size().x).max(11.0);
+                galley = painter.layout_no_wrap(
+                    (*value).clone(),
+                    FontId::proportional(size),
+                    theme::text(),
+                );
+            }
+            let clip = tile.shrink2(Vec2::new(PADDING.x - 2.0, 0.0));
+            let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+            let value_bottom = tile.top() + PADDING.y + VALUE_SIZE * 1.25;
+            let value_top = egui::pos2(tile.left() + PADDING.x, value_bottom - galley.size().y);
+            painter.galley(value_top, galley, theme::text());
+            let label_top = egui::pos2(
+                tile.left() + PADDING.x,
+                tile.bottom() - PADDING.y - label.size().y,
+            );
+            painter.galley(label_top, label.clone(), theme::text_dim());
+        }
+    }
+}
+
+/// Buttons side by side across the width of `ui`, one per choice, the
+/// chosen one filled with the brick accent.
+fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, choices: &[(T, String)]) {
+    const GAP: f32 = 1.0;
+    let count = choices.len().max(1) as f32;
+    let width = (ui.available_width() - GAP * (count - 1.0)) / count;
     ui.horizontal(|ui| {
-        ui.label(dim(label));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(value));
+        ui.spacing_mut().item_spacing.x = GAP;
+        for (choice, label) in choices {
+            let chosen = *value == *choice;
+            let button = if chosen {
+                egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
+                    .fill(theme::brick())
+            } else {
+                egui::Button::new(label.as_str())
+            };
+            let response = ui.add(button.truncate().min_size(Vec2::new(width, CONTROL_HEIGHT)));
+            if response.clicked() {
+                *value = *choice;
+            }
+        }
     });
+}
+
+/// A thin bar of how much of the disk's free space the export fills, in
+/// brick red, or all of it when it does not fit (EX13).
+fn room_bar(ui: &mut egui::Ui, needed: Option<u64>, free: u64) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 4.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 0.0, theme::border());
+    let Some(needed) = needed else {
+        return;
+    };
+    let share = if free == 0 {
+        1.0
+    } else {
+        (needed as f64 / free as f64).min(1.0) as f32
+    };
+    let mut filled = rect;
+    filled.set_width((rect.width() * share).max(2.0));
+    let color = if share >= 1.0 {
+        theme::brick_hover()
+    } else {
+        theme::brick()
+    };
+    painter.rect_filled(filled, 0.0, color);
+}
+
+/// A shot in the list of takes: its number, its name, which shows it on
+/// the Direct tab, and its chosen take, which can be changed. A shot with
+/// no chosen take is marked by a brick bar at its left (EX14).
+fn take_row(ui: &mut egui::Ui, id: ShotId, shot: &Shot) -> Option<Action> {
+    const HEIGHT: f32 = 40.0;
+    const COMBO_WIDTH: f32 = 140.0;
+    let mut action = None;
+    let missing = shot.chosen_take().is_none();
+    let response = ui
+        .horizontal(|ui| {
+            ui.set_min_height(HEIGHT);
+            ui.add_space(12.0);
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let number = RichText::new(format!("{}.{}", id.scene + 1, id.shot + 1))
+                .size(12.0)
+                .monospace()
+                .color(theme::text_dim());
+            ui.add_sized(Vec2::new(28.0, HEIGHT), egui::Label::new(number));
+            let name = if missing {
+                RichText::new(shot.name()).color(theme::brick_hover())
+            } else {
+                RichText::new(shot.name())
+            };
+            ui.scope(|ui| {
+                ui.set_max_width((ui.available_width() - COMBO_WIDTH - 20.0).max(0.0));
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                if ui
+                    .add(egui::Link::new(name))
+                    .on_hover_text(t!("export-skipped-link-hint"))
+                    .clicked()
+                {
+                    action = Some(Action::ShowShot(id));
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(8.0);
+                if let Some(take) = take_picker(ui, id, shot, COMBO_WIDTH) {
+                    action = Some(Action::SetChosen(id, take));
+                }
+            });
+        })
+        .response;
+    if missing {
+        let mut bar = response.rect;
+        bar.set_width(3.0);
+        ui.painter().rect_filled(bar, 0.0, theme::brick());
+    }
+    action
 }
