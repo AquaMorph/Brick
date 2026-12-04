@@ -516,6 +516,29 @@ impl AnimationTab {
         shown: Shown,
         live_ready: bool,
     ) {
+        // Laid out in a child held to the panel's width, and only that width
+        // claimed from the panel. Widgets made as wide as the room left are
+        // snapped to whole pixels and, at a fractional display scale, can end
+        // a fraction of a point past it; the panel would widen to fit them,
+        // the widgets with it, frame after frame.
+        let rect = ui.available_rect_before_wrap();
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(*ui.layout()));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        self.drawing_panel_contents(&mut child, project, take, shown, live_ready);
+        let used =
+            Rect::from_min_size(rect.min, Vec2::new(rect.width(), child.min_rect().height()));
+        ui.advance_cursor_after_rect(used);
+    }
+
+    /// What [`Self::drawing_panel`] shows, laid out in `ui`.
+    fn drawing_panel_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        take: TakeId,
+        shown: Shown,
+        live_ready: bool,
+    ) {
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
         };
@@ -1243,20 +1266,27 @@ impl AnimationTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Drawings, FrameRate};
+    use crate::project::{Anchor, Drawings, FrameRate};
 
     /// The panel's width, drawn frame after frame in a panel that can be
-    /// dragged wider, as beside the viewer (AT26, AT28).
-    fn widths(tab: &mut AnimationTab, project: &Project, take: TakeId) -> Vec<f32> {
+    /// dragged wider, as beside the viewer (AT26, AT28), at `scale` pixels
+    /// to the point.
+    fn widths(tab: &mut AnimationTab, project: &Project, take: TakeId, scale: f32) -> Vec<f32> {
         let ctx = egui::Context::default();
-        (0..30)
+        ctx.set_pixels_per_point(scale);
+        (0..200)
             .map(|frame| {
+                let viewport = egui::ViewportInfo {
+                    native_pixels_per_point: Some(scale),
+                    ..Default::default()
+                };
                 let input = egui::RawInput {
                     time: Some(f64::from(frame) * 0.05),
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
                         Vec2::new(1440.0, 860.0),
                     )),
+                    viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
                     ..Default::default()
                 };
                 let mut width = 0.0;
@@ -1289,8 +1319,8 @@ mod tests {
         let scene = project.add_scene("Scene").unwrap();
         let shot = project.add_shot(scene, "Shot").unwrap();
         let take = project.add_take(shot).unwrap();
-        // A ticked curve marking a frame, selected, so every part of the
-        // panel shows.
+        // A ticked curve marking a frame and following a point, selected,
+        // so every part of the panel shows.
         let curve = Drawing {
             id: 1,
             kind: Kind::Curve,
@@ -1303,7 +1333,13 @@ mod tests {
                 numbers: true,
                 ..Ticks::default()
             }),
-            follow: Vec::new(),
+            follow: vec![Anchor {
+                take: take.take,
+                frame: 1,
+                point: [0.5, 0.5],
+                shift: [0.0, 0.0],
+                keys: Vec::new(),
+            }],
         };
         let drawings = Drawings {
             hidden: false,
@@ -1311,15 +1347,19 @@ mod tests {
         };
         project.set_drawings(shot, drawings).unwrap();
         let mut tab = AnimationTab::default();
-        // Nothing selected, then the curve.
-        for selected in [None, Some(1)] {
-            tab.drawing.selected = selected;
-            let widths = widths(&mut tab, &project, take);
-            let narrowest = f32::from(*super::super::super::XSHEET_WIDTHS.start());
-            assert!(
-                widths.iter().all(|w| (w - narrowest).abs() < 0.5),
-                "{selected:?}: {widths:?}"
-            );
+        // Nothing selected, then the curve, at whole and fractional display
+        // scales: at 150% widgets snapped to pixels once crept past the
+        // panel's edge and widened it a little more every frame.
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for selected in [None, Some(1)] {
+                tab.drawing.selected = selected;
+                let widths = widths(&mut tab, &project, take, scale);
+                let narrowest = f32::from(*super::super::super::XSHEET_WIDTHS.start());
+                assert!(
+                    widths.iter().all(|w| (w - narrowest).abs() < 0.5),
+                    "{scale} {selected:?}: {widths:?}"
+                );
+            }
         }
     }
 }
