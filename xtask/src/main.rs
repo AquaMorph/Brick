@@ -1,6 +1,7 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
 mod changelog;
+mod check;
 mod commit_msg;
 mod cross;
 mod edsdk;
@@ -19,6 +20,10 @@ tasks:
   changelog            Print the release notes (B10): the features, fixes, and
                        performance changes since the previous version tag,
                        read from the conventional commit messages.
+  check                Run every check CI runs (B15): formatting, clippy and
+                       the tests with warnings as errors, licenses, the lints
+                       for the other platforms, and the minimum supported
+                       Rust version when its toolchain is installed.
   commit-msg FILE      Check the commit message in FILE against
                        docs/commits.md (B11). Run by the commit-msg hook.
   cross                Lint the workspace for the other supported platforms,
@@ -61,6 +66,7 @@ fn main() -> ExitCode {
 
     let result = match args.as_slice() {
         ["changelog"] => changelog::run(),
+        ["check"] => check::run(),
         ["commit-msg", path] => commit_msg::run(path),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
