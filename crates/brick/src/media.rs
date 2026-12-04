@@ -11,13 +11,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
 use crate::audio::{self, Mix, Peaks, Player, Segment, Sound, Source};
 use crate::project::{Project, ShotAudio, ShotId, ShotKey};
 use crate::reference::{self, Progress, ReferenceView, Video};
+
+/// How often a reference video's progress is redrawn while it is read.
+const PROGRESS_REDRAW: Duration = Duration::from_millis(100);
 
 /// A sound of the active shot: an audio file, or its reference video's
 /// audio.
@@ -211,6 +214,15 @@ impl ShotMedia {
         self.load(project, id, key, &audio);
         self.audio = audio;
         self.remix();
+        // The reading thread says only when it is done, so its progress
+        // bar is redrawn as it goes.
+        if self
+            .video
+            .as_ref()
+            .is_some_and(|job| matches!(job.slot, Slot::Loading))
+        {
+            ctx.request_repaint_after(PROGRESS_REDRAW);
+        }
     }
 
     /// Forgets everything about the shot before.
@@ -621,8 +633,6 @@ fn stage(source: &Path, staged: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
     use crate::project::{Clip, FrameRate};
 

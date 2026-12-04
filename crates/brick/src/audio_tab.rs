@@ -1164,6 +1164,12 @@ impl AudioTab {
             ui.label(RichText::new(t!("reference-title")).strong());
             ui.add_space(4.0);
             let ctx = ui.ctx().clone();
+            // How far reading it has got, while it is read.
+            let reading = match media.video() {
+                None => Some(0.0),
+                Some((Slot::Loading, progress)) => Some(progress),
+                _ => None,
+            };
             let status = match media.video() {
                 None | Some((Slot::Loading, _)) => Some(t!("reference-reading")),
                 Some((Slot::Failed(e), _)) => Some(e.clone()),
@@ -1193,13 +1199,27 @@ impl AudioTab {
                 }
                 (status, _) => {
                     let text = status.unwrap_or_else(|| media.no_picture(self.playhead));
+                    // While it is read, the text sits above a bar of how far
+                    // reading has got.
+                    let center = match reading {
+                        Some(_) => area.center() - Vec2::new(0.0, 10.0),
+                        None => area.center(),
+                    };
                     painter.text(
-                        area.center(),
+                        center,
                         Align2::CENTER_CENTER,
                         text,
                         FontId::proportional(13.0),
                         theme::text_dim(),
                     );
+                    if let Some(progress) = reading {
+                        let width = (area.width() * 0.6).min(240.0);
+                        let bar = Rect::from_center_size(
+                            area.center() + Vec2::new(0.0, 10.0),
+                            Vec2::new(width, 6.0),
+                        );
+                        ui.put(bar, egui::ProgressBar::new(progress).desired_height(6.0));
+                    }
                 }
             }
             ui.label(dim(t!("audio-frame", frame = self.playhead + 1)));
