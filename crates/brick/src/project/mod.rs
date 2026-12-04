@@ -1190,6 +1190,7 @@ impl Project {
             file: file.clone(),
             frame,
             volume: DEFAULT_VOLUME,
+            heard: true,
         });
         disk::create_dir(&dir)?;
         let path = dir.join(&file);

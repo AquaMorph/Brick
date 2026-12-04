@@ -832,7 +832,7 @@ error-drop-no-take = Make a take active on the Direct tab to add audio to its sh
 error-drop-not-audio = Not added: { $file } is not an audio file or a video.
 error-drop-videos = No video was added: a shot has one reference video, so drop one at a time.
 
-## Audio tab (AU1-AU14)
+## Audio tab (AU1-AU15)
 
 audio-no-take = Make a take active on the Direct tab to add audio to its shot.
 audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to, or drop them here.
@@ -868,7 +868,6 @@ audio-zoom-hint = How wide each frame is on the timeline. Pinch, or scroll with 
 audio-ruler-hint = Click to move the playhead, or drag to scrub and hear each frame
 audio-lane-hint = Drag to change the frame it starts on
 audio-starts-on = Starts on frame { $frame }
-audio-reference-lane = Reference video · { $file }
 audio-mix = Mix
 audio-mix-hint = All the sounds below mixed together, as the shot plays them. Click to move the playhead
 audio-take-end = Take: { $count ->
@@ -894,6 +893,14 @@ audio-its-audio = Its audio
 audio-included = Heard
 audio-left-out = Left out
 audio-its-audio-hint = Whether the video's own audio is part of the shot's audio
+audio-heard = In the mix
+audio-heard-hint = Whether it is part of the shot's audio, heard on every tab
+audio-mute = Mute
+audio-mute-hint = Mute: leave it out of the shot's audio, on every tab
+audio-unmute-hint = Muted. Click to hear it again
+audio-solo = Solo
+audio-solo-hint = Solo: hear only the soloed sounds, while on the Audio tab
+audio-header-hint = Click to select it
 audio-reference-silent = Its audio cannot be heard: { $error }
 audio-remove = Remove from shot
 audio-remove-reference = Remove reference video

@@ -116,6 +116,9 @@ pub struct ShotMedia {
     sounds: HashMap<SoundKey, Slot<Arc<Sound>>>,
     video: Option<VideoJob>,
     mix: Mix,
+    /// The sounds soloed on the Audio tab, heard alone while any are
+    /// (AU15).
+    solo: Vec<SoundKey>,
     arrangement: Arrangement,
     /// Counts the arrangements, so what plays follows the latest.
     version: u64,
@@ -150,6 +153,7 @@ impl Default for ShotMedia {
             sounds: HashMap::new(),
             video: None,
             mix: Mix::default(),
+            solo: Vec::new(),
             arrangement: Vec::new(),
             version: 0,
             waveform: None,
@@ -218,6 +222,7 @@ impl ShotMedia {
         self.shot = shot;
         self.audio = ShotAudio::default();
         self.sounds.clear();
+        self.solo.clear();
         self.video = None;
         self.mix = Mix::default();
         self.arrangement.clear();
@@ -345,7 +350,7 @@ impl ShotMedia {
     fn remix(&mut self) {
         let fps = self.fps;
         let mut placed = Vec::new();
-        for clip in &self.audio.clips {
+        for clip in self.audio.clips.iter().filter(|c| c.heard) {
             placed.push((SoundKey::Clip(clip.file.clone()), clip.frame, clip.volume));
         }
         if let Some(reference) = &self.audio.reference
@@ -356,6 +361,9 @@ impl ShotMedia {
                 reference.frame,
                 reference.volume,
             ));
+        }
+        if !self.solo.is_empty() {
+            placed.retain(|(key, _, _)| self.solo.contains(key));
         }
         let mut arrangement = Vec::new();
         let mut sources = Vec::new();
@@ -397,6 +405,16 @@ impl ShotMedia {
                 ctx.request_repaint();
             }
         });
+    }
+
+    /// Mixes only the sounds `solo` names, or every sound when it is
+    /// empty: the Audio tab's solo, cleared when another tab is shown
+    /// (AU15).
+    pub fn set_solo(&mut self, solo: Vec<SoundKey>) {
+        if solo != self.solo {
+            self.solo = solo;
+            self.remix();
+        }
     }
 
     /// The shot's sounds, mixed as it places them (AU7).
@@ -688,6 +706,28 @@ mod tests {
             (seconds(media.waveform()) - 0.5).abs() < 0.01
         });
         assert!((media.waveform().unwrap().between(0.1, 0.4) - 0.25).abs() < 0.01);
+
+        // Soloing another sound leaves it out, until solo is cleared (AU15).
+        media.set_solo(vec![SoundKey::Clip("other.wav".into())]);
+        assert!(media.mix().is_empty());
+        media.set_solo(vec![SoundKey::Clip(clips[0].file.clone())]);
+        assert!(!media.mix().is_empty());
+        media.set_solo(Vec::new());
+
+        // Muted, it is left out of the mix (AU5).
+        let clip = project.shot(shot).unwrap().audio().clips[0].clone();
+        project
+            .set_audio_clip(
+                shot,
+                Clip {
+                    heard: false,
+                    ..clip.clone()
+                },
+            )
+            .unwrap();
+        until(&mut media, &mut project, |media, _| media.mix().is_empty());
+        project.set_audio_clip(shot, clip).unwrap();
+        until(&mut media, &mut project, |media, _| !media.mix().is_empty());
 
         // Taking it off leaves no audio.
         project.remove_audio_clip(shot, &clips[0].file).unwrap();

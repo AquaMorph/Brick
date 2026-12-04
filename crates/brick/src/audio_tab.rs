@@ -35,6 +35,10 @@ const MIX_HEIGHT: f32 = 52.0;
 /// Space between lanes.
 const LANE_GAP: f32 = 6.0;
 
+/// Width of the column at the left of the timeline, with each lane's name,
+/// mute and solo, pinned as the lanes scroll across.
+const HEADER_WIDTH: f32 = 176.0;
+
 /// The points a frame can take on the timeline, and the default.
 const ZOOMS: std::ops::RangeInclusive<f32> = 2.0..=48.0;
 const DEFAULT_ZOOM: f32 = 12.0;
@@ -133,21 +137,34 @@ type Lane = (Item, i32, Option<usize>);
 /// How far the shot reaches, in frames from its first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Span {
-    /// The end of the shot's audio, where playback stops (AU12).
+    /// The end of the shot's audio, where playback stops (AU12): the
+    /// furthest any sound reaches, muted or not, so muting or soloing
+    /// sounds never shortens it (AU5, AU15).
     end: usize,
     /// The frames of the active take.
     take: usize,
     /// The X-sheet's planned length (AT23).
     planned: usize,
-    /// The furthest any sound reaches, even one not heard.
-    sounds: usize,
 }
 
 impl Span {
     /// The frames the timeline has to show.
     fn frames(self) -> usize {
-        self.end.max(self.take).max(self.planned).max(self.sounds)
+        self.end.max(self.take).max(self.planned)
     }
+}
+
+/// The furthest frame from the shot's first that any lane's sound reaches,
+/// once it is read.
+fn sounds_end(lanes: &[Lane]) -> usize {
+    lanes
+        .iter()
+        .filter_map(|(_, frame, len)| {
+            let end = i64::from(*frame) - 1 + i64::try_from((*len)?).ok()?;
+            usize::try_from(end).ok()
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 pub struct AudioTab {
@@ -186,6 +203,9 @@ pub struct AudioTab {
     /// slider or field until it is let go or typing in it ends, shown on
     /// the timeline meanwhile and saved once then (AU6).
     held: Option<Selection>,
+    /// The sounds soloed, heard alone while any are, on this tab only and
+    /// never saved (AU15).
+    solo: Vec<Item>,
     /// The shot's audio as the tab last left it, to notice what changed
     /// without it, such as an audio file done being added (AU14).
     known: Option<ShotAudio>,
@@ -211,6 +231,7 @@ impl Default for AudioTab {
             commands: Vec::new(),
             history: History::default(),
             held: None,
+            solo: Vec::new(),
             known: None,
         }
     }
@@ -342,9 +363,15 @@ impl AudioTab {
             .unwrap_or_default();
         // What the shot has, with the settings held in the details.
         let audio = self.holding(&saved);
+        // Solo follows the sounds the shot still has (AU15).
+        self.solo.retain(|item| match item {
+            Item::Reference => audio.reference.is_some(),
+            Item::Clip(file) => audio.clip(file).is_some(),
+        });
+        media.set_solo(self.solo.iter().filter_map(|i| i.key(&audio)).collect());
         let lanes = lanes_of(&audio, media, fps);
         let span = Span {
-            end: frames_of(media.mix().end(), fps),
+            end: sounds_end(&lanes),
             take: project
                 .active()
                 .and_then(|take| project.take(take))
@@ -352,11 +379,6 @@ impl AudioTab {
             planned: project
                 .shot(id)
                 .map_or(0, |shot| shot.xsheet().length() as usize),
-            sounds: lanes
-                .iter()
-                .map(|(_, frame, len)| (*frame - 1).max(0) as usize + len.unwrap_or(0))
-                .max()
-                .unwrap_or(0),
         };
         for command in commands {
             self.run(command, span);
@@ -1047,7 +1069,13 @@ impl AudioTab {
                     .spacing(Vec2::new(10.0, 8.0))
                     .show(ui, |ui| {
                         start_field(ui, &mut edited.frame);
-                        volume_field(ui, &mut edited.volume, true);
+                        heard_field(
+                            ui,
+                            t!("audio-heard"),
+                            &mut edited.heard,
+                            t!("audio-heard-hint"),
+                        );
+                        volume_field(ui, &mut edited.volume, edited.heard);
                     });
                 if edited != clip {
                     self.held = Some(Selection::Clip(edited));
@@ -1082,21 +1110,12 @@ impl AudioTab {
                     .spacing(Vec2::new(10.0, 8.0))
                     .show(ui, |ui| {
                         start_field(ui, &mut edited.frame);
-                        ui.label(t!("audio-its-audio"));
-                        let button = ToolButton::text(if edited.audio {
-                            t!("audio-included")
-                        } else {
-                            t!("audio-left-out")
-                        })
-                        .toggle(edited.audio);
-                        if ui
-                            .add(button)
-                            .on_hover_text(t!("audio-its-audio-hint"))
-                            .clicked()
-                        {
-                            edited.audio = !edited.audio;
-                        }
-                        ui.end_row();
+                        heard_field(
+                            ui,
+                            t!("audio-its-audio"),
+                            &mut edited.audio,
+                            t!("audio-its-audio-hint"),
+                        );
                         volume_field(ui, &mut edited.volume, edited.audio);
                     });
                 match media.sound(&key) {
@@ -1151,13 +1170,13 @@ impl AudioTab {
             if delta != 1.0
                 && let Some(pointer) = ui.ctx().pointer_hover_pos()
             {
-                self.zoom_to(self.zoom * delta, pointer.x - view.left());
+                self.zoom_to(self.zoom * delta, pointer.x - view.left() - HEADER_WIDTH);
             }
         }
         let zoom = self.zoom;
         let height =
             RULER_HEIGHT + MIX_HEIGHT + LANE_GAP + lanes.len() as f32 * (LANE_HEIGHT + LANE_GAP);
-        let width = reach as f32 * zoom;
+        let width = HEADER_WIDTH + reach as f32 * zoom;
 
         theme::scroll_bars(ui);
         let mut scroll = egui::ScrollArea::both()
@@ -1172,9 +1191,11 @@ impl AudioTab {
         }
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-            let left = area.left();
+            // The timeline starts after the header column.
+            let left = area.left() + HEADER_WIDTH;
             let x = |index: f64| left + index as f32 * zoom;
             let clip = ui.clip_rect();
+            let headers = clip.left() + HEADER_WIDTH;
             // Pressing or dragging where there is no sound moves the
             // playhead, as on the ruler.
             let below = Rect::from_min_max(Pos2::new(left, area.top() + RULER_HEIGHT), area.max);
@@ -1185,7 +1206,8 @@ impl AudioTab {
             );
             self.scrub_with(ui, &background, left);
 
-            let mut top = below.top() + MIX_HEIGHT + LANE_GAP;
+            let lanes_top = below.top() + MIX_HEIGHT + LANE_GAP;
+            let mut top = lanes_top;
             for (item, frame, len) in lanes {
                 let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
                 self.sound_lane(
@@ -1226,7 +1248,7 @@ impl AudioTab {
             let hovered = ui
                 .ctx()
                 .pointer_hover_pos()
-                .filter(|p| clip.contains(*p) && ui.rect_contains_pointer(clip))
+                .filter(|p| clip.contains(*p) && p.x >= headers && ui.rect_contains_pointer(clip))
                 .filter(|_| self.drag.is_none())
                 .map(|p| ((p.x - left) / zoom).max(0.0).floor() as usize)
                 .filter(|index| *index != self.playhead);
@@ -1254,9 +1276,10 @@ impl AudioTab {
                 Vec2::new(width, RULER_HEIGHT),
             );
             self.ruler(ui, ruler, fps, reach, left, hovered);
+            self.headers(ui, lanes, audio, lanes_top, ruler, mix, changes);
         });
         self.scroll = output.state.clamped_offset().x;
-        self.view = output.inner_rect.width();
+        self.view = (output.inner_rect.width() - HEADER_WIDTH).max(0.0);
     }
 
     /// The ruler: the seconds labeled as far apart as they fit, a tick on
@@ -1394,14 +1417,19 @@ impl AudioTab {
                     reference.is_some_and(|r| r.audio),
                 )
             }
-            Item::Clip(file) => (
-                Some(SoundKey::Clip(file.clone())),
-                audio
-                    .clip(file)
-                    .map_or(1.0, |c| f32::from(c.volume) / 100.0),
-                true,
-            ),
+            Item::Clip(file) => {
+                let clip = audio.clip(file);
+                (
+                    Some(SoundKey::Clip(file.clone())),
+                    clip.map_or(1.0, |c| f32::from(c.volume) / 100.0),
+                    clip.is_some_and(|c| c.heard),
+                )
+            }
         };
+        let soloed = self.solo.contains(item);
+        // Drawn faint when muted, or while other sounds are soloed (AU5,
+        // AU15).
+        let audible = heard && (self.solo.is_empty() || soloed);
         let fill = if *item == Item::Reference {
             theme::surface()
         } else {
@@ -1409,7 +1437,7 @@ impl AudioTab {
         };
         painter.rect_filled(bar, 3.0, fill);
         if let Some(Slot::Ready(sound)) = key.as_ref().and_then(|k| media.sound(k)) {
-            let color = if heard {
+            let color = if audible {
                 theme::text_dim()
             } else {
                 theme::text_dim().gamma_multiply(0.35)
@@ -1419,7 +1447,7 @@ impl AudioTab {
             let fps = f64::from(fps.max(1));
             draw_waveform(
                 &painter,
-                bar.shrink2(Vec2::new(0.0, 14.0)),
+                bar.shrink2(Vec2::new(0.0, 6.0)),
                 ui.clip_rect(),
                 color,
                 |from, to| {
@@ -1435,24 +1463,6 @@ impl AudioTab {
             Stroke::new(1.0, theme::text_dim().gamma_multiply(0.6))
         };
         painter.rect_stroke(bar, 3.0, stroke, egui::StrokeKind::Inside);
-        let name = match item {
-            Item::Reference => t!(
-                "audio-reference-lane",
-                file = audio.reference.as_ref().map_or("", |r| r.file.as_str())
-            ),
-            Item::Clip(file) => file.clone(),
-        };
-        // The name stays in sight while the start of its bar is scrolled
-        // away.
-        let label_at = Pos2::new(bar.left().max(ui.clip_rect().left()) + 6.0, bar.top() + 3.0);
-        painter.text(
-            label_at,
-            Align2::LEFT_TOP,
-            name,
-            FontId::proportional(12.0),
-            theme::text(),
-        );
-
         if response.clicked() {
             self.selected = Some(item.clone());
         }
@@ -1508,6 +1518,215 @@ impl AudioTab {
             .on_hover_text(t!("audio-lane-hint"));
     }
 
+    /// The column at the left of the timeline, pinned as it scrolls
+    /// across: a header for the mix, and for each lane its sound's name,
+    /// volume, and mute and solo buttons (AU5, AU15). Clicking a lane's
+    /// header selects its sound.
+    #[allow(clippy::too_many_arguments)]
+    fn headers(
+        &mut self,
+        ui: &mut egui::Ui,
+        lanes: &[Lane],
+        audio: &ShotAudio,
+        lanes_top: f32,
+        ruler: Rect,
+        mix: Rect,
+        changes: &mut Vec<Change>,
+    ) {
+        let left = ui.clip_rect().left();
+        let column = |rect: Rect| Rect::from_x_y_ranges(left..=left + HEADER_WIDTH, rect.y_range());
+        let mut top = lanes_top;
+        // Lanes scrolled up under the mix are hidden by it.
+        let shown_from = mix.bottom();
+        for (item, _, _) in lanes {
+            let row = column(Rect::from_min_size(
+                Pos2::new(left, top),
+                Vec2::new(HEADER_WIDTH, LANE_HEIGHT),
+            ));
+            top += LANE_HEIGHT + LANE_GAP;
+            if row.bottom() <= shown_from {
+                continue;
+            }
+            self.lane_header(ui, row, item, audio, row.top() >= shown_from, changes);
+        }
+        // The mix's header, and the corner over it beside the ruler.
+        let painter = ui.painter();
+        let mix_header = column(mix);
+        painter.rect_filled(mix_header, 0.0, theme::surface());
+        painter.hline(
+            mix_header.x_range(),
+            mix_header.bottom() - 1.0,
+            Stroke::new(2.0, theme::border()),
+        );
+        let icon = Rect::from_center_size(
+            Pos2::new(mix_header.left() + 20.0, mix_header.center().y),
+            Vec2::splat(16.0),
+        );
+        Icon::Waveform.paint(painter, icon, theme::text_dim());
+        painter.text(
+            Pos2::new(icon.right() + 8.0, mix_header.center().y),
+            Align2::LEFT_CENTER,
+            t!("audio-mix"),
+            FontId::proportional(13.0),
+            theme::text_dim(),
+        );
+        let corner = column(ruler);
+        painter.rect_filled(corner, 0.0, theme::surface());
+        painter.hline(
+            corner.x_range(),
+            corner.bottom() - 0.5,
+            Stroke::new(1.0, theme::border()),
+        );
+        // The column's edge, from the ruler to the last lane.
+        painter.vline(
+            left + HEADER_WIDTH - 0.5,
+            ruler.top()..=top.max(mix.bottom()),
+            Stroke::new(1.0, theme::border()),
+        );
+    }
+
+    /// A lane's header: its sound's name and volume, and mute and solo
+    /// buttons when `buttons` (AU5, AU15).
+    fn lane_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        item: &Item,
+        audio: &ShotAudio,
+        buttons: bool,
+        changes: &mut Vec<Change>,
+    ) {
+        let (name, icon, volume, heard) = match item {
+            Item::Reference => {
+                let reference = audio.reference.as_ref();
+                (
+                    reference.map_or_else(String::new, |r| r.file.clone()),
+                    Some(Icon::Film),
+                    reference.map_or(DEFAULT_VOLUME, |r| r.volume),
+                    reference.is_some_and(|r| r.audio),
+                )
+            }
+            Item::Clip(file) => {
+                let clip = audio.clip(file);
+                (
+                    file.clone(),
+                    None,
+                    clip.map_or(DEFAULT_VOLUME, |c| c.volume),
+                    clip.is_some_and(|c| c.heard),
+                )
+            }
+        };
+        let soloed = self.solo.contains(item);
+        let selected = self.selected.as_ref() == Some(item);
+        let id = egui::Id::unique(("audio_header", item.clone().name()));
+        let response = ui.interact(row, id, Sense::click());
+        if response.clicked() {
+            self.selected = Some(item.clone());
+        }
+        let painter = ui.painter();
+        let fill = if selected {
+            theme::border()
+        } else if response.hovered() {
+            theme::surface().gamma_multiply(0.8)
+        } else {
+            theme::surface()
+        };
+        painter.rect_filled(row, 0.0, fill);
+        if selected {
+            painter.rect_filled(
+                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                0.0,
+                theme::brick_hover(),
+            );
+        }
+        let text = if heard {
+            theme::text()
+        } else {
+            theme::text_dim()
+        };
+        // Its kind and name on the upper row, cut short to fit.
+        // The reference video is marked as one; an audio file needs no mark.
+        let name_y = row.top() + 14.0;
+        let mut name_left = row.left() + 12.0;
+        if let Some(icon) = icon {
+            let icon_rect =
+                Rect::from_center_size(Pos2::new(name_left + 7.0, name_y), Vec2::splat(14.0));
+            icon.paint(painter, icon_rect, theme::text_dim());
+            name_left = icon_rect.right() + 7.0;
+        }
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(name, FontId::proportional(12.5), text);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(row.right() - 8.0 - name_left);
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        painter.galley(
+            Pos2::new(name_left, name_y - galley.size().y / 2.0),
+            galley,
+            text,
+        );
+        // Its volume, beside the buttons.
+        let lower = row.bottom() - 4.0 - BUTTON_HEIGHT / 2.0;
+        painter.text(
+            Pos2::new(row.right() - 10.0, lower),
+            Align2::RIGHT_CENTER,
+            format!("{volume}%"),
+            FontId::proportional(11.0),
+            theme::text_dim(),
+        );
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(t!("audio-header-hint"));
+        if !buttons {
+            return;
+        }
+        let at = |n: f32| {
+            Rect::from_min_size(
+                Pos2::new(
+                    row.left() + 8.0 + n * (BUTTON_HEIGHT + 2.0),
+                    row.bottom() - 4.0 - BUTTON_HEIGHT,
+                ),
+                Vec2::splat(BUTTON_HEIGHT),
+            )
+        };
+        let (mute_icon, mute_hint) = if heard {
+            (Icon::Speaker, t!("audio-mute-hint"))
+        } else {
+            (Icon::Muted, t!("audio-unmute-hint"))
+        };
+        let mute = ToolButton::icon(mute_icon, t!("audio-mute")).toggle(!heard);
+        if ui.put(at(0.0), mute).on_hover_text(mute_hint).clicked() {
+            match item {
+                Item::Reference => {
+                    if let Some(reference) = audio.reference.clone() {
+                        changes.push(Change::Reference(Reference {
+                            audio: !reference.audio,
+                            ..reference
+                        }));
+                    }
+                }
+                Item::Clip(file) => {
+                    if let Some(clip) = audio.clip(file).cloned() {
+                        changes.push(Change::Clip(Clip {
+                            heard: !clip.heard,
+                            ..clip
+                        }));
+                    }
+                }
+            }
+        }
+        let solo = ToolButton::icon(Icon::Headphones, t!("audio-solo")).toggle(soloed);
+        if ui
+            .put(at(1.0), solo)
+            .on_hover_text(t!("audio-solo-hint"))
+            .clicked()
+        {
+            if soloed {
+                self.solo.retain(|i| i != item);
+            } else {
+                self.solo.push(item.clone());
+            }
+        }
+    }
+
     /// The mix's waveform (AU7), on a band of its own across the timeline
     /// rather than a bar, set apart from the lanes: it follows the sounds
     /// rather than being moved itself. Pressing or dragging on it
@@ -1559,22 +1778,6 @@ impl AudioTab {
             band.bottom() - 1.0,
             Stroke::new(2.0, theme::border()),
         );
-        // Its name on a tag of its own, always in sight.
-        let tag = painter.layout_no_wrap(
-            t!("audio-mix"),
-            FontId::proportional(11.0),
-            theme::text_dim(),
-        );
-        let at = Pos2::new(band.left().max(clip.left()) + 6.0, band.top() + 4.0);
-        let back = Rect::from_min_size(at, tag.size()).expand2(Vec2::new(5.0, 2.0));
-        painter.rect_filled(back, 3.0, theme::background());
-        painter.rect_stroke(
-            back,
-            3.0,
-            Stroke::new(1.0, theme::border()),
-            egui::StrokeKind::Inside,
-        );
-        painter.galley(at, tag, theme::text_dim());
         response
             .on_hover_cursor(egui::CursorIcon::Default)
             .on_hover_text(t!("audio-mix-hint"));
@@ -1589,6 +1792,17 @@ enum Selection {
 }
 
 impl Item {
+    /// Its sound, while the shot has it.
+    fn key(&self, audio: &ShotAudio) -> Option<SoundKey> {
+        match self {
+            Item::Reference => audio
+                .reference
+                .as_ref()
+                .map(|r| SoundKey::Reference(r.file.clone())),
+            Item::Clip(file) => audio.clip(file).map(|c| SoundKey::Clip(c.file.clone())),
+        }
+    }
+
     /// A name for its widgets' ids.
     fn name(self) -> String {
         match self {
@@ -1787,6 +2001,21 @@ fn start_field(ui: &mut egui::Ui, frame: &mut i32) {
     ui.label(t!("audio-starts"));
     ui.add(egui::DragValue::new(frame).range(FRAME_RANGE).speed(0.2))
         .on_hover_text(t!("audio-starts-hint"));
+    ui.end_row();
+}
+
+/// Whether a sound is part of the shot's audio, Heard or Left out (AU5).
+fn heard_field(ui: &mut egui::Ui, label: String, heard: &mut bool, hint: String) {
+    ui.label(label);
+    let button = ToolButton::text(if *heard {
+        t!("audio-included")
+    } else {
+        t!("audio-left-out")
+    })
+    .toggle(*heard);
+    if ui.add(button).on_hover_text(hint).clicked() {
+        *heard = !*heard;
+    }
     ui.end_row();
 }
 
@@ -2007,6 +2236,7 @@ mod tests {
                 file: "line.wav".into(),
                 frame: 1,
                 volume,
+                heard: true,
             }],
         }
     }
@@ -2090,6 +2320,82 @@ mod tests {
                 other: vec!["notes.txt".into(), "readme".into(), folder],
             }
         );
+    }
+
+    #[test]
+    fn the_audio_ends_where_the_furthest_sound_does() {
+        let clip = |name: &str| Item::Clip(name.into());
+        let lanes = vec![
+            (clip("a.wav"), 1, Some(24)),
+            // Starting before the shot, only its later part counts.
+            (clip("b.wav"), -10, Some(30)),
+            // Not read yet.
+            (clip("c.wav"), 1, None),
+            // Over before the shot starts.
+            (clip("d.wav"), -40, Some(10)),
+        ];
+        assert_eq!(sounds_end(&lanes), 24);
+        let mut later = lanes.clone();
+        later.push((Item::Reference, 21, Some(12)));
+        assert_eq!(sounds_end(&later), 32);
+        assert_eq!(sounds_end(&[]), 0);
+    }
+
+    #[test]
+    fn a_muted_soloed_sound_still_plays_the_whole_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("p");
+        let mut project =
+            Project::create(&root, "P", crate::project::FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        for (name, seconds, frame) in [("a.wav", 1.0, 1), ("b.wav", 3.0, 1)] {
+            let len = (f64::from(audio::RATE) * seconds) as usize;
+            let dir = project.import_dir().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let staged = dir.join(name);
+            std::fs::write(&staged, audio::wav(audio::RATE, 1, &vec![9000; len])).unwrap();
+            project.add_audio_clip(shot, &staged, name, frame).unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut media = ShotMedia::default();
+        let mut tab = AudioTab::default();
+        let mut errors = Vec::new();
+        let mut frame = |tab: &mut AudioTab, media: &mut ShotMedia, project: &mut Project| {
+            for _ in 0..3 {
+                media.update(&ctx, project, &mut errors);
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    tab.ui(ui, project, media, &mut errors)
+                });
+                output.textures_delta.clear();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        for _ in 0..50 {
+            frame(&mut tab, &mut media, &mut project);
+            if media.mix().sources.len() == 2 {
+                break;
+            }
+        }
+        assert_eq!(media.mix().sources.len(), 2);
+        assert_eq!(media.mix().end(), u64::from(audio::RATE) * 3);
+        // Soloing the short one mixes only it (AU15).
+        tab.solo = vec![Item::Clip("a.wav".into())];
+        frame(&mut tab, &mut media, &mut project);
+        assert_eq!(media.mix().end(), u64::from(audio::RATE));
+        // Muted too, nothing is heard, yet the tab plays to the end of
+        // the furthest sound, never stopped by silence (AU12).
+        let mut clip = project.shot(shot).unwrap().audio().clips[0].clone();
+        clip.heard = false;
+        project.set_audio_clip(shot, clip).unwrap();
+        frame(&mut tab, &mut media, &mut project);
+        assert!(media.mix().is_empty());
+        tab.commands.push(Command::PlayAudio);
+        frame(&mut tab, &mut media, &mut project);
+        let cue = tab.cue().expect("plays");
+        assert_eq!(cue.frames, 72);
     }
 
     #[test]

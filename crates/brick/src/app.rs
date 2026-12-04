@@ -261,6 +261,8 @@ impl eframe::App for BrickApp {
             self.audio.read_keys(&ctx);
         } else {
             self.audio.stop();
+            // Every sound is heard off the Audio tab (AU15).
+            self.media.set_solo(Vec::new());
         }
         // The capture delay picked in Settings (F26).
         let delay = self.settings.capture_delay();

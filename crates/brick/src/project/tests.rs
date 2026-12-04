@@ -1214,6 +1214,7 @@ fn audio_clips_are_kept_in_the_shot_and_round_trip_through_disk() {
                 file: second.clone(),
                 frame: -24,
                 volume: 500,
+                heard: false,
             },
         )
         .unwrap();
@@ -1231,6 +1232,7 @@ fn audio_clips_are_kept_in_the_shot_and_round_trip_through_disk() {
             file: second.clone(),
             frame: -24,
             volume: MAX_VOLUME,
+            heard: false,
         })
     );
 

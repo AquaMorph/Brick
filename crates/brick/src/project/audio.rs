@@ -23,6 +23,10 @@ pub struct Clip {
     /// How loud it plays, in percent of how it was recorded (AU6).
     #[serde(default = "default_volume")]
     pub volume: u16,
+    /// Whether it is part of the shot's audio, or muted (AU5). Written only
+    /// when muted.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub heard: bool,
 }
 
 /// The video a shot is animated to (AU4).
@@ -46,6 +50,10 @@ fn default_volume() -> u16 {
 
 fn default_true() -> bool {
     true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// What a shot has to hear and to watch (AU1).
@@ -129,11 +137,20 @@ mod tests {
                     audio: false,
                     volume: 100,
                 }),
-                clips: vec![Clip {
-                    file: "line.wav".into(),
-                    frame: 5,
-                    volume: 80,
-                }],
+                clips: vec![
+                    Clip {
+                        file: "line.wav".into(),
+                        frame: 5,
+                        volume: 80,
+                        heard: true,
+                    },
+                    Clip {
+                        file: "music.wav".into(),
+                        frame: 1,
+                        volume: 100,
+                        heard: false,
+                    },
+                ],
             },
         };
         let text = toml::to_string(&conf).unwrap();
@@ -141,6 +158,8 @@ mod tests {
         assert!(text.contains("[[audio.clips]]"), "{text}");
         let read: Conf = toml::from_str(&text).unwrap();
         assert_eq!(read.audio, conf.audio);
+        // Only a muted clip says whether it is heard.
+        assert_eq!(text.matches("heard").count(), 1, "{text}");
         // Left out when there is nothing.
         let empty = Conf {
             name: "Shot".into(),
@@ -151,5 +170,6 @@ mod tests {
         let read: Conf =
             toml::from_str("name = \"S\"\n[[audio.clips]]\nfile = \"a.wav\"\nframe = 1\n").unwrap();
         assert_eq!(read.audio.clips[0].volume, DEFAULT_VOLUME);
+        assert!(read.audio.clips[0].heard);
     }
 }

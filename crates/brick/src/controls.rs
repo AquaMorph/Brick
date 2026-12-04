@@ -83,6 +83,8 @@ pub enum Icon {
     /// A strip of film with its sprocket holes, for a reference video
     /// (AU4).
     Film,
+    /// Headphones, for hearing a sound alone (AU15).
+    Headphones,
 }
 
 impl Icon {
@@ -345,6 +347,20 @@ impl Icon {
                         let hole = Rect::from_center_size(p(x, y), Vec2::splat(side * 0.07));
                         painter.rect_filled(hole, 0.0, color);
                     }
+                }
+            }
+            Icon::Headphones => {
+                // The band over the top, and a cup at each end.
+                let band = Stroke::new(stroke.width * 0.85, color);
+                let middle = p(0.0, 0.06);
+                let radius = side * 0.34;
+                let points = (0..=20)
+                    .map(|i| middle + Vec2::angled(PI + PI * i as f32 / 20.0) * radius)
+                    .collect();
+                painter.add(Shape::line(points, band));
+                for x in [-0.44, 0.24] {
+                    let cup = Rect::from_min_max(p(x, 0.02), p(x + 0.2, 0.4));
+                    painter.rect_filled(cup, side * 0.05, color);
                 }
             }
             Icon::Nearer(count) | Icon::Farther(count) => {
