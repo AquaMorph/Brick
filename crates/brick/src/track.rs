@@ -10,6 +10,12 @@
 //! back to where it started, so a patch that fits more than one place, or a
 //! place it does not belong, is not mistaken for the point.
 //!
+//! An object smaller than the patches of the small copies is lost in them
+//! among what does not move around it, so the point is also looked for at
+//! full size around where it was. Frames the camera gave more detail than
+//! the full copy keeps have a copy at twice its width too, where the point
+//! is placed last, by a patch small enough for a small object.
+//!
 //! Frames are compared in gray at one width whatever size they come in, so
 //! a live view frame and a frame's live view image (P14) line up.
 
@@ -19,6 +25,9 @@ use image::{GrayImage, imageops};
 
 /// The width frames are compared at, in pixels.
 pub const WORK_WIDTH: u32 = 640;
+
+/// The width of the detail copy of a frame wider than `WORK_WIDTH`.
+const DETAIL_WIDTH: u32 = 2 * WORK_WIDTH;
 
 /// How alike the patch and where it is found must be, from -1 to 1, for the
 /// point to count as found. Below it the point is lost.
@@ -61,6 +70,25 @@ const FAR_RADIUS: i32 = 48;
 
 /// How far the larger copies look around where the smaller one found it.
 const REFINE_RADIUS: i32 = 3;
+
+/// How far, in pixels of the full copy, the point is also looked for at
+/// full size around where it was, for an object smaller than the patches
+/// of the smaller copies.
+const LOCAL_RADIUS: i32 = 24;
+
+/// How many of the sizes of patch, smallest first, the detail copy places a
+/// point by: only small ones, as it is there for small objects.
+const DETAIL_SIZES: usize = 2;
+
+/// How far, in pixels of the detail copy, it looks around where the full
+/// copy found the point, and around where the point was.
+const DETAIL_REFINE: i32 = 6;
+const DETAIL_LOCAL: i32 = 32;
+
+/// How much less alike, from -1 to 1, the place the detail copy finds near
+/// where the full copy found the point may be than one it finds elsewhere
+/// near where the point was, and still be taken.
+const DETAIL_PREFERENCE: f32 = 0.03;
 
 /// How far, in pixels of the full copy, the patch of a frame the point was
 /// placed on is looked for around where the point was followed to.
@@ -190,11 +218,13 @@ impl Gray {
 }
 
 /// A frame ready to be compared: in gray at `WORK_WIDTH`, with its smaller
-/// copies.
+/// copies, and its detail copy when it is wider.
 #[derive(Debug, Clone)]
 pub struct Pyramid {
     /// The full frame first.
     levels: Vec<Gray>,
+    /// The frame at `DETAIL_WIDTH`, for a frame wider than `WORK_WIDTH`.
+    detail: Option<Gray>,
 }
 
 impl Pyramid {
@@ -218,25 +248,25 @@ impl Pyramid {
     }
 
     fn from_gray(image: &GrayImage) -> Pyramid {
-        let (width, height) = (image.width().max(1), image.height().max(1));
-        let work_height =
-            ((f64::from(WORK_WIDTH) * f64::from(height) / f64::from(width)).round() as u32).max(1);
-        let sized = if width > WORK_WIDTH {
-            imageops::thumbnail(image, WORK_WIDTH, work_height)
-        } else {
-            imageops::resize(
-                image,
-                WORK_WIDTH,
-                work_height,
-                imageops::FilterType::Triangle,
-            )
+        let width = image.width().max(1);
+        let sized = |to: u32| {
+            let height = ((f64::from(to) * f64::from(image.height()) / f64::from(width)).round()
+                as u32)
+                .max(1);
+            let sized = if width > to {
+                imageops::thumbnail(image, to, height)
+            } else {
+                imageops::resize(image, to, height, imageops::FilterType::Triangle)
+            };
+            Gray::from_image(&sized)
         };
-        let mut levels = vec![Gray::from_image(&sized)];
+        let mut levels = vec![sized(WORK_WIDTH)];
         for _ in 1..LEVELS {
             let next = levels[levels.len() - 1].half();
             levels.push(next);
         }
-        Pyramid { levels }
+        let detail = (width > WORK_WIDTH).then(|| sized(DETAIL_WIDTH));
+        Pyramid { levels, detail }
     }
 
     /// How far apart two points are, in pixels of the full copy.
@@ -505,12 +535,13 @@ fn solve(mut matrix: [[f64; 4]; 4], mut rhs: [f64; 4]) -> Option<[f64; 4]> {
     Some(solution)
 }
 
-/// Which size of patch, as an index of `PATCH_RADII`, a point at (`x`, `y`)
-/// of the full copy `gray` is followed by, and how well: the smallest that
-/// pins it down every way, or else the one that comes nearest to.
-fn size_at(gray: &Gray, x: i32, y: i32) -> Option<(usize, Quality)> {
+/// Which size of patch, as an index of `PATCH_RADII` below `sizes`, a point
+/// at (`x`, `y`) of `gray`, the full or detail copy, is followed by, and
+/// how well: the smallest that pins it down every way, or else the one that
+/// comes nearest to.
+fn size_at(gray: &Gray, x: i32, y: i32, sizes: usize) -> Option<(usize, Quality)> {
     let mut fallback: Option<(usize, f32)> = None;
-    for (size, radii) in PATCH_RADII.iter().enumerate() {
+    for (size, radii) in PATCH_RADII.iter().enumerate().take(sizes) {
         let Some((deviation, corner)) = gray.detail(x, y, radii[LEVELS - 1]) else {
             // Larger patches reach farther outside.
             break;
@@ -528,44 +559,113 @@ fn size_at(gray: &Gray, x: i32, y: i32) -> Option<(usize, Quality)> {
     fallback.map(|(size, _)| (size, Quality::Weak))
 }
 
+/// The best place within `radius` of `near`, from 0 to 1, in `gray` for a
+/// patch whose center is `offset` off the point, and its score.
+fn locate(
+    patch: &Patch,
+    offset: [f32; 2],
+    gray: &Gray,
+    near: [f32; 2],
+    radius: i32,
+) -> Option<((i32, i32), f32)> {
+    let [x, y] = gray.to_pixels(near);
+    let (cx, cy) = (
+        (x - offset[0]).round() as i32,
+        (y - offset[1]).round() as i32,
+    );
+    patch.best(gray, cx, cy, radius)
+}
+
+/// Where the point is, from 0 to 1, for a patch whose center is `offset`
+/// off it and fits best at the pixel `at` of `gray` with `score`, to a
+/// fraction of a pixel.
+fn place(patch: &Patch, offset: [f32; 2], gray: &Gray, at: (i32, i32), score: f32) -> [f32; 2] {
+    let (x, y) = at;
+    let rough = patch.subpixel(gray, x, y, score);
+    let [dx, dy] = patch.polish(gray, x, y, rough);
+    gray.to_point([x as f32 + dx + offset[0], y as f32 + dy + offset[1]])
+}
+
+/// The better of two places a patch was found, the first unless the second
+/// is more alike by `margin`.
+fn better(
+    first: Option<((i32, i32), f32)>,
+    second: Option<((i32, i32), f32)>,
+    margin: f32,
+) -> Option<((i32, i32), f32)> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if b.1 > a.1 + margin { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// The sizes of patch a template is taken in: in the full copy and the
+/// smaller ones, and in the detail copy, as indexes of `PATCH_RADII`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sizes {
+    full: Option<usize>,
+    detail: Option<usize>,
+}
+
 /// The picture around a point, in each copy of a frame.
 struct Template {
-    /// The size of patch, as an index of `PATCH_RADII`.
-    size: usize,
+    sizes: Sizes,
     /// For each copy, the full one first, the patch around the point and
     /// how far the point is from the patch's center, in that copy's pixels.
     /// Nothing for a copy where the patch reaches outside or is plain.
     levels: [Option<(Patch, [f32; 2])>; LEVELS],
+    /// The same in the detail copy, where the frame has one with detail
+    /// enough around the point.
+    detail: Option<(Patch, [f32; 2])>,
 }
 
 impl Template {
-    /// The picture around `point` of `from`, in the size of patch that
-    /// suits it.
+    /// The picture around `point` of `from`, in the sizes of patch that suit
+    /// it.
     fn take(from: &Pyramid, point: [f32; 2]) -> Option<Template> {
         let ((x, y), _) = from.levels[0].nearest(point);
-        let (size, _) = size_at(&from.levels[0], x, y)?;
-        Template::sized(from, point, size)
+        let full = size_at(&from.levels[0], x, y, PATCH_RADII.len()).map(|(size, _)| size);
+        // The detail copy only where a small patch pins the point down.
+        let detail = from.detail.as_ref().and_then(|gray| {
+            let ((x, y), _) = gray.nearest(point);
+            size_at(gray, x, y, DETAIL_SIZES)
+                .filter(|(_, quality)| *quality == Quality::Good)
+                .map(|(size, _)| size)
+        });
+        Template::sized(from, point, Sizes { full, detail })
     }
 
-    /// The picture around `point` of `from`, in the size of patch `size`.
-    fn sized(from: &Pyramid, point: [f32; 2], size: usize) -> Option<Template> {
+    /// The picture around `point` of `from`, in the sizes of patch `sizes`.
+    fn sized(from: &Pyramid, point: [f32; 2], sizes: Sizes) -> Option<Template> {
         let levels = std::array::from_fn(|level| {
+            let size = sizes.full?;
             let gray = &from.levels[level];
             let ((x, y), offset) = gray.nearest(point);
             let radius = PATCH_RADII[size][LEVELS - 1 - level];
             Patch::take(gray, x, y, radius).map(|patch| (patch, offset))
         });
-        // The full copy places the point exactly, so it must have a patch.
-        let template = Template { size, levels };
-        template.levels[0].is_some().then_some(template)
+        let detail = sizes.detail.and_then(|size| {
+            let gray = from.detail.as_ref()?;
+            let ((x, y), offset) = gray.nearest(point);
+            Patch::take(gray, x, y, PATCH_RADII[size][LEVELS - 1]).map(|patch| (patch, offset))
+        });
+        // The full copy, or the detail copy, places the point exactly, so
+        // one must have a patch.
+        let template = Template {
+            sizes,
+            levels,
+            detail,
+        };
+        (template.levels[0].is_some() || template.detail.is_some()).then_some(template)
     }
 
-    /// Where the point is in `to`, looked for within `reach` of `near`, from
-    /// 0 to 1, and how alike the picture there is.
-    fn find(&self, to: &Pyramid, near: [f32; 2], reach: Reach) -> Option<([f32; 2], f32)> {
+    /// Where the patch of the full copy fits best in `to`'s, looked for
+    /// within `reach` of `near` through the smaller copies, and at full
+    /// size just around `near`, and its score.
+    fn find_full(&self, to: &Pyramid, near: [f32; 2], reach: Reach) -> Option<((i32, i32), f32)> {
         // Where the point was found so far, from 0 to 1, and in which copy.
         let mut guess: Option<([f32; 2], usize)> = None;
-        for level in (0..LEVELS).rev() {
+        for level in (1..LEVELS).rev() {
             let Some((patch, offset)) = &self.levels[level] else {
                 // Too near the edge, or too plain, in this copy. A larger
                 // copy may still hold it.
@@ -578,25 +678,47 @@ impl Template {
                 Some((at, found_in)) => (REFINE_RADIUS << (found_in - level - 1), at),
                 None => (reach.radius() << (LEVELS - 1 - level), near),
             };
-            // The patch's center is off the point by `offset`.
-            let [x, y] = target.to_pixels(at);
-            let (cx, cy) = (
-                (x - offset[0]).round() as i32,
-                (y - offset[1]).round() as i32,
-            );
-            let Some(((bx, by), score)) = patch.best(target, cx, cy, search) else {
+            let Some(((bx, by), _)) = locate(patch, *offset, target, at, search) else {
                 continue;
             };
-            if level == 0 {
-                let rough = patch.subpixel(target, bx, by, score);
-                let [dx, dy] = patch.polish(target, bx, by, rough);
-                let at = [bx as f32 + dx + offset[0], by as f32 + dy + offset[1]];
-                return Some((target.to_point(at), score));
-            }
             let at = [bx as f32 + offset[0], by as f32 + offset[1]];
             guess = Some((target.to_point(at), level));
         }
-        None
+        let (patch, offset) = self.levels[0].as_ref()?;
+        let target = &to.levels[0];
+        let found = match guess {
+            Some((at, found_in)) => {
+                locate(patch, *offset, target, at, REFINE_RADIUS << (found_in - 1))
+            }
+            None => locate(patch, *offset, target, near, reach.radius() << (LEVELS - 1)),
+        };
+        // An object smaller than the smaller copies' patches is lost in
+        // them among what does not move around it, but not at full size.
+        let local = locate(patch, *offset, target, near, LOCAL_RADIUS);
+        better(found, local, 0.0)
+    }
+
+    /// Where the point is in `to`, looked for within `reach` of `near`, from
+    /// 0 to 1, and how alike the picture there is.
+    fn find(&self, to: &Pyramid, near: [f32; 2], reach: Reach) -> Option<([f32; 2], f32)> {
+        let full = self.find_full(to, near, reach);
+        let full_point = full.and_then(|(at, score)| {
+            let (patch, offset) = self.levels[0].as_ref()?;
+            Some(place(patch, *offset, &to.levels[0], at, score))
+        });
+        // Placed last in the detail copy, near where the full copy found
+        // it, or near where it was, for an object too small even for the
+        // full copy's patch.
+        if let Some((patch, offset)) = &self.detail
+            && let Some(gray) = &to.detail
+        {
+            let refined = full_point.and_then(|at| locate(patch, *offset, gray, at, DETAIL_REFINE));
+            let local = locate(patch, *offset, gray, near, DETAIL_LOCAL);
+            if let Some((at, score)) = better(refined, local, DETAIL_PREFERENCE) {
+                return Some((place(patch, *offset, gray, at, score), score));
+            }
+        }
+        Some((full_point?, full?.1))
     }
 }
 
@@ -606,8 +728,8 @@ impl Template {
 pub fn follow(from: &Pyramid, to: &Pyramid, point: [f32; 2], reach: Reach) -> Option<Found> {
     let template = Template::take(from, point)?;
     let (found, score) = template.find(to, point, reach)?;
-    // Back from where it was found, by a patch of the same size, as far.
-    let round_trip = Template::sized(to, found, template.size)
+    // Back from where it was found, by patches of the same sizes, as far.
+    let round_trip = Template::sized(to, found, template.sizes)
         .and_then(|back| back.find(from, found, reach))
         .map_or(f32::INFINITY, |(back, _)| from.pixels_apart(back, point));
     Some(Found {
@@ -620,22 +742,20 @@ pub fn follow(from: &Pyramid, to: &Pyramid, point: [f32; 2], reach: Reach) -> Op
 /// Where the point `point` of `key`, a frame it was placed on, is in `to`,
 /// looked for only just around `near`, where it was followed to: so a
 /// point followed through many frames is held to the picture it was placed
-/// on, rather than drifting off it a little at each.
+/// on, rather than drifting off it a little at each. In the detail copies
+/// where both frames have them.
 pub fn refine(key: &Pyramid, point: [f32; 2], to: &Pyramid, near: [f32; 2]) -> Option<Found> {
     let template = Template::take(key, point)?;
-    let (patch, offset) = template.levels[0].as_ref()?;
-    let target = &to.levels[0];
-    let [x, y] = target.to_pixels(near);
-    let (cx, cy) = (
-        (x - offset[0]).round() as i32,
-        (y - offset[1]).round() as i32,
-    );
-    let ((bx, by), score) = patch.best(target, cx, cy, KEY_RADIUS)?;
-    let rough = patch.subpixel(target, bx, by, score);
-    let [dx, dy] = patch.polish(target, bx, by, rough);
-    let at = [bx as f32 + dx + offset[0], by as f32 + dy + offset[1]];
+    let (patch, offset, gray, radius) = match (&template.detail, &to.detail) {
+        (Some((patch, offset)), Some(gray)) => (patch, offset, gray, 2 * KEY_RADIUS),
+        _ => {
+            let (patch, offset) = template.levels[0].as_ref()?;
+            (patch, offset, &to.levels[0], KEY_RADIUS)
+        }
+    };
+    let (at, score) = locate(patch, *offset, gray, near, radius)?;
     Some(Found {
-        point: target.to_point(at),
+        point: place(patch, *offset, gray, at, score),
         score,
         round_trip: 0.0,
     })
@@ -646,11 +766,21 @@ pub fn pixels_apart(pyramid: &Pyramid, a: [f32; 2], b: [f32; 2]) -> f32 {
     pyramid.pixels_apart(a, b)
 }
 
-/// How well the point `point` of `pyramid` can be followed (AT35).
+/// How well the point `point` of `pyramid` can be followed (AT35): as well
+/// as its full copy or its detail copy pins it down.
 pub fn quality(pyramid: &Pyramid, point: [f32; 2]) -> Quality {
     let full = &pyramid.levels[0];
     let ((x, y), _) = full.nearest(point);
-    size_at(full, x, y).map_or(Quality::Plain, |(_, quality)| quality)
+    let full = size_at(full, x, y, PATCH_RADII.len()).map(|(_, quality)| quality);
+    let detail = pyramid.detail.as_ref().and_then(|gray| {
+        let ((x, y), _) = gray.nearest(point);
+        size_at(gray, x, y, DETAIL_SIZES).map(|(_, quality)| quality)
+    });
+    match (full, detail) {
+        (Some(Quality::Good), _) | (_, Some(Quality::Good)) => Quality::Good,
+        (Some(_), _) | (_, Some(_)) => Quality::Weak,
+        (None, None) => Quality::Plain,
+    }
 }
 
 #[cfg(test)]
@@ -691,6 +821,48 @@ mod tests {
             }
         }
         Pyramid::from_rgba(640, 360, &rgba).unwrap()
+    }
+
+    /// A frame `width` wide, of 16 by 9, of a marked disk of `radius` at
+    /// `center`, its markings turned by `angle` degrees and grown by
+    /// `scale`, over a still marked backdrop, all measured as in a frame
+    /// 640 wide.
+    fn object(width: u32, center: [f32; 2], radius: f32, angle: f32, scale: f32) -> Pyramid {
+        let height = width * 9 / 16;
+        let unit = width as f32 / 640.0;
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let (fx, fy) = ((x as f32 + 0.5) / unit, (y as f32 + 0.5) / unit);
+                let (dx, dy) = (fx - center[0], fy - center[1]);
+                let v = if dx * dx + dy * dy < (radius * scale).powi(2) {
+                    let u = (cos * dx + sin * dy) / scale;
+                    let w = (-sin * dx + cos * dy) / scale;
+                    140.0
+                        + 60.0 * (u * 0.31 + 0.4).sin() * (w * 0.23 + 1.1).cos()
+                        + 40.0 * ((u - w) * 0.17).sin()
+                        + 25.0 * (u * w * 0.011).cos()
+                } else {
+                    110.0
+                        + 45.0 * (fx * 0.09).sin() * (fy * 0.11).cos()
+                        + 30.0 * ((fx + fy) * 0.07).sin()
+                };
+                let v = v.clamp(0.0, 255.0) as u8;
+                rgba.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        Pyramid::from_rgba(width, height, &rgba).unwrap()
+    }
+
+    /// How far, in pixels of a frame 640 wide, `found` is from `truth`,
+    /// measured the same way.
+    fn miss(found: [f32; 2], truth: [f32; 2]) -> f32 {
+        (found[0] * 640.0 - truth[0]).hypot(found[1] * 360.0 - truth[1])
+    }
+
+    fn at(point: [f32; 2]) -> [f32; 2] {
+        [point[0] / 640.0, point[1] / 360.0]
     }
 
     /// A soft dark spot of `radius` at (`x`, `y`) on a plain gray frame.
@@ -856,6 +1028,42 @@ mod tests {
         assert!(
             pixels_apart(&to, refined.point, truth) < 0.15,
             "{refined:?}"
+        );
+    }
+
+    #[test]
+    fn a_small_object_over_a_busy_backdrop_is_followed() {
+        // About as wide as the smallest copy's patch reaches, which takes in
+        // mostly the backdrop that stays where it is.
+        let center = [320.0, 180.0];
+        let moved = [332.0, 185.0];
+        let from = object(640, center, 13.0, 0.0, 1.0);
+        let to = object(640, moved, 13.0, 0.0, 1.0);
+        let found = follow(&from, &to, at(center), Reach::Near).unwrap();
+        assert!(found.sure(), "{found:?}");
+        assert!(miss(found.point, moved) < 0.3, "{found:?}");
+    }
+
+    #[test]
+    fn a_tiny_object_is_placed_by_the_detail_the_camera_gave() {
+        // Too small even for the full copy's patch, in frames twice as wide
+        // as it.
+        let center = [320.0, 180.0];
+        let moved = [331.0, 186.0];
+        let from = object(1280, center, 7.0, 0.0, 1.0);
+        let to = object(1280, moved, 7.0, 0.0, 1.0);
+        let found = follow(&from, &to, at(center), Reach::Near).unwrap();
+        assert!(found.sure(), "{found:?}");
+        assert!(miss(found.point, moved) < 0.3, "{found:?}");
+        // At the full copy's width alone it is lost, rather than mistaken.
+        let (from, to) = (
+            object(640, center, 7.0, 0.0, 1.0),
+            object(640, moved, 7.0, 0.0, 1.0),
+        );
+        let found = follow(&from, &to, at(center), Reach::Near);
+        assert!(
+            found.is_none_or(|f| !f.sure() || miss(f.point, moved) < 0.5),
+            "{found:?}"
         );
     }
 }
