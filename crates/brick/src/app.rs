@@ -988,9 +988,21 @@ impl BrickApp {
                 let estimate = self.settings.estimate();
                 self.direct.ui(ui, project, estimate, &mut self.errors);
             }
-            Tab::Audio => self
-                .audio
-                .ui(ui, project, &mut self.media, &mut self.errors),
+            Tab::Audio => {
+                // Its layout, saved with the application settings (P11).
+                let mut remembered = self.settings.audio();
+                self.audio.ui(
+                    ui,
+                    project,
+                    &mut self.media,
+                    &mut self.errors,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_audio(remembered) {
+                    self.errors
+                        .push(t!("error-save-audio-layout", error = e.to_string()));
+                }
+            }
             Tab::Cinematography => {
                 let mut actions = Vec::new();
                 // The scope shown, whether the scopes are collapsed, and the

@@ -26,8 +26,9 @@ use crate::theme;
 /// frames and the playhead's frame in its lower half.
 const RULER_HEIGHT: f32 = 34.0;
 
-/// Height of a lane: the reference video or an audio file.
-const LANE_HEIGHT: f32 = 58.0;
+/// The heights a lane, the reference video's or an audio file's, can
+/// take, room for its header's name and buttons at the least (AU17).
+pub const LANE_HEIGHTS: std::ops::RangeInclusive<u16> = 56..=200;
 
 /// Height of the mix's band, pinned under the ruler.
 const MIX_HEIGHT: f32 = 52.0;
@@ -43,11 +44,34 @@ const HEADER_WIDTH: f32 = 176.0;
 const ZOOMS: std::ops::RangeInclusive<f32> = 2.0..=48.0;
 const DEFAULT_ZOOM: f32 = 12.0;
 
-/// Width of the details at the right.
-const DETAILS_WIDTH: f32 = 340.0;
+/// The widths the details at the right can take (AU17).
+pub const DETAILS_WIDTHS: std::ops::RangeInclusive<u16> = 300..=720;
 
-/// Height of the reference video's preview in the details.
-const PREVIEW_HEIGHT: f32 = 190.0;
+/// The most of the details' height the reference video's preview takes.
+const PREVIEW_SHARE: f32 = 0.5;
+
+/// Height of the edge at the bottom of a lane's header that is dragged to
+/// resize the lanes (AU17).
+const RESIZE_EDGE: f32 = 6.0;
+
+/// The Audio tab's layout, saved with the application settings (P11,
+/// AU17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remembered {
+    /// The width of the details, within [`DETAILS_WIDTHS`].
+    pub details_width: u16,
+    /// The height of the lanes, within [`LANE_HEIGHTS`].
+    pub lane_height: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self {
+            details_width: 340,
+            lane_height: 58,
+        }
+    }
+}
 
 /// The frames before and after a sound a frame field offers.
 const FRAME_RANGE: std::ops::RangeInclusive<i32> = -99_999..=99_999;
@@ -206,6 +230,11 @@ pub struct AudioTab {
     /// The sounds soloed, heard alone while any are, on this tab only and
     /// never saved (AU15).
     solo: Vec<Item>,
+    /// The lanes' height as drawn: the one saved, or the one they are
+    /// being dragged to (AU17).
+    lane_height: f32,
+    /// The height the lanes are being dragged to, saved once let go.
+    resizing: Option<f32>,
     /// The shot's audio as the tab last left it, to notice what changed
     /// without it, such as an audio file done being added (AU14).
     known: Option<ShotAudio>,
@@ -232,6 +261,8 @@ impl Default for AudioTab {
             history: History::default(),
             held: None,
             solo: Vec::new(),
+            lane_height: f32::from(Remembered::default().lane_height),
+            resizing: None,
             known: None,
         }
     }
@@ -315,6 +346,7 @@ impl AudioTab {
         project: &mut Project,
         media: &mut ShotMedia,
         errors: &mut Vec<String>,
+        remembered: &mut Remembered,
     ) {
         let active = project
             .active()
@@ -341,6 +373,14 @@ impl AudioTab {
                 ..Self::default()
             };
         }
+        // Lanes dragged taller or shorter keep their height once let go
+        // (AU17).
+        if !ui.input(|i| i.pointer.any_down())
+            && let Some(height) = self.resizing.take()
+        {
+            remembered.lane_height = lane_height_of(height);
+        }
+        self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
         self.catch_up(project, id);
         self.take_drops(dropped, project, media, key, errors);
         // Undo and redo first, so the tab shows what they leave.
@@ -401,11 +441,23 @@ impl AudioTab {
             .show(ui, |ui| {
                 self.toolbar(ui, project, media, key, &audio, fps, span)
             });
-        egui::Panel::right("audio_details")
-            .resizable(false)
-            .exact_size(DETAILS_WIDTH)
+        // The details are as wide as their left edge is dragged, saved once
+        // let go (AU17).
+        let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
+        let shown = egui::Panel::right("audio_details")
+            .resizable(true)
+            .default_size(f32::from(remembered.details_width))
+            .size_range(widths)
             .frame(panel_frame())
-            .show(ui, |ui| self.details(ui, media, &audio, fps, &mut changes));
+            .show(ui, |ui| self.details(ui, media, &audio, fps, &mut changes))
+            .response
+            .rect
+            .width();
+        if !ui.input(|i| i.pointer.any_down()) {
+            // In range, so the cast cannot overflow.
+            remembered.details_width =
+                (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
+        }
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
@@ -1054,19 +1106,25 @@ impl AudioTab {
         if audio.reference.is_some() {
             ui.label(RichText::new(t!("reference-title")).strong());
             ui.add_space(4.0);
-            let (area, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), PREVIEW_HEIGHT),
-                Sense::hover(),
-            );
-            let painter = ui.painter_at(area);
-            painter.rect_filled(area, 0.0, theme::surface());
             let ctx = ui.ctx().clone();
             let status = match media.video() {
                 None | Some((Slot::Loading, _)) => Some(t!("reference-reading")),
                 Some((Slot::Failed(e), _)) => Some(e.clone()),
                 Some((Slot::Ready(_), _)) => None,
             };
-            match (status, media.picture(&ctx, self.playhead)) {
+            let picture = media.picture(&ctx, self.playhead);
+            // As wide as the details, as tall as the video's shape makes it,
+            // to half their height (AU17).
+            let aspect = picture.as_ref().map_or(16.0 / 9.0, |t| t.aspect_ratio());
+            let size = preview_size(
+                ui.available_width(),
+                aspect,
+                ui.available_height() * PREVIEW_SHARE,
+            );
+            let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+            let painter = ui.painter_at(area);
+            painter.rect_filled(area, 0.0, theme::surface());
+            match (status, picture) {
                 (None, Some(texture)) => {
                     let rect = fit(area, texture.aspect_ratio());
                     painter.image(
@@ -1227,8 +1285,10 @@ impl AudioTab {
             }
         }
         let zoom = self.zoom;
-        let height =
-            RULER_HEIGHT + MIX_HEIGHT + LANE_GAP + lanes.len() as f32 * (LANE_HEIGHT + LANE_GAP);
+        let height = RULER_HEIGHT
+            + MIX_HEIGHT
+            + LANE_GAP
+            + lanes.len() as f32 * (self.lane_height + LANE_GAP);
         let width = HEADER_WIDTH + reach as f32 * zoom;
 
         theme::scroll_bars(ui);
@@ -1262,11 +1322,12 @@ impl AudioTab {
             let lanes_top = below.top() + MIX_HEIGHT + LANE_GAP;
             let mut top = lanes_top;
             for (item, frame, len) in lanes {
-                let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
+                let lane =
+                    Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, self.lane_height));
                 self.sound_lane(
                     ui, lane, item, *frame, *len, audio, media, fps, left, changes,
                 );
-                top += LANE_HEIGHT + LANE_GAP;
+                top += self.lane_height + LANE_GAP;
             }
             // The mix stays under the ruler as the lanes scroll under it,
             // over them, so a lane hidden there can't be dragged.
@@ -1594,9 +1655,9 @@ impl AudioTab {
         for (item, _, _) in lanes {
             let row = column(Rect::from_min_size(
                 Pos2::new(left, top),
-                Vec2::new(HEADER_WIDTH, LANE_HEIGHT),
+                Vec2::new(HEADER_WIDTH, self.lane_height),
             ));
-            top += LANE_HEIGHT + LANE_GAP;
+            top += self.lane_height + LANE_GAP;
             if row.bottom() <= shown_from {
                 continue;
             }
@@ -1716,8 +1777,10 @@ impl AudioTab {
             galley,
             text,
         );
-        // Its volume, beside the buttons.
-        let lower = row.bottom() - 4.0 - BUTTON_HEIGHT / 2.0;
+        // Its volume, beside the buttons, which stay under its name however
+        // tall the lane is.
+        let buttons_top = row.top() + 26.0;
+        let lower = buttons_top + BUTTON_HEIGHT / 2.0;
         painter.text(
             Pos2::new(row.right() - 10.0, lower),
             Align2::RIGHT_CENTER,
@@ -1728,15 +1791,41 @@ impl AudioTab {
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("audio-header-hint"));
+        // Its bottom edge resizes every lane, back to the default on a
+        // double click (AU17).
+        let edge = Rect::from_x_y_ranges(
+            row.x_range(),
+            (row.bottom() - RESIZE_EDGE / 2.0)..=(row.bottom() + RESIZE_EDGE / 2.0),
+        );
+        let edge = ui
+            .interact(
+                edge,
+                egui::Id::unique(("audio_lane_edge", item.clone().name())),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        if edge.double_clicked() {
+            self.resizing = Some(f32::from(Remembered::default().lane_height));
+        } else if edge.dragged() {
+            let height = self.resizing.unwrap_or(self.lane_height) + edge.drag_delta().y;
+            self.resizing = Some(height.clamp(
+                f32::from(*LANE_HEIGHTS.start()),
+                f32::from(*LANE_HEIGHTS.end()),
+            ));
+        }
+        if edge.hovered() || edge.dragged() {
+            ui.painter().hline(
+                row.x_range(),
+                row.bottom(),
+                Stroke::new(2.0, theme::brick_hover()),
+            );
+        }
         if !buttons {
             return;
         }
         let at = |n: f32| {
             Rect::from_min_size(
-                Pos2::new(
-                    row.left() + 8.0 + n * (BUTTON_HEIGHT + 2.0),
-                    row.bottom() - 4.0 - BUTTON_HEIGHT,
-                ),
+                Pos2::new(row.left() + 8.0 + n * (BUTTON_HEIGHT + 2.0), buttons_top),
                 Vec2::splat(BUTTON_HEIGHT),
             )
         };
@@ -1863,6 +1952,26 @@ impl Item {
             Item::Clip(file) => file,
         }
     }
+}
+
+/// The size of the reference video's preview: `width` across, as tall as
+/// a picture of `aspect` makes it, to `max_height` at most (AU17).
+fn preview_size(width: f32, aspect: f32, max_height: f32) -> Vec2 {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        16.0 / 9.0
+    };
+    Vec2::new(width, (width / aspect).min(max_height.max(80.0)))
+}
+
+/// A lane height dragged to, as saved: whole points within those offered.
+fn lane_height_of(height: f32) -> u16 {
+    // Clamped first, so the cast cannot overflow.
+    height.round().clamp(
+        f32::from(*LANE_HEIGHTS.start()),
+        f32::from(*LANE_HEIGHTS.end()),
+    ) as u16
 }
 
 /// Files dropped on the tab, by what they are added as (AU2, AU4).
@@ -2420,7 +2529,7 @@ mod tests {
             for _ in 0..3 {
                 media.update(&ctx, project, &mut errors);
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    tab.ui(ui, project, media, &mut errors)
+                    tab.ui(ui, project, media, &mut errors, &mut Remembered::default())
                 });
                 output.textures_delta.clear();
                 std::thread::sleep(Duration::from_millis(20));
@@ -2496,6 +2605,29 @@ mod tests {
             Some(Command::AudioEarlier)
         );
         assert!(Command::AudioLater.repeats());
+    }
+
+    #[test]
+    fn the_preview_takes_the_details_width_and_the_videos_shape() {
+        // Wide video: as tall as its shape makes it.
+        assert_eq!(
+            preview_size(320.0, 16.0 / 9.0, 400.0),
+            Vec2::new(320.0, 180.0)
+        );
+        // Upright video: kept to the share of the height it may take.
+        assert_eq!(
+            preview_size(320.0, 9.0 / 16.0, 300.0),
+            Vec2::new(320.0, 300.0)
+        );
+        // A picture not read yet is taken as wide.
+        assert_eq!(preview_size(320.0, f32::NAN, 400.0).y, 180.0);
+    }
+
+    #[test]
+    fn lane_heights_are_saved_whole_and_in_range() {
+        assert_eq!(lane_height_of(80.4), 80);
+        assert_eq!(lane_height_of(1.0), *LANE_HEIGHTS.start());
+        assert_eq!(lane_height_of(9000.0), *LANE_HEIGHTS.end());
     }
 
     #[test]

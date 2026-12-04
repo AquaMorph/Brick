@@ -71,6 +71,7 @@ error-save-ui-scale = Could not save the UI scale: { $error }
 error-save-settings = Could not save the settings: { $error }
 error-save-animation = Could not save the Animation tab layout: { $error }
 error-save-cinematography = Could not save the Cinematography tab layout: { $error }
+error-save-audio-layout = Could not save the Audio tab layout: { $error }
 error-save-guides = Could not save the project's composition guides: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
 error-open-project = Could not open the project: { $error }
@@ -836,7 +837,7 @@ error-drop-no-take = Make a take active on the Direct tab to add audio to its sh
 error-drop-not-audio = Not added: { $file } is not an audio file or a video.
 error-drop-videos = No video was added: a shot has one reference video, so drop one at a time.
 
-## Audio tab (AU1-AU16)
+## Audio tab (AU1-AU17)
 
 audio-no-take = Make a take active on the Direct tab to add audio to its shot.
 audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to, or drop them here.
@@ -904,7 +905,7 @@ audio-mute-hint = Mute: leave it out of the shot's audio, on every tab
 audio-unmute-hint = Muted. Click to hear it again
 audio-solo = Solo
 audio-solo-hint = Solo: hear only the soloed sounds, while on the Audio tab
-audio-header-hint = Click to select it
+audio-header-hint = Click to select it. Drag its bottom edge to make every lane taller or shorter, or double click the edge to reset
 audio-reference-silent = Its audio cannot be heard: { $error }
 audio-remove = Remove from shot
 audio-remove-reference = Remove reference video

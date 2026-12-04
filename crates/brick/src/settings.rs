@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, WAVE_HEIGHTS, XSHEET_WIDTHS};
+use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
@@ -87,6 +88,12 @@ struct SettingsFile {
     /// The width of the Cinematography tab's camera controls (CT14).
     #[serde(default = "default_controls_width")]
     controls_width: u16,
+    /// The width of the Audio tab's details (AU17).
+    #[serde(default = "default_audio_details_width")]
+    audio_details_width: u16,
+    /// The height of the Audio tab's lanes (AU17).
+    #[serde(default = "default_audio_lane_height")]
+    audio_lane_height: u16,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +154,8 @@ impl Default for SettingsFile {
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
+            audio_details_width: default_audio_details_width(),
+            audio_lane_height: default_audio_lane_height(),
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -195,6 +204,14 @@ fn default_scrub_audio() -> bool {
 
 fn default_controls_width() -> u16 {
     cinematography::Remembered::default().controls_width
+}
+
+fn default_audio_details_width() -> u16 {
+    audio_tab::Remembered::default().details_width
+}
+
+fn default_audio_lane_height() -> u16 {
+    audio_tab::Remembered::default().lane_height
 }
 
 /// The operating system's folder for videos (Movies on macOS, Videos on
@@ -362,6 +379,30 @@ impl Settings {
         self.file.scope = remembered.scope;
         self.file.scopes_collapsed = remembered.scopes_collapsed;
         self.file.controls_width = remembered.controls_width;
+        self.save()
+    }
+
+    /// What the Audio tab keeps here: the width of its details and the
+    /// height of its lanes, kept within those offered (AU17).
+    pub fn audio(&self) -> audio_tab::Remembered {
+        audio_tab::Remembered {
+            details_width: self
+                .file
+                .audio_details_width
+                .clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end()),
+            lane_height: self
+                .file
+                .audio_lane_height
+                .clamp(*LANE_HEIGHTS.start(), *LANE_HEIGHTS.end()),
+        }
+    }
+
+    pub fn set_audio(&mut self, remembered: audio_tab::Remembered) -> project::Result<()> {
+        if self.audio() == remembered {
+            return Ok(());
+        }
+        self.file.audio_details_width = remembered.details_width;
+        self.file.audio_lane_height = remembered.lane_height;
         self.save()
     }
 
@@ -633,6 +674,26 @@ mod tests {
         reloaded.set_animation(Remembered::default()).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.animation(), Remembered::default());
+    }
+
+    #[test]
+    fn audio_layout_is_remembered_within_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.audio(), audio_tab::Remembered::default());
+        let changed = audio_tab::Remembered {
+            details_width: 520,
+            lane_height: 120,
+        };
+        settings.set_audio(changed).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.audio(), changed);
+        // Sizes edited by hand are kept within those offered.
+        std::fs::write(&path, "audio_details_width = 1\naudio_lane_height = 9000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.audio().details_width, *DETAILS_WIDTHS.start());
+        assert_eq!(reloaded.audio().lane_height, *LANE_HEIGHTS.end());
     }
 
     #[test]
