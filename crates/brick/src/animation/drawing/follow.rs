@@ -108,12 +108,14 @@ struct ChainId {
 }
 
 /// One step of following a point: from the frame it was last found on,
-/// where it is there, to another frame, held to the picture of the frame
-/// it was placed on, and how far it is looked for.
+/// where it is there and how far it moved to get there, to another frame,
+/// held to the picture of the frame it was placed on, and how far it is
+/// looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct StepKey {
     from: u32,
     point: [u32; 2],
+    motion: [u32; 2],
     to: u32,
     key: u32,
     key_point: [u32; 2],
@@ -125,11 +127,13 @@ fn bits(point: Point) -> [u32; 2] {
 }
 
 /// Where a chain of steps has got to: the frame the point was last found
-/// on, where it is there, and whether it was lost since.
+/// on, where it is there, how far it moved in the step that found it there,
+/// and whether it was lost since.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct At {
     frame: u32,
     point: Point,
+    motion: Point,
     lost: bool,
 }
 
@@ -138,6 +142,7 @@ impl At {
         At {
             frame,
             point,
+            motion: [0.0, 0.0],
             lost: false,
         }
     }
@@ -148,11 +153,25 @@ impl At {
         StepKey {
             from: self.frame,
             point: bits(self.point),
+            motion: bits(self.motion),
             to,
             key: key.0,
             key_point: bits(key.1),
-            reach: if self.lost { Reach::Far } else { Reach::Near },
+            reach: self.reach(),
         }
+    }
+
+    fn reach(&self) -> Reach {
+        if self.lost { Reach::Far } else { Reach::Near }
+    }
+
+    /// Where the point is expected next: as far on again as it moved last,
+    /// as a moving object keeps moving between frames much as it did.
+    fn expected(&self) -> Point {
+        [
+            self.point[0] + self.motion[0],
+            self.point[1] + self.motion[1],
+        ]
     }
 
     /// Where the chain is after a step to `to` that found the point at
@@ -164,6 +183,7 @@ impl At {
                 At {
                     frame: to,
                     point,
+                    motion: [point[0] - self.point[0], point[1] - self.point[1]],
                     lost: false,
                 },
                 Followed::found(point),
@@ -184,11 +204,12 @@ impl At {
 type Image = (u32, PathBuf);
 
 /// A point to follow into a live view frame: from where on which picture,
-/// and how far to look.
+/// where it is expected, and how far to look.
 struct LivePoint {
     drawing: u32,
     from: Source,
     point: Point,
+    near: Point,
     reach: Reach,
 }
 
@@ -244,18 +265,19 @@ fn counts(found: &track::Found, reach: Reach) -> bool {
     found.sure() && (reach == Reach::Near || found.score >= FOUND_AGAIN_SCORE)
 }
 
-/// A step from `from`, where the point is at `point`, to `to`, held to the
-/// picture of `key`, the frame the point was placed on, where the point is
-/// at its point, when that is another frame. Where the point is on `to`,
-/// if it was found.
+/// A step from `from`, where the point is at `point`, to `to`, where it is
+/// expected `near`, held to the picture of `key`, the frame the point was
+/// placed on, where the point is at its point, when that is another frame.
+/// Where the point is on `to`, if it was found.
 fn step(
     from: &Pyramid,
     point: Point,
+    near: Point,
     key: Option<(&Pyramid, Point)>,
     to: &Pyramid,
     reach: Reach,
 ) -> Option<Point> {
-    let found = track::follow(from, to, point, reach).filter(|f| counts(f, reach))?;
+    let found = track::follow(from, to, point, near, reach).filter(|f| counts(f, reach))?;
     // Where the picture of the frame the point was placed on is just
     // around where it was followed to, that is where the point is, so
     // nothing builds up from frame to frame.
@@ -345,8 +367,7 @@ impl Running {
                     .then(|| kept.get(key_path))
                     .flatten();
                 let key = key.as_deref().map(|k| (k, *key_point));
-                let reach = if at.lost { Reach::Far } else { Reach::Near };
-                step(&from, at.point, key, &to, reach)
+                step(&from, at.point, at.expected(), key, &to, at.reach())
             }
             // A frame that cannot be read loses the point.
             _ => None,
@@ -424,7 +445,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                         .map(|p| {
                             let found = match (kept.picture(&p.from), &live) {
                                 (Some(from), Some(live)) => {
-                                    track::follow(&from, live, p.point, p.reach)
+                                    track::follow(&from, live, p.point, p.near, p.reach)
                                         .filter(|f| counts(f, p.reach))
                                         .map(|f| f.point)
                                 }
@@ -444,9 +465,11 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     // The object may have been moved a long way since the
                     // frame was captured.
                     let found = match (kept.live(&frame), kept.get(&on)) {
-                        (Some(live), Some(on)) => track::follow(&live, &on, point, Reach::Far)
-                            .filter(track::Found::sure)
-                            .map(|f| f.point),
+                        (Some(live), Some(on)) => {
+                            { track::follow(&live, &on, point, point, Reach::Far) }
+                                .filter(track::Found::sure)
+                                .map(|f| f.point)
+                        }
                         _ => None,
                     };
                     Done::Located(request, found)
@@ -728,14 +751,23 @@ impl Follow {
                 track.complete = complete;
                 track.total = distinct.len();
             }
-            // Live view follows a point held for the next capture from the
-            // picture it was set on, wherever it is moved meanwhile.
+            // In live view the point is looked for around where it was
+            // last seen there, so it is followed however far it is moved
+            // between captures, a little at a time.
+            let last_seen = track.live.filter(|f| !f.lost).map(|f| f.point);
+            // A point held for the next capture is followed from the
+            // picture it was set on.
             if let Some(held) = self.held.get(&drawing.id) {
                 live_points.push(LivePoint {
                     drawing: drawing.id,
                     from: Source::Live(Arc::clone(&held.picture)),
                     point: held.point,
-                    reach: Reach::Far,
+                    near: last_seen.unwrap_or(held.point),
+                    reach: if last_seen.is_some() {
+                        Reach::Near
+                    } else {
+                        Reach::Far
+                    },
                 });
                 continue;
             }
@@ -762,6 +794,7 @@ impl Follow {
                         drawing: drawing.id,
                         from: Source::Frame(path(frame)),
                         point,
+                        near: last_seen.unwrap_or(point),
                         reach,
                     });
                 }
@@ -1112,10 +1145,13 @@ mod tests {
         Some([x, 0.5])
     }
 
-    fn step_key(from: u32, x: f32, to: u32, key: (u32, f32), reach: Reach) -> StepKey {
+    /// The step from `x` on `from`, having moved `moved` across to get
+    /// there, to `to`.
+    fn step_key(from: u32, x: f32, moved: f32, to: u32, key: (u32, f32), reach: Reach) -> StepKey {
         StepKey {
             from,
             point: bits([x, 0.5]),
+            motion: bits([moved, 0.0]),
             to,
             key: key.0,
             key_point: bits([key.1, 0.5]),
@@ -1131,8 +1167,11 @@ mod tests {
     fn walks_through_steps_already_followed() {
         let key = (1, [0.1, 0.5]);
         let mut steps = HashMap::new();
-        steps.insert(step_key(1, 0.1, 2, (1, 0.1), Reach::Near), found(0.2));
-        steps.insert(step_key(2, 0.2, 3, (1, 0.1), Reach::Near), found(0.3));
+        steps.insert(step_key(1, 0.1, 0.0, 2, (1, 0.1), Reach::Near), found(0.2));
+        steps.insert(
+            step_key(2, 0.2, 0.2 - 0.1, 3, (1, 0.1), Reach::Near),
+            found(0.3),
+        );
         // The walk stops where no step is known.
         let (walked, missing) = walk(&steps, key, &[2, 3, 4, 5]);
         assert_eq!(walked, vec![(2, at(0.2)), (3, at(0.3))]);
@@ -1142,6 +1181,7 @@ mod tests {
             At {
                 frame: 3,
                 point: [0.3, 0.5],
+                motion: [0.3 - 0.2, 0.0],
                 lost: false
             }
         );
@@ -1158,12 +1198,16 @@ mod tests {
     fn a_point_lost_is_looked_for_from_where_it_was_last_found() {
         let key = (1, [0.1, 0.5]);
         let mut steps = HashMap::new();
-        steps.insert(step_key(1, 0.1, 2, (1, 0.1), Reach::Near), found(0.2));
+        steps.insert(step_key(1, 0.1, 0.0, 2, (1, 0.1), Reach::Near), found(0.2));
         // Lost on 3 and 4, looked for from 2 farther afield, found on 5.
-        steps.insert(step_key(2, 0.2, 3, (1, 0.1), Reach::Near), None);
-        steps.insert(step_key(2, 0.2, 4, (1, 0.1), Reach::Far), None);
-        steps.insert(step_key(2, 0.2, 5, (1, 0.1), Reach::Far), found(0.5));
-        steps.insert(step_key(5, 0.5, 6, (1, 0.1), Reach::Near), found(0.6));
+        let moved = 0.2 - 0.1;
+        steps.insert(step_key(2, 0.2, moved, 3, (1, 0.1), Reach::Near), None);
+        steps.insert(step_key(2, 0.2, moved, 4, (1, 0.1), Reach::Far), None);
+        steps.insert(step_key(2, 0.2, moved, 5, (1, 0.1), Reach::Far), found(0.5));
+        steps.insert(
+            step_key(5, 0.5, 0.5 - 0.2, 6, (1, 0.1), Reach::Near),
+            found(0.6),
+        );
         let (walked, missing) = walk(&steps, key, &[2, 3, 4, 5, 6]);
         assert_eq!(missing, None);
         let lost = Followed {
@@ -1382,6 +1426,53 @@ mod tests {
             assert!(
                 off[0].abs() < 0.25 && off[1].abs() < 0.25,
                 "{frame}: {off:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_point_that_speeds_up_is_followed_farther_on() {
+        // Moved 60 pixels, then 100 at each frame: more than a point is
+        // looked for around where it was, but not around where it is
+        // expected.
+        let dir = tempfile::tempdir().unwrap();
+        let xs = [100.0, 160.0, 260.0, 360.0, 460.0];
+        let images: Vec<Image> = xs
+            .iter()
+            .enumerate()
+            .map(|(n, x)| {
+                (
+                    n as u32,
+                    ball_frame(dir.path(), n as u32, [*x, 180.0], false),
+                )
+            })
+            .collect();
+        let point = [xs[0] / 640.0, 180.0 / 360.0];
+        let key = (0, point);
+        let order: Vec<u32> = (1..xs.len() as u32).collect();
+        let mut kept = Kept::default();
+        let mut chain = Running {
+            id: ChainId {
+                drawing: 1,
+                key: 0,
+                way: Way::Forward,
+            },
+            key: (images[0].clone(), point),
+            at: At::start(key),
+            from: images[0].1.clone(),
+            steps: images[1..].iter().cloned().collect(),
+        };
+        let mut steps = HashMap::new();
+        while let Some((key, found)) = chain.advance(&mut kept) {
+            steps.insert(key, found);
+        }
+        let (walked, missing) = walk(&steps, key, &order);
+        assert_eq!(missing, None);
+        for ((frame, followed), x) in walked.into_iter().zip(&xs[1..]) {
+            assert!(!followed.lost, "{frame}: {followed:?}");
+            assert!(
+                (followed.point[0] * 640.0 - x).abs() < 0.3,
+                "{frame}: {followed:?}"
             );
         }
     }
