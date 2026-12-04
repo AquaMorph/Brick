@@ -79,6 +79,9 @@ struct SettingsFile {
     /// The height of the waveform under the Animation tab's timeline (AU9).
     #[serde(default = "default_waveform_height")]
     waveform_height: u16,
+    /// Whether the Animation tab's drawing panel is shown (AT28).
+    #[serde(default)]
+    drawing_shown: bool,
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
@@ -151,6 +154,7 @@ impl Default for SettingsFile {
             muted: false,
             waveform_shown: default_waveform_shown(),
             waveform_height: default_waveform_height(),
+            drawing_shown: false,
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
@@ -313,7 +317,8 @@ impl Settings {
     /// frames (AT21), whether its X-sheet is shown and how wide it is
     /// (AT26), the widths kept within those offered, whether and where the
     /// reference video is shown (AU10, AU11), whether playback is muted
-    /// (AU8), and whether the waveform is shown and how tall it is (AU9).
+    /// (AU8), whether the waveform is shown and how tall it is (AU9), and
+    /// whether the drawing panel is shown (AT28).
     pub fn animation(&self) -> Remembered {
         Remembered {
             timeline_collapsed: self.file.timeline_collapsed,
@@ -335,6 +340,7 @@ impl Settings {
                 .file
                 .waveform_height
                 .clamp(*WAVE_HEIGHTS.start(), *WAVE_HEIGHTS.end()),
+            drawing_shown: self.file.drawing_shown,
         }
     }
 
@@ -352,6 +358,7 @@ impl Settings {
         self.file.muted = remembered.muted;
         self.file.waveform_shown = remembered.waveform_shown;
         self.file.waveform_height = remembered.waveform_height;
+        self.file.drawing_shown = remembered.drawing_shown;
         self.save()
     }
 
@@ -661,6 +668,7 @@ mod tests {
             muted: true,
             waveform_shown: false,
             waveform_height: 96,
+            drawing_shown: true,
         };
         settings.set_animation(changed).unwrap();
         assert!(

@@ -9,6 +9,7 @@
 mod audio;
 mod copy;
 pub(crate) mod disk;
+mod drawings;
 mod writer;
 mod xsheet;
 
@@ -26,6 +27,7 @@ use crate::guides::Guides;
 
 pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
 pub use disk::Usage;
+pub use drawings::{Drawing, Drawings, Kind, MAX_WIDTH, MIN_WIDTH, Point, Rgb};
 pub use writer::Waker;
 pub use xsheet::{Column, Titles, XSheet};
 
@@ -34,6 +36,8 @@ use writer::{Step, Writer};
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";
+/// A shot's reference drawings, beside its `shot.conf` (AT29, P12).
+const DRAWINGS_CONF: &str = "drawings.conf";
 const TAKE_CONF: &str = "take.conf";
 /// Extension of the config file beside each test shot recording the camera
 /// settings it was taken with (P15).
@@ -377,6 +381,9 @@ pub struct Shot {
     camera: CameraSettings,
     xsheet: XSheet,
     audio: ShotAudio,
+    /// Reference drawings over the Animation tab's viewer (AT29), saved
+    /// in `drawings.conf` rather than `shot.conf`.
+    drawings: Drawings,
     /// Test shots in capture order (CT5).
     tests: Vec<TestShot>,
     takes: Vec<Take>,
@@ -430,6 +437,11 @@ impl Shot {
     /// The shot's audio files and reference video (AU1).
     pub fn audio(&self) -> &ShotAudio {
         &self.audio
+    }
+
+    /// The shot's reference drawings (AT29).
+    pub fn drawings(&self) -> &Drawings {
+        &self.drawings
     }
 
     fn conf(&self) -> ShotConf {
@@ -1061,6 +1073,7 @@ impl Project {
             camera: CameraSettings::default(),
             xsheet: XSheet::default(),
             audio: ShotAudio::default(),
+            drawings: Drawings::default(),
             tests: Vec::new(),
             takes: Vec::new(),
         };
@@ -1143,6 +1156,28 @@ impl Project {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.xsheet = xsheet)
+    }
+
+    /// Saves a shot's reference drawings in its `drawings.conf`, which is
+    /// removed when there are none (AT29, P12).
+    pub fn set_drawings(&mut self, id: ShotId, drawings: Drawings) -> Result<()> {
+        let Some(shot) = self.shot(id) else {
+            return Err(Error::Invalid(t!("project-no-shot")));
+        };
+        if shot.drawings == drawings {
+            return Ok(());
+        }
+        let path = self.root.join(self.shot_relative(id)).join(DRAWINGS_CONF);
+        if drawings.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
+                _ => {}
+            }
+        } else {
+            disk::write_config(&path, &drawings)?;
+        }
+        self.scenes[id.scene].shots[id.shot].drawings = drawings;
+        Ok(())
     }
 
     // Audio (AU1-AU6)
@@ -2064,6 +2099,13 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
     let mut conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
     conf.xsheet.tidy();
     conf.audio.tidy();
+    let drawings_path = path.join(DRAWINGS_CONF);
+    let mut drawings: Drawings = if drawings_path.exists() {
+        disk::read_config(&drawings_path)?
+    } else {
+        Drawings::default()
+    };
+    drawings.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
         let Some(number) = disk::dir_number(&take_dir) else {
@@ -2125,6 +2167,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         camera: conf.camera,
         xsheet: conf.xsheet,
         audio: conf.audio,
+        drawings,
         tests,
         takes,
     })

@@ -1,22 +1,29 @@
 //! Frame edits: removing, holding, and moving frames with their holds, and
-//! undoing and redoing them (AT10, AT11, AT22).
+//! undoing and redoing them with the changes to the shot's drawings (AT10,
+//! AT11, AT22, AT36).
 
 use std::ops::Range;
 
-use crate::project::{Project, TakeId, TrashedImage};
+use crate::project::{Drawings, Project, TakeId, TrashedImage};
 
 use super::{AnimationTab, View, frame_count, frames_of, take_key};
 
-/// One change to a take's frame order, kept so it can be undone (AT11).
-pub(super) struct Edit {
-    before: Vec<u32>,
-    after: Vec<u32>,
-    /// Images moved to the trash by the last time this edit was done or
-    /// undone, put back when it is undone or redone.
-    trashed: Vec<TrashedImage>,
+/// One change, kept so it can be undone (AT11, AT36).
+pub(super) enum Edit {
+    /// A change to a take's frame order.
+    Frames {
+        before: Vec<u32>,
+        after: Vec<u32>,
+        /// Images moved to the trash by the last time this edit was done or
+        /// undone, put back when it is undone or redone.
+        trashed: Vec<TrashedImage>,
+    },
+    /// A change to the shot's drawings (AT36).
+    Drawings { before: Drawings, after: Drawings },
 }
 
-/// The undo and redo history of the active take (AT11).
+/// The undo and redo history of the active take (AT11), with the changes
+/// to its shot's drawings made meanwhile (AT36).
 #[derive(Default)]
 pub(super) struct History {
     pub(super) undo: Vec<Edit>,
@@ -24,7 +31,7 @@ pub(super) struct History {
 }
 
 impl History {
-    fn push(&mut self, edit: Edit) {
+    pub(super) fn push(&mut self, edit: Edit) {
         self.undo.push(edit);
         self.redo.clear();
     }
@@ -117,7 +124,7 @@ impl AnimationTab {
         if self.take != take_key(project, take) {
             return;
         }
-        self.history.push(Edit {
+        self.history.push(Edit::Frames {
             before,
             after,
             trashed: Vec::new(),
@@ -148,7 +155,7 @@ impl AnimationTab {
         self.halt();
         match project.set_frames(take, after.clone()) {
             Ok(trashed) => {
-                self.history.push(Edit {
+                self.history.push(Edit::Frames {
                     before,
                     after,
                     trashed,
@@ -285,7 +292,8 @@ impl AnimationTab {
     }
 
     /// Undoes or redoes one edit: puts back the images it moved to the trash
-    /// and restores the frame order from the other side of it.
+    /// and restores the frame order from the other side of it, or the
+    /// drawings (AT36).
     fn step(
         &mut self,
         project: &mut Project,
@@ -293,10 +301,34 @@ impl AnimationTab {
         edit: &mut Edit,
         forward: bool,
     ) -> Result<(), String> {
+        let (before, after, trashed) = match edit {
+            Edit::Frames {
+                before,
+                after,
+                trashed,
+            } => (before, after, trashed),
+            Edit::Drawings { before, after } => {
+                let (from, to) = if forward {
+                    (&*before, &*after)
+                } else {
+                    (&*after, &*before)
+                };
+                let shot = take.shot_id();
+                if project.shot(shot).map(|s| s.drawings()) != Some(from) {
+                    self.history = History::default();
+                    return Err(t!("error-history-out-of-date"));
+                }
+                project
+                    .set_drawings(shot, to.clone())
+                    .map_err(|e| e.to_string())?;
+                self.drawing.changed_to(to);
+                return Ok(());
+            }
+        };
         let (from, to) = if forward {
-            (&edit.before, &edit.after)
+            (&*before, &*after)
         } else {
-            (&edit.after, &edit.before)
+            (&*after, &*before)
         };
         if project.take(take).map(|t| t.frames()) != Some(from.as_slice()) {
             self.history = History::default();
@@ -304,9 +336,9 @@ impl AnimationTab {
         }
         self.halt();
         project
-            .restore_images(take, &mut edit.trashed)
+            .restore_images(take, trashed)
             .map_err(|e| e.to_string())?;
-        edit.trashed = project
+        *trashed = project
             .set_frames(take, to.clone())
             .map_err(|e| e.to_string())?;
         // Show where the change happened.

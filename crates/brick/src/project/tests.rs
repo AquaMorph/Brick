@@ -1125,6 +1125,44 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
 }
 
 #[test]
+fn drawings_are_the_shots_and_round_trip_through_disk() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/drawings.conf");
+    // A shot without drawings has no `drawings.conf`.
+    assert!(!conf.exists());
+
+    let drawings = Drawings {
+        hidden: false,
+        items: vec![Drawing {
+            id: 1,
+            kind: Kind::Curve,
+            color: Rgb([255, 214, 10]),
+            width: 3.0,
+            hidden: false,
+            points: vec![[0.2, 0.7], [0.2, 0.1], [0.8, 0.1], [0.8, 0.7]],
+        }],
+    };
+    project.set_drawings(shot, drawings.clone()).unwrap();
+    let text = fs::read_to_string(&conf).unwrap();
+    assert!(text.contains("[[drawing]]"), "{text}");
+    // `shot.conf` is left as it was.
+    let shot_conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
+    assert!(!fs::read_to_string(shot_conf).unwrap().contains("drawing"));
+
+    let root = project.root().to_owned();
+    drop(project);
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.shot(shot).unwrap().drawings(), &drawings);
+
+    // Without drawings the file goes.
+    reopened.set_drawings(shot, Drawings::default()).unwrap();
+    assert!(!conf.exists());
+    assert!(reopened.shot(shot).unwrap().drawings().is_empty());
+}
+
+#[test]
 fn xsheet_moves_with_its_shot() {
     let (_dir, mut project) = new_project();
     let one = project.add_scene("One").unwrap();

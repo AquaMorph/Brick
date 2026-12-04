@@ -211,7 +211,7 @@ impl AnimationTab {
             }
         }
 
-        self.paint_guides(painter, frame, project);
+        self.paint_guides(painter, frame, uv, project);
         theme::live_border(painter, frame);
         if let Some(countdown) = &self.countdown {
             countdown.paint(painter, frame);

@@ -877,6 +877,8 @@ impl BrickApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.xsheet_button(ui);
                     ui.add_space(4.0);
+                    self.drawing_button(ui);
+                    ui.add_space(4.0);
                     self.reference_button(ui);
                 });
             }
@@ -903,8 +905,28 @@ impl BrickApp {
         }
     }
 
-    /// The button beside the X-sheet's that shows and hides the reference
-    /// video, with the arrow beside it opening a menu that picks whether it
+    /// The button beside the X-sheet's that shows and hides the Animation
+    /// tab's drawing panel (AT28).
+    fn drawing_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.sidebar() == Sidebar::Drawing;
+        let (name, hint) = if shown {
+            (t!("anim-hide-drawing"), t!("anim-hide-drawing-hint"))
+        } else {
+            (t!("anim-show-drawing"), t!("anim-show-drawing-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::Drawing, hint);
+        let button = ToolButton::icon(Icon::Pencil, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            remembered.toggle_drawing();
+            self.save_animation(remembered);
+        }
+    }
+
+    /// The button beside the drawing panel's that shows and hides the
+    /// reference video, with the arrow beside it opening a menu that picks whether it
     /// shows in the X-sheet's place or in a window of its own (AU10, AU11).
     fn reference_button(&mut self, ui: &mut egui::Ui) {
         let mut remembered = self.settings.animation();

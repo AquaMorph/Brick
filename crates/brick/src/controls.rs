@@ -85,6 +85,20 @@ pub enum Icon {
     Film,
     /// Headphones, for hearing a sound alone (AU15).
     Headphones,
+    /// A pencil, for the drawing panel (AT28) and drawing freehand (AT29).
+    Pencil,
+    /// A pointer arrow, for picking and moving drawings (AT30).
+    Pointer,
+    /// A straight line between two ends, for drawing lines (AT29).
+    Line,
+    /// A curve bent toward two handles, for drawing curves (AT29).
+    Curve,
+    /// An open eye, for what is shown.
+    Eye,
+    /// An eye struck through, for what is hidden.
+    EyeClosed,
+    /// A cross, to remove something.
+    Cross,
 }
 
 impl Icon {
@@ -363,6 +377,92 @@ impl Icon {
                     painter.rect_filled(cup, side * 0.05, color);
                 }
             }
+            Icon::Pencil => {
+                // Along the pencil from its tip at the bottom left, and
+                // across it.
+                let along = Vec2::new(1.0, -1.0).normalized();
+                let across = along.rot90();
+                let tip = p(-0.42, 0.42);
+                let at = |a: f32, c: f32| tip + (along * a + across * c) * side;
+                let half = 0.12;
+                triangle_at(
+                    painter,
+                    [at(0.0, 0.0), at(0.24, -half), at(0.24, half)],
+                    color,
+                );
+                let body = vec![
+                    at(0.3, -half),
+                    at(0.86, -half),
+                    at(0.86, half),
+                    at(0.3, half),
+                ];
+                painter.add(Shape::convex_polygon(body, color, Stroke::NONE));
+                let cap = vec![
+                    at(0.92, -half),
+                    at(1.08, -half),
+                    at(1.08, half),
+                    at(0.92, half),
+                ];
+                painter.add(Shape::convex_polygon(cap, color, Stroke::NONE));
+            }
+            Icon::Pointer => {
+                triangle([(-0.26, -0.44), (-0.26, 0.3), (0.26, 0.1)]);
+                let tail = [(-0.08, 0.12), (0.04, 0.06), (0.18, 0.4), (0.06, 0.46)];
+                let tail = tail.iter().map(|&(x, y)| p(x, y)).collect();
+                painter.add(Shape::convex_polygon(tail, color, Stroke::NONE));
+            }
+            Icon::Line => {
+                let (a, b) = (p(-0.34, 0.34), p(0.34, -0.34));
+                painter.line_segment([a, b], stroke);
+                for end in [a, b] {
+                    painter.rect_filled(
+                        Rect::from_center_size(end, Vec2::splat(side * 0.2)),
+                        0.0,
+                        color,
+                    );
+                }
+            }
+            Icon::Curve => {
+                let ends = [p(-0.38, 0.3), p(-0.2, -0.5), p(0.2, -0.5), p(0.38, 0.3)];
+                let points = (0..=20)
+                    .map(|i| {
+                        let t = i as f32 / 20.0;
+                        let u = 1.0 - t;
+                        let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                        let mut at = Vec2::ZERO;
+                        for (end, w) in ends.iter().zip(w) {
+                            at += end.to_vec2() * w;
+                        }
+                        at.to_pos2()
+                    })
+                    .collect();
+                painter.add(Shape::line(points, stroke));
+                for end in [ends[0], ends[3]] {
+                    painter.circle_filled(end, side * 0.1, color);
+                }
+            }
+            Icon::Eye | Icon::EyeClosed => {
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                // Two arcs meeting at the corners of the eye.
+                for sign in [-1.0, 1.0] {
+                    let points = (0..=16)
+                        .map(|i| {
+                            let x = -0.44 + 0.88 * i as f32 / 16.0;
+                            let y = sign * 0.3 * (1.0 - (x / 0.44).powi(2));
+                            p(x, y)
+                        })
+                        .collect();
+                    painter.add(Shape::line(points, thin));
+                }
+                painter.circle_filled(center, side * 0.13, color);
+                if self == Icon::EyeClosed {
+                    painter.line_segment([p(-0.38, 0.38), p(0.38, -0.38)], stroke);
+                }
+            }
+            Icon::Cross => {
+                painter.line_segment([p(-0.28, -0.28), p(0.28, 0.28)], stroke);
+                painter.line_segment([p(-0.28, 0.28), p(0.28, -0.28)], stroke);
+            }
             Icon::Nearer(count) | Icon::Farther(count) => {
                 // Filled triangles overlapping like the transport's first and
                 // last frame icons, one to three of them.
@@ -382,6 +482,11 @@ impl Icon {
             }
         }
     }
+}
+
+/// A filled triangle through three points.
+fn triangle_at(painter: &egui::Painter, points: [Pos2; 3], color: Color32) {
+    painter.add(Shape::convex_polygon(points.to_vec(), color, Stroke::NONE));
 }
 
 /// An arc around `center` from angle `from` to `to` (radians, clockwise on

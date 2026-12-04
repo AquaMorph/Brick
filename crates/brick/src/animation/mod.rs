@@ -2,7 +2,8 @@
 //! the previous frame (AT8, AT18), composition guides (AT20), capture, the
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
 //! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
-//! under the timeline, and its reference video beside it (AU8-AU11).
+//! under the timeline, its reference video beside it (AU8-AU11), and
+//! reference drawings over the viewer (AT28-AT31, AT36).
 
 use eframe::egui::{self, Pos2, Rect};
 
@@ -15,6 +16,7 @@ use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
 use crate::project::{Preview, Project, ShotKey, TakeId, Titles};
 
+mod drawing;
 mod edit;
 mod frame_cache;
 mod overlay;
@@ -34,6 +36,7 @@ pub(crate) use transport::{
 };
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
+use drawing::DrawingView;
 use edit::History;
 use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
@@ -70,6 +73,8 @@ pub struct Remembered {
     pub waveform_shown: bool,
     /// The height of the waveform, within `WAVE_HEIGHTS` (AU9).
     pub waveform_height: u16,
+    /// Whether the drawing panel is shown in the X-sheet's place (AT28).
+    pub drawing_shown: bool,
 }
 
 impl Default for Remembered {
@@ -85,25 +90,29 @@ impl Default for Remembered {
             muted: false,
             waveform_shown: true,
             waveform_height: DEFAULT_WAVE_HEIGHT,
+            drawing_shown: false,
         }
     }
 }
 
-/// What the panel at the right of the viewer shows (AT26, AU10).
+/// What the panel at the right of the viewer shows (AT26, AT28, AU10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sidebar {
     None,
     XSheet,
     Reference,
+    Drawing,
 }
 
 impl Remembered {
     /// What the panel at the right of the viewer shows. The reference
-    /// video, while it is not in its own window, takes the X-sheet's place
-    /// (AU10).
+    /// video, while it is not in its own window, and the drawing panel take
+    /// the X-sheet's place (AT28, AU10).
     pub fn sidebar(&self) -> Sidebar {
         if self.reference_shown && !self.reference_window {
             Sidebar::Reference
+        } else if self.drawing_shown {
+            Sidebar::Drawing
         } else if self.xsheet_shown {
             Sidebar::XSheet
         } else {
@@ -111,32 +120,51 @@ impl Remembered {
         }
     }
 
-    /// Shows or hides the X-sheet, in the reference video's place if it is
-    /// there (AT26, AU10).
+    /// Shows or hides the X-sheet, in the place of the reference video or
+    /// the drawing panel if one is there (AT26, AT28, AU10).
     pub fn toggle_xsheet(&mut self) {
         let shown = self.sidebar() != Sidebar::XSheet;
         self.xsheet_shown = shown;
-        if shown && self.sidebar() == Sidebar::Reference {
-            self.reference_shown = false;
+        if shown {
+            self.drawing_shown = false;
+            if self.sidebar() == Sidebar::Reference {
+                self.reference_shown = false;
+            }
+        }
+    }
+
+    /// Shows or hides the drawing panel, in the place of the X-sheet or the
+    /// reference video if one is there (AT28).
+    pub fn toggle_drawing(&mut self) {
+        let shown = self.sidebar() != Sidebar::Drawing;
+        self.drawing_shown = shown;
+        if shown {
+            self.xsheet_shown = false;
+            if self.sidebar() == Sidebar::Reference {
+                self.reference_shown = false;
+            }
         }
     }
 
     /// Shows or hides the reference video. Beside the viewer it takes the
-    /// X-sheet's place (AU10, AU11).
+    /// place of the X-sheet or the drawing panel (AT28, AU10, AU11).
     pub fn toggle_reference(&mut self) {
         self.reference_shown = !self.reference_shown;
         if self.reference_shown && !self.reference_window {
             self.xsheet_shown = false;
+            self.drawing_shown = false;
         }
     }
 
     /// Shows the reference video in a window of its own, or beside the
-    /// viewer in the X-sheet's place (AU10, AU11).
+    /// viewer in the place of the X-sheet or the drawing panel (AT28, AU10,
+    /// AU11).
     pub fn show_reference_in(&mut self, window: bool) {
         self.reference_window = window;
         self.reference_shown = true;
         if !window {
             self.xsheet_shown = false;
+            self.drawing_shown = false;
         }
     }
 }
@@ -216,6 +244,8 @@ pub struct AnimationTab {
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
+    /// The drawings being drawn and changed (AT28-AT31, AT36).
+    drawing: DrawingView,
 }
 
 impl Default for AnimationTab {
@@ -252,6 +282,7 @@ impl Default for AnimationTab {
             xsheet_drawn: 0.0,
             xsheet_titles: Titles::default(),
             sidebar_drawn: Sidebar::XSheet,
+            drawing: DrawingView::default(),
         }
     }
 }
@@ -328,6 +359,7 @@ impl AnimationTab {
         self.commands.clear();
         self.countdown = None;
         self.stop_editing_xsheet();
+        self.drawing.cancel();
     }
 
     /// The seconds a capture waits before it is taken (F26).
@@ -396,6 +428,22 @@ impl AnimationTab {
             if command == Command::Reference {
                 remembered.toggle_reference();
                 continue;
+            }
+            if command == Command::Drawing {
+                remembered.toggle_drawing();
+                continue;
+            }
+            // While the drawing panel is shown, the selected drawing is
+            // removed rather than the frame (AT30).
+            if command == Command::Remove
+                && remembered.sidebar() == Sidebar::Drawing
+                && let Some(id) = self.drawing.selected()
+            {
+                self.remove_drawing(project, take, id);
+                continue;
+            }
+            if command == Command::Live {
+                self.drawing.cancel();
             }
             if command == Command::Mute {
                 remembered.muted = !remembered.muted;
@@ -515,6 +563,7 @@ impl AnimationTab {
                 }
                 match drawing {
                     Sidebar::Reference => self.reference_panel(ui, project, media, shown),
+                    Sidebar::Drawing => self.drawing_panel(ui, project, take),
                     _ => self.xsheet(ui, project, take, shown, errors),
                 }
             })
@@ -525,6 +574,7 @@ impl AnimationTab {
         if open && !still_open {
             match sidebar {
                 Sidebar::Reference => remembered.reference_shown = false,
+                Sidebar::Drawing => remembered.drawing_shown = false,
                 _ => remembered.xsheet_shown = false,
             }
         }
@@ -540,9 +590,16 @@ impl AnimationTab {
         }
         self.xsheet_drawn = drawn;
 
+        // The drawings are drawn and changed on the viewer while the drawing
+        // panel is shown and nothing plays (AT29).
+        let editing = sidebar == Sidebar::Drawing && self.playback.is_none() && playing.is_none();
         egui::CentralPanel::no_frame()
             .frame(viewer_frame())
-            .show(ui, |ui| self.viewer(ui, project, take, cameras, playing));
+            .show(ui, |ui| {
+                self.viewer(ui, project, take, cameras, playing);
+                self.drawing_overlay(ui, project, take, editing);
+            });
+        self.save_drawings(&ctx, project, take, errors);
         // The reference video in a window of its own (AU11).
         if remembered.reference_shown && remembered.reference_window {
             let ctx = ui.ctx().clone();
@@ -576,6 +633,7 @@ impl AnimationTab {
         self.viewed = None;
         self.decoded_around = None;
         self.reset_xsheet();
+        self.drawing.reset();
         // Open on the capture point, where animating carries on.
         self.follow = true;
     }
@@ -804,6 +862,7 @@ mod tests {
         assert_eq!(key(Key::H), [Command::HighRes]);
         assert_eq!(key(Key::T), [Command::Timeline]);
         assert_eq!(key(Key::X), [Command::XSheet]);
+        assert_eq!(key(Key::D), [Command::Drawing]);
         assert_eq!(key(Key::A), []);
         let command = Modifiers::COMMAND;
         assert_eq!(press(&ctx, Key::Z, command), [Command::Undo]);
@@ -814,6 +873,29 @@ mod tests {
         // File menu shortcuts are left alone (F10).
         assert_eq!(press(&ctx, Key::O, command), []);
         assert_eq!(press(&ctx, Key::Enter, Modifiers::ALT), []);
+    }
+
+    #[test]
+    fn panels_beside_the_viewer_take_each_others_place() {
+        let mut remembered = Remembered::default();
+        assert_eq!(remembered.sidebar(), Sidebar::None);
+        remembered.toggle_xsheet();
+        assert_eq!(remembered.sidebar(), Sidebar::XSheet);
+        remembered.toggle_drawing();
+        assert_eq!(remembered.sidebar(), Sidebar::Drawing);
+        assert!(!remembered.xsheet_shown);
+        remembered.toggle_reference();
+        assert_eq!(remembered.sidebar(), Sidebar::Reference);
+        assert!(!remembered.drawing_shown);
+        remembered.toggle_drawing();
+        assert_eq!(remembered.sidebar(), Sidebar::Drawing);
+        assert!(!remembered.reference_shown);
+        remembered.toggle_drawing();
+        assert_eq!(remembered.sidebar(), Sidebar::None);
+        // A reference video in its own window leaves the drawing panel be.
+        remembered.toggle_drawing();
+        remembered.show_reference_in(true);
+        assert_eq!(remembered.sidebar(), Sidebar::Drawing);
     }
 
     #[test]

@@ -315,6 +315,7 @@ shortcut-high-res = Toggle high resolution playback
 shortcut-timeline = Collapse or expand the timeline
 shortcut-xsheet = Show or hide the X-sheet
 shortcut-reference = Show or hide the reference video
+shortcut-drawing = Show or hide the drawing panel
 shortcut-mute = Mute or unmute the audio of playback
 shortcut-play-audio = Play / stop the shot's audio
 shortcut-audio-first = First frame
@@ -825,6 +826,10 @@ anim-show-xsheet = Show X-sheet
 anim-show-xsheet-hint = Plan the shot frame by frame beside the viewer
 anim-hide-xsheet = Hide X-sheet
 anim-hide-xsheet-hint = Hide the X-sheet to give the viewer more room
+anim-show-drawing = Show drawing panel
+anim-show-drawing-hint = Draw lines and curves over the viewer as references
+anim-hide-drawing = Hide drawing panel
+anim-hide-drawing-hint = Hide the drawing panel. The drawings stay over the viewer
 anim-show-reference = Show reference video
 anim-show-reference-hint = Show the shot's reference video at the frame in the viewer
 anim-hide-reference = Hide reference video
@@ -984,6 +989,40 @@ xsheet-title-hint = Click to rename this column for the shot. Leave it empty for
 xsheet-frame-hint = Show frame { $frame }
 xsheet-live-hint = Live view. The next capture is frame { $frame }.
 error-save-xsheet = Could not save the X-sheet: { $error }
+
+## Drawing panel (AT28-AT36)
+
+drawing-title = Drawing
+drawing-shown = Shown
+drawing-hide-all-hint = The drawings show over the viewer. Click to hide them all
+drawing-show-all-hint = The drawings are hidden. Click to show them over the viewer
+drawing-tool-select = Select
+drawing-tool-select-hint = Click a drawing to select it, drag it to move it, and drag its handles to reshape it
+drawing-tool-pen = Pen
+drawing-tool-pen-hint = Drag on the viewer to draw freehand
+drawing-tool-line = Line
+drawing-tool-line-hint = Drag on the viewer to draw a straight line. Hold Shift for steps of 15 degrees
+drawing-tool-curve = Curve
+drawing-tool-curve-hint = Drag on the viewer to draw a curve, then drag its round handles to bend it
+drawing-color = Color
+drawing-swatch-hint = Use this color
+drawing-custom-color-hint = Pick any other color
+drawing-width = Width
+# A line width in points, with one decimal.
+drawing-width-value = { $width } pt
+drawing-width-hint = How thick the selected drawing's line is, and new ones'
+drawing-list = Drawings
+drawing-none = Nothing is drawn yet. Pick a tool and drag on the viewer.
+# Drawings are listed by what they are and their number in the shot.
+drawing-name-stroke = Drawing { $number }
+drawing-name-line = Line { $number }
+drawing-name-curve = Curve { $number }
+drawing-hide-one-hint = Hide this drawing
+drawing-show-one-hint = Show this drawing
+drawing-remove = Remove
+drawing-remove-hint = Remove this drawing. It can be undone
+drawing-select-hint = Select a drawing to change its color or width, or to remove it.
+error-save-drawings = Could not save the drawings: { $error }
 
 ## Project errors (P1-P16)
 

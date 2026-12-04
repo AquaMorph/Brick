@@ -126,6 +126,8 @@ pub enum Command {
     XSheet,
     /// Show or hide the reference video (AU10, AU11).
     Reference,
+    /// Show or hide the drawing panel (AT28).
+    Drawing,
     /// Mute or unmute the audio of playback (AU8).
     Mute,
     Undo,
@@ -142,7 +144,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 46] = [
+    pub const ALL: [Command; 47] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -181,6 +183,7 @@ impl Command {
         Command::Timeline,
         Command::XSheet,
         Command::Reference,
+        Command::Drawing,
         Command::Mute,
         Command::Undo,
         Command::Redo,
@@ -259,6 +262,7 @@ impl Command {
             Command::Timeline => t!("shortcut-timeline"),
             Command::XSheet => t!("shortcut-xsheet"),
             Command::Reference => t!("shortcut-reference"),
+            Command::Drawing => t!("shortcut-drawing"),
             Command::Mute => t!("shortcut-mute"),
             Command::Undo => t!("shortcut-undo"),
             Command::Redo => t!("shortcut-redo"),
@@ -312,6 +316,7 @@ impl Command {
             Command::Timeline => "timeline",
             Command::XSheet => "xsheet",
             Command::Reference => "reference",
+            Command::Drawing => "drawing",
             Command::Mute => "mute",
             Command::Undo => "undo",
             Command::Redo => "redo",
@@ -384,6 +389,7 @@ impl Command {
             Command::Timeline => vec![key(Key::T)],
             Command::XSheet => vec![key(Key::X)],
             Command::Reference => vec![key(Key::V)],
+            Command::Drawing => vec![key(Key::D)],
             Command::Mute => vec![key(Key::M)],
             Command::Undo | Command::AudioUndo => vec![command(Key::Z)],
             Command::Redo | Command::AudioRedo => vec![command(Key::Z).with_shift()],
