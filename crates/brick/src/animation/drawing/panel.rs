@@ -757,31 +757,32 @@ impl AnimationTab {
                                 icon.paint(painter, square, theme::text_dim());
                                 x += 20.0;
                             }
-                            // The buttons at the row's right, over its click.
-                            let buttons = Rect::from_min_max(
-                                Pos2::new(rect.right() - 2.0 * BUTTON_HEIGHT - 4.0, rect.top()),
-                                Pos2::new(rect.right() - 4.0, rect.bottom()),
-                            );
-                            let mut child = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .max_rect(buttons)
-                                    .layout(Layout::right_to_left(Align::Center)),
-                            );
-                            child.spacing_mut().item_spacing.x = 0.0;
+                            // The buttons at the row's right, over its click,
+                            // each in a fixed slot so the eyes line up whether
+                            // or not a row shows its remove button.
+                            let mut slot = |n: f32| {
+                                let right = rect.right() - 4.0 - n * BUTTON_HEIGHT;
+                                ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(Rect::from_min_max(
+                                            Pos2::new(right - BUTTON_HEIGHT, rect.top()),
+                                            Pos2::new(right, rect.bottom()),
+                                        ))
+                                        .layout(Layout::right_to_left(Align::Center)),
+                                )
+                            };
                             let busy = under || selected;
                             if busy {
                                 let remove_button =
                                     ToolButton::icon(Icon::Cross, t!("drawing-remove-hint"))
                                         .min_width(BUTTON_HEIGHT);
-                                if child
+                                if slot(0.0)
                                     .add(remove_button)
                                     .on_hover_text(t!("drawing-remove-hint"))
                                     .clicked()
                                 {
                                     remove = Some(drawing.id);
                                 }
-                            } else {
-                                child.add_space(BUTTON_HEIGHT);
                             }
                             if busy || drawing.hidden {
                                 let (icon, hint) = if drawing.hidden {
@@ -791,7 +792,7 @@ impl AnimationTab {
                                 };
                                 let eye =
                                     ToolButton::icon(icon, hint.clone()).min_width(BUTTON_HEIGHT);
-                                if child.add(eye).on_hover_text(hint).clicked() {
+                                if slot(1.0).add(eye).on_hover_text(hint).clicked() {
                                     toggle = Some(drawing.id);
                                 }
                             }
