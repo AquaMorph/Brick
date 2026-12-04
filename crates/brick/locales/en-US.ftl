@@ -1040,8 +1040,6 @@ drawing-tick-size-hint = How large the ticks are. Double click for their usual s
 # How large ticks are as a share of their usual size, with one decimal.
 drawing-tick-size-value = { $size }×
 drawing-tick-color = Color
-drawing-tick-color-line = Line
-drawing-tick-color-line-hint = Draw the ticks in the line's color
 drawing-numbers-hint = Number each tick by its frame
 drawing-spacing = Spacing
 drawing-spacing-even = Even

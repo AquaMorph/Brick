@@ -24,10 +24,8 @@ use super::super::{AnimationTab, Shown};
 use super::follow::live_from;
 use super::{SWATCHES, Tool, color32, spacing};
 
-/// Side of a color swatch.
-const SWATCH_SIZE: f32 = 20.0;
-/// Space between color swatches.
-const SWATCH_GAP: f32 = 5.0;
+/// The narrowest a slider gets.
+const MIN_SLIDER: f32 = 20.0;
 /// Height of a row of the list of drawings.
 const ROW_HEIGHT: f32 = 34.0;
 /// The tallest the list of drawings grows before it scrolls.
@@ -180,7 +178,7 @@ fn fitted_slider(
 ) -> Response {
     theme::slider_rail(ui);
     let gap = ui.spacing().item_spacing.x;
-    ui.spacing_mut().slider_width = (ui.available_width() - VALUE_WIDTH - gap).max(SWATCH_SIZE);
+    ui.spacing_mut().slider_width = (ui.available_width() - VALUE_WIDTH - gap).max(MIN_SLIDER);
     let slider = egui::Slider::new(value, range)
         .step_by(step)
         .show_value(false)
@@ -200,45 +198,63 @@ fn fitted_slider(
     response
 }
 
-/// Outlines a swatch at `rect`: a ring set off from it by a gap when it is
-/// the color in use, a thin edge otherwise.
-fn swatch_edge(painter: &egui::Painter, rect: Rect, chosen: bool, hovered: bool) {
+/// Inset of a bar of tiles, the tools or the colors, from its edge.
+const BAR_INSET: i8 = 2;
+/// Inset of a color from the edge of its tile.
+const CHIP_INSET: f32 = 4.0;
+
+/// A tile of a bar of colors, `width` wide, named `name` for screen
+/// readers. It is filled with the brick accent while `chosen`, as a picked
+/// tool is, and lit while hovered. Returns its rect and response.
+fn color_tile(ui: &mut egui::Ui, width: f32, chosen: bool, name: &str) -> (Rect, Response) {
+    let height = BUTTON_HEIGHT - 2.0 * f32::from(BAR_INSET);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
+    let lit = response.hovered() || response.is_pointer_button_down_on();
+    let fill = if chosen {
+        theme::brick()
+    } else if lit {
+        theme::border()
+    } else {
+        theme::surface()
+    };
+    ui.painter().rect_filled(rect, 0.0, fill);
+    (
+        rect,
+        response.on_hover_cursor(egui::CursorIcon::PointingHand),
+    )
+}
+
+/// Sets a color's chip, `chip`, off from the brick of a chosen tile with a
+/// thin line of the background, so a red chip still reads on it.
+fn chip_edge(painter: &egui::Painter, chip: Rect, chosen: bool) {
     if chosen {
         painter.rect_stroke(
-            rect.expand(1.0),
-            3.0,
-            Stroke::new(1.5, theme::background()),
+            chip,
+            0.0,
+            Stroke::new(1.0, theme::background()),
             StrokeKind::Outside,
         );
-        painter.rect_stroke(
-            rect.expand(2.5),
-            4.0,
-            Stroke::new(1.5, theme::text()),
-            StrokeKind::Outside,
-        );
-    } else {
-        let edge = if hovered {
-            theme::text()
-        } else {
-            theme::border()
-        };
-        painter.rect_stroke(rect, 2.0, Stroke::new(1.0, edge), StrokeKind::Inside);
     }
 }
 
-/// A swatch-sized button running through every hue, opening a picker for
-/// a color not among the swatches (AT31). It is outlined while such a color
-/// is in use. Returns the color picked, if one was.
-fn any_color(ui: &mut egui::Ui, current: Option<Rgb>) -> Option<Rgb> {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIZE), Sense::click());
+/// A tile running through every hue, opening a picker for a color not
+/// among the swatches (AT31). It is chosen while such a color is in use.
+/// Returns the color picked, if one was.
+fn any_color(ui: &mut egui::Ui, width: f32, current: Option<Rgb>) -> Option<Rgb> {
+    let custom = current.is_some_and(|c| !SWATCHES.contains(&c));
+    let name = t!("drawing-custom-color-hint");
+    let (rect, response) = color_tile(ui, width, custom, &name);
+    let chip = rect.shrink(CHIP_INSET);
     let mut mesh = egui::Mesh::default();
     let stops = 6;
     for i in 0..=stops {
         let t = i as f32 / stops as f32;
         let hue = egui::ecolor::Hsva::new(t, 0.85, 1.0, 1.0);
-        let x = rect.left() + rect.width() * t;
-        mesh.colored_vertex(egui::pos2(x, rect.top()), hue.into());
-        mesh.colored_vertex(egui::pos2(x, rect.bottom()), hue.into());
+        let x = chip.left() + chip.width() * t;
+        mesh.colored_vertex(egui::pos2(x, chip.top()), hue.into());
+        mesh.colored_vertex(egui::pos2(x, chip.bottom()), hue.into());
         if i > 0 {
             let at = (2 * i) as u32;
             mesh.add_triangle(at - 2, at - 1, at);
@@ -246,11 +262,8 @@ fn any_color(ui: &mut egui::Ui, current: Option<Rgb>) -> Option<Rgb> {
         }
     }
     ui.painter().add(egui::Shape::mesh(mesh));
-    let custom = current.is_some_and(|c| !SWATCHES.contains(&c));
-    swatch_edge(ui.painter(), rect, custom, response.hovered());
-    let response = response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(t!("drawing-custom-color-hint"));
+    chip_edge(ui.painter(), chip, custom);
+    let response = response.on_hover_text(name);
     let mut picked = None;
     egui::Popup::menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -268,10 +281,12 @@ fn any_color(ui: &mut egui::Ui, current: Option<Rgb>) -> Option<Rgb> {
     picked
 }
 
-/// A row of color swatches, with a button for any other color (AT31,
-/// AT37). With `line`, the row starts with a choice of the line's own
-/// color, `line` itself, picked while `current` is `None`. Returns the
-/// choice made, if one was: a color, or `None` for the line's.
+/// A bar of color swatches across the rest of the row, ending in a tile
+/// for any other color (AT31, AT37), set in the surface like the bar of
+/// tools. With `line`, `current` is `None` while the line's own color is
+/// used, shown as that color picked, and picking the line's color goes
+/// back to following it. Returns the choice made, if one was: a color, or
+/// `None` for the line's.
 fn color_row(
     ui: &mut egui::Ui,
     label: String,
@@ -279,75 +294,35 @@ fn color_row(
     line: Option<Rgb>,
 ) -> Option<Option<Rgb>> {
     let mut picked = None;
+    let shown = current.or(line);
+    let choose = |color: Rgb| (line != Some(color)).then_some(color);
     ui.horizontal(|ui| {
         row_label(ui, label);
-        ui.spacing_mut().item_spacing.x = SWATCH_GAP;
-        if let Some(line) = line {
-            if line_color_chip(ui, line, current.is_none()).clicked() {
-                picked = Some(None);
-            }
-            ui.add_space(SWATCH_GAP);
-        }
-        for swatch in SWATCHES {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIZE), Sense::click());
-            ui.painter().rect_filled(rect, 2.0, color32(swatch));
-            swatch_edge(
-                ui.painter(),
-                rect,
-                current == Some(swatch),
-                response.hovered(),
-            );
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(t!("drawing-swatch-hint"))
-                .clicked()
-            {
-                picked = Some(Some(swatch));
-            }
-        }
-        if let Some(color) = any_color(ui, current) {
-            picked = Some(Some(color));
-        }
+        egui::Frame::new()
+            .fill(theme::surface())
+            .inner_margin(Margin::same(BAR_INSET))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = TILE_GAP;
+                let room = ui.available_width();
+                let count = SWATCHES.len() as f32 + 1.0;
+                let width = ((room - TILE_GAP * (count - 1.0)) / count).max(1.0);
+                for swatch in SWATCHES {
+                    let chosen = shown == Some(swatch);
+                    let (rect, response) =
+                        color_tile(ui, width, chosen, &t!("drawing-swatch-hint"));
+                    let chip = rect.shrink(CHIP_INSET);
+                    ui.painter().rect_filled(chip, 0.0, color32(swatch));
+                    chip_edge(ui.painter(), chip, chosen);
+                    if response.on_hover_text(t!("drawing-swatch-hint")).clicked() {
+                        picked = Some(choose(swatch));
+                    }
+                }
+                if let Some(color) = any_color(ui, width, shown) {
+                    picked = Some(choose(color));
+                }
+            });
     });
     picked
-}
-
-/// The choice of the line's own color for its ticks: a small chip with a
-/// dot of the line's color and the word for it, outlined like a swatch
-/// while it is picked.
-fn line_color_chip(ui: &mut egui::Ui, line: Rgb, chosen: bool) -> Response {
-    let font = TextStyle::Body.resolve(ui.style());
-    let text = t!("drawing-tick-color-line");
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.clone(), font, theme::text());
-    let dot = 8.0;
-    let size = Vec2::new(6.0 + dot + 5.0 + galley.size().x + 7.0, SWATCH_SIZE);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, &text));
-    let painter = ui.painter();
-    painter.rect_filled(rect, 2.0, theme::surface());
-    let center = Pos2::new(rect.left() + 6.0 + dot / 2.0, rect.center().y);
-    painter.rect_filled(
-        Rect::from_center_size(center, Vec2::splat(dot)),
-        1.0,
-        color32(line),
-    );
-    let color = if chosen || response.hovered() {
-        theme::text()
-    } else {
-        theme::text_dim()
-    };
-    let at = Pos2::new(
-        rect.left() + 6.0 + dot + 5.0,
-        rect.center().y - galley.size().y / 2.0,
-    );
-    painter.galley(at, galley, color);
-    swatch_edge(painter, rect, chosen, response.hovered());
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(t!("drawing-tick-color-line-hint"))
 }
 
 /// One of a set of choices shown as tiles.
@@ -625,10 +600,9 @@ impl AnimationTab {
                 t!("drawing-tool-curve-hint"),
             ),
         ];
-        const INSET: i8 = 2;
         egui::Frame::new()
             .fill(theme::surface())
-            .inner_margin(Margin::same(INSET))
+            .inner_margin(Margin::same(BAR_INSET))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = TILE_GAP;
