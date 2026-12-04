@@ -7,13 +7,13 @@ use crate::project::{Ease, Point};
 use crate::theme;
 
 /// Height of the graph, its ruler included.
-const GRAPH_HEIGHT: f32 = 150.0;
+const GRAPH_HEIGHT: f32 = 164.0;
 /// Space between the graph's edge and its curve, so the handles at its
 /// corners can be grabbed whole.
 const GRAPH_PADDING: f32 = 10.0;
 /// Width of the ruler at the right of the graph, showing the ticks as they
 /// are spaced along the path.
-const RULER_WIDTH: f32 = 28.0;
+const RULER_WIDTH: f32 = 30.0;
 /// Radius of a handle of the curve.
 const HANDLE_RADIUS: f32 = 5.0;
 /// How near the pointer must be to a handle to grab it.
@@ -128,55 +128,60 @@ impl Graph {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::surface());
         let faint = Stroke::new(1.0, theme::border());
-        painter.rect_stroke(plot, 0.0, faint, egui::StrokeKind::Middle);
-        // A line up from each frame.
+        // A line up from each frame, and the floor and the ceiling.
         let spaces = spaces.max(1);
         if spaces <= 60 {
             for i in 1..spaces {
                 let x = plot.left() + plot.width() * i as f32 / spaces as f32;
                 painter.line_segment(
                     [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
-                    Stroke::new(1.0, theme::border().gamma_multiply(0.5)),
+                    Stroke::new(1.0, theme::border().gamma_multiply(0.45)),
                 );
             }
         }
+        painter.hline(plot.x_range(), plot.bottom(), faint);
+        painter.hline(plot.x_range(), plot.top(), faint);
 
-        // The velocity curve, shaded, scaled so its fastest fits.
+        // The velocity curve, shaded from the curve fading to the floor,
+        // scaled so its fastest fits.
         let speeds: Vec<(f32, f32)> = (0..=PIECES)
             .map(|i| {
                 let time = i as f32 / PIECES as f32;
                 (time, ease.velocity(time).max(0.0))
             })
             .collect();
-        let fastest = speeds.iter().map(|(_, v)| *v).fold(1.0, f32::max) * 1.1;
+        let fastest = speeds.iter().map(|(_, v)| *v).fold(1.0, f32::max) * 1.15;
         let outline: Vec<Pos2> = speeds
             .iter()
             .map(|&(time, speed)| to_screen([time, speed / fastest]))
             .collect();
-        // The area is not convex, so it is filled as strips.
-        for pair in outline.windows(2) {
-            let strip = vec![
-                pair[0],
-                pair[1],
-                Pos2::new(pair[1].x, plot.bottom()),
-                Pos2::new(pair[0].x, plot.bottom()),
-            ];
-            painter.add(Shape::convex_polygon(
-                strip,
-                color.gamma_multiply(0.18),
-                Stroke::NONE,
-            ));
+        let mut shade = egui::Mesh::default();
+        let (top, floor) = (color.gamma_multiply(0.22), color.gamma_multiply(0.03));
+        for (i, at) in outline.iter().enumerate() {
+            shade.colored_vertex(*at, top);
+            shade.colored_vertex(Pos2::new(at.x, plot.bottom()), floor);
+            if i > 0 {
+                let n = (2 * i) as u32;
+                shade.add_triangle(n - 2, n - 1, n);
+                shade.add_triangle(n - 1, n, n + 1);
+            }
         }
+        painter.add(Shape::mesh(shade));
         painter.add(Shape::line(
             outline,
-            Stroke::new(1.0, color.gamma_multiply(0.5)),
+            Stroke::new(1.0, color.gamma_multiply(0.45)),
         ));
 
         // The handles, joined to the keys they leave from.
         let keys = [to_screen([0.0, 0.0]), to_screen([1.0, 1.0])];
         let handles = ease.handles.map(to_screen);
         for (key, handle) in keys.iter().zip(handles) {
-            painter.line_segment([*key, handle], Stroke::new(1.0, theme::text_dim()));
+            painter.add(Shape::dashed_line(
+                &[*key, handle],
+                Stroke::new(1.0, theme::text_dim()),
+                4.0,
+                3.0,
+            ));
         }
 
         // How far along the path each moment is.
@@ -188,20 +193,31 @@ impl Graph {
             .collect();
         painter.add(Shape::line(line, Stroke::new(2.0, color)));
 
-        // Each frame's tick on the line, and along the ruler.
-        let ruler = plot.right() + GRAPH_PADDING + RULER_WIDTH / 2.0;
+        // Each frame's tick on the line, and along the ruler, set apart
+        // from the plot by a strip of its own.
+        let strip = Rect::from_min_max(
+            Pos2::new(plot.right() + GRAPH_PADDING, rect.top()),
+            rect.max,
+        );
+        painter.rect_filled(strip, 0.0, theme::background().gamma_multiply(0.5));
+        let ruler = strip.center().x;
         painter.line_segment(
             [
                 Pos2::new(ruler, plot.top()),
                 Pos2::new(ruler, plot.bottom()),
             ],
-            Stroke::new(1.0, theme::text_dim()),
+            Stroke::new(1.0, theme::text_dim().gamma_multiply(0.6)),
         );
         for i in 0..=spaces {
             let time = i as f32 / spaces as f32;
             let distance = ease.distance(time);
             let on_line = to_screen([time, distance]);
-            painter.circle_filled(on_line, 2.0, theme::text());
+            painter.circle(
+                on_line,
+                2.5,
+                theme::text(),
+                Stroke::new(1.0, theme::surface()),
+            );
             let y = on_line.y;
             let key = i == 0 || i == spaces;
             let reach = if key { 9.0 } else { 5.0 };
@@ -218,10 +234,18 @@ impl Graph {
             } else {
                 HANDLE_RADIUS
             };
+            if hot {
+                painter.circle_filled(handle, radius + 5.0, color.gamma_multiply(0.2));
+            }
             painter.circle(handle, radius, theme::background(), Stroke::new(2.0, color));
         }
-        painter.circle_filled(keys[0], 3.0, theme::text());
-        painter.circle_filled(keys[1], 3.0, theme::text());
+        for key in keys {
+            painter.rect_filled(
+                Rect::from_center_size(key, Vec2::splat(6.0)),
+                0.0,
+                theme::text(),
+            );
+        }
 
         response.on_hover_text(t!("drawing-spacing-graph-hint"));
         if changed {
