@@ -626,9 +626,12 @@ impl BrickApp {
             }
             Some(SettingsAction::EmptyTrash) => {
                 match project.empty_trash() {
-                    // Frame edits whose images were in the trash can no
-                    // longer be undone (AT11).
-                    Ok(()) => self.animation.clear_history(),
+                    // Frame edits and audio changes whose files were in
+                    // the trash can no longer be undone (AT11, AU14).
+                    Ok(()) => {
+                        self.animation.clear_history();
+                        self.audio.clear_history();
+                    }
                     Err(e) => dialog.set_error(t!("error-empty-trash", error = e.to_string())),
                 }
                 dialog.measure(project);

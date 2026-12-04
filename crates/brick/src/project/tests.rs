@@ -1305,6 +1305,66 @@ fn reference_video_is_replaced_and_removed_through_the_trash() {
 }
 
 #[test]
+fn audio_changes_are_undone_through_the_trash() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let staged = stage(&project, "line.wav", b"line");
+    let file = project
+        .add_audio_clip(shot, &staged, "line.wav", 1)
+        .unwrap();
+    let staged = stage(&project, "walk.mp4", b"walk");
+    project.set_reference(shot, &staged, "walk.mp4").unwrap();
+    let before = project.shot(shot).unwrap().audio().clone();
+    let path = project.audio_path(shot, &file);
+
+    // Undoing a removal brings the file back from the trash (AU14).
+    let mut moved = project.remove_audio_clip(shot, &file).unwrap();
+    assert_eq!(moved.len(), 1);
+    assert!(!path.exists());
+    let after = project.shot(shot).unwrap().audio().clone();
+    let again = project
+        .restore_audio(shot, before.clone(), &mut moved)
+        .unwrap();
+    assert!(moved.is_empty() && again.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), b"line");
+    assert_eq!(project.shot(shot).unwrap().audio(), &before);
+    assert!(trashed(&project).is_empty());
+
+    // Redoing it trashes the file again, to be brought back again.
+    let mut again = project.restore_audio(shot, after, &mut Vec::new()).unwrap();
+    assert!(!path.exists());
+    assert_eq!(trashed(&project), ["line.wav"]);
+
+    // Undoing an addition, here the reference video, trashes its file,
+    // while the file brought back stays.
+    let empty = ShotAudio {
+        clips: before.clips.clone(),
+        ..ShotAudio::default()
+    };
+    let mut gone = project.restore_audio(shot, empty, &mut again).unwrap();
+    assert!(path.is_file());
+    assert!(!project.reference_path(shot, "walk.mp4").exists());
+    assert_eq!(trashed(&project), ["walk.mp4"]);
+    project
+        .restore_audio(shot, before.clone(), &mut gone)
+        .unwrap();
+    assert!(project.reference_path(shot, "walk.mp4").is_file());
+    assert_eq!(project.shot(shot).unwrap().audio(), &before);
+
+    // A file in the way of one coming back is never replaced.
+    let mut moved = project.remove_audio_clip(shot, &file).unwrap();
+    fs::write(&path, b"other").unwrap();
+    assert!(
+        project
+            .restore_audio(shot, before.clone(), &mut moved)
+            .is_err()
+    );
+    assert_eq!(moved.len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), b"other");
+}
+
+#[test]
 fn audio_moves_with_its_shot() {
     let (_dir, mut project) = new_project();
     let one = project.add_scene("One").unwrap();

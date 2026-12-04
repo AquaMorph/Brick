@@ -827,12 +827,15 @@ error-change-frames = Could not change the frames: { $error }
 error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take was changed in a way the history does not know about.
+error-audio-history-out-of-date = the shot's audio was changed in a way the history does not know about.
 
-## Audio tab (AU1-AU12)
+## Audio tab (AU1-AU14)
 
 audio-no-take = Make a take active on the Direct tab to add audio to its shot.
 audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to.
 audio-add = Add Audio…
+audio-undo = Undo
+audio-redo = Redo
 audio-add-hint = Add audio files to the shot, starting at the playhead
 audio-add-title = Add Audio
 audio-files = Audio files

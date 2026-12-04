@@ -94,6 +94,9 @@ pub enum Command {
     AudioPrevious,
     AudioNext,
     AudioLast,
+    /// Undo or redo a change to the shot's audio (AU14).
+    AudioUndo,
+    AudioRedo,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -121,7 +124,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 35] = [
+    pub const ALL: [Command; 37] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -138,6 +141,8 @@ impl Command {
         Command::AudioPrevious,
         Command::AudioNext,
         Command::AudioLast,
+        Command::AudioUndo,
+        Command::AudioRedo,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -172,7 +177,9 @@ impl Command {
             | Command::AudioFirst
             | Command::AudioPrevious
             | Command::AudioNext
-            | Command::AudioLast => Group::Audio,
+            | Command::AudioLast
+            | Command::AudioUndo
+            | Command::AudioRedo => Group::Audio,
             Command::CaptureTestShot => Group::Cinematography,
             _ => Group::Animation,
         }
@@ -194,6 +201,8 @@ impl Command {
             Command::AudioPrevious => t!("shortcut-previous-frame"),
             Command::AudioNext => t!("shortcut-next-frame"),
             Command::AudioLast => t!("shortcut-audio-last"),
+            Command::AudioUndo => t!("shortcut-undo"),
+            Command::AudioRedo => t!("shortcut-redo"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -236,6 +245,8 @@ impl Command {
             Command::AudioPrevious => "audio-previous-frame",
             Command::AudioNext => "audio-next-frame",
             Command::AudioLast => "audio-end",
+            Command::AudioUndo => "audio-undo",
+            Command::AudioRedo => "audio-redo",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -308,8 +319,8 @@ impl Command {
             Command::XSheet => vec![key(Key::X)],
             Command::Reference => vec![key(Key::V)],
             Command::Mute => vec![key(Key::M)],
-            Command::Undo => vec![command(Key::Z)],
-            Command::Redo => vec![command(Key::Z).with_shift()],
+            Command::Undo | Command::AudioUndo => vec![command(Key::Z)],
+            Command::Redo | Command::AudioRedo => vec![command(Key::Z).with_shift()],
         }
     }
 }
@@ -833,9 +844,15 @@ mod tests {
             find(Shortcut::key(Key::Num4).with_command().with_shift()),
             Some(Command::Tab(Tab::Animation))
         );
+        // Undo and redo work on both the Animation and the Audio tab.
+        let redo = Shortcut::key(Key::Z).with_command().with_shift();
         assert_eq!(
-            find(Shortcut::key(Key::Z).with_command().with_shift()),
+            keymap.find(redo, |c| c.group() == Group::Animation),
             Some(Command::Redo)
+        );
+        assert_eq!(
+            keymap.find(redo, |c| c.group() == Group::Audio),
+            Some(Command::AudioRedo)
         );
         // Space plays on both the Animation and the Audio tab.
         let space = Shortcut::key(Key::Space);
@@ -932,10 +949,10 @@ mod tests {
         );
         // A File menu shortcut works on every tab.
         let undo = Shortcut::key(Key::Z).with_command();
-        assert_eq!(
+        assert!(matches!(
             keymap.add(Command::Quit, undo),
-            Err(Refusal::Taken(Command::Undo))
-        );
+            Err(Refusal::Taken(Command::Undo | Command::AudioUndo))
+        ));
         let new = Shortcut::key(Key::N).with_command();
         assert_eq!(
             keymap.add(Command::Undo, new),

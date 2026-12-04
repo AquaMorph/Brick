@@ -1,7 +1,7 @@
 //! The Audio tab: the active shot's audio files placed on a timeline, its
 //! reference video, and the waveform of their mix, with playback to hear
-//! them and a preview of the reference video at the playhead (W8,
-//! AU1-AU7, AU12, AU13).
+//! them, a preview of the reference video at the playhead, and undo for
+//! changes to them (W8, AU1-AU7, AU12-AU14).
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,9 @@ use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia, Slot, SoundKey};
-use crate::project::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotKey};
+use crate::project::{
+    Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
+};
 use crate::theme;
 
 /// Height of the ruler over the lanes: the seconds in its upper half, the
@@ -92,6 +94,50 @@ struct Drag {
     to: i32,
 }
 
+/// One change to a shot's audio, kept so it can be undone (AU14).
+struct Edit {
+    before: ShotAudio,
+    after: ShotAudio,
+    /// Files moved to the trash by the last time this change was done or
+    /// undone, brought back when it is undone or redone.
+    trashed: Vec<TrashedAudio>,
+}
+
+/// The undo and redo history of the shot's audio (AU14).
+#[derive(Default)]
+struct History {
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+    /// The sound whose setting is being changed in one go, from pressing a
+    /// slider or field until it is let go or loses focus, so its changes
+    /// are one edit to undo.
+    open: Option<Item>,
+}
+
+impl History {
+    /// Records a change, adding it to the open one when it continues it.
+    fn record(&mut self, edit: Edit, continues: Option<Item>) {
+        self.redo.clear();
+        if let Some(item) = &continues
+            && self.open.as_ref() == Some(item)
+            && let Some(last) = self.undo.last_mut()
+            && last.trashed.is_empty()
+            && edit.trashed.is_empty()
+        {
+            last.after = edit.after;
+            if last.after == last.before {
+                // Back where it started: nothing to undo, and what follows
+                // is no part of the edit before.
+                self.undo.pop();
+                self.open = None;
+            }
+            return;
+        }
+        self.undo.push(edit);
+        self.open = continues;
+    }
+}
+
 /// What the tab changes in the project, carried out after drawing.
 enum Change {
     Clip(Clip),
@@ -155,6 +201,10 @@ pub struct AudioTab {
     /// drawn.
     reveal: bool,
     commands: Vec<Command>,
+    history: History,
+    /// The shot's audio as the tab last left it, to notice what changed
+    /// without it, such as an audio file done being added (AU14).
+    known: Option<ShotAudio>,
 }
 
 impl Default for AudioTab {
@@ -175,6 +225,8 @@ impl Default for AudioTab {
             scroll_to: None,
             reveal: false,
             commands: Vec::new(),
+            history: History::default(),
+            known: None,
         }
     }
 }
@@ -211,6 +263,12 @@ impl AudioTab {
         if !on {
             self.scrub = None;
         }
+    }
+
+    /// Forgets the undo and redo history, for example once the trash it
+    /// brings files back from has been emptied (AU14, P8).
+    pub fn clear_history(&mut self) {
+        self.history = History::default();
     }
 
     /// Stops playback, for example when another tab is shown.
@@ -272,6 +330,25 @@ impl AudioTab {
                 ..Self::default()
             };
         }
+        // A slider or field is changed in one go until it is let go or
+        // loses focus (AU14).
+        if !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused() {
+            self.history.open = None;
+        }
+        self.catch_up(project, id);
+        // Undo and redo first, so the tab shows what they leave.
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.retain(|command| match command {
+            Command::AudioUndo => {
+                self.undo(project, id, errors);
+                false
+            }
+            Command::AudioRedo => {
+                self.redo(project, id, errors);
+                false
+            }
+            _ => true,
+        });
         let fps = project.frame_rate().fps();
         let audio = project
             .shot(id)
@@ -293,7 +370,7 @@ impl AudioTab {
                 .max()
                 .unwrap_or(0),
         };
-        for command in std::mem::take(&mut self.commands) {
+        for command in commands {
             self.run(command, span);
         }
         // Playback held by the playhead goes on once it is let go (AU13).
@@ -329,23 +406,143 @@ impl AudioTab {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
                 }
             });
+        let mut trashed = Vec::new();
+        let mut continues = None;
         for change in changes {
             let result = match change {
-                Change::Clip(clip) => project.set_audio_clip(id, clip),
-                Change::Reference(reference) => project.set_reference_settings(id, reference),
+                Change::Clip(clip) => {
+                    continues = Some(Item::Clip(clip.file.clone()));
+                    project.set_audio_clip(id, clip)
+                }
+                Change::Reference(reference) => {
+                    continues = Some(Item::Reference);
+                    project.set_reference_settings(id, reference)
+                }
                 Change::RemoveClip(file) => {
                     self.selected = None;
-                    project.remove_audio_clip(id, &file)
+                    project
+                        .remove_audio_clip(id, &file)
+                        .map(|files| trashed.extend(files))
                 }
                 Change::RemoveReference => {
                     self.selected = None;
-                    project.remove_reference(id)
+                    project
+                        .remove_reference(id)
+                        .map(|files| trashed.extend(files))
                 }
             };
             if let Err(e) = result {
                 errors.push(t!("error-save-audio", error = e.to_string()));
             }
         }
+        let after = project.shot(id).map(|s| s.audio().clone());
+        if let Some(after) = after.filter(|after| *after != audio) {
+            // A removal is a change of its own.
+            let continues = continues.filter(|_| trashed.is_empty());
+            self.history.record(
+                Edit {
+                    before: audio,
+                    after: after.clone(),
+                    trashed,
+                },
+                continues,
+            );
+            self.known = Some(after);
+        }
+    }
+
+    /// Records what changed in the shot's audio since the tab last left it,
+    /// such as audio files or a reference video done being added, so it can
+    /// be undone too. A change that took a file away without the tab, as a
+    /// replaced reference video does, can't be undone, and the history
+    /// before it is forgotten (AU14).
+    fn catch_up(&mut self, project: &Project, id: ShotId) {
+        let Some(current) = project.shot(id).map(|s| s.audio().clone()) else {
+            return;
+        };
+        let Some(known) = self.known.replace(current.clone()) else {
+            return;
+        };
+        if known == current {
+            return;
+        }
+        let clips_kept = known
+            .clips
+            .iter()
+            .all(|clip| current.clip(&clip.file).is_some());
+        let reference_kept = known.reference.as_ref().is_none_or(|reference| {
+            current
+                .reference
+                .as_ref()
+                .is_some_and(|r| r.file == reference.file)
+        });
+        if clips_kept && reference_kept {
+            self.history.record(
+                Edit {
+                    before: known,
+                    after: current,
+                    trashed: Vec::new(),
+                },
+                None,
+            );
+        } else {
+            self.history = History::default();
+        }
+    }
+
+    fn undo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        let Some(mut edit) = self.history.undo.pop() else {
+            return;
+        };
+        match self.step(project, id, &mut edit, false) {
+            Ok(()) => self.history.redo.push(edit),
+            Err(e) => {
+                errors.push(t!("error-undo", error = e));
+                self.history.undo.push(edit);
+            }
+        }
+    }
+
+    fn redo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        let Some(mut edit) = self.history.redo.pop() else {
+            return;
+        };
+        match self.step(project, id, &mut edit, true) {
+            Ok(()) => self.history.undo.push(edit),
+            Err(e) => {
+                errors.push(t!("error-redo", error = e));
+                self.history.redo.push(edit);
+            }
+        }
+    }
+
+    /// Undoes or redoes one change: brings back the files it moved to the
+    /// trash, and sets the shot's audio to the other side of it (AU14).
+    fn step(
+        &mut self,
+        project: &mut Project,
+        id: ShotId,
+        edit: &mut Edit,
+        forward: bool,
+    ) -> Result<(), String> {
+        let (from, to) = if forward {
+            (edit.before.clone(), edit.after.clone())
+        } else {
+            (edit.after.clone(), edit.before.clone())
+        };
+        if project.shot(id).map(|s| s.audio()) != Some(&from) {
+            self.history = History::default();
+            return Err(t!("error-audio-history-out-of-date"));
+        }
+        self.drag = None;
+        self.history.open = None;
+        edit.trashed = project
+            .restore_audio(id, to.clone(), &mut edit.trashed)
+            .map_err(|e| e.to_string())?;
+        // Select what changed, when it is still there.
+        self.selected = changed(&from, &to);
+        self.known = Some(to);
+        Ok(())
     }
 
     /// Runs a command from a shortcut or the transport buttons (AU12,
@@ -532,6 +729,34 @@ impl AudioTab {
         span: Span,
     ) {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (icon, label, command, enabled) in [
+                (
+                    Icon::Undo,
+                    t!("audio-undo"),
+                    Command::AudioUndo,
+                    !self.history.undo.is_empty(),
+                ),
+                (
+                    Icon::Redo,
+                    t!("audio-redo"),
+                    Command::AudioRedo,
+                    !self.history.redo.is_empty(),
+                ),
+            ] {
+                let hint = keymap::hint(ui.ctx(), command, label.clone());
+                if ui
+                    .add_enabled(enabled, ToolButton::icon(icon, label))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.commands.push(command);
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(6.0);
             ui.spacing_mut().item_spacing.x = 4.0;
             if ui
                 .add(ToolButton::icon_text(Icon::Speaker, t!("audio-add")))
@@ -1327,6 +1552,18 @@ impl Item {
     }
 }
 
+/// The sound a change from `from` to `to` changed, if `to` still has it:
+/// the reference video, or else the first audio file changed.
+fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
+    if to.reference.is_some() && to.reference != from.reference {
+        return Some(Item::Reference);
+    }
+    to.clips
+        .iter()
+        .find(|clip| from.clip(&clip.file) != Some(clip))
+        .map(|clip| Item::Clip(clip.file.clone()))
+}
+
 /// The lanes of the shot's sounds: the reference video, then each audio
 /// file.
 fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
@@ -1637,6 +1874,87 @@ mod tests {
         tab.playhead = 5;
         tab.reveal = true;
         assert_eq!(tab.follow(), None);
+    }
+
+    fn with_clip(volume: u16) -> ShotAudio {
+        ShotAudio {
+            reference: None,
+            clips: vec![Clip {
+                file: "line.wav".into(),
+                frame: 1,
+                volume,
+            }],
+        }
+    }
+
+    fn edit(before: u16, after: u16) -> Edit {
+        Edit {
+            before: with_clip(before),
+            after: with_clip(after),
+            trashed: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_slider_moved_in_one_go_is_one_change() {
+        let clip = || Some(Item::Clip("line.wav".into()));
+        let mut history = History::default();
+        history.record(edit(100, 110), clip());
+        history.record(edit(110, 120), clip());
+        history.record(edit(120, 130), clip());
+        assert_eq!(history.undo.len(), 1);
+        assert_eq!(history.undo[0].before, with_clip(100));
+        assert_eq!(history.undo[0].after, with_clip(130));
+        // Let go, the next change is one of its own.
+        history.open = None;
+        history.record(edit(130, 140), clip());
+        assert_eq!(history.undo.len(), 2);
+        // Another sound's change is too.
+        history.record(edit(140, 150), Some(Item::Reference));
+        assert_eq!(history.undo.len(), 3);
+        // A change recording anew forgets what was undone.
+        history.redo.push(edit(150, 160));
+        history.record(edit(150, 160), None);
+        assert!(history.redo.is_empty());
+    }
+
+    #[test]
+    fn a_slider_moved_back_leaves_nothing_to_undo() {
+        let clip = || Some(Item::Clip("line.wav".into()));
+        let mut history = History::default();
+        history.record(edit(90, 100), None);
+        history.record(edit(100, 120), clip());
+        history.record(edit(120, 100), clip());
+        assert_eq!(history.undo.len(), 1);
+        // Moved on again, it doesn't join the change before.
+        history.record(edit(100, 110), clip());
+        assert_eq!(history.undo.len(), 2);
+        assert_eq!(history.undo[0].after, with_clip(100));
+    }
+
+    #[test]
+    fn undoing_selects_what_changed() {
+        let reference = Reference {
+            file: "walk.mp4".into(),
+            frame: 1,
+            audio: true,
+            volume: 100,
+        };
+        let mut moved = with_clip(100);
+        moved.reference = Some(reference.clone());
+        let mut before = moved.clone();
+        before.clips[0].frame = 5;
+        assert_eq!(
+            changed(&moved, &before),
+            Some(Item::Clip("line.wav".into()))
+        );
+        before.reference = Some(Reference {
+            audio: false,
+            ..reference
+        });
+        assert_eq!(changed(&moved, &before), Some(Item::Reference));
+        // Nothing to select once it is gone.
+        assert_eq!(changed(&moved, &ShotAudio::default()), None);
     }
 
     #[test]
