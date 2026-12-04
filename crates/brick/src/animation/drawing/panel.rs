@@ -955,6 +955,14 @@ impl AnimationTab {
             settings.style = TickStyle::ALL[i];
         }
         ui.add_space(4.0);
+        if let Some(color) = color_row(
+            ui,
+            t!("drawing-tick-color"),
+            settings.color,
+            Some(drawing.color),
+        ) {
+            settings.color = color;
+        }
         ui.horizontal(|ui| {
             row_label(ui, t!("drawing-tick-size"));
             let shown = t!(
@@ -968,14 +976,6 @@ impl AnimationTab {
                 settings.size = 1.0;
             }
         });
-        if let Some(color) = color_row(
-            ui,
-            t!("drawing-tick-color"),
-            settings.color,
-            Some(drawing.color),
-        ) {
-            settings.color = color;
-        }
 
         // The velocity curve the ticks are spaced by (AT33).
         ui.add_space(SECTION_GAP);
