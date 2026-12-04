@@ -248,6 +248,10 @@ pub struct Ticks {
     /// Whether each tick is numbered.
     #[serde(default, skip_serializing_if = "is_false")]
     pub numbers: bool,
+    /// Whether the ticks run from the path's last point to its first, so
+    /// the first tick, its number, and the spacing start at that end.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reversed: bool,
     /// The frame, counted from 1, the first tick is for, when the tick of
     /// the frame in the viewer is marked (AT34).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -274,6 +278,7 @@ impl Default for Ticks {
             spaces: 8,
             spacing: Ease::EVEN,
             numbers: false,
+            reversed: false,
             first_frame: None,
             style: TickStyle::Lines,
             size: 1.0,
@@ -471,6 +476,7 @@ mod tests {
                 spaces: 6,
                 spacing: Ease::SLOW_IN_OUT,
                 numbers: true,
+                reversed: true,
                 first_frame: Some(12),
                 style: TickStyle::Rings,
                 size: 1.5,

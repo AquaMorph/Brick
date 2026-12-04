@@ -888,6 +888,12 @@ impl AnimationTab {
         {
             settings.numbers = !settings.numbers;
         }
+        if switch_row(ui, t!("drawing-reverse"), settings.reversed)
+            .on_hover_text(t!("drawing-reverse-hint"))
+            .clicked()
+        {
+            settings.reversed = !settings.reversed;
+        }
         ui.add_space(6.0);
 
         // How the ticks look (AT37).

@@ -132,14 +132,22 @@ pub(super) struct Tick {
 }
 
 /// The ticks along `path`, spaced by the velocity curve of `ticks` (AT32,
-/// AT33).
+/// AT33), from its last point when they are reversed.
 pub(super) fn ticks(path: &Path, ticks: &Ticks) -> Vec<Tick> {
     let spaces = ticks.spaces.max(1) as usize;
     let length = path.length();
     (0..=spaces)
         .filter_map(|index| {
             let time = index as f32 / spaces as f32;
-            let (at, along) = path.at(ticks.spacing.distance(time) * length)?;
+            let distance = ticks.spacing.distance(time) * length;
+            let distance = if ticks.reversed {
+                length - distance
+            } else {
+                distance
+            };
+            // Across stays on the same side either way, so numbers and a
+            // chart's ticks don't jump over the path when it is reversed.
+            let (at, along) = path.at(distance)?;
             Some(Tick {
                 at,
                 across: along.rot90(),
@@ -239,6 +247,30 @@ mod tests {
         let gaps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(gaps[0] > gaps[5] * 2.0, "{gaps:?}");
         assert!((xs[6] - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn reversed_ticks_start_at_the_last_point() {
+        let path = Path::new(vec![Pos2::ZERO, Pos2::new(100.0, 0.0)]);
+        let forward = Ticks {
+            spaces: 6,
+            spacing: Ease::SLOW_IN,
+            ..Ticks::default()
+        };
+        let reversed = Ticks {
+            reversed: true,
+            ..forward.clone()
+        };
+        let there = ticks(&path, &forward);
+        let back = ticks(&path, &reversed);
+        // The first tick is at the far end, and each is as far from it as
+        // the forward one is from the start.
+        assert!((back[0].at.x - 100.0).abs() < 0.01);
+        for (a, b) in there.iter().zip(&back) {
+            assert!((a.at.x + b.at.x - 100.0).abs() < 0.01, "{a:?} {b:?}");
+            assert_eq!(a.index, b.index);
+            assert_eq!(a.across, b.across);
+        }
     }
 
     #[test]

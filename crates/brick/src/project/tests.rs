@@ -1146,6 +1146,7 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
                 spaces: 11,
                 spacing: Ease::SLOW_IN_OUT,
                 numbers: true,
+                reversed: true,
                 first_frame: Some(1),
                 style: TickStyle::Chart,
                 size: 2.0,
