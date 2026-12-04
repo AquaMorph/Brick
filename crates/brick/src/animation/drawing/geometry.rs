@@ -1,7 +1,7 @@
 //! Where a drawing's line runs on the screen, where its ticks go, and what
 //! the pointer is over (AT29, AT30, AT32).
 
-use eframe::egui::{Pos2, Rect, Vec2};
+use eframe::egui::{Pos2, Rect, TextureId, Vec2};
 
 use crate::project::{Kind, Point, Ticks};
 
@@ -16,6 +16,9 @@ pub(in crate::animation) struct Placement {
     pub frame: Rect,
     /// The part of the picture shown there, from 0 to 1.
     pub uv: Rect,
+    /// The picture, to magnify around a point being placed (AT35, AT38).
+    /// Nothing for the black frame playback ends on.
+    pub texture: Option<TextureId>,
 }
 
 impl Placement {
@@ -231,6 +234,7 @@ mod tests {
             frame: Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(800.0, 450.0)),
             // Cropped to the middle of the picture's width.
             uv: Rect::from_min_max(Pos2::new(0.25, 0.0), Pos2::new(0.75, 1.0)),
+            texture: None,
         };
         assert_eq!(placement.to_screen([0.25, 0.0]), Pos2::new(100.0, 50.0));
         assert_eq!(placement.to_screen([0.5, 0.5]), Pos2::new(500.0, 275.0));

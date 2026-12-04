@@ -339,6 +339,17 @@ impl Default for Ticks {
     }
 }
 
+/// Where the point a drawing follows was placed by hand on a frame, where
+/// following it went astray (AT38).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Key {
+    /// The image number (P5) of the frame.
+    pub frame: u32,
+    /// Where the point is on that frame.
+    #[serde(with = "point")]
+    pub point: Point,
+}
+
 /// Where a drawing follows a point of a take's picture from (AT35).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Anchor {
@@ -354,6 +365,46 @@ pub struct Anchor {
     /// so picking the point never moves the drawing.
     #[serde(default, skip_serializing_if = "is_origin", with = "point")]
     pub shift: Point,
+    /// Where the point was placed by hand on other frames of the take
+    /// (AT38). Last, as TOML tables named `key`.
+    #[serde(default, rename = "key", skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<Key>,
+}
+
+impl Anchor {
+    /// Every frame the point was placed on, by image number, with where:
+    /// the frame it was picked on first, then those it was placed on by
+    /// hand (AT38).
+    pub fn placed(&self) -> impl Iterator<Item = (u32, Point)> + '_ {
+        std::iter::once((self.frame, self.point))
+            .chain(self.keys.iter().map(|k| (k.frame, k.point)))
+    }
+
+    /// Places the point at `point` on the frame `frame` by hand (AT38). The
+    /// drawing moves with it there, as it does with the point followed: on
+    /// the frame the point was picked on, picking it there instead.
+    pub fn place(&mut self, frame: u32, point: Point) {
+        if frame == self.frame {
+            self.shift = [
+                self.shift[0] + point[0] - self.point[0],
+                self.shift[1] + point[1] - self.point[1],
+            ];
+            self.point = point;
+            return;
+        }
+        match self.keys.iter_mut().find(|k| k.frame == frame) {
+            Some(key) => key.point = point,
+            None => self.keys.push(Key { frame, point }),
+        }
+    }
+
+    /// Forgets where the point was placed by hand on the frame `frame`, so
+    /// it is followed there again (AT38). Whether it was.
+    pub fn unplace(&mut self, frame: u32) -> bool {
+        let before = self.keys.len();
+        self.keys.retain(|k| k.frame != frame);
+        self.keys.len() != before
+    }
 }
 
 fn is_origin(point: &Point) -> bool {
@@ -477,6 +528,12 @@ impl Drawings {
             drawing.follow.retain(|a| {
                 a.point.iter().chain(&a.shift).all(|v| v.is_finite()) && takes.insert(a.take)
             });
+            for anchor in &mut drawing.follow {
+                let mut frames = std::collections::BTreeSet::from([anchor.frame]);
+                anchor
+                    .keys
+                    .retain(|k| k.point.iter().all(|v| v.is_finite()) && frames.insert(k.frame));
+            }
         }
     }
 }
@@ -539,6 +596,10 @@ mod tests {
                 frame: 7,
                 point: [0.5, 0.5],
                 shift: [0.0, 0.0],
+                keys: vec![Key {
+                    frame: 12,
+                    point: [0.55, 0.48],
+                }],
             }],
         }
     }
@@ -559,10 +620,12 @@ mod tests {
         assert!(text.contains("style = \"rings\""), "{text}");
         assert!(text.contains("color = \"#ffffff\""), "{text}");
         assert!(!text.contains("shift"), "{text}");
+        assert!(text.contains("[[drawing.follow.key]]"), "{text}");
         let read: Drawings = toml::from_str(&text).unwrap();
         assert_eq!(read.items.len(), 1);
         assert_eq!(read.items[0].ticks, drawings.items[0].ticks);
         assert_eq!(read.items[0].follow[0].frame, 7);
+        assert_eq!(read.items[0].follow, drawings.items[0].follow);
         assert!((read.items[0].points[1][0] - 0.12346).abs() < 1e-6);
     }
 
@@ -590,6 +653,56 @@ mod tests {
             *TICK_SIZES.end()
         );
         assert_eq!(drawings.next_id(), 3);
+    }
+
+    #[test]
+    fn a_point_placed_by_hand_is_kept_once_a_frame() {
+        let mut anchor = line().follow.remove(0);
+        // Another frame: a key, replaced when placed there again.
+        anchor.place(9, [0.6, 0.4]);
+        anchor.place(9, [0.61, 0.41]);
+        assert_eq!(anchor.keys.len(), 2);
+        assert_eq!(anchor.keys[1].point, [0.61, 0.41]);
+        // The frame it was picked on: picked there instead, and the drawing
+        // moves with it.
+        anchor.place(7, [0.52, 0.47]);
+        assert_eq!(anchor.point, [0.52, 0.47]);
+        assert!((anchor.shift[0] - 0.02).abs() < 1e-6);
+        assert!((anchor.shift[1] + 0.03).abs() < 1e-6);
+        assert_eq!(
+            anchor.placed().map(|(f, _)| f).collect::<Vec<_>>(),
+            vec![7, 12, 9]
+        );
+        assert!(anchor.unplace(9));
+        assert!(!anchor.unplace(9));
+        assert!(!anchor.unplace(7));
+        assert_eq!(anchor.keys.len(), 1);
+    }
+
+    #[test]
+    fn keys_on_one_frame_twice_are_tidied_away() {
+        let mut drawing = line();
+        let anchor = &mut drawing.follow[0];
+        anchor.keys.push(Key {
+            frame: 12,
+            point: [0.1, 0.1],
+        });
+        anchor.keys.push(Key {
+            frame: 7,
+            point: [0.1, 0.1],
+        });
+        anchor.keys.push(Key {
+            frame: 13,
+            point: [f32::NAN, 0.1],
+        });
+        let mut drawings = Drawings {
+            hidden: false,
+            items: vec![drawing],
+        };
+        drawings.tidy();
+        let keys = &drawings.items[0].follow[0].keys;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].point, [0.55, 0.48]);
     }
 
     #[test]

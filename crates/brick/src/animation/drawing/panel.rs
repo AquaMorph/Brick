@@ -1,6 +1,6 @@
 //! The drawing panel beside the viewer: the tools, the color and width of
 //! lines, the shot's drawings, and the selected drawing's ticks, their
-//! spacing and look, and the point it follows (AT28-AT35, AT37).
+//! spacing and look, and the point it follows (AT28-AT35, AT37, AT38).
 //!
 //! The panel keeps the brick accent for what is picked: the tool, a
 //! choice among tiles, a switch that is on. Everything else is drawn in the
@@ -507,8 +507,8 @@ fn icon_label(ui: &mut egui::Ui, icon: Icon, color: Color32) {
 }
 
 impl AnimationTab {
-    /// The drawing panel (AT28-AT35). `live_ready` says whether live view
-    /// has a frame a point can be picked on.
+    /// The drawing panel (AT28-AT35, AT38). `live_ready` says whether live
+    /// view has a frame a point can be picked on.
     pub(in crate::animation) fn drawing_panel(
         &mut self,
         ui: &mut egui::Ui,
@@ -1020,7 +1020,9 @@ impl AnimationTab {
     }
 
     /// Whether the selected drawing follows a point, how following it is
-    /// going, and the buttons to pick the point and to stop (AT35).
+    /// going, and the buttons to pick the point and to stop, to show a
+    /// frame it was lost on, and to follow it again where it was placed by
+    /// hand (AT35, AT38).
     fn drawing_follow(
         &mut self,
         ui: &mut egui::Ui,
@@ -1034,6 +1036,16 @@ impl AnimationTab {
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
         let point = self.capture_point(frames.len());
         let anchor = drawing.anchor(take.take);
+        let follow = &self.drawing.follow;
+        // The frames the point was placed on that are still in the take,
+        // the one it was picked on first, and those it is lost on.
+        let placed: Vec<u32> = anchor.map_or_else(Vec::new, |a| {
+            a.placed()
+                .map(|(frame, _)| frame)
+                .filter(|frame| frames.contains(frame))
+                .collect()
+        });
+        let lost = follow.lost(drawing.id, frames);
 
         /// How following the point is going, which colors the note.
         #[derive(PartialEq)]
@@ -1044,23 +1056,37 @@ impl AnimationTab {
             Trouble,
         }
         let (status, state) = match anchor {
-            Some(anchor) => match frames.iter().position(|n| *n == anchor.frame) {
-                None => (t!("drawing-anchor-missing"), State::Trouble),
-                Some(at) => {
-                    let follow = &self.drawing.follow;
-                    let mut distinct = frames.to_vec();
-                    distinct.dedup();
-                    let done = follow.done(drawing.id, &distinct);
-                    match follow.lost_at(drawing.id, frames) {
-                        Some(lost) => (t!("drawing-lost-at", frame = lost + 1), State::Trouble),
-                        None if done < distinct.len() => (
-                            t!("drawing-following", done = done, total = distinct.len()),
-                            State::Working,
+            Some(_) if placed.is_empty() => (t!("drawing-anchor-missing"), State::Trouble),
+            Some(_) => {
+                let progress = follow.progress(drawing.id);
+                let first = frames.iter().position(|n| *n == placed[0]).unwrap_or(0) + 1;
+                if progress.working {
+                    (
+                        t!(
+                            "drawing-following",
+                            done = progress.done,
+                            total = progress.total
                         ),
-                        None => (t!("drawing-follows-from", frame = at + 1), State::Following),
-                    }
+                        State::Working,
+                    )
+                } else if let Some(at) = lost.first() {
+                    (
+                        t!("drawing-lost", count = lost.len(), frame = at + 1),
+                        State::Trouble,
+                    )
+                } else if placed.len() > 1 {
+                    (
+                        t!(
+                            "drawing-follows-corrected",
+                            frame = first,
+                            count = placed.len() - 1
+                        ),
+                        State::Following,
+                    )
+                } else {
+                    (t!("drawing-follows-from", frame = first), State::Following)
                 }
-            },
+            }
             None => match drawing.follow.first() {
                 Some(other) => (
                     t!("drawing-follows-other-take", take = other.take),
@@ -1130,8 +1156,12 @@ impl AnimationTab {
                 .on_hover_text(hint.clone())
                 .on_disabled_hover_text(hint);
             if response.clicked() {
-                self.drawing.picking = !picking;
-                self.drawing.follow.cancel_locating();
+                if picking {
+                    self.drawing.stop_picking();
+                } else {
+                    self.drawing.stop_picking();
+                    self.drawing.picking = true;
+                }
             }
             if anchor.is_some() {
                 let stop = ToolButton::icon_text(Icon::Cross, t!("drawing-stop-follow"));
@@ -1139,11 +1169,69 @@ impl AnimationTab {
                     .on_hover_text(t!("drawing-stop-follow-hint"))
                     .clicked()
                 {
-                    self.drawing.picking = false;
+                    self.drawing.stop_picking();
                     self.stop_following(project, take, drawing.id);
                 }
             }
         });
+        let Some(anchor) = anchor.filter(|_| !placed.is_empty()) else {
+            return;
+        };
+
+        // The next frame the point is lost on after the one shown, and the
+        // correction on the frame shown, or all of them (AT38).
+        let index = match shown {
+            Shown::Frame(i) => Some(i),
+            Shown::Live(_) | Shown::Black(_) => None,
+        };
+        let next_lost = lost
+            .iter()
+            .copied()
+            .find(|i| index.is_none_or(|at| *i > at))
+            .or(lost.first().copied());
+        let corrected_here = index
+            .and_then(|i| frames.get(i))
+            .filter(|n| anchor.keys.iter().any(|k| k.frame == **n))
+            .copied();
+        let corrections = placed.len() > 1;
+        let buttons = usize::from(next_lost.is_some()) + usize::from(corrections);
+        if buttons > 0 {
+            ui.add_space(TILE_GAP);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = TILE_GAP;
+                let count = buttons as f32;
+                let width = ((ui.available_width() - TILE_GAP * (count - 1.0)) / count).floor();
+                if let Some(at) = next_lost {
+                    let show =
+                        ToolButton::icon_text(Icon::Next, t!("drawing-show-lost", frame = at + 1));
+                    if boxed_button(ui, show, width, self.playback.is_none())
+                        .on_hover_text(t!("drawing-show-lost-hint"))
+                        .clicked()
+                    {
+                        self.show_frame(at);
+                    }
+                }
+                if let Some(frame) = corrected_here {
+                    let remove = ToolButton::icon_text(Icon::Cross, t!("drawing-uncorrect"));
+                    if boxed_button(ui, remove, width, true)
+                        .on_hover_text(t!("drawing-uncorrect-hint"))
+                        .clicked()
+                    {
+                        self.unplace_point(project, take, drawing.id, Some(frame));
+                    }
+                } else if corrections {
+                    let clear = ToolButton::icon_text(Icon::Cross, t!("drawing-clear-corrections"));
+                    if boxed_button(ui, clear, width, true)
+                        .on_hover_text(t!("drawing-clear-corrections-hint"))
+                        .clicked()
+                    {
+                        self.unplace_point(project, take, drawing.id, None);
+                    }
+                }
+            });
+        }
+        ui.add_space(6.0);
+        ui.add(egui::Label::new(hint(t!("drawing-follow-hint"))).wrap());
     }
 }
 

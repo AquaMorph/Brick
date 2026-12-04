@@ -1157,6 +1157,10 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
                 frame: 4,
                 point: [0.5, 0.25],
                 shift: [0.0, 0.0],
+                keys: vec![drawings::Key {
+                    frame: 9,
+                    point: [0.6, 0.3],
+                }],
             }],
         }],
     };
@@ -1165,6 +1169,7 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
     assert!(text.contains("[[drawing]]"), "{text}");
     assert!(text.contains("[drawing.ticks]"), "{text}");
     assert!(text.contains("[[drawing.follow]]"), "{text}");
+    assert!(text.contains("[[drawing.follow.key]]"), "{text}");
     // `shot.conf` is left as it was.
     let shot_conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
     assert!(!fs::read_to_string(shot_conf).unwrap().contains("drawing"));

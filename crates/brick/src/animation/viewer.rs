@@ -214,7 +214,7 @@ impl AnimationTab {
     ) {
         let (frame, uv) = self.place(area, texture, project);
         ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
-        self.paint_guides(ui.painter(), frame, uv, project);
+        self.paint_guides(ui.painter(), frame, uv, Some(texture.id()), project);
     }
 
     /// The black frame playback ends on, in the place of the frame `last`
@@ -225,22 +225,23 @@ impl AnimationTab {
             None => (area, super::full_uv()),
         };
         ui.painter().rect_filled(frame, 0.0, Color32::BLACK);
-        self.paint_guides(ui.painter(), frame, uv, project);
+        self.paint_guides(ui.painter(), frame, uv, None, project);
     }
 
     /// The guides over an image drawn in `frame`, while they are on (AT20),
     /// with a place kept above them for the drawings, which are drawn over
-    /// the part `uv` of the picture shown there (AT29).
+    /// the part `uv` of the picture `texture` shown there (AT29).
     pub(super) fn paint_guides(
         &self,
         painter: &egui::Painter,
         frame: Rect,
         uv: Rect,
+        texture: Option<egui::TextureId>,
         project: &Project,
     ) {
         guides::paint(painter, frame, &self.guides.current(project.guides()));
-        self.drawing
-            .mark_placed(painter, super::drawing::Placement { frame, uv });
+        let placement = super::drawing::Placement { frame, uv, texture };
+        self.drawing.mark_placed(painter, placement);
     }
 
     /// Where an image goes in `area` and the part of it shown there:

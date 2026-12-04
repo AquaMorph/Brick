@@ -1062,9 +1062,28 @@ drawing-first-frame-here-hint = Make the first tick the frame in the viewer
 drawing-follow = Follow a point
 drawing-follow-none = Pick a point on the object this drawing goes with, and the drawing moves with it from frame to frame and in live view.
 drawing-follows-from = Follows a point picked on frame { $frame }.
+# The frame the point was picked on, and how many other frames it was
+# placed on by hand.
+drawing-follows-corrected = Follows a point picked on frame { $frame }, { $count ->
+    [one] corrected on 1 more
+   *[other] corrected on { $count } more
+}.
 drawing-following = Following the point…  { $done } of { $total } frames
-drawing-lost-at = Lost the point on frame { $frame }. The drawing stays where the point was last found.
-drawing-anchor-missing = The frame the point was picked on is no longer in the take. Pick the point again.
+drawing-lost = { $count ->
+    [one] Lost the point on frame { $frame }.
+   *[other] Lost the point on { $count } frames, first on frame { $frame }.
+} The drawing stays where it was last found until it is found again.
+drawing-anchor-missing = The frames the point was placed on are no longer in the take. Pick the point again.
+drawing-follow-hint = Where the point goes astray, drag its target on the viewer to where it should be. The point is followed from there too.
+drawing-show-lost = Show frame { $frame }
+drawing-show-lost-hint = Show the next frame the point is lost on, to drag its target to where it should be
+drawing-uncorrect = Remove correction
+drawing-uncorrect-hint = Follow the point on this frame again, rather than keep it where it was placed by hand
+drawing-clear-corrections = Clear corrections
+drawing-clear-corrections-hint = Follow the point again on every frame it was placed on by hand, keeping the frame it was picked on
+drawing-trail-frame = Frame { $frame }
+drawing-trail-frame-lost = Frame { $frame }: the point is lost
+drawing-trail-frame-placed = Frame { $frame }: placed by hand
 drawing-follows-other-take = Follows a point in take { $take }. Pick a point to follow one in this take too.
 drawing-pick = Pick point
 drawing-pick-hint = Then click the point on the viewer the drawing is to move with
@@ -1074,6 +1093,10 @@ drawing-pick-cancel-hint = Click the point on the viewer, or here to stop pickin
 drawing-stop-follow = Stop following
 drawing-stop-follow-hint = Leave the drawing where it is now, no longer moving with the point
 drawing-tag-pick = CLICK THE POINT TO FOLLOW
+drawing-tag-pick-good = CLICK TO FOLLOW THIS POINT
+drawing-tag-pick-weak = LITTLE DETAIL HERE, SO IT MAY SLIDE · A CORNER OR A MARK FOLLOWS BEST
+drawing-tag-pick-plain = NOTHING HERE TO FOLLOW · PICK A SPOT WITH MORE DETAIL
+drawing-tag-correct = DRAG TO WHERE THE POINT IS ON THIS FRAME
 drawing-tag-locating = FINDING THE POINT…
 error-save-drawings = Could not save the drawings: { $error }
 

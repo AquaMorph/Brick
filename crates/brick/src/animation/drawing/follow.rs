@@ -1,12 +1,22 @@
 //! Drawings following a point of the picture through the active take's
-//! frames and live view (AT35). The point is followed from the frame it was
-//! picked on to each frame beside it in turn, both ways, on a background
-//! thread, so the UI never waits for it (AT12). Each step is remembered by
-//! the frames it goes between and where it starts, so a capture or a frame
-//! edit only has the steps it changed to follow again. In live view the
-//! point is followed from the frame before the capture point (AT13) to each
-//! new live view frame, skipping frames that arrive while one is followed,
-//! so it never falls behind the camera (CT2).
+//! frames and live view (AT35, AT38).
+//!
+//! The point is followed from each frame it was placed on, the one it was
+//! picked on and any it was placed on by hand, to each frame beside it in
+//! turn, both ways, as far as the next frame it was placed on, on a
+//! background thread, so the UI never waits for it (AT12). Between two
+//! frames it was placed on, where it was followed to from each is blended,
+//! the nearer counting more, so it meets both without a jump. At each step
+//! the point is held to the picture of the frame it was placed on while
+//! that still looks like it, so it does not drift off a little at each
+//! frame. A point lost is looked for again farther afield, by the picture
+//! of the frame it was last found on, until it is found.
+//!
+//! Each step is remembered by what it was worked out from, so a capture or
+//! a frame edit only has the steps it changed to follow again. In live
+//! view the point is followed from the frame before the capture point
+//! (AT13) to each new live view frame, skipping frames that arrive while
+//! one is followed, so it never falls behind the camera (CT2).
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,11 +28,37 @@ use std::thread;
 use eframe::egui;
 
 use crate::camera::Frame;
-use crate::project::{Drawing, Point, Preview, Project, TakeId};
-use crate::track::{self, Pyramid};
+use crate::project::{Anchor, Drawing, Point, Preview, Project, TakeId};
+use crate::track::{self, Pyramid, Quality, Reach};
 
 /// How many frames the background thread keeps ready to compare.
-const KEPT_FRAMES: usize = 8;
+const KEPT_FRAMES: usize = 10;
+
+/// How alike, from -1 to 1, the picture around the point must be to the
+/// picture of the frame it was placed on, for that to correct where it was
+/// followed to.
+const KEY_SCORE: f32 = 0.75;
+
+/// How alike, from -1 to 1, the picture must be where a point lost is
+/// found again far afield, so something else a little like it, such as
+/// another puppet of the same kind, is not taken for it.
+const FOUND_AGAIN_SCORE: f32 = 0.75;
+
+/// How far, in pixels of the frames as compared (`track::WORK_WIDTH`), the
+/// picture of the frame the point was placed on may move it from where it
+/// was followed to.
+const MAX_DRIFT: f32 = 2.0;
+
+/// How far apart, across or down and from 0 to 1, where the point was
+/// followed to from the frames it was placed on either side may be for the
+/// two to be blended. Farther apart, one of them went astray, and the one
+/// followed from the nearer frame is taken.
+const MAX_DISAGREEMENT: f32 = 0.006;
+
+/// How far, across or down and from 0 to 1, the point in live view must
+/// move to be moved, so the camera's noise does not make the drawing
+/// shimmer.
+const LIVE_STILL: f32 = 0.0004;
 
 /// Where the followed point is on a frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,23 +67,17 @@ pub(super) struct Followed {
     /// Whether the point was lost on this frame, or before it, so it stays
     /// where it was last found (AT35).
     pub lost: bool,
+    /// Whether the point was placed here, by picking it or by hand, rather
+    /// than followed here (AT38).
+    pub placed: bool,
 }
 
-/// One step of following a point: from one frame, where the point is on
-/// it, to another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct StepKey {
-    from: u32,
-    to: u32,
-    point: [u32; 2],
-}
-
-impl StepKey {
-    fn new(from: u32, to: u32, point: Point) -> StepKey {
-        StepKey {
-            from,
-            to,
-            point: point.map(f32::to_bits),
+impl Followed {
+    fn found(point: Point) -> Followed {
+        Followed {
+            point,
+            lost: false,
+            placed: false,
         }
     }
 }
@@ -59,23 +89,122 @@ enum Way {
     Back,
 }
 
+/// A chain of steps: from a frame a drawing's point was placed on, one way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ChainId {
+    drawing: u32,
+    /// The image number of the frame the point was placed on.
+    key: u32,
+    way: Way,
+}
+
+/// One step of following a point: from the frame it was last found on,
+/// where it is there, to another frame, held to the picture of the frame
+/// it was placed on, and how far it is looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct StepKey {
+    from: u32,
+    point: [u32; 2],
+    to: u32,
+    key: u32,
+    key_point: [u32; 2],
+    reach: Reach,
+}
+
+fn bits(point: Point) -> [u32; 2] {
+    point.map(f32::to_bits)
+}
+
+/// Where a chain of steps has got to: the frame the point was last found
+/// on, where it is there, and whether it was lost since.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct At {
+    frame: u32,
+    point: Point,
+    lost: bool,
+}
+
+impl At {
+    fn start((frame, point): (u32, Point)) -> At {
+        At {
+            frame,
+            point,
+            lost: false,
+        }
+    }
+
+    /// The next step, to `to`, of a chain from `key`. A point lost is
+    /// looked for farther afield.
+    fn step(&self, to: u32, key: (u32, Point)) -> StepKey {
+        StepKey {
+            from: self.frame,
+            point: bits(self.point),
+            to,
+            key: key.0,
+            key_point: bits(key.1),
+            reach: if self.lost { Reach::Far } else { Reach::Near },
+        }
+    }
+
+    /// Where the chain is after a step to `to` that found the point at
+    /// `found`, or did not, and where the point is shown there: where it
+    /// was last found until it is found again.
+    fn after(self, to: u32, found: Option<Point>) -> (At, Followed) {
+        match found {
+            Some(point) => (
+                At {
+                    frame: to,
+                    point,
+                    lost: false,
+                },
+                Followed::found(point),
+            ),
+            None => (
+                At { lost: true, ..self },
+                Followed {
+                    point: self.point,
+                    lost: true,
+                    placed: false,
+                },
+            ),
+        }
+    }
+}
+
 /// A frame by its image number, and where its live view image is (P14).
 type Image = (u32, PathBuf);
 
+/// A point to follow into a live view frame: from where on which frame,
+/// and how far to look.
+struct LivePoint {
+    drawing: u32,
+    from: PathBuf,
+    point: Point,
+    reach: Reach,
+}
+
+/// The picture a point is probed on, for picking it (AT35).
+pub(super) enum Source {
+    /// A frame's live view image (P14).
+    Frame(PathBuf),
+    Live(Arc<Frame>),
+}
+
 enum Job {
-    /// Follow a drawing's point from `start` through `steps` in turn. A new
-    /// chain for the same drawing and way replaces this one.
+    /// Follow a drawing's point from `at`, on the frame at `from`, through
+    /// `steps` in turn, held to the frame `key` it was placed on. A new
+    /// chain with the same id replaces this one.
     Chain {
-        drawing: u32,
-        way: Way,
-        start: (Image, Followed),
+        id: ChainId,
+        key: (Image, Point),
+        at: At,
+        from: PathBuf,
         steps: VecDeque<Image>,
     },
-    /// Follow points from the frame at `from` to a live view frame.
+    /// Follow points into a live view frame.
     Live {
-        from: PathBuf,
-        points: Vec<(u32, Followed)>,
         frame: Arc<Frame>,
+        points: Vec<LivePoint>,
     },
     /// Find where the point `point` of a live view frame is on the frame at
     /// `on`, for picking a point in live view.
@@ -85,63 +214,133 @@ enum Job {
         point: Point,
         on: PathBuf,
     },
+    /// How well the point `point` of a picture can be followed, for
+    /// picking it. Only the newest is answered.
+    Probe { source: Source, point: Point },
 }
 
 enum Done {
-    Step(StepKey, Followed),
-    ChainEnd(u32, Way),
-    Live(Vec<(u32, Followed)>),
+    Step(StepKey, Option<Point>),
+    /// For each drawing, where its point was followed from and where it
+    /// was found, if it was.
+    Live(Vec<(u32, Point, Option<Point>)>),
     Located(u64, Option<Point>),
+    Probed(Point, Quality),
 }
 
-/// A step from `from`, where the point was, to `to`. A point already lost
-/// stays where it was until it is found again.
-fn step(from: &Pyramid, to: &Pyramid, at: Followed) -> Followed {
-    match track::follow(from, to, at.point) {
-        Some(found) if found.sure() => Followed {
-            point: found.point,
-            lost: false,
-        },
-        _ => Followed {
-            point: at.point,
-            lost: true,
-        },
+/// Whether a point found within `reach` counts: alike enough and leading
+/// back to where it started, and, found far afield, more alike still.
+fn counts(found: &track::Found, reach: Reach) -> bool {
+    found.sure() && (reach == Reach::Near || found.score >= FOUND_AGAIN_SCORE)
+}
+
+/// A step from `from`, where the point is at `point`, to `to`, held to the
+/// picture of `key`, the frame the point was placed on, where the point is
+/// at its point, when that is another frame. Where the point is on `to`,
+/// if it was found.
+fn step(
+    from: &Pyramid,
+    point: Point,
+    key: Option<(&Pyramid, Point)>,
+    to: &Pyramid,
+    reach: Reach,
+) -> Option<Point> {
+    let found = track::follow(from, to, point, reach).filter(|f| counts(f, reach))?;
+    // Where the picture of the frame the point was placed on is just
+    // around where it was followed to, that is where the point is, so
+    // nothing builds up from frame to frame.
+    if let Some((key, placed)) = key
+        && let Some(held) = track::refine(key, placed, to, found.point)
+        && held.score >= KEY_SCORE
+        && track::pixels_apart(to, held.point, found.point) <= MAX_DRIFT
+    {
+        return Some(held.point);
     }
+    Some(found.point)
 }
 
-/// The background thread's frames, the most recently used last.
-struct Kept(Vec<(PathBuf, Arc<Pyramid>)>);
+/// The background thread's frames, the most recently used last, and the
+/// newest live view frame it was given.
+#[derive(Default)]
+struct Kept {
+    frames: Vec<(PathBuf, Arc<Pyramid>)>,
+    live: Option<(Arc<Frame>, Arc<Pyramid>)>,
+}
 
 impl Kept {
     fn get(&mut self, path: &PathBuf) -> Option<Arc<Pyramid>> {
-        if let Some(at) = self.0.iter().position(|(p, _)| p == path) {
-            let entry = self.0.remove(at);
+        if let Some(at) = self.frames.iter().position(|(p, _)| p == path) {
+            let entry = self.frames.remove(at);
             let pyramid = Arc::clone(&entry.1);
-            self.0.push(entry);
+            self.frames.push(entry);
             return Some(pyramid);
         }
         let pyramid = Arc::new(Pyramid::load(path).ok()?);
-        if self.0.len() >= KEPT_FRAMES {
-            self.0.remove(0);
+        if self.frames.len() >= KEPT_FRAMES {
+            self.frames.remove(0);
         }
-        self.0.push((path.clone(), Arc::clone(&pyramid)));
+        self.frames.push((path.clone(), Arc::clone(&pyramid)));
+        Some(pyramid)
+    }
+
+    fn live(&mut self, frame: &Arc<Frame>) -> Option<Arc<Pyramid>> {
+        if let Some((kept, pyramid)) = &self.live
+            && Arc::ptr_eq(kept, frame)
+        {
+            return Some(Arc::clone(pyramid));
+        }
+        let pyramid = Arc::new(Pyramid::from_rgba(frame.width, frame.height, &frame.rgba)?);
+        self.live = Some((Arc::clone(frame), Arc::clone(&pyramid)));
         Some(pyramid)
     }
 }
 
 /// A chain of steps the background thread is working through.
 struct Running {
-    drawing: u32,
-    way: Way,
-    at: (Image, Followed),
+    id: ChainId,
+    key: (Image, Point),
+    at: At,
+    /// Where the image of the frame the point was last found on is.
+    from: PathBuf,
     steps: VecDeque<Image>,
 }
 
-/// The background thread: it answers live view and picking first, then
-/// works through the chains a step at a time, so a long chain never holds
-/// live view back.
+impl Running {
+    /// Takes the next step, giving back what it found, or nothing once
+    /// there are no more.
+    fn advance(&mut self, kept: &mut Kept) -> Option<(StepKey, Option<Point>)> {
+        let (number, path) = self.steps.pop_front()?;
+        let ((key_number, key_path), key_point) = &self.key;
+        let at = self.at;
+        let found = match (kept.get(&self.from), kept.get(&path)) {
+            (Some(from), Some(to)) => {
+                // Followed from the frame it was placed on, it is already
+                // held to its picture.
+                let key = (at.frame != *key_number)
+                    .then(|| kept.get(key_path))
+                    .flatten();
+                let key = key.as_deref().map(|k| (k, *key_point));
+                let reach = if at.lost { Reach::Far } else { Reach::Near };
+                step(&from, at.point, key, &to, reach)
+            }
+            // A frame that cannot be read loses the point.
+            _ => None,
+        };
+        let key = at.step(number, (*key_number, *key_point));
+        let (next, _) = at.after(number, found);
+        if found.is_some() {
+            self.from = path;
+        }
+        self.at = next;
+        Some((key, found))
+    }
+}
+
+/// The background thread: it answers live view, picking, and probing
+/// first, then works through the chains a step at a time, so a long chain
+/// never holds live view back.
 fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
-    let mut kept = Kept(Vec::new());
+    let mut kept = Kept::default();
     let mut chains: VecDeque<Running> = VecDeque::new();
     let mut urgent: VecDeque<Job> = VecDeque::new();
     loop {
@@ -161,22 +360,29 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
         if let Some(job) = next {
             match job {
                 Job::Chain {
-                    drawing,
-                    way,
-                    start,
+                    id,
+                    key,
+                    at,
+                    from,
                     steps,
                 } => {
-                    chains.retain(|c| (c.drawing, c.way) != (drawing, way));
+                    chains.retain(|c| c.id != id);
                     chains.push_back(Running {
-                        drawing,
-                        way,
-                        at: start,
+                        id,
+                        key,
+                        at,
+                        from,
                         steps,
                     });
                 }
-                // Only the newest live view frame is worth following.
+                // Only the newest live view frame, and the newest point
+                // probed, are worth answering.
                 Job::Live { .. } => {
                     urgent.retain(|j| !matches!(j, Job::Live { .. }));
+                    urgent.push_back(job);
+                }
+                Job::Probe { .. } => {
+                    urgent.retain(|j| !matches!(j, Job::Probe { .. }));
                     urgent.push_back(job);
                 }
                 Job::Locate { .. } => urgent.push_back(job),
@@ -186,22 +392,22 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
         }
         let answer = if let Some(job) = urgent.pop_front() {
             match job {
-                Job::Live {
-                    from,
-                    points,
-                    frame,
-                } => {
-                    let live = Pyramid::from_rgba(frame.width, frame.height, &frame.rgba);
-                    let results = match (kept.get(&from), live) {
-                        (Some(from), Some(live)) => points
-                            .into_iter()
-                            .map(|(id, at)| (id, step(&from, &live, at)))
-                            .collect(),
-                        _ => points
-                            .into_iter()
-                            .map(|(id, at)| (id, Followed { lost: true, ..at }))
-                            .collect(),
-                    };
+                Job::Live { frame, points } => {
+                    let live = kept.live(&frame);
+                    let results = points
+                        .into_iter()
+                        .map(|p| {
+                            let found = match (kept.get(&p.from), &live) {
+                                (Some(from), Some(live)) => {
+                                    track::follow(&from, live, p.point, p.reach)
+                                        .filter(|f| counts(f, p.reach))
+                                        .map(|f| f.point)
+                                }
+                                _ => None,
+                            };
+                            (p.drawing, p.point, found)
+                        })
+                        .collect();
                     Done::Live(results)
                 }
                 Job::Locate {
@@ -210,33 +416,33 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     point,
                     on,
                 } => {
-                    let live = Pyramid::from_rgba(frame.width, frame.height, &frame.rgba);
-                    let found = match (live, kept.get(&on)) {
-                        (Some(live), Some(on)) => track::follow(&live, &on, point)
+                    // The object may have been moved a long way since the
+                    // frame was captured.
+                    let found = match (kept.live(&frame), kept.get(&on)) {
+                        (Some(live), Some(on)) => track::follow(&live, &on, point, Reach::Far)
                             .filter(track::Found::sure)
                             .map(|f| f.point),
                         _ => None,
                     };
                     Done::Located(request, found)
                 }
+                Job::Probe { source, point } => {
+                    let pyramid = match &source {
+                        Source::Frame(path) => kept.get(path),
+                        Source::Live(frame) => kept.live(frame),
+                    };
+                    let quality = pyramid.map_or(Quality::Plain, |p| track::quality(&p, point));
+                    Done::Probed(point, quality)
+                }
                 Job::Chain { .. } => continue,
             }
         } else if let Some(mut chain) = chains.pop_front() {
-            match chain.steps.pop_front() {
-                Some(to) => {
-                    let ((from_number, from_path), at) = &chain.at;
-                    let result = match (kept.get(from_path), kept.get(&to.1)) {
-                        (Some(from), Some(next)) => step(&from, &next, *at),
-                        // A frame that cannot be read loses the point.
-                        _ => Followed { lost: true, ..*at },
-                    };
-                    let key = StepKey::new(*from_number, to.0, at.point);
-                    chain.at = (to, result);
-                    chains.push_front(chain);
-                    Done::Step(key, result)
-                }
-                None => Done::ChainEnd(chain.drawing, chain.way),
-            }
+            // A chain is worked through to its end before the next.
+            let Some((key, found)) = chain.advance(&mut kept) else {
+                continue;
+            };
+            chains.push_front(chain);
+            Done::Step(key, found)
         } else {
             continue;
         };
@@ -253,13 +459,31 @@ struct Track {
     /// Where the point is on each frame it has been followed to, by image
     /// number.
     on: HashMap<u32, Followed>,
+    /// How many of the take's frames, holds aside, the point has been
+    /// followed to every way it is followed there, and how many there are.
+    complete: usize,
+    total: usize,
+    /// Whether steps are still on their way.
+    pending: bool,
     /// What `on` was worked out from, so it is worked out again only when
     /// that changes.
     from: u64,
-    /// The chains sent for each way, by what they were worked out from.
-    sent: HashMap<Way, u64>,
+    /// The chains sent, by what they were worked out from. A chain stays
+    /// noted once done, so one that somehow left a step out is not sent
+    /// again and again.
+    sent: HashMap<ChainId, u64>,
     /// Where the point is in the newest live view frame followed to.
     live: Option<Followed>,
+}
+
+/// How following a drawing's point through the take is going (AT35).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Progress {
+    /// How many of the take's frames, holds aside, it has been followed to.
+    pub done: usize,
+    pub total: usize,
+    /// Whether it is still being followed.
+    pub working: bool,
 }
 
 /// A point picked in live view, being found on the frame before the
@@ -274,12 +498,12 @@ pub(super) struct Locating {
     pub on: u32,
 }
 
-/// Follows the points drawings follow (AT35).
+/// Follows the points drawings follow (AT35, AT38).
 #[derive(Default)]
 pub(super) struct Follow {
     worker: Option<(Sender<Job>, Receiver<Done>)>,
-    /// Steps followed so far.
-    steps: HashMap<StepKey, Followed>,
+    /// Steps followed so far, and where each found the point, if it did.
+    steps: HashMap<StepKey, Option<Point>>,
     /// Bumped whenever a step arrives, so tracks are worked out again.
     version: u64,
     tracks: HashMap<u32, Track>,
@@ -290,6 +514,11 @@ pub(super) struct Follow {
     /// A point picked in live view that was found on the frame before the
     /// capture point, or not, waiting to be taken.
     located: Option<(Locating, Option<Point>)>,
+    /// What was last probed for picking: the picture, as a hash of where
+    /// it is or which live view frame it is, and the point.
+    probe_asked: Option<(u64, Point)>,
+    /// How well the point last probed can be followed, once that is known.
+    probed: Option<(Point, Quality)>,
     next_request: u64,
 }
 
@@ -312,20 +541,15 @@ impl Follow {
         };
         for answer in done.try_iter() {
             match answer {
-                Done::Step(key, followed) => {
-                    self.steps.insert(key, followed);
+                Done::Step(key, found) => {
+                    self.steps.insert(key, found);
                     self.version += 1;
-                }
-                Done::ChainEnd(drawing, way) => {
-                    if let Some(track) = self.tracks.get_mut(&drawing) {
-                        track.sent.remove(&way);
-                    }
                 }
                 Done::Live(results) => {
                     self.live_busy = false;
-                    for (drawing, followed) in results {
+                    for (drawing, from, found) in results {
                         if let Some(track) = self.tracks.get_mut(&drawing) {
-                            track.live = Some(followed);
+                            track.live = Some(still(track.live, from, found));
                         }
                     }
                 }
@@ -334,6 +558,9 @@ impl Follow {
                         self.located = Some((locating, point));
                     }
                 }
+                // Only the newest probe is answered, so every answer is the
+                // newest there is.
+                Done::Probed(point, quality) => self.probed = Some((point, quality)),
             }
         }
     }
@@ -352,77 +579,118 @@ impl Follow {
     ) {
         self.receive();
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
+        let mut distinct = frames.to_vec();
+        distinct.dedup();
         self.tracks.retain(|id, _| {
             drawings
                 .iter()
                 .any(|d| d.id == *id && d.anchor(take.take).is_some())
         });
+        let path = |n: u32| project.frame_path(take, n, Preview::Low);
+        let live_from = live_from(frames, point);
         let mut live_points = Vec::new();
         let mut jobs = Vec::new();
-        let live_from = live_from(frames, point);
         for drawing in drawings {
             let Some(anchor) = drawing.anchor(take.take) else {
                 continue;
             };
+            let keys = placed_on(anchor, &distinct);
             let mut hasher = DefaultHasher::new();
-            (
-                frames,
-                anchor.frame,
-                anchor.point.map(f32::to_bits),
-                self.version,
-            )
-                .hash(&mut hasher);
+            (&distinct, &keys, self.version).hash(&mut hasher);
             let from = hasher.finish();
             let track = self.tracks.entry(drawing.id).or_default();
-            if track.from != from || track.on.is_empty() {
+            if track.from != from {
                 track.from = from;
-                track.on.clear();
-                let start = Followed {
-                    point: anchor.point,
-                    lost: false,
-                };
-                if let Some(at) = frames.iter().position(|n| *n == anchor.frame) {
-                    track.on.insert(anchor.frame, start);
-                    let ways = [
-                        (Way::Forward, frames[at + 1..].to_vec()),
-                        (Way::Back, frames[..at].iter().rev().copied().collect()),
-                    ];
-                    for (way, order) in ways {
-                        let missing = walk(&self.steps, &mut track.on, anchor.frame, start, &order);
-                        let Some((from_frame, at_from, rest)) = missing else {
+                let mut chains = Vec::with_capacity(keys.len());
+                track.pending = false;
+                for (i, &(at, frame, point)) in keys.iter().enumerate() {
+                    let point = point.map(f32::from_bits);
+                    // As far as the next frame the point was placed on,
+                    // each way.
+                    let end = keys.get(i + 1).map_or(distinct.len(), |k| k.0);
+                    let start = if i == 0 { 0 } else { keys[i - 1].0 + 1 };
+                    let mut chain = Walked {
+                        at,
+                        frame,
+                        point,
+                        forward: Vec::new(),
+                        back: Vec::new(),
+                    };
+                    let forward = distinct[at + 1..end].to_vec();
+                    let back: Vec<u32> = distinct[start..at].iter().rev().copied().collect();
+                    for (way, order) in [(Way::Forward, forward), (Way::Back, back)] {
+                        let (results, missing) = walk(&self.steps, (frame, point), &order);
+                        match way {
+                            Way::Forward => chain.forward = results,
+                            Way::Back => chain.back = results,
+                        }
+                        let Some((stopped, rest)) = missing else {
                             continue;
                         };
+                        track.pending = true;
                         // A chain already sent for the same frames from the
-                        // same point is still on its way.
+                        // same point is still on its way, or left a step
+                        // out that sending it again would not fill.
+                        let id = ChainId {
+                            drawing: drawing.id,
+                            key: frame,
+                            way,
+                        };
                         let mut hasher = DefaultHasher::new();
-                        (&order, anchor.frame, anchor.point.map(f32::to_bits)).hash(&mut hasher);
-                        let chain = hasher.finish();
-                        if track.sent.get(&way) == Some(&chain) {
+                        (&order, frame, bits(point)).hash(&mut hasher);
+                        let sent = hasher.finish();
+                        if track.sent.get(&id) == Some(&sent) {
                             continue;
                         }
-                        track.sent.insert(way, chain);
-                        let path = |n: u32| project.frame_path(take, n, Preview::Low);
-                        let job = Job::Chain {
-                            drawing: drawing.id,
-                            way,
-                            start: ((from_frame, path(from_frame)), at_from),
+                        track.sent.insert(id, sent);
+                        jobs.push(Job::Chain {
+                            id,
+                            key: ((frame, path(frame)), point),
+                            at: stopped,
+                            from: path(stopped.frame),
                             steps: rest.into_iter().map(|n| (n, path(n))).collect(),
-                        };
-                        jobs.push(job);
+                        });
                     }
+                    chains.push(chain);
                 }
+                let (on, complete) = combine(&distinct, &chains);
+                track.on = on;
+                track.complete = complete;
+                track.total = distinct.len();
             }
+            // Live view follows the point from the frame before the
+            // capture point, or, where it was lost there, from the frame
+            // it was last found on, looking farther afield.
             if let Some(from) = live_from
                 && let Some(at) = track.on.get(&from)
             {
-                live_points.push((drawing.id, *at));
+                let found = if at.lost {
+                    let before = distinct.iter().position(|n| *n == from).unwrap_or(0);
+                    distinct[..before].iter().rev().find_map(|n| {
+                        track
+                            .on
+                            .get(n)
+                            .filter(|f| !f.lost)
+                            .map(|f| (*n, f.point, Reach::Far))
+                    })
+                } else {
+                    Some((from, at.point, Reach::Near))
+                };
+                if let Some((frame, point, reach)) = found {
+                    live_points.push(LivePoint {
+                        drawing: drawing.id,
+                        from: path(frame),
+                        point,
+                        reach,
+                    });
+                }
             }
         }
         for job in jobs {
             self.send(ctx, job);
         }
         // The newest live view frame, once the one before is done.
-        if let (Some(frame), Some(from)) = (live, live_from)
+        if let Some(frame) = live
             && !live_points.is_empty()
             && !self.live_busy
             && self
@@ -433,9 +701,8 @@ impl Follow {
             self.live_busy = true;
             self.live_sent = Some(Arc::clone(frame));
             let job = Job::Live {
-                from: project.frame_path(take, from, Preview::Low),
-                points: live_points,
                 frame: Arc::clone(frame),
+                points: live_points,
             };
             self.send(ctx, job);
         }
@@ -453,21 +720,31 @@ impl Follow {
         self.tracks.get(&drawing)?.live
     }
 
-    /// The first frame, by timeline position, the point `drawing` follows
-    /// is lost on, among `frames`.
-    pub fn lost_at(&self, drawing: u32, frames: &[u32]) -> Option<usize> {
-        let track = self.tracks.get(&drawing)?;
+    /// The timeline positions among `frames` of the frames the point
+    /// `drawing` follows is lost on, a frame and its holds once.
+    pub fn lost(&self, drawing: u32, frames: &[u32]) -> Vec<usize> {
+        let Some(track) = self.tracks.get(&drawing) else {
+            return Vec::new();
+        };
         frames
             .iter()
-            .position(|n| track.on.get(n).is_some_and(|f| f.lost))
+            .enumerate()
+            .filter(|(i, n)| {
+                (*i == 0 || frames[i - 1] != **n) && track.on.get(n).is_some_and(|f| f.lost)
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
-    /// How many of `frames` the point `drawing` follows has been followed
-    /// to.
-    pub fn done(&self, drawing: u32, frames: &[u32]) -> usize {
-        self.tracks.get(&drawing).map_or(0, |track| {
-            frames.iter().filter(|n| track.on.contains_key(n)).count()
-        })
+    /// How following the point `drawing` follows is going.
+    pub fn progress(&self, drawing: u32) -> Progress {
+        self.tracks
+            .get(&drawing)
+            .map_or(Progress::default(), |track| Progress {
+                done: track.complete,
+                total: track.total,
+                working: track.pending,
+            })
     }
 
     /// Starts finding where the point picked at `picked` in the live view
@@ -516,10 +793,78 @@ impl Follow {
         self.locating = None;
         self.located = None;
     }
+
+    /// Starts working out how well the point `point` of `source` can be
+    /// followed, for picking it, unless it was last asked about.
+    pub fn probe(&mut self, ctx: &egui::Context, source: Source, point: Point) {
+        let mut hasher = DefaultHasher::new();
+        match &source {
+            Source::Frame(path) => path.hash(&mut hasher),
+            Source::Live(frame) => (Arc::as_ptr(frame) as usize).hash(&mut hasher),
+        }
+        let asked = (hasher.finish(), point);
+        if self.probe_asked == Some(asked) {
+            return;
+        }
+        self.probe_asked = Some(asked);
+        self.send(ctx, Job::Probe { source, point });
+    }
+
+    /// How well the point last probed can be followed, once that is known,
+    /// and which point that was.
+    pub fn probed(&self) -> Option<(Point, Quality)> {
+        self.probed
+    }
+
+    /// Forgets what was probed, so a new picture is probed afresh.
+    pub fn forget_probed(&mut self) {
+        self.probe_asked = None;
+        self.probed = None;
+    }
+}
+
+/// Where the point is in a live view frame: where it was found, if it was,
+/// or where it was followed from. A point found a hair from where it was
+/// last shown stays there, so the camera's noise does not make the drawing
+/// shimmer.
+fn still(shown: Option<Followed>, from: Point, found: Option<Point>) -> Followed {
+    let Some(point) = found else {
+        return Followed {
+            point: from,
+            lost: true,
+            placed: false,
+        };
+    };
+    match shown {
+        Some(shown)
+            if !shown.lost
+                && (shown.point[0] - point[0]).abs() < LIVE_STILL
+                && (shown.point[1] - point[1]).abs() < LIVE_STILL =>
+        {
+            shown
+        }
+        _ => Followed::found(point),
+    }
+}
+
+/// The frames among `frames`, the take's without holds, that the point of
+/// `anchor` was placed on, in their order: where each is among `frames`,
+/// its image number, and where the point is, as bits so it can be hashed.
+fn placed_on(anchor: &Anchor, frames: &[u32]) -> Vec<(usize, u32, [u32; 2])> {
+    let mut keys: Vec<(usize, u32, [u32; 2])> = anchor
+        .placed()
+        .filter_map(|(frame, point)| {
+            let at = frames.iter().position(|n| *n == frame)?;
+            Some((at, frame, bits(point)))
+        })
+        .collect();
+    keys.sort_by_key(|k| k.0);
+    keys.dedup_by_key(|k| k.0);
+    keys
 }
 
 /// The frame live view follows points from: the one before the capture
-/// point, or the first frame when the capture point is before it.
+/// point (AT13), or the first frame when the capture point is before it.
 pub(super) fn live_from(frames: &[u32], point: usize) -> Option<u32> {
     match point.checked_sub(1) {
         Some(before) => frames.get(before).copied(),
@@ -527,72 +872,395 @@ pub(super) fn live_from(frames: &[u32], point: usize) -> Option<u32> {
     }
 }
 
-/// Walks from `start` on the frame `from` through the frames in `order`
-/// with the steps already followed, noting where the point is on each in
-/// `on`. A frame's holds repeat it and take no step. Returns where the walk
-/// stopped for want of a step: the frame it is on, where the point is
-/// there, and the frames still to go.
+/// Walks a chain from the frame `key` the point was placed on through the
+/// frames in `order` with the steps already followed. Returns where the
+/// point is on each frame walked to and, where a step is still to be
+/// followed, where the chain got to and the frames still to go.
+#[allow(clippy::type_complexity)]
 fn walk(
-    steps: &HashMap<StepKey, Followed>,
-    on: &mut HashMap<u32, Followed>,
-    from: u32,
-    start: Followed,
+    steps: &HashMap<StepKey, Option<Point>>,
+    key: (u32, Point),
     order: &[u32],
-) -> Option<(u32, Followed, Vec<u32>)> {
-    let (mut frame, mut at) = (from, start);
-    let mut rest = order.iter().copied().peekable();
-    while let Some(&next) = rest.peek() {
-        if next == frame {
-            rest.next();
-            continue;
+) -> (Vec<(u32, Followed)>, Option<(At, Vec<u32>)>) {
+    let mut at = At::start(key);
+    let mut walked = Vec::with_capacity(order.len());
+    for (i, &next) in order.iter().enumerate() {
+        let Some(&found) = steps.get(&at.step(next, key)) else {
+            return (walked, Some((at, order[i..].to_vec())));
+        };
+        let (after, followed) = at.after(next, found);
+        walked.push((next, followed));
+        at = after;
+    }
+    (walked, None)
+}
+
+/// A frame the point was placed on, and where it was followed to from
+/// there each way, nearest first.
+struct Walked {
+    /// Where the frame is among the take's frames, holds aside.
+    at: usize,
+    frame: u32,
+    point: Point,
+    forward: Vec<(u32, Followed)>,
+    back: Vec<(u32, Followed)>,
+}
+
+/// Where the point is on each of `frames`, the take's frames without holds,
+/// from the frames it was placed on, in their order, and where it was
+/// followed to from each, and on how many of them that is known every way
+/// it is followed there (AT38).
+fn combine(frames: &[u32], chains: &[Walked]) -> (HashMap<u32, Followed>, usize) {
+    let mut on = HashMap::with_capacity(frames.len());
+    let mut complete = 0;
+    let Some((first, last)) = chains.first().zip(chains.last()) else {
+        return (on, 0);
+    };
+    for chain in chains {
+        on.insert(
+            chain.frame,
+            Followed {
+                point: chain.point,
+                lost: false,
+                placed: true,
+            },
+        );
+        complete += 1;
+    }
+    // Before the first frame placed on and after the last, followed one
+    // way.
+    for (frame, followed) in first.back.iter().chain(&last.forward) {
+        on.insert(*frame, *followed);
+        complete += 1;
+    }
+    // Between two, from both, blended.
+    for pair in chains.windows(2) {
+        let (before, after) = (&pair[0], &pair[1]);
+        let span = (after.at - before.at) as f32;
+        let forward: HashMap<u32, Followed> = before.forward.iter().copied().collect();
+        let back: HashMap<u32, Followed> = after.back.iter().copied().collect();
+        for (offset, frame) in frames[before.at + 1..after.at].iter().enumerate() {
+            let share = (offset + 1) as f32 / span;
+            let (forward, back) = (forward.get(frame).copied(), back.get(frame).copied());
+            if forward.is_some() && back.is_some() {
+                complete += 1;
+            }
+            if let Some(followed) = blend(forward, back, share) {
+                on.insert(*frame, followed);
+            }
         }
-        let Some(&followed) = steps.get(&StepKey::new(frame, next, at.point)) else {
-            let mut left: Vec<u32> = Vec::new();
-            for n in rest {
-                if left.last() != Some(&n) && n != frame {
-                    left.push(n);
+    }
+    (on, complete)
+}
+
+/// Where the point is on a frame between two it was placed on, from where
+/// it was followed to from the one before, `forward`, and from the one
+/// after, `back`, `share` of the way from the one before to the one after.
+fn blend(forward: Option<Followed>, back: Option<Followed>, share: f32) -> Option<Followed> {
+    let nearer = |f: Followed, b: Followed| if share <= 0.5 { f } else { b };
+    match (forward, back) {
+        (Some(f), Some(b)) => Some(match (f.lost, b.lost) {
+            (false, false) => {
+                let apart = (f.point[0] - b.point[0])
+                    .abs()
+                    .max((f.point[1] - b.point[1]).abs());
+                if apart <= MAX_DISAGREEMENT {
+                    Followed::found([
+                        f.point[0] + (b.point[0] - f.point[0]) * share,
+                        f.point[1] + (b.point[1] - f.point[1]) * share,
+                    ])
+                } else {
+                    nearer(f, b)
                 }
             }
-            return Some((frame, at, left));
-        };
-        // A point lost before stays lost until it is found again.
-        on.insert(next, followed);
-        (frame, at) = (next, followed);
-        rest.next();
+            (false, true) => f,
+            (true, false) => b,
+            (true, true) => nearer(f, b),
+        }),
+        (one, other) => one.or(other),
     }
-    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn at(x: f32) -> Followed {
-        Followed {
-            point: [x, 0.5],
-            lost: false,
+    fn found(x: f32) -> Option<Point> {
+        Some([x, 0.5])
+    }
+
+    fn step_key(from: u32, x: f32, to: u32, key: (u32, f32), reach: Reach) -> StepKey {
+        StepKey {
+            from,
+            point: bits([x, 0.5]),
+            to,
+            key: key.0,
+            key_point: bits([key.1, 0.5]),
+            reach,
         }
+    }
+
+    fn at(x: f32) -> Followed {
+        Followed::found([x, 0.5])
     }
 
     #[test]
     fn walks_through_steps_already_followed() {
+        let key = (1, [0.1, 0.5]);
         let mut steps = HashMap::new();
-        steps.insert(StepKey::new(1, 2, [0.1, 0.5]), at(0.2));
-        steps.insert(StepKey::new(2, 3, [0.2, 0.5]), at(0.3));
-        let mut on = HashMap::new();
-        // Holds take no step, and the walk stops where no step is known.
-        let missing = walk(&steps, &mut on, 1, at(0.1), &[2, 2, 3, 4, 4, 5]);
-        assert_eq!(missing, Some((3, at(0.3), vec![4, 5])));
-        assert_eq!(on.get(&2), Some(&at(0.2)));
-        assert_eq!(on.get(&3), Some(&at(0.3)));
-        assert_eq!(on.get(&4), None);
+        steps.insert(step_key(1, 0.1, 2, (1, 0.1), Reach::Near), found(0.2));
+        steps.insert(step_key(2, 0.2, 3, (1, 0.1), Reach::Near), found(0.3));
+        // The walk stops where no step is known.
+        let (walked, missing) = walk(&steps, key, &[2, 3, 4, 5]);
+        assert_eq!(walked, vec![(2, at(0.2)), (3, at(0.3))]);
+        let (stopped, rest) = missing.unwrap();
+        assert_eq!(
+            stopped,
+            At {
+                frame: 3,
+                point: [0.3, 0.5],
+                lost: false
+            }
+        );
+        assert_eq!(rest, vec![4, 5]);
         // Everything known.
-        let mut on = HashMap::new();
-        assert_eq!(walk(&steps, &mut on, 1, at(0.1), &[2, 3]), None);
+        assert_eq!(walk(&steps, key, &[2, 3]).1, None);
         // A step from somewhere else on the frame is not the same step.
-        let mut on = HashMap::new();
-        let missing = walk(&steps, &mut on, 1, at(0.15), &[2, 3]);
-        assert_eq!(missing, Some((1, at(0.15), vec![2, 3])));
+        let (walked, missing) = walk(&steps, (1, [0.15, 0.5]), &[2, 3]);
+        assert!(walked.is_empty());
+        assert_eq!(missing.unwrap().1, vec![2, 3]);
+    }
+
+    #[test]
+    fn a_point_lost_is_looked_for_from_where_it_was_last_found() {
+        let key = (1, [0.1, 0.5]);
+        let mut steps = HashMap::new();
+        steps.insert(step_key(1, 0.1, 2, (1, 0.1), Reach::Near), found(0.2));
+        // Lost on 3 and 4, looked for from 2 farther afield, found on 5.
+        steps.insert(step_key(2, 0.2, 3, (1, 0.1), Reach::Near), None);
+        steps.insert(step_key(2, 0.2, 4, (1, 0.1), Reach::Far), None);
+        steps.insert(step_key(2, 0.2, 5, (1, 0.1), Reach::Far), found(0.5));
+        steps.insert(step_key(5, 0.5, 6, (1, 0.1), Reach::Near), found(0.6));
+        let (walked, missing) = walk(&steps, key, &[2, 3, 4, 5, 6]);
+        assert_eq!(missing, None);
+        let lost = Followed {
+            point: [0.2, 0.5],
+            lost: true,
+            placed: false,
+        };
+        assert_eq!(
+            walked,
+            vec![
+                (2, at(0.2)),
+                (3, lost),
+                (4, lost),
+                (5, at(0.5)),
+                (6, at(0.6))
+            ]
+        );
+    }
+
+    fn walked(
+        at: usize,
+        frame: u32,
+        x: f32,
+        forward: &[(u32, Followed)],
+        back: &[(u32, Followed)],
+    ) -> Walked {
+        Walked {
+            at,
+            frame,
+            point: [x, 0.5],
+            forward: forward.to_vec(),
+            back: back.to_vec(),
+        }
+    }
+
+    #[test]
+    fn between_two_frames_placed_on_both_are_blended() {
+        let frames = [10, 11, 12, 13, 14, 15];
+        let chains = [
+            walked(
+                1,
+                11,
+                0.1,
+                &[(12, at(0.2)), (13, at(0.3)), (14, at(0.4))],
+                &[(10, at(0.05))],
+            ),
+            walked(
+                4,
+                14,
+                0.403,
+                &[(15, at(0.5))],
+                &[(13, at(0.304)), (12, at(0.2045))],
+            ),
+        ];
+        let (on, complete) = combine(&frames, &chains);
+        assert_eq!(complete, 6);
+        assert_eq!(on[&10], at(0.05));
+        assert!(on[&11].placed && on[&14].placed);
+        assert_eq!(on[&14].point, [0.403, 0.5]);
+        assert_eq!(on[&15], at(0.5));
+        // A third of the way, a third toward where it was followed from
+        // the frame after.
+        assert!((on[&12].point[0] - (0.2 + 0.0045 / 3.0)).abs() < 1e-6);
+        assert!((on[&13].point[0] - (0.3 + 0.004 * 2.0 / 3.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn where_the_two_disagree_the_nearer_is_taken() {
+        let frames = [1, 2, 3, 4, 5];
+        let lost = Followed {
+            point: [0.9, 0.5],
+            lost: true,
+            placed: false,
+        };
+        let chains = [
+            walked(0, 1, 0.1, &[(2, at(0.2)), (3, at(0.3)), (4, lost)], &[]),
+            walked(4, 5, 0.5, &[], &[(4, at(0.42)), (3, at(0.6)), (2, at(0.7))]),
+        ];
+        let (on, _) = combine(&frames, &chains);
+        // Far apart: the one from the nearer frame placed on.
+        assert_eq!(on[&2], at(0.2));
+        assert_eq!(on[&3], at(0.3));
+        // Lost one way, found the other.
+        assert_eq!(on[&4], at(0.42));
+    }
+
+    #[test]
+    fn steps_still_on_their_way_leave_frames_incomplete() {
+        let frames = [1, 2, 3];
+        let chains = [
+            walked(0, 1, 0.1, &[(2, at(0.2))], &[]),
+            walked(2, 3, 0.3, &[], &[]),
+        ];
+        let (on, complete) = combine(&frames, &chains);
+        assert_eq!(complete, 2);
+        // Shown from the way that has arrived meanwhile.
+        assert_eq!(on[&2], at(0.2));
+    }
+
+    #[test]
+    fn live_view_holds_still_against_noise() {
+        let shown = Some(at(0.5));
+        assert_eq!(still(shown, [0.4, 0.5], Some([0.5001, 0.5])), at(0.5));
+        assert_eq!(still(shown, [0.4, 0.5], Some([0.502, 0.5])), at(0.502));
+        let lost = still(shown, [0.4, 0.5], None);
+        assert!(lost.lost);
+        assert_eq!(lost.point, [0.4, 0.5]);
+    }
+
+    #[test]
+    fn the_frames_placed_on_are_ordered_as_the_take() {
+        let mut anchor = Anchor {
+            take: 1,
+            frame: 7,
+            point: [0.5, 0.5],
+            shift: [0.0, 0.0],
+            keys: Vec::new(),
+        };
+        anchor.place(9, [0.6, 0.5]);
+        anchor.place(3, [0.4, 0.5]);
+        // No longer in the take.
+        anchor.place(40, [0.4, 0.5]);
+        let keys = placed_on(&anchor, &[3, 5, 7, 9]);
+        let frames: Vec<u32> = keys.iter().map(|k| k.1).collect();
+        assert_eq!(frames, vec![3, 7, 9]);
+        assert_eq!(keys[0].0, 0);
+        assert_eq!(keys[2].0, 3);
+    }
+
+    /// A frame 640 by 360 of a textured ball of radius 40 centered at
+    /// `ball` over a still textured backdrop, hidden behind a plain gray
+    /// card while `hidden`, saved as a PNG in `dir`.
+    fn ball_frame(dir: &std::path::Path, number: u32, ball: [f32; 2], hidden: bool) -> PathBuf {
+        let image = image::RgbImage::from_fn(640, 360, |x, y| {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (dx, dy) = (fx - ball[0], fy - ball[1]);
+            let v = if hidden && (200.0..520.0).contains(&fx) {
+                128.0
+            } else if dx * dx + dy * dy < 40.0 * 40.0 {
+                // The ball's own markings move with it.
+                140.0
+                    + 60.0 * (dx * 0.31).sin() * (dy * 0.23).cos()
+                    + 40.0 * ((dx - dy) * 0.17).sin()
+            } else {
+                110.0
+                    + 45.0 * (fx * 0.043).sin() * (fy * 0.061).cos()
+                    + 30.0 * ((fx + fy) * 0.029).sin()
+            };
+            let v = v.clamp(0.0, 255.0) as u8;
+            image::Rgb([v, v, v])
+        });
+        let path = dir.join(format!("{number:06}.png"));
+        image.save(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_chain_followed_in_the_background_walks_to_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = [180.0, 200.0];
+        let at = |n: u32| [start[0] + 4.3 * n as f32, start[1] - 2.1 * n as f32];
+        // Hidden on frame 6, and found again after.
+        let images: Vec<Image> = (0..12)
+            .map(|n| (n, ball_frame(dir.path(), n, at(n), n == 6)))
+            .collect();
+        let point = [at(0)[0] / 640.0, at(0)[1] / 360.0];
+        let key = (0, point);
+        let order: Vec<u32> = (1..12).collect();
+
+        let (jobs, job_receiver) = mpsc::channel();
+        let (done_sender, done) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            run(&job_receiver, &done_sender, &egui::Context::default());
+        });
+        jobs.send(Job::Chain {
+            id: ChainId {
+                drawing: 1,
+                key: 0,
+                way: Way::Forward,
+            },
+            key: (images[0].clone(), point),
+            at: At::start(key),
+            from: images[0].1.clone(),
+            steps: images[1..].iter().cloned().collect(),
+        })
+        .unwrap();
+        let mut steps = HashMap::new();
+        while steps.len() < order.len() {
+            match done
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .unwrap()
+            {
+                Done::Step(key, found) => {
+                    steps.insert(key, found);
+                }
+                _ => unreachable!(),
+            }
+        }
+        drop(jobs);
+        worker.join().unwrap();
+
+        // The steps the worker took are the ones the walk looks for.
+        let (walked, missing) = walk(&steps, key, &order);
+        assert_eq!(missing, None);
+        for (frame, followed) in walked {
+            let truth = at(frame);
+            if frame == 6 {
+                assert!(followed.lost, "{frame}: {followed:?}");
+                continue;
+            }
+            assert!(!followed.lost, "{frame}: {followed:?}");
+            let off = [
+                followed.point[0] * 640.0 - truth[0],
+                followed.point[1] * 360.0 - truth[1],
+            ];
+            assert!(
+                off[0].abs() < 0.25 && off[1].abs() < 0.25,
+                "{frame}: {off:?}"
+            );
+        }
     }
 
     #[test]

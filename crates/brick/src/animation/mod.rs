@@ -3,7 +3,7 @@
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
 //! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
 //! under the timeline, its reference video beside it (AU8-AU11), and
-//! reference drawings over the viewer (AT28-AT36).
+//! reference drawings over the viewer (AT28-AT38).
 
 use eframe::egui::{self, Pos2, Rect};
 
@@ -245,7 +245,7 @@ pub struct AnimationTab {
     /// while it slides away.
     sidebar_drawn: Sidebar,
     /// The drawings being drawn and changed, and the points they follow
-    /// (AT28-AT36).
+    /// (AT28-AT38).
     drawing: DrawingView,
 }
 
