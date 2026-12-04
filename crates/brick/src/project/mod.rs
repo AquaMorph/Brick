@@ -592,6 +592,11 @@ impl Take {
         &self.frames
     }
 
+    /// The image number the next frame captured into the take gets (P5).
+    pub fn next_frame(&self) -> u32 {
+        self.next_frame
+    }
+
     fn conf(&self) -> TakeConf {
         TakeConf {
             notes: self.notes.clone(),

@@ -17,6 +17,12 @@
 //! view the point is followed from the frame before the capture point
 //! (AT13) to each new live view frame, skipping frames that arrive while
 //! one is followed, so it never falls behind the camera (CT2).
+//!
+//! A point set in live view is found on the frame before the capture
+//! point and set there. With no frame there, or where it is not found, it
+//! is set on the frame the next capture takes, and the live view picture it
+//! was set on is held until that frame is captured: live view follows it
+//! from that picture meanwhile, and then it is found on the new frame.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -174,19 +180,20 @@ impl At {
 /// A frame by its image number, and where its live view image is (P14).
 type Image = (u32, PathBuf);
 
-/// A point to follow into a live view frame: from where on which frame,
+/// A point to follow into a live view frame: from where on which picture,
 /// and how far to look.
 struct LivePoint {
     drawing: u32,
-    from: PathBuf,
+    from: Source,
     point: Point,
     reach: Reach,
 }
 
-/// The picture a point is probed on, for picking it (AT35).
+/// A picture a point is followed from, probed on, or set on (AT35).
 pub(super) enum Source {
     /// A frame's live view image (P14).
     Frame(PathBuf),
+    /// A live view frame.
     Live(Arc<Frame>),
 }
 
@@ -207,7 +214,7 @@ enum Job {
         points: Vec<LivePoint>,
     },
     /// Find where the point `point` of a live view frame is on the frame at
-    /// `on`, for picking a point in live view.
+    /// `on`, for a point set in live view.
     Locate {
         request: u64,
         frame: Arc<Frame>,
@@ -259,12 +266,16 @@ fn step(
     Some(found.point)
 }
 
-/// The background thread's frames, the most recently used last, and the
-/// newest live view frame it was given.
+/// How many live view frames the background thread keeps ready to compare:
+/// the newest, and those points set in live view are followed from.
+const KEPT_LIVE: usize = 4;
+
+/// The background thread's frames and live view frames, the most recently
+/// used last.
 #[derive(Default)]
 struct Kept {
     frames: Vec<(PathBuf, Arc<Pyramid>)>,
-    live: Option<(Arc<Frame>, Arc<Pyramid>)>,
+    live: Vec<(Arc<Frame>, Arc<Pyramid>)>,
 }
 
 impl Kept {
@@ -284,14 +295,25 @@ impl Kept {
     }
 
     fn live(&mut self, frame: &Arc<Frame>) -> Option<Arc<Pyramid>> {
-        if let Some((kept, pyramid)) = &self.live
-            && Arc::ptr_eq(kept, frame)
-        {
-            return Some(Arc::clone(pyramid));
+        if let Some(at) = self.live.iter().position(|(f, _)| Arc::ptr_eq(f, frame)) {
+            let entry = self.live.remove(at);
+            let pyramid = Arc::clone(&entry.1);
+            self.live.push(entry);
+            return Some(pyramid);
         }
         let pyramid = Arc::new(Pyramid::from_rgba(frame.width, frame.height, &frame.rgba)?);
-        self.live = Some((Arc::clone(frame), Arc::clone(&pyramid)));
+        if self.live.len() >= KEPT_LIVE {
+            self.live.remove(0);
+        }
+        self.live.push((Arc::clone(frame), Arc::clone(&pyramid)));
         Some(pyramid)
+    }
+
+    fn picture(&mut self, source: &Source) -> Option<Arc<Pyramid>> {
+        match source {
+            Source::Frame(path) => self.get(path),
+            Source::Live(frame) => self.live(frame),
+        }
     }
 }
 
@@ -397,7 +419,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     let results = points
                         .into_iter()
                         .map(|p| {
-                            let found = match (kept.get(&p.from), &live) {
+                            let found = match (kept.picture(&p.from), &live) {
                                 (Some(from), Some(live)) => {
                                     track::follow(&from, live, p.point, p.reach)
                                         .filter(|f| counts(f, p.reach))
@@ -427,10 +449,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     Done::Located(request, found)
                 }
                 Job::Probe { source, point } => {
-                    let pyramid = match &source {
-                        Source::Frame(path) => kept.get(path),
-                        Source::Live(frame) => kept.live(frame),
-                    };
+                    let pyramid = kept.picture(&source);
                     let quality = pyramid.map_or(Quality::Plain, |p| track::quality(&p, point));
                     Done::Probed(point, quality)
                 }
@@ -486,16 +505,39 @@ pub(super) struct Progress {
     pub working: bool,
 }
 
-/// A point picked in live view, being found on the frame before the
-/// capture point (AT35).
+/// What a point set in live view is for (AT35, AT38).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Setting {
+    /// Picked: the drawing follows it, without moving.
+    Pick,
+    /// Its target dragged there: placed by hand, the drawing moving with
+    /// it.
+    Place,
+    /// Set on the frame the next capture takes, now captured: where it is
+    /// on that frame.
+    Settle,
+}
+
+/// A point set in live view, being found on a frame (AT35, AT38).
 pub(super) struct Locating {
     request: u64,
     /// The drawing the point is for.
     pub drawing: u32,
-    /// Where the point was picked in live view.
+    pub setting: Setting,
+    /// The live view picture the point was set on, and where on it.
+    pub picture: Arc<Frame>,
     pub picked: Point,
     /// The frame the point is being found on, by image number.
     pub on: u32,
+}
+
+/// A point set in live view on the frame the next capture takes, with the
+/// picture it was set on, held until that frame is captured (AT35).
+struct Held {
+    /// The image number the next capture takes.
+    number: u32,
+    picture: Arc<Frame>,
+    point: Point,
 }
 
 /// Follows the points drawings follow (AT35, AT38).
@@ -510,10 +552,14 @@ pub(super) struct Follow {
     /// Whether a live view frame is being followed, and the newest one sent.
     live_busy: bool,
     live_sent: Option<Arc<Frame>>,
-    locating: Option<Locating>,
-    /// A point picked in live view that was found on the frame before the
-    /// capture point, or not, waiting to be taken.
-    located: Option<(Locating, Option<Point>)>,
+    /// Points set in live view being found on a frame.
+    locating: Vec<Locating>,
+    /// Points set in live view, with where they were found, if they were,
+    /// waiting to be taken.
+    located: Vec<(Locating, Option<Point>)>,
+    /// Points set in live view on the frame the next capture takes, by
+    /// drawing.
+    held: HashMap<u32, Held>,
     /// What was last probed for picking: the picture, as a hash of where
     /// it is or which live view frame it is, and the point.
     probe_asked: Option<(u64, Point)>,
@@ -554,8 +600,9 @@ impl Follow {
                     }
                 }
                 Done::Located(request, point) => {
-                    if let Some(locating) = self.locating.take_if(|l| l.request == request) {
-                        self.located = Some((locating, point));
+                    if let Some(at) = self.locating.iter().position(|l| l.request == request) {
+                        let locating = self.locating.remove(at);
+                        self.located.push((locating, point));
                     }
                 }
                 // Only the newest probe is answered, so every answer is the
@@ -590,6 +637,26 @@ impl Follow {
         let live_from = live_from(frames, point);
         let mut live_points = Vec::new();
         let mut jobs = Vec::new();
+        // A point held for the frame the next capture takes is let go once
+        // it is set elsewhere, and found on that frame once it is captured.
+        self.held.retain(|id, held| {
+            drawings
+                .iter()
+                .filter_map(|d| d.anchor(take.take).filter(|_| d.id == *id))
+                .any(|a| a.placed().any(|p| p == (held.number, held.point)))
+        });
+        let captured: Vec<u32> = self
+            .held
+            .iter()
+            .filter(|(_, held)| distinct.contains(&held.number))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut settle = Vec::new();
+        for id in captured {
+            if let Some(held) = self.held.remove(&id) {
+                settle.push((id, held));
+            }
+        }
         for drawing in drawings {
             let Some(anchor) = drawing.anchor(take.take) else {
                 continue;
@@ -658,9 +725,20 @@ impl Follow {
                 track.complete = complete;
                 track.total = distinct.len();
             }
-            // Live view follows the point from the frame before the
-            // capture point, or, where it was lost there, from the frame
-            // it was last found on, looking farther afield.
+            // Live view follows a point held for the next capture from the
+            // picture it was set on, wherever it is moved meanwhile.
+            if let Some(held) = self.held.get(&drawing.id) {
+                live_points.push(LivePoint {
+                    drawing: drawing.id,
+                    from: Source::Live(Arc::clone(&held.picture)),
+                    point: held.point,
+                    reach: Reach::Far,
+                });
+                continue;
+            }
+            // Otherwise from the frame before the capture point, or, where
+            // it was lost there, from the frame it was last found on,
+            // looking farther afield.
             if let Some(from) = live_from
                 && let Some(at) = track.on.get(&from)
             {
@@ -679,7 +757,7 @@ impl Follow {
                 if let Some((frame, point, reach)) = found {
                     live_points.push(LivePoint {
                         drawing: drawing.id,
-                        from: path(frame),
+                        from: Source::Frame(path(frame)),
                         point,
                         reach,
                     });
@@ -688,6 +766,10 @@ impl Follow {
         }
         for job in jobs {
             self.send(ctx, job);
+        }
+        for (drawing, held) in settle {
+            let on = (held.number, path(held.number));
+            self.locate(ctx, drawing, Setting::Settle, &held.picture, held.point, on);
         }
         // The newest live view frame, once the one before is done.
         if let Some(frame) = live
@@ -747,26 +829,32 @@ impl Follow {
             })
     }
 
-    /// Starts finding where the point picked at `picked` in the live view
-    /// `frame` is on the frame `on`, by image number and the path of its
-    /// live view image (AT35).
+    /// Starts finding where the point set at `picked` in the live view
+    /// `frame` for `setting` is on the frame `on`, by image number and the
+    /// path of its live view image (AT35, AT38). A point picked or placed
+    /// replaces one still being found.
     pub fn locate(
         &mut self,
         ctx: &egui::Context,
         drawing: u32,
+        setting: Setting,
         frame: &Arc<Frame>,
         picked: Point,
         on: (u32, PathBuf),
     ) {
+        if setting != Setting::Settle {
+            self.cancel_locating();
+        }
         self.next_request += 1;
         let request = self.next_request;
-        self.locating = Some(Locating {
+        self.locating.push(Locating {
             request,
             drawing,
+            setting,
+            picture: Arc::clone(frame),
             picked,
             on: on.0,
         });
-        self.located = None;
         let job = Job::Locate {
             request,
             frame: Arc::clone(frame),
@@ -776,22 +864,54 @@ impl Follow {
         self.send(ctx, job);
     }
 
-    /// Whether a point picked in live view is still being found.
+    /// Whether a point picked or placed in live view is still being found.
     pub fn is_locating(&self) -> bool {
-        self.locating.is_some()
+        self.locating.iter().any(|l| l.setting != Setting::Settle)
     }
 
-    /// A point picked in live view, with where it was found on the frame
-    /// before the capture point, once it is done.
-    pub fn take_located(&mut self) -> Option<(Locating, Option<Point>)> {
-        self.located.take()
+    /// Where the target of the point `drawing` follows was let go in live
+    /// view, while the point is still being found (AT38).
+    pub fn placing(&self, drawing: u32) -> Option<Point> {
+        self.locating
+            .iter()
+            .find(|l| l.drawing == drawing && l.setting == Setting::Place)
+            .map(|l| l.picked)
     }
 
-    /// Forgets a point being found, for example when the picking is
-    /// canceled.
+    /// The points set in live view, with where each was found, once they
+    /// are done.
+    pub fn take_located(&mut self) -> Vec<(Locating, Option<Point>)> {
+        std::mem::take(&mut self.located)
+    }
+
+    /// Forgets the points picked or placed in live view still being found,
+    /// for example when the picking is canceled.
     pub fn cancel_locating(&mut self) {
-        self.locating = None;
-        self.located = None;
+        self.locating.retain(|l| l.setting == Setting::Settle);
+        self.located.retain(|(l, _)| l.setting == Setting::Settle);
+    }
+
+    /// Holds the live view `picture` the point `drawing` follows was set on
+    /// at `point`, on the frame the next capture takes, image number
+    /// `number`, so live view follows it from there until that frame is
+    /// captured, and it is found on that frame then (AT35).
+    pub fn hold(&mut self, drawing: u32, number: u32, picture: &Arc<Frame>, point: Point) {
+        let held = Held {
+            number,
+            picture: Arc::clone(picture),
+            point,
+        };
+        self.held.insert(drawing, held);
+    }
+
+    /// Shows the point `drawing` follows at `point` in live view, where it
+    /// was just set, until the next live view frame is followed.
+    pub fn show_live(&mut self, drawing: u32, point: Point) {
+        self.tracks.entry(drawing).or_default().live = Some(Followed {
+            point,
+            lost: false,
+            placed: true,
+        });
     }
 
     /// Starts working out how well the point `point` of `source` can be

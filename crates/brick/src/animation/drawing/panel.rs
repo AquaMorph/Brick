@@ -21,7 +21,6 @@ use crate::theme;
 
 use super::super::transport::{COUNT_SIZE, frame_count_value};
 use super::super::{AnimationTab, Shown};
-use super::follow::live_from;
 use super::{SWATCHES, Tool, color32, spacing};
 
 /// The narrowest a slider gets.
@@ -1034,7 +1033,6 @@ impl AnimationTab {
     ) {
         section_header(ui, &t!("drawing-follow"), |_| {});
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
-        let point = self.capture_point(frames.len());
         let anchor = drawing.anchor(take.take);
         let follow = &self.drawing.follow;
         // The frames the point was placed on that are still in the take,
@@ -1046,6 +1044,10 @@ impl AnimationTab {
                 .collect()
         });
         let lost = follow.lost(drawing.id, frames);
+        // Whether the point was set in live view on the frame the next
+        // capture takes.
+        let next = project.take(take).map(|t| t.next_frame());
+        let waiting = anchor.is_some_and(|a| a.placed().any(|(frame, _)| Some(frame) == next));
 
         /// How following the point is going, which colors the note.
         #[derive(PartialEq)]
@@ -1056,6 +1058,9 @@ impl AnimationTab {
             Trouble,
         }
         let (status, state) = match anchor {
+            Some(_) if placed.is_empty() && waiting => {
+                (t!("drawing-follows-next-capture"), State::Following)
+            }
             Some(_) if placed.is_empty() => (t!("drawing-anchor-missing"), State::Trouble),
             Some(_) => {
                 let progress = follow.progress(drawing.id);
@@ -1131,12 +1136,12 @@ impl AnimationTab {
         }
         ui.add_space(6.0);
 
-        // A point is picked on a frame shown, or in live view once there is
-        // a frame before it to follow the point from.
+        // A point is picked on a frame shown, or in live view, before any
+        // frame is captured too.
         let can_pick = self.playback.is_none()
             && match shown {
                 Shown::Frame(_) => true,
-                Shown::Live(_) => live_ready && live_from(frames, point).is_some(),
+                Shown::Live(_) => live_ready,
                 Shown::Black(_) => false,
             };
         ui.horizontal(|ui| {
@@ -1147,7 +1152,7 @@ impl AnimationTab {
             } else if can_pick {
                 (t!("drawing-pick"), t!("drawing-pick-hint"))
             } else {
-                (t!("drawing-pick"), t!("drawing-pick-needs-frame"))
+                (t!("drawing-pick"), t!("drawing-pick-needs-picture"))
             };
             let buttons = if anchor.is_some() { 2.0 } else { 1.0 };
             let width = ((ui.available_width() - TILE_GAP * (buttons - 1.0)) / buttons).floor();

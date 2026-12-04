@@ -1073,6 +1073,7 @@ drawing-lost = { $count ->
     [one] Lost the point on frame { $frame }.
    *[other] Lost the point on { $count } frames, first on frame { $frame }.
 } The drawing stays where it was last found until it is found again.
+drawing-follows-next-capture = Follows a point set in live view. Live view follows it now, and the frames from the next one captured.
 drawing-anchor-missing = The frames the point was placed on are no longer in the take. Pick the point again.
 drawing-follow-hint = Where the point goes astray, drag its target on the viewer to where it should be. The point is followed from there too.
 drawing-show-lost = Show frame { $frame }
@@ -1087,7 +1088,7 @@ drawing-trail-frame-placed = Frame { $frame }: placed by hand
 drawing-follows-other-take = Follows a point in take { $take }. Pick a point to follow one in this take too.
 drawing-pick = Pick point
 drawing-pick-hint = Then click the point on the viewer the drawing is to move with
-drawing-pick-needs-frame = Capture a frame first. The point is followed from a captured frame
+drawing-pick-needs-picture = Show a captured frame or live view to pick a point on it
 drawing-pick-cancel = Picking…
 drawing-pick-cancel-hint = Click the point on the viewer, or here to stop picking
 drawing-stop-follow = Stop following
@@ -1097,6 +1098,7 @@ drawing-tag-pick-good = CLICK TO FOLLOW THIS POINT
 drawing-tag-pick-weak = LITTLE DETAIL HERE, SO IT MAY SLIDE · A CORNER OR A MARK FOLLOWS BEST
 drawing-tag-pick-plain = NOTHING HERE TO FOLLOW · PICK A SPOT WITH MORE DETAIL
 drawing-tag-correct = DRAG TO WHERE THE POINT IS ON THIS FRAME
+drawing-tag-correct-live = DRAG TO WHERE THE POINT IS NOW
 drawing-tag-locating = FINDING THE POINT…
 error-save-drawings = Could not save the drawings: { $error }
 

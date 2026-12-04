@@ -24,7 +24,7 @@ use crate::theme;
 use crate::track::Quality;
 
 use super::{AnimationTab, Shown, View};
-use follow::{Follow, Followed, Source, live_from};
+use follow::{Follow, Followed, Setting, Source, live_from};
 pub(super) use geometry::Placement;
 use geometry::{Path, Tick, distance_to, line_points, snap_angle, straight_curve, ticks};
 
@@ -65,6 +65,11 @@ const HANDLE_SIZE: f32 = 4.5;
 /// How near, in points, the pointer must be to the target of a followed
 /// point to drag it (AT38).
 const TARGET_REACH: f32 = 12.0;
+
+/// How far, across or down and from 0 to 1, a point set in live view for
+/// the next capture must have moved by the time it is captured to be moved
+/// on the frame captured: less is the camera's noise (AT35).
+const SETTLE_MOVE: f32 = 0.0005;
 
 /// The side of the magnifier shown while a point is placed, in points, and
 /// how many times larger it shows the picture than the viewer does (AT35,
@@ -113,11 +118,12 @@ enum Gesture {
         original: Ease,
     },
     /// The target of the point a drawing follows being dragged to where the
-    /// point is on the frame `frame`, by image number, from `grab` away
-    /// from it: placed there by hand once let go (AT38).
+    /// point is on the frame `frame`, by image number, or in live view
+    /// without one, from `grab` away from it: placed there by hand once let
+    /// go (AT38).
     Target {
         id: u32,
-        frame: u32,
+        frame: Option<u32>,
         grab: Vec2,
         at: Point,
     },
@@ -281,9 +287,8 @@ impl AnimationTab {
         self.drawing.pending.as_mut()
     }
 
-    /// Follows the points the shot's drawings follow (AT35), and takes a
-    /// point picked in live view once it is found on the frame before the
-    /// capture point.
+    /// Follows the points the shot's drawings follow (AT35), and takes the
+    /// points set in live view once they are found on a frame (AT38).
     pub(super) fn follow_drawings(
         &mut self,
         ctx: &egui::Context,
@@ -299,36 +304,132 @@ impl AnimationTab {
         self.drawing
             .follow
             .update(ctx, project, take, &items, point, live);
-        if let Some((located, found)) = self.drawing.follow.take_located() {
+        for (located, found) in self.drawing.follow.take_located() {
+            let id = located.drawing;
             let shift = self.drawing.locating_shift;
-            let anchor = match found {
-                // So the drawing stays where it is in live view, where the
+            match (located.setting, found) {
+                // Found on the frame before the capture point: picked there,
+                // so the drawing stays where it is in live view, where the
                 // point is where it was picked.
-                Some(on) => Anchor {
-                    take: take.take,
-                    frame: located.on,
-                    point: on,
-                    shift: sub(shift, sub(located.picked, on)),
-                    keys: Vec::new(),
-                },
-                // Not found on the frame before: followed from where it was
-                // picked.
-                None => Anchor {
-                    take: take.take,
-                    frame: located.on,
-                    point: located.picked,
-                    shift,
-                    keys: Vec::new(),
-                },
-            };
-            if let Some(drawing) = self
-                .drawings_mut(project, take)
-                .and_then(|d| d.get_mut(located.drawing))
-            {
-                drawing.follow.retain(|a| a.take != take.take);
-                drawing.follow.push(anchor);
+                (Setting::Pick, Some(on)) => {
+                    if let Some(drawing) =
+                        self.drawings_mut(project, take).and_then(|d| d.get_mut(id))
+                    {
+                        drawing.follow.retain(|a| a.take != take.take);
+                        drawing.follow.push(Anchor {
+                            take: take.take,
+                            frame: located.on,
+                            point: on,
+                            shift: sub(shift, sub(located.picked, on)),
+                            keys: Vec::new(),
+                        });
+                    }
+                    self.drawing.follow.show_live(id, located.picked);
+                }
+                // Or placed there by hand, the drawing moving with it.
+                (Setting::Place, Some(on)) => {
+                    self.place_point(project, take, id, located.on, on);
+                    self.drawing.follow.show_live(id, located.picked);
+                }
+                // Not found there: set on the frame the next capture takes.
+                (Setting::Pick | Setting::Place, None) => {
+                    self.set_on_next_capture(
+                        project,
+                        take,
+                        id,
+                        located.picked,
+                        &located.picture,
+                        located.setting,
+                    );
+                }
+                // Set on the frame the next capture takes, now captured:
+                // moved to where the point is on it, unless it was set
+                // elsewhere meanwhile or barely moved.
+                (Setting::Settle, Some(on)) => {
+                    let moved = (on[0] - located.picked[0])
+                        .abs()
+                        .max((on[1] - located.picked[1]).abs());
+                    let still_there = self
+                        .drawings(project, take)
+                        .and_then(|d| d.get(id))
+                        .and_then(|d| d.anchor(take.take))
+                        .is_some_and(|a| a.placed().any(|p| p == (located.on, located.picked)));
+                    if still_there && moved > SETTLE_MOVE {
+                        self.place_point(project, take, id, located.on, on);
+                    }
+                }
+                (Setting::Settle, None) => {}
             }
         }
+    }
+
+    /// Sets the point the drawing `id` follows at `at` in the live view
+    /// picture `picture`, picked or placed by hand (AT35, AT38): it is
+    /// found on the frame before the capture point and set there, or,
+    /// with no frame there, set on the frame the next capture takes.
+    #[allow(clippy::too_many_arguments)]
+    fn set_in_live_view(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        take: TakeId,
+        frames: &[u32],
+        id: u32,
+        at: Point,
+        picture: &Arc<Frame>,
+        setting: Setting,
+    ) {
+        let point = self.capture_point(frames.len());
+        match live_from(frames, point) {
+            Some(on) => {
+                let path = project.frame_path(take, on, Preview::Low);
+                self.drawing
+                    .follow
+                    .locate(ctx, id, setting, picture, at, (on, path));
+            }
+            None => self.set_on_next_capture(project, take, id, at, picture, setting),
+        }
+    }
+
+    /// Sets the point the drawing `id` follows at `at` in the live view
+    /// picture `picture`, picked or placed by hand, on the frame the next
+    /// capture takes, holding the picture so live view follows the point
+    /// from it until then (AT35, AT38).
+    fn set_on_next_capture(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        id: u32,
+        at: Point,
+        picture: &Arc<Frame>,
+        setting: Setting,
+    ) {
+        let Some(number) = project.take(take).map(|t| t.next_frame()) else {
+            return;
+        };
+        let shift = self.drawing.locating_shift;
+        let Some(drawing) = self.drawings_mut(project, take).and_then(|d| d.get_mut(id)) else {
+            return;
+        };
+        match setting {
+            Setting::Pick => {
+                drawing.follow.retain(|a| a.take != take.take);
+                drawing.follow.push(Anchor {
+                    take: take.take,
+                    frame: number,
+                    point: at,
+                    shift,
+                    keys: Vec::new(),
+                });
+            }
+            Setting::Place => match drawing.follow.iter_mut().find(|a| a.take == take.take) {
+                Some(anchor) => anchor.place(number, at),
+                None => return,
+            },
+            Setting::Settle => return,
+        }
+        self.drawing.follow.hold(id, number, picture, at);
+        self.drawing.follow.show_live(id, at);
     }
 
     /// Saves the drawings changed, as one change to undo, once nothing is
@@ -408,19 +509,25 @@ impl AnimationTab {
             Some(Gesture::Target { id, frame, at, .. }) if id == drawing.id => Some((frame, at)),
             _ => None,
         };
-        let followed = match showing {
+        let placed = |at: Point| Followed {
+            point: at,
+            lost: false,
+            placed: true,
+        };
+        let followed = match (showing, dragged) {
             // Where the target is being dragged to (AT38).
-            Showing::Frame(number) if dragged.is_some_and(|(frame, _)| frame == number) => dragged
-                .map(|(_, at)| Followed {
-                    point: at,
-                    lost: false,
-                    placed: true,
-                }),
-            Showing::Frame(number) => follow.on_frame(drawing.id, number),
-            Showing::Live => follow
-                .in_live_view(drawing.id)
+            (Showing::Frame(number), Some((Some(frame), at))) if frame == number => {
+                Some(placed(at))
+            }
+            (Showing::Live, Some((None, at))) => Some(placed(at)),
+            (Showing::Frame(number), _) => follow.on_frame(drawing.id, number),
+            // Where it was let go while it is still being found.
+            (Showing::Live, _) => follow
+                .placing(drawing.id)
+                .map(placed)
+                .or_else(|| follow.in_live_view(drawing.id))
                 .or_else(|| live_from(frames, point).and_then(|n| follow.on_frame(drawing.id, n))),
-            Showing::Nothing => None,
+            (Showing::Nothing, _) => None,
         };
         let offset = match followed {
             Some(at) => {
@@ -544,10 +651,14 @@ impl AnimationTab {
             banner(&painter, placement.frame, &text);
         } else if self.drawing.follow.is_locating() {
             banner(&painter, placement.frame, &t!("drawing-tag-locating"));
-        } else if let Some(Gesture::Target { at, .. }) = self.drawing.gesture {
+        } else if let Some(Gesture::Target { frame, at, .. }) = self.drawing.gesture {
             let pos = placement.to_screen(at);
             paint_loupe(&painter, placement, at, pos, Color32::WHITE);
-            banner(&painter, placement.frame, &t!("drawing-tag-correct"));
+            let text = match frame {
+                Some(_) => t!("drawing-tag-correct"),
+                None => t!("drawing-tag-correct-live"),
+            };
+            banner(&painter, placement.frame, &text);
         }
     }
 
@@ -669,12 +780,15 @@ impl AnimationTab {
             .filter(|d| !d.hidden && !drawings.hidden)
             .cloned();
         // The target of the point the selected drawing follows, on a
-        // captured frame, which a drag places by hand (AT38): the drawing,
-        // the frame, and where the point is.
-        let target_at = |tab: &mut Self, pos: Pos2| -> Option<(u32, u32, Followed)> {
+        // captured frame or in live view, which a drag places by hand
+        // (AT38): the drawing, the frame, none in live view, and where the
+        // point is.
+        let target_at = |tab: &mut Self, pos: Pos2| -> Option<(u32, Option<u32>, Followed)> {
             let drawing = selected.as_ref()?;
-            let Showing::Frame(number) = showing else {
-                return None;
+            let number = match showing {
+                Showing::Frame(number) => Some(number),
+                Showing::Live if live.is_some() => None,
+                Showing::Live | Showing::Nothing => return None,
             };
             let (_, followed) = tab.offset(drawing, take, frames, showing);
             let followed = followed?;
@@ -871,7 +985,23 @@ impl AnimationTab {
                 });
             } else if response.drag_stopped() {
                 self.drawing.gesture = None;
-                self.place_point(project, take, id, frame, at);
+                match (frame, live) {
+                    (Some(frame), _) => self.place_point(project, take, id, frame, at),
+                    (None, Some(picture)) => {
+                        let ctx = ui.ctx().clone();
+                        self.set_in_live_view(
+                            &ctx,
+                            project,
+                            take,
+                            frames,
+                            id,
+                            at,
+                            picture,
+                            Setting::Place,
+                        );
+                    }
+                    (None, None) => {}
+                }
             }
         }
 
@@ -971,7 +1101,7 @@ impl AnimationTab {
         // again (AT38).
         if response.double_clicked()
             && let Some(pos) = response.interact_pointer_pos()
-            && let Some((id, frame, followed)) = target_at(self, pos)
+            && let Some((id, Some(frame), followed)) = target_at(self, pos)
             && followed.placed
         {
             self.unplace_point(project, take, id, Some(frame));
@@ -997,8 +1127,9 @@ impl AnimationTab {
 
     /// Makes the selected drawing follow the point picked at `at` on the
     /// picture (AT35). On a captured frame it is followed from there. In
-    /// live view it is first found on the frame before the capture point,
-    /// as live view itself is never kept, and followed from there.
+    /// live view, which is never kept, it is found on the frame before the
+    /// capture point and followed from there, or set on the frame the next
+    /// capture takes.
     #[allow(clippy::too_many_arguments)]
     fn pick_point(
         &mut self,
@@ -1038,11 +1169,18 @@ impl AnimationTab {
                 }
             }
             Showing::Live => {
-                let point = self.capture_point(frames.len());
-                if let (Some(on), Some(frame)) = (live_from(frames, point), live) {
+                if let Some(picture) = live {
                     self.drawing.locating_shift = shift;
-                    let path = project.frame_path(take, on, Preview::Low);
-                    self.drawing.follow.locate(ctx, id, frame, at, (on, path));
+                    self.set_in_live_view(
+                        ctx,
+                        project,
+                        take,
+                        frames,
+                        id,
+                        at,
+                        picture,
+                        Setting::Pick,
+                    );
                 }
             }
             Showing::Nothing => {}
@@ -1607,6 +1745,26 @@ mod tests {
         jpeg
     }
 
+    /// A live view frame of the ball at `at`.
+    fn live(at: [f32; 2]) -> Arc<Frame> {
+        let image = image::load_from_memory(&picture(at)).unwrap().to_rgba8();
+        Arc::new(Frame {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        })
+    }
+
+    fn capture_of(at: [f32; 2]) -> Capture {
+        Capture {
+            full: Original {
+                extension: "cr3".into(),
+                data: vec![1; 8],
+            },
+            high_res: picture(at),
+        }
+    }
+
     struct Viewer {
         _dir: tempfile::TempDir,
         project: Project,
@@ -1614,6 +1772,8 @@ mod tests {
         tab: AnimationTab,
         ctx: egui::Context,
         time: f64,
+        /// The live view frame, while live view is shown.
+        live: Option<Arc<Frame>>,
     }
 
     impl Viewer {
@@ -1621,6 +1781,15 @@ mod tests {
         /// follows the ball from the first frame, selected, with the frame
         /// at `shown` in the viewer.
         fn new(shown: usize) -> Viewer {
+            let mut viewer = Viewer::with(8, true);
+            viewer.tab.view = View::Frame(shown);
+            viewer
+        }
+
+        /// A take of `frames` frames of the ball moving, and a line,
+        /// selected, that follows the ball from the first frame while
+        /// `follows`, with live view in the viewer.
+        fn with(frames: usize, follows: bool) -> Viewer {
             let dir = tempfile::tempdir().unwrap();
             let mut project =
                 Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
@@ -1628,22 +1797,25 @@ mod tests {
             let shot = project.add_shot(scene, "Shot").unwrap();
             let take = project.add_take(shot).unwrap();
             let mut first = 0;
-            for i in 0..8 {
-                let capture = Capture {
-                    full: Original {
-                        extension: "cr3".into(),
-                        data: vec![1; 8],
-                    },
-                    high_res: picture(ball(i)),
-                };
+            for i in 0..frames {
                 let number = project
-                    .add_frame_now(take, i, &capture, Some(&picture(ball(i))))
+                    .add_frame_now(take, i, &capture_of(ball(i)), Some(&picture(ball(i))))
                     .unwrap();
                 if i == 0 {
                     first = number;
                 }
             }
             let start = ball(0);
+            let follow = follows
+                .then(|| Anchor {
+                    take: take.take,
+                    frame: first,
+                    point: [start[0] / 640.0, start[1] / 360.0],
+                    shift: [0.0, 0.0],
+                    keys: Vec::new(),
+                })
+                .into_iter()
+                .collect();
             let line = Drawing {
                 id: 1,
                 kind: Kind::Line,
@@ -1652,13 +1824,7 @@ mod tests {
                 hidden: false,
                 points: vec![[0.1, 0.1], [0.3, 0.2]],
                 ticks: None,
-                follow: vec![Anchor {
-                    take: take.take,
-                    frame: first,
-                    point: [start[0] / 640.0, start[1] / 360.0],
-                    shift: [0.0, 0.0],
-                    keys: Vec::new(),
-                }],
+                follow,
             };
             let drawings = Drawings {
                 hidden: false,
@@ -1667,7 +1833,7 @@ mod tests {
             project.set_drawings(shot, drawings).unwrap();
             let mut tab = AnimationTab::default();
             tab.drawing.selected = Some(1);
-            tab.view = View::Frame(shown);
+            tab.view = View::Live;
             Viewer {
                 _dir: dir,
                 project,
@@ -1675,7 +1841,33 @@ mod tests {
                 tab,
                 ctx: egui::Context::default(),
                 time: 0.0,
+                live: Some(live(ball(frames))),
             }
+        }
+
+        /// Draws frames until `done` says to stop.
+        fn wait(&mut self, mut done: impl FnMut(&Viewer) -> bool) {
+            let started = Instant::now();
+            loop {
+                self.frame(Vec::new());
+                if done(self) {
+                    return;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "live {:?} follows {:?} quality {:?}",
+                    self.in_live_view(),
+                    self.drawings().get(1).map(|d| d.follow.clone()),
+                    self.tab.drawing.follow.probed()
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// Where the point is in live view, in pixels.
+        fn in_live_view(&self) -> Option<[f32; 2]> {
+            let at = self.tab.drawing.follow.in_live_view(1)?;
+            Some([at.point[0] * 640.0, at.point[1] * 360.0])
         }
 
         /// Draws the viewer's drawings once, with these pointer events.
@@ -1691,10 +1883,14 @@ mod tests {
             let len = project.take(take).unwrap().frames().len();
             let shown = tab.shown(None, len);
             let ctx = self.ctx.clone();
+            let live = self
+                .live
+                .as_ref()
+                .filter(|_| matches!(shown, Shown::Live(_)));
             let mut output = ctx.run_ui(input, |ui| {
-                tab.follow_drawings(&ctx, project, take, None);
+                tab.follow_drawings(&ctx, project, take, live);
                 tab.drawing.mark_placed(ui.painter(), placement());
-                tab.drawing_overlay(ui, project, take, shown, None, true);
+                tab.drawing_overlay(ui, project, take, shown, live, true);
             });
             output.textures_delta.clear();
             let mut errors = Vec::new();
@@ -1758,9 +1954,13 @@ mod tests {
             self.frame(Vec::new());
         }
 
-        fn anchor(&self) -> Anchor {
+        fn drawings(&self) -> Drawings {
             let shot = self.take.shot_id();
-            let drawings = self.project.shot(shot).unwrap().drawings();
+            self.project.shot(shot).unwrap().drawings().clone()
+        }
+
+        fn anchor(&self) -> Anchor {
+            let drawings = self.drawings();
             drawings
                 .get(1)
                 .unwrap()
@@ -1849,5 +2049,96 @@ mod tests {
         let anchor = viewer.anchor();
         assert_eq!(anchor.frame, viewer.frames()[3]);
         assert!(placement().to_screen(anchor.point).distance(on_ball) < 0.01);
+    }
+
+    fn near(a: [f32; 2], b: [f32; 2], within: f32) -> bool {
+        (a[0] - b[0]).abs() < within && (a[1] - b[1]).abs() < within
+    }
+
+    #[test]
+    fn a_point_picked_in_live_view_before_any_capture_is_followed() {
+        let mut viewer = Viewer::with(0, false);
+        let start = ball(0);
+        viewer.tab.drawing.picking = true;
+        let on_ball = Pos2::new(start[0], start[1]);
+        viewer.frame(vec![Event::PointerMoved(on_ball)]);
+        viewer.wait(|v| v.tab.pick_quality(placement(), on_ball) == Some(Quality::Good));
+        viewer.click(on_ball);
+        // Picked on the frame the next capture takes, without moving the
+        // drawing.
+        let next = viewer.project.take(viewer.take).unwrap().next_frame();
+        let anchor = viewer.anchor();
+        assert_eq!(anchor.frame, next);
+        assert_eq!(anchor.shift, [0.0, 0.0]);
+        assert!(placement().to_screen(anchor.point).distance(on_ball) < 0.01);
+        // Live view follows the ball as it is moved, before any capture.
+        let moved = [start[0] + 21.0, start[1] + 9.0];
+        viewer.live = Some(live(moved));
+        viewer.wait(|v| v.in_live_view().is_some_and(|at| near(at, moved, 0.5)));
+        // Captured there: the point is found on the frame captured, and the
+        // drawing moved with it.
+        let (project, take) = (&mut viewer.project, viewer.take);
+        let number = project
+            .add_frame_now(take, 0, &capture_of(moved), Some(&picture(moved)))
+            .unwrap();
+        assert_eq!(number, next);
+        viewer.wait(|v| v.anchor().shift != [0.0, 0.0]);
+        let anchor = viewer.anchor();
+        let point = [anchor.point[0] * 640.0, anchor.point[1] * 360.0];
+        assert!(near(point, moved, 0.5), "{point:?}");
+        let shift = [anchor.shift[0] * 640.0, anchor.shift[1] * 360.0];
+        assert!(near(shift, [21.0, 9.0], 0.5), "{shift:?}");
+        viewer.wait(|v| v.tab.drawing.follow.on_frame(1, number).is_some());
+    }
+
+    #[test]
+    fn dragging_the_target_in_live_view_places_the_point() {
+        let mut viewer = Viewer::with(8, true);
+        viewer.wait(|v| v.in_live_view().is_some_and(|at| near(at, ball(8), 0.5)));
+        let target =
+            placement().to_screen(viewer.tab.drawing.follow.in_live_view(1).unwrap().point);
+        let moved = target + Vec2::new(12.0, -6.0);
+        viewer.drag(target, moved);
+        // Found on the frame before the capture point, and placed there by
+        // hand.
+        viewer.wait(|v| !v.anchor().keys.is_empty());
+        let anchor = viewer.anchor();
+        assert_eq!(anchor.keys[0].frame, viewer.frames()[7]);
+        let placed = [
+            anchor.keys[0].point[0] * 640.0,
+            anchor.keys[0].point[1] * 360.0,
+        ];
+        let expected = [ball(7)[0] + 12.0, ball(7)[1] - 6.0];
+        assert!(near(placed, expected, 0.5), "{placed:?} {expected:?}");
+        // Live view shows it where it was let go.
+        let shown = viewer.in_live_view().unwrap();
+        assert!(near(shown, [moved.x, moved.y], 0.5), "{shown:?}");
+    }
+
+    #[test]
+    fn a_point_placed_in_live_view_that_is_not_found_waits_for_the_next_capture() {
+        let mut viewer = Viewer::with(4, true);
+        viewer.wait(|v| v.in_live_view().is_some());
+        // The ball is gone from where it was, and the point set on a plain
+        // card where nothing on the frame before looks like it.
+        viewer.tab.drawing.picking = true;
+        let card = Pos2::new(600.0, 325.0);
+        let picture = viewer.live.clone().unwrap();
+        let (project, take, frames) = (&viewer.project, viewer.take, viewer.frames());
+        viewer.tab.set_in_live_view(
+            &viewer.ctx.clone(),
+            project,
+            take,
+            &frames,
+            1,
+            placement().to_picture(card),
+            &picture,
+            Setting::Place,
+        );
+        viewer.wait(|v| !v.tab.drawing.follow.is_locating());
+        let anchor = viewer.anchor();
+        let next = viewer.project.take(viewer.take).unwrap().next_frame();
+        assert_eq!(anchor.keys.len(), 1, "{anchor:?}");
+        assert_eq!(anchor.keys[0].frame, next);
     }
 }
