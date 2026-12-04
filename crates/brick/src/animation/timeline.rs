@@ -36,8 +36,9 @@ const FRAME_WIDTH_SLIDER: f32 = 120.0;
 /// taller or shorter, besides the gap above it (AU9).
 const WAVE_GRAB: f32 = 3.0;
 
-/// Width of the gap between frames, which can be clicked to move the capture
-/// point there (AT13) or dropped on to move a frame there (AT10).
+/// Width of the gap between frames, which can be clicked to pick the frame
+/// beside it (AT9), or dropped on to move a frame (AT10) or the live view
+/// card, and with it the capture point (AT13), there.
 const GAP_WIDTH: f32 = 12.0;
 
 /// Height of the ruler above the frames in the timeline (AT16).
@@ -52,6 +53,35 @@ const CARD_HEIGHT: f32 = RULER_HEIGHT + THUMB_SIZE.y;
 /// Height of the timeline panel's content: the frame edit controls, the
 /// cards, and the scroll bar below them.
 pub(super) const TIMELINE_HEIGHT: f32 = BUTTON_HEIGHT + 6.0 + CARD_HEIGHT + theme::SCROLL_BAR_SPACE;
+
+/// The drag payload of the live view card, dragged to move the capture
+/// point (AT13).
+#[derive(Debug, Clone, Copy)]
+struct LiveDrag;
+
+/// Whether a frame or the live view card is being dragged over `response`.
+fn dropping_on(response: &egui::Response) -> bool {
+    response.dnd_hover_payload::<usize>().is_some()
+        || response.dnd_hover_payload::<LiveDrag>().is_some()
+}
+
+/// The frame a click at `x` in the gap before frame `gap`, drawn in `rect`,
+/// picks: the one on the side of the gap clicked, or the only one beside it.
+fn frame_beside_gap(gap: usize, len: usize, rect: Rect, x: f32) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let after = gap == 0 || (gap < len && x > rect.center().x);
+    Some(if after { gap } else { gap - 1 })
+}
+
+/// What of type `T` is dropped on `response` this frame. Unlike egui's
+/// `dnd_release_payload`, it leaves a payload of another type alone, so
+/// the frame and the live view card can each be dropped on the same place.
+fn dropped<T: std::any::Any + Send + Sync>(response: &egui::Response) -> Option<std::sync::Arc<T>> {
+    response.dnd_hover_payload::<T>()?;
+    response.dnd_release_payload::<T>()
+}
 
 /// A card in the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,8 +392,9 @@ fn ruler_label(painter: &egui::Painter, ruler: Rect, text: String, color: Color3
     painter.galley(ruler.center() - galley.size() / 2.0, galley, color);
 }
 
-/// The gap before a frame. Clicking it moves the capture point there (AT13)
-/// and dropping a frame on it moves the frame there (AT10).
+/// The gap before a frame. Clicking it picks the frame on the side clicked
+/// (AT9), dropping a frame on it moves the frame there (AT10), and dropping
+/// the live view card on it moves the capture point there (AT13).
 /// A `linked` gap, between a frame and its holds, is drawn joining them,
 /// with their `arrow` through it when it is between two holds (AT22).
 fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
@@ -384,9 +415,7 @@ fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
             hold_arrow(&painter, rect.left(), rect.right(), rect.center().y, false);
         }
         strip_outline(&painter, rect, true, true, theme::text_dim());
-        return response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(t!("anim-gap-hint"));
+        return response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
     let x = rect.center().x;
     let line = |color, width| {
@@ -395,14 +424,10 @@ fn gap_slot(ui: &mut egui::Ui, linked: bool, arrow: bool) -> egui::Response {
             Stroke::new(width, color),
         );
     };
-    if response.dnd_hover_payload::<usize>().is_some() {
+    if dropping_on(&response) {
         line(theme::brick_hover(), 3.0);
-    } else if response.hovered() {
-        line(theme::text_dim(), 1.0);
     }
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(t!("anim-gap-hint"))
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 impl AnimationTab {
@@ -562,7 +587,7 @@ impl AnimationTab {
 
         let mut clicked = None;
         let mut moved = None;
-        let mut gap_clicked = None;
+        let mut capture_moved = None;
         let mut menu = None;
         let mut held = None;
         let mut hold_labels = Vec::new();
@@ -593,7 +618,7 @@ impl AnimationTab {
                         if gap == point {
                             let response = self.live_card(ui, cameras, current == Some(Card::Live));
                             slots.push(wave_slot(response.rect, point, true));
-                            if let Some(from) = response.dnd_release_payload::<usize>() {
+                            if let Some(from) = dropped::<usize>(&response) {
                                 moved = Some((*from, gap));
                             }
                             if response.clicked() {
@@ -606,11 +631,18 @@ impl AnimationTab {
                                 gap > 0 && gap < frames.len() && frames[gap - 1] == frames[gap];
                             let arrow = linked && gap >= 2 && frames[gap - 2] == frames[gap];
                             let response = gap_slot(ui, linked, arrow);
-                            if let Some(from) = response.dnd_release_payload::<usize>() {
+                            if let Some(from) = dropped::<usize>(&response) {
                                 moved = Some((*from, gap));
                             }
-                            if response.clicked() {
-                                gap_clicked = Some(gap);
+                            if dropped::<LiveDrag>(&response).is_some() {
+                                capture_moved = Some(gap);
+                            }
+                            if response.clicked()
+                                && let Some(pointer) = response.interact_pointer_pos()
+                                && let Some(frame) =
+                                    frame_beside_gap(gap, frames.len(), response.rect, pointer.x)
+                            {
+                                clicked = Some(Card::Frame(frame));
                             }
                         }
                         let Some(&number) = frames.get(gap) else {
@@ -685,14 +717,19 @@ impl AnimationTab {
                                 ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
                             }
                         }
-                        if let Some(from) = response.dnd_release_payload::<usize>() {
-                            // Dropped on a frame: before or after it and its
-                            // holds, whichever half the pointer is over.
-                            let after = response
+                        // Dropped on a frame: before or after it and its
+                        // holds, whichever half the pointer is over.
+                        let after = || {
+                            response
                                 .interact_pointer_pos()
                                 .or(ctx.pointer_latest_pos())
-                                .is_some_and(|p| p.x > response.rect.center().x);
-                            moved = Some((*from, if after { run.end } else { run.start }));
+                                .is_some_and(|p| p.x > response.rect.center().x)
+                        };
+                        if let Some(from) = dropped::<usize>(&response) {
+                            moved = Some((*from, if after() { run.end } else { run.start }));
+                        }
+                        if dropped::<LiveDrag>(&response).is_some() {
+                            capture_moved = Some(if after() { run.end } else { run.start });
                         }
                         if response.clicked() {
                             clicked = Some(Card::Frame(gap));
@@ -765,7 +802,7 @@ impl AnimationTab {
         if let Some((from, gap)) = moved {
             self.move_frame(project, take, from, gap, errors);
         }
-        if let Some(gap) = gap_clicked {
+        if let Some(gap) = capture_moved {
             self.capture_at = (gap < frames.len()).then_some(gap);
             self.view = View::Live;
             self.halt();
@@ -847,7 +884,8 @@ impl AnimationTab {
         current: bool,
     ) -> egui::Response {
         let size = Vec2::new(THUMB_SIZE.x + GAP_WIDTH * 2.0, CARD_HEIGHT);
-        let (cell, response) = ui.allocate_exact_size(size, Sense::click());
+        let (cell, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        response.dnd_set_drag_payload(LiveDrag);
         if self.follow && current {
             response.scroll_to_me(None);
         }
@@ -864,6 +902,7 @@ impl AnimationTab {
         );
         let card = rect.shrink2(Vec2::new(GAP_WIDTH, 0.0));
         let dropping = response.dnd_hover_payload::<usize>().is_some();
+        let lifted = egui::DragAndDrop::has_payload_of_type::<LiveDrag>(ui.ctx());
         let painter = ui.painter_at(rect);
         painter.rect_filled(card, 0.0, theme::background());
         let ctx = ui.ctx().clone();
@@ -880,9 +919,12 @@ impl AnimationTab {
         } else {
             Stroke::new(1.0, theme::brick())
         };
+        if lifted {
+            painter.rect_filled(card, 0.0, Color32::from_black_alpha(160));
+        }
         painter.rect_stroke(card, 0.0, stroke, egui::StrokeKind::Inside);
         response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_cursor(egui::CursorIcon::Grab)
             .on_hover_text(t!("anim-live-card-hint"))
     }
 
@@ -1001,7 +1043,7 @@ impl AnimationTab {
         }
 
         // Dropping a frame on this one puts it on the side the pointer is.
-        if response.dnd_hover_payload::<usize>().is_some()
+        if dropping_on(&response)
             && let Some(pointer) = ctx.pointer_latest_pos()
         {
             let x = if pointer.x > rect.center().x {
@@ -1101,6 +1143,104 @@ mod tests {
         assert!(on_hold_handle(card, 181.0));
         assert!(on_hold_handle(card, 208.0));
         assert!(!on_hold_handle(card, 209.0));
+    }
+
+    #[test]
+    fn dragging_the_live_card_moves_the_capture_point() {
+        use crate::camera::{Capture, Original};
+        use crate::project::FrameRate;
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        for i in 0..4 {
+            let capture = Capture {
+                full: Original {
+                    extension: "cr3".into(),
+                    data: vec![1; 8],
+                },
+                high_res: vec![1; 4],
+            };
+            project.add_frame_now(take, i, &capture, None).unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut cameras = Cameras::new(&ctx, None);
+        let mut tab = AnimationTab::default();
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>, tab: &mut AnimationTab| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                events,
+                ..Default::default()
+            };
+            let (mut width, mut shown, mut height) = (64, false, 40);
+            let mut errors = Vec::new();
+            let len = project.take(take).unwrap().frames().len();
+            let view = tab.shown(None, len);
+            let mut output = ctx.run_ui(input, |ui| {
+                tab.timeline(
+                    ui,
+                    &mut project,
+                    take,
+                    &mut cameras,
+                    &mut errors,
+                    view,
+                    &mut width,
+                    None,
+                    &mut shown,
+                    &mut height,
+                );
+            });
+            output.textures_delta.clear();
+            assert!(errors.is_empty(), "{errors:?}");
+        };
+        frame(Vec::new(), &mut tab);
+        frame(Vec::new(), &mut tab);
+        let mut cards: Vec<Rect> = ctx.viewport(|v| {
+            v.prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, w)| w.iter())
+                .filter(|w| w.sense.senses_drag() && (w.rect.height() - CARD_HEIGHT).abs() < 0.5)
+                .map(|w| w.rect)
+                .collect()
+        });
+        cards.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert_eq!(cards.len(), 5, "{cards:?}");
+        // The live card is last; drop it on the left half of the second frame.
+        let from = cards[4].center();
+        let to = Pos2::new(cards[1].left() + 4.0, cards[1].center().y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(from)], &mut tab);
+        frame(vec![button(from, true)], &mut tab);
+        let mid = from - Vec2::new(30.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(mid)], &mut tab);
+        frame(vec![egui::Event::PointerMoved(to)], &mut tab);
+        frame(vec![egui::Event::PointerMoved(to)], &mut tab);
+        frame(vec![button(to, false)], &mut tab);
+        frame(Vec::new(), &mut tab);
+        assert_eq!(tab.capture_at, Some(1));
+    }
+
+    #[test]
+    fn clicking_a_gap_picks_the_frame_on_that_side() {
+        let gap = Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(GAP_WIDTH, CARD_HEIGHT));
+        let (left, right) = (gap.left() + 1.0, gap.right() - 1.0);
+        assert_eq!(frame_beside_gap(2, 5, gap, left), Some(1));
+        assert_eq!(frame_beside_gap(2, 5, gap, right), Some(2));
+        // The gaps at either end have only one frame beside them.
+        assert_eq!(frame_beside_gap(0, 5, gap, left), Some(0));
+        assert_eq!(frame_beside_gap(5, 5, gap, right), Some(4));
+        assert_eq!(frame_beside_gap(0, 0, gap, right), None);
     }
 
     #[test]
