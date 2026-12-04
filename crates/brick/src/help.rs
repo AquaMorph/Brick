@@ -143,7 +143,7 @@ fn about(ui: &mut egui::Ui) -> Result<(), String> {
     let mut result = Ok(());
     ui.horizontal(|ui| {
         ui.add(
-            egui::Image::new(&about_icon(ui.ctx()))
+            egui::Image::new(&icon_texture(ui.ctx()))
                 .fit_to_exact_size(egui::Vec2::splat(ABOUT_ICON_SIZE)),
         );
         ui.add_space(12.0);
@@ -230,7 +230,8 @@ fn third_party_list(ui: &mut egui::Ui) {
 }
 
 /// The program icon (U7) as a texture, made once and kept for the session.
-fn about_icon(ctx: &egui::Context) -> egui::TextureHandle {
+/// Also shown by the project picker (P2).
+pub fn icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
     let id = egui::Id::unique("about_icon");
     if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return texture;

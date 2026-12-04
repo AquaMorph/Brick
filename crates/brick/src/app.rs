@@ -338,16 +338,15 @@ impl eframe::App for BrickApp {
             self.direct.update_script(&ctx, project);
             self.direct.film_length(project, self.settings.estimate())
         });
-        egui::Panel::bottom("status_bar")
-            .frame(bar_frame())
-            .show(ui, |ui| {
-                status_bar(
-                    ui,
-                    self.project.as_ref(),
-                    film.as_ref(),
-                    self.cameras.connection(),
-                );
-            });
+        // The status bar describes the open project, so the project picker
+        // goes without it.
+        if let (Some(project), Some(film)) = (&self.project, &film) {
+            egui::Panel::bottom("status_bar")
+                .frame(bar_frame())
+                .show(ui, |ui| {
+                    status_bar(ui, project, film, self.cameras.connection());
+                });
+        }
 
         if !self.errors.is_empty() {
             egui::Panel::top("errors")
@@ -1356,16 +1355,10 @@ fn copying(ctx: &egui::Context, dest: &Path) {
     });
 }
 
-fn status_bar(
-    ui: &mut egui::Ui,
-    project: Option<&Project>,
-    film: Option<&FilmLength>,
-    camera: &Connection,
-) {
-    let active = project.and_then(|p| Some((p, p.active()?)));
-    let take = active.and_then(|(p, id)| {
-        let scene = p.scene(id.scene)?;
-        let shot = p.shot(id.shot_id())?;
+fn status_bar(ui: &mut egui::Ui, project: &Project, film: &FilmLength, camera: &Connection) {
+    let take = project.active().and_then(|id| {
+        let scene = project.scene(id.scene)?;
+        let shot = project.shot(id.shot_id())?;
         Some((
             t!(
                 "status-active-take",
@@ -1373,7 +1366,7 @@ fn status_bar(
                 shot = shot.name(),
                 take = id.take
             ),
-            p.take(id)?.frames().len(),
+            project.take(id)?.frames().len(),
         ))
     });
     ui.horizontal(|ui| {
@@ -1395,27 +1388,23 @@ fn status_bar(
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let frames = take.as_ref().map_or(0, |(_, frames)| *frames);
             status_item_reversed(ui, &t!("status-frames"), &frames.to_string());
-            if let Some(project) = project {
-                ui.separator();
-                let fps = t!("fps", fps = project.frame_rate().fps());
-                status_item_reversed(ui, &t!("status-frame-rate"), &fps);
-            }
-            if let Some(film) = film {
-                ui.separator();
-                status_item_reversed(
-                    ui,
-                    &t!("status-film-recorded"),
-                    &format_length(film.recorded),
-                )
-                .on_hover_text(t!("status-film-recorded-hint"));
-                ui.separator();
-                let percent = match film.percent() {
-                    Some(percent) => t!("status-film-percent", percent = percent),
-                    None => t!("status-film-percent-unknown"),
-                };
-                status_item_reversed(ui, &t!("status-film-complete"), &percent)
-                    .on_hover_text(t!("status-film-complete-hint"));
-            }
+            ui.separator();
+            let fps = t!("fps", fps = project.frame_rate().fps());
+            status_item_reversed(ui, &t!("status-frame-rate"), &fps);
+            ui.separator();
+            status_item_reversed(
+                ui,
+                &t!("status-film-recorded"),
+                &format_length(film.recorded),
+            )
+            .on_hover_text(t!("status-film-recorded-hint"));
+            ui.separator();
+            let percent = match film.percent() {
+                Some(percent) => t!("status-film-percent", percent = percent),
+                None => t!("status-film-percent-unknown"),
+            };
+            status_item_reversed(ui, &t!("status-film-complete"), &percent)
+                .on_hover_text(t!("status-film-complete-hint"));
         });
     });
 }
