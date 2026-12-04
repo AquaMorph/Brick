@@ -25,7 +25,7 @@ tasks:
                        for the other platforms, and the minimum supported
                        Rust version when its toolchain is installed.
   commit-msg FILE      Check the commit message in FILE against
-                       docs/commits.md (B11). Run by the commit-msg hook.
+                       the commit rules (B11). Run by the commit-msg hook.
   commit-msg --range REVS
                        Check the message of every commit in REVS, such as
                        main..HEAD, merges aside (B11). Run by CI.

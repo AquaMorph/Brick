@@ -1,5 +1,5 @@
 //! Writes the release notes for a version (B10) from the conventional commit
-//! messages (`docs/commits.md`) since the previous version tag, as Markdown on
+//! messages (B11) since the previous version tag, as Markdown on
 //! standard output. Features, fixes, and performance changes are listed under
 //! their own headings, with changes to the build, CI, and packaging apart from
 //! the program's. Other kinds of commits, such as docs and refactors, are left

@@ -127,7 +127,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The hooks in `.githooks/` a clone must run: `commit-msg` checks the
-/// message against `docs/commits.md` (B11) and `pre-commit` checks the
+/// message (B11) and `pre-commit` checks the
 /// spelling of what is committed (B13).
 const HOOKS: [&str; 2] = ["commit-msg", "pre-commit"];
 
@@ -165,7 +165,7 @@ fn require_hooks() {
     if !on {
         println!(
             "cargo::error=the git hooks in .githooks/ are not turned on for this clone, so \
-             commit messages (docs/commits.md, B11) and spelling (B13) are not checked. Run \
+             commit messages (B11) and spelling (B13) are not checked. Run \
              `cargo xtask hooks` and build again."
         );
         return;
