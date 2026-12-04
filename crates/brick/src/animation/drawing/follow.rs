@@ -42,8 +42,11 @@ const KEPT_FRAMES: usize = 10;
 
 /// How alike, from -1 to 1, the picture around the point must be to the
 /// picture of the frame it was placed on, for that to correct where it was
-/// followed to.
+/// followed to: at least this, and not much less alike than the picture of
+/// the frame before, by `KEY_SHORTFALL`, as it is once the object has
+/// turned since.
 const KEY_SCORE: f32 = 0.75;
+const KEY_SHORTFALL: f32 = 0.05;
 
 /// How alike, from -1 to 1, the picture must be where a point lost is
 /// found again far afield, so something else a little like it, such as
@@ -258,7 +261,7 @@ fn step(
     // nothing builds up from frame to frame.
     if let Some((key, placed)) = key
         && let Some(held) = track::refine(key, placed, to, found.point)
-        && held.score >= KEY_SCORE
+        && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
         && track::pixels_apart(to, held.point, found.point) <= MAX_DRIFT
     {
         return Some(held.point);

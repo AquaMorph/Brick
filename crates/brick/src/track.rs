@@ -16,6 +16,9 @@
 //! the full copy keeps have a copy at twice its width too, where the point
 //! is placed last, by a patch small enough for a small object.
 //!
+//! A point not found as it looked is looked for as it would look turned or
+//! grown, for an object that turned or came nearer between the frames.
+//!
 //! Frames are compared in gray at one width whatever size they come in, so
 //! a live view frame and a frame's live view image (P14) line up.
 
@@ -93,6 +96,26 @@ const DETAIL_PREFERENCE: f32 = 0.03;
 /// How far, in pixels of the full copy, the patch of a frame the point was
 /// placed on is looked for around where the point was followed to.
 const KEY_RADIUS: i32 = 4;
+
+/// The turns, in degrees, and growths a point not found as it looked is
+/// looked for with, each covering those about halfway to the next: a patch
+/// as it looked is still found turned by about 15 degrees or grown by about
+/// 15 percent.
+const TURNS: [f32; 9] = [-45.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 45.0];
+const GROWTHS: [f32; 5] = [0.8, 0.9, 1.0, 1.12, 1.25];
+
+/// How many of the turns and growths that fit best in the smallest copies
+/// are looked for through every copy.
+const TURNS_TRIED: usize = 3;
+
+/// How alike, from -1 to 1, a point found as it looked must be to be taken
+/// without also looking for it turned or grown: a turned patch is still
+/// found, roughly, as it looked, but less alike and placed less exactly.
+const UNTURNED_SCORE: f32 = 0.9;
+
+/// How much more alike, from -1 to 1, a point found turned or grown must be
+/// than as it looked to be taken instead.
+const TURNED_PREFERENCE: f32 = 0.02;
 
 /// A frame in gray, as floats.
 #[derive(Debug, Clone)]
@@ -298,13 +321,17 @@ impl Reach {
 }
 
 /// Where a point was found, how alike the picture around it is to the
-/// picture around where it was, from -1 to 1, and how far, in pixels of
-/// the full copy, looking for it back landed from where it started.
+/// picture around where it was, from -1 to 1, how far, in pixels of the
+/// full copy, looking for it back landed from where it started, and how
+/// far the picture around it turned, in degrees, and grew between the
+/// frames to be found, as far as that is known.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Found {
     pub point: [f32; 2],
     pub score: f32,
     pub round_trip: f32,
+    pub turn: f32,
+    pub growth: f32,
 }
 
 impl Found {
@@ -349,6 +376,36 @@ impl Patch {
                 values.push(gray.at(x + dx, y + dy));
             }
         }
+        Patch::from_values(radius, values)
+    }
+
+    /// The patch of `gray` `radius` around the place `center`, in its
+    /// pixels, as it would look turned by `turn` degrees and grown by
+    /// `growth` about it.
+    fn turned(gray: &Gray, center: [f32; 2], radius: i32, turn: f32, growth: f32) -> Option<Patch> {
+        // Every pixel it reads from is inside, with the one beside it.
+        let reach = radius as f32 * std::f32::consts::SQRT_2 / growth + 1.0;
+        let inside = |at: f32, size: usize| at - reach >= 0.0 && at + reach <= size as f32 - 2.0;
+        if !inside(center[0], gray.width) || !inside(center[1], gray.height) {
+            return None;
+        }
+        let (sin, cos) = turn.to_radians().sin_cos();
+        let mut values = Vec::with_capacity(((2 * radius + 1) * (2 * radius + 1)) as usize);
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                // Where this pixel of it was before it turned and grew.
+                let (fx, fy) = (dx as f32, dy as f32);
+                let x = (cos * fx + sin * fy) / growth;
+                let y = (-sin * fx + cos * fy) / growth;
+                values.push(gray.sample(center[0] + x, center[1] + y));
+            }
+        }
+        Patch::from_values(radius, values)
+    }
+
+    /// The patch of these values, row by row, unless it is too plain to be
+    /// found by.
+    fn from_values(radius: i32, mut values: Vec<f32>) -> Option<Patch> {
         let mean = values.iter().sum::<f32>() / values.len() as f32;
         for v in &mut values {
             *v -= mean;
@@ -659,6 +716,48 @@ impl Template {
         (template.levels[0].is_some() || template.detail.is_some()).then_some(template)
     }
 
+    /// The picture around `point` of `from`, in the sizes of patch `sizes`,
+    /// as it would look turned by `turn` degrees and grown by `growth`
+    /// about the point.
+    fn turned(
+        from: &Pyramid,
+        point: [f32; 2],
+        sizes: Sizes,
+        turn: f32,
+        growth: f32,
+    ) -> Option<Template> {
+        let patch = |gray: &Gray, size: usize| {
+            let radius = PATCH_RADII[size][LEVELS - 1];
+            Patch::turned(gray, gray.to_pixels(point), radius, turn, growth)
+        };
+        let levels = std::array::from_fn(|level| {
+            let gray = &from.levels[level];
+            let radius = PATCH_RADII[sizes.full?][LEVELS - 1 - level];
+            Patch::turned(gray, gray.to_pixels(point), radius, turn, growth)
+                .map(|patch| (patch, [0.0, 0.0]))
+        });
+        let detail = sizes
+            .detail
+            .and_then(|size| patch(from.detail.as_ref()?, size))
+            .map(|patch| (patch, [0.0, 0.0]));
+        let template = Template {
+            sizes,
+            levels,
+            detail,
+        };
+        (template.levels[0].is_some() || template.detail.is_some()).then_some(template)
+    }
+
+    /// How alike the picture is where the patch of the smallest copy that
+    /// has one fits best in `to`, looked for within `reach` of `near`: a
+    /// rough guess at how well the whole template fits.
+    fn rough(&self, to: &Pyramid, near: [f32; 2], reach: Reach) -> Option<f32> {
+        let level = (0..LEVELS).rev().find(|l| self.levels[*l].is_some())?;
+        let (patch, offset) = self.levels[level].as_ref()?;
+        let radius = reach.radius() << (LEVELS - 1 - level);
+        locate(patch, *offset, &to.levels[level], near, radius).map(|(_, score)| score)
+    }
+
     /// Where the patch of the full copy fits best in `to`'s, looked for
     /// within `reach` of `near` through the smaller copies, and at full
     /// size just around `near`, and its score.
@@ -727,16 +826,81 @@ impl Template {
 /// of the frame or the picture around it is too plain to be found by.
 pub fn follow(from: &Pyramid, to: &Pyramid, point: [f32; 2], reach: Reach) -> Option<Found> {
     let template = Template::take(from, point)?;
-    let (found, score) = template.find(to, point, reach)?;
-    // Back from where it was found, by patches of the same sizes, as far.
-    let round_trip = Template::sized(to, found, template.sizes)
+    let sizes = template.sizes;
+    let plain = template
+        .find(to, point, reach)
+        .map(|(found, score)| check(from, to, point, found, score, sizes, reach, 0.0, 1.0));
+    if plain.is_some_and(|f| f.sure() && f.score >= UNTURNED_SCORE) {
+        return plain;
+    }
+    // Not found as it looked, or not very alike: as it would look turned or
+    // grown, trying through every copy only those that fit best in the
+    // smallest.
+    let mut rough: Vec<(f32, f32, f32, Template)> = TURNS
+        .iter()
+        .flat_map(|turn| GROWTHS.iter().map(move |growth| (*turn, *growth)))
+        .filter(|&(turn, growth)| turn != 0.0 || growth != 1.0)
+        .filter_map(|(turn, growth)| {
+            let template = Template::turned(from, point, sizes, turn, growth)?;
+            let score = template.rough(to, point, reach)?;
+            Some((score, turn, growth, template))
+        })
+        .collect();
+    rough.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let turned = rough
+        .into_iter()
+        .take(TURNS_TRIED)
+        .filter_map(|(_, turn, growth, template)| {
+            let (found, score) = template.find(to, point, reach)?;
+            Some((found, score, turn, growth))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(found, score, turn, growth)| {
+            check(from, to, point, found, score, sizes, reach, turn, growth)
+        });
+    match (plain, turned) {
+        (Some(plain), Some(turned))
+            if plain.sure()
+                && (!turned.sure() || turned.score < plain.score + TURNED_PREFERENCE) =>
+        {
+            Some(plain)
+        }
+        (_, Some(turned)) if turned.sure() => Some(turned),
+        (plain, turned) => plain.or(turned),
+    }
+}
+
+/// The point `point` of `from` found at `found` in `to`, with `score`,
+/// turned by `turn` degrees and grown by `growth`, with how far looking for
+/// it back from there, by patches of the sizes `sizes` turned and grown
+/// back, within `reach`, lands from where it started.
+#[allow(clippy::too_many_arguments)]
+fn check(
+    from: &Pyramid,
+    to: &Pyramid,
+    point: [f32; 2],
+    found: [f32; 2],
+    score: f32,
+    sizes: Sizes,
+    reach: Reach,
+    turn: f32,
+    growth: f32,
+) -> Found {
+    let back = if turn == 0.0 && growth == 1.0 {
+        Template::sized(to, found, sizes)
+    } else {
+        Template::turned(to, found, sizes, -turn, 1.0 / growth)
+    };
+    let round_trip = back
         .and_then(|back| back.find(from, found, reach))
         .map_or(f32::INFINITY, |(back, _)| from.pixels_apart(back, point));
-    Some(Found {
+    Found {
         point: found,
         score,
         round_trip,
-    })
+        turn,
+        growth,
+    }
 }
 
 /// Where the point `point` of `key`, a frame it was placed on, is in `to`,
@@ -758,6 +922,8 @@ pub fn refine(key: &Pyramid, point: [f32; 2], to: &Pyramid, near: [f32; 2]) -> O
         point: place(patch, *offset, gray, at, score),
         score,
         round_trip: 0.0,
+        turn: 0.0,
+        growth: 1.0,
     })
 }
 
@@ -1065,5 +1231,33 @@ mod tests {
             found.is_none_or(|f| !f.sure() || miss(f.point, moved) < 0.5),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn a_point_on_an_object_that_turned_or_grew_is_found() {
+        let center = [320.0, 180.0];
+        let moved = [326.0, 177.0];
+        // A point on the object a little way off its middle.
+        let point = [center[0] + 20.0, center[1] - 6.0];
+        let from = object(640, center, 45.0, 0.0, 1.0);
+        for (turn, growth) in [
+            (25.0f32, 1.0f32),
+            (-40.0, 1.0),
+            (0.0, 1.25),
+            (0.0, 0.8),
+            (-22.0, 1.15),
+        ] {
+            let to = object(640, moved, 45.0, turn, growth);
+            // Where the point went: turned and grown about the middle.
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let (dx, dy) = (point[0] - center[0], point[1] - center[1]);
+            let truth = [
+                moved[0] + growth * (cos * dx - sin * dy),
+                moved[1] + growth * (sin * dx + cos * dy),
+            ];
+            let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+            assert!(found.sure(), "{turn} {growth}: {found:?}");
+            assert!(miss(found.point, truth) < 1.0, "{turn} {growth}: {found:?}");
+        }
     }
 }
