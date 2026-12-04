@@ -1,17 +1,20 @@
 //! Reference drawings over the Animation tab's viewer: freehand strokes,
-//! straight lines, and curves, drawn with the drawing panel beside the
-//! viewer (AT28-AT31, AT36).
+//! straight lines, and curves, with tick marks spaced by a velocity curve,
+//! drawn with the drawing panel beside the viewer (AT28-AT34, AT36, AT37).
 
 mod geometry;
 mod panel;
+mod spacing;
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+};
 
-use crate::project::{Drawing, Drawings, Kind, Point, Project, Rgb, TakeId};
+use crate::project::{Drawing, Drawings, Kind, Point, Project, Rgb, TakeId, TickStyle, Ticks};
 
-use super::AnimationTab;
+use super::{AnimationTab, Shown};
 pub(super) use geometry::Placement;
-use geometry::{distance_to, length, line_points, snap_angle, straight_curve};
+use geometry::{Path, Tick, distance_to, line_points, snap_angle, straight_curve, ticks};
 
 /// The colors offered as swatches (AT31).
 const SWATCHES: [Rgb; 8] = [
@@ -86,6 +89,7 @@ pub(super) struct DrawingView {
     /// The shot's drawings as changed and not yet saved. They are saved,
     /// as one change to undo, once the pointer is let go (AT29, AT36).
     pending: Option<Drawings>,
+    graph: spacing::Graph,
     /// Where the viewer drew the picture this frame, and the place in its
     /// painting kept for the drawings, above the guides and below the tags
     /// (AT29).
@@ -101,6 +105,7 @@ impl Default for DrawingView {
             selected: None,
             gesture: None,
             pending: None,
+            graph: spacing::Graph::default(),
             placed: std::cell::Cell::new(None),
         }
     }
@@ -223,12 +228,13 @@ impl AnimationTab {
     }
 
     /// Draws the shot's drawings over the picture in the viewer, and, while
-    /// `editing`, draws and changes them with the pointer (AT29, AT30).
+    /// `editing`, draws and changes them with the pointer (AT29-AT34).
     pub(super) fn drawing_overlay(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         take: TakeId,
+        shown: Shown,
         editing: bool,
     ) {
         let Some((placement, slot)) = self.drawing.placed.take() else {
@@ -243,11 +249,16 @@ impl AnimationTab {
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
         };
+        // The frame, counted from 1, whose tick is marked (AT34).
+        let frame_number = match shown {
+            Shown::Frame(i) | Shown::Live(i) => Some(i as u32 + 1),
+            Shown::Black(_) => None,
+        };
         let painter = ui.painter().with_clip_rect(placement.frame);
         let mut shapes = Vec::new();
         if !drawings.hidden {
             for drawing in drawings.items.iter().filter(|d| !d.hidden) {
-                paint_drawing(&mut shapes, placement, drawing);
+                paint_drawing(&painter, &mut shapes, placement, drawing, frame_number);
             }
         }
         // The selected drawing's handles.
@@ -365,6 +376,7 @@ impl AnimationTab {
                         width,
                         hidden: false,
                         points,
+                        ticks: None,
                     });
                     // A new drawing shows, even with the others hidden.
                     drawings.hidden = false;
@@ -433,7 +445,7 @@ impl AnimationTab {
                 .is_some_and(|d| {
                     let points: Vec<Pos2> =
                         d.points.iter().map(|p| placement.to_screen(*p)).collect();
-                    length(&line_points(d.kind, &points)) < MIN_LENGTH
+                    Path::new(line_points(d.kind, &points)).length() < MIN_LENGTH
                 });
             if too_small {
                 self.remove_drawing(project, take, id);
@@ -466,8 +478,15 @@ fn handles(drawing: &Drawing) -> Vec<usize> {
     }
 }
 
-/// A drawing's line (AT29).
-fn paint_drawing(shapes: &mut Vec<Shape>, placement: Placement, drawing: &Drawing) {
+/// A drawing's line, its ticks, and their numbers (AT29, AT32, AT34,
+/// AT37).
+fn paint_drawing(
+    painter: &egui::Painter,
+    shapes: &mut Vec<Shape>,
+    placement: Placement,
+    drawing: &Drawing,
+    frame_number: Option<u32>,
+) {
     let color = color32(drawing.color);
     let points: Vec<Pos2> = drawing
         .points
@@ -479,12 +498,155 @@ fn paint_drawing(shapes: &mut Vec<Shape>, placement: Placement, drawing: &Drawin
         line.clone(),
         Stroke::new(drawing.width + 2.0, EDGE),
     ));
-    shapes.push(Shape::line(line, Stroke::new(drawing.width, color)));
+    shapes.push(Shape::line(line.clone(), Stroke::new(drawing.width, color)));
+    let Some(settings) = drawing.ticks.as_ref().filter(|_| drawing.kind.is_path()) else {
+        return;
+    };
+    let path = Path::new(line);
+    // The tick of the frame in the viewer (AT34).
+    let marked = settings
+        .first_frame
+        .zip(frame_number)
+        .and_then(|(first, shown)| shown.checked_sub(first))
+        .map(|i| i as usize);
+    let color = settings.color.map_or(color, color32);
+    for tick in ticks(&path, settings) {
+        let reach = paint_tick(shapes, &tick, settings, drawing.width, color);
+        if marked == Some(tick.index) {
+            shapes.push(Shape::circle_stroke(
+                tick.at,
+                reach + 3.0,
+                Stroke::new(2.0, Color32::WHITE),
+            ));
+            shapes.push(Shape::circle_stroke(
+                tick.at,
+                reach + 5.0,
+                Stroke::new(2.0, color),
+            ));
+        }
+        if settings.numbers {
+            let label = settings
+                .first_frame
+                .map_or(tick.index as u32 + 1, |f| f + tick.index as u32);
+            let galley =
+                painter.layout_no_wrap(label.to_string(), FontId::proportional(11.0), color);
+            let at = tick.at + tick.across * (reach + 4.0 + galley.size().y / 2.0);
+            let rect = Align2::CENTER_CENTER.anchor_size(at, galley.size());
+            shapes.push(Shape::rect_filled(
+                rect.expand(2.0),
+                2.0,
+                Color32::from_black_alpha(140),
+            ));
+            shapes.push(Shape::galley(rect.min, galley, color));
+        }
+    }
 }
 
-/// The faint dark edge under lines, which keeps them readable on a light
-/// picture.
+/// The faint dark edge under lines and ticks, which keeps them readable on
+/// a light picture.
 const EDGE: Color32 = Color32::from_black_alpha(90);
+
+/// One tick drawn in its style (AT37), on a line `width` wide. Returns how
+/// far it reaches from the path, for its number and its mark (AT34).
+fn paint_tick(
+    shapes: &mut Vec<Shape>,
+    tick: &Tick,
+    settings: &Ticks,
+    width: f32,
+    color: Color32,
+) -> f32 {
+    let size = settings.size;
+    let stroke = (width * 0.75).max(1.5);
+    // A shape drawn twice: on its dark edge, then in its color.
+    let mut line = |ends: [Pos2; 2], thickness: f32| {
+        shapes.push(Shape::line_segment(
+            ends,
+            Stroke::new(thickness + 2.0, EDGE),
+        ));
+        shapes.push(Shape::line_segment(ends, Stroke::new(thickness, color)));
+    };
+    match settings.style {
+        TickStyle::Lines => {
+            let reach = size
+                * if tick.key {
+                    9.0 + width
+                } else {
+                    5.0 + width / 2.0
+                };
+            line(
+                [tick.at - tick.across * reach, tick.at + tick.across * reach],
+                stroke,
+            );
+            reach
+        }
+        TickStyle::Chart => {
+            // Ticks to one side, as on a paper spacing chart, the keys
+            // circled.
+            let reach = size
+                * if tick.key {
+                    12.0 + width
+                } else {
+                    7.0 + width / 2.0
+                };
+            line([tick.at, tick.at + tick.across * reach], stroke);
+            if tick.key {
+                let radius = size * (5.0 + width / 2.0);
+                shapes.push(Shape::circle_stroke(
+                    tick.at,
+                    radius,
+                    Stroke::new(stroke + 2.0, EDGE),
+                ));
+                shapes.push(Shape::circle_stroke(
+                    tick.at,
+                    radius,
+                    Stroke::new(stroke, color),
+                ));
+            }
+            reach
+        }
+        TickStyle::Dots => {
+            let radius = size
+                * if tick.key {
+                    3.5 + width * 0.6
+                } else {
+                    2.5 + width * 0.4
+                };
+            shapes.push(Shape::circle_filled(tick.at, radius + 1.0, EDGE));
+            shapes.push(Shape::circle_filled(tick.at, radius, color));
+            if tick.key {
+                let ring = radius + 3.0;
+                shapes.push(Shape::circle_stroke(tick.at, ring, Stroke::new(3.5, EDGE)));
+                shapes.push(Shape::circle_stroke(tick.at, ring, Stroke::new(1.5, color)));
+                ring
+            } else {
+                radius
+            }
+        }
+        TickStyle::Rings => {
+            // About the size of a ball being animated along the path.
+            let radius = size * (8.0 + width);
+            let thickness = if tick.key { stroke * 1.8 } else { stroke * 0.8 };
+            if tick.key {
+                shapes.push(Shape::circle_filled(
+                    tick.at,
+                    radius,
+                    color.gamma_multiply(0.18),
+                ));
+            }
+            shapes.push(Shape::circle_stroke(
+                tick.at,
+                radius,
+                Stroke::new(thickness + 2.0, EDGE),
+            ));
+            shapes.push(Shape::circle_stroke(
+                tick.at,
+                radius,
+                Stroke::new(thickness, color),
+            ));
+            radius
+        }
+    }
+}
 
 /// The selected drawing's handles (AT30): squares at a line's or curve's
 /// ends, circles at a curve's handles joined to its ends, and a dashed box

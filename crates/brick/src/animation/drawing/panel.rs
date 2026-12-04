@@ -1,15 +1,20 @@
 //! The drawing panel beside the viewer: the tools, the color and width of
-//! lines, and the shot's drawings (AT28-AT31).
+//! lines, the shot's drawings, and the selected drawing's ticks and their
+//! spacing and look (AT28-AT34, AT37).
 
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, StrokeKind, Vec2};
 
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::dim;
-use crate::project::{Drawing, Kind, MAX_WIDTH, MIN_WIDTH, Project, Rgb, TakeId};
+use crate::project::{
+    Drawing, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Project, Rgb, TICK_SIZES, TakeId,
+    TickStyle, Ticks,
+};
 use crate::theme;
 
-use super::super::AnimationTab;
-use super::{SWATCHES, Tool, color32};
+use super::super::transport::{COUNT_SIZE, frame_count_value};
+use super::super::{AnimationTab, Shown};
+use super::{SWATCHES, Tool, color32, spacing};
 
 /// Side of a color swatch.
 const SWATCH_SIZE: f32 = 20.0;
@@ -39,6 +44,15 @@ fn row_label(ui: &mut egui::Ui, text: String) {
         Vec2::new(LABEL_WIDTH, BUTTON_HEIGHT),
         egui::Label::new(dim(text)),
     );
+}
+
+fn tick_style_label(style: TickStyle) -> (String, String) {
+    match style {
+        TickStyle::Lines => (t!("drawing-tick-lines"), t!("drawing-tick-lines-hint")),
+        TickStyle::Dots => (t!("drawing-tick-dots"), t!("drawing-tick-dots-hint")),
+        TickStyle::Rings => (t!("drawing-tick-rings"), t!("drawing-tick-rings-hint")),
+        TickStyle::Chart => (t!("drawing-tick-chart"), t!("drawing-tick-chart-hint")),
+    }
 }
 
 /// A slider taking the room the value shown beside it leaves, never
@@ -117,13 +131,30 @@ fn any_color(ui: &mut egui::Ui, current: Option<Rgb>) -> Option<Rgb> {
     picked
 }
 
-/// A row of color swatches, with a button for any other color (AT31).
-/// Returns the color picked, if one was.
-fn color_row(ui: &mut egui::Ui, label: String, current: Option<Rgb>) -> Option<Rgb> {
+/// A row of color swatches, with a button for any other color (AT31,
+/// AT37). With `line`, the row starts with a choice of the line's own
+/// color, picked while `current` is `None`. Returns the choice made, if one
+/// was: a color, or `None` for the line's.
+fn color_row(
+    ui: &mut egui::Ui,
+    label: String,
+    current: Option<Rgb>,
+    line: bool,
+) -> Option<Option<Rgb>> {
     let mut picked = None;
     ui.horizontal(|ui| {
         row_label(ui, label);
         ui.spacing_mut().item_spacing.x = 4.0;
+        if line {
+            let button = ToolButton::text(t!("drawing-tick-color-line")).toggle(current.is_none());
+            if ui
+                .add(button)
+                .on_hover_text(t!("drawing-tick-color-line-hint"))
+                .clicked()
+            {
+                picked = Some(None);
+            }
+        }
         for swatch in SWATCHES {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIZE), Sense::click());
             let painter = ui.painter();
@@ -141,23 +172,24 @@ fn color_row(ui: &mut egui::Ui, label: String, current: Option<Rgb>) -> Option<R
                 .on_hover_text(t!("drawing-swatch-hint"))
                 .clicked()
             {
-                picked = Some(swatch);
+                picked = Some(Some(swatch));
             }
         }
         if let Some(color) = any_color(ui, current) {
-            picked = Some(color);
+            picked = Some(Some(color));
         }
     });
     picked
 }
 
 impl AnimationTab {
-    /// The drawing panel (AT28-AT31).
+    /// The drawing panel (AT28-AT34, AT37).
     pub(in crate::animation) fn drawing_panel(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         take: TakeId,
+        shown: Shown,
     ) {
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
@@ -213,6 +245,13 @@ impl AnimationTab {
                                 }
                             });
                         });
+                        if self.drawing.selected.is_none() {
+                            return;
+                        }
+                        if drawing.kind.is_path() {
+                            ui.add_space(4.0);
+                            self.drawing_ticks(ui, project, take, &drawing, shown);
+                        }
                     }
                     None => {
                         ui.add(egui::Label::new(dim(t!("drawing-select-hint"))).wrap());
@@ -274,7 +313,7 @@ impl AnimationTab {
     fn drawing_style(&mut self, ui: &mut egui::Ui, project: &Project, take: TakeId) {
         let mut color = self.drawing.color;
         let mut width = self.drawing.width;
-        if let Some(picked) = color_row(ui, t!("drawing-color"), Some(color)) {
+        if let Some(Some(picked)) = color_row(ui, t!("drawing-color"), Some(color), false) {
             color = picked;
         }
         ui.horizontal(|ui| {
@@ -395,6 +434,141 @@ impl AnimationTab {
             }
         }
     }
+
+    /// The selected line's or curve's ticks: how many spaces they have,
+    /// whether they are numbered, the velocity curve they are spaced by,
+    /// and the frame whose tick is marked (AT32-AT34).
+    fn drawing_ticks(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        take: TakeId,
+        drawing: &Drawing,
+        shown: Shown,
+    ) {
+        let mut ticks = drawing.ticks.clone();
+        ui.horizontal(|ui| {
+            let on = ticks.is_some();
+            let button = ToolButton::icon_text(Icon::Ticks, t!("drawing-ticks")).toggle(on);
+            if ui
+                .add(button)
+                .on_hover_text(t!("drawing-ticks-hint"))
+                .clicked()
+            {
+                ticks = if on { None } else { Some(Ticks::default()) };
+            }
+            if let Some(ticks) = &mut ticks {
+                let mut spaces = ticks.spaces as usize;
+                let response = ui
+                    .add_sized(
+                        COUNT_SIZE,
+                        frame_count_value(&mut spaces, 1..=MAX_SPACES as usize),
+                    )
+                    .on_hover_text(t!("drawing-spaces-hint"));
+                if response.changed() {
+                    ticks.spaces = spaces as u32;
+                }
+                let numbers = ToolButton::text(t!("drawing-numbers")).toggle(ticks.numbers);
+                if ui
+                    .add(numbers)
+                    .on_hover_text(t!("drawing-numbers-hint"))
+                    .clicked()
+                {
+                    ticks.numbers = !ticks.numbers;
+                }
+            }
+        });
+        if let Some(settings) = &mut ticks {
+            // How the ticks look (AT37).
+            ui.horizontal(|ui| {
+                row_label(ui, t!("drawing-tick-style"));
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for style in TickStyle::ALL {
+                    let (label, hint) = tick_style_label(style);
+                    let button = ToolButton::text(label).toggle(settings.style == style);
+                    if ui.add(button).on_hover_text(hint).clicked() {
+                        settings.style = style;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                row_label(ui, t!("drawing-tick-size"));
+                let shown = t!(
+                    "drawing-tick-size-value",
+                    size = format!("{:.1}", settings.size)
+                );
+                let response = fitted_slider(ui, &mut settings.size, TICK_SIZES, 0.1, shown)
+                    .interact(Sense::click())
+                    .on_hover_text(t!("drawing-tick-size-hint"));
+                if response.double_clicked() {
+                    settings.size = 1.0;
+                }
+            });
+            if let Some(color) = color_row(ui, t!("drawing-tick-color"), settings.color, true) {
+                settings.color = color;
+            }
+            ui.add_space(6.0);
+            ui.label(dim(t!("drawing-spacing")));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
+                for (ease, label, hint) in spacing::presets() {
+                    let on = spacing::same(&settings.spacing, &ease);
+                    let button = ToolButton::text(label).toggle(on);
+                    if ui.add(button).on_hover_text(hint).clicked() {
+                        settings.spacing = ease;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let mut ease: Ease = settings.spacing;
+            if self
+                .drawing
+                .graph
+                .ui(ui, &mut ease, settings.spaces, color32(drawing.color))
+            {
+                settings.spacing = ease;
+            }
+            ui.add_space(6.0);
+            // The frame in the viewer, counted from 1.
+            let here = match shown {
+                Shown::Frame(i) | Shown::Live(i) | Shown::Black(i) => i as u32 + 1,
+            };
+            ui.horizontal(|ui| {
+                let on = settings.first_frame.is_some();
+                let button = ToolButton::text(t!("drawing-frame-tick")).toggle(on);
+                if ui
+                    .add(button)
+                    .on_hover_text(t!("drawing-frame-tick-hint"))
+                    .clicked()
+                {
+                    settings.first_frame = if on { None } else { Some(here) };
+                }
+                if let Some(first) = &mut settings.first_frame {
+                    ui.label(dim(t!("drawing-first-frame")));
+                    ui.add_sized(
+                        COUNT_SIZE,
+                        egui::DragValue::new(first).range(1..=99_999).speed(0.1),
+                    )
+                    .on_hover_text(t!("drawing-first-frame-hint"));
+                    let button = ToolButton::text(t!("drawing-first-frame-here"));
+                    if ui
+                        .add(button)
+                        .on_hover_text(t!("drawing-first-frame-here-hint"))
+                        .clicked()
+                    {
+                        *first = here;
+                    }
+                }
+            });
+        }
+        if ticks != drawing.ticks
+            && let Some(drawing) = self
+                .drawings_mut(project, take)
+                .and_then(|d| d.get_mut(drawing.id))
+        {
+            drawing.ticks = ticks;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -426,7 +600,7 @@ mod tests {
                         .size_range(widths)
                         .frame(super::super::super::xsheet::xsheet_frame())
                         .show(ui, |ui| {
-                            tab.drawing_panel(ui, project, take);
+                            tab.drawing_panel(ui, project, take, Shown::Live(0));
                         })
                         .response
                         .rect
@@ -446,7 +620,8 @@ mod tests {
         let scene = project.add_scene("Scene").unwrap();
         let shot = project.add_shot(scene, "Shot").unwrap();
         let take = project.add_take(shot).unwrap();
-        // A curve, selected, so every part of the panel shows.
+        // A ticked curve marking a frame, selected, so every part of the
+        // panel shows.
         let curve = Drawing {
             id: 1,
             kind: Kind::Curve,
@@ -454,6 +629,11 @@ mod tests {
             width: 3.0,
             hidden: false,
             points: vec![[0.2, 0.7], [0.2, 0.1], [0.8, 0.1], [0.8, 0.7]],
+            ticks: Some(Ticks {
+                first_frame: Some(1),
+                numbers: true,
+                ..Ticks::default()
+            }),
         };
         let drawings = Drawings {
             hidden: false,

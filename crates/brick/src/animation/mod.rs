@@ -3,7 +3,7 @@
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
 //! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
 //! under the timeline, its reference video beside it (AU8-AU11), and
-//! reference drawings over the viewer (AT28-AT31, AT36).
+//! reference drawings over the viewer (AT28-AT34, AT36, AT37).
 
 use eframe::egui::{self, Pos2, Rect};
 
@@ -244,7 +244,7 @@ pub struct AnimationTab {
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
-    /// The drawings being drawn and changed (AT28-AT31, AT36).
+    /// The drawings being drawn and changed (AT28-AT34, AT36, AT37).
     drawing: DrawingView,
 }
 
@@ -563,7 +563,7 @@ impl AnimationTab {
                 }
                 match drawing {
                     Sidebar::Reference => self.reference_panel(ui, project, media, shown),
-                    Sidebar::Drawing => self.drawing_panel(ui, project, take),
+                    Sidebar::Drawing => self.drawing_panel(ui, project, take, shown),
                     _ => self.xsheet(ui, project, take, shown, errors),
                 }
             })
@@ -597,7 +597,7 @@ impl AnimationTab {
             .frame(viewer_frame())
             .show(ui, |ui| {
                 self.viewer(ui, project, take, cameras, playing);
-                self.drawing_overlay(ui, project, take, editing);
+                self.drawing_overlay(ui, project, take, shown, editing);
             });
         self.save_drawings(&ctx, project, take, errors);
         // The reference video in a window of its own (AU11).

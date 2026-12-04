@@ -1,5 +1,5 @@
 //! A shot's reference drawings, drawn over the Animation tab's viewer and
-//! saved in `drawings.conf` beside `shot.conf` (AT29-AT31, P12).
+//! saved in `drawings.conf` beside `shot.conf` (AT29-AT36, P12).
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -12,6 +12,8 @@ pub type Point = [f32; 2];
 pub const MAX_WIDTH: f32 = 12.0;
 /// The thinnest a drawing's line can be, in points.
 pub const MIN_WIDTH: f32 = 1.0;
+/// The most spaces a path's ticks can have (AT32).
+pub const MAX_SPACES: u32 = 120;
 
 /// What a drawing is (AT29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +37,11 @@ impl Kind {
             Kind::Line => Some(2),
             Kind::Curve => Some(4),
         }
+    }
+
+    /// Whether a drawing of this kind is a path that can have ticks (AT32).
+    pub fn is_path(self) -> bool {
+        self != Kind::Stroke
     }
 }
 
@@ -68,10 +75,211 @@ impl Rgb {
     }
 }
 
+/// The velocity curve a path's ticks are spaced by (AT33): how far along
+/// the path, from 0 to 1, each moment from 0 to 1 is, as a cubic Bézier
+/// curve from (0, 0) to (1, 1) bent toward two handles, the way a timing
+/// curve is drawn. Written as `[x1, y1, x2, y2]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ease {
+    pub handles: [Point; 2],
+}
+
+impl Ease {
+    /// Even spacing, every tick as far from the next.
+    pub const EVEN: Ease = Ease::new(1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0);
+    /// Slow out of the first key: ticks close together at the start,
+    /// spreading out toward the end.
+    pub const SLOW_OUT: Ease = Ease::new(0.5, 0.0, 0.9, 0.7);
+    /// Slow into the last key: ticks spread out at the start, closing up
+    /// toward the end.
+    pub const SLOW_IN: Ease = Ease::new(0.1, 0.3, 0.5, 1.0);
+    /// Slow out of the first key and into the last.
+    pub const SLOW_IN_OUT: Ease = Ease::new(0.5, 0.0, 0.5, 1.0);
+
+    pub const fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Ease {
+        Ease {
+            handles: [[x1, y1], [x2, y2]],
+        }
+    }
+
+    /// With both handles inside the unit square, so the curve never runs
+    /// back in time or past either key.
+    pub fn clamped(self) -> Ease {
+        Ease {
+            handles: self.handles.map(|[x, y]| [clamp01(x), clamp01(y)]),
+        }
+    }
+
+    /// How far along the path, from 0 to 1, the moment `time` from 0 to 1
+    /// is.
+    pub fn distance(&self, time: f32) -> f32 {
+        let time = clamp01(time);
+        let [[x1, y1], [x2, y2]] = self.handles;
+        // The curve's x runs from 0 to 1 without turning back while the
+        // handles are in the unit square, so the parameter giving `time` is
+        // found by bisection, then sharpened by Newton's method.
+        let x = |t: f32| bezier(0.0, x1, x2, 1.0, t);
+        let (mut low, mut high) = (0.0f32, 1.0f32);
+        for _ in 0..24 {
+            let mid = (low + high) / 2.0;
+            if x(mid) < time {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let mut t = (low + high) / 2.0;
+        for _ in 0..3 {
+            let slope = bezier_slope(0.0, x1, x2, 1.0, t);
+            if slope.abs() < 1e-6 {
+                break;
+            }
+            t = clamp01(t - (x(t) - time) / slope);
+        }
+        bezier(0.0, y1, y2, 1.0, t)
+    }
+
+    /// How fast the path is covered at `time`, from 0 to 1: the velocity
+    /// curve, where 1 is the speed of even spacing.
+    pub fn velocity(&self, time: f32) -> f32 {
+        let step = 1e-3;
+        let (a, b) = (clamp01(time - step), clamp01(time + step));
+        if b <= a {
+            return 1.0;
+        }
+        (self.distance(b) - self.distance(a)) / (b - a)
+    }
+}
+
+impl Default for Ease {
+    fn default() -> Self {
+        Ease::EVEN
+    }
+}
+
+impl Serialize for Ease {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let [[x1, y1], [x2, y2]] = self.handles;
+        [x1, y1, x2, y2]
+            .map(|v| round(v, 1e3))
+            .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Ease {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let [x1, y1, x2, y2] = <[f32; 4]>::deserialize(deserializer)?;
+        Ok(Ease::new(x1, y1, x2, y2).clamped())
+    }
+}
+
+/// A point of a cubic Bézier curve with these coordinates at `t`.
+fn bezier(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    let u = 1.0 - t;
+    u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+}
+
+/// How fast `bezier` changes with `t`.
+fn bezier_slope(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    let u = 1.0 - t;
+    3.0 * u * u * (b - a) + 6.0 * u * t * (c - b) + 3.0 * t * t * (d - c)
+}
+
+fn clamp01(value: f32) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(0.0, 1.0)
+    }
+}
+
 /// `value` to the nearest `1 / scale`, as a 64 bit float so it is written
 /// with no more digits than that.
 fn round(value: f32, scale: f64) -> f64 {
     (f64::from(value) * scale).round() / scale
+}
+
+/// How a path's ticks are drawn (AT37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TickStyle {
+    /// Short lines across the path, the keys' longer.
+    #[default]
+    Lines,
+    /// Dots on the path, the keys' larger and ringed.
+    Dots,
+    /// Rings around each place on the path, like the outline of a ball at
+    /// each frame.
+    Rings,
+    /// An animator's spacing chart: ticks to one side of the path, the keys
+    /// circled.
+    Chart,
+}
+
+impl TickStyle {
+    pub const ALL: [TickStyle; 4] = [
+        TickStyle::Lines,
+        TickStyle::Dots,
+        TickStyle::Rings,
+        TickStyle::Chart,
+    ];
+}
+
+/// The smallest and largest ticks, as a share of their usual size (AT37).
+pub const TICK_SIZES: std::ops::RangeInclusive<f32> = 0.5..=3.0;
+
+fn is_one(value: &f32) -> bool {
+    *value == 1.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// Tick marks along a line or curve (AT32-AT34, AT37).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ticks {
+    /// The spaces between the ticks, one fewer than the ticks: the frames
+    /// the path takes from its first key to its last.
+    pub spaces: u32,
+    /// The velocity curve the ticks are spaced by (AT33).
+    #[serde(default)]
+    pub spacing: Ease,
+    /// Whether each tick is numbered.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub numbers: bool,
+    /// The frame, counted from 1, the first tick is for, when the tick of
+    /// the frame in the viewer is marked (AT34).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_frame: Option<u32>,
+    /// How the ticks are drawn (AT37).
+    #[serde(default, skip_serializing_if = "is_lines")]
+    pub style: TickStyle,
+    /// How large the ticks are, as a share of their usual size, within
+    /// `TICK_SIZES` (AT37).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub size: f32,
+    /// The ticks' color, or the line's when it has none of its own (AT37).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+}
+
+fn is_lines(style: &TickStyle) -> bool {
+    *style == TickStyle::Lines
+}
+
+impl Default for Ticks {
+    fn default() -> Self {
+        Self {
+            spaces: 8,
+            spacing: Ease::EVEN,
+            numbers: false,
+            first_frame: None,
+            style: TickStyle::Lines,
+            size: 1.0,
+            color: None,
+        }
+    }
 }
 
 /// One reference drawing (AT29).
@@ -89,6 +297,10 @@ pub struct Drawing {
     /// Its points, as `kind` says.
     #[serde(with = "points")]
     pub points: Vec<Point>,
+    /// Its ticks, for a line or curve that has them (AT32). Last, as a
+    /// TOML table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticks: Option<Ticks>,
 }
 
 impl Drawing {
@@ -155,6 +367,18 @@ impl Drawings {
             } else {
                 MIN_WIDTH
             };
+            if !drawing.kind.is_path() {
+                drawing.ticks = None;
+            }
+            if let Some(ticks) = &mut drawing.ticks {
+                ticks.spaces = ticks.spaces.clamp(1, MAX_SPACES);
+                ticks.first_frame = ticks.first_frame.map(|f| f.max(1));
+                ticks.size = if ticks.size.is_finite() {
+                    ticks.size.clamp(*TICK_SIZES.start(), *TICK_SIZES.end())
+                } else {
+                    1.0
+                };
+            }
         }
     }
 }
@@ -189,6 +413,15 @@ mod tests {
             width: 2.0,
             hidden: false,
             points: vec![[0.1, 0.2], [0.123_456_7, 0.9]],
+            ticks: Some(Ticks {
+                spaces: 6,
+                spacing: Ease::SLOW_IN_OUT,
+                numbers: true,
+                first_frame: Some(12),
+                style: TickStyle::Rings,
+                size: 1.5,
+                color: Some(Rgb([255, 255, 255])),
+            }),
         }
     }
 
@@ -204,9 +437,12 @@ mod tests {
         assert!(text.contains("kind = \"line\""), "{text}");
         // Five decimals are plenty.
         assert!(text.contains("0.12346"), "{text}");
+        assert!(text.contains("spacing = [0.5, 0.0, 0.5, 1.0]"), "{text}");
+        assert!(text.contains("style = \"rings\""), "{text}");
+        assert!(text.contains("color = \"#ffffff\""), "{text}");
         let read: Drawings = toml::from_str(&text).unwrap();
         assert_eq!(read.items.len(), 1);
-        assert_eq!(read.items[0].color, drawings.items[0].color);
+        assert_eq!(read.items[0].ticks, drawings.items[0].ticks);
         assert!((read.items[0].points[1][0] - 0.12346).abs() < 1e-6);
     }
 
@@ -216,6 +452,8 @@ mod tests {
         two.kind = Kind::Curve;
         let mut wide = line();
         wide.width = 400.0;
+        wide.ticks.as_mut().unwrap().spaces = 0;
+        wide.ticks.as_mut().unwrap().size = 40.0;
         let mut drawings = Drawings {
             hidden: false,
             items: vec![line(), two, wide],
@@ -226,7 +464,24 @@ mod tests {
         // Ids are made unique.
         assert_ne!(drawings.items[0].id, drawings.items[1].id);
         assert_eq!(drawings.items[1].width, MAX_WIDTH);
+        assert_eq!(drawings.items[1].ticks.as_ref().unwrap().spaces, 1);
+        assert_eq!(
+            drawings.items[1].ticks.as_ref().unwrap().size,
+            *TICK_SIZES.end()
+        );
         assert_eq!(drawings.next_id(), 3);
+    }
+
+    #[test]
+    fn plain_ticks_leave_their_look_out() {
+        let text = toml::to_string(&Ticks::default()).unwrap();
+        assert!(!text.contains("style"), "{text}");
+        assert!(!text.contains("size"), "{text}");
+        assert!(!text.contains("color"), "{text}");
+        let read: Ticks = toml::from_str("spaces = 4\n").unwrap();
+        assert_eq!(read.style, TickStyle::Lines);
+        assert_eq!(read.size, 1.0);
+        assert_eq!(read.color, None);
     }
 
     #[test]
@@ -235,5 +490,35 @@ mod tests {
         assert_eq!(Rgb::parse("00ff7f"), None);
         assert_eq!(Rgb::parse("#00ff7"), None);
         assert_eq!(Rgb::parse("#zzzzzz"), None);
+    }
+
+    #[test]
+    fn even_spacing_is_a_straight_line() {
+        for i in 0..=10 {
+            let t = i as f32 / 10.0;
+            assert!((Ease::EVEN.distance(t) - t).abs() < 1e-4, "{t}");
+            assert!((Ease::EVEN.velocity(t) - 1.0).abs() < 0.01, "{t}");
+        }
+    }
+
+    #[test]
+    fn slow_out_starts_slow_and_slow_in_ends_slow() {
+        let quarter = 0.25;
+        assert!(Ease::SLOW_OUT.distance(quarter) < quarter * 0.6);
+        assert!(Ease::SLOW_IN.distance(1.0 - quarter) > 1.0 - quarter * 0.6);
+        assert!(Ease::SLOW_IN_OUT.velocity(0.02) < 0.3);
+        assert!(Ease::SLOW_IN_OUT.velocity(0.98) < 0.3);
+        assert!(Ease::SLOW_IN_OUT.velocity(0.5) > 1.2);
+        // Every curve covers the whole path.
+        for ease in [Ease::EVEN, Ease::SLOW_OUT, Ease::SLOW_IN, Ease::SLOW_IN_OUT] {
+            assert!(ease.distance(0.0).abs() < 1e-4);
+            assert!((ease.distance(1.0) - 1.0).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn handles_are_kept_in_the_unit_square() {
+        let ease = Ease::new(-1.0, 2.0, 1.5, f32::NAN).clamped();
+        assert_eq!(ease.handles, [[0.0, 1.0], [1.0, 0.0]]);
     }
 }

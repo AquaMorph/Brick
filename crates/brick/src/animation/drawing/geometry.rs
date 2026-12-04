@@ -1,9 +1,9 @@
-//! Where a drawing's line runs on the screen, and what the pointer is over
-//! (AT29, AT30).
+//! Where a drawing's line runs on the screen, where its ticks go, and what
+//! the pointer is over (AT29, AT30, AT32).
 
 use eframe::egui::{Pos2, Rect, Vec2};
 
-use crate::project::{Kind, Point};
+use crate::project::{Kind, Point, Ticks};
 
 /// How many straight pieces a curve is drawn with.
 const CURVE_PIECES: usize = 64;
@@ -58,9 +58,96 @@ pub(super) fn line_points(kind: Kind, points: &[Pos2]) -> Vec<Pos2> {
     }
 }
 
-/// How long the line through `points` is.
-pub(super) fn length(points: &[Pos2]) -> f32 {
-    points.windows(2).map(|w| w[0].distance(w[1])).sum()
+/// A line through points, measured along its length.
+pub(super) struct Path {
+    points: Vec<Pos2>,
+    /// How far along the line each point is.
+    lengths: Vec<f32>,
+}
+
+impl Path {
+    pub fn new(points: Vec<Pos2>) -> Path {
+        let mut lengths = Vec::with_capacity(points.len());
+        let mut total = 0.0;
+        for (i, point) in points.iter().enumerate() {
+            if i > 0 {
+                total += point.distance(points[i - 1]);
+            }
+            lengths.push(total);
+        }
+        Path { points, lengths }
+    }
+
+    pub fn length(&self) -> f32 {
+        self.lengths.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `distance` along the line, and the way the line runs
+    /// there.
+    pub fn at(&self, distance: f32) -> Option<(Pos2, Vec2)> {
+        let first = *self.points.first()?;
+        if self.points.len() < 2 {
+            return Some((first, Vec2::X));
+        }
+        let distance = distance.clamp(0.0, self.length());
+        let piece = self
+            .lengths
+            .partition_point(|&l| l < distance)
+            .clamp(1, self.points.len() - 1);
+        let (a, b) = (self.points[piece - 1], self.points[piece]);
+        let span = self.lengths[piece] - self.lengths[piece - 1];
+        let t = if span > 0.0 {
+            (distance - self.lengths[piece - 1]) / span
+        } else {
+            0.0
+        };
+        let direction = self.direction(piece);
+        Some((a + (b - a) * t, direction))
+    }
+
+    /// The way the line runs along the piece ending at point `piece`, or
+    /// the nearest piece that has a length.
+    fn direction(&self, piece: usize) -> Vec2 {
+        let pieces = 1..self.points.len();
+        let nearest = std::iter::once(piece)
+            .chain((1..self.points.len()).flat_map(|d| [piece + d, piece.wrapping_sub(d)]))
+            .filter(|p| pieces.contains(p))
+            .find(|&p| self.points[p] != self.points[p - 1]);
+        nearest.map_or(Vec2::X, |p| {
+            (self.points[p] - self.points[p - 1]).normalized()
+        })
+    }
+}
+
+/// A tick mark along a path (AT32).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Tick {
+    pub at: Pos2,
+    /// Across the path, the way the tick is drawn.
+    pub across: Vec2,
+    /// Which tick it is, from 0 at the first key.
+    pub index: usize,
+    /// Whether it is a key at either end.
+    pub key: bool,
+}
+
+/// The ticks along `path`, spaced by the velocity curve of `ticks` (AT32,
+/// AT33).
+pub(super) fn ticks(path: &Path, ticks: &Ticks) -> Vec<Tick> {
+    let spaces = ticks.spaces.max(1) as usize;
+    let length = path.length();
+    (0..=spaces)
+        .filter_map(|index| {
+            let time = index as f32 / spaces as f32;
+            let (at, along) = path.at(ticks.spacing.distance(time) * length)?;
+            Some(Tick {
+                at,
+                across: along.rot90(),
+                index,
+                key: index == 0 || index == spaces,
+            })
+        })
+        .collect()
 }
 
 /// How far `pos` is from the nearest point of the line through `points`.
@@ -109,6 +196,7 @@ pub(super) fn straight_curve(from: Point, to: Point) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Ease;
 
     #[test]
     fn placement_goes_to_the_screen_and_back() {
@@ -122,6 +210,59 @@ mod tests {
         let back = placement.to_picture(Pos2::new(300.0, 200.0));
         let again = placement.to_screen(back);
         assert!(again.distance(Pos2::new(300.0, 200.0)) < 1e-3);
+    }
+
+    #[test]
+    fn evenly_spaced_ticks_split_the_line_evenly() {
+        let path = Path::new(vec![Pos2::ZERO, Pos2::new(100.0, 0.0)]);
+        let even = Ticks {
+            spaces: 4,
+            ..Ticks::default()
+        };
+        let found = ticks(&path, &even);
+        let xs: Vec<f32> = found.iter().map(|t| t.at.x.round()).collect();
+        assert_eq!(xs, [0.0, 25.0, 50.0, 75.0, 100.0]);
+        assert!(found[0].key && found[4].key && !found[2].key);
+        // Across a line running right is up or down.
+        assert!(found[1].across.x.abs() < 1e-6);
+    }
+
+    #[test]
+    fn eased_ticks_close_up_toward_a_slow_key() {
+        let path = Path::new(vec![Pos2::ZERO, Pos2::new(100.0, 0.0)]);
+        let slow_in = Ticks {
+            spaces: 6,
+            spacing: Ease::SLOW_IN,
+            ..Ticks::default()
+        };
+        let xs: Vec<f32> = ticks(&path, &slow_in).iter().map(|t| t.at.x).collect();
+        let gaps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps[0] > gaps[5] * 2.0, "{gaps:?}");
+        assert!((xs[6] - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn ticks_follow_a_curve_by_its_length() {
+        let curve = line_points(
+            Kind::Curve,
+            &[
+                Pos2::ZERO,
+                Pos2::new(0.0, 100.0),
+                Pos2::new(100.0, 100.0),
+                Pos2::new(100.0, 0.0),
+            ],
+        );
+        let path = Path::new(curve);
+        let found = ticks(
+            &path,
+            &Ticks {
+                spaces: 2,
+                ..Ticks::default()
+            },
+        );
+        // Halfway along a curve this shape is its middle, at the top.
+        assert!((found[1].at.x - 50.0).abs() < 0.5, "{:?}", found[1]);
+        assert!((found[1].at.y - 75.0).abs() < 0.5, "{:?}", found[1]);
     }
 
     #[test]

@@ -93,6 +93,8 @@ pub enum Icon {
     Line,
     /// A curve bent toward two handles, for drawing curves (AT29).
     Curve,
+    /// A line crossed by ticks, for a path's tick marks (AT32).
+    Ticks,
     /// An open eye, for what is shown.
     Eye,
     /// An eye struck through, for what is hidden.
@@ -439,6 +441,19 @@ impl Icon {
                 painter.add(Shape::line(points, stroke));
                 for end in [ends[0], ends[3]] {
                     painter.circle_filled(end, side * 0.1, color);
+                }
+            }
+            Icon::Ticks => {
+                painter.line_segment([p(-0.44, 0.0), p(0.44, 0.0)], stroke);
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                for (x, reach) in [
+                    (-0.4, 0.32),
+                    (-0.12, 0.18),
+                    (0.08, 0.18),
+                    (0.22, 0.18),
+                    (0.4, 0.32),
+                ] {
+                    painter.line_segment([p(x, -reach), p(x, reach)], thin);
                 }
             }
             Icon::Eye | Icon::EyeClosed => {
