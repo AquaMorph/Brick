@@ -105,6 +105,20 @@ impl Path {
         Some((a + (b - a) * t, direction))
     }
 
+    /// How far along the line the point of it nearest `pos` is.
+    pub fn along(&self, pos: Pos2) -> f32 {
+        let mut nearest = (f32::INFINITY, 0.0);
+        for (i, piece) in self.points.windows(2).enumerate() {
+            let t = nearest_on_piece(piece[0], piece[1], pos);
+            let away = piece[0].lerp(piece[1], t).distance(pos);
+            if away < nearest.0 {
+                let span = self.lengths[i + 1] - self.lengths[i];
+                nearest = (away, self.lengths[i] + span * t);
+            }
+        }
+        nearest.1
+    }
+
     /// The way the line runs along the piece ending at point `piece`, or
     /// the nearest piece that has a length.
     fn direction(&self, piece: usize) -> Vec2 {
@@ -171,13 +185,18 @@ pub(super) fn distance_to(points: &[Pos2], pos: Pos2) -> f32 {
 }
 
 fn distance_to_piece(a: Pos2, b: Pos2, pos: Pos2) -> f32 {
+    a.lerp(b, nearest_on_piece(a, b, pos)).distance(pos)
+}
+
+/// How far, from 0 at `a` to 1 at `b`, the point of the line between them
+/// nearest `pos` is.
+fn nearest_on_piece(a: Pos2, b: Pos2, pos: Pos2) -> f32 {
     let ab = b - a;
     let length = ab.length_sq();
     if length <= f32::EPSILON {
-        return a.distance(pos);
+        return 0.0;
     }
-    let t = ((pos - a).dot(ab) / length).clamp(0.0, 1.0);
-    (a + ab * t).distance(pos)
+    ((pos - a).dot(ab) / length).clamp(0.0, 1.0)
 }
 
 /// `to` turned about `from` to the nearest multiple of 15 degrees, for a
@@ -295,6 +314,18 @@ mod tests {
         // Halfway along a curve this shape is its middle, at the top.
         assert!((found[1].at.x - 50.0).abs() < 0.5, "{:?}", found[1]);
         assert!((found[1].at.y - 75.0).abs() < 0.5, "{:?}", found[1]);
+    }
+
+    #[test]
+    fn a_point_beside_a_path_is_as_far_along_as_its_nearest_point() {
+        let path = Path::new(vec![
+            Pos2::new(0.0, 0.0),
+            Pos2::new(10.0, 0.0),
+            Pos2::new(10.0, 10.0),
+        ]);
+        assert_eq!(path.along(Pos2::new(4.0, 3.0)), 4.0);
+        assert_eq!(path.along(Pos2::new(13.0, 6.0)), 16.0);
+        assert_eq!(path.along(Pos2::new(-5.0, -5.0)), 0.0);
     }
 
     #[test]

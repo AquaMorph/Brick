@@ -17,7 +17,7 @@ use eframe::egui::{
 
 use crate::camera::Frame;
 use crate::project::{
-    Anchor, Drawing, Drawings, Kind, Point, Preview, Project, Rgb, TakeId, TickStyle, Ticks,
+    Anchor, Drawing, Drawings, Ease, Kind, Point, Preview, Project, Rgb, TakeId, TickStyle, Ticks,
 };
 use crate::theme;
 
@@ -86,6 +86,13 @@ enum Gesture {
     },
     /// One of a drawing's points being moved.
     Handle { id: u32, index: usize },
+    /// A tick between a path's keys being moved along it, bending its
+    /// velocity curve from the one it had when the drag started (AT33).
+    Tick {
+        id: u32,
+        index: usize,
+        original: Ease,
+    },
 }
 
 /// What the viewer shows, for where a followed point is (AT35).
@@ -105,6 +112,9 @@ pub(super) struct DrawingView {
     width: f32,
     selected: Option<u32>,
     gesture: Option<Gesture>,
+    /// The tick of the selected drawing under the pointer, which a drag
+    /// moves along its path (AT33).
+    hovered_tick: Option<usize>,
     /// The shot's drawings as changed and not yet saved. They are saved,
     /// as one change to undo, once the pointer is let go (AT29, AT36).
     pending: Option<Drawings>,
@@ -133,6 +143,7 @@ impl Default for DrawingView {
             width: DEFAULT_WIDTH,
             selected: None,
             gesture: None,
+            hovered_tick: None,
             pending: None,
             picking: false,
             locating_shift: [0.0, 0.0],
@@ -431,6 +442,16 @@ impl AnimationTab {
         {
             let (offset, followed) = self.offset(drawing, take, &frames, showing);
             paint_handles(&mut shapes, placement, drawing, offset);
+            let held = match self.drawing.gesture {
+                Some(Gesture::Tick { id, index, .. }) if id == drawing.id => Some(index),
+                Some(_) => None,
+                None => self.drawing.hovered_tick,
+            };
+            if let Some(tick) =
+                held.and_then(|i| screen_ticks(placement, drawing, offset)?.1.get(i).copied())
+            {
+                paint_held_tick(&mut shapes, tick.at, drawing.width);
+            }
             if let Some(at) = followed {
                 paint_followed(&mut shapes, placement.to_screen(at.point), at.lost);
             }
@@ -503,6 +524,21 @@ impl AnimationTab {
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| (id, i))
         };
+        // A tick between the selected path's keys, which a drag moves
+        // along the path (AT33).
+        let tick_at = |tab: &mut Self, pos: Pos2| -> Option<(u32, usize)> {
+            let id = tab.drawing.selected?;
+            let drawing = drawings.get(id).filter(|d| !d.hidden && !drawings.hidden)?;
+            let (offset, _) = tab.offset(drawing, take, frames, showing);
+            let (_, ticks) = screen_ticks(placement, drawing, offset)?;
+            ticks
+                .iter()
+                .filter(|t| !t.key)
+                .map(|t| (t.index, t.at.distance(pos)))
+                .filter(|(_, d)| *d <= PICK_DISTANCE)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| (id, i))
+        };
         let drawing_at = |tab: &mut Self, pos: Pos2| -> Option<u32> {
             if drawings.hidden {
                 return None;
@@ -525,10 +561,15 @@ impl AnimationTab {
                 })
         };
 
+        self.drawing.hovered_tick = None;
         if let Some(pos) = hovered
             && self.drawing.gesture.is_none()
         {
-            let cursor = if handle_at(self, pos).is_some() {
+            let handle = handle_at(self, pos).is_some();
+            if !handle {
+                self.drawing.hovered_tick = tick_at(self, pos).map(|(_, i)| i);
+            }
+            let cursor = if handle || self.drawing.hovered_tick.is_some() {
                 egui::CursorIcon::Grab
             } else if self.drawing.tool == Tool::Select {
                 if drawing_at(self, pos).is_some() {
@@ -548,6 +589,14 @@ impl AnimationTab {
             let at = placement.to_picture(origin);
             if let Some((id, index)) = handle_at(self, origin) {
                 self.drawing.gesture = Some(Gesture::Handle { id, index });
+            } else if let Some((id, index)) = tick_at(self, origin)
+                && let Some(ticks) = drawings.get(id).and_then(|d| d.ticks.as_ref())
+            {
+                self.drawing.gesture = Some(Gesture::Tick {
+                    id,
+                    index,
+                    original: ticks.spacing,
+                });
             } else if self.drawing.tool == Tool::Select {
                 self.drawing.selected = drawing_at(self, origin);
                 if let Some(id) = self.drawing.selected
@@ -600,7 +649,8 @@ impl AnimationTab {
             let id = match gesture {
                 Gesture::Draw { id, .. }
                 | Gesture::Move { id, .. }
-                | Gesture::Handle { id, .. } => id,
+                | Gesture::Handle { id, .. }
+                | Gesture::Tick { id, .. } => id,
             };
             let offset = drawings
                 .get(id)
@@ -639,6 +689,19 @@ impl AnimationTab {
                 Gesture::Handle { index, .. } => {
                     if let Some(point) = drawing.points.get_mut(index) {
                         *point = sub(at, offset);
+                    }
+                }
+                Gesture::Tick {
+                    index, original, ..
+                } => {
+                    let path = screen_ticks(placement, drawing, offset).map(|(path, _)| path);
+                    if let Some(path) = path.filter(|p| p.length() > 0.0)
+                        && let Some(ticks) = drawing.ticks.as_mut()
+                    {
+                        let along = path.along(pos) / path.length();
+                        let along = if ticks.reversed { 1.0 - along } else { along };
+                        let time = index as f32 / ticks.spaces.max(1) as f32;
+                        ticks.spacing = original.through(time, along);
                     }
                 }
             }
@@ -746,6 +809,40 @@ impl AnimationTab {
             }
         }
     }
+}
+
+/// A path's line on the screen, and its ticks there, for a drawing that has
+/// ticks (AT32).
+fn screen_ticks(
+    placement: Placement,
+    drawing: &Drawing,
+    offset: Point,
+) -> Option<(Path, Vec<Tick>)> {
+    let settings = drawing.ticks.as_ref().filter(|_| drawing.kind.is_path())?;
+    let points: Vec<Pos2> = drawing
+        .points
+        .iter()
+        .map(|p| placement.to_screen(add(*p, offset)))
+        .collect();
+    let path = Path::new(line_points(drawing.kind, &points));
+    let ticks = ticks(&path, settings);
+    Some((path, ticks))
+}
+
+/// A ring around the tick under the pointer or being dragged, showing it
+/// can be moved along its path (AT33).
+fn paint_held_tick(shapes: &mut Vec<Shape>, at: Pos2, width: f32) {
+    let radius = HANDLE_SIZE + 2.0 + width / 2.0;
+    shapes.push(Shape::circle_stroke(
+        at,
+        radius,
+        Stroke::new(3.5, Color32::from_black_alpha(140)),
+    ));
+    shapes.push(Shape::circle_stroke(
+        at,
+        radius,
+        Stroke::new(1.5, Color32::WHITE),
+    ));
 }
 
 /// The points of a drawing that can be dragged: a line's ends, and a

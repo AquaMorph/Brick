@@ -139,6 +139,58 @@ impl Ease {
         bezier(0.0, y1, y2, 1.0, t)
     }
 
+    /// The curve nearest this one that puts the moment `time` at
+    /// `distance` along the path, or as near as a curve can (AT33), for a
+    /// tick dragged along its path. The handles' heights change more
+    /// readily than their times, so the other ticks move as little as they
+    /// can.
+    pub fn through(self, time: f32, distance: f32) -> Ease {
+        /// How readily each of `[x1, y1, x2, y2]` changes.
+        const WEIGHTS: [f32; 4] = [0.25, 1.0, 0.25, 1.0];
+        const STEP: f32 = 1e-3;
+        let distance = clamp01(distance);
+        let mut values = self.clamped().values();
+        for _ in 0..48 {
+            let at = Ease::from_values(values).distance(time);
+            let miss = distance - at;
+            if miss.abs() < 1e-4 {
+                break;
+            }
+            // How the distance at `time` changes with each value, and how
+            // far each may change: not past the edge of the unit square.
+            let mut gradient = [0.0; 4];
+            let mut weights = WEIGHTS;
+            for i in 0..4 {
+                let mut moved = values;
+                let step = if values[i] + STEP <= 1.0 { STEP } else { -STEP };
+                moved[i] += step;
+                gradient[i] = (Ease::from_values(moved).distance(time) - at) / step;
+                let outward = (values[i] <= 0.0 && gradient[i] * miss < 0.0)
+                    || (values[i] >= 1.0 && gradient[i] * miss > 0.0);
+                if outward {
+                    weights[i] = 0.0;
+                }
+            }
+            let scale: f32 = (0..4).map(|i| weights[i] * gradient[i] * gradient[i]).sum();
+            if scale < 1e-9 {
+                break;
+            }
+            for i in 0..4 {
+                values[i] = clamp01(values[i] + weights[i] * gradient[i] * miss / scale);
+            }
+        }
+        Ease::from_values(values)
+    }
+
+    fn values(self) -> [f32; 4] {
+        let [[x1, y1], [x2, y2]] = self.handles;
+        [x1, y1, x2, y2]
+    }
+
+    fn from_values([x1, y1, x2, y2]: [f32; 4]) -> Ease {
+        Ease::new(x1, y1, x2, y2)
+    }
+
     /// How fast the path is covered at `time`, from 0 to 1: the velocity
     /// curve, where 1 is the speed of even spacing.
     pub fn velocity(&self, time: f32) -> f32 {
@@ -582,6 +634,37 @@ mod tests {
             assert!(ease.distance(0.0).abs() < 1e-4);
             assert!((ease.distance(1.0) - 1.0).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn a_tick_dragged_along_its_path_bends_the_curve_through_it() {
+        for ease in [Ease::EVEN, Ease::SLOW_OUT, Ease::SLOW_IN_OUT] {
+            for (time, distance) in [(0.5, 0.3), (0.25, 0.05), (0.75, 0.95), (0.125, 0.4)] {
+                let bent = ease.through(time, distance);
+                assert!(
+                    (bent.distance(time) - distance).abs() < 2e-3,
+                    "{ease:?} {time} {distance}: {}",
+                    bent.distance(time)
+                );
+                // The ticks stay in order.
+                let ticks: Vec<f32> = (0..=8).map(|i| bent.distance(i as f32 / 8.0)).collect();
+                assert!(ticks.windows(2).all(|w| w[0] <= w[1] + 1e-4), "{ticks:?}");
+                assert_eq!(bent, bent.clamped());
+            }
+        }
+    }
+
+    #[test]
+    fn a_tick_left_where_it_is_leaves_the_curve() {
+        let ease = Ease::SLOW_IN;
+        assert_eq!(ease.through(0.5, ease.distance(0.5)), ease);
+    }
+
+    #[test]
+    fn a_tick_dragged_past_reach_goes_as_far_as_it_can() {
+        let bent = Ease::EVEN.through(0.5, 1.0);
+        assert!(bent.distance(0.5) > 0.9, "{}", bent.distance(0.5));
+        assert!((bent.distance(1.0) - 1.0).abs() < 1e-4);
     }
 
     #[test]
