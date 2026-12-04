@@ -97,6 +97,12 @@ pub enum Command {
     /// Undo or redo a change to the shot's audio (AU14).
     AudioUndo,
     AudioRedo,
+    /// Remove the selected sound, move it a frame earlier or later, or
+    /// deselect it (AU16).
+    AudioRemove,
+    AudioEarlier,
+    AudioLater,
+    AudioDeselect,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -124,7 +130,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 37] = [
+    pub const ALL: [Command; 41] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -143,6 +149,10 @@ impl Command {
         Command::AudioLast,
         Command::AudioUndo,
         Command::AudioRedo,
+        Command::AudioRemove,
+        Command::AudioEarlier,
+        Command::AudioLater,
+        Command::AudioDeselect,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -179,7 +189,11 @@ impl Command {
             | Command::AudioNext
             | Command::AudioLast
             | Command::AudioUndo
-            | Command::AudioRedo => Group::Audio,
+            | Command::AudioRedo
+            | Command::AudioRemove
+            | Command::AudioEarlier
+            | Command::AudioLater
+            | Command::AudioDeselect => Group::Audio,
             Command::CaptureTestShot => Group::Cinematography,
             _ => Group::Animation,
         }
@@ -203,6 +217,10 @@ impl Command {
             Command::AudioLast => t!("shortcut-audio-last"),
             Command::AudioUndo => t!("shortcut-undo"),
             Command::AudioRedo => t!("shortcut-redo"),
+            Command::AudioRemove => t!("shortcut-audio-remove"),
+            Command::AudioEarlier => t!("shortcut-audio-earlier"),
+            Command::AudioLater => t!("shortcut-audio-later"),
+            Command::AudioDeselect => t!("shortcut-audio-deselect"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -247,6 +265,10 @@ impl Command {
             Command::AudioLast => "audio-end",
             Command::AudioUndo => "audio-undo",
             Command::AudioRedo => "audio-redo",
+            Command::AudioRemove => "audio-remove",
+            Command::AudioEarlier => "audio-earlier",
+            Command::AudioLater => "audio-later",
+            Command::AudioDeselect => "audio-deselect",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -273,7 +295,12 @@ impl Command {
     pub fn repeats(self) -> bool {
         matches!(
             self,
-            Command::Previous | Command::Next | Command::AudioPrevious | Command::AudioNext
+            Command::Previous
+                | Command::Next
+                | Command::AudioPrevious
+                | Command::AudioNext
+                | Command::AudioEarlier
+                | Command::AudioLater
         )
     }
 
@@ -307,10 +334,13 @@ impl Command {
             Command::Last | Command::AudioLast => vec![key(Key::End)],
             Command::Live => vec![key(Key::Escape)],
             // The key labeled delete on a Mac keyboard is Backspace.
-            Command::Remove if cfg!(target_os = "macos") => {
+            Command::Remove | Command::AudioRemove if cfg!(target_os = "macos") => {
                 vec![key(Key::Delete), key(Key::Backspace)]
             }
-            Command::Remove => vec![key(Key::Delete)],
+            Command::Remove | Command::AudioRemove => vec![key(Key::Delete)],
+            Command::AudioEarlier => vec![key(Key::ArrowLeft).with_alt()],
+            Command::AudioLater => vec![key(Key::ArrowRight).with_alt()],
+            Command::AudioDeselect => vec![key(Key::Escape)],
             Command::Overlay => vec![key(Key::O)],
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
@@ -361,6 +391,11 @@ impl Shortcut {
 
     pub const fn with_shift(mut self) -> Self {
         self.shift = true;
+        self
+    }
+
+    pub const fn with_alt(mut self) -> Self {
+        self.alt = true;
         self
     }
 

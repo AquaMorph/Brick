@@ -380,8 +380,10 @@ impl AudioTab {
                 .shot(id)
                 .map_or(0, |shot| shot.xsheet().length() as usize),
         };
+        let mut changes = Vec::new();
         for command in commands {
             self.run(command, span);
+            self.edit_selected(command, &audio, &mut changes);
         }
         // Playback held by the playhead goes on once it is let go (AU13).
         if self.resume && !ui.input(|i| i.pointer.any_down()) {
@@ -390,7 +392,6 @@ impl AudioTab {
         }
         self.advance(ui.ctx(), fps);
 
-        let mut changes = Vec::new();
         egui::Panel::top("audio_toolbar")
             .frame(
                 egui::Frame::new()
@@ -633,6 +634,50 @@ impl AudioTab {
         self.resume = false;
         self.hear(to);
         self.reveal = true;
+    }
+
+    /// Runs a shortcut on the selected sound: removing it, moving it a
+    /// frame earlier or later, or deselecting it, which first cancels a
+    /// drag in progress (AU16).
+    fn edit_selected(&mut self, command: Command, audio: &ShotAudio, changes: &mut Vec<Change>) {
+        if command == Command::AudioDeselect {
+            if self.drag.take().is_none() {
+                self.selected = None;
+            }
+            return;
+        }
+        let by = match command {
+            Command::AudioEarlier => -1,
+            Command::AudioLater => 1,
+            Command::AudioRemove => 0,
+            _ => return,
+        };
+        let moved = |frame: i32| (frame + by).clamp(*FRAME_RANGE.start(), *FRAME_RANGE.end());
+        match (&self.selected, command) {
+            (Some(Item::Clip(file)), Command::AudioRemove) if audio.clip(file).is_some() => {
+                changes.push(Change::RemoveClip(file.clone()));
+            }
+            (Some(Item::Reference), Command::AudioRemove) if audio.reference.is_some() => {
+                changes.push(Change::RemoveReference);
+            }
+            (Some(Item::Clip(file)), _) => {
+                if let Some(clip) = audio.clip(file).cloned() {
+                    changes.push(Change::Clip(Clip {
+                        frame: moved(clip.frame),
+                        ..clip
+                    }));
+                }
+            }
+            (Some(Item::Reference), _) => {
+                if let Some(reference) = audio.reference.clone() {
+                    changes.push(Change::Reference(Reference {
+                        frame: moved(reference.frame),
+                        ..reference
+                    }));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Plays from the playhead to the end of the shot's audio, or stops.
@@ -1087,7 +1132,11 @@ impl AudioTab {
                     Vec2::new(0.0, BUTTON_HEIGHT),
                     true,
                 )
-                .on_hover_text(t!("audio-remove-hint"))
+                .on_hover_text(keymap::hint(
+                    ui.ctx(),
+                    Command::AudioRemove,
+                    t!("audio-remove-hint"),
+                ))
                 .clicked()
                 {
                     changes.push(Change::RemoveClip(clip.file));
@@ -1137,7 +1186,11 @@ impl AudioTab {
                     Vec2::new(0.0, BUTTON_HEIGHT),
                     true,
                 )
-                .on_hover_text(t!("audio-remove-hint"))
+                .on_hover_text(keymap::hint(
+                    ui.ctx(),
+                    Command::AudioRemove,
+                    t!("audio-remove-hint"),
+                ))
                 .clicked()
                 {
                     changes.push(Change::RemoveReference);
@@ -2396,6 +2449,53 @@ mod tests {
         frame(&mut tab, &mut media, &mut project);
         let cue = tab.cue().expect("plays");
         assert_eq!(cue.frames, 72);
+    }
+
+    #[test]
+    fn shortcuts_edit_the_selected_sound() {
+        let audio = with_clip(100);
+        let clip = || Item::Clip("line.wav".into());
+        let mut tab = AudioTab::default();
+        let mut changes = Vec::new();
+        // Nothing selected, nothing changes.
+        tab.edit_selected(Command::AudioLater, &audio, &mut changes);
+        assert!(changes.is_empty());
+        tab.selected = Some(clip());
+        tab.edit_selected(Command::AudioLater, &audio, &mut changes);
+        tab.edit_selected(Command::AudioEarlier, &audio, &mut changes);
+        tab.edit_selected(Command::AudioRemove, &audio, &mut changes);
+        assert!(matches!(&changes[0], Change::Clip(c) if c.frame == 2));
+        assert!(matches!(&changes[1], Change::Clip(c) if c.frame == 0));
+        assert!(matches!(&changes[2], Change::RemoveClip(f) if f == "line.wav"));
+        // Escape cancels a drag first, and deselects after.
+        tab.drag = Some(Drag {
+            item: clip(),
+            from: 1,
+            origin: 0.0,
+            to: 9,
+        });
+        tab.edit_selected(Command::AudioDeselect, &audio, &mut changes);
+        assert!(tab.drag.is_none());
+        assert_eq!(tab.selected, Some(clip()));
+        tab.edit_selected(Command::AudioDeselect, &audio, &mut changes);
+        assert_eq!(tab.selected, None);
+        assert_eq!(changes.len(), 3);
+    }
+
+    #[test]
+    fn moving_a_sound_takes_alt_with_the_arrow() {
+        let keymap = keymap::Keymap::default();
+        let audio = |command: Command| command.group() == Group::Audio;
+        let left = egui::Key::ArrowLeft;
+        assert_eq!(
+            keymap.find(keymap::Shortcut::key(left), audio),
+            Some(Command::AudioPrevious)
+        );
+        assert_eq!(
+            keymap.find(keymap::Shortcut::key(left).with_alt(), audio),
+            Some(Command::AudioEarlier)
+        );
+        assert!(Command::AudioLater.repeats());
     }
 
     #[test]

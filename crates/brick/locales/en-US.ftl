@@ -316,6 +316,10 @@ shortcut-mute = Mute or unmute the audio of playback
 shortcut-play-audio = Play / stop the shot's audio
 shortcut-audio-first = First frame
 shortcut-audio-last = End of the audio
+shortcut-audio-remove = Remove the selected sound
+shortcut-audio-earlier = Move the selected sound a frame earlier
+shortcut-audio-later = Move the selected sound a frame later
+shortcut-audio-deselect = Cancel a drag, or deselect the sound
 shortcut-undo = Undo
 shortcut-redo = Redo
 
@@ -832,7 +836,7 @@ error-drop-no-take = Make a take active on the Direct tab to add audio to its sh
 error-drop-not-audio = Not added: { $file } is not an audio file or a video.
 error-drop-videos = No video was added: a shot has one reference video, so drop one at a time.
 
-## Audio tab (AU1-AU15)
+## Audio tab (AU1-AU16)
 
 audio-no-take = Make a take active on the Direct tab to add audio to its shot.
 audio-empty = This shot has no audio yet. Add audio files to hear with the animation, and a reference video to animate to, or drop them here.
