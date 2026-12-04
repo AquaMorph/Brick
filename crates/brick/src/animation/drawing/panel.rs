@@ -616,6 +616,11 @@ impl AnimationTab {
                         if ui.add(button).on_hover_text(hint).clicked() {
                             self.drawing.tool = tool;
                             self.drawing.picking = false;
+                            // A drawing tool starts something new, so
+                            // nothing stays selected (AT30).
+                            if tool != Tool::Select {
+                                self.drawing.selected = None;
+                            }
                         }
                     }
                 });
