@@ -894,6 +894,38 @@ impl AnimationTab {
         {
             settings.reversed = !settings.reversed;
         }
+        // The frame in the viewer, counted from 1 (AT34).
+        let here = match shown {
+            Shown::Frame(i) | Shown::Live(i) | Shown::Black(i) => i as u32 + 1,
+        };
+        let on = settings.first_frame.is_some();
+        if switch_row(ui, t!("drawing-frame-tick"), on)
+            .on_hover_text(t!("drawing-frame-tick-hint"))
+            .clicked()
+        {
+            settings.first_frame = if on { None } else { Some(here) };
+        }
+        if let Some(first) = &mut settings.first_frame {
+            ui.horizontal(|ui| {
+                ui.set_min_height(BUTTON_HEIGHT);
+                ui.label(dim(t!("drawing-first-frame")));
+                ui.add_sized(
+                    COUNT_SIZE,
+                    egui::DragValue::new(first).range(1..=99_999).speed(0.1),
+                )
+                .on_hover_text(t!("drawing-first-frame-hint"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let button = ToolButton::text(t!("drawing-first-frame-here"));
+                    let at_here = *first == here;
+                    if boxed_button(ui, button, 0.0, !at_here)
+                        .on_hover_text(t!("drawing-first-frame-here-hint"))
+                        .clicked()
+                    {
+                        *first = here;
+                    }
+                });
+            });
+        }
         ui.add_space(6.0);
 
         // How the ticks look (AT37).
@@ -943,39 +975,6 @@ impl AnimationTab {
             Some(drawing.color),
         ) {
             settings.color = color;
-        }
-
-        // The frame in the viewer, counted from 1 (AT34).
-        let here = match shown {
-            Shown::Frame(i) | Shown::Live(i) | Shown::Black(i) => i as u32 + 1,
-        };
-        let on = settings.first_frame.is_some();
-        if switch_row(ui, t!("drawing-frame-tick"), on)
-            .on_hover_text(t!("drawing-frame-tick-hint"))
-            .clicked()
-        {
-            settings.first_frame = if on { None } else { Some(here) };
-        }
-        if let Some(first) = &mut settings.first_frame {
-            ui.horizontal(|ui| {
-                ui.set_min_height(BUTTON_HEIGHT);
-                ui.label(dim(t!("drawing-first-frame")));
-                ui.add_sized(
-                    COUNT_SIZE,
-                    egui::DragValue::new(first).range(1..=99_999).speed(0.1),
-                )
-                .on_hover_text(t!("drawing-first-frame-hint"));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = ToolButton::text(t!("drawing-first-frame-here"));
-                    let at_here = *first == here;
-                    if boxed_button(ui, button, 0.0, !at_here)
-                        .on_hover_text(t!("drawing-first-frame-here-hint"))
-                        .clicked()
-                    {
-                        *first = here;
-                    }
-                });
-            });
         }
 
         // The velocity curve the ticks are spaced by (AT33).
