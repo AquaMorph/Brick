@@ -64,6 +64,8 @@ const REFERENCE_DIR: &str = "reference";
 /// Where an audio file or video is copied while it is imported, before it
 /// joins its shot (AU2, AU4).
 const IMPORT_DIR: &str = "import";
+/// Where reference videos are kept as read, in the cache (P9).
+const REFERENCE_CACHE_DIR: &str = "reference";
 
 pub use copy::copy_project;
 
@@ -1149,6 +1151,12 @@ impl Project {
     /// it joins a shot (AU2, AU4). It is generated data (P9).
     pub fn import_dir(&self) -> PathBuf {
         self.root.join(CACHE_DIR).join(IMPORT_DIR)
+    }
+
+    /// Where reference videos are kept as read, so they are not read again
+    /// each time they are shown (AU4). It is generated data (P9).
+    pub fn reference_cache_dir(&self) -> PathBuf {
+        self.root.join(CACHE_DIR).join(REFERENCE_CACHE_DIR)
     }
 
     /// Where a shot keeps its audio file `file` (P16).

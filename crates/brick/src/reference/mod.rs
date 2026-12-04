@@ -12,6 +12,7 @@ mod reader;
 #[path = "native.rs"]
 mod reader;
 
+mod cache;
 mod view;
 
 use std::path::Path;
@@ -99,6 +100,30 @@ pub fn read(path: &Path, fps: u32, progress: &Progress) -> Result<Video, String>
         sampler.add(time, picture)?;
     }
     sampler.finish()
+}
+
+/// Reads the video at `path` as [`read`] does, unless it was read for
+/// `fps` before and kept in `cache_dir` (P9): then the kept pictures are
+/// used. A video read is kept there for next time; if keeping it fails,
+/// it is read again next time.
+pub fn read_cached(
+    path: &Path,
+    cache_dir: &Path,
+    fps: u32,
+    progress: &Progress,
+) -> Result<Video, String> {
+    let key = cache::Key::of(path, fps);
+    let file = key.as_ref().map(|key| key.file(cache_dir));
+    if let (Some(key), Some(file)) = (&key, &file)
+        && let Some(video) = cache::load(file, key)
+    {
+        return Ok(video);
+    }
+    let video = read(path, fps, progress)?;
+    if let (Some(key), Some(file)) = (&key, &file) {
+        let _ = cache::save(file, key, &video);
+    }
+    Ok(video)
 }
 
 /// Whether the video at `path` can be read: it opens and gives a picture.
@@ -353,6 +378,27 @@ mod tests {
         let progress = Progress::default();
         progress.cancel();
         assert!(read(&test_video("count.mp4"), 12, &progress).is_err());
+    }
+
+    #[test]
+    fn a_video_read_before_is_not_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        let cache_dir = dir.path().join("cache");
+        std::fs::write(&path, b"not a video").unwrap();
+        let progress = Progress::default();
+        assert!(read_cached(&path, &cache_dir, 12, &progress).is_err());
+
+        // What is kept is used without reading the video.
+        let key = cache::Key::of(&path, 12).unwrap();
+        let mut sampler = Sampler::new(12, 0);
+        sampler.add(ms(0), picture(100)).unwrap();
+        let kept = sampler.finish().unwrap();
+        cache::save(&key.file(&cache_dir), &key, &kept).unwrap();
+        let video = read_cached(&path, &cache_dir, 12, &progress).unwrap();
+        assert_eq!(levels(&video), [100]);
+        // But not for another frame rate.
+        assert!(read_cached(&path, &cache_dir, 24, &progress).is_err());
     }
 
     #[test]

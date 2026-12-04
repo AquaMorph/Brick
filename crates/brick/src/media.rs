@@ -334,6 +334,7 @@ impl ShotMedia {
             return;
         };
         let path = project.reference_path(id, &file);
+        let cache_dir = project.reference_cache_dir();
         let progress = Arc::new(Progress::default());
         self.video = Some(VideoJob {
             file: file.clone(),
@@ -344,7 +345,7 @@ impl ShotMedia {
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
         thread::spawn(move || {
-            let result = reference::read(&path, fps, &progress).map(Arc::new);
+            let result = reference::read_cached(&path, &cache_dir, fps, &progress).map(Arc::new);
             let _ = sender.send(Done::Video {
                 shot: key,
                 file,
