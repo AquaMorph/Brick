@@ -1,6 +1,6 @@
 //! The drawing panel beside the viewer: the tools, the color and width of
-//! lines, the shot's drawings, and the selected drawing's ticks and their
-//! spacing and look (AT28-AT34, AT37).
+//! lines, the shot's drawings, and the selected drawing's ticks, their
+//! spacing and look, and the point it follows (AT28-AT35, AT37).
 
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, StrokeKind, Vec2};
 
@@ -14,6 +14,7 @@ use crate::theme;
 
 use super::super::transport::{COUNT_SIZE, frame_count_value};
 use super::super::{AnimationTab, Shown};
+use super::follow::live_from;
 use super::{SWATCHES, Tool, color32, spacing};
 
 /// Side of a color swatch.
@@ -183,13 +184,15 @@ fn color_row(
 }
 
 impl AnimationTab {
-    /// The drawing panel (AT28-AT34, AT37).
+    /// The drawing panel (AT28-AT35). `live_ready` says whether live view
+    /// has a frame a point can be picked on.
     pub(in crate::animation) fn drawing_panel(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         take: TakeId,
         shown: Shown,
+        live_ready: bool,
     ) {
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
@@ -252,6 +255,8 @@ impl AnimationTab {
                             ui.add_space(4.0);
                             self.drawing_ticks(ui, project, take, &drawing, shown);
                         }
+                        ui.separator();
+                        self.drawing_follow(ui, project, take, &drawing, shown, live_ready);
                     }
                     None => {
                         ui.add(egui::Label::new(dim(t!("drawing-select-hint"))).wrap());
@@ -302,6 +307,7 @@ impl AnimationTab {
                     .toggle(on);
                 if ui.add(button).on_hover_text(hint).clicked() {
                     self.drawing.tool = tool;
+                    self.drawing.picking = false;
                 }
             }
         });
@@ -335,7 +341,7 @@ impl AnimationTab {
     }
 
     /// The shot's drawings, newest first as they are stacked, each with its
-    /// color and buttons to hide and remove it
+    /// color, whether it follows a point, and buttons to hide and remove it
     /// (AT29, AT30).
     fn drawing_list(&mut self, ui: &mut egui::Ui, project: &Project, take: TakeId) {
         let Some(drawings) = self.drawings(project, take).cloned() else {
@@ -385,7 +391,15 @@ impl AnimationTab {
                     );
                     let label_at =
                         egui::pos2(rect.left() + 26.0, rect.center().y - label.size().y / 2.0);
+                    let label_width = label.size().x;
                     painter.galley(label_at, label, text_color);
+                    if drawing.anchor(take.take).is_some() {
+                        let icon = egui::Rect::from_center_size(
+                            egui::pos2(label_at.x + label_width + 12.0, rect.center().y),
+                            Vec2::splat(14.0),
+                        );
+                        Icon::Target.paint(painter, icon, theme::text_dim());
+                    }
                     // The buttons at the row's right, over its click.
                     let buttons = egui::Rect::from_min_max(
                         egui::pos2(rect.right() - 2.0 * BUTTON_HEIGHT, rect.top()),
@@ -428,6 +442,7 @@ impl AnimationTab {
             }
         } else if let Some(id) = select {
             self.drawing.selected = Some(id);
+            self.drawing.picking = false;
             if let Some(drawing) = drawings.get(id) {
                 self.drawing.color = drawing.color;
                 self.drawing.width = drawing.width;
@@ -569,6 +584,91 @@ impl AnimationTab {
             drawing.ticks = ticks;
         }
     }
+
+    /// Whether the selected drawing follows a point, how following it is
+    /// going, and the buttons to pick the point and to stop (AT35).
+    fn drawing_follow(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        take: TakeId,
+        drawing: &Drawing,
+        shown: Shown,
+        live_ready: bool,
+    ) {
+        ui.label(dim(t!("drawing-follow")));
+        let frames = project.take(take).map_or(&[][..], |t| t.frames());
+        let point = self.capture_point(frames.len());
+        let anchor = drawing.anchor(take.take);
+        let (status, warning) = match anchor {
+            Some(anchor) => match frames.iter().position(|n| *n == anchor.frame) {
+                None => (t!("drawing-anchor-missing"), true),
+                Some(at) => {
+                    let follow = &self.drawing.follow;
+                    let mut distinct = frames.to_vec();
+                    distinct.dedup();
+                    let done = follow.done(drawing.id, &distinct);
+                    match follow.lost_at(drawing.id, frames) {
+                        Some(lost) => (t!("drawing-lost-at", frame = lost + 1), true),
+                        None if done < distinct.len() => (
+                            t!("drawing-following", done = done, total = distinct.len()),
+                            false,
+                        ),
+                        None => (t!("drawing-follows-from", frame = at + 1), false),
+                    }
+                }
+            },
+            None => match drawing.follow.first() {
+                Some(other) => (t!("drawing-follows-other-take", take = other.take), false),
+                None => (t!("drawing-follow-none"), false),
+            },
+        };
+        let text = if warning {
+            RichText::new(status).color(theme::brick_hover())
+        } else {
+            dim(status)
+        };
+        ui.add(egui::Label::new(text).wrap());
+        ui.add_space(4.0);
+        // A point is picked on a frame shown, or in live view once there is
+        // a frame before it to follow the point from.
+        let can_pick = self.playback.is_none()
+            && match shown {
+                Shown::Frame(_) => true,
+                Shown::Live(_) => live_ready && live_from(frames, point).is_some(),
+                Shown::Black(_) => false,
+            };
+        ui.horizontal(|ui| {
+            let picking = self.drawing.picking;
+            let (label, hint) = if picking {
+                (t!("drawing-pick-cancel"), t!("drawing-pick-cancel-hint"))
+            } else if can_pick {
+                (t!("drawing-pick"), t!("drawing-pick-hint"))
+            } else {
+                (t!("drawing-pick"), t!("drawing-pick-needs-frame"))
+            };
+            let button = ToolButton::icon_text(Icon::Target, label).toggle(picking);
+            let response = ui
+                .add_enabled(can_pick || picking, button)
+                .on_hover_text(hint.clone())
+                .on_disabled_hover_text(hint);
+            if response.clicked() {
+                self.drawing.picking = !picking;
+                self.drawing.follow.cancel_locating();
+            }
+            if anchor.is_some() {
+                let stop = ToolButton::text(t!("drawing-stop-follow"));
+                if ui
+                    .add(stop)
+                    .on_hover_text(t!("drawing-stop-follow-hint"))
+                    .clicked()
+                {
+                    self.drawing.picking = false;
+                    self.stop_following(project, take, drawing.id);
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -600,7 +700,7 @@ mod tests {
                         .size_range(widths)
                         .frame(super::super::super::xsheet::xsheet_frame())
                         .show(ui, |ui| {
-                            tab.drawing_panel(ui, project, take, Shown::Live(0));
+                            tab.drawing_panel(ui, project, take, Shown::Live(0), true);
                         })
                         .response
                         .rect
@@ -634,6 +734,7 @@ mod tests {
                 numbers: true,
                 ..Ticks::default()
             }),
+            follow: Vec::new(),
         };
         let drawings = Drawings {
             hidden: false,

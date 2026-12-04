@@ -99,6 +99,8 @@ pub enum Icon {
     Eye,
     /// An eye struck through, for what is hidden.
     EyeClosed,
+    /// A target, for a point of the picture a drawing follows (AT35).
+    Target,
     /// A cross, to remove something.
     Cross,
 }
@@ -472,6 +474,13 @@ impl Icon {
                 painter.circle_filled(center, side * 0.13, color);
                 if self == Icon::EyeClosed {
                     painter.line_segment([p(-0.38, 0.38), p(0.38, -0.38)], stroke);
+                }
+            }
+            Icon::Target => {
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                painter.circle_stroke(center, side * 0.28, thin);
+                for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    painter.line_segment([p(x * 0.12, y * 0.12), p(x * 0.46, y * 0.46)], thin);
                 }
             }
             Icon::Cross => {

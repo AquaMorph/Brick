@@ -282,6 +282,27 @@ impl Default for Ticks {
     }
 }
 
+/// Where a drawing follows a point of a take's picture from (AT35).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    /// The take it is followed in. Each take follows the point from a
+    /// frame of its own.
+    pub take: u32,
+    /// The image number (P5) of the frame the point was picked on.
+    pub frame: u32,
+    /// Where the point is on that frame.
+    #[serde(with = "point")]
+    pub point: Point,
+    /// How far the drawing is moved from where it is saved on that frame,
+    /// so picking the point never moves the drawing.
+    #[serde(default, skip_serializing_if = "is_origin", with = "point")]
+    pub shift: Point,
+}
+
+fn is_origin(point: &Point) -> bool {
+    *point == [0.0, 0.0]
+}
+
 /// One reference drawing (AT29).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Drawing {
@@ -297,13 +318,29 @@ pub struct Drawing {
     /// Its points, as `kind` says.
     #[serde(with = "points")]
     pub points: Vec<Point>,
-    /// Its ticks, for a line or curve that has them (AT32). Last, as a
-    /// TOML table.
+    /// Its ticks, for a line or curve that has them (AT32). A TOML table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticks: Option<Ticks>,
+    /// Where it follows a point from, in each take that follows one
+    /// (AT35). Last, as TOML tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow: Vec<Anchor>,
 }
 
 impl Drawing {
+    /// Where it follows a point from in `take`, if it does.
+    pub fn anchor(&self, take: u32) -> Option<&Anchor> {
+        self.follow.iter().find(|a| a.take == take)
+    }
+
+    /// Moves every point by `by`.
+    pub fn translate(&mut self, by: Point) {
+        for point in &mut self.points {
+            point[0] += by[0];
+            point[1] += by[1];
+        }
+    }
+
     /// Whether the drawing has the points its kind needs.
     fn is_valid(&self) -> bool {
         let finite = self.points.iter().flatten().all(|v| v.is_finite());
@@ -379,12 +416,29 @@ impl Drawings {
                     1.0
                 };
             }
+            let mut takes = std::collections::BTreeSet::new();
+            drawing.follow.retain(|a| {
+                a.point.iter().chain(&a.shift).all(|v| v.is_finite()) && takes.insert(a.take)
+            });
         }
     }
 }
 
-/// Points written with five decimals, a fraction of a pixel of even a 4K
+/// A point written with five decimals, a fraction of a pixel of even a 4K
 /// picture.
+mod point {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(point: &Point, serializer: S) -> Result<S::Ok, S::Error> {
+        point.map(|v| round(v, 1e5)).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Point, D::Error> {
+        <[f32; 2]>::deserialize(deserializer)
+    }
+}
+
+/// Points written as `point` writes each.
 mod points {
     use super::*;
 
@@ -422,6 +476,12 @@ mod tests {
                 size: 1.5,
                 color: Some(Rgb([255, 255, 255])),
             }),
+            follow: vec![Anchor {
+                take: 2,
+                frame: 7,
+                point: [0.5, 0.5],
+                shift: [0.0, 0.0],
+            }],
         }
     }
 
@@ -440,9 +500,11 @@ mod tests {
         assert!(text.contains("spacing = [0.5, 0.0, 0.5, 1.0]"), "{text}");
         assert!(text.contains("style = \"rings\""), "{text}");
         assert!(text.contains("color = \"#ffffff\""), "{text}");
+        assert!(!text.contains("shift"), "{text}");
         let read: Drawings = toml::from_str(&text).unwrap();
         assert_eq!(read.items.len(), 1);
         assert_eq!(read.items[0].ticks, drawings.items[0].ticks);
+        assert_eq!(read.items[0].follow[0].frame, 7);
         assert!((read.items[0].points[1][0] - 0.12346).abs() < 1e-6);
     }
 

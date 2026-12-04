@@ -42,6 +42,7 @@ mod script_view;
 mod settings;
 mod take_preview;
 mod theme;
+mod track;
 mod ui_scale;
 
 use std::path::PathBuf;

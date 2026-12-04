@@ -1151,12 +1151,19 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
                 size: 2.0,
                 color: Some(Rgb([255, 255, 255])),
             }),
+            follow: vec![Anchor {
+                take: 1,
+                frame: 4,
+                point: [0.5, 0.25],
+                shift: [0.0, 0.0],
+            }],
         }],
     };
     project.set_drawings(shot, drawings.clone()).unwrap();
     let text = fs::read_to_string(&conf).unwrap();
     assert!(text.contains("[[drawing]]"), "{text}");
     assert!(text.contains("[drawing.ticks]"), "{text}");
+    assert!(text.contains("[[drawing.follow]]"), "{text}");
     // `shot.conf` is left as it was.
     let shot_conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
     assert!(!fs::read_to_string(shot_conf).unwrap().contains("drawing"));

@@ -3,7 +3,7 @@
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
 //! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
 //! under the timeline, its reference video beside it (AU8-AU11), and
-//! reference drawings over the viewer (AT28-AT34, AT36, AT37).
+//! reference drawings over the viewer (AT28-AT36).
 
 use eframe::egui::{self, Pos2, Rect};
 
@@ -244,7 +244,8 @@ pub struct AnimationTab {
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
-    /// The drawings being drawn and changed (AT28-AT34, AT36, AT37).
+    /// The drawings being drawn and changed, and the points they follow
+    /// (AT28-AT36).
     drawing: DrawingView,
 }
 
@@ -461,6 +462,12 @@ impl AnimationTab {
         let fps = project.frame_rate().fps();
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
+        // Points drawings follow are followed into live view while it is
+        // shown (AT35).
+        let live = matches!(shown, Shown::Live(_))
+            .then(|| cameras.live_frame().cloned())
+            .flatten();
+        self.follow_drawings(&ctx, project, take, live.as_ref());
 
         // The timeline, its frame edit controls with it, slides away
         // entirely when collapsed (AT17).
@@ -563,7 +570,10 @@ impl AnimationTab {
                 }
                 match drawing {
                     Sidebar::Reference => self.reference_panel(ui, project, media, shown),
-                    Sidebar::Drawing => self.drawing_panel(ui, project, take, shown),
+                    Sidebar::Drawing => {
+                        let live_ready = cameras.live_frame().is_some();
+                        self.drawing_panel(ui, project, take, shown, live_ready);
+                    }
                     _ => self.xsheet(ui, project, take, shown, errors),
                 }
             })
@@ -597,7 +607,8 @@ impl AnimationTab {
             .frame(viewer_frame())
             .show(ui, |ui| {
                 self.viewer(ui, project, take, cameras, playing);
-                self.drawing_overlay(ui, project, take, shown, editing);
+                let live = cameras.live_frame().cloned();
+                self.drawing_overlay(ui, project, take, shown, live.as_ref(), editing);
             });
         self.save_drawings(&ctx, project, take, errors);
         // The reference video in a window of its own (AU11).

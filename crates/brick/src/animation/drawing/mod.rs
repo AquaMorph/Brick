@@ -1,18 +1,28 @@
 //! Reference drawings over the Animation tab's viewer: freehand strokes,
 //! straight lines, and curves, with tick marks spaced by a velocity curve,
-//! drawn with the drawing panel beside the viewer (AT28-AT34, AT36, AT37).
+//! drawn with the drawing panel beside the viewer, and following a point of
+//! the picture from frame to frame and in live view (AT28-AT36).
 
+mod follow;
 mod geometry;
 mod panel;
 mod spacing;
+
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 
-use crate::project::{Drawing, Drawings, Kind, Point, Project, Rgb, TakeId, TickStyle, Ticks};
+use crate::camera::Frame;
+use crate::project::{
+    Anchor, Drawing, Drawings, Kind, Point, Preview, Project, Rgb, TakeId, TickStyle, Ticks,
+};
+use crate::theme;
 
 use super::{AnimationTab, Shown};
+use follow::{Follow, Followed, live_from};
 pub(super) use geometry::Placement;
 use geometry::{Path, Tick, distance_to, line_points, snap_angle, straight_curve, ticks};
 
@@ -78,6 +88,15 @@ enum Gesture {
     Handle { id: u32, index: usize },
 }
 
+/// What the viewer shows, for where a followed point is (AT35).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Showing {
+    /// A captured frame, by image number.
+    Frame(u32),
+    Live,
+    Nothing,
+}
+
 /// What the tab keeps about its drawings between frames.
 pub(super) struct DrawingView {
     tool: Tool,
@@ -89,6 +108,16 @@ pub(super) struct DrawingView {
     /// The shot's drawings as changed and not yet saved. They are saved,
     /// as one change to undo, once the pointer is let go (AT29, AT36).
     pending: Option<Drawings>,
+    /// Waiting for a click on the point the selected drawing is to follow
+    /// (AT35).
+    picking: bool,
+    /// How far the drawing being given a point to follow was moved when
+    /// the point was picked in live view, so it stays where it is.
+    locating_shift: Point,
+    follow: Follow,
+    /// How far each drawing was last drawn from where it is saved, kept
+    /// while the point it follows is still on its way to the frame shown.
+    drawn_offsets: HashMap<u32, Point>,
     graph: spacing::Graph,
     /// Where the viewer drew the picture this frame, and the place in its
     /// painting kept for the drawings, above the guides and below the tags
@@ -105,6 +134,10 @@ impl Default for DrawingView {
             selected: None,
             gesture: None,
             pending: None,
+            picking: false,
+            locating_shift: [0.0, 0.0],
+            follow: Follow::default(),
+            drawn_offsets: HashMap::new(),
             graph: spacing::Graph::default(),
             placed: std::cell::Cell::new(None),
         }
@@ -125,8 +158,8 @@ pub(super) fn color32(rgb: Rgb) -> Color32 {
 }
 
 impl DrawingView {
-    /// Forgets the drawings being changed, for example when another take
-    /// becomes active.
+    /// Forgets the drawings being changed and followed, for example when
+    /// another take becomes active.
     pub fn reset(&mut self) {
         *self = Self {
             tool: self.tool,
@@ -136,11 +169,14 @@ impl DrawingView {
         };
     }
 
-    /// Stops a drag under way, leaving the drawings as they were before it.
+    /// Stops a drag under way and picking a point, leaving the drawings as
+    /// they were before it.
     pub fn cancel(&mut self) {
         if self.gesture.take().is_some() {
             self.pending = None;
         }
+        self.picking = false;
+        self.follow.cancel_locating();
     }
 
     /// Whether a drawing is selected, for the Delete key (AT30).
@@ -160,6 +196,7 @@ impl DrawingView {
     pub fn changed_to(&mut self, drawings: &Drawings) {
         self.pending = None;
         self.gesture = None;
+        self.picking = false;
         if self.selected.is_some_and(|id| drawings.get(id).is_none()) {
             self.selected = None;
         }
@@ -184,6 +221,54 @@ impl AnimationTab {
             self.drawing.pending = Some(saved);
         }
         self.drawing.pending.as_mut()
+    }
+
+    /// Follows the points the shot's drawings follow (AT35), and takes a
+    /// point picked in live view once it is found on the frame before the
+    /// capture point.
+    pub(super) fn follow_drawings(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        take: TakeId,
+        live: Option<&Arc<Frame>>,
+    ) {
+        let point = self.capture_point(super::frame_count(project, take));
+        let items = self
+            .drawings(project, take)
+            .map(|d| d.items.clone())
+            .unwrap_or_default();
+        self.drawing
+            .follow
+            .update(ctx, project, take, &items, point, live);
+        if let Some((located, found)) = self.drawing.follow.take_located() {
+            let shift = self.drawing.locating_shift;
+            let anchor = match found {
+                // So the drawing stays where it is in live view, where the
+                // point is where it was picked.
+                Some(on) => Anchor {
+                    take: take.take,
+                    frame: located.on,
+                    point: on,
+                    shift: sub(shift, sub(located.picked, on)),
+                },
+                // Not found on the frame before: followed from where it was
+                // picked.
+                None => Anchor {
+                    take: take.take,
+                    frame: located.on,
+                    point: located.picked,
+                    shift,
+                },
+            };
+            if let Some(drawing) = self
+                .drawings_mut(project, take)
+                .and_then(|d| d.get_mut(located.drawing))
+            {
+                drawing.follow.retain(|a| a.take != take.take);
+                drawing.follow.push(anchor);
+            }
+        }
     }
 
     /// Saves the drawings changed, as one change to undo, once nothing is
@@ -224,17 +309,73 @@ impl AnimationTab {
         }
         if self.drawing.selected == Some(id) {
             self.drawing.selected = None;
+            self.drawing.picking = false;
         }
     }
 
+    /// What the viewer shows, for where a followed point is.
+    fn showing(&self, project: &Project, take: TakeId, shown: Shown) -> Showing {
+        let frames = project.take(take).map_or(&[][..], |t| t.frames());
+        match shown {
+            Shown::Frame(index) => frames
+                .get(index)
+                .map_or(Showing::Nothing, |n| Showing::Frame(*n)),
+            Shown::Live(_) => Showing::Live,
+            // The black frame shows the drawings where the frame before it
+            // had them.
+            Shown::Black(index) => index
+                .checked_sub(1)
+                .and_then(|i| frames.get(i))
+                .map_or(Showing::Nothing, |n| Showing::Frame(*n)),
+        }
+    }
+
+    /// How far `drawing` is shown from where it is saved, while it follows
+    /// a point in the active take, and where the point is (AT35).
+    fn offset(
+        &mut self,
+        drawing: &Drawing,
+        take: TakeId,
+        frames: &[u32],
+        showing: Showing,
+    ) -> (Point, Option<Followed>) {
+        let Some(anchor) = drawing.anchor(take.take) else {
+            return ([0.0, 0.0], None);
+        };
+        let point = self.capture_point(frames.len());
+        let follow = &self.drawing.follow;
+        let followed = match showing {
+            Showing::Frame(number) => follow.on_frame(drawing.id, number),
+            Showing::Live => follow
+                .in_live_view(drawing.id)
+                .or_else(|| live_from(frames, point).and_then(|n| follow.on_frame(drawing.id, n))),
+            Showing::Nothing => None,
+        };
+        let offset = match followed {
+            Some(at) => {
+                let offset = add(sub(at.point, anchor.point), anchor.shift);
+                self.drawing.drawn_offsets.insert(drawing.id, offset);
+                offset
+            }
+            None => self
+                .drawing
+                .drawn_offsets
+                .get(&drawing.id)
+                .copied()
+                .unwrap_or(anchor.shift),
+        };
+        (offset, followed)
+    }
+
     /// Draws the shot's drawings over the picture in the viewer, and, while
-    /// `editing`, draws and changes them with the pointer (AT29-AT34).
+    /// `editing`, draws and changes them with the pointer (AT29-AT35).
     pub(super) fn drawing_overlay(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         take: TakeId,
         shown: Shown,
+        live: Option<&Arc<Frame>>,
         editing: bool,
     ) {
         let Some((placement, slot)) = self.drawing.placed.take() else {
@@ -242,9 +383,14 @@ impl AnimationTab {
         };
         if !editing {
             self.drawing.gesture = None;
+            self.drawing.picking = false;
         }
+        let frames = project
+            .take(take)
+            .map_or_else(Vec::new, |t| t.frames().to_vec());
+        let showing = self.showing(project, take, shown);
         if editing {
-            self.edit_on_viewer(ui, project, take, placement);
+            self.edit_on_viewer(ui, project, take, &frames, placement, showing, live);
         }
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
@@ -258,28 +404,50 @@ impl AnimationTab {
         let mut shapes = Vec::new();
         if !drawings.hidden {
             for drawing in drawings.items.iter().filter(|d| !d.hidden) {
-                paint_drawing(&painter, &mut shapes, placement, drawing, frame_number);
+                let (offset, _) = self.offset(drawing, take, &frames, showing);
+                paint_drawing(
+                    &painter,
+                    &mut shapes,
+                    placement,
+                    drawing,
+                    offset,
+                    frame_number,
+                );
             }
         }
-        // The selected drawing's handles.
+        // The selected drawing's handles, and the point it follows.
         if editing
             && let Some(drawing) = self.drawing.selected.and_then(|id| drawings.get(id))
             && !drawing.hidden
             && !drawings.hidden
         {
-            paint_handles(&mut shapes, placement, drawing);
+            let (offset, followed) = self.offset(drawing, take, &frames, showing);
+            paint_handles(&mut shapes, placement, drawing, offset);
+            if let Some(at) = followed {
+                paint_followed(&mut shapes, placement.to_screen(at.point), at.lost);
+            }
         }
         painter.set(slot, Shape::Vec(shapes));
+        if editing && self.drawing.picking {
+            banner(&painter, placement.frame, &t!("drawing-tag-pick"));
+        } else if editing && self.drawing.follow.is_locating() {
+            banner(&painter, placement.frame, &t!("drawing-tag-locating"));
+        }
     }
 
     /// Draws and changes the drawings with the pointer on the viewer, as
-    /// the tool picked says (AT29, AT30).
+    /// the tool picked says (AT29, AT30), or picks the point a drawing
+    /// follows (AT35).
+    #[allow(clippy::too_many_arguments)]
     fn edit_on_viewer(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         take: TakeId,
+        frames: &[u32],
         placement: Placement,
+        showing: Showing,
+        live: Option<&Arc<Frame>>,
     ) {
         let id = egui::Id::unique("animation_drawing_overlay");
         let response = ui.interact(placement.frame, id, Sense::click_and_drag());
@@ -287,19 +455,47 @@ impl AnimationTab {
             return;
         };
         let hovered = response.hover_pos();
+        if self.drawing.picking {
+            if hovered.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if response.clicked()
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                self.pick_point(
+                    ui.ctx(),
+                    project,
+                    take,
+                    frames,
+                    placement.to_picture(pos),
+                    showing,
+                    live,
+                );
+            }
+            return;
+        }
+
         // What is under the pointer: a handle of the selected drawing, or
         // the topmost drawing shown.
-        let handle_at = |tab: &Self, pos: Pos2| -> Option<(u32, usize)> {
+        let handle_at = |tab: &mut Self, pos: Pos2| -> Option<(u32, usize)> {
             let id = tab.drawing.selected?;
             let drawing = drawings.get(id).filter(|d| !d.hidden && !drawings.hidden)?;
+            let (offset, _) = tab.offset(drawing, take, frames, showing);
             handles(drawing)
                 .into_iter()
-                .map(|i| (i, placement.to_screen(drawing.points[i]).distance(pos)))
+                .map(|i| {
+                    (
+                        i,
+                        placement
+                            .to_screen(add(drawing.points[i], offset))
+                            .distance(pos),
+                    )
+                })
                 .filter(|(_, d)| *d <= PICK_DISTANCE)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| (id, i))
         };
-        let drawing_at = |pos: Pos2| -> Option<u32> {
+        let drawing_at = |tab: &mut Self, pos: Pos2| -> Option<u32> {
             if drawings.hidden {
                 return None;
             }
@@ -309,10 +505,11 @@ impl AnimationTab {
                 .rev()
                 .filter(|d| !d.hidden)
                 .find_map(|drawing| {
+                    let (offset, _) = tab.offset(drawing, take, frames, showing);
                     let points: Vec<Pos2> = drawing
                         .points
                         .iter()
-                        .map(|p| placement.to_screen(*p))
+                        .map(|p| placement.to_screen(add(*p, offset)))
                         .collect();
                     let line = line_points(drawing.kind, &points);
                     let reach = PICK_DISTANCE + drawing.width / 2.0;
@@ -326,7 +523,7 @@ impl AnimationTab {
             let cursor = if handle_at(self, pos).is_some() {
                 egui::CursorIcon::Grab
             } else if self.drawing.tool == Tool::Select {
-                if drawing_at(pos).is_some() {
+                if drawing_at(self, pos).is_some() {
                     egui::CursorIcon::Move
                 } else {
                     egui::CursorIcon::Default
@@ -344,7 +541,7 @@ impl AnimationTab {
             if let Some((id, index)) = handle_at(self, origin) {
                 self.drawing.gesture = Some(Gesture::Handle { id, index });
             } else if self.drawing.tool == Tool::Select {
-                self.drawing.selected = drawing_at(origin);
+                self.drawing.selected = drawing_at(self, origin);
                 if let Some(id) = self.drawing.selected
                     && let Some(drawing) = drawings.get(id)
                 {
@@ -377,6 +574,7 @@ impl AnimationTab {
                         hidden: false,
                         points,
                         ticks: None,
+                        follow: Vec::new(),
                     });
                     // A new drawing shows, even with the others hidden.
                     drawings.hidden = false;
@@ -396,6 +594,9 @@ impl AnimationTab {
                 | Gesture::Move { id, .. }
                 | Gesture::Handle { id, .. } => id,
             };
+            let offset = drawings
+                .get(id)
+                .map_or([0.0, 0.0], |d| self.offset(d, take, frames, showing).0);
             let at = placement.to_picture(pos);
             let Some(drawing) = self.drawings_mut(project, take).and_then(|d| d.get_mut(id)) else {
                 self.drawing.gesture = None;
@@ -429,7 +630,7 @@ impl AnimationTab {
                 }
                 Gesture::Handle { index, .. } => {
                     if let Some(point) = drawing.points.get_mut(index) {
-                        *point = at;
+                        *point = sub(at, offset);
                     }
                 }
             }
@@ -459,10 +660,81 @@ impl AnimationTab {
         if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            self.drawing.selected = drawing_at(pos);
+            self.drawing.selected = drawing_at(self, pos);
             if let Some(drawing) = self.drawing.selected.and_then(|id| drawings.get(id)) {
                 self.drawing.color = drawing.color;
                 self.drawing.width = drawing.width;
+            }
+        }
+    }
+
+    /// Makes the selected drawing follow the point picked at `at` on the
+    /// picture (AT35). On a captured frame it is followed from there. In
+    /// live view it is first found on the frame before the capture point,
+    /// as live view itself is never kept, and followed from there.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_point(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        take: TakeId,
+        frames: &[u32],
+        at: Point,
+        showing: Showing,
+        live: Option<&Arc<Frame>>,
+    ) {
+        self.drawing.picking = false;
+        let Some(id) = self.drawing.selected else {
+            return;
+        };
+        let Some(drawing) = self
+            .drawings(project, take)
+            .and_then(|d| d.get(id))
+            .cloned()
+        else {
+            return;
+        };
+        // Picking never moves the drawing.
+        let (shift, _) = self.offset(&drawing, take, frames, showing);
+        match showing {
+            Showing::Frame(number) => {
+                if let Some(drawing) = self.drawings_mut(project, take).and_then(|d| d.get_mut(id))
+                {
+                    drawing.follow.retain(|a| a.take != take.take);
+                    drawing.follow.push(Anchor {
+                        take: take.take,
+                        frame: number,
+                        point: at,
+                        shift,
+                    });
+                }
+            }
+            Showing::Live => {
+                let point = self.capture_point(frames.len());
+                if let (Some(on), Some(frame)) = (live_from(frames, point), live) {
+                    self.drawing.locating_shift = shift;
+                    let path = project.frame_path(take, on, Preview::Low);
+                    self.drawing.follow.locate(ctx, id, frame, at, (on, path));
+                }
+            }
+            Showing::Nothing => {}
+        }
+    }
+
+    /// Stops the selected drawing following a point in the active take,
+    /// leaving it where it is shown now (AT35).
+    pub(super) fn stop_following(&mut self, project: &Project, take: TakeId, id: u32) {
+        let drawn = self.drawing.drawn_offsets.remove(&id);
+        if let Some(drawing) = self.drawings_mut(project, take).and_then(|d| d.get_mut(id))
+            && let Some(anchor) = drawing.anchor(take.take)
+        {
+            // Where it is shown in this take becomes where it is saved, and
+            // the other takes it follows a point in are left as they are.
+            let offset = drawn.unwrap_or(anchor.shift);
+            drawing.follow.retain(|a| a.take != take.take);
+            drawing.translate(offset);
+            for other in &mut drawing.follow {
+                other.shift = sub(other.shift, offset);
             }
         }
     }
@@ -485,13 +757,14 @@ fn paint_drawing(
     shapes: &mut Vec<Shape>,
     placement: Placement,
     drawing: &Drawing,
+    offset: Point,
     frame_number: Option<u32>,
 ) {
     let color = color32(drawing.color);
     let points: Vec<Pos2> = drawing
         .points
         .iter()
-        .map(|p| placement.to_screen(*p))
+        .map(|p| placement.to_screen(add(*p, offset)))
         .collect();
     let line = line_points(drawing.kind, &points);
     shapes.push(Shape::line(
@@ -651,11 +924,11 @@ fn paint_tick(
 /// The selected drawing's handles (AT30): squares at a line's or curve's
 /// ends, circles at a curve's handles joined to its ends, and a dashed box
 /// around a freehand stroke.
-fn paint_handles(shapes: &mut Vec<Shape>, placement: Placement, drawing: &Drawing) {
+fn paint_handles(shapes: &mut Vec<Shape>, placement: Placement, drawing: &Drawing, offset: Point) {
     let points: Vec<Pos2> = drawing
         .points
         .iter()
-        .map(|p| placement.to_screen(*p))
+        .map(|p| placement.to_screen(add(*p, offset)))
         .collect();
     let outline = Stroke::new(1.5, Color32::BLACK);
     let fill = Color32::WHITE;
@@ -697,4 +970,40 @@ fn paint_handles(shapes: &mut Vec<Shape>, placement: Placement, drawing: &Drawin
             ));
         }
     }
+}
+
+/// The point a drawing follows, as a target, red where it was lost
+/// (AT35).
+fn paint_followed(shapes: &mut Vec<Shape>, at: Pos2, lost: bool) {
+    let color = if lost {
+        Color32::from_rgb(0xff, 0x45, 0x3a)
+    } else {
+        Color32::WHITE
+    };
+    let edge = Stroke::new(3.0, Color32::from_black_alpha(140));
+    let stroke = Stroke::new(1.5, color);
+    for s in [edge, stroke] {
+        shapes.push(Shape::circle_stroke(at, 7.0, s));
+        for direction in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+            shapes.push(Shape::line_segment(
+                [at + direction * 3.0, at + direction * 12.0],
+                s,
+            ));
+        }
+    }
+}
+
+/// A label along the bottom of the picture, saying what a click on it does.
+fn banner(painter: &egui::Painter, frame: Rect, text: &str) {
+    let galley =
+        painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), theme::ON_IMAGE);
+    let rect = Rect::from_min_size(
+        Pos2::new(
+            frame.left() + 8.0,
+            frame.bottom() - 8.0 - galley.size().y - 6.0,
+        ),
+        galley.size() + Vec2::new(12.0, 6.0),
+    );
+    painter.rect_filled(rect, 0.0, Color32::from_black_alpha(200));
+    painter.galley(rect.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
 }

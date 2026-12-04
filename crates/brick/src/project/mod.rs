@@ -28,8 +28,8 @@ use crate::guides::Guides;
 pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
 pub use disk::Usage;
 pub use drawings::{
-    Drawing, Drawings, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Point, Rgb, TICK_SIZES,
-    TickStyle, Ticks,
+    Anchor, Drawing, Drawings, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Point, Rgb,
+    TICK_SIZES, TickStyle, Ticks,
 };
 pub use writer::Waker;
 pub use xsheet::{Column, Titles, XSheet};
