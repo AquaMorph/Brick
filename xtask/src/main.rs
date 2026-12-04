@@ -26,6 +26,9 @@ tasks:
                        Rust version when its toolchain is installed.
   commit-msg FILE      Check the commit message in FILE against
                        docs/commits.md (B11). Run by the commit-msg hook.
+  commit-msg --range REVS
+                       Check the message of every commit in REVS, such as
+                       main..HEAD, merges aside (B11). Run by CI.
   cross                Lint the workspace for the other supported platforms,
                        as CI does (B3). Needs each target's standard library:
                        rustup target add x86_64-unknown-linux-gnu
@@ -67,6 +70,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["changelog"] => changelog::run(),
         ["check"] => check::run(),
+        ["commit-msg", "--range", range] => commit_msg::run_range(range),
         ["commit-msg", path] => commit_msg::run(path),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),

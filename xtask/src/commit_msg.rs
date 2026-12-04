@@ -1,4 +1,4 @@
-//! Checks commit messages against `docs/commits.md` (B11). Git runs
+//! Checks commit messages against the commit rules (B11). Git runs
 //! `cargo xtask commit-msg` from the `commit-msg` hook in `.githooks/`, which
 //! `cargo xtask hooks` turns on for a clone.
 
@@ -18,6 +18,22 @@ const MAX_SUBJECT: usize = 72;
 /// The most commas a subject's description may have, so it reads as a short
 /// changelog line rather than a list of changes.
 const MAX_COMMAS: usize = 1;
+
+/// Words a description may not start with: every commit adds or changes
+/// something, so they say nothing (B11).
+const FILLER: [&str; 12] = [
+    "add", "adds", "added", "adding", "change", "changes", "changed", "changing", "update",
+    "updates", "updated", "updating",
+];
+
+/// Top level folders of the repository, which start the path of a file in it.
+const FOLDERS: [&str; 5] = ["crates/", "docs/", "xtask/", ".github/", ".githooks/"];
+
+/// Extensions of the files the repository is made of. A subject names what a
+/// change does, never the files it touches, which git already records.
+const EXTENSIONS: [&str; 11] = [
+    "rs", "toml", "md", "ftl", "yml", "yaml", "lock", "sh", "wxs", "plist", "json",
+];
 
 /// Names that mark a trailer or attribution line as written for an AI
 /// assistant, compared in lower case.
@@ -50,7 +66,7 @@ pub fn install() -> Result<(), String> {
     if !status.success() {
         return Err(format!("git config failed with {status}"));
     }
-    println!("commit messages (docs/commits.md) and spelling (B13) are now checked");
+    println!("commit messages (B11) and spelling (B13) are now checked");
     Ok(())
 }
 
@@ -62,7 +78,7 @@ pub fn run(path: &str) -> Result<(), String> {
     if problems.is_empty() {
         return Ok(());
     }
-    let mut report = String::from("commit message does not follow docs/commits.md:");
+    let mut report = String::from("commit message breaks the commit rules (B11):");
     for problem in problems {
         report.push_str("\n  - ");
         report.push_str(&problem);
@@ -70,7 +86,7 @@ pub fn run(path: &str) -> Result<(), String> {
     Err(report)
 }
 
-/// The ways a commit message breaks the rules in `docs/commits.md`. Empty when
+/// The ways a commit message breaks the commit rules (B11). Empty when
 /// it follows them.
 fn check(message: &str) -> Vec<String> {
     let lines: Vec<&str> = message
@@ -102,6 +118,21 @@ fn check(message: &str) -> Vec<String> {
     }
     if lines.get(start + 1).is_some_and(|line| !line.is_empty()) {
         problems.push("leave a blank line between the subject and the body".into());
+    }
+    let body = has_body(&lines[start + 1..]);
+    if is_breaking(subject) && !body {
+        problems.push(
+            "a breaking change (`!`) needs a body saying what breaks and what the user has to do"
+                .into(),
+        );
+    }
+    // The spec holds the behavior and the diff the details, so only a
+    // breaking change says more than its subject. Dependabot writes its own.
+    let dependabot = lines
+        .iter()
+        .any(|line| line.to_lowercase() == "signed-off-by: dependabot[bot] <support@github.com>");
+    if !is_breaking(subject) && body && !dependabot {
+        problems.push("write the subject alone; only a breaking change (`!`) has a body".into());
     }
     problems.extend(ai_attribution(&lines));
     problems
@@ -162,7 +193,78 @@ fn check_subject(subject: &str) -> Vec<String> {
     if description.ends_with('.') {
         problems.push("the subject must not end with a period".into());
     }
+    let first = description.split_whitespace().next().unwrap_or_default();
+    if FILLER.contains(&first.to_lowercase().as_str()) {
+        problems.push(format!(
+            "start the description with what the change does, not `{first}`"
+        ));
+    }
+    for word in description.split_whitespace() {
+        if names_file(word) {
+            problems.push(format!(
+                "the subject names the file `{}`; say what the change does instead",
+                word.trim_matches(|c: char| "`'\"(),;:".contains(c))
+            ));
+        }
+    }
     problems
+}
+
+/// Whether a `type(scope)!: description` subject marks a breaking change.
+fn is_breaking(subject: &str) -> bool {
+    subject
+        .split_once(':')
+        .is_some_and(|(head, _)| head.ends_with('!'))
+}
+
+/// Whether the lines after the subject say anything, trailers aside.
+fn has_body(rest: &[&str]) -> bool {
+    rest.iter().any(|line| {
+        let lower = line.to_lowercase();
+        !line.trim().is_empty()
+            && !lower.starts_with("co-authored-by:")
+            && !lower.starts_with("signed-off-by:")
+    })
+}
+
+/// Whether `word` is the path or name of a file in the repository.
+fn names_file(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| "`'\"(),;:".contains(c));
+    if FOLDERS.iter().any(|folder| word.starts_with(folder)) {
+        return true;
+    }
+    word.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && EXTENSIONS.contains(&extension.to_lowercase().as_str())
+    })
+}
+
+/// Checks the message of every commit in `range`, such as `main..HEAD`,
+/// merges aside, so a commit made without the hook is still caught (B11).
+pub fn run_range(range: &str) -> Result<(), String> {
+    let root = workspace_root();
+    let listing = crate::spelling::git(&root, &["rev-list", "--no-merges", range])?;
+    let mut report = String::new();
+    for sha in String::from_utf8_lossy(&listing).split_whitespace() {
+        let message = crate::spelling::git(&root, &["log", "-1", "--format=%B", sha])?;
+        let message = String::from_utf8_lossy(&message);
+        let problems = check(&message);
+        if problems.is_empty() {
+            continue;
+        }
+        let subject = message.lines().next().unwrap_or_default();
+        report.push_str(&format!("\n{} {subject}", &sha[..sha.len().min(12)]));
+        for problem in problems {
+            report.push_str("\n  - ");
+            report.push_str(&problem);
+        }
+    }
+    if report.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "commit messages break the commit rules (B11):{report}"
+        ))
+    }
 }
 
 /// Lines crediting an AI assistant as an author of the commit.
@@ -201,7 +303,7 @@ mod tests {
     fn conventional_subjects_pass() {
         passes("feat(animation): play button centered in the window\n");
         passes("fix: crash when the camera disconnects");
-        passes("perf(export)!: faster jpeg encoding");
+        passes("perf(export)!: faster jpeg encoding\n\nExports are written as baseline JPEGs.");
         passes("chore(deps): bump `serde` to 1.0.200");
         passes("feat(camera): read `ISO` values from the camera");
         passes("docs(v4l2_backend): notes on `VIDIOC_DQBUF`");
@@ -218,9 +320,10 @@ mod tests {
     #[test]
     fn bodies_and_comments_are_allowed() {
         passes(
-            "feat(ui): themes\n\nMatch System follows the OS.\n\n\
+            "feat(ui)!: themes\n\nThe dark theme setting is no longer read.\n\n\
              # Please enter the commit message\n# Lines starting with '#' are ignored\n",
         );
+        passes("feat(ui): themes\n\n# Please enter the commit message\n");
         passes(&format!(
             "fix(ui): scale\n\n{SCISSORS}\ndiff --git a/Foo b/Foo\nCo-Authored-By: Claude\n"
         ));
@@ -268,6 +371,45 @@ mod tests {
     }
 
     #[test]
+    fn breaking_changes_need_a_body() {
+        fails("feat(project)!: aspect ratio guide per shot");
+        fails("feat(project)!: aspect ratio guide per shot\n\nSigned-off-by: Jane Doe <j@d.org>");
+        passes("feat(project)!: aspect ratio guide per shot\n\nProjects lose their guide.");
+        passes("feat(project): aspect ratio guide per shot");
+    }
+
+    #[test]
+    fn only_breaking_changes_have_a_body() {
+        fails("feat(ui): themes\n\nMatch System follows the OS.");
+        passes("feat(ui): themes\n\nSigned-off-by: Jane Doe <j@d.org>");
+        passes(
+            "chore(deps): bump actions/checkout from 5 to 7\n\nBumps actions/checkout.\n\n\
+             Signed-off-by: dependabot[bot] <support@github.com>",
+        );
+    }
+
+    #[test]
+    fn filler_openings_fail() {
+        fails("feat(ui): add a theme picker");
+        fails("fix(export): Updated frame names");
+        fails("refactor(camera): changes to the backend");
+        passes("feat(ui): theme picker in the view menu");
+        passes("feat(ui): additive blending for onion skins");
+    }
+
+    #[test]
+    fn file_names_fail() {
+        fails("docs(specs): spec for export in export.md");
+        fails("fix(camera): crash in `crates/brick/src/camera/v4l2.rs`");
+        fails("chore: bump `Cargo.lock`");
+        fails("refactor(xtask): split main.rs");
+        passes("chore(deps): bump actions/checkout from 5 to 7");
+        passes("feat(export): first frame number recorded in `sequence.txt`");
+        passes("feat(camera): read `ISO` values from the camera");
+        passes("fix(ui): frame rate of 23.976 rounds to 24");
+    }
+
+    #[test]
     fn long_subjects_fail() {
         let subject = |length| format!("feat(ui): {}", "a".repeat(length - "feat(ui): ".len()));
         passes(&subject(MAX_SUBJECT));
@@ -279,6 +421,6 @@ mod tests {
         let problems = check(
             "Feat(ui): Themes, a, b.\nbody\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
         );
-        assert_eq!(problems.len(), 6, "{problems:?}");
+        assert_eq!(problems.len(), 7, "{problems:?}");
     }
 }
