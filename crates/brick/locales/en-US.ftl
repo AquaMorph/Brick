@@ -959,6 +959,18 @@ audio-unreadable = The file cannot be read: { $error }
 audio-output-none = There is no audio output to play on.
 audio-output-unavailable = The shot's audio cannot be played: { $error }
 
+## Lighting tab (LT1-LT12)
+
+dmx-art-net = Art-Net
+dmx-sacn = sACN
+dmx-usb-pro = USB Pro
+error-dmx-socket = Could not open a network socket for DMX: { $error }
+error-dmx-send = Could not send DMX: { $error }
+error-dmx-address = Could not find the DMX address { $address }.
+error-dmx-no-port = DMX lights are not set because no serial port is picked for the USB interface. Pick one on the Lighting page of Settings.
+error-dmx-open-port = Could not open the DMX interface on { $port }: { $error }
+error-dmx-write-port = Could not send DMX to the interface on { $port }: { $error }
+
 ## Reference video (AU4, AU10, AU11)
 
 reference-title = Reference video

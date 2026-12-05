@@ -28,6 +28,9 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# ENTTEC DMX USB Pro interfaces on a serial port (LT3). Without libudev,
+# which is LGPL (R6); ports are found through sysfs on Linux instead.
+serialport = { version = "4.10.1", default-features = false }
 # Audio files, and the audio of a reference video (AU2, AU4). Pure Rust.
 symphonia = { version = "0.6.1", default-features = false, features = [
     "aac",

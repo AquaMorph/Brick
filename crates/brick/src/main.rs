@@ -28,6 +28,7 @@ mod help;
 mod icon;
 mod images;
 mod keymap;
+mod lighting;
 mod markdown;
 mod media;
 mod picker;
