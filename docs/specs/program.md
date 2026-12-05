@@ -11,5 +11,5 @@
 - **R9** — When the program is opened by default it will open the last project that was opened. If that project no longer exists or cannot be opened, the program shows the project picker (P2) with an error explaining why.
 - **R10** — DSLR support for Canon is done with the EDSDK. The source code for which must not be included in this project. Documentation about how do take a download from Canon and install it into the build should be provided.
 - **R11** — The program must build and run without the EDSDK installed. In that case DSLR support is compiled out and only webcams are available.
-- **R12** — The program makes no network connections and collects no telemetry.
+- **R12** — The program collects no telemetry and makes no network connections, except to the lights the user sets up: the Home Assistant server and the Art-Net or sACN DMX output picked in Settings (F31, LT3, LT4).
 - **R13** — A crash or power loss must never lose a frame that was shown as captured, and must never leave a project in a state the program cannot open.
