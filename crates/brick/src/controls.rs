@@ -110,6 +110,11 @@ pub enum Icon {
     FilmLight,
     /// A diamond, for a light's key on the Lighting tab's timeline (LT7).
     Keyframe,
+    /// A diamond and a triangle pointing left to it, for going to the
+    /// previous key (LT9).
+    PreviousKey,
+    /// A triangle pointing right to a diamond, for going to the next key.
+    NextKey,
 }
 
 impl Icon {
@@ -333,6 +338,16 @@ impl Icon {
                 let diamond = [(0.0, -0.36), (0.36, 0.0), (0.0, 0.36), (-0.36, 0.0)]
                     .iter()
                     .map(|&(x, y)| p(x, y))
+                    .collect();
+                painter.add(Shape::convex_polygon(diamond, color, Stroke::NONE));
+            }
+            Icon::PreviousKey | Icon::NextKey => {
+                // Drawn pointing right, and mirrored for the previous key.
+                let x = if self == Icon::NextKey { 1.0 } else { -1.0 };
+                triangle([(-0.44 * x, -0.32), (0.0, 0.0), (-0.44 * x, 0.32)]);
+                let diamond = [(0.24, -0.24), (0.46, 0.0), (0.24, 0.24), (0.02, 0.0)]
+                    .iter()
+                    .map(|&(dx, y)| p(dx * x, y))
                     .collect();
                 painter.add(Shape::convex_polygon(diamond, color, Stroke::NONE));
             }

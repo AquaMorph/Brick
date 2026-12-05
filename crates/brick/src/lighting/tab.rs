@@ -620,7 +620,9 @@ impl LightingTab {
             .show_separator_line(false)
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
-            .show(ui, |ui| self.transport_bar(ui, fps, span, remembered));
+            .show(ui, |ui| {
+                self.transport_bar(ui, fps, span, &lighting, remembered)
+            });
         // The details are as wide as their left edge is dragged, saved once
         // let go (LT8).
         let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
@@ -937,21 +939,7 @@ impl LightingTab {
     /// any light's without one selected, and selects that key alone
     /// (LT13).
     fn go_to_key(&mut self, lighting: &ShotLighting, next: bool) {
-        let frames: BTreeSet<u32> = match self.selected {
-            Some(light) => lighting.keys(light).iter().map(|k| k.frame).collect(),
-            None => lighting
-                .tracks
-                .iter()
-                .flat_map(|track| track.keys.iter().map(|k| k.frame))
-                .collect(),
-        };
-        let at = self.playhead_frame();
-        let to = if next {
-            frames.range(at + 1..).next()
-        } else {
-            frames.range(..at).next_back()
-        };
-        let Some(&to) = to else {
+        let Some(to) = self.key_beyond(lighting, next) else {
             return;
         };
         self.playing = None;
@@ -961,6 +949,25 @@ impl LightingTab {
             && lighting.key(light, to).is_some()
         {
             self.select_only(light, to);
+        }
+    }
+
+    /// The frame of the selected light's previous or next key from the
+    /// playhead, or any light's without one selected.
+    fn key_beyond(&self, lighting: &ShotLighting, next: bool) -> Option<u32> {
+        let frames: BTreeSet<u32> = match self.selected {
+            Some(light) => lighting.keys(light).iter().map(|k| k.frame).collect(),
+            None => lighting
+                .tracks
+                .iter()
+                .flat_map(|track| track.keys.iter().map(|k| k.frame))
+                .collect(),
+        };
+        let at = self.playhead_frame();
+        if next {
+            frames.range(at + 1..).next().copied()
+        } else {
+            frames.range(..at).next_back().copied()
         }
     }
 
@@ -1321,6 +1328,7 @@ impl LightingTab {
         ui: &mut egui::Ui,
         fps: u32,
         span: Span,
+        lighting: &ShotLighting,
         remembered: &mut Remembered,
     ) {
         let bar = ui.max_rect();
@@ -1386,7 +1394,7 @@ impl LightingTab {
             egui::UiBuilder::new()
                 .max_rect(controls)
                 .layout(Layout::left_to_right(Align::Center)),
-            |ui| self.transport(ui, span),
+            |ui| self.transport(ui, span, lighting),
         );
         let group = inner.response.rect;
         let used = (inner.inner - group.left(), group.width());
@@ -1432,9 +1440,10 @@ impl LightingTab {
         }
     }
 
-    /// The buttons going to the first frame, a frame back, playing, a frame
-    /// on, and to the end (LT9). Returns where the play button's center is.
-    fn transport(&mut self, ui: &mut egui::Ui, span: Span) -> f32 {
+    /// The buttons going to the first frame, the previous key, a frame back,
+    /// playing, a frame on, the next key, and to the end (LT9). Returns
+    /// where the play button's center is.
+    fn transport(&mut self, ui: &mut egui::Ui, span: Span, lighting: &ShotLighting) -> f32 {
         let playing = self.playing.is_some();
         let end = span.end();
         let buttons = [
@@ -1443,6 +1452,12 @@ impl LightingTab {
                 t!("shortcut-first-frame"),
                 t!("audio-first-hint"),
                 Command::LightingFirst,
+            ),
+            (
+                Icon::PreviousKey,
+                t!("shortcut-lighting-previous-key"),
+                t!("lighting-previous-key-hint"),
+                Command::LightingPreviousKey,
             ),
             (
                 Icon::Previous,
@@ -1472,6 +1487,12 @@ impl LightingTab {
                 Command::LightingNext,
             ),
             (
+                Icon::NextKey,
+                t!("shortcut-lighting-next-key"),
+                t!("lighting-next-key-hint"),
+                Command::LightingNextKey,
+            ),
+            (
                 Icon::Last,
                 t!("shortcut-lighting-last"),
                 t!("lighting-last-hint"),
@@ -1490,6 +1511,8 @@ impl LightingTab {
             let enabled = match command {
                 Command::PlayLighting => playing || end > 0,
                 Command::LightingLast => end > 0,
+                Command::LightingPreviousKey => self.key_beyond(lighting, false).is_some(),
+                Command::LightingNextKey => self.key_beyond(lighting, true).is_some(),
                 _ => end > 0 || self.playhead > 0,
             };
             let hint = keymap::hint(ui.ctx(), command, hint);
@@ -1498,7 +1521,11 @@ impl LightingTab {
                 play_center = response.rect.center().x;
             }
             if response.clicked() {
-                self.run(command, span);
+                match command {
+                    Command::LightingPreviousKey => self.go_to_key(lighting, false),
+                    Command::LightingNextKey => self.go_to_key(lighting, true),
+                    _ => self.run(command, span),
+                }
                 ui.ctx().request_repaint();
             }
         }
