@@ -33,8 +33,8 @@ use crate::theme;
 use super::dialog::{DialogAction, LightDialog};
 use super::home_assistant::HomeAssistantSettings;
 use super::look::{
-    FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, fade_editor, fade_label, field_line,
-    format_intensity, glow_swatch, hue_of, look_fields, look_summary, paint_swatch, swatch,
+    FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, fade_editor, fade_label, format_intensity,
+    glow_swatch, hue_of, look_fields, look_summary, paint_swatch, swatch,
 };
 
 /// Height of the ruler over the lanes, as the Audio tab's.
@@ -1739,26 +1739,26 @@ impl LightingTab {
             return;
         };
 
+        // The key's frame sits beside its heading, as what names the key.
+        let mut edited = key;
         ui.horizontal(|ui| {
             ui.set_min_height(BUTTON_HEIGHT);
             ui.label(section_title(&t!("lighting-key-section")));
+            ui.add_space(4.0);
+            ui.add_sized(
+                [VALUE_WIDTH + 20.0, VALUE_HEIGHT],
+                egui::DragValue::new(&mut edited.frame)
+                    .range(FRAMES)
+                    .speed(0.2)
+                    .prefix(format!("{} ", t!("lighting-frame"))),
+            )
+            .on_hover_text(t!("lighting-frame-hint"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.remove_button(ui, vec![(light.id, key.frame)], changes);
             });
         });
         ui.add_space(4.0);
-        let mut edited = key;
         details_card(ui, |ui| {
-            field_line(ui, &t!("lighting-frame"), |ui| {
-                ui.add_sized(
-                    [VALUE_WIDTH, VALUE_HEIGHT],
-                    egui::DragValue::new(&mut edited.frame)
-                        .range(FRAMES)
-                        .speed(0.2),
-                )
-                .on_hover_text(t!("lighting-frame-hint"));
-            });
-            ui.add_space(FIELD_GAP);
             look_fields(ui, &mut edited.look, abilities);
         });
 

@@ -204,6 +204,38 @@ pub fn field_line(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::
     });
 }
 
+/// Width of a field's label on a row with a rail, so the rails line up.
+const LABEL_WIDTH: f32 = 84.0;
+
+/// A field on one row: its label, a rail as wide as there is room for
+/// showing what it does, and its value at the right to type or drag.
+fn slider_line<T>(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut T,
+    field: impl FnOnce(&mut egui::Ui, &mut T),
+    rail: impl FnOnce(&mut egui::Ui, &mut T) -> egui::Response,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.set_min_height(VALUE_HEIGHT);
+        ui.allocate_ui_with_layout(
+            Vec2::new(LABEL_WIDTH, VALUE_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_min_width(LABEL_WIDTH);
+                ui.add(egui::Label::new(dim(label)).truncate());
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            field(ui, value);
+            ui.add_space(4.0);
+            rail(ui, value)
+        })
+        .inner
+    })
+    .inner
+}
+
 /// A preset in a strip of them: a tile painted the color it gives, named,
 /// with the value it sets beneath, long or short as there is room.
 struct Tile<T> {
@@ -368,43 +400,50 @@ pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities) {
 /// does not dim (LT7).
 fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
     if !dims {
-        field_line(ui, &t!("lighting-intensity"), |_| {});
-        let mut on = look.intensity > 0.0;
-        let options = [
-            (true, t!("app-settings-on")),
-            (false, t!("app-settings-off")),
-        ];
-        if crate::controls::segmented(ui, ui.available_width(), &mut on, &options) {
-            look.intensity = if on { MAX_INTENSITY } else { 0.0 };
-        }
+        field_line(ui, &t!("lighting-intensity"), |ui| {
+            let mut on = look.intensity > 0.0;
+            let options = [
+                (true, t!("app-settings-on")),
+                (false, t!("app-settings-off")),
+            ];
+            if crate::controls::segmented(ui, 2.0 * VALUE_WIDTH, &mut on, &options) {
+                look.intensity = if on { MAX_INTENSITY } else { 0.0 };
+            }
+        });
         return;
     }
-    field_line(ui, &t!("lighting-intensity"), |ui| {
-        ui.add_sized(
-            [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut look.intensity)
-                .range(0.0..=MAX_INTENSITY)
-                .max_decimals(1)
-                .speed(0.5)
-                .suffix("%"),
-        )
-        .on_hover_text(t!("lighting-intensity-field-hint"));
-    });
-    ui.add_space(2.0);
     let full = Look {
         intensity: MAX_INTENSITY,
         color: look.color,
     };
-    let slider = egui::Slider::new(&mut look.intensity, 0.0..=MAX_INTENSITY);
-    let response = rail_slider(ui, slider, |share| {
-        let shown = Look {
-            intensity: share * MAX_INTENSITY,
-            ..full
-        };
-        color32(shown.shown())
-    })
-    .interact(Sense::click())
-    .on_hover_text(t!("lighting-intensity-hint"));
+    let response = slider_line(
+        ui,
+        &t!("lighting-intensity"),
+        &mut look.intensity,
+        |ui, intensity| {
+            ui.add_sized(
+                [VALUE_WIDTH, VALUE_HEIGHT],
+                egui::DragValue::new(intensity)
+                    .range(0.0..=MAX_INTENSITY)
+                    .max_decimals(1)
+                    .speed(0.5)
+                    .suffix("%"),
+            )
+            .on_hover_text(t!("lighting-intensity-field-hint"));
+        },
+        |ui, intensity| {
+            let slider = egui::Slider::new(intensity, 0.0..=MAX_INTENSITY);
+            rail_slider(ui, slider, |share| {
+                let shown = Look {
+                    intensity: share * MAX_INTENSITY,
+                    ..full
+                };
+                color32(shown.shown())
+            })
+            .interact(Sense::click())
+            .on_hover_text(t!("lighting-intensity-hint"))
+        },
+    );
     if response.double_clicked() {
         look.intensity = MAX_INTENSITY;
     }
@@ -603,25 +642,34 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
         _ => default_kelvin(abilities),
     };
     let before = kelvin;
-    field_line(ui, &t!("lighting-temperature"), |ui| {
-        ui.add_sized(
-            [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut kelvin)
-                .range(warm..=cool)
-                .speed(10.0)
-                .suffix(" K"),
-        )
-        .on_hover_text(t!("lighting-temperature-field-hint"));
-        let mireds = (1e6 / kelvin.max(1) as f32).round();
-        ui.label(dim(t!("lighting-mireds", mireds = mireds)).size(11.0));
-    });
-    ui.add_space(2.0);
-    let slider = egui::Slider::new(&mut kelvin, warm..=cool).step_by(50.0);
-    rail_slider(ui, slider, |share| {
-        let kelvin = egui::lerp(warm as f32..=cool as f32, share);
-        color32(Color::Kelvin(kelvin.round() as u32).rgb())
-    })
-    .on_hover_text(t!("lighting-temperature-hint"));
+    slider_line(
+        ui,
+        &t!("lighting-temperature"),
+        &mut kelvin,
+        |ui, kelvin| {
+            let mireds = (1e6 / (*kelvin).max(1) as f32).round();
+            ui.add_sized(
+                [VALUE_WIDTH, VALUE_HEIGHT],
+                egui::DragValue::new(kelvin)
+                    .range(warm..=cool)
+                    .speed(10.0)
+                    .suffix(" K"),
+            )
+            .on_hover_text(format!(
+                "{}\n{}",
+                t!("lighting-temperature-field-hint"),
+                t!("lighting-mireds", mireds = mireds)
+            ));
+        },
+        |ui, kelvin| {
+            let slider = egui::Slider::new(kelvin, warm..=cool).step_by(50.0);
+            rail_slider(ui, slider, |share| {
+                let kelvin = egui::lerp(warm as f32..=cool as f32, share);
+                color32(Color::Kelvin(kelvin.round() as u32).rgb())
+            })
+            .on_hover_text(t!("lighting-temperature-hint"))
+        },
+    );
     // The whites and gels fold away to a line, for both the tab and the
     // dialog, and stay folded until they are opened again.
     let folded_id = egui::Id::unique("lighting-whites-and-gels-folded");
@@ -799,36 +847,53 @@ fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>) {
 
     // Hue and saturation, each on a rail showing what it does.
     let before = (hue, saturation);
-    field_line(ui, &t!("lighting-hue"), |ui| {
-        ui.add_sized(
-            [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut hue)
-                .range(0.0..=360.0)
-                .max_decimals(0)
-                .speed(1.0)
-                .suffix("°"),
-        );
-    });
-    let slider = egui::Slider::new(&mut hue, 0.0..=360.0);
-    rail_slider(ui, slider, |share| {
-        color32(hsv_to_rgb([share * 360.0, 1.0, 1.0]))
-    })
-    .on_hover_text(t!("lighting-hue-hint"));
+    slider_line(
+        ui,
+        &t!("lighting-hue"),
+        &mut hue,
+        |ui, hue| {
+            ui.add_sized(
+                [VALUE_WIDTH, VALUE_HEIGHT],
+                egui::DragValue::new(hue)
+                    .range(0.0..=360.0)
+                    .max_decimals(0)
+                    .speed(1.0)
+                    .suffix("°"),
+            );
+        },
+        |ui, hue| {
+            let slider = egui::Slider::new(hue, 0.0..=360.0);
+            rail_slider(ui, slider, |share| {
+                color32(hsv_to_rgb([share * 360.0, 1.0, 1.0]))
+            })
+            .on_hover_text(t!("lighting-hue-hint"))
+        },
+    );
     ui.add_space(2.0);
     let mut percent = saturation * 100.0;
-    field_line(ui, &t!("lighting-saturation"), |ui| {
-        ui.add_sized(
-            [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut percent)
-                .range(0.0..=100.0)
-                .max_decimals(0)
-                .speed(0.5)
-                .suffix("%"),
-        );
-    });
-    let slider = egui::Slider::new(&mut percent, 0.0..=100.0);
-    rail_slider(ui, slider, |share| color32(hsv_to_rgb([hue, share, 1.0])))
-        .on_hover_text(t!("lighting-saturation-hint"));
+    let shown_hue = hue;
+    slider_line(
+        ui,
+        &t!("lighting-saturation"),
+        &mut percent,
+        |ui, percent| {
+            ui.add_sized(
+                [VALUE_WIDTH, VALUE_HEIGHT],
+                egui::DragValue::new(percent)
+                    .range(0.0..=100.0)
+                    .max_decimals(0)
+                    .speed(0.5)
+                    .suffix("%"),
+            );
+        },
+        |ui, percent| {
+            let slider = egui::Slider::new(percent, 0.0..=100.0);
+            rail_slider(ui, slider, |share| {
+                color32(hsv_to_rgb([shown_hue, share, 1.0]))
+            })
+            .on_hover_text(t!("lighting-saturation-hint"))
+        },
+    );
     saturation = percent / 100.0;
     if (hue, saturation) != before {
         let mixed = hsv_to_rgb([hue, saturation, value]);
