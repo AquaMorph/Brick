@@ -54,6 +54,42 @@ impl Color {
     }
 }
 
+/// A color from 0 to 1 as its hue, in degrees from 0 to 360, its
+/// saturation, and its value, the brightest of its channels.
+pub fn rgb_to_hsv([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let chroma = max - min;
+    let hue = if chroma <= 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / chroma).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / chroma + 2.0)
+    } else {
+        60.0 * ((r - g) / chroma + 4.0)
+    };
+    let saturation = if max <= 0.0 { 0.0 } else { chroma / max };
+    [hue, saturation, max]
+}
+
+/// A hue in degrees, a saturation, and a value as a color from 0 to 1.
+pub fn hsv_to_rgb([hue, saturation, value]: [f32; 3]) -> [f32; 3] {
+    let hue = hue.rem_euclid(360.0) / 60.0;
+    let chroma = value * saturation.clamp(0.0, 1.0);
+    let x = chroma * (1.0 - (hue % 2.0 - 1.0).abs());
+    let [r, g, b] = match hue as u32 {
+        0 => [chroma, x, 0.0],
+        1 => [x, chroma, 0.0],
+        2 => [0.0, chroma, x],
+        3 => [0.0, x, chroma],
+        4 => [x, 0.0, chroma],
+        _ => [chroma, 0.0, x],
+    };
+    let m = value - chroma;
+    [r + m, g + m, b + m]
+}
+
 /// How a light looks: how bright it is, and its color (LT6).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(from = "LookConf", into = "LookConf")]
@@ -121,6 +157,30 @@ impl Look {
             color => color,
         };
         Look { intensity, color }
+    }
+
+    /// As near as a light with `abilities` can show it: its color
+    /// temperature within the light's, a color only where it takes one, and
+    /// on or off where it does not dim (LT6).
+    pub fn fitted(self, abilities: Abilities) -> Look {
+        let color = match self.color {
+            Some(Color::Kelvin(kelvin)) => match abilities.kelvin {
+                Some([warm, cool]) => Some(Color::Kelvin(kelvin.clamp(warm, cool))),
+                None => default_look(abilities).color,
+            },
+            Some(Color::Rgb(rgb)) if abilities.color => Some(Color::Rgb(rgb)),
+            _ => default_look(abilities).color,
+        };
+        Look {
+            intensity: if abilities.dims {
+                self.intensity
+            } else if self.intensity > 0.0 {
+                MAX_INTENSITY
+            } else {
+                0.0
+            },
+            color,
+        }
     }
 
     /// The intensity from 0 to 1.
@@ -209,6 +269,16 @@ impl Fade {
         })
     }
 
+    /// The fade following `ease`: the one offered by name when it is the
+    /// same to the eye, or else a curve of the user's own.
+    pub fn from_ease(ease: Ease) -> Fade {
+        let ease = ease.clamped();
+        Fade::NAMED
+            .into_iter()
+            .find(|fade| fade.ease().is_some_and(|named| same_ease(&named, &ease)))
+            .unwrap_or(Fade::Curve(ease))
+    }
+
     /// How far, from 0 to 1, the look has gone from a key to the next at
     /// the moment `t` from 0 to 1 between them.
     pub fn progress(self, t: f32) -> f32 {
@@ -219,9 +289,30 @@ impl Fade {
         }
     }
 
+    /// The fade the other way round, leaving the key as this one arrives
+    /// at the next.
+    pub fn reversed(self) -> Fade {
+        match self.ease() {
+            None => Fade::Hold,
+            Some(ease) => {
+                let [[x1, y1], [x2, y2]] = ease.handles;
+                Fade::from_ease(Ease::new(1.0 - x2, 1.0 - y2, 1.0 - x1, 1.0 - y1))
+            }
+        }
+    }
+
     fn is_default(&self) -> bool {
         *self == Fade::default()
     }
+}
+
+/// Whether two timing curves are the same to the eye.
+pub fn same_ease(a: &Ease, b: &Ease) -> bool {
+    a.handles
+        .iter()
+        .flatten()
+        .zip(b.handles.iter().flatten())
+        .all(|(x, y)| (x - y).abs() < 1e-3)
 }
 
 /// How a light looks from a frame of a shot on (LT6).
@@ -739,6 +830,13 @@ mod tests {
         }
         assert!(at(Fade::SlowOut, 0.25) < 0.25);
         assert!(at(Fade::SlowIn, 0.25) > 0.25);
+        assert_eq!(Fade::SlowOut.reversed(), Fade::SlowIn);
+        assert_eq!(Fade::Smooth.reversed(), Fade::Smooth);
+        assert_eq!(Fade::Hold.reversed(), Fade::Hold);
+        // A curve the same as a named fade is that fade.
+        assert_eq!(Fade::from_ease(Ease::EVEN), Fade::Linear);
+        let own = Ease::new(0.8, 0.0, 0.2, 1.0);
+        assert_eq!(Fade::from_ease(own), Fade::Curve(own));
     }
 
     #[test]
@@ -752,6 +850,22 @@ mod tests {
         assert!(text.contains("fade = \"slow_in\""), "{text}");
         let read: ShotLighting = toml::from_str(&text).unwrap();
         assert_eq!(read, lighting);
+    }
+
+    #[test]
+    fn colors_go_to_hue_and_saturation_and_back() {
+        for rgb in [
+            [1.0, 0.0, 0.0],
+            [0.2, 0.9, 0.4],
+            [0.5, 0.5, 1.0],
+            [1.0, 1.0, 1.0],
+        ] {
+            let back = hsv_to_rgb(rgb_to_hsv(rgb));
+            for i in 0..3 {
+                assert!((back[i] - rgb[i]).abs() < 1e-4, "{rgb:?} {back:?}");
+            }
+        }
+        assert_eq!(rgb_to_hsv([0.0, 0.0, 1.0])[0], 240.0);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 mod dialog;
 pub mod dmx;
 pub mod home_assistant;
+mod look;
 mod tab;
 
 use std::collections::BTreeMap;

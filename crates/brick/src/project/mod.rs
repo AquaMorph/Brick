@@ -34,7 +34,8 @@ pub use drawings::{
 };
 pub use lighting::{
     ADDRESSES, Abilities, Channel, Color, Entity, Fade, Fixture, KELVINS, Key, Light, Look,
-    MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look,
+    MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look, hsv_to_rgb,
+    rgb_to_hsv,
 };
 pub use writer::Waker;
 pub use xsheet::{Column, Titles, XSheet};

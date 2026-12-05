@@ -11,14 +11,15 @@ use eframe::egui::{
 
 use crate::controls::{Icon, ToolButton, segmented};
 use crate::project::{
-    ADDRESSES, Abilities, Channel, Color, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
-    MAX_INTENSITY, MAX_NAME_LEN, Output, Preset, UNIVERSES, default_look,
+    ADDRESSES, Abilities, Channel, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
+    MAX_NAME_LEN, Output, Preset, UNIVERSES, default_look,
 };
 use crate::project_settings::{card, divider, primary, row, secondary, section};
 use crate::theme;
 
 use super::home_assistant::{Found, HomeAssistantSettings, Server};
-use super::tab::{abilities_summary, glow_swatch, look_fields};
+use super::look::{glow_swatch, look_fields};
+use super::tab::abilities_summary;
 
 /// Width of the dialog.
 const WIDTH: f32 = 560.0;
@@ -150,7 +151,7 @@ impl LightDialog {
             rest: None,
             output,
         };
-        light.rest = self.rest_set.then(|| fitted(self.rest, light.abilities()));
+        light.rest = self.rest_set.then(|| self.rest.fitted(light.abilities()));
         light
     }
 
@@ -595,7 +596,7 @@ impl LightDialog {
                 self.name = light.name.chars().take(MAX_NAME_LEN).collect();
             }
             self.entity = light.entity;
-            self.rest = fitted(self.rest, self.light().abilities());
+            self.rest = self.rest.fitted(self.light().abilities());
             self.error = None;
         }
     }
@@ -604,7 +605,7 @@ impl LightDialog {
     /// left as it is (LT6).
     fn rest_section(&mut self, ui: &mut egui::Ui) {
         let abilities = self.light().abilities();
-        self.rest = fitted(self.rest, abilities);
+        self.rest = self.rest.fitted(abilities);
         section(ui, &t!("lighting-dialog-without-keys"));
         segmented(
             ui,
@@ -668,29 +669,6 @@ impl LightDialog {
             }
         });
         action
-    }
-}
-
-/// `look` as a light of `abilities` can show it: a color it cannot take
-/// becomes one it can, or none.
-fn fitted(look: Look, abilities: Abilities) -> Look {
-    let color = match look.color {
-        Some(Color::Kelvin(kelvin)) => match abilities.kelvin {
-            Some([warm, cool]) => Some(Color::Kelvin(kelvin.clamp(warm, cool))),
-            None => default_look(abilities).color,
-        },
-        Some(Color::Rgb(rgb)) if abilities.color => Some(Color::Rgb(rgb)),
-        _ => default_look(abilities).color,
-    };
-    Look {
-        intensity: if abilities.dims {
-            look.intensity
-        } else if look.intensity > 0.0 {
-            MAX_INTENSITY
-        } else {
-            0.0
-        },
-        color,
     }
 }
 
@@ -929,7 +907,7 @@ fn explanation(ui: &mut egui::Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::Rgb;
+    use crate::project::{Color, MAX_INTENSITY, Rgb};
 
     #[test]
     fn looks_without_keys_fit_what_the_light_shows() {
@@ -942,7 +920,7 @@ mod tests {
             intensity: 40.0,
             color: Some(Color::Rgb(Rgb([255, 0, 0]))),
         };
-        assert_eq!(fitted(red, dimmer).color, None);
+        assert_eq!(red.fitted(dimmer).color, None);
         let bicolor = Abilities {
             dims: true,
             color: false,
@@ -952,13 +930,13 @@ mod tests {
             intensity: 40.0,
             color: Some(Color::Kelvin(9_000)),
         };
-        assert_eq!(fitted(cold, bicolor).color, Some(Color::Kelvin(5_600)));
+        assert_eq!(cold.fitted(bicolor).color, Some(Color::Kelvin(5_600)));
         let switch = Abilities {
             dims: false,
             color: false,
             kelvin: None,
         };
-        assert_eq!(fitted(red, switch).intensity, MAX_INTENSITY);
+        assert_eq!(red.fitted(switch).intensity, MAX_INTENSITY);
     }
 
     #[test]

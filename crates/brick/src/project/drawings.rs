@@ -65,7 +65,7 @@ impl<'de> Deserialize<'de> for Rgb {
 }
 
 impl Rgb {
-    fn parse(text: &str) -> Option<Rgb> {
+    pub fn parse(text: &str) -> Option<Rgb> {
         let hex = text.strip_prefix('#')?;
         if hex.len() != 6 || !hex.is_ascii() {
             return None;
