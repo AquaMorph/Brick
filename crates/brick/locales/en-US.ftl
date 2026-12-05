@@ -199,6 +199,31 @@ app-settings-shortcuts-search = Search commands or keys
 app-settings-shortcuts-no-match = No command matches the search.
 app-settings-shortcut-add = + Add
 app-settings-shortcuts-reset-all-tooltip = Use the default shortcuts for every command
+app-settings-lighting = Lighting
+app-settings-home-assistant = Home Assistant
+app-settings-ha-address = Server
+app-settings-ha-token = Access token
+app-settings-ha-token-hint = Long-lived access token
+app-settings-ha-test = Test
+app-settings-ha-test-tooltip = Ask the server for its lights, to check its address and the token
+app-settings-ha-testing = Asking the server…
+app-settings-ha-answered = { $count ->
+    [one] The server answered and has 1 light.
+   *[other] The server answered and has { $count } lights.
+}
+app-settings-ha-explanation = Lights in Home Assistant are set through this server, at its local address starting with http:// (HTTPS is not supported). Make a long-lived access token at the bottom of your profile page in Home Assistant and paste it here. The token is kept in this computer's settings, not the project.
+app-settings-dmx = DMX
+app-settings-dmx-output = Output
+app-settings-dmx-send-to = Send to
+app-settings-dmx-broadcast = Broadcast to the whole network
+app-settings-dmx-multicast = Multicast
+app-settings-dmx-art-net-tooltip = The address of the Art-Net node, or leave empty to broadcast to every node on the network
+app-settings-dmx-sacn-tooltip = The address of the sACN receiver, or leave empty to multicast each universe to its group
+app-settings-dmx-port = Port
+app-settings-dmx-pick-port = Pick the interface's port
+app-settings-dmx-no-ports = No serial ports found. Plug the interface in and refresh.
+app-settings-dmx-refresh-tooltip = Look for serial ports again
+app-settings-dmx-explanation = DMX fixtures on the Lighting tab are sent through this output: Art-Net or sACN to a node on the network, or an ENTTEC DMX USB Pro, or an interface that speaks its protocol, on a serial port. Universes are numbered from 1, so Art-Net's first universe, 0, is universe 1. The USB interface sends universe 1.
 size-bytes = { $size } B
 size-kb = { $size } KB
 size-mb = { $size } MB
@@ -961,6 +986,8 @@ audio-output-unavailable = The shot's audio cannot be played: { $error }
 
 ## Lighting tab (LT1-LT12)
 
+lighting-dialog-read-failed = The server's lights could not be read.
+lighting-dialog-refresh = Refresh
 dmx-art-net = Art-Net
 dmx-sacn = sACN
 dmx-usb-pro = USB Pro

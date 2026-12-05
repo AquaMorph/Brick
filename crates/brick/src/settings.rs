@@ -12,6 +12,7 @@ use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_la
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
 use crate::keymap::Keymap;
+use crate::lighting::LightingSettings;
 use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
@@ -131,6 +132,10 @@ struct SettingsFile {
     /// program's own is used (AT27, F29). A TOML table.
     #[serde(default, skip_serializing_if = "Titles::is_empty")]
     xsheet_titles: Titles,
+    /// The Home Assistant server and the DMX output the lights are set
+    /// through (F31). A TOML table.
+    #[serde(default)]
+    lighting: LightingSettings,
     /// The keyboard shortcuts of the commands the user changed, by command
     /// (K3). A TOML table.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -169,6 +174,7 @@ impl Default for SettingsFile {
             camera_screen: false,
             estimate: Estimate::default(),
             xsheet_titles: Titles::default(),
+            lighting: LightingSettings::default(),
             shortcuts: BTreeMap::new(),
         }
     }
@@ -410,6 +416,19 @@ impl Settings {
         }
         self.file.audio_details_width = remembered.details_width;
         self.file.audio_lane_height = remembered.lane_height;
+        self.save()
+    }
+
+    /// The Home Assistant server and the DMX output (F31).
+    pub fn lighting(&self) -> &LightingSettings {
+        &self.file.lighting
+    }
+
+    pub fn set_lighting(&mut self, lighting: LightingSettings) -> project::Result<()> {
+        if self.file.lighting == lighting {
+            return Ok(());
+        }
+        self.file.lighting = lighting;
         self.save()
     }
 
@@ -702,6 +721,34 @@ mod tests {
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.audio().details_width, *DETAILS_WIDTHS.start());
         assert_eq!(reloaded.audio().lane_height, *LANE_HEIGHTS.end());
+    }
+
+    #[test]
+    fn lighting_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.lighting(), &LightingSettings::default());
+        settings.set_theme(ThemeChoice::Light).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("lighting."),
+            "nothing set up is left out: {text}"
+        );
+        let mut lighting = LightingSettings::default();
+        lighting.home_assistant.url = "http://homeassistant.local:8123".into();
+        lighting.home_assistant.token = "token".into();
+        lighting.dmx.protocol = crate::lighting::dmx::Protocol::Sacn;
+        lighting.dmx.sacn_address = "10.0.0.9".into();
+        settings.set_lighting(lighting.clone()).unwrap();
+        // Saved with the other settings, after the tables before it.
+        settings.set_theme(ThemeChoice::Black).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[lighting.dmx]"), "{text}");
+        assert!(text.contains("protocol = \"sacn\""), "{text}");
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.lighting(), &lighting);
     }
 
     #[test]

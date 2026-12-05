@@ -2,9 +2,12 @@
 //! data (P11), such as where new projects are saved (F22) and their frame
 //! rate (F24), whether the computer is kept awake (F25), the assumptions
 //! behind script length estimates (F23), the default X-sheet column titles
-//! (F29), the capture page (F26-F28), and the keyboard shortcuts (K3).
+//! (F29), the capture page (F26-F28), the lights (F31), and the keyboard
+//! shortcuts (K3).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
 
 use eframe::egui::{
     self, Align, Align2, CornerRadius, FontId, Key, Layout, Margin, Pos2, Rect, RichText, Sense,
@@ -16,6 +19,9 @@ use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::ToolButton;
 use crate::countdown::MAX_DELAY;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
+use crate::lighting::LightingSettings;
+use crate::lighting::dmx::{self, Protocol, SerialPort};
+use crate::lighting::home_assistant::Server;
 use crate::project::{Column, FrameRate, Titles};
 use crate::project_settings::{
     CARD_MARGIN, card, divider, fps_label, primary, row, secondary, section,
@@ -55,17 +61,25 @@ enum Page {
     /// The capture delay, the frames a webcam averages, and whether a DSLR's
     /// screen shows live view (F26-F28).
     Capture,
+    /// The Home Assistant server and the DMX output (F31).
+    Lighting,
     /// The keyboard shortcuts (K3).
     Shortcuts,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::General, Page::Capture, Page::Shortcuts];
+    const ALL: [Page; 4] = [
+        Page::General,
+        Page::Capture,
+        Page::Lighting,
+        Page::Shortcuts,
+    ];
 
     fn title(self) -> String {
         match self {
             Page::General => t!("app-settings-general"),
             Page::Capture => t!("app-settings-capture"),
+            Page::Lighting => t!("app-settings-lighting"),
             Page::Shortcuts => t!("app-settings-shortcuts"),
         }
     }
@@ -92,6 +106,12 @@ pub struct CaptureSettings {
     pub camera_screen: bool,
 }
 
+/// Asking the Home Assistant server whether it answers (F31).
+enum ServerTest {
+    Running(mpsc::Receiver<Result<usize, String>>),
+    Done(Result<usize, String>),
+}
+
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
@@ -107,6 +127,8 @@ pub enum AppSettingsAction {
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
+        /// The Lighting page (F31), boxed as it is large.
+        lighting: Box<LightingSettings>,
         keymap: Keymap,
     },
     Cancel,
@@ -142,6 +164,14 @@ pub struct AppSettingsDialog {
     current_xsheet_titles: Titles,
     /// The default X-sheet column titles as edited in the dialog (F29).
     xsheet_titles: Titles,
+    /// The Lighting page when the dialog opened.
+    current_lighting: LightingSettings,
+    /// The Lighting page as edited in the dialog (F31).
+    lighting: LightingSettings,
+    /// The Home Assistant server's answer to Test (F31).
+    server_test: Option<ServerTest>,
+    /// The serial ports found, once the USB interface is picked (F31).
+    ports: Option<Vec<SerialPort>>,
     /// The keyboard shortcuts when the dialog opened.
     current_keymap: Keymap,
     /// The keyboard shortcuts as edited in the dialog (K3).
@@ -167,6 +197,7 @@ impl AppSettingsDialog {
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
+        lighting: LightingSettings,
         keymap: Keymap,
     ) -> Self {
         Self {
@@ -184,6 +215,10 @@ impl AppSettingsDialog {
             estimate,
             current_xsheet_titles: xsheet_titles.clone(),
             xsheet_titles,
+            current_lighting: lighting.clone(),
+            lighting,
+            server_test: None,
+            ports: None,
             current_keymap: keymap.clone(),
             keymap,
             page: Page::General,
@@ -289,6 +324,18 @@ impl AppSettingsDialog {
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<AppSettingsAction> {
         self.record(ctx);
+        if let Some(ServerTest::Running(answer)) = &self.server_test {
+            match answer.try_recv() {
+                Ok(result) => self.server_test = Some(ServerTest::Done(result)),
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.server_test =
+                        Some(ServerTest::Done(Err(t!("lighting-dialog-read-failed"))));
+                }
+            }
+        }
         let mut action = None;
         let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
         let modal = egui::Modal::new(egui::Id::unique("app_settings"))
@@ -319,6 +366,7 @@ impl AppSettingsDialog {
                                 match self.page {
                                     Page::General => self.general(ui),
                                     Page::Capture => self.capture(ui),
+                                    Page::Lighting => self.lighting(ui),
                                     Page::Shortcuts => self.shortcuts(ui),
                                 }
                             });
@@ -496,6 +544,172 @@ impl AppSettingsDialog {
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-camera-screen-explanation"));
+    }
+
+    /// The Home Assistant server, with a test of whether it answers, and the
+    /// DMX output (F31).
+    fn lighting(&mut self, ui: &mut egui::Ui) {
+        section(ui, &t!("app-settings-home-assistant"));
+        card(ui, |ui| {
+            row(ui, &t!("app-settings-ha-address"), |ui| {
+                let field = egui::TextEdit::singleline(&mut self.lighting.home_assistant.url)
+                    .hint_text("http://homeassistant.local:8123")
+                    .desired_width(f32::INFINITY);
+                if ui.add(field).changed() {
+                    self.server_test = None;
+                }
+            });
+            divider(ui);
+            row(ui, &t!("app-settings-ha-token"), |ui| {
+                let test_width = 80.0;
+                let field = egui::TextEdit::singleline(&mut self.lighting.home_assistant.token)
+                    .password(true)
+                    .hint_text(t!("app-settings-ha-token-hint"))
+                    .desired_width(ui.available_width() - test_width - ui.spacing().item_spacing.x);
+                if ui.add(field).changed() {
+                    self.server_test = None;
+                }
+                let running = matches!(self.server_test, Some(ServerTest::Running(_)));
+                let test = egui::Button::new(t!("app-settings-ha-test"))
+                    .min_size(Vec2::new(test_width, 0.0));
+                if ui
+                    .add_enabled(self.lighting.home_assistant.is_set() && !running, test)
+                    .on_hover_text(t!("app-settings-ha-test-tooltip"))
+                    .clicked()
+                {
+                    self.test_server();
+                }
+            });
+            if let Some(test) = &self.server_test {
+                divider(ui);
+                row(ui, "", |ui| match test {
+                    ServerTest::Running(_) => {
+                        ui.spinner();
+                        ui.label(
+                            RichText::new(t!("app-settings-ha-testing")).color(theme::text_dim()),
+                        );
+                    }
+                    ServerTest::Done(Ok(lights)) => {
+                        ui.label(t!("app-settings-ha-answered", count = *lights));
+                    }
+                    ServerTest::Done(Err(e)) => {
+                        ui.add(
+                            egui::Label::new(RichText::new(e).color(theme::brick_hover())).wrap(),
+                        );
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-ha-explanation"));
+
+        section(ui, &t!("app-settings-dmx"));
+        card(ui, |ui| {
+            row(ui, &t!("app-settings-dmx-output"), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for protocol in Protocol::ALL {
+                    let button = ToolButton::text(protocol.label())
+                        .toggle(self.lighting.dmx.protocol == protocol)
+                        .min_width(64.0);
+                    if ui.add(button).clicked() {
+                        self.lighting.dmx.protocol = protocol;
+                    }
+                }
+            });
+            match self.lighting.dmx.protocol {
+                Protocol::Off => {}
+                Protocol::ArtNet => {
+                    divider(ui);
+                    row(ui, &t!("app-settings-dmx-send-to"), |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.lighting.dmx.art_net_address)
+                                .hint_text(t!("app-settings-dmx-broadcast"))
+                                .desired_width(f32::INFINITY),
+                        )
+                        .on_hover_text(t!("app-settings-dmx-art-net-tooltip"));
+                    });
+                }
+                Protocol::Sacn => {
+                    divider(ui);
+                    row(ui, &t!("app-settings-dmx-send-to"), |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.lighting.dmx.sacn_address)
+                                .hint_text(t!("app-settings-dmx-multicast"))
+                                .desired_width(f32::INFINITY),
+                        )
+                        .on_hover_text(t!("app-settings-dmx-sacn-tooltip"));
+                    });
+                }
+                Protocol::UsbPro => {
+                    divider(ui);
+                    self.port_row(ui);
+                }
+            }
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-dmx-explanation"));
+    }
+
+    /// The serial port of the USB interface, picked from those found or
+    /// typed, with an action to look for ports again (F31).
+    fn port_row(&mut self, ui: &mut egui::Ui) {
+        let ports = self.ports.get_or_insert_with(dmx::serial_ports);
+        row(ui, &t!("app-settings-dmx-port"), |ui| {
+            let refresh_width = 80.0;
+            let current = ports
+                .iter()
+                .find(|p| p.path == self.lighting.dmx.port)
+                .map_or_else(
+                    || match self.lighting.dmx.port.as_str() {
+                        "" => t!("app-settings-dmx-pick-port"),
+                        typed => typed.to_owned(),
+                    },
+                    |p| p.label.clone(),
+                );
+            let width = ui.available_width() - refresh_width - ui.spacing().item_spacing.x - 8.0;
+            egui::ComboBox::from_id_salt("dmx_port")
+                .width(width)
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    if ports.is_empty() {
+                        ui.label(
+                            RichText::new(t!("app-settings-dmx-no-ports")).color(theme::text_dim()),
+                        );
+                    }
+                    for port in ports.iter() {
+                        let chosen = port.path == self.lighting.dmx.port;
+                        if ui.selectable_label(chosen, &port.label).clicked() {
+                            self.lighting.dmx.port = port.path.clone();
+                        }
+                    }
+                });
+            let refresh = egui::Button::new(t!("lighting-dialog-refresh"))
+                .min_size(Vec2::new(refresh_width, 0.0));
+            if ui
+                .add(refresh)
+                .on_hover_text(t!("app-settings-dmx-refresh-tooltip"))
+                .clicked()
+            {
+                *ports = dmx::serial_ports();
+            }
+        });
+    }
+
+    /// Asks the server for its lights in the background, to say whether it
+    /// answers and the token is taken (F31).
+    fn test_server(&mut self) {
+        let server = match Server::new(&self.lighting.home_assistant) {
+            Ok(server) => server,
+            Err(e) => {
+                self.server_test = Some(ServerTest::Done(Err(e)));
+                return;
+            }
+        };
+        let (send, answer) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(server.lights().map(|lights| lights.len()));
+        });
+        self.server_test = Some(ServerTest::Running(answer));
     }
 
     /// Every command with its shortcuts, grouped by where they work, with a
@@ -853,6 +1067,7 @@ impl AppSettingsDialog {
             || self.keep_awake != self.current_keep_awake
             || self.scrub_audio != self.current_scrub_audio
             || self.capture != self.current_capture
+            || self.lighting != self.current_lighting
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -874,6 +1089,7 @@ impl AppSettingsDialog {
                             capture: self.capture,
                             estimate: self.estimate,
                             xsheet_titles: self.xsheet_titles.clone(),
+                            lighting: Box::new(self.lighting.clone()),
                             keymap: self.keymap.clone(),
                         });
                     }
@@ -1050,6 +1266,7 @@ mod tests {
             },
             Estimate::default(),
             Titles::default(),
+            LightingSettings::default(),
             Keymap::default(),
         );
         // Nothing is taken until a shortcut is asked for.
@@ -1091,6 +1308,7 @@ mod tests {
             },
             Estimate::default(),
             Titles::default(),
+            LightingSettings::default(),
             Keymap::default(),
         );
         dialog.start_recording(Command::Loop);

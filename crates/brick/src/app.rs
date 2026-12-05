@@ -453,6 +453,7 @@ impl BrickApp {
                     },
                     self.settings.estimate(),
                     self.settings.xsheet_titles(),
+                    self.settings.lighting().clone(),
                     self.settings.keymap(),
                 ));
             }
@@ -576,6 +577,7 @@ impl BrickApp {
                 capture,
                 estimate,
                 xsheet_titles,
+                lighting,
                 keymap,
             }) => {
                 let saved = self
@@ -589,6 +591,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
+                    .and_then(|()| self.settings.set_lighting(*lighting))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());
                 match saved {
