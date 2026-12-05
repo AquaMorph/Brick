@@ -69,6 +69,7 @@ error-save-theme = Could not save the theme: { $error }
 error-keep-awake = Could not keep the computer awake while the project is open: { $error }
 keep-awake-reason = Animating a project
 error-save-ui-scale = Could not save the UI scale: { $error }
+error-save-tab = Could not save the tab shown: { $error }
 error-save-settings = Could not save the settings: { $error }
 error-save-animation = Could not save the Animation tab layout: { $error }
 error-save-cinematography = Could not save the Cinematography tab layout: { $error }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, WAVE_HEIGHTS, XSHEET_WIDTHS};
+use crate::app::Tab;
 use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
@@ -49,6 +50,10 @@ struct SettingsFile {
     /// The scale picked from View > UI Scale (U10).
     #[serde(default)]
     ui_scale: UiScale,
+    /// The tab last shown, opened again with the next project (W10). A name
+    /// not recognized gives the first tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tab: Option<String>,
     /// Whether the Animation tab's timeline is collapsed (AT17).
     #[serde(default)]
     timeline_collapsed: bool,
@@ -155,6 +160,7 @@ impl Default for SettingsFile {
             last_camera: None,
             theme: ThemeChoice::default(),
             ui_scale: UiScale::default(),
+            tab: None,
             timeline_collapsed: false,
             overlay: Overlay::default(),
             frame_width: default_frame_width(),
@@ -331,6 +337,24 @@ impl Settings {
             return Ok(());
         }
         self.file.ui_scale = scale;
+        self.save()
+    }
+
+    /// The tab last shown (W10).
+    pub fn tab(&self) -> Tab {
+        self.file
+            .tab
+            .as_deref()
+            .and_then(Tab::from_key)
+            .unwrap_or(Tab::Direct)
+    }
+
+    /// Remembers the tab shown, to open it again next time (W10).
+    pub fn set_tab(&mut self, tab: Tab) -> project::Result<()> {
+        if self.file.tab.as_deref() == Some(tab.key()) {
+            return Ok(());
+        }
+        self.file.tab = Some(tab.key().to_owned());
         self.save()
     }
 
@@ -704,6 +728,25 @@ mod tests {
         );
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.ui_scale(), scale);
+    }
+
+    #[test]
+    fn tab_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.tab(), Tab::Direct);
+
+        for tab in Tab::ALL {
+            settings.set_tab(tab).unwrap();
+            let (reloaded, _) = Settings::load_from(Some(path.clone()));
+            assert_eq!(reloaded.tab(), tab);
+        }
+        // A tab name not recognized gives the first tab.
+        std::fs::write(&path, "tab = \"storyboard\"\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.tab(), Tab::Direct);
     }
 
     #[test]

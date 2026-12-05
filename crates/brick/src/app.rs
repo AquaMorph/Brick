@@ -59,6 +59,22 @@ impl Tab {
         Tab::Export,
     ];
 
+    /// The name the tab is remembered by in the settings (W10).
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Direct => "direct",
+            Tab::Audio => "audio",
+            Tab::Lighting => "lighting",
+            Tab::Cinematography => "cinematography",
+            Tab::Animation => "animation",
+            Tab::Export => "export",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|tab| tab.key() == key)
+    }
+
     pub fn title(self) -> String {
         match self {
             Tab::Direct => t!("tab-direct"),
@@ -476,7 +492,7 @@ impl BrickApp {
         // export, but not behind a dialog or while copying (F18).
         if let FileAction::Tab(tab) = action {
             if self.project.is_some() && !self.dialog_open() && self.copy.is_none() {
-                self.tab = tab;
+                self.show_tab(tab);
             }
             return;
         }
@@ -761,7 +777,19 @@ impl BrickApp {
         self.animation = AnimationTab::default();
         self.export = ExportTab::default();
         self.applied_shot = None;
-        self.tab = Tab::Direct;
+        // The tab last shown, even in another project or before the
+        // program was closed (W10).
+        self.tab = self.settings.tab();
+    }
+
+    /// Shows `tab` and remembers it for the next time a project is opened
+    /// (W10).
+    fn show_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        if let Err(e) = self.settings.set_tab(tab) {
+            self.errors
+                .push(t!("error-save-tab", error = e.to_string()));
+        }
     }
 
     /// Closes the open project and returns to the project picker (F8, F9).
@@ -925,7 +953,7 @@ impl BrickApp {
                     tab.icon().paint(ui.painter(), rect, color);
                 }
                 if response.clicked() {
-                    self.tab = tab;
+                    self.show_tab(tab);
                 }
             }
             if self.tab == Tab::Animation {
@@ -1149,7 +1177,7 @@ impl BrickApp {
                 // choose its take (EX12).
                 Some(export::Action::ShowShot(shot)) => {
                     self.direct.show_shot(project, shot, &mut self.errors);
-                    self.tab = Tab::Direct;
+                    self.show_tab(Tab::Direct);
                 }
                 // A take chosen on the Export tab (EX14).
                 Some(export::Action::SetChosen(shot, take)) => {
