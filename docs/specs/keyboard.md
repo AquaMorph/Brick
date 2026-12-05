@@ -7,7 +7,8 @@
   - <kbd>Left</kbd>/<kbd>Right</kbd>: step to the previous/next frame
   - <kbd>Home</kbd>/<kbd>End</kbd>: go to the first/last frame
   - <kbd>Escape</kbd>: return to live view
-  - <kbd>Delete</kbd>, and on macOS also <kbd>Backspace</kbd>, the key labeled delete: remove the selected frame (P8), or the selected drawing while the drawing panel is shown (AT30)
+  - <kbd>Delete</kbd>: remove the selected frame (P8), or the selected drawing while the drawing panel is shown (AT30)
+  - <kbd>Backspace</kbd> twice, the key labeled delete on macOS: remove the previous frame (AT39)
   - <kbd>O</kbd>: toggle the live view overlay, onion skinning or the difference view (AT18)
   - <kbd>G</kbd>: toggle the composition guides (AT20)
   - <kbd>L</kbd>: toggle loop

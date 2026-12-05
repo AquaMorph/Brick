@@ -337,6 +337,7 @@ shortcut-first-frame = First frame
 shortcut-last-frame = Last frame
 shortcut-live-view = Return to live view
 shortcut-remove-frame = Remove selected frame
+shortcut-remove-previous-frame = Remove previous frame (press twice)
 shortcut-overlay = Toggle onion skinning or the difference view
 shortcut-guides = Toggle the composition guides
 shortcut-loop = Toggle loop

@@ -142,6 +142,9 @@ pub enum Command {
     Last,
     Live,
     Remove,
+    /// Remove the frame before the capture point, the one last captured,
+    /// when its shortcut is pressed twice in quick succession (AT39).
+    RemovePrevious,
     Overlay,
     Guides,
     Loop,
@@ -168,7 +171,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 60] = [
+    pub const ALL: [Command; 61] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -213,6 +216,7 @@ impl Command {
         Command::Last,
         Command::Live,
         Command::Remove,
+        Command::RemovePrevious,
         Command::Overlay,
         Command::Guides,
         Command::Loop,
@@ -316,6 +320,7 @@ impl Command {
             Command::Last => t!("shortcut-last-frame"),
             Command::Live => t!("shortcut-live-view"),
             Command::Remove => t!("shortcut-remove-frame"),
+            Command::RemovePrevious => t!("shortcut-remove-previous-frame"),
             Command::Overlay => t!("shortcut-overlay"),
             Command::Guides => t!("shortcut-guides"),
             Command::Loop => t!("shortcut-loop"),
@@ -383,6 +388,7 @@ impl Command {
             Command::Last => "last-frame",
             Command::Live => "live-view",
             Command::Remove => "remove-frame",
+            Command::RemovePrevious => "remove-previous-frame",
             Command::Overlay => "overlay",
             Command::Guides => "guides",
             Command::Loop => "loop",
@@ -466,15 +472,15 @@ impl Command {
                 vec![key(Key::End)]
             }
             Command::Live => vec![key(Key::Escape)],
-            // The key labeled delete on a Mac keyboard is Backspace.
-            Command::Remove | Command::AudioRemove | Command::LightingRemove
-                if cfg!(target_os = "macos") =>
-            {
+            // The key labeled delete on a Mac keyboard is Backspace, which
+            // on the Animation tab removes the previous frame instead.
+            Command::AudioRemove | Command::LightingRemove if cfg!(target_os = "macos") => {
                 vec![key(Key::Delete), key(Key::Backspace)]
             }
             Command::Remove | Command::AudioRemove | Command::LightingRemove => {
                 vec![key(Key::Delete)]
             }
+            Command::RemovePrevious => vec![key(Key::Backspace)],
             Command::AudioEarlier | Command::LightingEarlier => {
                 vec![key(Key::ArrowLeft).with_alt()]
             }

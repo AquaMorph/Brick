@@ -221,6 +221,9 @@ pub struct AnimationTab {
     /// frame were last decoded for (AT9).
     decoded_around: Option<(usize, Preview)>,
     commands: Vec<Command>,
+    /// When the shortcut that removes the previous frame was last pressed,
+    /// in egui's input time, waiting for the second press (AT39).
+    remove_tap: Option<f64>,
     /// Scroll the timeline to the frame being shown.
     follow: bool,
     /// The frame width while its slider is dragged, saved when it is let go
@@ -273,6 +276,7 @@ impl Default for AnimationTab {
             viewed: None,
             decoded_around: None,
             commands: Vec::new(),
+            remove_tap: None,
             follow: false,
             frame_width_drag: None,
             wave_height_drag: None,
@@ -303,6 +307,10 @@ enum Shown {
 
 /// Space around the timeline and the viewer.
 const PANEL_MARGIN: i8 = 14;
+
+/// The most seconds between the two presses that remove the previous frame
+/// (AT39).
+const DOUBLE_TAP: f64 = 0.5;
 
 /// Identifies a take by its shot's key and its take number, which stay the
 /// same while shots are renamed or reordered.
@@ -340,10 +348,22 @@ impl AnimationTab {
         let found = ctx.input_mut(|input| {
             keymap.consume(input, |command, _| command.group() == Group::Animation)
         });
+        let now = ctx.input(|input| input.time);
         for (command, repeat) in found {
-            if !repeat || command.repeats() {
-                self.commands.push(command);
+            if repeat && !command.repeats() {
+                continue;
             }
+            if command == Command::RemovePrevious {
+                // Pressed twice in quick succession, so one stray press
+                // never removes a frame (AT39).
+                match self.remove_tap.take() {
+                    Some(tapped) if now - tapped <= DOUBLE_TAP => self.commands.push(command),
+                    _ => self.remove_tap = Some(now),
+                }
+                continue;
+            }
+            self.remove_tap = None;
+            self.commands.push(command);
         }
     }
 
@@ -358,6 +378,7 @@ impl AnimationTab {
     pub fn stop(&mut self) {
         self.halt();
         self.commands.clear();
+        self.remove_tap = None;
         self.countdown = None;
         self.stop_editing_xsheet();
         self.drawing.cancel();
@@ -767,6 +788,15 @@ impl AnimationTab {
                     self.remove(project, take, i, errors);
                 }
             }
+            Command::RemovePrevious if point > 0 => {
+                self.halt();
+                self.remove(project, take, point - 1, errors);
+                // In live view, the frame removed is the one onion
+                // skinning and the difference view compare with.
+                self.view = View::Live;
+                self.follow = true;
+            }
+            Command::RemovePrevious => {}
             Command::Overlay => self.overlay_on = !self.overlay_on,
             Command::Guides => {
                 let mut guides = project.guides();
@@ -888,6 +918,9 @@ mod tests {
         assert_eq!(key(Key::End), [Command::Last]);
         assert_eq!(key(Key::Escape), [Command::Live]);
         assert_eq!(key(Key::Delete), [Command::Remove]);
+        // One press of Backspace does nothing; see
+        // `backspace_twice_removes_the_previous_frame`.
+        assert_eq!(key(Key::Backspace), []);
         assert_eq!(key(Key::O), [Command::Overlay]);
         assert_eq!(key(Key::G), [Command::Guides]);
         assert_eq!(key(Key::L), [Command::Loop]);
@@ -905,6 +938,49 @@ mod tests {
         // File menu shortcuts are left alone (F10).
         assert_eq!(press(&ctx, Key::O, command), []);
         assert_eq!(press(&ctx, Key::Enter, Modifiers::ALT), []);
+    }
+
+    /// The commands `tab` has read after `key` is pressed and let go at
+    /// `time` seconds.
+    fn tap(ctx: &egui::Context, tab: &mut AnimationTab, key: Key, time: f64) -> Vec<Command> {
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                time: Some(time),
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| tab.read_keys(ui.ctx()));
+            output.textures_delta.clear();
+        }
+        std::mem::take(&mut tab.commands)
+    }
+
+    #[test]
+    fn backspace_twice_removes_the_previous_frame() {
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let backspace = |tab: &mut AnimationTab, time| tap(&ctx, tab, Key::Backspace, time);
+        assert_eq!(backspace(&mut tab, 1.0), []);
+        assert_eq!(backspace(&mut tab, 1.3), [Command::RemovePrevious]);
+        // A third press starts over rather than removing another frame.
+        assert_eq!(backspace(&mut tab, 1.5), []);
+        // Too slow.
+        assert_eq!(backspace(&mut tab, 3.0), []);
+        assert_eq!(backspace(&mut tab, 3.0 + DOUBLE_TAP + 0.1), []);
+        assert_eq!(
+            backspace(&mut tab, 3.0 + DOUBLE_TAP + 0.2),
+            [Command::RemovePrevious]
+        );
+        // Another key between the presses starts over.
+        assert_eq!(backspace(&mut tab, 10.0), []);
+        assert_eq!(tap(&ctx, &mut tab, Key::O, 10.1), [Command::Overlay]);
+        assert_eq!(backspace(&mut tab, 10.2), []);
     }
 
     #[test]
