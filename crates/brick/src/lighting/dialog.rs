@@ -14,11 +14,11 @@ use crate::project::{
     ADDRESSES, Abilities, Channel, Color, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
     MAX_INTENSITY, MAX_NAME_LEN, Output, Preset, UNIVERSES, default_look,
 };
-use crate::project_settings::{LABEL_WIDTH, card, divider, primary, row, secondary, section};
+use crate::project_settings::{card, divider, primary, row, secondary, section};
 use crate::theme;
 
 use super::home_assistant::{Found, HomeAssistantSettings, Server};
-use super::tab::{abilities_summary, color_field, intensity_field, swatch};
+use super::tab::{abilities_summary, glow_swatch, look_fields};
 
 /// Width of the dialog.
 const WIDTH: f32 = 560.0;
@@ -620,25 +620,17 @@ impl LightDialog {
             card(ui, |ui| {
                 ui.add_space(12.0);
                 ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        // The fields' labels as dim as the other rows'.
-                        let visuals = ui.visuals_mut();
-                        visuals.override_text_color = None;
-                        visuals.widgets.noninteractive.fg_stroke.color = theme::text_dim();
-                        visuals.widgets.inactive.fg_stroke.color = theme::text();
-                        visuals.widgets.hovered.fg_stroke.color = theme::text();
-                        egui::Grid::new("light_rest")
-                            .num_columns(2)
-                            .spacing(Vec2::new(ui.spacing().item_spacing.x, 10.0))
-                            .min_col_width(LABEL_WIDTH)
-                            .min_row_height(28.0)
-                            .show(ui, |ui| {
-                                intensity_field(ui, &mut self.rest.intensity, abilities.dims);
-                                color_field(ui, &mut self.rest.color, abilities);
-                            });
-                    });
+                    let width = ui.available_width() - REST_SWATCH - 16.0;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            look_fields(ui, &mut self.rest, abilities);
+                        },
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        swatch(ui, Some(&self.rest), REST_SWATCH);
+                        glow_swatch(ui, Some(&self.rest), REST_SWATCH);
                     });
                 });
                 ui.add_space(12.0);

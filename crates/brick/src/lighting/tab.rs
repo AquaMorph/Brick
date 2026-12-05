@@ -1132,10 +1132,8 @@ impl LightingTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.light_details(ui, &light, server);
-                ui.add_space(14.0);
-                ui.separator();
-                ui.add_space(8.0);
+                self.light_details(ui, &light, lighting, server);
+                ui.add_space(18.0);
                 self.key_details(ui, &light, lighting, changes);
             });
     }
@@ -1194,33 +1192,60 @@ impl LightingTab {
         });
     }
 
-    /// The selected light: its name, how it is reached and what it can do,
-    /// with actions to change and remove it (LT2).
-    fn light_details(&mut self, ui: &mut egui::Ui, light: &Light, server: &HomeAssistantSettings) {
-        ui.label(RichText::new(&light.name).strong().size(15.0));
-        ui.add_space(2.0);
-        ui.label(dim(output_summary(light)));
-        ui.label(dim(abilities_summary(light.abilities())));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add(ToolButton::text(t!("lighting-edit-light")))
-                .on_hover_text(t!("lighting-edit-light-hint"))
-                .clicked()
-            {
-                self.dialog = Some(LightDialog::edit(light, server.clone()));
-            }
-            if theme::destructive_button(
-                ui,
-                t!("lighting-remove-light"),
-                Vec2::new(0.0, BUTTON_HEIGHT),
-                true,
-            )
-            .on_hover_text(t!("lighting-remove-light-hint"))
-            .clicked()
-            {
-                self.removing = Some(light.id);
-            }
+    /// The selected light: a swatch glowing as it looks at the playhead, its
+    /// name, how it is reached and what it can do, with buttons to change
+    /// and remove it (LT2).
+    fn light_details(
+        &mut self,
+        ui: &mut egui::Ui,
+        light: &Light,
+        lighting: &ShotLighting,
+        server: &HomeAssistantSettings,
+    ) {
+        let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
+        let look = lighting.look(light.id, frame).or(light.rest);
+        let buttons = 2.0 * BUTTON_HEIGHT + ui.spacing().item_spacing.x;
+        ui.horizontal_top(|ui| {
+            glow_swatch(ui, look.as_ref(), HEADER_SWATCH);
+            ui.add_space(4.0);
+            let width = (ui.available_width() - buttons - 8.0).max(80.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, HEADER_SWATCH),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(
+                        egui::Label::new(RichText::new(&light.name).strong().size(16.0)).truncate(),
+                    );
+                    ui.label(dim(output_summary(light)).size(12.0));
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        for part in abilities_parts(light.abilities()) {
+                            chip(ui, &part);
+                        }
+                    });
+                },
+            );
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                let remove = t!("lighting-remove-light");
+                if ui
+                    .add(ToolButton::icon(Icon::Trash, remove))
+                    .on_hover_text(t!("lighting-remove-light-hint"))
+                    .clicked()
+                {
+                    self.removing = Some(light.id);
+                }
+                let edit = t!("lighting-edit-light");
+                if ui
+                    .add(ToolButton::icon(Icon::Pencil, edit.clone()))
+                    .on_hover_text(format!("{edit}\n{}", t!("lighting-edit-light-hint")))
+                    .clicked()
+                {
+                    self.dialog = Some(LightDialog::edit(light, server.clone()));
+                }
+            });
         });
     }
 
@@ -1242,71 +1267,106 @@ impl LightingTab {
         let Some(key) = selected else {
             let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
             let look = lighting.look(light.id, frame).or(light.rest);
-            ui.horizontal(|ui| {
-                swatch(ui, look.as_ref(), 14.0);
-                ui.label(match look {
-                    Some(look) => t!(
-                        "lighting-look-at",
-                        frame = frame,
-                        look = look_summary(&look)
-                    ),
-                    None => t!("lighting-left-as-is", frame = frame),
-                });
-            });
+            ui.label(section_title(&t!("lighting-playhead-section")));
             ui.add_space(6.0);
-            let hint = if lighting.keys(light.id).is_empty() {
-                t!("lighting-no-keys-hint")
-            } else {
-                t!("lighting-key-hint")
-            };
-            ui.label(dim(keymap::hint(ui.ctx(), Command::LightingAddKey, hint)));
-            ui.add_space(8.0);
-            if ui
-                .add(ToolButton::icon_text(
-                    Icon::Keyframe,
-                    t!("lighting-add-key"),
-                ))
-                .clicked()
-            {
-                changes.push(self.new_key(light, lighting));
-            }
+            details_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    swatch(ui, look.as_ref(), 18.0);
+                    ui.add_space(2.0);
+                    ui.label(match look {
+                        Some(look) => t!(
+                            "lighting-look-at",
+                            frame = frame,
+                            look = look_summary(&look)
+                        ),
+                        None => t!("lighting-left-as-is", frame = frame),
+                    });
+                });
+                ui.add_space(8.0);
+                let hint = if lighting.keys(light.id).is_empty() {
+                    t!("lighting-no-keys-hint")
+                } else {
+                    t!("lighting-key-hint")
+                };
+                ui.label(dim(hint));
+                ui.add_space(12.0);
+                let button = ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key"))
+                    .primary()
+                    .min_width(ui.available_width());
+                if ui
+                    .add(button)
+                    .on_hover_text(keymap::hint(
+                        ui.ctx(),
+                        Command::LightingAddKey,
+                        t!("lighting-add-key-hint"),
+                    ))
+                    .clicked()
+                {
+                    changes.push(self.new_key(light, lighting));
+                }
+            });
             return;
         };
-        ui.label(RichText::new(t!("lighting-key-title", frame = key.frame)).strong());
-        ui.add_space(8.0);
+
+        ui.horizontal(|ui| {
+            ui.set_min_height(BUTTON_HEIGHT);
+            ui.label(section_title(&t!("lighting-key-section")));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let remove = t!("lighting-remove-key");
+                let hint = keymap::hint(
+                    ui.ctx(),
+                    Command::LightingRemove,
+                    t!("lighting-remove-key-hint"),
+                );
+                if ui
+                    .add(ToolButton::icon(Icon::Trash, remove.clone()))
+                    .on_hover_text(format!("{remove}\n{hint}"))
+                    .clicked()
+                {
+                    changes.push(Change::RemoveKey {
+                        light: light.id,
+                        frame: key.frame,
+                    });
+                }
+            });
+        });
+        ui.add_space(4.0);
         let mut edited = key;
-        egui::Grid::new("lighting_key")
-            .num_columns(2)
-            .spacing(Vec2::new(10.0, 8.0))
-            .show(ui, |ui| {
-                ui.label(t!("lighting-frame"));
-                ui.add(
+        details_card(ui, |ui| {
+            field_line(ui, &t!("lighting-frame"), |ui| {
+                ui.add_sized(
+                    [VALUE_WIDTH, VALUE_HEIGHT],
                     egui::DragValue::new(&mut edited.frame)
                         .range(FRAMES)
                         .speed(0.2),
                 )
                 .on_hover_text(t!("lighting-frame-hint"));
-                ui.end_row();
-
-                intensity_field(ui, &mut edited.look.intensity, abilities.dims);
-                color_field(ui, &mut edited.look.color, abilities);
-
-                ui.label(t!("lighting-fade"));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    for fade in Fade::ALL {
-                        let (label, hint) = fade_label(fade);
-                        if ui
-                            .add(ToolButton::text(label).toggle(edited.fade == fade))
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            edited.fade = fade;
-                        }
-                    }
-                });
-                ui.end_row();
             });
+            ui.add_space(FIELD_GAP);
+            look_fields(ui, &mut edited.look, abilities);
+        });
+
+        ui.add_space(16.0);
+        ui.label(section_title(&t!("lighting-fade")));
+        ui.add_space(6.0);
+        let next = lighting
+            .keys(light.id)
+            .iter()
+            .find(|k| k.frame > key.frame)
+            .copied();
+        details_card(ui, |ui| {
+            let options = Fade::ALL.map(|fade| (fade, fade_label(fade).0));
+            crate::controls::segmented(ui, ui.available_width(), &mut edited.fade, &options);
+            ui.add_space(10.0);
+            fade_preview(ui, &edited, next.as_ref());
+            ui.add_space(8.0);
+            let note = match next {
+                Some(_) => fade_label(edited.fade).1,
+                None => t!("lighting-fade-last"),
+            };
+            ui.label(dim(note).size(12.0));
+        });
+
         // Never onto another of the light's keys.
         if edited.frame != key.frame && lighting.key(light.id, edited.frame).is_some() {
             edited.frame = key.frame;
@@ -1323,27 +1383,7 @@ impl LightingTab {
             });
             self.key = Some(edited.frame);
         }
-        ui.add_space(12.0);
-        if theme::destructive_button(
-            ui,
-            t!("lighting-remove-key"),
-            Vec2::new(0.0, BUTTON_HEIGHT),
-            true,
-        )
-        .on_hover_text(keymap::hint(
-            ui.ctx(),
-            Command::LightingRemove,
-            t!("lighting-remove-key-hint"),
-        ))
-        .clicked()
-        {
-            changes.push(Change::RemoveKey {
-                light: light.id,
-                frame: key.frame,
-            });
-        }
     }
-
     /// The ruler and a lane for each light, with the playhead across them
     /// (LT5).
     fn lanes(
@@ -2046,6 +2086,11 @@ fn output_short(light: &Light) -> String {
 
 /// What a light can show, in words (LT6).
 pub fn abilities_summary(abilities: Abilities) -> String {
+    abilities_parts(abilities).join(" · ")
+}
+
+/// What a light can show, a few words for each thing (LT6).
+fn abilities_parts(abilities: Abilities) -> Vec<String> {
     let mut parts = vec![if abilities.dims {
         t!("lighting-dims")
     } else {
@@ -2057,7 +2102,7 @@ pub fn abilities_summary(abilities: Abilities) -> String {
     if let Some([warm, cool]) = abilities.kelvin {
         parts.push(t!("lighting-kelvin-range", warm = warm, cool = cool));
     }
-    parts.join(" · ")
+    parts
 }
 
 fn fade_label(fade: Fade) -> (String, String) {
@@ -2068,51 +2113,143 @@ fn fade_label(fade: Fade) -> (String, String) {
     }
 }
 
-/// Width of the toggles between a key's On and Off, and White and Color.
-const TOGGLES_WIDTH: f32 = 160.0;
+/// Size of the glowing swatch beside the selected light's name.
+const HEADER_SWATCH: f32 = 44.0;
+/// Width of the number fields at the right of the details' rows.
+const VALUE_WIDTH: f32 = 76.0;
+/// Height of the number fields at the right of the details' rows.
+const VALUE_HEIGHT: f32 = 24.0;
+/// Space between the fields of a card in the details.
+const FIELD_GAP: f32 = 12.0;
+/// Height of the colored rail of a light's sliders.
+const RAIL_HEIGHT: f32 = 10.0;
+/// How many bands a colored rail is drawn in.
+const RAIL_BANDS: usize = 48;
+/// Height of the strip showing a fade to the next key.
+const FADE_HEIGHT: f32 = 34.0;
 
-/// A key's intensity: a slider from 0% to 100%, back to 100% on a double
-/// click, or On and Off for a light that does not dim (LT6).
-pub fn intensity_field(ui: &mut egui::Ui, intensity: &mut f32, dims: bool) {
-    ui.label(t!("lighting-intensity"));
-    if dims {
-        ui.spacing_mut().slider_width = 160.0;
-        let slider = egui::Slider::new(intensity, 0.0..=MAX_INTENSITY)
-            .trailing_fill(true)
-            .fixed_decimals(1)
-            .suffix("%");
-        let response = ui
-            .add(slider)
-            .interact(Sense::click())
-            .on_hover_text(t!("lighting-intensity-hint"));
-        if response.double_clicked() {
-            *intensity = MAX_INTENSITY;
+/// A flat bordered card around a group of the details' fields.
+fn details_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(theme::background())
+        .stroke(Stroke::new(1.0, theme::border()))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        });
+}
+
+/// A small heading in capitals, as the other tabs' panels have.
+fn section_title(text: &str) -> RichText {
+    crate::direct::section_title(text)
+}
+
+/// A field's label at the left of a row and its value at the right.
+fn field_line(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(VALUE_HEIGHT);
+        ui.label(dim(label));
+        ui.with_layout(Layout::right_to_left(Align::Center), value);
+    });
+}
+
+/// A small bordered tag, for something a light can do.
+fn chip(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0, theme::border()))
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(dim(text).size(11.0));
+        });
+}
+
+/// A swatch of how a light looks, glowing as brightly as it shines.
+pub fn glow_swatch(ui: &mut egui::Ui, look: Option<&Look>, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let center = rect.center();
+    let radius = size * 0.3;
+    if let Some(look) = look {
+        // Rings fading out around the swatch, as bright as the light is.
+        let color = color32(look.color.unwrap_or(Color::Kelvin(3_200)).rgb());
+        let level = look.level();
+        let rings = 8;
+        for ring in (1..=rings).rev() {
+            let share = ring as f32 / rings as f32;
+            let reach = radius + (size / 2.0 - radius) * share;
+            let alpha = 0.22 * level * (1.0 - share).powf(1.5);
+            ui.painter()
+                .circle_filled(center, reach, color.gamma_multiply(alpha));
         }
-    } else {
-        let mut on = *intensity > 0.0;
+    }
+    paint_swatch(ui.painter(), center, radius, look);
+}
+
+/// The fields of a look: its intensity and its color as the light can show
+/// them, each a row with its value over a slider with a rail in the light's
+/// colors (LT6).
+pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities) {
+    intensity_field(ui, look, abilities.dims);
+    if abilities.color || abilities.kelvin.is_some() {
+        ui.add_space(FIELD_GAP);
+        color_field(ui, &mut look.color, abilities);
+    }
+}
+
+/// A look's intensity: a slider from 0% to 100% with a rail from dark to
+/// the look's color at full, back to 100% on a double click, or On and Off
+/// for a light that does not dim (LT6).
+fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
+    if !dims {
+        field_line(ui, &t!("lighting-intensity"), |_| {});
+        let mut on = look.intensity > 0.0;
         let options = [
             (true, t!("app-settings-on")),
             (false, t!("app-settings-off")),
         ];
-        if crate::controls::segmented(ui, TOGGLES_WIDTH, &mut on, &options) {
-            *intensity = if on { MAX_INTENSITY } else { 0.0 };
+        if crate::controls::segmented(ui, ui.available_width(), &mut on, &options) {
+            look.intensity = if on { MAX_INTENSITY } else { 0.0 };
         }
-    }
-    ui.end_row();
-}
-
-/// A key's color, as the light can show it: a color temperature on a
-/// slider across the light's whites, or a color from the swatches or the
-/// picker, with toggles between the two for a light that has both (LT6).
-pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities) {
-    if !abilities.color && abilities.kelvin.is_none() {
         return;
     }
+    field_line(ui, &t!("lighting-intensity"), |ui| {
+        ui.add_sized(
+            [VALUE_WIDTH, VALUE_HEIGHT],
+            egui::DragValue::new(&mut look.intensity)
+                .range(0.0..=MAX_INTENSITY)
+                .max_decimals(1)
+                .speed(0.5)
+                .suffix("%"),
+        );
+    });
+    ui.add_space(2.0);
+    let full = Look {
+        intensity: MAX_INTENSITY,
+        color: look.color,
+    };
+    let slider = egui::Slider::new(&mut look.intensity, 0.0..=MAX_INTENSITY);
+    let response = rail_slider(ui, slider, |share| {
+        let shown = Look {
+            intensity: share * MAX_INTENSITY,
+            ..full
+        };
+        color32(shown.shown())
+    })
+    .interact(Sense::click())
+    .on_hover_text(t!("lighting-intensity-hint"));
+    if response.double_clicked() {
+        look.intensity = MAX_INTENSITY;
+    }
+}
+
+/// A look's color, as the light can show it: a color temperature on a
+/// slider across the light's whites, or a color from the swatches or the
+/// picker, with toggles between the two for a light that has both (LT6).
+fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities) {
     if abilities.color && abilities.kelvin.is_some() {
-        ui.label(t!("lighting-color-mode"));
         let mut white = matches!(color, Some(Color::Kelvin(_)));
         let options = [(true, t!("lighting-white")), (false, t!("lighting-color"))];
-        if crate::controls::segmented(ui, TOGGLES_WIDTH, &mut white, &options) {
+        if crate::controls::segmented(ui, ui.available_width(), &mut white, &options) {
             *color = if white {
                 crate::project::default_look(abilities).color
             } else {
@@ -2121,7 +2258,7 @@ pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abil
                 }))))
             };
         }
-        ui.end_row();
+        ui.add_space(FIELD_GAP);
     }
     let white = if !abilities.color {
         true
@@ -2138,43 +2275,56 @@ pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abil
             Some(Color::Kelvin(kelvin)) => *kelvin,
             _ => (warm + cool) / 2,
         };
-        ui.label(t!("lighting-temperature"));
-        ui.spacing_mut().slider_width = 160.0;
-        let slider = egui::Slider::new(&mut kelvin, warm..=cool)
-            .step_by(50.0)
-            .suffix(" K");
-        let response = ui
-            .add(slider)
+        let before = kelvin;
+        field_line(ui, &t!("lighting-temperature"), |ui| {
+            ui.add_sized(
+                [VALUE_WIDTH, VALUE_HEIGHT],
+                egui::DragValue::new(&mut kelvin)
+                    .range(warm..=cool)
+                    .speed(10.0)
+                    .suffix(" K"),
+            )
             .on_hover_text(t!("lighting-temperature-hint"));
-        if response.changed() || !matches!(color, Some(Color::Kelvin(_))) {
+        });
+        ui.add_space(2.0);
+        let slider = egui::Slider::new(&mut kelvin, warm..=cool).step_by(50.0);
+        rail_slider(ui, slider, |share| {
+            let kelvin = egui::lerp(warm as f32..=cool as f32, share);
+            color32(Color::Kelvin(kelvin.round() as u32).rgb())
+        })
+        .on_hover_text(t!("lighting-temperature-hint"));
+        if kelvin != before || !matches!(color, Some(Color::Kelvin(_))) {
             *color = Some(Color::Kelvin(kelvin));
         }
-        ui.end_row();
     } else {
         let current = match color {
             Some(Color::Rgb(rgb)) => *rgb,
             _ => SWATCHES[0],
         };
-        ui.label(t!("lighting-color"));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
+        let [r, g, b] = current.0;
+        field_line(ui, &t!("lighting-color"), |ui| {
+            ui.label(format!("#{r:02X}{g:02X}{b:02X}"));
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             for swatch in SWATCHES {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 let chosen = current == swatch;
                 ui.painter().rect_filled(
-                    rect.shrink(2.0),
-                    2.0,
+                    rect.shrink(3.0),
+                    0.0,
                     color32(swatch.0.map(|c| f32::from(c) / 255.0)),
                 );
                 let stroke = if chosen {
-                    Stroke::new(2.0, theme::brick_hover())
+                    Stroke::new(2.0, theme::text())
                 } else if response.hovered() {
-                    Stroke::new(1.0, theme::text())
+                    Stroke::new(1.0, theme::text_dim())
                 } else {
                     Stroke::new(1.0, theme::border())
                 };
                 ui.painter()
-                    .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
+                    .rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
                 if response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
@@ -2182,7 +2332,7 @@ pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abil
                     *color = Some(Color::Rgb(swatch));
                 }
             }
-            let mut picked = Color32::from_rgb(current.0[0], current.0[1], current.0[2]);
+            let mut picked = Color32::from_rgb(r, g, b);
             let button = ui
                 .add(ToolButton::text(t!("lighting-pick-color")))
                 .on_hover_text(t!("lighting-pick-color-hint"));
@@ -2199,10 +2349,125 @@ pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abil
                     }
                 });
         });
-        ui.end_row();
     }
 }
 
+/// A slider as wide as `ui` whose rail is painted `color_at` each share of
+/// the way along it, so it shows what the light does as it is dragged. It
+/// is flat and square like every other rail (U1), ringed so a dark end still
+/// shows on the panel, and faded while the slider is disabled.
+fn rail_slider(
+    ui: &mut egui::Ui,
+    slider: egui::Slider<'_>,
+    color_at: impl Fn(f32) -> Color32,
+) -> egui::Response {
+    let slot = ui.painter().add(egui::Shape::Noop);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().slider_rail_height = 0.0;
+            ui.add(slider.show_value(false))
+        })
+        .inner;
+    // Inset as egui insets the handle's path, so each color lines up with
+    // the value the handle shows there.
+    let inset = response.rect.height() / 2.5 * 0.75;
+    let rect = Rect::from_center_size(
+        response.rect.center(),
+        Vec2::new(response.rect.width() - 2.0 * inset, RAIL_HEIGHT),
+    );
+    let enabled = ui.is_enabled();
+    let mut mesh = egui::Mesh::default();
+    for band in 0..=RAIL_BANDS {
+        let share = band as f32 / RAIL_BANDS as f32;
+        let x = egui::lerp(rect.left()..=rect.right(), share);
+        let mut color = color_at(share);
+        if !enabled {
+            color = color.gamma_multiply(0.4);
+        }
+        let top = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
+        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
+        if band > 0 {
+            mesh.add_triangle(top - 2, top - 1, top);
+            mesh.add_triangle(top - 1, top, top + 1);
+        }
+    }
+    ui.painter().set(
+        slot,
+        egui::Shape::Vec(vec![
+            egui::Shape::mesh(mesh),
+            egui::Shape::rect_stroke(
+                rect.expand(1.0),
+                0.0,
+                Stroke::new(1.0, theme::border()),
+                egui::StrokeKind::Inside,
+            ),
+        ]),
+    );
+    response
+}
+
+/// A strip showing how the light goes from `key` to `next`: the light's
+/// color at each moment between them, with its intensity traced over it,
+/// and the two keys' frames at its ends. Without a next key the light stays
+/// as the key, so the strip is the key's look all the way along.
+fn fade_preview(ui: &mut egui::Ui, key: &Key, next: Option<&Key>) {
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), FADE_HEIGHT), Sense::hover());
+    let look_at = |t: f32| match next {
+        Some(next) => key.look.mix(&next.look, key.fade.progress(t)),
+        None => key.look,
+    };
+    let painter = ui.painter_at(rect.expand(1.0));
+    let mut mesh = egui::Mesh::default();
+    let mut trace = Vec::with_capacity(RAIL_BANDS + 1);
+    let room = rect.shrink2(Vec2::new(0.0, 5.0));
+    for band in 0..=RAIL_BANDS {
+        let t = band as f32 / RAIL_BANDS as f32;
+        let x = egui::lerp(rect.left()..=rect.right(), t);
+        let look = look_at(t);
+        let color = color32(look.shown());
+        let top = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
+        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
+        if band > 0 {
+            mesh.add_triangle(top - 2, top - 1, top);
+            mesh.add_triangle(top - 1, top, top + 1);
+        }
+        trace.push(Pos2::new(
+            x,
+            egui::lerp(room.bottom()..=room.top(), look.level()),
+        ));
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    // A dark line under a light one, so the trace shows on any color.
+    painter.add(egui::Shape::line(
+        trace.clone(),
+        Stroke::new(3.0, Color32::from_black_alpha(140)),
+    ));
+    painter.add(egui::Shape::line(
+        trace,
+        Stroke::new(1.5, Color32::from_white_alpha(230)),
+    ));
+    painter.rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0, theme::border()),
+        egui::StrokeKind::Outside,
+    );
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.label(dim(t!("audio-frame", frame = key.frame)).size(11.0));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let end = next.map_or_else(
+                || t!("lighting-fade-end"),
+                |next| t!("audio-frame", frame = next.frame),
+            );
+            ui.label(dim(end).size(11.0));
+        });
+    });
+}
 #[cfg(test)]
 mod tests {
     use super::*;

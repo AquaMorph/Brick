@@ -103,6 +103,8 @@ pub enum Icon {
     Target,
     /// A cross, to remove something.
     Cross,
+    /// A waste bin, to take something off the project for good.
+    Trash,
     /// A film light on a stand throwing a soft beam, for the Lighting tab
     /// (LT1) and lights that follow the playhead (LT8).
     FilmLight,
@@ -522,6 +524,29 @@ impl Icon {
             Icon::Cross => {
                 painter.line_segment([p(-0.28, -0.28), p(0.28, 0.28)], stroke);
                 painter.line_segment([p(-0.28, 0.28), p(0.28, -0.28)], stroke);
+            }
+            Icon::Trash => {
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                // The lid and its handle.
+                painter.line_segment([p(-0.38, -0.26), p(0.38, -0.26)], thin);
+                let handle = vec![
+                    p(-0.12, -0.26),
+                    p(-0.12, -0.4),
+                    p(0.12, -0.4),
+                    p(0.12, -0.26),
+                ];
+                painter.add(Shape::line(handle, thin));
+                // The bin, narrowing to its foot, with two ribs.
+                let bin = vec![
+                    p(-0.28, -0.16),
+                    p(-0.22, 0.42),
+                    p(0.22, 0.42),
+                    p(0.28, -0.16),
+                ];
+                painter.add(Shape::closed_line(bin, thin));
+                for x in [-0.07, 0.07] {
+                    painter.line_segment([p(x, -0.04), p(x, 0.3)], thin);
+                }
             }
             Icon::Nearer(count) | Icon::Farther(count) => {
                 // Filled triangles overlapping like the transport's first and
