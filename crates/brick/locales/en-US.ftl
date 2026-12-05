@@ -358,10 +358,13 @@ shortcut-audio-deselect = Cancel a drag, or deselect the sound
 shortcut-play-lighting = Play / stop the lighting
 shortcut-lighting-last = End of the shot
 shortcut-lighting-add-key = Add a key for the selected light at the playhead
-shortcut-lighting-remove = Remove the selected key
-shortcut-lighting-earlier = Move the selected key a frame earlier
-shortcut-lighting-later = Move the selected key a frame later
-shortcut-lighting-deselect = Cancel a drag, or deselect the key or light
+shortcut-lighting-remove = Remove the selected keys
+shortcut-lighting-earlier = Move the selected keys a frame earlier
+shortcut-lighting-later = Move the selected keys a frame later
+shortcut-lighting-deselect = Cancel a drag, or deselect the keys or light
+shortcut-lighting-select-all = Select every key
+shortcut-lighting-previous-key = Go to the previous key
+shortcut-lighting-next-key = Go to the next key
 shortcut-undo = Undo
 shortcut-redo = Redo
 
@@ -1010,12 +1013,14 @@ lighting-add-hint = Add the lights on the set, then key how each looks on the sh
 lighting-select-hint = Select a light on the timeline to change it and its keys.
 lighting-lights = Lights
 lighting-ruler-hint = Click or drag to move the playhead
-lighting-lane-hint = Click to select the light and move the playhead here. Double click to add a key here
+lighting-lane-hint = Click to select the light and move the playhead here. Double click to add a key here. Drag to select the keys in a box, with Shift or Ctrl held to add them to the selection. Right click for more
 lighting-lane-rest = No keys: as the light is without keys
 lighting-lane-left = No keys: left as it is
-lighting-header-hint = Click to select the light
-lighting-key-tooltip = Frame { $frame }: { $look }. Drag along the lane to move it, or up and down to change its intensity
+lighting-header-hint = Click to select the light. Double click to select all its keys
+lighting-key-tooltip = Frame { $frame }: { $look } · { $fade }
+    Click to select it, with Shift or Ctrl held to add it to the selection. Drag to move the selected keys along their lanes or up and down to change their intensity, with Shift held to do only one. Right click for its fade and more
 lighting-drag-tooltip = Frame { $frame } at { $intensity }
+lighting-drag-many-tooltip = { $count } keys: { $frames } frames, { $intensity }%
 lighting-play-hint = Play the lighting from the playhead, or from the start once it has reached the end
 lighting-previous-hint = Step back a frame
 lighting-next-hint = Step forward a frame
@@ -1099,6 +1104,22 @@ lighting-fade-frames = { $frames ->
     [one] 1 frame
    *[other] { $frames } frames
 }
+lighting-fade-menu = Fade
+lighting-fade-menu-hint = Set how the selected keys fade to their next ones
+lighting-fade-menu-disabled = Select keys on the timeline first
+lighting-keys-selected = { $count } keys selected
+lighting-keys-section = { $count } keys · { $lights ->
+    [one] 1 light
+   *[other] { $lights } lights
+}
+lighting-keys-hint = Changes here go to every selected key: only what you change, as each light can show it.
+lighting-remove-keys = Remove Keys
+lighting-copy-keys = Copy
+lighting-cut-keys = Cut
+lighting-paste-keys = Paste Here
+lighting-paste-keys-hint = Paste the keys last copied, from the frame clicked. Ctrl+V pastes from the clipboard at the playhead
+lighting-add-key-here = Add Key on Frame { $frame }
+lighting-select-light-keys = Select All Keys of This Light
 lighting-fade-last = The last key: the light stays like this to the end of the shot.
 lighting-fade-end = End
 lighting-remove-key = Remove Key

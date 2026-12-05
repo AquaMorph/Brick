@@ -1,14 +1,18 @@
 //! The Lighting tab: the project's lights, each with a lane of keys on a
 //! timeline of the active shot, a small live view to watch the set as the
 //! lights change, playback through the keys at the project frame rate, and
-//! undo for changes to the keys (W9, LT1-LT10).
+//! undo for changes to the keys (W9, LT1-LT10). Keys are selected one or
+//! many at a time, by clicking, with Shift or Ctrl held, or by dragging a
+//! box around them, and moved, changed, copied, and pasted together
+//! (LT13-LT15).
 
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::time::Instant;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, TextStyle,
-    Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke,
+    TextStyle, Vec2,
 };
 
 use crate::animation::{
@@ -42,6 +46,9 @@ const LANE_HEIGHT: f32 = 64.0;
 /// Space between lanes.
 const LANE_GAP: f32 = 6.0;
 
+/// Space above and below the band of a light's lane.
+const LANE_PADDING: f32 = 9.0;
+
 /// Width of the column at the left of the timeline, with each light's name
 /// and look at the playhead, pinned as the lanes scroll across.
 const HEADER_WIDTH: f32 = 196.0;
@@ -56,7 +63,7 @@ pub const DETAILS_WIDTHS: RangeInclusive<u16> = 300..=720;
 /// The most of the details' height the live view takes.
 const PREVIEW_SHARE: f32 = 0.42;
 
-/// Half the side of a key's diamond on its lane.
+/// Half the side of a key's mark on its lane.
 const KEY_SIZE: f32 = 6.0;
 
 /// The frames a key can be on.
@@ -73,6 +80,9 @@ const FOLLOW_START: f32 = 0.1;
 
 /// Width of the play button, wider than the other transport buttons.
 const PLAY_WIDTH: f32 = 40.0;
+
+/// The first line of keys copied as text, so only keys are pasted (LT15).
+const CLIPBOARD_HEADER: &str = "# Brick lighting keys";
 
 /// The Lighting tab's layout, saved with the application settings (P11,
 /// LT8).
@@ -93,21 +103,34 @@ impl Default for Remembered {
     }
 }
 
-/// A key dragged along its lane to another frame, and up or down to
-/// another intensity (LT7).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A light's key, by the light's id and the key's frame.
+type KeyId = (u32, u32);
+
+/// The selected keys dragged along their lanes to other frames, and up or
+/// down to other intensities, together (LT7, LT14).
+#[derive(Debug, Clone, PartialEq)]
 struct Drag {
-    light: u32,
-    /// The frame it was on.
-    from: u32,
+    /// The key the drag started on.
+    grabbed: KeyId,
     /// Where the pointer was when the drag started.
     origin: Pos2,
-    /// The intensity it had.
-    start: f32,
-    /// The frame it is dragged to.
-    to: u32,
-    /// The intensity it is dragged to.
-    intensity: f32,
+    /// The keys dragged, as saved.
+    keys: Vec<(u32, Key)>,
+    /// The keys where they are dragged to, in the same order.
+    moved: Vec<(u32, Key)>,
+    /// How many frames they are moved by.
+    by: i64,
+    /// How much intensity they are given or taken.
+    lift: f32,
+}
+
+/// A box dragged across the lanes, selecting the keys in it (LT13).
+#[derive(Debug, Clone, PartialEq)]
+struct Marquee {
+    /// Where the pointer was when the drag started.
+    origin: Pos2,
+    /// The keys selected before, kept when Shift or Ctrl was held.
+    before: BTreeSet<KeyId>,
 }
 
 /// A key being changed in the details, from pressing a slider or field
@@ -121,18 +144,29 @@ struct Held {
     key: Key,
 }
 
+/// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
+/// which the system sends as such rather than as keys (LT15).
+#[derive(Debug, Clone, PartialEq)]
+enum Clip {
+    Copy,
+    Cut,
+    Paste(String),
+}
+
 /// What the tab changes in the project, carried out after drawing.
 enum Change {
     /// Puts a light's key in place, moving it from `from` when it was
-    /// elsewhere.
+    /// elsewhere, and selects it.
     Key {
         light: u32,
         from: Option<u32>,
         key: Key,
     },
-    RemoveKey {
-        light: u32,
-        frame: u32,
+    /// Takes keys away, then puts keys in place, any already on their
+    /// frames replaced, as one change.
+    Keys {
+        remove: Vec<KeyId>,
+        put: Vec<(u32, Key)>,
     },
     AddLight(Light),
     SetLight(Light),
@@ -177,6 +211,14 @@ impl Span {
     }
 }
 
+/// What a lane gives back once drawn: where its keys are, for a box to
+/// select them, and the key a drag started on, with where.
+#[derive(Default)]
+struct LaneOutput {
+    marks: Vec<(KeyId, Pos2)>,
+    grabbed: Option<(KeyId, Pos2)>,
+}
+
 pub struct LightingTab {
     /// The shot everything below belongs to.
     shot: Option<ShotKey>,
@@ -186,14 +228,22 @@ pub struct LightingTab {
     playing: Option<(usize, Instant)>,
     /// How many frames playback runs for.
     play_frames: usize,
-    /// The light selected, by id.
+    /// The light selected, by id, whose details show.
     selected: Option<u32>,
-    /// The selected light's key selected, by its frame.
+    /// The selected light's key whose details show, by its frame. Always
+    /// one of [`Self::picked`].
     key: Option<u32>,
+    /// Every key selected, of any light (LT13).
+    picked: BTreeSet<KeyId>,
     /// Points a frame takes on the timeline.
     zoom: f32,
     drag: Option<Drag>,
-    held: Option<Held>,
+    marquee: Option<Marquee>,
+    held: Vec<Held>,
+    /// The keys last copied in the tab, for Paste in a lane's menu (LT15).
+    copied: Option<String>,
+    /// Clipboard commands not carried out yet.
+    clips: Vec<Clip>,
     /// How far the timeline is scrolled across, and how wide its view is,
     /// as last drawn.
     scroll: f32,
@@ -208,7 +258,7 @@ pub struct LightingTab {
     /// The shot's keys as the tab last left them, to notice what changed
     /// without it, such as a light removed with its keys (LT10).
     known: Option<ShotLighting>,
-    /// The keys as shown, with a key being dragged or changed, which the
+    /// The keys as shown, with keys being dragged or changed, which the
     /// lights follow (LT8).
     shown: Option<ShotLighting>,
     /// Whether the lights follow the playhead (LT8).
@@ -228,9 +278,13 @@ impl Default for LightingTab {
             play_frames: 0,
             selected: None,
             key: None,
+            picked: BTreeSet::new(),
             zoom: DEFAULT_ZOOM,
             drag: None,
-            held: None,
+            marquee: None,
+            held: Vec::new(),
+            copied: None,
+            clips: Vec::new(),
             scroll: 0.0,
             view: 0.0,
             scroll_to: None,
@@ -260,16 +314,114 @@ fn put_key(lighting: &mut ShotLighting, light: u32, from: Option<u32>, key: Key)
     true
 }
 
+/// `keys` moved `by` frames and given `lift` more intensity, each light's
+/// on and off where `dims` says it does not dim, or `None` where one would
+/// leave the frames a key can be on or land on a key of its light not
+/// moving with them (LT14).
+fn shifted(
+    lighting: &ShotLighting,
+    keys: &[(u32, Key)],
+    by: i64,
+    lift: f32,
+    dims: impl Fn(u32) -> bool,
+) -> Option<Vec<(u32, Key)>> {
+    let moving: BTreeSet<KeyId> = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
+    keys.iter()
+        .map(|&(light, key)| {
+            let frame = u32::try_from(i64::from(key.frame) + by)
+                .ok()
+                .filter(|frame| FRAMES.contains(frame))?;
+            if !moving.contains(&(light, frame)) && lighting.key(light, frame).is_some() {
+                return None;
+            }
+            let mut look = key.look;
+            if lift != 0.0 {
+                look.intensity = (look.intensity + lift).clamp(0.0, MAX_INTENSITY).round();
+                if !dims(light) {
+                    look.intensity = if look.intensity >= MAX_INTENSITY / 2.0 {
+                        MAX_INTENSITY
+                    } else {
+                        0.0
+                    };
+                }
+            }
+            Some((light, Key { frame, look, ..key }))
+        })
+        .collect()
+}
+
+/// `keys` as text for the clipboard: a TOML table of tracks as
+/// `lighting.conf` has them, their frames counted from the first key on
+/// frame 1, under a line saying they are lighting keys (LT15).
+fn keys_to_text(keys: &[(u32, Key)]) -> String {
+    let first = keys.iter().map(|(_, k)| k.frame).min().unwrap_or(1);
+    let mut clip = ShotLighting::default();
+    for (light, key) in keys {
+        clip.set_key(
+            *light,
+            Key {
+                frame: key.frame - first + 1,
+                ..*key
+            },
+        );
+    }
+    format!(
+        "{CLIPBOARD_HEADER}\n{}",
+        toml::to_string(&clip).unwrap_or_default()
+    )
+}
+
+/// The keys in text copied by [`keys_to_text`], if it is that (LT15).
+fn keys_from_text(text: &str) -> Option<ShotLighting> {
+    let body = text.trim_start().strip_prefix(CLIPBOARD_HEADER)?;
+    let mut clip: ShotLighting = toml::from_str(body).ok()?;
+    clip.tidy();
+    (!clip.is_empty()).then_some(clip)
+}
+
+/// What every light of `lights` can show between them: dimming or a color
+/// where any can, and every color temperature any takes.
+fn combined(lights: impl Iterator<Item = Abilities>) -> Abilities {
+    lights.fold(
+        Abilities {
+            dims: false,
+            color: false,
+            kelvin: None,
+        },
+        |all, one| Abilities {
+            dims: all.dims || one.dims,
+            color: all.color || one.color,
+            kelvin: match (all.kelvin, one.kelvin) {
+                (Some([a, b]), Some([c, d])) => Some([a.min(c), b.max(d)]),
+                (a, b) => a.or(b),
+            },
+        },
+    )
+}
+
 impl LightingTab {
     /// Reads the tab's keyboard shortcuts, as the Audio tab does (K1, LT7,
-    /// LT9). Stepping and moving a key repeat while their key is held.
+    /// LT9), and the clipboard's (LT15). Stepping and moving keys repeat
+    /// while their key is held.
     pub fn read_keys(&mut self, ctx: &egui::Context) {
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.dialog.is_some() {
             return;
         }
         let keymap = keymap::current(ctx);
-        let found = ctx.input_mut(|input| {
-            keymap.consume(input, |command, _| command.group() == Group::Lighting)
+        let (found, clips) = ctx.input_mut(|input| {
+            let found = keymap.consume(input, |command, _| command.group() == Group::Lighting);
+            let mut clips = Vec::new();
+            input.events.retain(|event| {
+                let clip = match event {
+                    egui::Event::Copy => Clip::Copy,
+                    egui::Event::Cut => Clip::Cut,
+                    egui::Event::Paste(text) => Clip::Paste(text.clone()),
+                    _ => return true,
+                };
+                clips.push(clip);
+                false
+            });
+            (found, clips)
         });
         self.commands.extend(
             found
@@ -277,13 +429,17 @@ impl LightingTab {
                 .filter(|(command, repeat)| !repeat || command.repeats())
                 .map(|(c, _)| c),
         );
+        self.clips.extend(clips);
     }
 
-    /// Stops playback and a drag, for example when another tab is shown.
+    /// Stops playback, a drag, and a box, for example when another tab is
+    /// shown.
     pub fn stop(&mut self) {
         self.playing = None;
         self.commands.clear();
+        self.clips.clear();
         self.drag = None;
+        self.marquee = None;
     }
 
     /// Whether a dialog of the tab is open, which takes the keyboard.
@@ -299,6 +455,64 @@ impl LightingTab {
         }
         let frame = u32::try_from(self.playhead + 1).unwrap_or(u32::MAX);
         Some((frame, self.shown.as_ref()?))
+    }
+
+    /// Selects one key alone, and its light.
+    fn select_only(&mut self, light: u32, frame: u32) {
+        self.selected = Some(light);
+        self.key = Some(frame);
+        self.picked = BTreeSet::from([(light, frame)]);
+    }
+
+    /// Selects a key besides those selected, or deselects it when it is
+    /// one of them (LT13).
+    fn toggle_key(&mut self, light: u32, frame: u32) {
+        if self.picked.remove(&(light, frame)) {
+            if (self.selected, self.key) == (Some(light), Some(frame)) {
+                self.key = None;
+                if let Some(&(other, at)) = self.picked.iter().next() {
+                    self.selected = Some(other);
+                    self.key = Some(at);
+                }
+            }
+        } else {
+            self.picked.insert((light, frame));
+            self.selected = Some(light);
+            self.key = Some(frame);
+        }
+    }
+
+    /// Deselects every key, leaving the light selected.
+    fn deselect_keys(&mut self) {
+        self.key = None;
+        self.picked.clear();
+    }
+
+    /// Selects `picked`, the key whose details show kept where it is one
+    /// of them, or else the first of them.
+    fn select_keys(&mut self, picked: BTreeSet<KeyId>) {
+        self.picked = picked;
+        let shown = self.selected.zip(self.key);
+        if shown.is_none_or(|shown| !self.picked.contains(&shown)) {
+            self.key = None;
+            if let Some(&(light, frame)) = self.picked.iter().next() {
+                self.selected = Some(light);
+                self.key = Some(frame);
+            }
+        }
+    }
+
+    /// The selected keys as `lighting` has them, in light and frame order.
+    fn picked_keys(&self, lighting: &ShotLighting) -> Vec<(u32, Key)> {
+        self.picked
+            .iter()
+            .filter_map(|&(light, frame)| lighting.key(light, frame).map(|key| (light, *key)))
+            .collect()
+    }
+
+    /// The frame, one based, the playhead is on.
+    fn playhead_frame(&self) -> u32 {
+        u32::try_from(self.playhead + 1).unwrap_or(1)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -331,6 +545,7 @@ impl LightingTab {
                 zoom: self.zoom,
                 follow: self.follow,
                 dialog: self.dialog.take(),
+                copied: self.copied.take(),
                 ..Self::default()
             };
         }
@@ -359,14 +574,19 @@ impl LightingTab {
             .is_some_and(|light| project.light(light).is_none())
         {
             self.selected = None;
-            self.held = None;
+            self.key = None;
+            self.held.clear();
             self.drag = None;
         }
         let lighting = self.holding(&saved);
-        if let (Some(light), Some(frame)) = (self.selected, self.key)
-            && lighting.key(light, frame).is_none()
-        {
-            self.key = None;
+        if self.drag.is_none() {
+            self.picked
+                .retain(|&(light, frame)| lighting.key(light, frame).is_some());
+            if let (Some(light), Some(frame)) = (self.selected, self.key)
+                && !self.picked.contains(&(light, frame))
+            {
+                self.key = None;
+            }
         }
         let span = Span {
             keys: lighting.last_frame() as usize,
@@ -383,6 +603,7 @@ impl LightingTab {
             self.run(command, span);
             self.edit_selected(command, project, &lighting, &mut changes);
         }
+        self.clipboard(ui.ctx(), project, &lighting, &mut changes);
         self.advance(ui.ctx(), fps);
 
         egui::Panel::top("lighting_toolbar")
@@ -427,21 +648,21 @@ impl LightingTab {
                         ui.label(dim(t!("lighting-empty")).size(16.0));
                     });
                 } else {
-                    self.lanes(ui, project, &lighting, fps, span, &mut changes);
+                    self.lanes(ui, project, &saved, &lighting, fps, span, &mut changes);
                 }
             });
         self.show_dialogs(ui.ctx(), project, &mut changes);
 
-        // A key changed in the details is saved once the slider or field is
+        // Keys changed in the details are saved once the slider or field is
         // let go, or typing in it ends, as one change (LT7, LT10).
         let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
-        if letting_go && let Some(held) = self.held.take() {
+        if letting_go && !self.held.is_empty() {
+            let held = std::mem::take(&mut self.held);
             changes.insert(
                 0,
-                Change::Key {
-                    light: held.light,
-                    from: Some(held.from),
-                    key: held.key,
+                Change::Keys {
+                    remove: held.iter().map(|h| (h.light, h.from)).collect(),
+                    put: held.iter().map(|h| (h.light, h.key)).collect(),
                 },
             );
         }
@@ -469,23 +690,23 @@ impl LightingTab {
             match change {
                 Change::Key { light, from, key } => {
                     if put_key(&mut lighting, light, from, key) {
-                        self.selected = Some(light);
-                        self.key = Some(key.frame);
+                        self.select_only(light, key.frame);
                         keyed = true;
                     }
                 }
-                Change::RemoveKey { light, frame } => {
-                    if lighting.remove_key(light, frame).is_some() {
-                        if self.key == Some(frame) {
-                            self.key = None;
-                        }
+                Change::Keys { remove, put } => {
+                    for (light, frame) in remove {
+                        keyed |= lighting.remove_key(light, frame).is_some();
+                    }
+                    for (light, key) in put {
+                        lighting.set_key(light, key);
                         keyed = true;
                     }
                 }
                 Change::AddLight(light) => match project.add_light(light) {
                     Ok(id) => {
                         self.selected = Some(id);
-                        self.key = None;
+                        self.deselect_keys();
                     }
                     Err(e) => errors.push(t!("error-save-light", error = e.to_string())),
                 },
@@ -498,6 +719,7 @@ impl LightingTab {
                     if let Err(e) = project.remove_light(light) {
                         errors.push(t!("error-remove-light", error = e.to_string()));
                     }
+                    self.picked.retain(|(l, _)| *l != light);
                     if self.selected == Some(light) {
                         self.selected = None;
                         self.key = None;
@@ -531,24 +753,22 @@ impl LightingTab {
         }
     }
 
-    /// `saved` with the key being changed in the details or dragged.
+    /// `saved` with the keys being changed in the details or dragged.
     fn holding(&self, saved: &ShotLighting) -> ShotLighting {
         let mut lighting = saved.clone();
-        if let Some(held) = &self.held {
-            put_key(&mut lighting, held.light, Some(held.from), held.key);
+        for held in &self.held {
+            lighting.remove_key(held.light, held.from);
         }
-        if let Some(drag) = &self.drag
-            && let Some(key) = saved.key(drag.light, drag.from)
-        {
-            let moved = Key {
-                frame: drag.to,
-                look: Look {
-                    intensity: drag.intensity,
-                    ..key.look
-                },
-                ..*key
-            };
-            put_key(&mut lighting, drag.light, Some(drag.from), moved);
+        for held in &self.held {
+            lighting.set_key(held.light, held.key);
+        }
+        if let Some(drag) = &self.drag {
+            for (light, key) in &drag.keys {
+                lighting.remove_key(*light, key.frame);
+            }
+            for (light, key) in &drag.moved {
+                lighting.set_key(*light, *key);
+            }
         }
         lighting
     }
@@ -566,7 +786,7 @@ impl LightingTab {
             .is_some_and(|known| known != current)
         {
             self.history = History::default();
-            self.held = None;
+            self.held.clear();
             self.drag = None;
         }
     }
@@ -591,8 +811,9 @@ impl LightingTab {
             errors.push(t!("error-lighting-history-out-of-date"));
             return;
         }
-        self.held = None;
+        self.held.clear();
         self.drag = None;
+        self.marquee = None;
         if let Err(e) = project.set_lighting(id, to.clone()) {
             errors.push(if forward {
                 t!("error-redo", error = e.to_string())
@@ -608,8 +829,7 @@ impl LightingTab {
         }
         // Select the key that changed, when it is still there.
         if let Some((light, frame)) = changed_key(from, to) {
-            self.selected = Some(light);
-            self.key = Some(frame);
+            self.select_only(light, frame);
             self.playhead = frame as usize - 1;
             self.reveal = true;
         }
@@ -641,9 +861,11 @@ impl LightingTab {
         self.reveal = true;
     }
 
-    /// Runs a shortcut on the selected light: adding a key at the playhead,
-    /// or on its selected key: removing it, moving it a frame earlier or
-    /// later, or deselecting it, which first cancels a drag (LT7).
+    /// Runs a shortcut on the selection: adding a key for the selected
+    /// light at the playhead, selecting every key, going to a key, or on
+    /// the selected keys: removing them, moving them a frame earlier or
+    /// later, or deselecting them, which first cancels a drag or a box
+    /// (LT7, LT13, LT14).
     fn edit_selected(
         &mut self,
         command: Command,
@@ -651,30 +873,47 @@ impl LightingTab {
         lighting: &ShotLighting,
         changes: &mut Vec<Change>,
     ) {
-        if command == Command::LightingDeselect {
-            if self.drag.take().is_some() {
+        match command {
+            Command::LightingDeselect => {
+                if self.drag.take().is_some() || self.marquee.take().is_some() {
+                    return;
+                }
+                if self.picked.is_empty() && self.key.is_none() {
+                    self.selected = None;
+                } else {
+                    self.deselect_keys();
+                }
                 return;
             }
-            if self.key.take().is_none() {
-                self.selected = None;
+            Command::LightingSelectAll => {
+                let all = lighting
+                    .tracks
+                    .iter()
+                    .flat_map(|track| track.keys.iter().map(|key| (track.light, key.frame)))
+                    .collect();
+                self.select_keys(all);
+                return;
             }
+            Command::LightingPreviousKey => return self.go_to_key(lighting, false),
+            Command::LightingNextKey => return self.go_to_key(lighting, true),
+            Command::LightingAddKey => {
+                if let Some(light) = self.selected.and_then(|id| project.light(id)) {
+                    changes.push(self.new_key(light, lighting));
+                }
+                return;
+            }
+            _ => {}
+        }
+        let keys = self.picked_keys(lighting);
+        if keys.is_empty() {
             return;
         }
-        let Some(light) = self.selected.and_then(|id| project.light(id)) else {
-            return;
-        };
-        if command == Command::LightingAddKey {
-            changes.push(self.new_key(light, lighting));
-            return;
-        }
-        let Some(key) = self.key.and_then(|frame| lighting.key(light.id, frame)) else {
-            return;
-        };
-        let by: i64 = match command {
+        let ids: Vec<KeyId> = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
+        let by = match command {
             Command::LightingRemove => {
-                changes.push(Change::RemoveKey {
-                    light: light.id,
-                    frame: key.frame,
+                changes.push(Change::Keys {
+                    remove: ids,
+                    put: Vec::new(),
                 });
                 return;
             }
@@ -682,17 +921,153 @@ impl LightingTab {
             Command::LightingLater => 1,
             _ => return,
         };
-        let Some(to) = u32::try_from(i64::from(key.frame) + by)
-            .ok()
-            .filter(|to| FRAMES.contains(to))
-        else {
+        let dims = |light| project.light(light).is_none_or(|l| l.abilities().dims);
+        let Some(moved) = shifted(lighting, &keys, by, 0.0, dims) else {
             return;
         };
-        changes.push(Change::Key {
-            light: light.id,
-            from: Some(key.frame),
-            key: Key { frame: to, ..*key },
+        self.key = self.key.map(|frame| (i64::from(frame) + by).max(1) as u32);
+        self.picked = moved.iter().map(|(l, k)| (*l, k.frame)).collect();
+        changes.push(Change::Keys {
+            remove: ids,
+            put: moved,
         });
+    }
+
+    /// Moves the playhead to the selected light's previous or next key, or
+    /// any light's without one selected, and selects that key alone
+    /// (LT13).
+    fn go_to_key(&mut self, lighting: &ShotLighting, next: bool) {
+        let frames: BTreeSet<u32> = match self.selected {
+            Some(light) => lighting.keys(light).iter().map(|k| k.frame).collect(),
+            None => lighting
+                .tracks
+                .iter()
+                .flat_map(|track| track.keys.iter().map(|k| k.frame))
+                .collect(),
+        };
+        let at = self.playhead_frame();
+        let to = if next {
+            frames.range(at + 1..).next()
+        } else {
+            frames.range(..at).next_back()
+        };
+        let Some(&to) = to else {
+            return;
+        };
+        self.playing = None;
+        self.playhead = to as usize - 1;
+        self.reveal = true;
+        if let Some(light) = self.selected
+            && lighting.key(light, to).is_some()
+        {
+            self.select_only(light, to);
+        }
+    }
+
+    /// Carries out copying, cutting, and pasting keys (LT15). Keys are
+    /// copied as text, so they can be pasted into another shot, onto
+    /// another light, or into another project.
+    fn clipboard(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        lighting: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
+        for clip in std::mem::take(&mut self.clips) {
+            match clip {
+                Clip::Copy | Clip::Cut => {
+                    let keys = self.picked_keys(lighting);
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let text = keys_to_text(&keys);
+                    ctx.copy_text(text.clone());
+                    self.copied = Some(text);
+                    if clip == Clip::Cut {
+                        changes.push(Change::Keys {
+                            remove: keys.iter().map(|(l, k)| (*l, k.frame)).collect(),
+                            put: Vec::new(),
+                        });
+                    }
+                }
+                Clip::Paste(text) => self.paste(&text, project, changes),
+            }
+        }
+    }
+
+    /// Pastes keys copied as text at the playhead (LT15): onto the
+    /// selected light when they are one light's, or else onto the lights
+    /// they were copied from, as each light can show them, in place of any
+    /// keys on their frames. The keys pasted are selected.
+    fn paste(&mut self, text: &str, project: &Project, changes: &mut Vec<Change>) {
+        let Some(clip) = keys_from_text(text) else {
+            return;
+        };
+        let offset = self.playhead_frame() - 1;
+        let onto = (clip.tracks.len() == 1)
+            .then(|| self.selected.and_then(|id| project.light(id)))
+            .flatten();
+        let mut put = Vec::new();
+        for track in &clip.tracks {
+            let Some(light) = onto.or_else(|| project.light(track.light)) else {
+                continue;
+            };
+            let abilities = light.abilities();
+            for key in &track.keys {
+                let Some(frame) = key
+                    .frame
+                    .checked_add(offset)
+                    .filter(|frame| FRAMES.contains(frame))
+                else {
+                    continue;
+                };
+                put.push((
+                    light.id,
+                    Key {
+                        frame,
+                        look: key.look.fitted(abilities),
+                        ..*key
+                    },
+                ));
+            }
+        }
+        if put.is_empty() {
+            return;
+        }
+        self.select_keys(put.iter().map(|(l, k)| (*l, k.frame)).collect());
+        changes.push(Change::Keys {
+            remove: Vec::new(),
+            put,
+        });
+    }
+
+    /// Changes the fade of every selected key with `fade` (LT14).
+    fn set_fades(
+        &self,
+        lighting: &ShotLighting,
+        fade: impl Fn(Fade) -> Fade,
+        changes: &mut Vec<Change>,
+    ) {
+        let put: Vec<(u32, Key)> = self
+            .picked_keys(lighting)
+            .into_iter()
+            .map(|(light, key)| {
+                (
+                    light,
+                    Key {
+                        fade: fade(key.fade),
+                        ..key
+                    },
+                )
+            })
+            .collect();
+        if !put.is_empty() {
+            changes.push(Change::Keys {
+                remove: Vec::new(),
+                put,
+            });
+        }
     }
 
     /// A key for `light` at the playhead, looking as the light does there,
@@ -829,7 +1204,8 @@ impl LightingTab {
         self.playhead = ((pointer.x - left) / self.zoom).max(0.0).floor() as usize;
     }
 
-    /// Adding a light, adding a key, and the zoom (LT2, LT7).
+    /// Adding a light, adding a key, the fade of the selected keys, and the
+    /// zoom (LT2, LT7, LT14).
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -869,6 +1245,18 @@ impl LightingTab {
             {
                 changes.push(self.new_key(light, lighting));
             }
+            let count = self.picked.len();
+            let button = ui
+                .add_enabled(count > 0, ToolButton::text(t!("lighting-fade-menu")))
+                .on_hover_text(t!("lighting-fade-menu-hint"))
+                .on_disabled_hover_text(t!("lighting-fade-menu-disabled"));
+            egui::Popup::menu(&button).show(|ui| {
+                self.fade_menu(ui, lighting, changes);
+            });
+            if count > 1 {
+                ui.add_space(8.0);
+                ui.label(dim(t!("lighting-keys-selected", count = count)));
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
@@ -901,6 +1289,27 @@ impl LightingTab {
                 ui.label(dim(t!("audio-zoom")));
             });
         });
+    }
+
+    /// The fades offered by name, and reversing the fade, for every
+    /// selected key, in the toolbar's Fade menu and a key's menu (LT14).
+    fn fade_menu(&self, ui: &mut egui::Ui, lighting: &ShotLighting, changes: &mut Vec<Change>) {
+        for fade in Fade::NAMED {
+            let (name, hint) = fade_label(fade);
+            if ui.button(name).on_hover_text(hint).clicked() {
+                self.set_fades(lighting, |_| fade, changes);
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui
+            .button(t!("lighting-fade-reverse"))
+            .on_hover_text(t!("lighting-fade-reverse-hint"))
+            .clicked()
+        {
+            self.set_fades(lighting, Fade::reversed, changes);
+            ui.close();
+        }
     }
 
     /// The bar under the timeline, laid out as the Audio tab's (AU12): the
@@ -1096,8 +1505,8 @@ impl LightingTab {
         play_center
     }
 
-    /// Live view above the selected light and its key at the playhead
-    /// (LT7, LT8).
+    /// Live view above the selected light and its key at the playhead, or
+    /// the selected keys (LT7, LT8, LT14).
     fn details(
         &mut self,
         ui: &mut egui::Ui,
@@ -1125,7 +1534,11 @@ impl LightingTab {
             .show(ui, |ui| {
                 self.light_details(ui, &light, lighting, server);
                 ui.add_space(18.0);
-                self.key_details(ui, &light, lighting, changes);
+                if self.picked.len() > 1 {
+                    self.keys_details(ui, project, lighting, changes);
+                } else {
+                    self.key_details(ui, &light, lighting, changes);
+                }
             });
     }
 
@@ -1256,7 +1669,7 @@ impl LightingTab {
             .and_then(|frame| lighting.key(light.id, frame))
             .copied();
         let Some(key) = selected else {
-            let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
+            let frame = self.playhead_frame();
             let look = lighting.look(light.id, frame).or(light.rest);
             ui.label(section_title(&t!("lighting-playhead-section")));
             ui.add_space(6.0);
@@ -1303,22 +1716,7 @@ impl LightingTab {
             ui.set_min_height(BUTTON_HEIGHT);
             ui.label(section_title(&t!("lighting-key-section")));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let remove = t!("lighting-remove-key");
-                let hint = keymap::hint(
-                    ui.ctx(),
-                    Command::LightingRemove,
-                    t!("lighting-remove-key-hint"),
-                );
-                if ui
-                    .add(ToolButton::icon(Icon::Trash, remove.clone()))
-                    .on_hover_text(format!("{remove}\n{hint}"))
-                    .clicked()
-                {
-                    changes.push(Change::RemoveKey {
-                        light: light.id,
-                        frame: key.frame,
-                    });
-                }
+                self.remove_button(ui, vec![(light.id, key.frame)], changes);
             });
         });
         ui.add_space(4.0);
@@ -1363,22 +1761,155 @@ impl LightingTab {
         if edited != key {
             let from = self
                 .held
-                .filter(|held| held.light == light.id)
+                .iter()
+                .find(|held| held.light == light.id && held.key.frame == key.frame)
                 .map_or(key.frame, |held| held.from);
-            self.held = Some(Held {
+            self.held = vec![Held {
                 light: light.id,
                 from,
                 key: edited,
-            });
+            }];
+            self.picked.remove(&(light.id, key.frame));
+            self.picked.insert((light.id, edited.frame));
             self.key = Some(edited.frame);
         }
     }
-    /// The ruler and a lane for each light, with the playhead across them
-    /// (LT5).
+
+    /// Several keys selected (LT14): how many, of how many lights, with an
+    /// action to remove them, and a look and a fade that change every one
+    /// of them. Only what is changed is given to each, so changing the
+    /// intensity keeps each key's color, as each key's light can show it.
+    fn keys_details(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        lighting: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
+        let keys = self.picked_keys(lighting);
+        let Some(&(template_light, template)) = keys
+            .iter()
+            .find(|(l, k)| Some(*l) == self.selected && Some(k.frame) == self.key)
+            .or(keys.first())
+        else {
+            return;
+        };
+        let lights: BTreeSet<u32> = keys.iter().map(|(l, _)| *l).collect();
+        let abilities = combined(
+            lights
+                .iter()
+                .filter_map(|id| project.light(*id))
+                .map(Light::abilities),
+        );
+        ui.horizontal(|ui| {
+            ui.set_min_height(BUTTON_HEIGHT);
+            ui.label(section_title(&t!(
+                "lighting-keys-section",
+                count = keys.len(),
+                lights = lights.len()
+            )));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let ids = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
+                self.remove_button(ui, ids, changes);
+            });
+        });
+        ui.add_space(4.0);
+        let base = Look {
+            color: template
+                .look
+                .color
+                .or_else(|| crate::project::default_look(abilities).color),
+            ..template.look
+        }
+        .fitted(abilities);
+        let mut look = base;
+        details_card(ui, |ui| {
+            ui.label(dim(t!("lighting-keys-hint")).size(12.0));
+            ui.add_space(FIELD_GAP);
+            look_fields(ui, &mut look, abilities);
+        });
+        ui.add_space(16.0);
+        ui.label(section_title(&t!("lighting-fade")));
+        ui.add_space(6.0);
+        let next = lighting
+            .keys(template_light)
+            .iter()
+            .find(|k| k.frame > template.frame)
+            .copied();
+        let mut fade = template.fade;
+        details_card(ui, |ui| {
+            fade_editor(ui, &mut fade, &template, next.as_ref());
+        });
+
+        let intensity = look.intensity != base.intensity;
+        let color = look.color != base.color;
+        let faded = fade != template.fade;
+        if !(intensity || color || faded) {
+            return;
+        }
+        self.held = keys
+            .iter()
+            .map(|&(light, key)| {
+                let mut edited = key;
+                if intensity {
+                    edited.look.intensity = look.intensity;
+                }
+                if color {
+                    edited.look.color = look.color;
+                }
+                if faded {
+                    edited.fade = fade;
+                }
+                if let Some(light) = project.light(light) {
+                    edited.look = edited.look.fitted(light.abilities());
+                }
+                let from = self
+                    .held
+                    .iter()
+                    .find(|held| held.light == light && held.key.frame == key.frame)
+                    .map_or(key.frame, |held| held.from);
+                Held {
+                    light,
+                    from,
+                    key: edited,
+                }
+            })
+            .collect();
+    }
+
+    /// The button removing `keys`, naming its shortcut.
+    fn remove_button(&self, ui: &mut egui::Ui, keys: Vec<KeyId>, changes: &mut Vec<Change>) {
+        let remove = if keys.len() > 1 {
+            t!("lighting-remove-keys")
+        } else {
+            t!("lighting-remove-key")
+        };
+        let hint = keymap::hint(
+            ui.ctx(),
+            Command::LightingRemove,
+            t!("lighting-remove-key-hint"),
+        );
+        if ui
+            .add(ToolButton::icon(Icon::Trash, remove.clone()))
+            .on_hover_text(format!("{remove}\n{hint}"))
+            .clicked()
+        {
+            changes.push(Change::Keys {
+                remove: keys,
+                put: Vec::new(),
+            });
+        }
+    }
+
+    /// The ruler and a lane for each light, with the playhead across them,
+    /// the keys being dragged, and the box being dragged across them (LT5,
+    /// LT13).
+    #[allow(clippy::too_many_arguments)]
     fn lanes(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
+        saved: &ShotLighting,
         lighting: &ShotLighting,
         fps: u32,
         span: Span,
@@ -1423,11 +1954,20 @@ impl LightingTab {
 
             let lanes_top = below.top() + LANE_GAP;
             let mut top = lanes_top;
+            let mut marks = Vec::new();
+            let mut grabbed = None;
             for light in lights {
                 let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
-                self.light_lane(ui, lane, light, lighting, left, changes);
+                let out = self.light_lane(ui, lane, light, lighting, left, changes);
+                marks.extend(out.marks);
+                grabbed = grabbed.or(out.grabbed);
                 top += LANE_HEIGHT + LANE_GAP;
             }
+            if let Some((key, origin)) = grabbed {
+                self.start_drag(saved, key, origin);
+            }
+            self.drag_keys(ui, project, saved, changes);
+            self.drag_marquee(ui, &marks);
 
             // Where the take's frames end and the planned length, from the
             // X-sheet (AT23).
@@ -1454,7 +1994,7 @@ impl LightingTab {
                 .ctx()
                 .pointer_hover_pos()
                 .filter(|p| clip.contains(*p) && p.x >= headers && ui.rect_contains_pointer(clip))
-                .filter(|_| self.drag.is_none())
+                .filter(|_| self.drag.is_none() && self.marquee.is_none())
                 .map(|p| ((p.x - left) / zoom).max(0.0).floor() as usize)
                 .filter(|index| *index != self.playhead);
             if let Some(index) = hovered {
@@ -1577,10 +2117,12 @@ impl LightingTab {
     }
 
     /// A light's lane: a band as tall as the light is bright, in its color,
-    /// frame by frame, and its keys as diamonds on it, which are dragged
-    /// along it to another frame and up or down to another intensity.
-    /// Clicking the lane selects the light and moves the playhead there,
-    /// and a double click adds a key there (LT5, LT7).
+    /// frame by frame, and its keys on it, each marked by its fade. A
+    /// click on the lane selects the light and moves the playhead there, a
+    /// double click adds a key there, and a drag selects the keys in a box.
+    /// A click on a key selects it, with Shift or Ctrl held adds it to the
+    /// selection, and a drag moves the selected keys (LT5, LT7, LT13,
+    /// LT14).
     fn light_lane(
         &mut self,
         ui: &mut egui::Ui,
@@ -1589,7 +2131,8 @@ impl LightingTab {
         lighting: &ShotLighting,
         left: f32,
         changes: &mut Vec<Change>,
-    ) {
+    ) -> LaneOutput {
+        let mut out = LaneOutput::default();
         let zoom = self.zoom;
         let clip = ui.clip_rect();
         let selected = self.selected == Some(light.id);
@@ -1603,7 +2146,7 @@ impl LightingTab {
                 egui::StrokeKind::Inside,
             );
         }
-        let graph = lane.shrink2(Vec2::new(0.0, 9.0));
+        let graph = lane.shrink2(Vec2::new(0.0, LANE_PADDING));
         let y = |intensity: f32| graph.bottom() - intensity / MAX_INTENSITY * graph.height();
         let id = egui::Id::unique(("lighting_lane", light.id));
         let background = ui.interact(lane.intersect(clip), id, Sense::click_and_drag());
@@ -1623,12 +2166,11 @@ impl LightingTab {
             };
             let x0 = left + index as f32 * zoom;
             let top = y(look.intensity);
-            let hue = color32(hue_of(&look));
             let alpha = if keyed { 0.55 } else { 0.22 };
             painter.rect_filled(
                 Rect::from_x_y_ranges(x0..=x0 + zoom, top..=graph.bottom()),
                 0.0,
-                hue.gamma_multiply(alpha),
+                color32(hue_of(&look)).gamma_multiply(alpha),
             );
             line.push(Pos2::new(x0, top));
             line.push(Pos2::new(x0 + zoom, top));
@@ -1639,7 +2181,7 @@ impl LightingTab {
             } else {
                 theme::text_dim()
             };
-            painter.add(egui::Shape::line(line, Stroke::new(1.2, color)));
+            painter.add(Shape::line(line, Stroke::new(1.2, color)));
         }
         if !keyed {
             let text = if light.rest.is_some() {
@@ -1656,9 +2198,17 @@ impl LightingTab {
             );
         }
 
-        if background.clicked() || background.drag_started() {
+        let modifiers = ui.input(|i| i.modifiers);
+        let adding = modifiers.shift || modifiers.command;
+        if background.clicked()
+            && let Some(pointer) = background.interact_pointer_pos()
+        {
             self.selected = Some(light.id);
-            self.key = None;
+            if !adding {
+                self.deselect_keys();
+            }
+            self.playing = None;
+            self.playhead = index_at(pointer.x);
         }
         if background.double_clicked()
             && let Some(pointer) = background.interact_pointer_pos()
@@ -1666,13 +2216,37 @@ impl LightingTab {
             self.playhead = index_at(pointer.x);
             changes.push(self.new_key(light, lighting));
         }
-        self.scrub_with(&background, left);
+        if background.drag_started()
+            && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+        {
+            self.marquee = Some(Marquee {
+                origin,
+                before: if adding {
+                    self.picked.clone()
+                } else {
+                    BTreeSet::new()
+                },
+            });
+        }
+        if background.secondary_clicked()
+            && let Some(pointer) = background.interact_pointer_pos()
+        {
+            self.selected = Some(light.id);
+            self.playing = None;
+            self.playhead = index_at(pointer.x);
+        }
+        background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
         background
             .on_hover_cursor(egui::CursorIcon::Default)
             .on_hover_text(t!("lighting-lane-hint"));
 
         // The keys in view, over the band.
         let reach = KEY_SIZE * 2.0;
+        let dragged: BTreeSet<KeyId> = self
+            .drag
+            .iter()
+            .flat_map(|d| d.moved.iter().map(|(l, k)| (*l, k.frame)))
+            .collect();
         for key in keys {
             let center = Pos2::new(
                 left + (key.frame as f32 - 0.5) * zoom,
@@ -1681,127 +2255,294 @@ impl LightingTab {
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
                 continue;
             }
-            let chosen = selected && self.key == Some(key.frame);
-            let dragged = self
-                .drag
-                .is_some_and(|d| d.light == light.id && d.to == key.frame);
+            let key_id = (light.id, key.frame);
+            out.marks.push((key_id, center));
+            let chosen = if self.drag.is_some() {
+                dragged.contains(&key_id)
+            } else {
+                self.picked.contains(&key_id)
+            };
+            let shown = selected && self.key == Some(key.frame);
             let hit = Rect::from_center_size(center, Vec2::splat(KEY_SIZE * 2.0 + 6.0));
             let response = ui.interact(
                 hit.intersect(clip),
                 egui::Id::unique(("lighting_key", light.id, key.frame)),
                 Sense::click_and_drag(),
             );
-            let diamond = Rect::from_center_size(center, Vec2::splat(KEY_SIZE * 2.0));
-            let fill = if chosen || dragged {
+            let fill = if chosen {
                 theme::brick_hover()
             } else if response.hovered() {
                 theme::text()
             } else {
                 color32(hue_of(&key.look))
             };
-            Icon::Keyframe.paint(&painter, diamond.expand(1.5), theme::background());
-            Icon::Keyframe.paint(&painter, diamond, fill);
+            paint_key(&painter, center, key.fade, fill, shown);
             if response.clicked() {
-                self.selected = Some(light.id);
-                self.key = Some(key.frame);
+                if adding {
+                    self.toggle_key(light.id, key.frame);
+                } else {
+                    self.select_only(light.id, key.frame);
+                }
                 self.playing = None;
                 self.playhead = key.frame as usize - 1;
             }
             if response.drag_started()
-                && let Some(origin) = response.interact_pointer_pos()
+                && let Some(origin) = ui.input(|i| i.pointer.press_origin())
             {
-                self.selected = Some(light.id);
-                self.key = Some(key.frame);
-                self.held = None;
-                self.drag = Some(Drag {
-                    light: light.id,
-                    from: key.frame,
-                    origin,
-                    start: key.look.intensity,
-                    to: key.frame,
-                    intensity: key.look.intensity,
-                });
+                out.grabbed = Some((key_id, origin));
             }
+            if response.secondary_clicked() && !self.picked.contains(&key_id) {
+                self.select_only(light.id, key.frame);
+            }
+            response.context_menu(|ui| self.key_menu(ui, light, lighting, changes));
             let tooltip = t!(
                 "lighting-key-tooltip",
                 frame = key.frame,
-                look = look_summary(&key.look)
+                look = look_summary(&key.look),
+                fade = fade_label(key.fade).0
             );
             response
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text(tooltip);
         }
-        self.drag_key(ui, light, lighting, graph, changes);
+        out
     }
 
-    /// Follows the pointer with the key being dragged, along its lane to
-    /// another frame, never onto another of its keys, and up or down to
-    /// another intensity; once let go it is one change (LT7).
-    fn drag_key(
+    /// A key's menu: its fade, and that of the other selected keys, copying,
+    /// cutting, and removing them, and selecting every key of its light
+    /// (LT13-LT15).
+    fn key_menu(
         &mut self,
-        ui: &egui::Ui,
+        ui: &mut egui::Ui,
         light: &Light,
         lighting: &ShotLighting,
-        graph: Rect,
         changes: &mut Vec<Change>,
     ) {
-        let Some(drag) = self.drag.as_mut().filter(|d| d.light == light.id) else {
+        ui.label(dim(t!("lighting-fade")).size(11.0));
+        self.fade_menu(ui, lighting, changes);
+        ui.separator();
+        for (label, clip) in [
+            (t!("lighting-copy-keys"), Clip::Copy),
+            (t!("lighting-cut-keys"), Clip::Cut),
+        ] {
+            if ui.button(label).clicked() {
+                self.clips.push(clip);
+                ui.ctx().request_repaint();
+                ui.close();
+            }
+        }
+        let remove = if self.picked.len() > 1 {
+            t!("lighting-remove-keys")
+        } else {
+            t!("lighting-remove-key")
+        };
+        if ui.button(remove).clicked() {
+            changes.push(Change::Keys {
+                remove: self.picked.iter().copied().collect(),
+                put: Vec::new(),
+            });
+            ui.close();
+        }
+        ui.separator();
+        self.select_light_keys_button(ui, light, lighting);
+    }
+
+    /// A lane's menu: adding a key or pasting the keys last copied where
+    /// it was clicked, and selecting every key of its light (LT7, LT13,
+    /// LT15).
+    fn lane_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        light: &Light,
+        lighting: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
+        if ui
+            .button(t!("lighting-add-key-here", frame = self.playhead + 1))
+            .clicked()
+        {
+            changes.push(self.new_key(light, lighting));
+            ui.close();
+        }
+        let copied = self.copied.clone();
+        if ui
+            .add_enabled(
+                copied.is_some(),
+                egui::Button::new(t!("lighting-paste-keys")),
+            )
+            .on_hover_text(t!("lighting-paste-keys-hint"))
+            .clicked()
+            && let Some(text) = copied
+        {
+            self.clips.push(Clip::Paste(text));
+            ui.ctx().request_repaint();
+            ui.close();
+        }
+        ui.separator();
+        self.select_light_keys_button(ui, light, lighting);
+    }
+
+    fn select_light_keys_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        light: &Light,
+        lighting: &ShotLighting,
+    ) {
+        let keys = lighting.keys(light.id);
+        if ui
+            .add_enabled(
+                !keys.is_empty(),
+                egui::Button::new(t!("lighting-select-light-keys")),
+            )
+            .clicked()
+        {
+            self.selected = Some(light.id);
+            self.key = None;
+            self.select_keys(keys.iter().map(|k| (light.id, k.frame)).collect());
+            ui.close();
+        }
+    }
+
+    /// Starts dragging the selected keys from `key`, selecting it alone
+    /// first unless it is one of them (LT14).
+    fn start_drag(&mut self, saved: &ShotLighting, key: KeyId, origin: Pos2) {
+        if !self.picked.contains(&key) {
+            self.select_only(key.0, key.1);
+        }
+        self.held.clear();
+        self.marquee = None;
+        let keys: Vec<(u32, Key)> = self
+            .picked
+            .iter()
+            .filter_map(|&(light, frame)| saved.key(light, frame).map(|k| (light, *k)))
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        self.drag = Some(Drag {
+            grabbed: key,
+            origin,
+            moved: keys.clone(),
+            keys,
+            by: 0,
+            lift: 0.0,
+        });
+    }
+
+    /// Follows the pointer with the keys being dragged, along their lanes
+    /// to other frames, never onto another of their lights' keys, and up or
+    /// down to other intensities, only one of the two while Shift is held;
+    /// once let go it is one change (LT7, LT14).
+    fn drag_keys(
+        &mut self,
+        ui: &egui::Ui,
+        project: &Project,
+        saved: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
+        let zoom = self.zoom;
+        let Some(drag) = self.drag.as_mut() else {
             return;
         };
+        let dims = |light| project.light(light).is_none_or(|l| l.abilities().dims);
         if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-            let moved = ((pointer.x - drag.origin.x) / self.zoom).round() as i64;
-            let to = (i64::from(drag.from) + moved)
-                .clamp(i64::from(*FRAMES.start()), i64::from(*FRAMES.end()))
-                as u32;
-            // Another key's frame is passed over, never landed on.
-            if to == drag.from || lighting.key(light.id, to).is_none_or(|_| to == drag.to) {
-                drag.to = to;
-            }
-            let lifted = (drag.origin.y - pointer.y) / graph.height() * MAX_INTENSITY;
-            let mut intensity = (drag.start + lifted).clamp(0.0, MAX_INTENSITY).round();
-            if !light.abilities().dims {
-                intensity = if intensity >= MAX_INTENSITY / 2.0 {
-                    MAX_INTENSITY
+            let mut delta = pointer - drag.origin;
+            if ui.input(|i| i.modifiers.shift) {
+                if delta.x.abs() >= delta.y.abs() {
+                    delta.y = 0.0;
                 } else {
-                    0.0
-                };
+                    delta.x = 0.0;
+                }
             }
-            drag.intensity = intensity;
+            let by = (delta.x / zoom).round() as i64;
+            let graph = LANE_HEIGHT - 2.0 * LANE_PADDING;
+            let lift = (-delta.y / graph * MAX_INTENSITY).round();
+            // Another key's frame is passed over, never landed on.
+            if let Some(moved) = shifted(saved, &drag.keys, by, lift, dims) {
+                (drag.by, drag.lift, drag.moved) = (by, lift, moved);
+            } else if let Some(moved) = shifted(saved, &drag.keys, drag.by, lift, dims) {
+                (drag.lift, drag.moved) = (lift, moved);
+            }
         }
-        let drag = *drag;
+        let drag = drag.clone();
         if ui.input(|i| !i.pointer.primary_down()) {
             self.drag = None;
-            if (drag.to, drag.intensity) != (drag.from, drag.start)
-                && let Some(key) = lighting.key(light.id, drag.to)
-            {
-                changes.push(Change::Key {
-                    light: light.id,
-                    from: Some(drag.from),
-                    key: *key,
+            let ids: Vec<KeyId> = drag.keys.iter().map(|(l, k)| (*l, k.frame)).collect();
+            let index = ids.iter().position(|id| *id == drag.grabbed);
+            self.picked = drag.moved.iter().map(|(l, k)| (*l, k.frame)).collect();
+            if let Some(&(light, key)) = index.and_then(|i| drag.moved.get(i)) {
+                self.selected = Some(light);
+                self.key = Some(key.frame);
+            }
+            if drag.moved != drag.keys {
+                changes.push(Change::Keys {
+                    remove: ids,
+                    put: drag.moved,
                 });
             }
-            self.key = Some(drag.to);
-        } else {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            egui::Tooltip::always_open(
-                ui.ctx().clone(),
-                ui.layer_id(),
-                egui::Id::unique("lighting_drag"),
-                egui::PopupAnchor::Pointer,
-            )
-            .show(|ui| {
-                ui.label(t!(
-                    "lighting-drag-tooltip",
-                    frame = drag.to,
-                    intensity = format_intensity(drag.intensity)
-                ));
-            });
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let text = match drag.moved.as_slice() {
+            [(_, key)] => t!(
+                "lighting-drag-tooltip",
+                frame = key.frame,
+                intensity = format_intensity(key.look.intensity)
+            ),
+            keys => t!(
+                "lighting-drag-many-tooltip",
+                count = keys.len(),
+                frames = format!("{:+}", drag.by),
+                intensity = format!("{:+}", drag.lift)
+            ),
+        };
+        egui::Tooltip::always_open(
+            ui.ctx().clone(),
+            ui.layer_id(),
+            egui::Id::unique("lighting_drag"),
+            egui::PopupAnchor::Pointer,
+        )
+        .show(|ui| {
+            ui.label(text);
+        });
+    }
+
+    /// Follows the pointer with the box being dragged across the lanes,
+    /// selecting the keys in it, besides those selected before when Shift
+    /// or Ctrl was held as it started (LT13).
+    fn drag_marquee(&mut self, ui: &egui::Ui, marks: &[(KeyId, Pos2)]) {
+        let Some(marquee) = &self.marquee else {
+            return;
+        };
+        let Some(pointer) = ui.ctx().pointer_latest_pos() else {
+            return;
+        };
+        let rect = Rect::from_two_pos(marquee.origin, pointer);
+        let mut picked = marquee.before.clone();
+        picked.extend(
+            marks
+                .iter()
+                .filter(|(_, at)| rect.contains(*at))
+                .map(|(id, _)| *id),
+        );
+        let painter = ui.painter();
+        painter.rect_filled(rect, 0.0, theme::brick().gamma_multiply(0.1));
+        painter.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, theme::brick_hover()),
+            egui::StrokeKind::Inside,
+        );
+        self.select_keys(picked);
+        if ui.input(|i| !i.pointer.primary_down()) {
+            self.marquee = None;
         }
     }
 
     /// The column at the left of the timeline, pinned as it scrolls across:
     /// each light's name, how it is reached, and its look at the playhead.
-    /// Clicking a header selects its light (LT5).
+    /// Clicking a header selects its light, and a double click selects
+    /// every key of it (LT5, LT13).
     fn headers(
         &mut self,
         ui: &mut egui::Ui,
@@ -1811,7 +2552,7 @@ impl LightingTab {
         ruler: Rect,
     ) {
         let left = ui.clip_rect().left();
-        let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
+        let frame = self.playhead_frame();
         let mut top = lanes_top;
         for light in lights {
             let row =
@@ -1828,7 +2569,16 @@ impl LightingTab {
             );
             if response.clicked() {
                 self.selected = Some(light.id);
-                self.key = None;
+                self.deselect_keys();
+            }
+            if response.double_clicked() {
+                self.select_keys(
+                    lighting
+                        .keys(light.id)
+                        .iter()
+                        .map(|k| (light.id, k.frame))
+                        .collect(),
+                );
             }
             let painter = ui.painter();
             let fill = if selected {
@@ -1852,14 +2602,12 @@ impl LightingTab {
             paint_swatch(painter, swatch_center, 9.0, look.as_ref());
             let text_right = swatch_center.x - 16.0;
             let name_left = row.left() + 12.0;
+            let summary = look
+                .as_ref()
+                .map_or_else(|| output_short(light), look_summary);
             for (text, y, size, color) in [
                 (light.name.clone(), row.top() + 20.0, 12.5, theme::text()),
-                (
-                    output_short(light),
-                    row.top() + 40.0,
-                    11.0,
-                    theme::text_dim(),
-                ),
+                (summary, row.top() + 40.0, 11.0, theme::text_dim()),
             ] {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     text,
@@ -1876,7 +2624,11 @@ impl LightingTab {
             }
             response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(t!("lighting-header-hint"));
+                .on_hover_text(format!(
+                    "{}\n{}",
+                    output_summary(light),
+                    t!("lighting-header-hint")
+                ));
         }
         // The corner beside the ruler.
         let painter = ui.painter();
@@ -1984,6 +2736,50 @@ fn changed_key(from: &ShotLighting, to: &ShotLighting) -> Option<(u32, u32)> {
     })
 }
 
+/// A key's mark on its lane, its shape saying how it fades to the next, as
+/// timing curves are marked: a square holding, a diamond going at an even
+/// pace, a circle easing, and an hourglass on a curve of the user's own
+/// (LT5). The key whose details show is ringed.
+fn paint_key(painter: &egui::Painter, center: Pos2, fade: Fade, fill: Color32, ringed: bool) {
+    let r = KEY_SIZE;
+    let edge = Stroke::new(1.5, theme::background());
+    let p = |x: f32, y: f32| center + Vec2::new(x, y) * r;
+    match fade {
+        Fade::Hold => {
+            let square = Rect::from_center_size(center, Vec2::splat(r * 1.6));
+            painter.rect_filled(square.expand(1.5), 0.0, theme::background());
+            painter.rect_filled(square, 0.0, fill);
+        }
+        Fade::Linear => {
+            let diamond = vec![p(0.0, -1.0), p(1.0, 0.0), p(0.0, 1.0), p(-1.0, 0.0)];
+            painter.add(Shape::convex_polygon(diamond, fill, edge));
+        }
+        Fade::Smooth | Fade::SlowOut | Fade::SlowIn => {
+            painter.circle(center, r * 0.85, fill, edge);
+            // A notch on the side that eases.
+            let notch = match fade {
+                Fade::SlowOut => Some(-0.45),
+                Fade::SlowIn => Some(0.45),
+                _ => None,
+            };
+            if let Some(x) = notch {
+                painter.circle_filled(p(x, 0.0), r * 0.22, theme::background());
+            }
+        }
+        Fade::Curve(_) => {
+            for points in [
+                vec![p(-0.9, -1.0), p(0.9, -1.0), p(0.0, 0.0)],
+                vec![p(-0.9, 1.0), p(0.0, 0.0), p(0.9, 1.0)],
+            ] {
+                painter.add(Shape::convex_polygon(points, fill, edge));
+            }
+        }
+    }
+    if ringed {
+        painter.circle_stroke(center, r + 3.0, Stroke::new(1.2, theme::text()));
+    }
+}
+
 /// How a light is reached, in full (LT3, LT4).
 pub fn output_summary(light: &Light) -> String {
     match &light.output {
@@ -2066,7 +2862,7 @@ fn chip(ui: &mut egui::Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Fixture, Preset};
+    use crate::project::{Color, Fixture, Preset};
 
     fn key(frame: u32, intensity: f32) -> Key {
         Key {
@@ -2091,6 +2887,20 @@ mod tests {
         }
     }
 
+    fn project_with_lights(count: usize) -> (tempfile::TempDir, Project) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            crate::project::FrameRate::default(),
+        )
+        .unwrap();
+        for _ in 0..count {
+            project.add_light(light(0)).unwrap();
+        }
+        (dir, project)
+    }
+
     #[test]
     fn a_key_is_never_moved_onto_another() {
         let mut lighting = ShotLighting::default();
@@ -2101,6 +2911,91 @@ mod tests {
         assert!(put_key(&mut lighting, 1, Some(1), key(3, 20.0)));
         let frames: Vec<u32> = lighting.keys(1).iter().map(|k| k.frame).collect();
         assert_eq!(frames, [3, 5]);
+    }
+
+    #[test]
+    fn keys_move_together_but_never_onto_others() {
+        let mut lighting = ShotLighting::default();
+        for frame in [2, 3, 6] {
+            lighting.set_key(1, key(frame, 50.0));
+        }
+        lighting.set_key(2, key(4, 50.0));
+        let keys = vec![(1, key(2, 50.0)), (1, key(3, 50.0)), (2, key(4, 50.0))];
+        let dims = |_| true;
+        // Each key moves past where another of the moving keys was.
+        let moved = shifted(&lighting, &keys, 1, 10.0, dims).unwrap();
+        let frames: Vec<KeyId> = moved.iter().map(|(l, k)| (*l, k.frame)).collect();
+        assert_eq!(frames, [(1, 3), (1, 4), (2, 5)]);
+        assert!(moved.iter().all(|(_, k)| k.look.intensity == 60.0));
+        // Frame 3 lands on the key on frame 6.
+        assert!(shifted(&lighting, &keys, 3, 0.0, dims).is_none());
+        // And never before the first frame.
+        assert!(shifted(&lighting, &keys, -2, 0.0, dims).is_none());
+        // A light that does not dim is on or off.
+        let off = shifted(&lighting, &keys, 0, -30.0, |_| false).unwrap();
+        assert!(off.iter().all(|(_, k)| k.look.intensity == 0.0));
+    }
+
+    #[test]
+    fn keys_are_copied_as_text_and_pasted_at_the_playhead() {
+        let keys = vec![
+            (
+                1,
+                Key {
+                    fade: Fade::SlowIn,
+                    ..key(10, 30.0)
+                },
+            ),
+            (1, key(14, 80.0)),
+            (2, key(12, 50.0)),
+        ];
+        let text = keys_to_text(&keys);
+        assert!(text.starts_with(CLIPBOARD_HEADER), "{text}");
+        let clip = keys_from_text(&text).unwrap();
+        let frames: Vec<u32> = clip.keys(1).iter().map(|k| k.frame).collect();
+        assert_eq!(frames, [1, 5]);
+        assert_eq!(clip.keys(1)[0].fade, Fade::SlowIn);
+        assert_eq!(clip.keys(2)[0].frame, 3);
+        // Other text is never taken for keys.
+        assert!(keys_from_text("[[tracks]]\nlight = 1").is_none());
+        assert!(keys_from_text("hello").is_none());
+
+        let (_dir, project) = project_with_lights(2);
+        let mut tab = LightingTab {
+            playhead: 19,
+            ..LightingTab::default()
+        };
+        let mut changes = Vec::new();
+        tab.paste(&text, &project, &mut changes);
+        let Change::Keys { put, remove } = &changes[0] else {
+            panic!("keys");
+        };
+        assert!(remove.is_empty());
+        let pasted: Vec<KeyId> = put.iter().map(|(l, k)| (*l, k.frame)).collect();
+        assert_eq!(pasted, [(1, 20), (1, 24), (2, 22)]);
+        assert_eq!(tab.picked.len(), 3);
+
+        // One light's keys go onto the selected light, as it can show them.
+        let one = keys_to_text(&[(
+            1,
+            Key {
+                look: Look {
+                    intensity: 40.0,
+                    color: Some(Color::Kelvin(3_200)),
+                },
+                ..key(7, 0.0)
+            },
+        )]);
+        tab.selected = Some(2);
+        tab.playhead = 0;
+        let mut changes = Vec::new();
+        tab.paste(&one, &project, &mut changes);
+        let Change::Keys { put, .. } = &changes[0] else {
+            panic!("keys");
+        };
+        assert_eq!(put[0].0, 2);
+        assert_eq!(put[0].1.frame, 1);
+        assert_eq!(put[0].1.look.color, None, "a dimmer takes no color");
     }
 
     #[test]
@@ -2148,61 +3043,75 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_edit_the_selected_key() {
-        let mut project_lighting = ShotLighting::default();
-        project_lighting.set_key(1, key(4, 60.0));
-        let mut tab = LightingTab {
-            selected: Some(1),
-            key: Some(4),
-            ..LightingTab::default()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let mut project = Project::create(
-            &dir.path().join("Film"),
-            "Film",
-            crate::project::FrameRate::default(),
-        )
-        .unwrap();
-        project.add_light(light(0)).unwrap();
+    fn shortcuts_edit_the_selected_keys() {
+        let mut lighting = ShotLighting::default();
+        lighting.set_key(1, key(4, 60.0));
+        lighting.set_key(1, key(9, 20.0));
+        lighting.set_key(2, key(4, 10.0));
+        let (_dir, project) = project_with_lights(2);
+        let mut tab = LightingTab::default();
+        tab.select_only(1, 4);
         let mut changes = Vec::new();
+        tab.edit_selected(Command::LightingLater, &project, &lighting, &mut changes);
+        let Change::Keys { remove, put } = &changes[0] else {
+            panic!("keys");
+        };
+        assert_eq!(remove, &[(1, 4)]);
+        assert_eq!(put[0].1.frame, 5);
+        assert_eq!(tab.key, Some(5));
+
+        // Every key, then all of them removed together.
         tab.edit_selected(
-            Command::LightingLater,
+            Command::LightingSelectAll,
             &project,
-            &project_lighting,
+            &lighting,
             &mut changes,
         );
-        tab.edit_selected(
-            Command::LightingRemove,
-            &project,
-            &project_lighting,
-            &mut changes,
-        );
-        assert!(matches!(
-            changes[0],
-            Change::Key {
-                light: 1,
-                from: Some(4),
-                key: Key { frame: 5, .. }
-            }
-        ));
-        assert!(matches!(
-            changes[1],
-            Change::RemoveKey { light: 1, frame: 4 }
-        ));
-        tab.edit_selected(
-            Command::LightingDeselect,
-            &project,
-            &project_lighting,
-            &mut changes,
-        );
-        assert_eq!((tab.selected, tab.key), (Some(1), None));
-        tab.edit_selected(
-            Command::LightingDeselect,
-            &project,
-            &project_lighting,
-            &mut changes,
-        );
+        assert_eq!(tab.picked.len(), 3);
+        tab.edit_selected(Command::LightingRemove, &project, &lighting, &mut changes);
+        let Change::Keys { remove, put } = &changes[1] else {
+            panic!("keys");
+        };
+        assert_eq!(remove.len(), 3);
+        assert!(put.is_empty());
+
+        tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
+        assert!(tab.picked.is_empty());
+        assert_eq!((tab.selected.is_some(), tab.key), (true, None));
+        tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
         assert_eq!(tab.selected, None);
+    }
+
+    #[test]
+    fn the_playhead_goes_from_key_to_key() {
+        let mut lighting = ShotLighting::default();
+        lighting.set_key(1, key(4, 60.0));
+        lighting.set_key(1, key(9, 20.0));
+        lighting.set_key(2, key(6, 10.0));
+        let mut tab = LightingTab::default();
+        tab.go_to_key(&lighting, true);
+        assert_eq!(tab.playhead, 3);
+        tab.go_to_key(&lighting, true);
+        assert_eq!(tab.playhead, 5, "any light's without one selected");
+        tab.selected = Some(1);
+        tab.go_to_key(&lighting, true);
+        assert_eq!(tab.playhead, 8);
+        assert_eq!(tab.picked, BTreeSet::from([(1, 9)]));
+        tab.go_to_key(&lighting, true);
+        assert_eq!(tab.playhead, 8, "no key after the last");
+        tab.go_to_key(&lighting, false);
+        assert_eq!(tab.playhead, 3);
+    }
+
+    #[test]
+    fn toggling_keeps_a_key_shown() {
+        let mut tab = LightingTab::default();
+        tab.select_only(1, 4);
+        tab.toggle_key(2, 8);
+        assert_eq!((tab.selected, tab.key), (Some(2), Some(8)));
+        tab.toggle_key(2, 8);
+        assert_eq!((tab.selected, tab.key), (Some(1), Some(4)));
+        assert_eq!(tab.picked.len(), 1);
     }
 
     #[test]

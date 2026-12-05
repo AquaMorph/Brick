@@ -132,6 +132,12 @@ pub enum Command {
     LightingEarlier,
     LightingLater,
     LightingDeselect,
+    /// Select every key of the shot's lights (LT13).
+    LightingSelectAll,
+    /// Move the playhead to the selected light's previous or next key, or
+    /// any light's without one selected (LT13).
+    LightingPreviousKey,
+    LightingNextKey,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -171,7 +177,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 61] = [
+    pub const ALL: [Command; 64] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -207,6 +213,9 @@ impl Command {
         Command::LightingEarlier,
         Command::LightingLater,
         Command::LightingDeselect,
+        Command::LightingSelectAll,
+        Command::LightingPreviousKey,
+        Command::LightingNextKey,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -266,7 +275,10 @@ impl Command {
             | Command::LightingRemove
             | Command::LightingEarlier
             | Command::LightingLater
-            | Command::LightingDeselect => Group::Lighting,
+            | Command::LightingDeselect
+            | Command::LightingSelectAll
+            | Command::LightingPreviousKey
+            | Command::LightingNextKey => Group::Lighting,
             Command::CaptureTestShot => Group::Cinematography,
             Command::ExportPlay
             | Command::ExportFirst
@@ -311,6 +323,9 @@ impl Command {
             Command::LightingEarlier => t!("shortcut-lighting-earlier"),
             Command::LightingLater => t!("shortcut-lighting-later"),
             Command::LightingDeselect => t!("shortcut-lighting-deselect"),
+            Command::LightingSelectAll => t!("shortcut-lighting-select-all"),
+            Command::LightingPreviousKey => t!("shortcut-lighting-previous-key"),
+            Command::LightingNextKey => t!("shortcut-lighting-next-key"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -379,6 +394,9 @@ impl Command {
             Command::LightingEarlier => "lighting-earlier",
             Command::LightingLater => "lighting-later",
             Command::LightingDeselect => "lighting-deselect",
+            Command::LightingSelectAll => "lighting-select-all",
+            Command::LightingPreviousKey => "lighting-previous-key",
+            Command::LightingNextKey => "lighting-next-key",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -422,6 +440,8 @@ impl Command {
                 | Command::LightingNext
                 | Command::LightingEarlier
                 | Command::LightingLater
+                | Command::LightingPreviousKey
+                | Command::LightingNextKey
                 | Command::ExportPrevious
                 | Command::ExportNext
         )
@@ -487,6 +507,9 @@ impl Command {
             Command::AudioLater | Command::LightingLater => vec![key(Key::ArrowRight).with_alt()],
             Command::AudioDeselect | Command::LightingDeselect => vec![key(Key::Escape)],
             Command::LightingAddKey => vec![key(Key::K)],
+            Command::LightingSelectAll => vec![command(Key::A)],
+            Command::LightingPreviousKey => vec![key(Key::ArrowLeft).with_shift()],
+            Command::LightingNextKey => vec![key(Key::ArrowRight).with_shift()],
             Command::Overlay => vec![key(Key::O)],
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
@@ -1046,6 +1069,14 @@ mod tests {
         assert_eq!(
             lighting(Shortcut::key(Key::ArrowRight).with_alt()),
             Some(Command::LightingLater)
+        );
+        assert_eq!(
+            lighting(Shortcut::key(Key::ArrowRight).with_shift()),
+            Some(Command::LightingNextKey)
+        );
+        assert_eq!(
+            lighting(Shortcut::key(Key::A).with_command()),
+            Some(Command::LightingSelectAll)
         );
         // Undo and redo work on both the Animation and the Audio tab.
         let redo = Shortcut::key(Key::Z).with_command().with_shift();
