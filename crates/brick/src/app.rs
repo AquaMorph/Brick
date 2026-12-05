@@ -20,6 +20,7 @@ use crate::export::{self, ExportTab};
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::keymap::{self, Command, Shortcut};
+use crate::lighting::{self, LightingTab, Lights};
 use crate::media::ShotMedia;
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
@@ -42,15 +43,17 @@ const TAB_ICON_GAP: f32 = 8.0;
 pub enum Tab {
     Direct,
     Audio,
+    Lighting,
     Cinematography,
     Animation,
     Export,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; 6] = [
         Tab::Direct,
         Tab::Audio,
+        Tab::Lighting,
         Tab::Cinematography,
         Tab::Animation,
         Tab::Export,
@@ -60,6 +63,7 @@ impl Tab {
         match self {
             Tab::Direct => t!("tab-direct"),
             Tab::Audio => t!("tab-audio"),
+            Tab::Lighting => t!("tab-lighting"),
             Tab::Cinematography => t!("tab-cinematography"),
             Tab::Animation => t!("tab-animation"),
             Tab::Export => t!("tab-export"),
@@ -70,6 +74,7 @@ impl Tab {
         match self {
             Tab::Direct => Icon::Clapperboard,
             Tab::Audio => Icon::Speaker,
+            Tab::Lighting => Icon::Bulb,
             Tab::Cinematography => Icon::Camera,
             Tab::Animation => Icon::BouncingBall,
             Tab::Export => Icon::Export,
@@ -84,9 +89,12 @@ pub struct BrickApp {
     project: Option<Project>,
     direct: DirectTab,
     audio: AudioTab,
+    lighting: LightingTab,
     cinematography: CinematographyTab,
     animation: AnimationTab,
     export: ExportTab,
+    /// The lights on the set, set as the Lighting tab keys them (LT3, LT4).
+    lights: Lights,
     /// The active shot's audio and reference video, shared by the Audio
     /// and Animation tabs (AU1-AU12).
     media: ShotMedia,
@@ -153,9 +161,11 @@ impl BrickApp {
             project: None,
             direct: DirectTab::default(),
             audio: AudioTab::default(),
+            lighting: LightingTab::default(),
             cinematography: CinematographyTab::default(),
             animation: AnimationTab::default(),
             export: ExportTab::default(),
+            lights: Lights::default(),
             media: ShotMedia::default(),
             cameras,
             pending_capture: None,
@@ -234,7 +244,10 @@ impl eframe::App for BrickApp {
         if let Some(e) = self.keep_awake.error() {
             self.errors.push(t!("error-keep-awake", error = e));
         }
-        let live_tab = matches!(self.tab, Tab::Cinematography | Tab::Animation);
+        let live_tab = matches!(
+            self.tab,
+            Tab::Lighting | Tab::Cinematography | Tab::Animation
+        );
         self.cameras
             .set_live_view(self.project.is_some() && live_tab);
         self.cameras
@@ -264,6 +277,17 @@ impl eframe::App for BrickApp {
             // Every sound is heard off the Audio tab (AU15).
             self.media.set_solo(Vec::new());
         }
+        if self.project.is_some()
+            && self.tab == Tab::Lighting
+            && !self.dialog_open()
+            && !self.busy()
+        {
+            self.lighting.read_keys(&ctx);
+        } else {
+            self.lighting.stop();
+        }
+        // The Home Assistant server and DMX output picked in Settings (F31).
+        self.lights.configure(self.settings.lighting());
         if self.project.is_some() && self.tab == Tab::Export && !self.dialog_open() && !self.busy()
         {
             self.export.read_keys(&ctx);
@@ -379,6 +403,13 @@ impl eframe::App for BrickApp {
             _ => None,
         };
         self.media.follow(cue.filter(|_| self.project.is_some()));
+        // The lights follow the Lighting tab's playhead (LT8).
+        self.drive_lights();
+        for error in self.lights.errors() {
+            if !self.errors.contains(&error) {
+                self.errors.push(error);
+            }
+        }
 
         self.show_dialog(&ctx);
         self.show_help(&ctx);
@@ -426,12 +457,7 @@ impl BrickApp {
         // Switching tabs changes no project data, so it works during an
         // export, but not behind a dialog or while copying (F18).
         if let FileAction::Tab(tab) = action {
-            if self.project.is_some()
-                && self.dialog.is_none()
-                && self.project_settings.is_none()
-                && self.app_settings.is_none()
-                && self.copy.is_none()
-            {
+            if self.project.is_some() && !self.dialog_open() && self.copy.is_none() {
                 self.tab = tab;
             }
             return;
@@ -535,6 +561,7 @@ impl BrickApp {
             || self.help.is_some()
             || self.project_settings.is_some()
             || self.app_settings.is_some()
+            || self.lighting.dialog_open()
     }
 
     /// Whether the open project is being copied (F6) or exported (EX9).
@@ -708,6 +735,8 @@ impl BrickApp {
         self.project = Some(project);
         self.direct = DirectTab::default();
         self.audio = AudioTab::default();
+        self.lighting = LightingTab::default();
+        self.lights.forget();
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
@@ -726,6 +755,8 @@ impl BrickApp {
         self.project = None;
         self.direct = DirectTab::default();
         self.audio = AudioTab::default();
+        self.lighting = LightingTab::default();
+        self.lights.forget();
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
@@ -1033,6 +1064,24 @@ impl BrickApp {
                         .push(t!("error-save-audio-layout", error = e.to_string()));
                 }
             }
+            Tab::Lighting => {
+                // Its layout and whether the lights follow it, saved with the
+                // application settings (P11).
+                let mut remembered = self.settings.lighting_tab();
+                let server = self.settings.lighting().home_assistant.clone();
+                self.lighting.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &server,
+                    &mut self.errors,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_lighting_tab(remembered) {
+                    self.errors
+                        .push(t!("error-save-lighting-layout", error = e.to_string()));
+                }
+            }
             Tab::Cinematography => {
                 let mut actions = Vec::new();
                 // The scope shown, whether the scopes are collapsed, and the
@@ -1155,6 +1204,28 @@ impl BrickApp {
                     });
                 }
             }
+        }
+    }
+
+    /// Sets the lights to how the active shot keys them on the Lighting
+    /// tab, at its playhead while they follow it. On other tabs they are
+    /// left as they are (LT8).
+    fn drive_lights(&mut self) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        if project.lights().is_empty() {
+            return;
+        }
+        let looks = match self.tab {
+            Tab::Lighting => self
+                .lighting
+                .followed()
+                .map(|(frame, keys)| lighting::looks(project, keys, frame)),
+            _ => None,
+        };
+        if let Some(looks) = looks {
+            self.lights.show(project.lights(), &looks);
         }
     }
 

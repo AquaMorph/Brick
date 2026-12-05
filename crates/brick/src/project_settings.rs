@@ -12,7 +12,7 @@ use crate::theme;
 /// Width of the dialog's content.
 const WIDTH: f32 = 460.0;
 /// Width of the label column of a settings row.
-const LABEL_WIDTH: f32 = 110.0;
+pub(crate) const LABEL_WIDTH: f32 = 110.0;
 /// Height of a settings row.
 const ROW_HEIGHT: f32 = 30.0;
 /// Space inside a card around its rows.

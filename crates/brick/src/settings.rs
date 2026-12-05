@@ -12,7 +12,7 @@ use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_la
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
 use crate::keymap::Keymap;
-use crate::lighting::LightingSettings;
+use crate::lighting::{self, LightingSettings};
 use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
@@ -98,6 +98,12 @@ struct SettingsFile {
     /// The height of the Audio tab's lanes (AU17).
     #[serde(default = "default_audio_lane_height")]
     audio_lane_height: u16,
+    /// The width of the Lighting tab's details (LT8).
+    #[serde(default = "default_lighting_details_width")]
+    lighting_details_width: u16,
+    /// Whether the lights follow the Lighting tab's playhead (LT8).
+    #[serde(default = "default_lights_follow")]
+    lights_follow: bool,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -165,6 +171,8 @@ impl Default for SettingsFile {
             controls_width: default_controls_width(),
             audio_details_width: default_audio_details_width(),
             audio_lane_height: default_audio_lane_height(),
+            lighting_details_width: default_lighting_details_width(),
+            lights_follow: default_lights_follow(),
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -222,6 +230,14 @@ fn default_audio_details_width() -> u16 {
 
 fn default_audio_lane_height() -> u16 {
     audio_tab::Remembered::default().lane_height
+}
+
+fn default_lighting_details_width() -> u16 {
+    lighting::Remembered::default().details_width
+}
+
+fn default_lights_follow() -> bool {
+    lighting::Remembered::default().follow
 }
 
 /// The operating system's folder for videos (Movies on macOS, Videos on
@@ -416,6 +432,28 @@ impl Settings {
         }
         self.file.audio_details_width = remembered.details_width;
         self.file.audio_lane_height = remembered.lane_height;
+        self.save()
+    }
+
+    /// What the Lighting tab keeps here: the width of its details, kept
+    /// within those offered, and whether the lights follow its playhead
+    /// (LT8).
+    pub fn lighting_tab(&self) -> lighting::Remembered {
+        lighting::Remembered {
+            details_width: self.file.lighting_details_width.clamp(
+                *lighting::DETAILS_WIDTHS.start(),
+                *lighting::DETAILS_WIDTHS.end(),
+            ),
+            follow: self.file.lights_follow,
+        }
+    }
+
+    pub fn set_lighting_tab(&mut self, remembered: lighting::Remembered) -> project::Result<()> {
+        if self.lighting_tab() == remembered {
+            return Ok(());
+        }
+        self.file.lighting_details_width = remembered.details_width;
+        self.file.lights_follow = remembered.follow;
         self.save()
     }
 
@@ -728,6 +766,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brick/settings.toml");
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.lighting_tab(), lighting::Remembered::default());
+        assert!(settings.lighting_tab().follow);
         assert_eq!(settings.lighting(), &LightingSettings::default());
         settings.set_theme(ThemeChoice::Light).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -735,10 +775,15 @@ mod tests {
             !text.contains("lighting."),
             "nothing set up is left out: {text}"
         );
+        let tab = lighting::Remembered {
+            details_width: 500,
+            follow: false,
+        };
+        settings.set_lighting_tab(tab).unwrap();
         let mut lighting = LightingSettings::default();
         lighting.home_assistant.url = "http://homeassistant.local:8123".into();
         lighting.home_assistant.token = "token".into();
-        lighting.dmx.protocol = crate::lighting::dmx::Protocol::Sacn;
+        lighting.dmx.protocol = lighting::dmx::Protocol::Sacn;
         lighting.dmx.sacn_address = "10.0.0.9".into();
         settings.set_lighting(lighting.clone()).unwrap();
         // Saved with the other settings, after the tables before it.
@@ -746,9 +791,16 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[lighting.dmx]"), "{text}");
         assert!(text.contains("protocol = \"sacn\""), "{text}");
-        let (reloaded, error) = Settings::load_from(Some(path));
+        let (reloaded, error) = Settings::load_from(Some(path.clone()));
         assert!(error.is_none());
+        assert_eq!(reloaded.lighting_tab(), tab);
         assert_eq!(reloaded.lighting(), &lighting);
+        std::fs::write(&path, "lighting_details_width = 9000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(
+            reloaded.lighting_tab().details_width,
+            *lighting::DETAILS_WIDTHS.end()
+        );
     }
 
     #[test]

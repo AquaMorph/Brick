@@ -2033,7 +2033,7 @@ impl Item {
 
 /// The size of the reference video's preview: `width` across, as tall as
 /// a picture of `aspect` makes it, to `max_height` at most (AU17).
-fn preview_size(width: f32, aspect: f32, max_height: f32) -> Vec2 {
+pub(crate) fn preview_size(width: f32, aspect: f32, max_height: f32) -> Vec2 {
     let aspect = if aspect.is_finite() && aspect > 0.0 {
         aspect
     } else {
@@ -2166,7 +2166,7 @@ fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
 }
 
 /// Every how many seconds the ruler labels, so the labels stay apart.
-fn labeled_seconds(fps: usize, zoom: f32) -> usize {
+pub(crate) fn labeled_seconds(fps: usize, zoom: f32) -> usize {
     let second = fps as f32 * zoom;
     [1, 2, 5, 10, 15, 30, 60, 120, 300]
         .into_iter()
@@ -2176,13 +2176,20 @@ fn labeled_seconds(fps: usize, zoom: f32) -> usize {
 
 /// Every how many frames the ruler numbers them, when frames are wide
 /// enough for it.
-fn numbered_frames(zoom: f32) -> Option<usize> {
+pub(crate) fn numbered_frames(zoom: f32) -> Option<usize> {
     [1, 2, 5, 10].into_iter().find(|n| *n as f32 * zoom >= 24.0)
 }
 
 /// A frame's number in a tag on the lower half of the ruler, centered on
 /// `x`: the playhead's, or the frame under the pointer.
-fn flag(painter: &egui::Painter, ruler: Rect, x: f32, index: usize, fill: Color32, text: Color32) {
+pub(crate) fn flag(
+    painter: &egui::Painter,
+    ruler: Rect,
+    x: f32,
+    index: usize,
+    fill: Color32,
+    text: Color32,
+) {
     let galley = painter.layout_no_wrap((index + 1).to_string(), FontId::proportional(11.0), text);
     let size = galley.size() + Vec2::new(10.0, 2.0);
     let rect = Rect::from_center_size(Pos2::new(x, ruler.bottom() - 1.0 - size.y / 2.0), size);

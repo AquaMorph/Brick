@@ -25,6 +25,8 @@ pub enum Group {
     Window,
     /// The Audio tab (AU12, AU13).
     Audio,
+    /// The Lighting tab (LT8-LT10).
+    Lighting,
     /// The Cinematography tab (CT15).
     Cinematography,
     /// The Animation tab (K2).
@@ -34,10 +36,11 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::File,
         Group::Window,
         Group::Audio,
+        Group::Lighting,
         Group::Cinematography,
         Group::Animation,
         Group::Export,
@@ -48,6 +51,7 @@ impl Group {
             Group::File => t!("shortcuts-file"),
             Group::Window => t!("shortcuts-window"),
             Group::Audio => t!("shortcuts-audio"),
+            Group::Lighting => t!("shortcuts-lighting"),
             Group::Cinematography => t!("shortcuts-cinematography"),
             Group::Animation => t!("shortcuts-animation"),
             Group::Export => t!("shortcuts-export"),
@@ -60,6 +64,7 @@ impl Group {
             Group::File => t!("shortcuts-file-scope"),
             Group::Window => t!("shortcuts-window-scope"),
             Group::Audio => t!("shortcuts-audio-scope"),
+            Group::Lighting => t!("shortcuts-lighting-scope"),
             Group::Cinematography => t!("shortcuts-cinematography-scope"),
             Group::Animation => t!("shortcuts-animation-scope"),
             Group::Export => t!("shortcuts-export-scope"),
@@ -108,6 +113,25 @@ pub enum Command {
     AudioEarlier,
     AudioLater,
     AudioDeselect,
+    /// Play or stop the lighting on the Lighting tab (LT9).
+    PlayLighting,
+    /// Move the Lighting tab's playhead to the first frame, a frame back, a
+    /// frame on, or the end of the shot (LT9).
+    LightingFirst,
+    LightingPrevious,
+    LightingNext,
+    LightingLast,
+    /// Undo or redo a change to the shot's lighting keys (LT10).
+    LightingUndo,
+    LightingRedo,
+    /// Add a key for the selected light at the playhead (LT7).
+    LightingAddKey,
+    /// Remove the selected key, move it a frame earlier or later, or
+    /// deselect it (LT7).
+    LightingRemove,
+    LightingEarlier,
+    LightingLater,
+    LightingDeselect,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -144,7 +168,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 47] = [
+    pub const ALL: [Command; 60] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -153,6 +177,7 @@ impl Command {
         Command::Quit,
         Command::Tab(Tab::Direct),
         Command::Tab(Tab::Audio),
+        Command::Tab(Tab::Lighting),
         Command::Tab(Tab::Cinematography),
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
@@ -167,6 +192,18 @@ impl Command {
         Command::AudioEarlier,
         Command::AudioLater,
         Command::AudioDeselect,
+        Command::PlayLighting,
+        Command::LightingFirst,
+        Command::LightingPrevious,
+        Command::LightingNext,
+        Command::LightingLast,
+        Command::LightingUndo,
+        Command::LightingRedo,
+        Command::LightingAddKey,
+        Command::LightingRemove,
+        Command::LightingEarlier,
+        Command::LightingLater,
+        Command::LightingDeselect,
         Command::CaptureTestShot,
         Command::Capture,
         Command::PlayStop,
@@ -214,6 +251,18 @@ impl Command {
             | Command::AudioEarlier
             | Command::AudioLater
             | Command::AudioDeselect => Group::Audio,
+            Command::PlayLighting
+            | Command::LightingFirst
+            | Command::LightingPrevious
+            | Command::LightingNext
+            | Command::LightingLast
+            | Command::LightingUndo
+            | Command::LightingRedo
+            | Command::LightingAddKey
+            | Command::LightingRemove
+            | Command::LightingEarlier
+            | Command::LightingLater
+            | Command::LightingDeselect => Group::Lighting,
             Command::CaptureTestShot => Group::Cinematography,
             Command::ExportPlay
             | Command::ExportFirst
@@ -246,6 +295,18 @@ impl Command {
             Command::AudioEarlier => t!("shortcut-audio-earlier"),
             Command::AudioLater => t!("shortcut-audio-later"),
             Command::AudioDeselect => t!("shortcut-audio-deselect"),
+            Command::PlayLighting => t!("shortcut-play-lighting"),
+            Command::LightingFirst => t!("shortcut-first-frame"),
+            Command::LightingPrevious => t!("shortcut-previous-frame"),
+            Command::LightingNext => t!("shortcut-next-frame"),
+            Command::LightingLast => t!("shortcut-lighting-last"),
+            Command::LightingUndo => t!("shortcut-undo"),
+            Command::LightingRedo => t!("shortcut-redo"),
+            Command::LightingAddKey => t!("shortcut-lighting-add-key"),
+            Command::LightingRemove => t!("shortcut-lighting-remove"),
+            Command::LightingEarlier => t!("shortcut-lighting-earlier"),
+            Command::LightingLater => t!("shortcut-lighting-later"),
+            Command::LightingDeselect => t!("shortcut-lighting-deselect"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::PlayStop => t!("shortcut-play-stop"),
@@ -286,6 +347,7 @@ impl Command {
             Command::Quit => "quit",
             Command::Tab(Tab::Direct) => "tab-direct",
             Command::Tab(Tab::Audio) => "tab-audio",
+            Command::Tab(Tab::Lighting) => "tab-lighting",
             Command::Tab(Tab::Cinematography) => "tab-cinematography",
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
@@ -300,6 +362,18 @@ impl Command {
             Command::AudioEarlier => "audio-earlier",
             Command::AudioLater => "audio-later",
             Command::AudioDeselect => "audio-deselect",
+            Command::PlayLighting => "play-lighting",
+            Command::LightingFirst => "lighting-first-frame",
+            Command::LightingPrevious => "lighting-previous-frame",
+            Command::LightingNext => "lighting-next-frame",
+            Command::LightingLast => "lighting-end",
+            Command::LightingUndo => "lighting-undo",
+            Command::LightingRedo => "lighting-redo",
+            Command::LightingAddKey => "lighting-add-key",
+            Command::LightingRemove => "lighting-remove-key",
+            Command::LightingEarlier => "lighting-earlier",
+            Command::LightingLater => "lighting-later",
+            Command::LightingDeselect => "lighting-deselect",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::PlayStop => "play-stop",
@@ -338,6 +412,10 @@ impl Command {
                 | Command::AudioNext
                 | Command::AudioEarlier
                 | Command::AudioLater
+                | Command::LightingPrevious
+                | Command::LightingNext
+                | Command::LightingEarlier
+                | Command::LightingLater
                 | Command::ExportPrevious
                 | Command::ExportNext
         )
@@ -359,29 +437,50 @@ impl Command {
                 let digit = match tab {
                     Tab::Direct => Key::Num1,
                     Tab::Audio => Key::Num2,
-                    Tab::Cinematography => Key::Num3,
-                    Tab::Animation => Key::Num4,
-                    Tab::Export => Key::Num5,
+                    Tab::Lighting => Key::Num3,
+                    Tab::Cinematography => Key::Num4,
+                    Tab::Animation => Key::Num5,
+                    Tab::Export => Key::Num6,
                 };
                 vec![command(digit).with_shift()]
             }
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
-            Command::PlayStop | Command::PlayAudio | Command::ExportPlay => vec![key(Key::Space)],
-            Command::Previous | Command::AudioPrevious | Command::ExportPrevious => {
-                vec![key(Key::ArrowLeft)]
+            Command::PlayStop
+            | Command::PlayAudio
+            | Command::PlayLighting
+            | Command::ExportPlay => vec![key(Key::Space)],
+            Command::Previous
+            | Command::AudioPrevious
+            | Command::LightingPrevious
+            | Command::ExportPrevious => vec![key(Key::ArrowLeft)],
+            Command::Next | Command::AudioNext | Command::LightingNext | Command::ExportNext => {
+                vec![key(Key::ArrowRight)]
             }
-            Command::Next | Command::AudioNext | Command::ExportNext => vec![key(Key::ArrowRight)],
-            Command::First | Command::AudioFirst | Command::ExportFirst => vec![key(Key::Home)],
-            Command::Last | Command::AudioLast | Command::ExportLast => vec![key(Key::End)],
+            Command::First
+            | Command::AudioFirst
+            | Command::LightingFirst
+            | Command::ExportFirst => {
+                vec![key(Key::Home)]
+            }
+            Command::Last | Command::AudioLast | Command::LightingLast | Command::ExportLast => {
+                vec![key(Key::End)]
+            }
             Command::Live => vec![key(Key::Escape)],
             // The key labeled delete on a Mac keyboard is Backspace.
-            Command::Remove | Command::AudioRemove if cfg!(target_os = "macos") => {
+            Command::Remove | Command::AudioRemove | Command::LightingRemove
+                if cfg!(target_os = "macos") =>
+            {
                 vec![key(Key::Delete), key(Key::Backspace)]
             }
-            Command::Remove | Command::AudioRemove => vec![key(Key::Delete)],
-            Command::AudioEarlier => vec![key(Key::ArrowLeft).with_alt()],
-            Command::AudioLater => vec![key(Key::ArrowRight).with_alt()],
-            Command::AudioDeselect => vec![key(Key::Escape)],
+            Command::Remove | Command::AudioRemove | Command::LightingRemove => {
+                vec![key(Key::Delete)]
+            }
+            Command::AudioEarlier | Command::LightingEarlier => {
+                vec![key(Key::ArrowLeft).with_alt()]
+            }
+            Command::AudioLater | Command::LightingLater => vec![key(Key::ArrowRight).with_alt()],
+            Command::AudioDeselect | Command::LightingDeselect => vec![key(Key::Escape)],
+            Command::LightingAddKey => vec![key(Key::K)],
             Command::Overlay => vec![key(Key::O)],
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
@@ -391,8 +490,10 @@ impl Command {
             Command::Reference => vec![key(Key::V)],
             Command::Drawing => vec![key(Key::D)],
             Command::Mute => vec![key(Key::M)],
-            Command::Undo | Command::AudioUndo => vec![command(Key::Z)],
-            Command::Redo | Command::AudioRedo => vec![command(Key::Z).with_shift()],
+            Command::Undo | Command::AudioUndo | Command::LightingUndo => vec![command(Key::Z)],
+            Command::Redo | Command::AudioRedo | Command::LightingRedo => {
+                vec![command(Key::Z).with_shift()]
+            }
         }
     }
 }
@@ -918,8 +1019,27 @@ mod tests {
             Some(Command::NewProject)
         );
         assert_eq!(
-            find(Shortcut::key(Key::Num4).with_command().with_shift()),
+            find(Shortcut::key(Key::Num3).with_command().with_shift()),
+            Some(Command::Tab(Tab::Lighting))
+        );
+        assert_eq!(
+            find(Shortcut::key(Key::Num5).with_command().with_shift()),
             Some(Command::Tab(Tab::Animation))
+        );
+        // The Lighting tab plays, steps, and keys as the Audio tab does
+        // (LT7, LT9).
+        let lighting = |shortcut| keymap.find(shortcut, |c| c.group() == Group::Lighting);
+        assert_eq!(
+            lighting(Shortcut::key(Key::Space)),
+            Some(Command::PlayLighting)
+        );
+        assert_eq!(
+            lighting(Shortcut::key(Key::K)),
+            Some(Command::LightingAddKey)
+        );
+        assert_eq!(
+            lighting(Shortcut::key(Key::ArrowRight).with_alt()),
+            Some(Command::LightingLater)
         );
         // Undo and redo work on both the Animation and the Audio tab.
         let redo = Shortcut::key(Key::Z).with_command().with_shift();
@@ -1075,7 +1195,7 @@ mod tests {
         assert_eq!(config.len(), 3, "only changed commands are saved");
         assert_eq!(config["play-stop"], ["Space", "K"]);
         assert_eq!(config["loop"], Vec::<String>::new());
-        assert_eq!(config["tab-export"], ["Command+Shift+5", "Command+Alt+6"]);
+        assert_eq!(config["tab-export"], ["Command+Shift+6", "Command+Alt+6"]);
         assert_eq!(Keymap::from_config(&config), keymap);
     }
 

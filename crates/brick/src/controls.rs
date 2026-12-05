@@ -103,6 +103,11 @@ pub enum Icon {
     Target,
     /// A cross, to remove something.
     Cross,
+    /// A light bulb, for the Lighting tab (LT1) and lights that follow the
+    /// playhead (LT8).
+    Bulb,
+    /// A diamond, for a light's key on the Lighting tab's timeline (LT7).
+    Keyframe,
 }
 
 impl Icon {
@@ -297,6 +302,39 @@ impl Icon {
                 let trail = Stroke::new(thin.width, color.gamma_multiply(0.7));
                 painter.extend(Shape::dashed_line(&path, trail, side * 0.09, side * 0.07));
                 painter.circle_filled(p(0.3, 0.22), side * 0.12, color);
+            }
+            Icon::Bulb => {
+                let outline = Stroke::new(stroke.width * 0.8, color);
+                // The glass, open at the bottom where the neck meets it.
+                let glass = p(0.0, -0.12);
+                let radius = side * 0.28;
+                let points: Vec<Pos2> = (0..=28)
+                    .map(|i| {
+                        let angle = 0.65 * PI + i as f32 / 28.0 * 1.7 * PI;
+                        glass + Vec2::angled(angle) * radius
+                    })
+                    .collect();
+                painter.add(Shape::line(points, outline));
+                painter.line_segment([p(-0.12, 0.12), p(-0.12, 0.24)], outline);
+                painter.line_segment([p(0.12, 0.12), p(0.12, 0.24)], outline);
+                // The screw base.
+                painter.rect_filled(
+                    Rect::from_min_max(p(-0.13, 0.26), p(0.13, 0.33)),
+                    0.0,
+                    color,
+                );
+                painter.rect_filled(
+                    Rect::from_min_max(p(-0.08, 0.35), p(0.08, 0.42)),
+                    0.0,
+                    color,
+                );
+            }
+            Icon::Keyframe => {
+                let diamond = [(0.0, -0.36), (0.36, 0.0), (0.0, 0.36), (-0.36, 0.0)]
+                    .iter()
+                    .map(|&(x, y)| p(x, y))
+                    .collect();
+                painter.add(Shape::convex_polygon(diamond, color, Stroke::NONE));
             }
             Icon::Export => {
                 let tray = vec![p(-0.38, 0.02), p(-0.38, 0.36), p(0.38, 0.36), p(0.38, 0.02)];
