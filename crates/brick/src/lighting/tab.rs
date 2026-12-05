@@ -851,7 +851,10 @@ impl LightingTab {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if ui
-                .add(ToolButton::icon_text(Icon::Bulb, t!("lighting-add-light")))
+                .add(ToolButton::icon_text(
+                    Icon::FilmLight,
+                    t!("lighting-add-light"),
+                ))
                 .on_hover_text(t!("lighting-add-light-hint"))
                 .clicked()
             {
@@ -955,7 +958,8 @@ impl LightingTab {
                     } else {
                         (t!("lighting-follow"), t!("lighting-follow-off-hint"))
                     };
-                    let button = ToolButton::icon_text(Icon::Bulb, name).toggle(remembered.follow);
+                    let button =
+                        ToolButton::icon_text(Icon::FilmLight, name).toggle(remembered.follow);
                     if ui.add(button).on_hover_text(hint).clicked() {
                         remembered.follow = !remembered.follow;
                         self.follow = remembered.follow;

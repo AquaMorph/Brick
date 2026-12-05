@@ -103,9 +103,9 @@ pub enum Icon {
     Target,
     /// A cross, to remove something.
     Cross,
-    /// A light bulb, for the Lighting tab (LT1) and lights that follow the
-    /// playhead (LT8).
-    Bulb,
+    /// A film light on a stand throwing a soft beam, for the Lighting tab
+    /// (LT1) and lights that follow the playhead (LT8).
+    FilmLight,
     /// A diamond, for a light's key on the Lighting tab's timeline (LT7).
     Keyframe,
 }
@@ -303,31 +303,29 @@ impl Icon {
                 painter.extend(Shape::dashed_line(&path, trail, side * 0.09, side * 0.07));
                 painter.circle_filled(p(0.3, 0.22), side * 0.12, color);
             }
-            Icon::Bulb => {
+            Icon::FilmLight => {
+                let block = |left: f32, top: f32, right: f32, bottom: f32| {
+                    painter.rect_filled(
+                        Rect::from_min_max(p(left, top), p(right, bottom)),
+                        0.0,
+                        color,
+                    );
+                };
+                // The lamp head seen from the side, and the lens at its front.
+                block(-0.42, -0.42, -0.06, -0.1);
+                block(-0.06, -0.46, 0.02, -0.06);
+                // The soft beam it throws.
+                let beam = vec![p(0.06, -0.42), p(0.48, -0.54), p(0.48, 0.02), p(0.06, -0.1)];
+                painter.add(Shape::convex_polygon(
+                    beam,
+                    color.gamma_multiply(0.45),
+                    Stroke::NONE,
+                ));
+                // The stand on its tripod legs.
                 let outline = Stroke::new(stroke.width * 0.8, color);
-                // The glass, open at the bottom where the neck meets it.
-                let glass = p(0.0, -0.12);
-                let radius = side * 0.28;
-                let points: Vec<Pos2> = (0..=28)
-                    .map(|i| {
-                        let angle = 0.65 * PI + i as f32 / 28.0 * 1.7 * PI;
-                        glass + Vec2::angled(angle) * radius
-                    })
-                    .collect();
-                painter.add(Shape::line(points, outline));
-                painter.line_segment([p(-0.12, 0.12), p(-0.12, 0.24)], outline);
-                painter.line_segment([p(0.12, 0.12), p(0.12, 0.24)], outline);
-                // The screw base.
-                painter.rect_filled(
-                    Rect::from_min_max(p(-0.13, 0.26), p(0.13, 0.33)),
-                    0.0,
-                    color,
-                );
-                painter.rect_filled(
-                    Rect::from_min_max(p(-0.08, 0.35), p(0.08, 0.42)),
-                    0.0,
-                    color,
-                );
+                painter.line_segment([p(-0.24, -0.1), p(-0.24, 0.3)], outline);
+                let legs = vec![p(-0.46, 0.46), p(-0.24, 0.3), p(-0.02, 0.46)];
+                painter.add(Shape::line(legs, outline));
             }
             Icon::Keyframe => {
                 let diamond = [(0.0, -0.36), (0.36, 0.0), (0.0, 0.36), (-0.36, 0.0)]

@@ -74,7 +74,7 @@ impl Tab {
         match self {
             Tab::Direct => Icon::Clapperboard,
             Tab::Audio => Icon::Speaker,
-            Tab::Lighting => Icon::Bulb,
+            Tab::Lighting => Icon::FilmLight,
             Tab::Cinematography => Icon::Camera,
             Tab::Animation => Icon::BouncingBall,
             Tab::Export => Icon::Export,
