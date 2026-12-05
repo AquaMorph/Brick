@@ -1980,7 +1980,7 @@ fn paint_swatch(painter: &egui::Painter, center: Pos2, radius: f32, look: Option
 }
 
 /// A swatch laid out in `ui`.
-fn swatch(ui: &mut egui::Ui, look: Option<&Look>, size: f32) {
+pub fn swatch(ui: &mut egui::Ui, look: Option<&Look>, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     paint_swatch(ui.painter(), rect.center(), size / 2.0 - 1.0, look);
 }
@@ -2064,6 +2064,9 @@ fn fade_label(fade: Fade) -> (String, String) {
     }
 }
 
+/// Width of the toggles between a key's On and Off, and White and Color.
+const TOGGLES_WIDTH: f32 = 160.0;
+
 /// A key's intensity: a slider from 0% to 100%, back to 100% on a double
 /// click, or On and Off for a light that does not dim (LT6).
 pub fn intensity_field(ui: &mut egui::Ui, intensity: &mut f32, dims: bool) {
@@ -2082,18 +2085,14 @@ pub fn intensity_field(ui: &mut egui::Ui, intensity: &mut f32, dims: bool) {
             *intensity = MAX_INTENSITY;
         }
     } else {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (on, label) in [
-                (true, t!("app-settings-on")),
-                (false, t!("app-settings-off")),
-            ] {
-                let lit = (*intensity > 0.0) == on;
-                if ui.add(ToolButton::text(label).toggle(lit)).clicked() {
-                    *intensity = if on { MAX_INTENSITY } else { 0.0 };
-                }
-            }
-        });
+        let mut on = *intensity > 0.0;
+        let options = [
+            (true, t!("app-settings-on")),
+            (false, t!("app-settings-off")),
+        ];
+        if crate::controls::segmented(ui, TOGGLES_WIDTH, &mut on, &options) {
+            *intensity = if on { MAX_INTENSITY } else { 0.0 };
+        }
     }
     ui.end_row();
 }
@@ -2107,29 +2106,17 @@ pub fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abil
     }
     if abilities.color && abilities.kelvin.is_some() {
         ui.label(t!("lighting-color-mode"));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let white = matches!(color, Some(Color::Kelvin(_)));
-            if ui
-                .add(ToolButton::text(t!("lighting-white")).toggle(white))
-                .on_hover_text(t!("lighting-white-hint"))
-                .clicked()
-                && !white
-            {
-                *color = crate::project::default_look(abilities).color;
-            }
-            if ui
-                .add(ToolButton::text(t!("lighting-color")).toggle(!white))
-                .on_hover_text(t!("lighting-color-hint"))
-                .clicked()
-                && white
-            {
-                *color =
-                    Some(Color::Rgb(Rgb(color.map_or([255; 3], |c| {
-                        c.rgb().map(|v| (v * 255.0).round() as u8)
-                    }))));
-            }
-        });
+        let mut white = matches!(color, Some(Color::Kelvin(_)));
+        let options = [(true, t!("lighting-white")), (false, t!("lighting-color"))];
+        if crate::controls::segmented(ui, TOGGLES_WIDTH, &mut white, &options) {
+            *color = if white {
+                crate::project::default_look(abilities).color
+            } else {
+                Some(Color::Rgb(Rgb(color.map_or([255; 3], |c| {
+                    c.rgb().map(|v| (v * 255.0).round() as u8)
+                }))))
+            };
+        }
         ui.end_row();
     }
     let white = if !abilities.color {

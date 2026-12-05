@@ -711,3 +711,69 @@ impl Widget for ToolButton {
         })
     }
 }
+
+/// Height of a segmented control.
+const SEGMENT_HEIGHT: f32 = 32.0;
+
+/// A choice of one of a few `options`, side by side in one bordered box as
+/// `width` wide, the one picked filled with the brick accent (U2), so every
+/// option reads as one that can be clicked. Returns whether `value` changed.
+pub fn segmented<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    width: f32,
+    value: &mut T,
+    options: &[(T, String)],
+) -> bool {
+    let id = ui.next_auto_id();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, SEGMENT_HEIGHT), Sense::hover());
+    let each = width / options.len().max(1) as f32;
+    let enabled = ui.is_enabled();
+    let font = TextStyle::Button.resolve(ui.style());
+    let mut changed = false;
+    ui.painter().rect_filled(rect, 0.0, theme::background());
+    for (index, (option, label)) in options.iter().enumerate() {
+        let segment = Rect::from_min_size(
+            rect.min + Vec2::new(each * index as f32, 0.0),
+            Vec2::new(each, SEGMENT_HEIGHT),
+        );
+        let response = ui
+            .interact(segment, id.with(index), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let on = *value == *option;
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, label));
+        if response.clicked() && !on {
+            *value = *option;
+            changed = true;
+        }
+        let (fill, color) = if on {
+            let fill = if response.hovered() {
+                theme::brick_hover()
+            } else {
+                theme::brick()
+            };
+            (fill, theme::on_brick())
+        } else if response.hovered() {
+            (ui.visuals().widgets.hovered.weak_bg_fill, theme::text())
+        } else {
+            (Color32::TRANSPARENT, theme::text_dim())
+        };
+        let painter = ui.painter();
+        painter.rect_filled(segment.shrink(1.0), 0.0, fill);
+        if index > 0 {
+            painter.vline(
+                segment.left(),
+                segment.y_range().shrink(6.0),
+                Stroke::new(1.0, theme::border()),
+            );
+        }
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), color);
+        painter.galley(segment.center() - galley.size() / 2.0, galley, color);
+    }
+    ui.painter().rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0, theme::border()),
+        egui::StrokeKind::Inside,
+    );
+    changed
+}
