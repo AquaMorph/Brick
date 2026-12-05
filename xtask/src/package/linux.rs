@@ -70,12 +70,14 @@ const FLATPAK_BRANCH: &str = "stable";
 /// Where installing the bundle finds the runtime when it is missing.
 const FLATPAK_RUNTIME_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 /// What the Flatpak's sandbox lets the program reach. Cameras are V4L2 and
-/// USB devices that come and go (C6), projects and exports can be anywhere
-/// the user picks, including removable drives, the program draws with the
-/// GPU, and a shot's audio plays through the sound server (AU8). It gets no
-/// network (R12).
-const FLATPAK_PERMISSIONS: [&str; 6] = [
+/// USB devices that come and go (C6), as are DMX interfaces (LT3), projects
+/// and exports can be anywhere the user picks, including removable drives,
+/// the program draws with the GPU, and a shot's audio plays through the
+/// sound server (AU8). The network is only for the lights the user sets up:
+/// a Home Assistant server and Art-Net or sACN (R12, LT3, LT4).
+const FLATPAK_PERMISSIONS: [&str; 7] = [
     "--share=ipc",
+    "--share=network",
     "--socket=wayland",
     "--socket=fallback-x11",
     "--socket=pulseaudio",
@@ -796,13 +798,11 @@ Dynamic section at offset 0x2b1e0d8 contains 32 entries:
     }
 
     #[test]
-    fn flatpak_sandbox_has_no_network() {
-        // R12: the sandbox enforces that the program makes no connections.
-        assert!(
-            !FLATPAK_PERMISSIONS
-                .iter()
-                .any(|permission| permission.contains("network"))
-        );
+    fn flatpak_sandbox_reaches_the_lights() {
+        // R12: the network, for the lights the user sets up (LT3, LT4), and
+        // devices, for cameras and DMX interfaces (C6, LT3).
+        assert!(FLATPAK_PERMISSIONS.contains(&"--share=network"));
+        assert!(FLATPAK_PERMISSIONS.contains(&"--device=all"));
     }
 
     #[test]

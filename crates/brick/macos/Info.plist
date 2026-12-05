@@ -26,6 +26,8 @@
     <string>Released under the MIT license.</string>
     <key>NSCameraUsageDescription</key>
     <string>Brick captures stop motion frames from your camera.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Brick sets the lights on your set through Home Assistant and DMX over the network.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
