@@ -1,6 +1,6 @@
 //! The controls of a light's look and of a key's fade to the next, shared
 //! by the Lighting tab's details and the light dialog (LT6, LT7): its
-//! intensity with levels and stops, its color by hue and saturation, hex,
+//! intensity on a slider and by stops, its color by hue and saturation, hex,
 //! red, green, and blue, or gels, its white by color temperature, named
 //! whites, and gels that warm or cool it, and the timing curve of its fade.
 
@@ -56,17 +56,10 @@ const GELS: [(i32, &str); 6] = [
     (-131, "CTB"),
 ];
 
-/// Intensities offered with a click, in percent.
-const LEVELS: [f32; 6] = [0.0, 10.0, 25.0, 50.0, 75.0, 100.0];
-
-/// Stops an intensity can be opened or closed by with a click, each
-/// doubling or halving it.
-const STOPS: [(f32, &str); 4] = [
-    (-1.0, "−1"),
-    (-1.0 / 3.0, "−⅓"),
-    (1.0 / 3.0, "+⅓"),
-    (1.0, "+1"),
-];
+/// Stops an intensity can be opened or closed by with a click, in thirds
+/// of a stop, each whole stop doubling or halving it: to either side of the
+/// light as it is now, closing from two stops to a third, then opening.
+const STOPS: [i32; 8] = [-6, -3, -2, -1, 1, 2, 3, 6];
 
 /// Width of the number fields at the right of the details' rows.
 pub const VALUE_WIDTH: f32 = 76.0;
@@ -89,8 +82,6 @@ const GRAPH_PADDING: f32 = 12.0;
 /// grab it.
 const HANDLE_RADIUS: f32 = 5.0;
 const GRAB_RADIUS: f32 = 12.0;
-/// Height of a small button in a row of levels or stops.
-const CHIP_HEIGHT: f32 = 22.0;
 /// Height of a button picking a named fade.
 const FADE_BUTTON_HEIGHT: f32 = 34.0;
 
@@ -213,64 +204,16 @@ pub fn field_line(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::
     });
 }
 
-/// A small flat button in a row of them, filled when `on`.
-fn chip_button(
-    ui: &mut egui::Ui,
-    text: &str,
-    on: bool,
-    enabled: bool,
-) -> egui::Response {
-    let font = FontId::proportional(11.5);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 12.0, CHIP_HEIGHT);
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    let hovered = enabled && response.hovered();
-    let (fill, color) = if on {
-        (theme::brick(), theme::on_brick())
-    } else if hovered {
-        (ui.visuals().widgets.hovered.weak_bg_fill, theme::text())
-    } else if enabled {
-        (Color32::TRANSPARENT, theme::text())
-    } else {
-        (Color32::TRANSPARENT, theme::text_dim().gamma_multiply(0.6))
-    };
-    let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, fill);
-    painter.rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0, theme::border()),
-        egui::StrokeKind::Inside,
-    );
-    painter.galley(
-        Pos2::new(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    }
-}
-
 /// A preset in a strip of them: a tile painted the color it gives, named,
 /// with the value it sets beneath, long or short as there is room.
-struct Tile {
+struct Tile<T> {
     fill: Color32,
     title: String,
     values: [String; 2],
     on: bool,
     enabled: bool,
     hint: String,
-    value: u32,
+    value: T,
 }
 
 /// Height of a tile in a strip of presets.
@@ -282,8 +225,14 @@ const GROUP_GAP: f32 = 10.0;
 const TILE_MARK: f32 = 3.0;
 
 /// Tiles as wide as `ui` together, in equal widths, split by a wider gap
-/// before the tile at `split`. Returns the value of the one clicked.
-fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option<u32> {
+/// before the tile at `split`. `id_salt` tells the strip apart from others in the same `ui`. Returns
+/// the value of the one clicked.
+fn tile_strip<T: Copy>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    tiles: &[Tile<T>],
+    split: Option<usize>,
+) -> Option<T> {
     let count = tiles.len() as f32;
     let gaps = (count - 1.0).max(0.0) * TILE_GAP
         + if split.is_some_and(|s| s > 0 && s < tiles.len()) {
@@ -301,7 +250,11 @@ fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option
     let mut x = strip.left();
     for (i, tile) in tiles.iter().enumerate() {
         if i > 0 {
-            x += if Some(i) == split { GROUP_GAP } else { TILE_GAP };
+            x += if Some(i) == split {
+                GROUP_GAP
+            } else {
+                TILE_GAP
+            };
         }
         let rect = Rect::from_min_size(
             Pos2::new(x, strip.top()),
@@ -314,7 +267,7 @@ fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option
             Sense::hover()
         };
         let response = ui
-            .interact(rect, ui.scope_id().with(("tile", i, split)), sense)
+            .interact(rect, ui.scope_id().with((id_salt, i)), sense)
             .on_hover_text(&tile.hint);
         let hovered = tile.enabled && response.hovered();
         let painter = ui.painter();
@@ -341,12 +294,10 @@ fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option
             );
         }
         // Dark text on a light tile, light on a dark one.
-        let ink = if !tile.enabled {
-            theme::text_dim().gamma_multiply(0.6)
-        } else if luminance(tile.fill) > 0.5 {
-            Color32::from_gray(20)
+        let ink = if tile.enabled {
+            ink_on(tile.fill)
         } else {
-            Color32::from_gray(240)
+            theme::text_dim()
         };
         let room = rect.width() - 6.0;
         let fit = |texts: &[&str], font: FontId| {
@@ -355,13 +306,15 @@ fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option
                 .map(|text| painter.layout_no_wrap((*text).to_owned(), font.clone(), ink))
                 .find(|galley| galley.size().x <= room)
         };
-        let title = fit(&[&tile.title], FontId::proportional(10.0));
+        let title = (!tile.title.is_empty())
+            .then(|| fit(&[&tile.title], FontId::proportional(11.5)))
+            .flatten();
         let value = fit(
             &[&tile.values[0], &tile.values[1]],
-            FontId::proportional(12.0),
+            FontId::proportional(13.5),
         );
-        let heights = title.as_ref().map_or(0.0, |g| g.size().y)
-            + value.as_ref().map_or(0.0, |g| g.size().y);
+        let heights =
+            title.as_ref().map_or(0.0, |g| g.size().y) + value.as_ref().map_or(0.0, |g| g.size().y);
         let mut y = rect.center().y - heights / 2.0;
         for galley in [title, value].into_iter().flatten() {
             let size = galley.size();
@@ -378,10 +331,24 @@ fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option
     clicked
 }
 
-/// How light a color looks, from 0 to 1.
+/// How light a color looks, from 0 to 1, by its relative luminance.
 fn luminance(color: Color32) -> f32 {
-    let [r, g, b, _] = color.to_normalized_gamma_f32();
-    0.299 * r + 0.587 * g + 0.114 * b
+    let linear = egui::Rgba::from(color);
+    0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+}
+
+/// Dark or light text for a tile of `fill`, whichever stands out from it
+/// more, as contrast between two lightnesses is measured for reading.
+fn ink_on(fill: Color32) -> Color32 {
+    let dark = Color32::from_gray(12);
+    let light = Color32::from_gray(250);
+    let contrast = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let tile = luminance(fill);
+    if contrast(tile, luminance(dark)) >= contrast(tile, luminance(light)) {
+        dark
+    } else {
+        light
+    }
 }
 
 /// The fields of a look: its intensity and its color as the light can show
@@ -396,8 +363,8 @@ pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities) {
 }
 
 /// A look's intensity: typed, on a slider with a rail from dark to the
-/// look's color at full, back to 100% on a double click, set to a level
-/// with a click, or opened and closed by stops; On and Off for a light that
+/// look's color at full, back to 100% on a double click, or opened and
+/// closed by stops; On and Off for a light that
 /// does not dim (LT7).
 fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
     if !dims {
@@ -441,35 +408,107 @@ fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
     if response.double_clicked() {
         look.intensity = MAX_INTENSITY;
     }
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
-        for level in LEVELS {
-            let on = (look.intensity - level).abs() < 0.05;
-            if chip_button(ui, &format!("{level:.0}"), on, true)
-                .on_hover_text(t!("lighting-level-hint", level = format_intensity(level)))
-                .clicked()
-            {
-                look.intensity = level;
-            }
-        }
-        ui.add_space(6.0);
-        for (stops, label) in STOPS {
-            let to = stopped(look.intensity, stops);
-            let enabled = (to - look.intensity).abs() >= 0.05;
-            let hint = if stops > 0.0 {
-                t!("lighting-stop-up-hint", stops = label)
-            } else {
-                t!("lighting-stop-down-hint", stops = label)
-            };
-            if chip_button(ui, label, false, enabled)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                look.intensity = to;
-            }
-        }
+    // Stops as a ladder of tiles to either side of the light as it is
+    // now, each painted the light at the intensity it gives, as the whites
+    // and gels are.
+    let paint = |intensity: f32| color32(Look { intensity, ..full }.shown());
+    ui.add_space(FIELD_GAP);
+    ui.horizontal(|ui| {
+        ui.label(dim(t!("lighting-stops")).size(11.0));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(dim(below_full(look.intensity)).size(11.0))
+                .on_hover_text(t!("lighting-stops-below-full-hint"));
+        });
     });
+    ui.add_space(2.0);
+    let closing = STOPS.iter().filter(|thirds| **thirds < 0).count();
+    let mut tiles: Vec<Tile<f32>> = STOPS
+        .into_iter()
+        .map(|thirds| {
+            let label = thirds_label(thirds, true);
+            let to = stopped(look.intensity, thirds as f32 / 3.0);
+            let enabled = (to - look.intensity).abs() >= 0.05;
+            let hint = if !enabled {
+                if look.intensity <= 0.0 {
+                    t!("lighting-stop-off-hint")
+                } else {
+                    t!("lighting-stop-limit-hint", stops = label.clone())
+                }
+            } else if thirds > 0 {
+                t!(
+                    "lighting-stop-up-hint",
+                    stops = label.clone(),
+                    intensity = format_intensity(to)
+                )
+            } else {
+                t!(
+                    "lighting-stop-down-hint",
+                    stops = label.clone(),
+                    intensity = format_intensity(to)
+                )
+            };
+            Tile {
+                fill: paint(to),
+                title: label,
+                values: [format_intensity(to), format!("{to:.0}")],
+                on: false,
+                enabled,
+                hint,
+                value: to,
+            }
+        })
+        .collect();
+    tiles.insert(
+        closing,
+        Tile {
+            fill: paint(look.intensity),
+            title: t!("lighting-stops-now"),
+            values: [
+                format_intensity(look.intensity),
+                format!("{:.0}", look.intensity),
+            ],
+            on: true,
+            enabled: true,
+            hint: t!("lighting-stops-now-hint"),
+            value: look.intensity,
+        },
+    );
+    if let Some(to) = tile_strip(ui, "stops", &tiles, None) {
+        look.intensity = to;
+    }
+}
+
+/// A count of thirds of a stop as a gaffer writes it, such as `1⅓`, with
+/// its sign when `signed`.
+fn thirds_label(thirds: i32, signed: bool) -> String {
+    let sign = match (signed, thirds.signum()) {
+        (true, 1) => "+",
+        (true, -1) => "−",
+        _ => "",
+    };
+    let (whole, third) = (thirds.abs() / 3, thirds.abs() % 3);
+    let fraction = ["", "⅓", "⅔"][third as usize];
+    if whole == 0 && third > 0 {
+        format!("{sign}{fraction}")
+    } else {
+        format!("{sign}{whole}{fraction}")
+    }
+}
+
+/// How far `intensity` is below full, to the nearest third of a stop.
+fn below_full(intensity: f32) -> String {
+    if intensity <= 0.0 {
+        return t!("lighting-stops-off");
+    }
+    let thirds = ((MAX_INTENSITY / intensity).log2() * 3.0).round() as i32;
+    if thirds == 0 {
+        t!("lighting-stops-full")
+    } else {
+        t!(
+            "lighting-stops-below-full",
+            stops = thirds_label(thirds, false)
+        )
+    }
 }
 
 /// `intensity` opened, or closed when negative, by `stops`, each doubling
@@ -627,7 +666,7 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
 /// the one picked.
 fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
     let [warm, cool] = range;
-    let whites: Vec<Tile> = WHITES
+    let whites: Vec<Tile<u32>> = WHITES
         .into_iter()
         .filter(|(k, _)| (warm..=cool).contains(k))
         .map(|(white, name)| Tile {
@@ -644,7 +683,7 @@ fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
         ui.add_space(2.0);
         ui.label(dim(t!("lighting-whites")).size(11.0));
         ui.add_space(2.0);
-        if let Some(white) = tile_strip(ui, &whites, None) {
+        if let Some(white) = tile_strip(ui, "whites", &whites, None) {
             *kelvin = white;
         }
     }
@@ -653,7 +692,7 @@ fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
     let mut gels = GELS;
     gels.sort_by_key(|(mireds, _)| -mireds);
     let warming = gels.iter().filter(|(mireds, _)| *mireds > 0).count();
-    let gels: Vec<Tile> = gels
+    let gels: Vec<Tile<u32>> = gels
         .into_iter()
         .map(|(mireds, name)| {
             let to = gelled(*kelvin, mireds, range);
@@ -687,7 +726,7 @@ fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
         });
     });
     ui.add_space(2.0);
-    if let Some(to) = tile_strip(ui, &gels, Some(warming)) {
+    if let Some(to) = tile_strip(ui, "gels", &gels, Some(warming)) {
         *kelvin = to;
     }
 }
@@ -1257,6 +1296,25 @@ fn fade_strip(ui: &mut egui::Ui, key: &Key, fade: Fade, next: Option<&Key>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ink_stands_out_from_its_tile() {
+        assert_eq!(ink_on(Color32::from_gray(255)), Color32::from_gray(12));
+        assert_eq!(ink_on(Color32::from_gray(0)), Color32::from_gray(250));
+        // A middling tan, as a stop down from tungsten is, takes dark text.
+        assert_eq!(
+            ink_on(Color32::from_rgb(190, 150, 120)),
+            Color32::from_gray(12)
+        );
+    }
+
+    #[test]
+    fn thirds_read_as_a_gaffer_writes_them() {
+        assert_eq!(thirds_label(-6, true), "−2");
+        assert_eq!(thirds_label(-1, true), "−⅓");
+        assert_eq!(thirds_label(2, true), "+⅔");
+        assert_eq!(thirds_label(4, false), "1⅓");
+    }
 
     #[test]
     fn stops_double_and_halve() {
