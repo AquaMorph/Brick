@@ -8,7 +8,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::drawings::Rgb;
+use super::drawings::{Ease, Rgb};
 
 /// The brightest a light can be set to, in percent (LT6).
 pub const MAX_INTENSITY: f32 = 100.0;
@@ -165,8 +165,9 @@ impl Look {
     }
 }
 
-/// How a light goes from a key to the next (LT6).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// How a light goes from a key to the next (LT6): held, or along a timing
+/// curve, one of those offered by name or one of the user's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fade {
     /// Easing out of the key and into the next.
@@ -176,19 +177,45 @@ pub enum Fade {
     Linear,
     /// Staying as the key until the next one's frame.
     Hold,
+    /// Leaving the key slowly and speeding up into the next.
+    SlowOut,
+    /// Leaving the key quickly and settling slowly into the next.
+    SlowIn,
+    /// Along a curve of the user's own, written as `curve = [x1, y1, x2,
+    /// y2]`.
+    Curve(Ease),
 }
 
 impl Fade {
-    pub const ALL: [Fade; 3] = [Fade::Smooth, Fade::Linear, Fade::Hold];
+    /// The fades offered by name, in the order they are offered.
+    pub const NAMED: [Fade; 5] = [
+        Fade::Hold,
+        Fade::Linear,
+        Fade::Smooth,
+        Fade::SlowOut,
+        Fade::SlowIn,
+    ];
+
+    /// The timing curve the fade follows, or `None` for a hold. Smooth's
+    /// handles make the curve a smoothstep, as it always was.
+    pub fn ease(self) -> Option<Ease> {
+        Some(match self {
+            Fade::Hold => return None,
+            Fade::Linear => Ease::EVEN,
+            Fade::Smooth => Ease::new(1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0),
+            Fade::SlowOut => Ease::new(0.42, 0.0, 1.0, 1.0),
+            Fade::SlowIn => Ease::new(0.0, 0.0, 0.58, 1.0),
+            Fade::Curve(ease) => ease,
+        })
+    }
 
     /// How far, from 0 to 1, the look has gone from a key to the next at
     /// the moment `t` from 0 to 1 between them.
     pub fn progress(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
-        match self {
-            Fade::Smooth => t * t * (3.0 - 2.0 * t),
-            Fade::Linear => t,
-            Fade::Hold => 0.0,
+        match self.ease() {
+            None => 0.0,
+            Some(ease) => ease.distance(t),
         }
     }
 
@@ -700,6 +727,31 @@ mod tests {
         assert!(at(Fade::Smooth, 3) < 20.0);
         assert!((at(Fade::Smooth, 6) - 50.0).abs() < 1e-3);
         assert!(at(Fade::Smooth, 10) > 90.0);
+    }
+
+    #[test]
+    fn named_fades_bend_as_named_and_curves_are_kept() {
+        let at = |fade: Fade, t: f32| fade.progress(t);
+        // Smooth is the smoothstep it always was.
+        for t in [0.1, 0.3, 0.5, 0.8] {
+            let smoothstep = t * t * (3.0 - 2.0 * t);
+            assert!((at(Fade::Smooth, t) - smoothstep).abs() < 1e-3, "{t}");
+        }
+        assert!(at(Fade::SlowOut, 0.25) < 0.25);
+        assert!(at(Fade::SlowIn, 0.25) > 0.25);
+    }
+
+    #[test]
+    fn a_curve_fade_is_written_and_read_back() {
+        let mut lighting = ShotLighting::default();
+        let curve = Fade::Curve(Ease::new(0.7, 0.1, 0.25, 0.9));
+        lighting.set_key(1, key(1, 10.0, curve));
+        lighting.set_key(1, key(5, 60.0, Fade::SlowIn));
+        let text = toml::to_string(&lighting).unwrap();
+        assert!(text.contains("curve = [0.7, 0.1, 0.25, 0.9]"), "{text}");
+        assert!(text.contains("fade = \"slow_in\""), "{text}");
+        let read: ShotLighting = toml::from_str(&text).unwrap();
+        assert_eq!(read, lighting);
     }
 
     #[test]
