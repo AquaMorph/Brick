@@ -213,7 +213,7 @@ app-settings-ha-answered = { $count ->
     [one] The server answered and has 1 light.
    *[other] The server answered and has { $count } lights.
 }
-app-settings-ha-explanation = Lights in Home Assistant are set through this server, at its local address starting with http:// (HTTPS is not supported). Make a long-lived access token at the bottom of your profile page in Home Assistant and paste it here. The token is kept in this computer's settings, not the project.
+app-settings-ha-explanation = Lights in Home Assistant are set through this server, at its address starting with http:// or https://, such as http://homeassistant.local:8123. An HTTPS server's certificate must be trusted by this computer. Make a long-lived access token at the bottom of your profile page in Home Assistant and paste it here. The token is kept in this computer's settings, not the project.
 app-settings-dmx = DMX
 app-settings-dmx-output = Output
 app-settings-dmx-send-to = Send to
@@ -1141,7 +1141,7 @@ error-dmx-write-port = Could not send DMX to the interface on { $port }: { $erro
 error-ha-not-set-up = { $light } and other Home Assistant lights are not set because no Home Assistant server is set up. Set one up on the Lighting page of Settings.
 error-ha-settings = Home Assistant lights are not set: { $error }
 error-ha-no-server = No Home Assistant server is set up.
-error-ha-https = The Home Assistant server's address must start with http://, since HTTPS is not supported. Use its local address, such as http://homeassistant.local:8123.
+error-ha-https = This computer's processor cannot make the secure connection HTTPS needs. Use the Home Assistant server's local address starting with http://, such as http://homeassistant.local:8123.
 error-ha-address = { $address } is not a Home Assistant server's address.
 error-ha-unreachable = Could not reach Home Assistant at { $address }: { $error }
 error-ha-token = Home Assistant refused the access token. Check it in Settings.

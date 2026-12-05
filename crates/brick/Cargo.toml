@@ -51,9 +51,16 @@ symphonia = { version = "0.6.1", default-features = false, features = [
 sys-locale = "0.3.2"
 toml = "1.2.3"
 unic-langid = "0.9.6"
-# Home Assistant's REST API (LT4). Plain HTTP only: the TLS backends build C
-# code, which the lints for other platforms cannot compile (B15).
-ureq = { version = "3.5.2", default-features = false, features = ["json"] }
+# Home Assistant's REST API (LT4), over HTTP or HTTPS. Rustls without its
+# default providers, which build C code the lints for other platforms cannot
+# compile (B15): Graviola does its cryptography in Rust, and certificates are
+# checked against the operating system's.
+rustls-graviola = "0.4.6"
+ureq = { version = "3.5.2", default-features = false, features = [
+    "json",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
 
 [lints]
 workspace = true

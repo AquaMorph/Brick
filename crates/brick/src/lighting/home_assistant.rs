@@ -41,30 +41,57 @@ impl HomeAssistantSettings {
     }
 }
 
-/// The server's address as requests are made to it: `http://` and the host,
-/// with no slash at the end. An address without a scheme is taken as
-/// `http://`. HTTPS is refused, as the program has no TLS (F31).
+/// The server's address as requests are made to it: `http://` or
+/// `https://` and the host, with no slash at the end. An address without a
+/// scheme is taken as `http://` (F31).
 pub fn base_url(url: &str) -> Result<String, String> {
     let url = url.trim();
     if url.is_empty() {
         return Err(t!("error-ha-no-server"));
     }
     let lower = url.to_ascii_lowercase();
-    if lower.starts_with("https://") {
-        return Err(t!("error-ha-https"));
-    }
-    let host = if lower.starts_with("http://") {
-        &url["http://".len()..]
+    let (scheme, host) = if let Some(scheme) = ["http://", "https://"]
+        .into_iter()
+        .find(|scheme| lower.starts_with(scheme))
+    {
+        (scheme, &url[scheme.len()..])
     } else if url.contains("://") {
         return Err(t!("error-ha-address", address = url));
     } else {
-        url
+        ("http://", url)
     };
     let host = host.trim_end_matches('/');
     if host.is_empty() || host.contains(char::is_whitespace) {
         return Err(t!("error-ha-address", address = url));
     }
-    Ok(format!("http://{host}"))
+    Ok(format!("{scheme}{host}"))
+}
+
+/// Whether the processor has what Graviola, which does the cryptography
+/// for HTTPS, needs; without it Graviola would panic.
+fn tls_supported() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::arch::is_x86_feature_detected!("aes")
+            && std::arch::is_x86_feature_detected!("pclmulqdq")
+            && std::arch::is_x86_feature_detected!("ssse3")
+            && std::arch::is_x86_feature_detected!("avx")
+            && std::arch::is_x86_feature_detected!("avx2")
+            && std::arch::is_x86_feature_detected!("bmi1")
+            && std::arch::is_x86_feature_detected!("bmi2")
+            && std::arch::is_x86_feature_detected!("adx")
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        std::arch::is_aarch64_feature_detected!("neon")
+            && std::arch::is_aarch64_feature_detected!("aes")
+            && std::arch::is_aarch64_feature_detected!("pmull")
+            && std::arch::is_aarch64_feature_detected!("sha2")
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        false
+    }
 }
 
 /// A light the server has, as it is offered when adding one (LT4).
@@ -86,8 +113,20 @@ pub struct Server {
 impl Server {
     pub fn new(settings: &HomeAssistantSettings) -> Result<Self, String> {
         let base = base_url(&settings.url)?;
+        if base.starts_with("https://") && !tls_supported() {
+            return Err(t!("error-ha-https"));
+        }
+        // Certificates are checked against the operating system's, so a
+        // server with a certificate of the user's own authority is trusted
+        // once the system trusts it.
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::Rustls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .unversioned_rustls_crypto_provider(Arc::new(rustls_graviola::default_provider()))
+            .build();
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
+            .tls_config(tls)
             .http_status_as_error(false)
             // Only the server is ever reached (R12).
             .proxy(None)
@@ -378,7 +417,7 @@ mod tests {
     use crate::project::Rgb;
 
     #[test]
-    fn addresses_are_plain_http() {
+    fn addresses_are_http_or_https() {
         assert_eq!(
             base_url(" http://homeassistant.local:8123/ "),
             Ok("http://homeassistant.local:8123".into())
@@ -387,7 +426,10 @@ mod tests {
             base_url("192.168.1.20:8123"),
             Ok("http://192.168.1.20:8123".into())
         );
-        assert!(base_url("https://ha.example.com").is_err());
+        assert_eq!(
+            base_url("HTTPS://ha.example.com/"),
+            Ok("https://ha.example.com".into())
+        );
         assert!(base_url("").is_err());
         assert!(base_url("ftp://ha").is_err());
         assert!(base_url("http://").is_err());
