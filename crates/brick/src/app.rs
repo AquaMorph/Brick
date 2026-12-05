@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Layout, RichText};
 
@@ -95,6 +95,8 @@ pub struct BrickApp {
     export: ExportTab,
     /// The lights on the set, set as the Lighting tab keys them (LT3, LT4).
     lights: Lights,
+    /// A capture waiting for the lights to be set for its frame (LT11).
+    held_capture: Option<HeldCapture>,
     /// The active shot's audio and reference video, shared by the Audio
     /// and Animation tabs (AU1-AU12).
     media: ShotMedia,
@@ -140,6 +142,19 @@ enum CaptureTarget {
 /// How long closing a project waits for a running capture to be written (F9).
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The longest a capture waits for the lights to be set for its frame
+/// (LT11).
+const LIGHTS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A frame to capture once the lights are set for it (LT11).
+#[derive(Debug, Clone, Copy)]
+struct HeldCapture {
+    shot: ShotKey,
+    take: u32,
+    at: usize,
+    since: Instant,
+}
+
 /// A Save Project As copy running on a background thread (F6).
 struct CopyJob {
     dest: PathBuf,
@@ -166,6 +181,7 @@ impl BrickApp {
             animation: AnimationTab::default(),
             export: ExportTab::default(),
             lights: Lights::default(),
+            held_capture: None,
             media: ShotMedia::default(),
             cameras,
             pending_capture: None,
@@ -403,8 +419,10 @@ impl eframe::App for BrickApp {
             _ => None,
         };
         self.media.follow(cue.filter(|_| self.project.is_some()));
-        // The lights follow the Lighting tab's playhead (LT8).
+        // The lights follow the Lighting tab's playhead, and the Animation
+        // tab's capture point, and a capture waits for them (LT8, LT11).
         self.drive_lights();
+        self.release_capture();
         for error in self.lights.errors() {
             if !self.errors.contains(&error) {
                 self.errors.push(error);
@@ -737,6 +755,7 @@ impl BrickApp {
         self.audio = AudioTab::default();
         self.lighting = LightingTab::default();
         self.lights.forget();
+        self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
@@ -757,6 +776,7 @@ impl BrickApp {
         self.audio = AudioTab::default();
         self.lighting = LightingTab::default();
         self.lights.forget();
+        self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
@@ -776,6 +796,7 @@ impl BrickApp {
         if self.pending_capture.take().is_some() {
             self.errors.push(t!("error-capture-unfinished"));
         }
+        self.held_capture = None;
         if let Some(project) = &mut self.project {
             project.finish_saving();
         }
@@ -1196,20 +1217,23 @@ impl BrickApp {
                 let Some(shot) = project.shot(take.shot_id()).map(|s| s.key()) else {
                     return;
                 };
-                if self.cameras.capture(true) {
-                    self.pending_capture = Some(CaptureTarget::Frame {
+                // Taken once the lights are set for its frame (LT11).
+                if self.held_capture.is_none() {
+                    self.held_capture = Some(HeldCapture {
                         shot,
                         take: take.take,
                         at,
+                        since: Instant::now(),
                     });
                 }
             }
         }
     }
 
-    /// Sets the lights to how the active shot keys them on the Lighting
-    /// tab, at its playhead while they follow it. On other tabs they are
-    /// left as they are (LT8).
+    /// Sets the lights to how the active shot keys them: on the Lighting
+    /// tab, at its playhead while they follow it, and on the Animation tab,
+    /// on the frame the next capture takes. On other tabs they are left as
+    /// they are (LT8, LT11).
     fn drive_lights(&mut self) {
         let Some(project) = &self.project else {
             return;
@@ -1222,10 +1246,36 @@ impl BrickApp {
                 .lighting
                 .followed()
                 .map(|(frame, keys)| lighting::looks(project, keys, frame)),
+            Tab::Animation => project.active().and_then(|take| {
+                let shot = project.shot(take.shot_id())?;
+                let index = self.animation.capture_index(project)?;
+                let frame = u32::try_from(index + 1).ok()?;
+                Some(lighting::looks(project, shot.lighting(), frame))
+            }),
             _ => None,
         };
         if let Some(looks) = looks {
             self.lights.show(project.lights(), &looks);
+        }
+    }
+
+    /// Takes the capture held for the lights once they are set for its
+    /// frame, or once they have taken too long (LT11).
+    fn release_capture(&mut self) {
+        let Some(held) = self.held_capture else {
+            return;
+        };
+        if !self.lights.settled() && held.since.elapsed() < LIGHTS_TIMEOUT {
+            self.ctx.request_repaint_after(Duration::from_millis(5));
+            return;
+        }
+        self.held_capture = None;
+        if self.cameras.capture(true) {
+            self.pending_capture = Some(CaptureTarget::Frame {
+                shot: held.shot,
+                take: held.take,
+                at: held.at,
+            });
         }
     }
 

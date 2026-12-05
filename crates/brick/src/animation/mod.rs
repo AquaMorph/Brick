@@ -373,6 +373,17 @@ impl AnimationTab {
         self.xsheet_titles = titles;
     }
 
+    /// The timeline position, from 0, of the frame the next capture takes
+    /// in the active take (AT13), which the lights are set for (LT11).
+    pub fn capture_index(&self, project: &Project) -> Option<usize> {
+        let take = project.active()?;
+        if take_key(project, take) != self.take {
+            // Another take is active, whose capture point starts at its end.
+            return Some(frame_count(project, take));
+        }
+        Some(self.capture_point(frame_count(project, take)))
+    }
+
     /// What of the shot's audio plays with the frames playing, if any
     /// (AU8).
     pub fn cue(&self) -> Option<Cue> {
