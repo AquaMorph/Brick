@@ -9,6 +9,7 @@ use eframe::egui::{
     Vec2,
 };
 
+use crate::controls::{Icon, ToolButton};
 use crate::direct::dim;
 use crate::project::{
     Abilities, Color, Ease, Fade, KELVINS, Key, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv,
@@ -582,6 +583,50 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
         color32(Color::Kelvin(kelvin.round() as u32).rgb())
     })
     .on_hover_text(t!("lighting-temperature-hint"));
+    // The whites and gels fold away to a line, for both the tab and the
+    // dialog, and stay folded until they are opened again.
+    let folded_id = egui::Id::unique("lighting-whites-and-gels-folded");
+    let mut folded = ui.data(|d| d.get_temp::<bool>(folded_id).unwrap_or(false));
+    ui.add_space(FIELD_GAP);
+    let mut toggled = false;
+    ui.horizontal(|ui| {
+        ui.label(dim(t!("lighting-whites-and-gels")).size(11.0));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (icon, name, hint) = if folded {
+                (
+                    Icon::Expand,
+                    t!("lighting-whites-and-gels-show"),
+                    t!("lighting-whites-and-gels-show-hint"),
+                )
+            } else {
+                (
+                    Icon::Collapse,
+                    t!("lighting-whites-and-gels-hide"),
+                    t!("lighting-whites-and-gels-hide-hint"),
+                )
+            };
+            toggled = ui
+                .add(ToolButton::icon(icon, name))
+                .on_hover_text(hint)
+                .clicked();
+        });
+    });
+    if toggled {
+        folded = !folded;
+        ui.data_mut(|d| d.insert_temp(folded_id, folded));
+    }
+    if !folded {
+        white_and_gel_tiles(ui, &mut kelvin, range);
+    }
+    if kelvin != before || !matches!(color, Some(Color::Kelvin(_))) {
+        *color = Some(Color::Kelvin(kelvin));
+    }
+}
+
+/// The named whites and the gels of `range`, as tiles, setting `kelvin` to
+/// the one picked.
+fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
+    let [warm, cool] = range;
     let whites: Vec<Tile> = WHITES
         .into_iter()
         .filter(|(k, _)| (warm..=cool).contains(k))
@@ -589,18 +634,18 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
             fill: color32(Color::Kelvin(white).rgb()),
             title: name(),
             values: [format!("{white} K"), format!("{}K", white_label(white))],
-            on: kelvin == white,
+            on: *kelvin == white,
             enabled: true,
             hint: t!("lighting-white-hint", name = name(), kelvin = white),
             value: white,
         })
         .collect();
     if !whites.is_empty() {
-        ui.add_space(FIELD_GAP);
+        ui.add_space(2.0);
         ui.label(dim(t!("lighting-whites")).size(11.0));
         ui.add_space(2.0);
         if let Some(white) = tile_strip(ui, &whites, None) {
-            kelvin = white;
+            *kelvin = white;
         }
     }
     // Warmest to coolest, as the rail runs, each painted the white it
@@ -611,8 +656,8 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
     let gels: Vec<Tile> = gels
         .into_iter()
         .map(|(mireds, name)| {
-            let to = gelled(kelvin, mireds, range);
-            let enabled = to != kelvin;
+            let to = gelled(*kelvin, mireds, range);
+            let enabled = to != *kelvin;
             let hint = if enabled {
                 t!(
                     "lighting-gel-hint",
@@ -643,10 +688,7 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
     });
     ui.add_space(2.0);
     if let Some(to) = tile_strip(ui, &gels, Some(warming)) {
-        kelvin = to;
-    }
-    if kelvin != before || !matches!(color, Some(Color::Kelvin(_))) {
-        *color = Some(Color::Kelvin(kelvin));
+        *kelvin = to;
     }
 }
 
