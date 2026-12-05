@@ -970,6 +970,14 @@ error-dmx-address = Could not find the DMX address { $address }.
 error-dmx-no-port = DMX lights are not set because no serial port is picked for the USB interface. Pick one on the Lighting page of Settings.
 error-dmx-open-port = Could not open the DMX interface on { $port }: { $error }
 error-dmx-write-port = Could not send DMX to the interface on { $port }: { $error }
+error-ha-no-server = No Home Assistant server is set up.
+error-ha-https = The Home Assistant server's address must start with http://, since HTTPS is not supported. Use its local address, such as http://homeassistant.local:8123.
+error-ha-address = { $address } is not a Home Assistant server's address.
+error-ha-unreachable = Could not reach Home Assistant at { $address }: { $error }
+error-ha-token = Home Assistant refused the access token. Check it in Settings.
+error-ha-light = Home Assistant could not set { $entity } (status { $status }).
+error-ha-status = Home Assistant answered with status { $status }.
+error-ha-answer = Home Assistant's answer could not be read: { $error }
 
 ## Reference video (AU4, AU10, AU11)
 
