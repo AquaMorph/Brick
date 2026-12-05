@@ -10,6 +10,7 @@ mod audio;
 mod copy;
 pub(crate) mod disk;
 mod drawings;
+mod lighting;
 mod writer;
 mod xsheet;
 
@@ -31,6 +32,10 @@ pub use drawings::{
     Anchor, Drawing, Drawings, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Point, Rgb,
     TICK_SIZES, TickStyle, Ticks,
 };
+pub use lighting::{
+    ADDRESSES, Abilities, Channel, Color, Entity, Fade, Fixture, KELVINS, Key, Light, Look,
+    MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look,
+};
 pub use writer::Waker;
 pub use xsheet::{Column, Titles, XSheet};
 
@@ -41,6 +46,8 @@ const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";
 /// A shot's reference drawings, beside its `shot.conf` (AT29, P12).
 const DRAWINGS_CONF: &str = "drawings.conf";
+/// Beside `shot.conf`, a shot's lighting keys (LT6, P12).
+const LIGHTING_CONF: &str = "lighting.conf";
 const TAKE_CONF: &str = "take.conf";
 /// Extension of the config file beside each test shot recording the camera
 /// settings it was taken with (P15).
@@ -220,10 +227,16 @@ struct ProjectConf {
     /// The active take (W7), by one based scene and shot position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active: Option<ActiveConf>,
-    /// The composition guides over camera images (CT4, AT20). Last, as a
-    /// TOML table.
+    /// The id the next light added gets. Light ids are never reused (LT2).
+    #[serde(default = "first_number", skip_serializing_if = "is_first")]
+    next_light: u32,
+    /// The composition guides over camera images (CT4, AT20). As a TOML
+    /// table.
     #[serde(default)]
     guides: Guides,
+    /// The lights on the set (LT2). Last, as a TOML array of tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lights: Vec<Light>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -287,6 +300,10 @@ struct ShotConf {
 
 fn first_number() -> u32 {
     1
+}
+
+fn is_first(number: &u32) -> bool {
+    *number == first_number()
 }
 
 fn is_false(value: &bool) -> bool {
@@ -387,6 +404,9 @@ pub struct Shot {
     /// Reference drawings over the Animation tab's viewer (AT29), saved
     /// in `drawings.conf` rather than `shot.conf`.
     drawings: Drawings,
+    /// How the lights look on each frame (LT6), saved in `lighting.conf`
+    /// rather than `shot.conf`.
+    lighting: ShotLighting,
     /// Test shots in capture order (CT5).
     tests: Vec<TestShot>,
     takes: Vec<Take>,
@@ -445,6 +465,11 @@ impl Shot {
     /// The shot's reference drawings (AT29).
     pub fn drawings(&self) -> &Drawings {
         &self.drawings
+    }
+
+    /// How the project's lights look on each of the shot's frames (LT6).
+    pub fn lighting(&self) -> &ShotLighting {
+        &self.lighting
     }
 
     fn conf(&self) -> ShotConf {
@@ -626,6 +651,10 @@ pub struct Project {
     /// The file name of the imported film script in `script/` (DT12).
     script: Option<String>,
     guides: Guides,
+    /// The lights on the set (LT2).
+    lights: Vec<Light>,
+    /// The id the next light added gets (LT2).
+    next_light: u32,
     scenes: Vec<Scene>,
     active: Option<TakeId>,
 }
@@ -654,6 +683,8 @@ impl Project {
             frame_rate,
             script: None,
             guides: Guides::default(),
+            lights: Vec::new(),
+            next_light: 1,
             scenes: Vec::new(),
             active: None,
         };
@@ -690,9 +721,18 @@ impl Project {
                 shade: conf.guides.shade.clamp(0.0, 1.0),
                 ..conf.guides
             },
+            next_light: conf
+                .next_light
+                .max(conf.lights.iter().map(|l| l.id + 1).max().unwrap_or(1)),
+            lights: tidy_lights(conf.lights),
             scenes,
             active: None,
         };
+        // Keys of lights the project no longer has are left out (LT2).
+        let lights: BTreeSet<u32> = project.lights.iter().map(|l| l.id).collect();
+        for shot in project.scenes.iter_mut().flat_map(|s| s.shots.iter_mut()) {
+            shot.lighting.retain_lights(|id| lights.contains(&id));
+        }
         project.active = conf.active.and_then(|a| {
             let id = TakeId {
                 scene: a.scene.checked_sub(1)?,
@@ -1082,6 +1122,7 @@ impl Project {
             xsheet: XSheet::default(),
             audio: ShotAudio::default(),
             drawings: Drawings::default(),
+            lighting: ShotLighting::default(),
             tests: Vec::new(),
             takes: Vec::new(),
         };
@@ -1185,6 +1226,107 @@ impl Project {
             disk::write_config(&path, &drawings)?;
         }
         self.scenes[id.scene].shots[id.shot].drawings = drawings;
+        Ok(())
+    }
+
+    // Lighting (LT1-LT7)
+
+    /// The lights on the set, in the order they were added (LT2).
+    pub fn lights(&self) -> &[Light] {
+        &self.lights
+    }
+
+    pub fn light(&self, id: u32) -> Option<&Light> {
+        self.lights.iter().find(|light| light.id == id)
+    }
+
+    /// Adds a light to the project, giving it the next id (LT2). Returns
+    /// its id.
+    pub fn add_light(&mut self, mut light: Light) -> Result<u32> {
+        light.name = clean_name(&light.name)?;
+        light.id = self.next_light;
+        self.lights.push(light);
+        self.next_light += 1;
+        if let Err(e) = self.save_project_conf() {
+            self.lights.pop();
+            self.next_light -= 1;
+            return Err(e);
+        }
+        Ok(self.next_light - 1)
+    }
+
+    /// Changes a light's name, how it is reached, or how it looks without
+    /// keys (LT2).
+    pub fn set_light(&mut self, mut light: Light) -> Result<()> {
+        light.name = clean_name(&light.name)?;
+        let Some(index) = self.lights.iter().position(|l| l.id == light.id) else {
+            return Err(Error::Invalid(t!("project-no-light")));
+        };
+        if self.lights[index] == light {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.lights[index], light);
+        if let Err(e) = self.save_project_conf() {
+            self.lights[index] = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Takes a light off the set, with its keys in every shot (LT2).
+    pub fn remove_light(&mut self, id: u32) -> Result<()> {
+        let Some(index) = self.lights.iter().position(|l| l.id == id) else {
+            return Ok(());
+        };
+        // The keys go first, so a light is never left with keys it lost
+        // only in part.
+        let shots: Vec<ShotId> = self
+            .scenes
+            .iter()
+            .enumerate()
+            .flat_map(|(scene, s)| {
+                s.shots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, shot)| !shot.lighting.keys(id).is_empty())
+                    .map(move |(shot, _)| ShotId { scene, shot })
+            })
+            .collect();
+        for shot in shots {
+            let Some(mut lighting) = self.shot(shot).map(|s| s.lighting.clone()) else {
+                continue;
+            };
+            lighting.retain_lights(|light| light != id);
+            self.set_lighting(shot, lighting)?;
+        }
+        let light = self.lights.remove(index);
+        if let Err(e) = self.save_project_conf() {
+            self.lights.insert(index, light);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Saves a shot's lighting keys in its `lighting.conf`, which is removed
+    /// when there are none (LT6, P12).
+    pub fn set_lighting(&mut self, id: ShotId, mut lighting: ShotLighting) -> Result<()> {
+        let Some(shot) = self.shot(id) else {
+            return Err(Error::Invalid(t!("project-no-shot")));
+        };
+        lighting.tidy();
+        if shot.lighting == lighting {
+            return Ok(());
+        }
+        let path = self.root.join(self.shot_relative(id)).join(LIGHTING_CONF);
+        if lighting.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
+                _ => {}
+            }
+        } else {
+            disk::write_config(&path, &lighting)?;
+        }
+        self.scenes[id.scene].shots[id.shot].lighting = lighting;
         Ok(())
     }
 
@@ -2050,7 +2192,9 @@ impl Project {
                 shot: a.shot + 1,
                 take: a.take,
             }),
+            next_light: self.next_light,
             guides: self.guides,
+            lights: self.lights.clone(),
         };
         disk::write_config(&self.root.join(PROJECT_CONF), &conf)
     }
@@ -2084,6 +2228,20 @@ impl Project {
     }
 }
 
+/// Lights as a file edited by hand may leave them: each id once, with the
+/// looks within those offered (LT2).
+fn tidy_lights(lights: Vec<Light>) -> Vec<Light> {
+    let mut tidied: Vec<Light> = Vec::new();
+    for mut light in lights {
+        if tidied.iter().any(|l| l.id == light.id) {
+            continue;
+        }
+        light.rest = light.rest.map(Look::clamped);
+        tidied.push(light);
+    }
+    tidied
+}
+
 fn load_scene(path: &Path, dir: String) -> Result<Scene> {
     let conf: SceneConf = disk::read_config(&path.join(SCENE_CONF))?;
     let mut shots = Vec::new();
@@ -2114,6 +2272,13 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         Drawings::default()
     };
     drawings.tidy();
+    let lighting_path = path.join(LIGHTING_CONF);
+    let mut lighting: ShotLighting = if lighting_path.exists() {
+        disk::read_config(&lighting_path)?
+    } else {
+        ShotLighting::default()
+    };
+    lighting.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
         let Some(number) = disk::dir_number(&take_dir) else {
@@ -2176,6 +2341,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         xsheet: conf.xsheet,
         audio: conf.audio,
         drawings,
+        lighting,
         tests,
         takes,
     })

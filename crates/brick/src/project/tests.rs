@@ -1441,3 +1441,119 @@ fn audio_moves_with_its_shot() {
     assert_eq!(project.shot(moved).unwrap().audio().clips[0].frame, 3);
     assert!(project.audio_path(moved, "line.wav").is_file());
 }
+
+fn dmx_light(name: &str) -> Light {
+    Light {
+        id: 0,
+        name: name.to_owned(),
+        rest: None,
+        output: Output::Dmx(Fixture::default()),
+    }
+}
+
+fn lit(frame: u32, intensity: f32) -> Key {
+    Key {
+        frame,
+        look: Look {
+            intensity,
+            color: None,
+        },
+        fade: Fade::Linear,
+    }
+}
+
+#[test]
+fn lights_are_the_projects_and_never_reuse_an_id() {
+    let (_dir, mut project) = new_project();
+    let key = project.add_light(dmx_light("Key")).unwrap();
+    let fill = project.add_light(dmx_light("  Fill ")).unwrap();
+    assert_eq!((key, fill), (1, 2));
+    assert_eq!(project.light(fill).unwrap().name, "Fill");
+    assert!(project.add_light(dmx_light("  ")).is_err());
+
+    let mut renamed = project.light(key).unwrap().clone();
+    renamed.name = "Key light".into();
+    renamed.output = Output::HomeAssistant(Entity {
+        entity: "light.key".into(),
+        dims: true,
+        ..Entity::default()
+    });
+    project.set_light(renamed.clone()).unwrap();
+    project.remove_light(fill).unwrap();
+
+    let root = project.root().to_owned();
+    drop(project);
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.lights(), &[renamed]);
+    // The removed light's id is not given again.
+    assert_eq!(reopened.add_light(dmx_light("Back")).unwrap(), 3);
+}
+
+#[test]
+fn lighting_is_the_shots_and_goes_with_its_lights() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let other = project.add_shot(scene, "Other").unwrap();
+    let key = project.add_light(dmx_light("Key")).unwrap();
+    let fill = project.add_light(dmx_light("Fill")).unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/lighting.conf");
+    assert!(!conf.exists());
+
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(key, lit(1, 100.0));
+    lighting.set_key(key, lit(13, 0.0));
+    lighting.set_key(fill, lit(5, 40.0));
+    project.set_lighting(shot, lighting.clone()).unwrap();
+    project.set_lighting(other, lighting.clone()).unwrap();
+    assert!(conf.is_file());
+    assert_eq!(
+        project
+            .shot(shot)
+            .unwrap()
+            .lighting()
+            .look(key, 7)
+            .unwrap()
+            .intensity,
+        50.0
+    );
+
+    // Removing a light takes its keys from every shot.
+    project.remove_light(fill).unwrap();
+    for id in [shot, other] {
+        assert!(project.shot(id).unwrap().lighting().keys(fill).is_empty());
+        assert_eq!(project.shot(id).unwrap().lighting().keys(key).len(), 2);
+    }
+
+    let root = project.root().to_owned();
+    drop(project);
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.shot(shot).unwrap().lighting().keys(key).len(), 2);
+
+    // Without keys the file goes.
+    reopened
+        .set_lighting(shot, ShotLighting::default())
+        .unwrap();
+    assert!(!conf.exists());
+}
+
+#[test]
+fn keys_of_lights_the_project_lacks_are_left_out() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let key = project.add_light(dmx_light("Key")).unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/lighting.conf");
+    fs::write(
+        &conf,
+        "[[tracks]]\nlight = 1\n[[tracks.keys]]\nframe = 2\nintensity = 50\n\
+         [[tracks]]\nlight = 9\n[[tracks.keys]]\nframe = 1\nintensity = 50\n",
+    )
+    .unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    let lighting = reopened.shot(shot).unwrap().lighting();
+    assert_eq!(lighting.keys(key).len(), 1);
+    assert!(lighting.keys(9).is_empty());
+}
