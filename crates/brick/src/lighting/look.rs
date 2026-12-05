@@ -88,7 +88,7 @@ const GRAPH_PADDING: f32 = 12.0;
 /// grab it.
 const HANDLE_RADIUS: f32 = 5.0;
 const GRAB_RADIUS: f32 = 12.0;
-/// Height of a small button in a row of levels, whites, or gels.
+/// Height of a small button in a row of levels or stops.
 const CHIP_HEIGHT: f32 = 22.0;
 /// Height of a button picking a named fade.
 const FADE_BUTTON_HEIGHT: f32 = 34.0;
@@ -212,12 +212,10 @@ pub fn field_line(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::
     });
 }
 
-/// A small flat button in a row of them, with an optional dot of color
-/// before its text, filled when `on`.
+/// A small flat button in a row of them, filled when `on`.
 fn chip_button(
     ui: &mut egui::Ui,
     text: &str,
-    dot: Option<Color32>,
     on: bool,
     enabled: bool,
 ) -> egui::Response {
@@ -225,8 +223,7 @@ fn chip_button(
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let dot_width = if dot.is_some() { 12.0 } else { 0.0 };
-    let size = Vec2::new(galley.size().x + dot_width + 12.0, CHIP_HEIGHT);
+    let size = Vec2::new(galley.size().x + 12.0, CHIP_HEIGHT);
     let sense = if enabled {
         Sense::click()
     } else {
@@ -251,15 +248,8 @@ fn chip_button(
         Stroke::new(1.0, theme::border()),
         egui::StrokeKind::Inside,
     );
-    let mut x = rect.left() + 6.0;
-    if let Some(dot) = dot {
-        let center = Pos2::new(x + 4.0, rect.center().y);
-        painter.circle_filled(center, 4.0, dot);
-        painter.circle_stroke(center, 4.0, Stroke::new(1.0, theme::text_dim()));
-        x += dot_width;
-    }
     painter.galley(
-        Pos2::new(x, rect.center().y - galley.size().y / 2.0),
+        Pos2::new(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0),
         galley,
         color,
     );
@@ -268,6 +258,129 @@ fn chip_button(
     } else {
         response
     }
+}
+
+/// A preset in a strip of them: a tile painted the color it gives, named,
+/// with the value it sets beneath, long or short as there is room.
+struct Tile {
+    fill: Color32,
+    title: String,
+    values: [String; 2],
+    on: bool,
+    enabled: bool,
+    hint: String,
+    value: u32,
+}
+
+/// Height of a tile in a strip of presets.
+const TILE_HEIGHT: f32 = 36.0;
+/// Space between tiles, and the wider one between groups of them.
+const TILE_GAP: f32 = 3.0;
+const GROUP_GAP: f32 = 10.0;
+/// Height of the bar beneath the tile that is on.
+const TILE_MARK: f32 = 3.0;
+
+/// Tiles as wide as `ui` together, in equal widths, split by a wider gap
+/// before the tile at `split`. Returns the value of the one clicked.
+fn tile_strip(ui: &mut egui::Ui, tiles: &[Tile], split: Option<usize>) -> Option<u32> {
+    let count = tiles.len() as f32;
+    let gaps = (count - 1.0).max(0.0) * TILE_GAP
+        + if split.is_some_and(|s| s > 0 && s < tiles.len()) {
+            GROUP_GAP - TILE_GAP
+        } else {
+            0.0
+        };
+    let width = ui.available_width();
+    let tile_width = ((width - gaps) / count).floor();
+    let (strip, _) = ui.allocate_exact_size(
+        Vec2::new(width, TILE_HEIGHT + TILE_MARK + 2.0),
+        Sense::hover(),
+    );
+    let mut clicked = None;
+    let mut x = strip.left();
+    for (i, tile) in tiles.iter().enumerate() {
+        if i > 0 {
+            x += if Some(i) == split { GROUP_GAP } else { TILE_GAP };
+        }
+        let rect = Rect::from_min_size(
+            Pos2::new(x, strip.top()),
+            Vec2::new(tile_width, TILE_HEIGHT),
+        );
+        x += tile_width;
+        let sense = if tile.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui
+            .interact(rect, ui.scope_id().with(("tile", i, split)), sense)
+            .on_hover_text(&tile.hint);
+        let hovered = tile.enabled && response.hovered();
+        let painter = ui.painter();
+        let fill = if tile.enabled {
+            tile.fill
+        } else {
+            tile.fill.gamma_multiply(0.25)
+        };
+        painter.rect_filled(rect, 0.0, fill);
+        let ring = if hovered {
+            Stroke::new(2.0, theme::text())
+        } else {
+            Stroke::new(1.0, theme::border())
+        };
+        painter.rect_stroke(rect, 0.0, ring, egui::StrokeKind::Inside);
+        if tile.on {
+            painter.rect_filled(
+                Rect::from_min_size(
+                    Pos2::new(rect.left(), rect.bottom() + 2.0),
+                    Vec2::new(rect.width(), TILE_MARK),
+                ),
+                0.0,
+                theme::brick(),
+            );
+        }
+        // Dark text on a light tile, light on a dark one.
+        let ink = if !tile.enabled {
+            theme::text_dim().gamma_multiply(0.6)
+        } else if luminance(tile.fill) > 0.5 {
+            Color32::from_gray(20)
+        } else {
+            Color32::from_gray(240)
+        };
+        let room = rect.width() - 6.0;
+        let fit = |texts: &[&str], font: FontId| {
+            texts
+                .iter()
+                .map(|text| painter.layout_no_wrap((*text).to_owned(), font.clone(), ink))
+                .find(|galley| galley.size().x <= room)
+        };
+        let title = fit(&[&tile.title], FontId::proportional(10.0));
+        let value = fit(
+            &[&tile.values[0], &tile.values[1]],
+            FontId::proportional(12.0),
+        );
+        let heights = title.as_ref().map_or(0.0, |g| g.size().y)
+            + value.as_ref().map_or(0.0, |g| g.size().y);
+        let mut y = rect.center().y - heights / 2.0;
+        for galley in [title, value].into_iter().flatten() {
+            let size = galley.size();
+            painter.galley(Pos2::new(rect.center().x - size.x / 2.0, y), galley, ink);
+            y += size.y;
+        }
+        if tile.enabled && response.clicked() {
+            clicked = Some(tile.value);
+        }
+        if tile.enabled {
+            response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+    }
+    clicked
+}
+
+/// How light a color looks, from 0 to 1.
+fn luminance(color: Color32) -> f32 {
+    let [r, g, b, _] = color.to_normalized_gamma_f32();
+    0.299 * r + 0.587 * g + 0.114 * b
 }
 
 /// The fields of a look: its intensity and its color as the light can show
@@ -332,7 +445,7 @@ fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
         ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
         for level in LEVELS {
             let on = (look.intensity - level).abs() < 0.05;
-            if chip_button(ui, &format!("{level:.0}"), None, on, true)
+            if chip_button(ui, &format!("{level:.0}"), on, true)
                 .on_hover_text(t!("lighting-level-hint", level = format_intensity(level)))
                 .clicked()
             {
@@ -348,7 +461,7 @@ fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
             } else {
                 t!("lighting-stop-down-hint", stops = label)
             };
-            if chip_button(ui, label, None, false, enabled)
+            if chip_button(ui, label, false, enabled)
                 .on_hover_text(hint)
                 .clicked()
             {
@@ -469,47 +582,69 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
         color32(Color::Kelvin(kelvin.round() as u32).rgb())
     })
     .on_hover_text(t!("lighting-temperature-hint"));
-    let whites: Vec<(u32, fn() -> String)> = WHITES
+    let whites: Vec<Tile> = WHITES
         .into_iter()
         .filter(|(k, _)| (warm..=cool).contains(k))
+        .map(|(white, name)| Tile {
+            fill: color32(Color::Kelvin(white).rgb()),
+            title: name(),
+            values: [format!("{white} K"), format!("{}K", white_label(white))],
+            on: kelvin == white,
+            enabled: true,
+            hint: t!("lighting-white-hint", name = name(), kelvin = white),
+            value: white,
+        })
         .collect();
     if !whites.is_empty() {
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
-            for (white, name) in whites {
-                let dot = color32(Color::Kelvin(white).rgb());
-                let label = format!("{}K", white_label(white));
-                if chip_button(ui, &label, Some(dot), kelvin == white, true)
-                    .on_hover_text(t!("lighting-white-hint", name = name(), kelvin = white))
-                    .clicked()
-                {
-                    kelvin = white;
-                }
-            }
-        });
-    }
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
-        ui.label(dim(t!("lighting-gel")).size(11.0));
-        for (mireds, name) in GELS {
-            let to = gelled(kelvin, mireds, range);
-            let dot = color32(Color::Kelvin(to).rgb());
-            let hint = t!(
-                "lighting-gel-hint",
-                gel = name,
-                mireds = format!("{mireds:+}"),
-                kelvin = to
-            );
-            if chip_button(ui, name, Some(dot), false, to != kelvin)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                kelvin = to;
-            }
+        ui.add_space(FIELD_GAP);
+        ui.label(dim(t!("lighting-whites")).size(11.0));
+        ui.add_space(2.0);
+        if let Some(white) = tile_strip(ui, &whites, None) {
+            kelvin = white;
         }
+    }
+    // Warmest to coolest, as the rail runs, each painted the white it
+    // gives.
+    let mut gels = GELS;
+    gels.sort_by_key(|(mireds, _)| -mireds);
+    let warming = gels.iter().filter(|(mireds, _)| *mireds > 0).count();
+    let gels: Vec<Tile> = gels
+        .into_iter()
+        .map(|(mireds, name)| {
+            let to = gelled(kelvin, mireds, range);
+            let enabled = to != kelvin;
+            let hint = if enabled {
+                t!(
+                    "lighting-gel-hint",
+                    gel = name,
+                    mireds = format!("{mireds:+}"),
+                    kelvin = to
+                )
+            } else {
+                t!("lighting-gel-limit-hint", gel = name)
+            };
+            Tile {
+                fill: color32(Color::Kelvin(to).rgb()),
+                title: name.to_owned(),
+                values: [format!("{to} K"), format!("{}K", white_label(to))],
+                on: false,
+                enabled,
+                hint,
+                value: to,
+            }
+        })
+        .collect();
+    ui.add_space(FIELD_GAP);
+    ui.horizontal(|ui| {
+        ui.label(dim(t!("lighting-gel")).size(11.0));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(dim(t!("lighting-gel-direction")).size(11.0));
+        });
     });
+    ui.add_space(2.0);
+    if let Some(to) = tile_strip(ui, &gels, Some(warming)) {
+        kelvin = to;
+    }
     if kelvin != before || !matches!(color, Some(Color::Kelvin(_))) {
         *color = Some(Color::Kelvin(kelvin));
     }
