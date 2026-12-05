@@ -37,15 +37,6 @@ impl Scene {
         Scene::ALL.into_iter().find(|scene| scene.id() == id)
     }
 
-    /// The name of the camera showing the scene.
-    pub fn name(self) -> String {
-        match self {
-            Scene::Tabletop => t!("camera-simulated-name"),
-            Scene::NeonCity => t!("camera-simulated-neon-city-name"),
-            Scene::MoonBase => t!("camera-simulated-moon-base-name"),
-        }
-    }
-
     /// The still scene's linear color at `u`, `v` (0 to 1 across and down)
     /// in a picture `aspect` times as wide as it is high.
     pub fn still(self, u: f32, v: f32, aspect: f32) -> [f32; 3] {
@@ -105,7 +96,7 @@ impl Canvas<'_> {
         };
         let pixel = &mut self.rgba[i..i + 4];
         match paint {
-            Paint::Solid(color) => pixel.copy_from_slice(&super::expose(*color, self.gain)),
+            Paint::Solid(color) => pixel.copy_from_slice(&crate::expose(*color, self.gain)),
             Paint::Light(light) => {
                 for ((channel, add), gain) in pixel.iter_mut().zip(light).zip(self.gain) {
                     let linear = (*channel as f32 / 255.0).powf(2.2) + add * gain;
@@ -1060,7 +1051,7 @@ mod tests {
 
     fn render(scene: Scene, time: f32) -> Vec<u8> {
         let (width, height) = (240, 160);
-        let mut rgba = super::super::render(scene, width, height, [1.0; 3], None);
+        let mut rgba = crate::render(scene, width, height, [1.0; 3], None);
         let mut canvas = Canvas {
             rgba: &mut rgba,
             width,

@@ -14,6 +14,10 @@ pub mod manager;
 mod mediafoundation;
 #[cfg(debug_assertions)]
 mod simulated;
+// The simulated camera's crate is only used by development builds, which
+// Cargo cannot make a dependency depend on.
+#[cfg(not(debug_assertions))]
+use brick_simulated as _;
 #[cfg(target_os = "macos")]
 mod uvc;
 #[cfg(target_os = "linux")]

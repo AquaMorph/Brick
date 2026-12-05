@@ -1,0 +1,15 @@
+[package]
+name = "brick-simulated"
+description = "The pictures of Brick's simulated camera"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+
+[lints]
+workspace = true

@@ -524,6 +524,7 @@ dependencies = [
  "brick-edsdk",
  "brick-mediafoundation",
  "brick-script",
+ "brick-simulated",
  "brick-v4l2",
  "cpal",
  "directories",
@@ -588,6 +589,13 @@ dependencies = [
  "quick-xml 0.41.0",
  "serde",
  "zip",
+]
+
+[[package]]
+name = "brick-simulated"
+version = "2026.11.0"
+dependencies = [
+ "image",
 ]
 
 [[package]]

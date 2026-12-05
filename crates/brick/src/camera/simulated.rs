@@ -18,13 +18,10 @@
 //! gain, which averaging frames lowers. Either way the settings change its
 //! image the way they would on a real camera.
 
-mod scene;
-
-use std::io::Cursor;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use image::codecs::jpeg::JpegEncoder;
+use brick_simulated::{Canvas, Scene, add_noise, apply_style, average_noisy, box_blur, render};
 
 use super::Setting;
 use super::canon;
@@ -34,7 +31,6 @@ use super::{
     Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
     Frame, Result,
 };
-use scene::{Canvas, Scene};
 
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
@@ -186,7 +182,7 @@ impl Backend for SimulatedBackend {
             .into_iter()
             .map(|scene| CameraInfo {
                 id: scene.id().into(),
-                name: scene.name(),
+                name: name(scene),
             })
             .collect()
     }
@@ -195,6 +191,15 @@ impl Backend for SimulatedBackend {
         let scene = Scene::from_id(id)
             .ok_or_else(|| Error::Failed(t!("camera-simulated-missing", id = id)))?;
         Ok(Box::new(SimulatedCamera::new(scene)))
+    }
+}
+
+/// The name of the camera showing a scene.
+fn name(scene: Scene) -> String {
+    match scene {
+        Scene::Tabletop => t!("camera-simulated-name"),
+        Scene::NeonCity => t!("camera-simulated-neon-city-name"),
+        Scene::MoonBase => t!("camera-simulated-moon-base-name"),
     }
 }
 
@@ -273,8 +278,12 @@ struct SimulatedCamera {
     settings: Vec<(Setting, Values)>,
     started: Instant,
     last_frame: Instant,
-    /// The still part of the live view scene at the current exposure.
-    background: Option<([f32; 3], Vec<u8>)>,
+    /// The still part of the scene as last drawn for live view, a capture,
+    /// and the JPEG saved beside a RAW file, so each picture only draws
+    /// what moves until the exposure or size changes.
+    live_still: Option<Still>,
+    capture_still: Option<Still>,
+    preview_still: Option<Still>,
     /// The state of the random numbers that make the webcam's noise.
     noise: u32,
     live_view: bool,
@@ -296,7 +305,9 @@ impl SimulatedCamera {
             settings,
             started: Instant::now(),
             last_frame: Instant::now(),
-            background: None,
+            live_still: None,
+            capture_still: None,
+            preview_still: None,
             noise: 0x2545_f491,
             live_view: false,
             lens: LENS_SHARP,
@@ -425,27 +436,35 @@ impl SimulatedCamera {
         self.started.elapsed().as_secs_f32()
     }
 
+    /// The scene `size` pixels big at `time`, as the lens and picture style
+    /// show it but without noise, drawn over the still scene in `still`.
+    fn draw(&self, still: &mut Option<Still>, (width, height): (u32, u32), time: f32) -> Vec<u8> {
+        let gain = self.gain();
+        let mut rgba = Still::of(still, self.scene, gain, (width, height)).to_vec();
+        let mut canvas = Canvas {
+            rgba: &mut rgba,
+            width,
+            height,
+            gain,
+        };
+        self.scene.draw_moving(&mut canvas, time);
+        apply_style(&mut rgba, self.style());
+        box_blur(&mut rgba, width, height, self.blur(height));
+        rgba
+    }
+
     /// Adds the webcam's sensor noise to a picture, different each time, so
     /// no two frames are the same. A DSLR's noise is too low to matter.
     fn add_noise(&mut self, rgba: &mut [u8]) {
-        if self.body != Body::Webcam {
-            return;
+        if self.body == Body::Webcam {
+            add_noise(rgba, self.noise_most(), &mut self.noise);
         }
+    }
+
+    /// The most the webcam's noise moves a color channel either way.
+    fn noise_most(&self) -> u32 {
         let gain = self.number(Setting::Gain) as f32 / 255.0;
-        let most = (WEBCAM_NOISE + gain * WEBCAM_GAIN_NOISE).round() as u32;
-        let span = 2 * most + 1;
-        let mut state = self.noise;
-        for pixel in rgba.as_chunks_mut::<4>().0 {
-            for channel in &mut pixel[..3] {
-                // Xorshift: plenty random for noise, and fast.
-                state ^= state << 13;
-                state ^= state >> 17;
-                state ^= state << 5;
-                let moved = i32::from(*channel) + (state % span) as i32 - most as i32;
-                *channel = moved.clamp(0, 255) as u8;
-            }
-        }
-        self.noise = state;
+        (WEBCAM_NOISE + gain * WEBCAM_GAIN_NOISE).round() as u32
     }
 
     /// How many frames a webcam capture averages (C11).
@@ -458,6 +477,31 @@ impl SimulatedCamera {
 /// The pixel size of each resolution a camera offers, and the settings it
 /// offers in the order it lists them.
 type Offered = (Vec<(u32, u32)>, Vec<(Setting, Values)>);
+
+/// The still part of a scene as drawn at an exposure gain and pixel size.
+struct Still {
+    gain: [f32; 3],
+    size: (u32, u32),
+    rgba: Vec<u8>,
+}
+
+impl Still {
+    /// The still scene at `gain` and `size`, from `cache` if it was drawn
+    /// that way last time.
+    fn of(cache: &mut Option<Still>, scene: Scene, gain: [f32; 3], size: (u32, u32)) -> &[u8] {
+        if cache
+            .as_ref()
+            .is_none_or(|still| still.gain != gain || still.size != size)
+        {
+            let rgba = render(scene, size.0, size.1, gain, None);
+            *cache = Some(Still { gain, size, rgba });
+        }
+        cache
+            .as_ref()
+            .map(|still| still.rgba.as_slice())
+            .unwrap_or_default()
+    }
+}
 
 /// The resolutions and settings of a Canon DSLR.
 fn dslr_settings() -> Offered {
@@ -554,11 +598,8 @@ fn webcam_settings() -> Offered {
 
 /// A captured picture as a camera's JPEG.
 fn encode(rgb: &image::RgbImage) -> Result<Vec<u8>> {
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 90)
-        .encode_image(rgb)
-        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
-    Ok(jpeg)
+    brick_simulated::jpeg(rgb)
+        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))
 }
 
 impl Camera for SimulatedCamera {
@@ -612,24 +653,9 @@ impl Camera for SimulatedCamera {
         self.last_frame = Instant::now();
 
         let (width, height) = self.live_size();
-        let gain = self.gain();
-        if self.background.as_ref().is_none_or(|(g, _)| *g != gain) {
-            self.background = Some((gain, render(self.scene, width, height, gain, None)));
-        }
-        let mut rgba = self
-            .background
-            .as_ref()
-            .map(|(_, b)| b.clone())
-            .unwrap_or_default();
-        let mut canvas = Canvas {
-            rgba: &mut rgba,
-            width,
-            height,
-            gain,
-        };
-        self.scene.draw_moving(&mut canvas, self.time());
-        apply_style(&mut rgba, self.style());
-        box_blur(&mut rgba, width, height, self.blur(height));
+        let mut still = self.live_still.take();
+        let mut rgba = self.draw(&mut still, (width, height), self.time());
+        self.live_still = still;
         self.add_noise(&mut rgba);
         Ok(Frame {
             width,
@@ -647,30 +673,29 @@ impl Camera for SimulatedCamera {
         };
         thread::sleep(wait);
         let (width, height) = self.size();
-        let mut clean = render(self.scene, width, height, self.gain(), Some(self.time()));
-        apply_style(&mut clean, self.style());
-        box_blur(&mut clean, width, height, self.blur(height));
+        let time = self.time();
+        let mut still = self.capture_still.take();
+        let clean = self.draw(&mut still, (width, height), time);
+        self.capture_still = still;
         // The scene is drawn once; only the noise changes from frame to
         // frame, which is what averaging lowers.
-        let averaged = webcam::average(averaging, |_| {
-            let mut rgba = clean.clone();
-            self.add_noise(&mut rgba);
-            Ok(Frame {
-                width,
-                height,
-                rgba,
-            })
-        })?;
-        let rgb = image::RgbaImage::from_raw(width, height, averaged.rgba)
-            .map(|image| image::DynamicImage::ImageRgba8(image).into_rgb8())
+        let averaged = match self.body {
+            Body::Webcam => average_noisy(&clean, averaging, self.noise_most(), &mut self.noise),
+            Body::Dslr => clean,
+        };
+        let rgb = brick_simulated::to_rgb(&averaged, width, height)
             .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
         let jpeg = encode(&rgb)?;
         if self.body == Body::Dslr && self.value(Setting::Resolution) == DSLR_RAW {
             // A RAW file holds a full size JPEG, as a Canon RAW file does,
-            // and is saved with a smaller JPEG beside it (C4).
+            // and is saved with a smaller JPEG beside it (C4). Drawing the
+            // scene again at that size is much faster than scaling it down.
             let (width, height) = DSLR_PREVIEW_SIZE;
-            let beside =
-                image::imageops::resize(&rgb, width, height, image::imageops::FilterType::Triangle);
+            let mut still = self.preview_still.take();
+            let beside = self.draw(&mut still, (width, height), time);
+            self.preview_still = still;
+            let beside = brick_simulated::to_rgb(&beside, width, height)
+                .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
             let raw = crate::raw::cr3(&jpeg, DSLR_SENSOR);
             return Capture::from_raw("cr3", raw, Some(encode(&beside)?));
         }
@@ -703,95 +728,6 @@ impl Camera for SimulatedCamera {
         .clamp(0, LENS_FAR);
         Ok(())
     }
-}
-
-/// Changes the contrast and saturation of an RGBA image, as a picture style
-/// does.
-fn apply_style(rgba: &mut [u8], (contrast, saturation): (f32, f32)) {
-    if contrast == 1.0 && saturation == 1.0 {
-        return;
-    }
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(f32::from);
-        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        for channel in &mut pixel[..3] {
-            let saturated = luma + (f32::from(*channel) - luma) * saturation;
-            let contrasted = 128.0 + (saturated - 128.0) * contrast;
-            *channel = contrasted.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-}
-
-/// Blurs an RGBA image by averaging each pixel with those up to `radius`
-/// pixels away across and then down, as an out of focus lens softens it.
-fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: usize) {
-    if radius == 0 {
-        return;
-    }
-    let (width, height) = (width as usize, height as usize);
-    let mut line = Vec::new();
-    // Across each row, then down each column.
-    for (lines, length, stride, step) in
-        [(height, width, width * 4, 4), (width, height, 4, width * 4)]
-    {
-        for l in 0..lines {
-            let start = l * stride;
-            line.clear();
-            line.extend((0..length).map(|i| {
-                let p = start + i * step;
-                [rgba[p], rgba[p + 1], rgba[p + 2]]
-            }));
-            let mut sums = [0u32; 3];
-            let at = |i: isize| line[i.clamp(0, length as isize - 1) as usize];
-            let r = radius as isize;
-            for i in -r..=r {
-                for (sum, c) in sums.iter_mut().zip(at(i)) {
-                    *sum += u32::from(c);
-                }
-            }
-            let count = (2 * radius + 1) as u32;
-            for i in 0..length {
-                let p = start + i * step;
-                for c in 0..3 {
-                    rgba[p + c] = (sums[c] / count) as u8;
-                }
-                let (out, inn) = (at(i as isize - r), at(i as isize + r + 1));
-                for c in 0..3 {
-                    sums[c] = sums[c] + u32::from(inn[c]) - u32::from(out[c]);
-                }
-            }
-        }
-    }
-}
-
-/// Renders the scene, with what moves in it at time `moving` if given.
-fn render(scene: Scene, width: u32, height: u32, gain: [f32; 3], moving: Option<f32>) -> Vec<u8> {
-    let aspect = width as f32 / height as f32;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        let v = (y as f32 + 0.5) / height as f32;
-        for x in 0..width {
-            let u = (x as f32 + 0.5) / width as f32;
-            rgba.extend_from_slice(&expose(scene.still(u, v, aspect), gain));
-        }
-    }
-    if let Some(time) = moving {
-        let mut canvas = Canvas {
-            rgba: &mut rgba,
-            width,
-            height,
-            gain,
-        };
-        scene.draw_moving(&mut canvas, time);
-    }
-    rgba
-}
-
-/// Applies the exposure gain and the display gamma to a linear color.
-fn expose(color: [f32; 3], gain: [f32; 3]) -> [u8; 4] {
-    let channel =
-        |i: usize| ((color[i] * gain[i]).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
-    [channel(0), channel(1), channel(2), 255]
 }
 
 #[cfg(test)]
@@ -1156,19 +1092,6 @@ mod tests {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
         assert!(camera.set(Setting::FrameAveraging, "4").is_err());
         assert_eq!(camera.settings().frame_averaging, None);
-    }
-
-    #[test]
-    fn blur_softens_edges() {
-        // A white column on black, three pixels high.
-        let (width, height) = (9, 3);
-        let mut rgba = vec![0u8; width * height * 4];
-        for y in 0..height {
-            rgba[(y * width + 4) * 4..][..3].copy_from_slice(&[255; 3]);
-        }
-        box_blur(&mut rgba, width as u32, height as u32, 1);
-        let red = |x: usize| rgba[(width + x) * 4];
-        assert_eq!((red(2), red(3), red(4), red(5), red(6)), (0, 85, 85, 85, 0));
     }
 
     #[test]
