@@ -34,7 +34,7 @@ use super::dialog::{DialogAction, LightDialog};
 use super::home_assistant::HomeAssistantSettings;
 use super::look::{
     FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, fade_editor, fade_label, format_intensity,
-    glow_swatch, hue_of, look_fields, look_summary, paint_swatch, swatch,
+    glow_swatch, hue_of, look_fields, look_summary, paint_swatch,
 };
 
 /// Height of the ruler over the lanes, as the Audio tab's.
@@ -1712,46 +1712,7 @@ impl LightingTab {
             .and_then(|frame| lighting.key(light.id, frame))
             .copied();
         let Some(key) = selected else {
-            let frame = self.playhead_frame();
-            let look = lighting.look(light.id, frame).or(light.rest);
-            ui.label(section_title(&t!("lighting-playhead-section")));
-            ui.add_space(6.0);
-            details_card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    swatch(ui, look.as_ref(), 18.0);
-                    ui.add_space(2.0);
-                    ui.label(match look {
-                        Some(look) => t!(
-                            "lighting-look-at",
-                            frame = frame,
-                            look = look_summary(&look)
-                        ),
-                        None => t!("lighting-left-as-is", frame = frame),
-                    });
-                });
-                ui.add_space(8.0);
-                let hint = if lighting.keys(light.id).is_empty() {
-                    t!("lighting-no-keys-hint")
-                } else {
-                    t!("lighting-key-hint")
-                };
-                ui.label(dim(hint));
-                ui.add_space(12.0);
-                let button = ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key"))
-                    .primary()
-                    .min_width(ui.available_width());
-                if ui
-                    .add(button)
-                    .on_hover_text(keymap::hint(
-                        ui.ctx(),
-                        Command::LightingAddKey,
-                        t!("lighting-add-key-hint"),
-                    ))
-                    .clicked()
-                {
-                    changes.push(self.new_key(light, lighting));
-                }
-            });
+            self.playhead_details(ui, light, lighting, changes);
             return;
         };
 
@@ -1775,7 +1736,7 @@ impl LightingTab {
             });
         });
         ui.add_space(4.0);
-        details_card(ui, |ui| {
+        look_card(ui, |ui| {
             look_fields(ui, &mut edited.look, abilities, !self.presets_hidden);
         });
 
@@ -1814,6 +1775,78 @@ impl LightingTab {
             self.picked.remove(&(light.id, key.frame));
             self.picked.insert((light.id, edited.frame));
             self.key = Some(edited.frame);
+        }
+    }
+
+    /// The selected light as it looks at the playhead, without a key
+    /// selected: the same intensity and color as a key's, so they are
+    /// always at hand, and changing them keys the light on the playhead's
+    /// frame, or changes its key there (LT7).
+    fn playhead_details(
+        &mut self,
+        ui: &mut egui::Ui,
+        light: &Light,
+        lighting: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
+        let abilities = light.abilities();
+        let frame = self.playhead_frame();
+        let keyed = lighting.key(light.id, frame).copied();
+        let look = keyed
+            .map(|key| key.look)
+            .or_else(|| lighting.look(light.id, frame))
+            .unwrap_or_else(|| light.first_look())
+            .fitted(abilities);
+        ui.horizontal(|ui| {
+            ui.set_min_height(BUTTON_HEIGHT);
+            ui.label(section_title(&t!("lighting-playhead-section")));
+            ui.add_space(4.0);
+            ui.label(dim(format!("{} {frame}", t!("lighting-frame"))));
+            self.presets_button(ui);
+        });
+        ui.add_space(4.0);
+        let mut edited = look;
+        look_card(ui, |ui| {
+            look_fields(ui, &mut edited, abilities, !self.presets_hidden);
+        });
+        ui.add_space(8.0);
+        let hint = if keyed.is_some() {
+            t!("lighting-key-unselected-hint")
+        } else if lighting.keys(light.id).is_empty() {
+            t!("lighting-no-keys-hint")
+        } else {
+            t!("lighting-key-hint")
+        };
+        ui.label(dim(hint).size(12.0));
+        ui.add_space(12.0);
+        let button = ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key"))
+            .min_width(ui.available_width());
+        if keyed.is_none()
+            && ui
+                .add(button)
+                .on_hover_text(keymap::hint(
+                    ui.ctx(),
+                    Command::LightingAddKey,
+                    t!("lighting-add-key-hint"),
+                ))
+                .clicked()
+        {
+            changes.push(self.new_key(light, lighting));
+        }
+
+        // A change keys the frame, held until let go as a key's change is,
+        // and selects the key so its card, with its fade, shows from now on.
+        if edited != look {
+            self.held = vec![Held {
+                light: light.id,
+                from: frame,
+                key: Key {
+                    frame,
+                    look: edited,
+                    fade: keyed.map_or(Fade::default(), |key| key.fade),
+                },
+            }];
+            self.select_only(light.id, frame);
         }
     }
 
@@ -2886,6 +2919,16 @@ fn details_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
             ui.set_width(ui.available_width());
             content(ui);
         });
+}
+
+/// The card of a key's or the playhead's intensity and color, under one id
+/// whichever it is, so a slider dragged on the playhead keeps being dragged
+/// once its change has keyed the frame.
+fn look_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    let id = ui.make_persistent_id("look_card");
+    ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+        details_card(ui, content)
+    });
 }
 
 /// A small heading in capitals, as the other tabs' panels have.

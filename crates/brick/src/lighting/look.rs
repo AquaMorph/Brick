@@ -164,12 +164,6 @@ pub fn paint_swatch(painter: &egui::Painter, center: Pos2, radius: f32, look: Op
     }
 }
 
-/// A swatch laid out in `ui`.
-pub fn swatch(ui: &mut egui::Ui, look: Option<&Look>, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    paint_swatch(ui.painter(), rect.center(), size / 2.0 - 1.0, look);
-}
-
 /// A swatch of how a light looks, glowing as brightly as it shines.
 pub fn glow_swatch(ui: &mut egui::Ui, look: Option<&Look>, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
