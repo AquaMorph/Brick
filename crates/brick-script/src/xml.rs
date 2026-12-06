@@ -39,27 +39,19 @@ fn nodes(xml: &str) -> Result<Vec<Node>> {
                 }
             }
             Event::End(e) => nodes.push(Node::End {
-                name: local(e.local_name().as_ref()),
+                name: e.local_name().as_ref().to_owned(),
             }),
-            Event::Text(e) => nodes.push(Node::Text(
-                e.decode()
-                    .map_err(|e| Error::Malformed(e.to_string()))?
-                    .into_owned(),
-            )),
-            Event::CData(e) => nodes.push(Node::Text(
-                e.decode()
-                    .map_err(|e| Error::Malformed(e.to_string()))?
-                    .into_owned(),
-            )),
+            Event::Text(e) => nodes.push(Node::Text(e.into_inner().into_owned())),
+            Event::CData(e) => nodes.push(Node::Text(e.into_inner().into_owned())),
             Event::GeneralRef(e) => {
                 let resolved = match e.resolve_char_ref() {
                     Ok(Some(c)) => Some(c),
-                    _ => match e.decode().as_deref() {
-                        Ok("amp") => Some('&'),
-                        Ok("lt") => Some('<'),
-                        Ok("gt") => Some('>'),
-                        Ok("quot") => Some('"'),
-                        Ok("apos") => Some('\''),
+                    _ => match &*e {
+                        "amp" => Some('&'),
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
                         _ => None,
                     },
                 };
@@ -80,19 +72,15 @@ fn start(e: &BytesStart) -> Node {
         .map(|a| {
             let value = a
                 .normalized_value(XmlVersion::Implicit1_0)
-                .map(|v| v.into_owned())
-                .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned());
-            (local(a.key.local_name().as_ref()), value)
+                .unwrap_or(a.value)
+                .into_owned();
+            (a.key.local_name().as_ref().to_owned(), value)
         })
         .collect();
     Node::Start {
-        name: local(e.local_name().as_ref()),
+        name: e.local_name().as_ref().to_owned(),
         attrs,
     }
-}
-
-fn local(name: &[u8]) -> String {
-    String::from_utf8_lossy(name).into_owned()
 }
 
 fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {

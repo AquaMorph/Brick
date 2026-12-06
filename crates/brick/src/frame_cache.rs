@@ -206,7 +206,7 @@ mod tests {
         }
         let texture = cache.ready(&Key(1)).unwrap();
         // Scaled down to the key's size, keeping its shape.
-        assert_eq!(texture.size(), [16, 8]);
+        assert_eq!(texture.resolution(), [16, 8]);
         assert!(!cache.is_done(&Key(2)));
     }
 }
