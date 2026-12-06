@@ -99,6 +99,8 @@ pub struct Remembered {
     pub lane_height: u16,
     /// Whether the lights follow the playhead.
     pub follow: bool,
+    /// Whether the stops, whites, and gels show in a key's card.
+    pub presets_shown: bool,
 }
 
 impl Default for Remembered {
@@ -107,6 +109,7 @@ impl Default for Remembered {
             details_width: 340,
             lane_height: 64,
             follow: true,
+            presets_shown: true,
         }
     }
 }
@@ -364,7 +367,7 @@ impl Default for LightingTab {
             follow: Remembered::default().follow,
             dialog: None,
             removing: None,
-            presets_hidden: false,
+            presets_hidden: !Remembered::default().presets_shown,
             side: Side::default(),
         }
     }
@@ -666,6 +669,8 @@ impl LightingTab {
                 ..Self::default()
             };
         }
+        // After a new shot clears the tab, so the choice outlasts it.
+        self.presets_hidden = !remembered.presets_shown;
         // Lanes dragged taller or shorter keep their height once let go
         // (LT8).
         if !ui.input(|i| i.pointer.any_down())
@@ -758,6 +763,7 @@ impl LightingTab {
             .frame(panel_frame())
             .show(ui, |ui| {
                 self.details(ui, project, cameras, server, &lighting, &mut changes);
+                remembered.presets_shown = !self.presets_hidden;
             })
             .response
             .rect

@@ -112,6 +112,9 @@ struct SettingsFile {
     /// Whether the lights follow the Lighting tab's playhead (LT8).
     #[serde(default = "default_lights_follow")]
     lights_follow: bool,
+    /// Whether the Lighting tab shows the stops, whites, and gels.
+    #[serde(default = "default_lighting_presets_shown")]
+    lighting_presets_shown: bool,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +186,7 @@ impl Default for SettingsFile {
             lighting_details_width: default_lighting_details_width(),
             lighting_lane_height: default_lighting_lane_height(),
             lights_follow: default_lights_follow(),
+            lighting_presets_shown: default_lighting_presets_shown(),
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -252,6 +256,10 @@ fn default_lighting_lane_height() -> u16 {
 
 fn default_lights_follow() -> bool {
     lighting::Remembered::default().follow
+}
+
+fn default_lighting_presets_shown() -> bool {
+    lighting::Remembered::default().presets_shown
 }
 
 /// The operating system's folder for videos (Movies on macOS, Videos on
@@ -469,7 +477,8 @@ impl Settings {
 
     /// What the Lighting tab keeps here: the width of its details and the
     /// height of its lanes, kept within those offered, and whether the
-    /// lights follow its playhead (LT8).
+    /// lights follow its playhead (LT8), and whether a key's card shows
+    /// the stops, whites, and gels.
     pub fn lighting_tab(&self) -> lighting::Remembered {
         lighting::Remembered {
             details_width: self.file.lighting_details_width.clamp(
@@ -481,6 +490,7 @@ impl Settings {
                 *lighting::LANE_HEIGHTS.end(),
             ),
             follow: self.file.lights_follow,
+            presets_shown: self.file.lighting_presets_shown,
         }
     }
 
@@ -491,6 +501,7 @@ impl Settings {
         self.file.lighting_details_width = remembered.details_width;
         self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
+        self.file.lighting_presets_shown = remembered.presets_shown;
         self.save()
     }
 
@@ -835,6 +846,7 @@ mod tests {
             details_width: 500,
             lane_height: 120,
             follow: false,
+            presets_shown: false,
         };
         settings.set_lighting_tab(tab).unwrap();
         let mut lighting = LightingSettings::default();
