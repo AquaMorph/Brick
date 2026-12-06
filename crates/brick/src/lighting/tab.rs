@@ -1677,7 +1677,7 @@ impl LightingTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.light_details(ui, &light, lighting, server);
+                self.light_details(ui, &light, lighting, server, changes);
                 ui.add_space(18.0);
                 if self.picked.len() > 1 {
                     self.keys_details(ui, project, lighting, changes);
@@ -1731,18 +1731,19 @@ impl LightingTab {
     }
 
     /// The selected light: a swatch glowing as it looks at the playhead, its
-    /// name, how it is reached and what it can do, with buttons to change
-    /// and remove it (LT2).
+    /// name, how it is reached and what it can do, with buttons to key it
+    /// at the playhead, change it, and remove it (LT2, LT7).
     fn light_details(
         &mut self,
         ui: &mut egui::Ui,
         light: &Light,
         lighting: &ShotLighting,
         server: &HomeAssistantSettings,
+        changes: &mut Vec<Change>,
     ) {
         let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
         let look = lighting.look(light.id, frame).or(light.rest);
-        let buttons = 2.0 * BUTTON_HEIGHT + ui.spacing().item_spacing.x;
+        let buttons = 3.0 * BUTTON_HEIGHT + 2.0 * ui.spacing().item_spacing.x;
         ui.horizontal_top(|ui| {
             glow_swatch(ui, look.as_ref(), HEADER_SWATCH);
             ui.add_space(4.0);
@@ -1782,6 +1783,22 @@ impl LightingTab {
                     .clicked()
                 {
                     self.dialog = Some(LightDialog::edit(light, server.clone()));
+                }
+                let add = t!("lighting-add-key");
+                if ui
+                    .add_enabled(
+                        lighting.key(light.id, frame).is_none(),
+                        ToolButton::icon(Icon::Keyframe, add.clone()),
+                    )
+                    .on_hover_text(keymap::hint(
+                        ui.ctx(),
+                        Command::LightingAddKey,
+                        format!("{add}\n{}", t!("lighting-add-key-hint")),
+                    ))
+                    .on_disabled_hover_text(t!("lighting-add-key-keyed"))
+                    .clicked()
+                {
+                    changes.push(self.new_key(light, lighting));
                 }
             });
         });
@@ -1827,7 +1844,7 @@ impl LightingTab {
             .and_then(|frame| lighting.key(light.id, frame))
             .copied();
         let Some(key) = selected else {
-            self.playhead_details(ui, light, lighting, changes);
+            self.playhead_details(ui, light, lighting);
             return;
         };
 
@@ -1904,7 +1921,6 @@ impl LightingTab {
         ui: &mut egui::Ui,
         light: &Light,
         lighting: &ShotLighting,
-        changes: &mut Vec<Change>,
     ) {
         let abilities = light.abilities();
         let frame = self.playhead_frame();
@@ -1926,31 +1942,6 @@ impl LightingTab {
         look_card(ui, |ui| {
             look_fields(ui, &mut edited, abilities, !self.presets_hidden);
         });
-        ui.add_space(8.0);
-        let hint = if keyed.is_some() {
-            t!("lighting-key-unselected-hint")
-        } else if lighting.keys(light.id).is_empty() {
-            t!("lighting-no-keys-hint")
-        } else {
-            t!("lighting-key-hint")
-        };
-        ui.label(dim(hint).size(12.0));
-        ui.add_space(12.0);
-        let button = ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key"))
-            .min_width(ui.available_width());
-        if keyed.is_none()
-            && ui
-                .add(button)
-                .on_hover_text(keymap::hint(
-                    ui.ctx(),
-                    Command::LightingAddKey,
-                    t!("lighting-add-key-hint"),
-                ))
-                .clicked()
-        {
-            changes.push(self.new_key(light, lighting));
-        }
-
         // The fade the playhead is in, held on the key it leaves.
         if let Some(gap) = gap_at(lighting, light.id, frame) {
             ui.add_space(16.0);
