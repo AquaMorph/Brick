@@ -4,10 +4,27 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
     groups:
-      cargo:
+      # egui's crates are released together and must move together.
+      egui:
+        patterns: ["eframe", "egui", "egui*", "epaint*", "emath", "ecolor"]
+      # Patch releases rarely break anything, so they come in one pull
+      # request. Anything bigger gets its own, so a breaking release cannot
+      # hold the others back.
+      patches:
         patterns: ["*"]
+        update-types: ["patch"]
