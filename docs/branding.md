@@ -25,6 +25,33 @@ The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/br
 - Don't stretch, rotate, or redraw it, or move its face or buttons.
 - Below 32 pixels, use the app icon rather than a logo file on a busy background.
 
+## Wordmark
+
+The name is written "Brick", with a capital B, in Fredoka Medium. It goes beside or below Buddy as a lockup, or stands on its own where Buddy is already shown nearby.
+
+![The wordmark and the lockups of Buddy and the wordmark](branding/wordmark-overview.svg)
+
+| Form | Light backgrounds | Dark backgrounds |
+|---|---|---|
+| Horizontal lockup | [two color](branding/lockup-horizontal-two-color.svg), [one color](branding/lockup-horizontal-one-color.svg) | [two color](branding/lockup-horizontal-two-color-on-dark.svg), [one color](branding/lockup-horizontal-one-color-on-dark.svg) |
+| Stacked lockup | [two color](branding/lockup-stacked-two-color.svg), [one color](branding/lockup-stacked-one-color.svg) | [two color](branding/lockup-stacked-two-color-on-dark.svg), [one color](branding/lockup-stacked-one-color-on-dark.svg) |
+| Wordmark | [brick red](branding/wordmark.svg), [ink](branding/wordmark-one-color.svg) | [light gray](branding/wordmark-on-dark.svg) |
+
+The horizontal lockup is the default, for headers and anywhere wide. The stacked lockup is for square spaces such as a splash screen or a social media avatar. In the horizontal lockup, the wordmark's capitals run from the top of Buddy's lid to the bottom of the box, so the name is exactly as tall as the box, with the handle above and the feet below. The gap between them is about a sixth of Buddy's width. In the stacked lockup, Buddy stands on the name: its feet sit just above the capitals, which are a little over half of Buddy's height, and the middle of the box's front face is over the middle of the name, so Buddy looks centered even though its side makes it wider on the right. Use the files rather than setting the pieces again.
+
+The wordmark is brick red on light backgrounds and light gray on dark ones, never brick red on dark, where it is too faint to read. One color lockups use ink or light gray for both Buddy and the name.
+
+## Typography
+
+| Use | Typeface |
+|---|---|
+| Wordmark and branding headlines | [Fredoka](https://fonts.google.com/specimen/Fredoka), Medium (500) |
+| The program's interface | egui's default fonts, Ubuntu Light and Hack, with Ubuntu Bold for bold text |
+
+Fredoka is a rounded sans serif whose soft ends echo Buddy's rounded corners. It is licensed under the SIL Open Font License, so it can be used and shipped freely. In the logo files the wordmark is set as outlines, so they look the same without Fredoka installed. For other branding, such as a website or a release banner, Fredoka Medium can be used for headlines, with body text in a plain sans serif.
+
+Fredoka is for branding only. The interface keeps its own fonts so it stays calm and readable (U1).
+
 ## Color Palette
 
 | Color | Hex | RGB | Use |
