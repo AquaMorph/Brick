@@ -1115,10 +1115,6 @@ lighting-fade-graph-hint = How far the light has gone from this key to the next 
 lighting-fade-handle-hint = The curve's handle { $handle }, from 0 to 1
 lighting-fade-reverse = Reverse
 lighting-fade-reverse-hint = Turn the fade around, so it leaves the key as it arrived at the next
-lighting-fade-frames = { $frames ->
-    [one] 1 frame
-   *[other] { $frames } frames
-}
 lighting-fade-menu = Fade
 lighting-fade-menu-hint = Set how the selected keys fade to their next ones
 lighting-fade-menu-disabled = Select keys on the timeline first
@@ -1136,7 +1132,6 @@ lighting-paste-keys-hint = Paste the keys last copied, from the frame clicked. C
 lighting-add-key-here = Add Key on Frame { $frame }
 lighting-select-light-keys = Select All Keys of This Light
 lighting-fade-last = The last key: the light stays like this to the end of the shot.
-lighting-fade-end = End
 lighting-remove-key = Remove Key
 lighting-remove-key-hint = Take the key off the light
 lighting-preset-custom = Custom

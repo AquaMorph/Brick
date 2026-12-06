@@ -5,8 +5,7 @@
 //! whites, and gels that warm or cool it, and the timing curve of its fade.
 
 use eframe::egui::{
-    self, Align, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, TextStyle,
-    Vec2,
+    self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Vec2,
 };
 
 use crate::direct::dim;
@@ -70,8 +69,6 @@ pub const FIELD_GAP: f32 = 12.0;
 const RAIL_HEIGHT: f32 = 10.0;
 /// How many bands a colored rail is drawn in.
 const RAIL_BANDS: usize = 48;
-/// Height of the strip showing a fade to the next key.
-const FADE_HEIGHT: f32 = 26.0;
 /// Height of the fade's curve graph.
 const GRAPH_HEIGHT: f32 = 150.0;
 /// Space between the graph's edge and its curve, so handles at its corners
@@ -1021,8 +1018,8 @@ struct GraphDrag(Option<usize>);
 /// How a key fades to the next (LT7): the fades offered by name as buttons
 /// drawing their curves, the curve's graph with its two handles to bend it
 /// into one of the user's own and a dot on each frame between the keys,
-/// its handles typed, a button reversing it, and a strip of how the light
-/// looks along the way. Returns whether `fade` changed.
+/// and its handles typed with a button reversing it. Returns whether
+/// `fade` changed.
 pub fn fade_editor(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&Key>) -> bool {
     let before = *fade;
     fade_buttons(ui, fade);
@@ -1074,8 +1071,6 @@ pub fn fade_editor(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&
             *fade = Fade::from_ease(Ease::new(x1, y1, x2, y2));
         }
     }
-    ui.add_space(8.0);
-    fade_strip(ui, key, *fade, next);
     *fade != before
 }
 
@@ -1264,71 +1259,6 @@ fn fade_graph(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&Key>)
         );
     }
     response.on_hover_text(t!("lighting-fade-graph-hint"));
-}
-
-/// A strip showing how the light goes from `key` to `next` with `fade`:
-/// the light's color at each moment between them, with its intensity traced
-/// over it, and the two keys' frames at its ends. Without a next key the
-/// light stays as the key, so the strip is the key's look all the way.
-fn fade_strip(ui: &mut egui::Ui, key: &Key, fade: Fade, next: Option<&Key>) {
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), FADE_HEIGHT), Sense::hover());
-    let look_at = |t: f32| match next {
-        Some(next) => key.look.mix(&next.look, fade.progress(t)),
-        None => key.look,
-    };
-    let painter = ui.painter_at(rect.expand(1.0));
-    let mut mesh = egui::Mesh::default();
-    let mut trace = Vec::with_capacity(RAIL_BANDS + 1);
-    let room = rect.shrink2(Vec2::new(0.0, 4.0));
-    for band in 0..=RAIL_BANDS {
-        let t = band as f32 / RAIL_BANDS as f32;
-        let x = egui::lerp(rect.left()..=rect.right(), t);
-        let look = look_at(t);
-        let color = color32(look.shown());
-        let top = mesh.vertices.len() as u32;
-        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
-        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
-        if band > 0 {
-            mesh.add_triangle(top - 2, top - 1, top);
-            mesh.add_triangle(top - 1, top, top + 1);
-        }
-        trace.push(Pos2::new(
-            x,
-            egui::lerp(room.bottom()..=room.top(), look.level()),
-        ));
-    }
-    painter.add(Shape::mesh(mesh));
-    // A dark line under a light one, so the trace shows on any color.
-    painter.add(Shape::line(
-        trace.clone(),
-        Stroke::new(3.0, Color32::from_black_alpha(140)),
-    ));
-    painter.add(Shape::line(
-        trace,
-        Stroke::new(1.5, Color32::from_white_alpha(230)),
-    ));
-    painter.rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0, theme::border()),
-        egui::StrokeKind::Outside,
-    );
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.label(dim(t!("audio-frame", frame = key.frame)).size(11.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let end = next.map_or_else(
-                || t!("lighting-fade-end"),
-                |next| t!("audio-frame", frame = next.frame),
-            );
-            ui.label(dim(end).size(11.0));
-            if let Some(next) = next {
-                let frames = next.frame - key.frame;
-                ui.label(RichText::new(t!("lighting-fade-frames", frames = frames)).size(11.0));
-            }
-        });
-    });
 }
 
 #[cfg(test)]

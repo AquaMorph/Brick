@@ -1790,12 +1790,10 @@ impl LightingTab {
         details_card(ui, |ui| {
             let shown = edited;
             fade_editor(ui, &mut edited.fade, &shown, next.as_ref());
-            ui.add_space(8.0);
-            let note = match next {
-                Some(_) => fade_label(edited.fade).1,
-                None => t!("lighting-fade-last"),
-            };
-            ui.label(dim(note).size(12.0));
+            if next.is_none() {
+                ui.add_space(8.0);
+                ui.label(dim(t!("lighting-fade-last")).size(12.0));
+            }
         });
 
         // Never onto another of the light's keys.
