@@ -8,9 +8,9 @@ mod output;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use decode::decode;
 #[cfg(test)]
 pub(crate) use decode::tests::wav;
+pub use decode::{decode, decode_video};
 pub use output::{Player, Segment};
 
 /// The sample rate every sound is decoded to, mixed at, and played at.

@@ -308,7 +308,11 @@ impl ShotMedia {
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
             thread::spawn(move || {
-                let result = audio::decode(&path).map(Arc::new);
+                let result = match &sound {
+                    SoundKey::Clip(_) => audio::decode(&path),
+                    SoundKey::Reference(_) => audio::decode_video(&path),
+                };
+                let result = result.map(Arc::new);
                 let _ = sender.send(Done::Sound {
                     shot: key,
                     key: sound,

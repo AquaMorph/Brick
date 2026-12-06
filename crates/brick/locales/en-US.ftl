@@ -990,6 +990,7 @@ audio-solo = Solo
 audio-solo-hint = Solo: hear only the soloed sounds, while on the Audio tab
 audio-header-hint = Click to select it. Drag its bottom edge to make every lane taller or shorter, or double click the edge to reset
 audio-reference-silent = Its audio cannot be heard: { $error }
+audio-reference-no-sound = The video has no sound.
 audio-remove = Remove from shot
 audio-remove-reference = Remove reference video
 audio-remove-hint = Take it off the shot. Its file goes to the project trash

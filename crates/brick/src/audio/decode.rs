@@ -19,33 +19,65 @@ use super::{MAX_LENGTH, RATE, Sound};
 /// [`MAX_LENGTH`] is read. The error says why the file cannot be read, ready
 /// to show.
 pub fn decode(path: &Path) -> Result<Sound, String> {
-    let file = File::open(path).map_err(|e| t!("audio-unreadable", error = e.to_string()))?;
+    read(path).map_err(|failure| match failure {
+        Failure::NoTrack => t!("audio-no-track"),
+        Failure::Empty => t!("audio-silent"),
+        Failure::Unreadable(e) => e,
+    })
+}
+
+/// Reads the audio of the video at `path` as [`decode`] does. A video
+/// without sound is no error: its sound is empty.
+pub fn decode_video(path: &Path) -> Result<Sound, String> {
+    match read(path) {
+        Ok(sound) => Ok(sound),
+        Err(Failure::NoTrack | Failure::Empty) => Ok(Sound::default()),
+        Err(Failure::Unreadable(e)) => Err(e),
+    }
+}
+
+/// Why a file's audio is not read.
+enum Failure {
+    /// It has no audio track.
+    NoTrack,
+    /// Its audio track has no samples.
+    Empty,
+    /// It cannot be read, said ready to show.
+    Unreadable(String),
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Failure::Unreadable(unreadable(error))
+    }
+}
+
+fn read(path: &Path) -> Result<Sound, Failure> {
+    let file = File::open(path)
+        .map_err(|e| Failure::Unreadable(t!("audio-unreadable", error = e.to_string())))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(extension);
     }
-    let mut format = symphonia::default::get_probe()
-        .probe(
-            &hint,
-            stream,
-            FormatOptions::default(),
-            MetadataOptions::default(),
-        )
-        .map_err(unreadable)?;
+    let mut format = symphonia::default::get_probe().probe(
+        &hint,
+        stream,
+        FormatOptions::default(),
+        MetadataOptions::default(),
+    )?;
     let track = format
         .default_track(TrackType::Audio)
-        .ok_or_else(|| t!("audio-no-track"))?;
+        .ok_or(Failure::NoTrack)?;
     let track_id = track.id;
     let params = track
         .codec_params
         .as_ref()
         .and_then(|p| p.audio())
-        .ok_or_else(|| t!("audio-no-track"))?
+        .ok_or(Failure::NoTrack)?
         .clone();
     let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(&params, &AudioDecoderOptions::default())
-        .map_err(unreadable)?;
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
     let mut rate = params.sample_rate.unwrap_or(RATE);
     // Left and right at the file's sample rate, interleaved.
@@ -57,7 +89,7 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
             Ok(None) | Err(Error::ResetRequired) => break,
             // A file cut short keeps what was read of it.
             Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(unreadable(e)),
+            Err(e) => return Err(e.into()),
         };
         if packet.track_id != track_id {
             continue;
@@ -66,7 +98,7 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
             Ok(decoded) => decoded,
             // A damaged packet is skipped, as players do.
             Err(Error::DecodeError(_)) => continue,
-            Err(e) => return Err(unreadable(e)),
+            Err(e) => return Err(e.into()),
         };
         rate = decoded.spec().rate();
         let channels = decoded.spec().channels().count().max(1);
@@ -82,7 +114,7 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
         }
     }
     if stereo.is_empty() {
-        return Err(t!("audio-silent"));
+        return Err(Failure::Empty);
     }
     Ok(Sound::from_stereo(&resample(&stereo, rate)))
 }
@@ -173,6 +205,19 @@ pub(crate) mod tests {
         std::fs::write(&path, b"not a sound").unwrap();
         assert!(decode(&path).is_err());
         assert!(decode(&dir.path().join("missing.wav")).is_err());
+    }
+
+    #[test]
+    fn a_video_without_sound_is_silent_not_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.wav");
+        std::fs::write(&path, wav(RATE, 2, &[])).unwrap();
+        assert_eq!(decode(&path).unwrap_err(), t!("audio-silent"));
+        assert_eq!(decode_video(&path).unwrap().frames(), 0);
+        // One that cannot be read at all still says why.
+        let path = dir.path().join("notes.mp4");
+        std::fs::write(&path, b"not a video").unwrap();
+        assert!(decode_video(&path).is_err());
     }
 
     #[test]

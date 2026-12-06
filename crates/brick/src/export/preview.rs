@@ -1021,6 +1021,8 @@ struct Placed {
     volume: u16,
     /// Where its shot's take ends, in frames at [`audio::RATE`].
     cut: i64,
+    /// Whether it is a reference video, which may have no sound.
+    video: bool,
 }
 
 /// Where each shot's sounds are heard in what `plan` exports: each shot's
@@ -1046,6 +1048,7 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
                 offset: at(clip.frame),
                 volume: clip.volume,
                 cut,
+                video: false,
             });
         }
         if let Some(reference) = audio.reference.as_ref().filter(|r| r.audio) {
@@ -1054,6 +1057,7 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
                 offset: at(reference.frame),
                 volume: reference.volume,
                 cut,
+                video: true,
             });
         }
     }
@@ -1148,10 +1152,16 @@ impl FilmAudio {
             }
             self.sounds.insert(sound.path.clone(), media::Slot::Loading);
             let path = sound.path.clone();
+            let video = sound.video;
             let sender = self.sender.clone();
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let result = audio::decode(&path).map(Arc::new);
+                let result = if video {
+                    audio::decode_video(&path)
+                } else {
+                    audio::decode(&path)
+                };
+                let result = result.map(Arc::new);
                 let _ = sender.send(Done::Sound(path, result));
                 ctx.request_repaint();
             });
@@ -1381,6 +1391,7 @@ mod tests {
                 offset: second_at(24 + 2),
                 volume: 50,
                 cut: second_at(36),
+                video: false,
             }]
         );
         // Muted sounds are not heard (AU5).

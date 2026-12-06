@@ -1303,6 +1303,9 @@ impl AudioTab {
                         volume_field(ui, &mut edited.volume, edited.audio);
                     });
                 match media.sound(&key) {
+                    Some(Slot::Ready(sound)) if sound.frames() == 0 => {
+                        ui.label(dim(t!("audio-reference-no-sound")));
+                    }
                     Some(Slot::Failed(e)) => {
                         ui.label(dim(t!("audio-reference-silent", error = e.clone())));
                     }
@@ -2151,6 +2154,7 @@ fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
             _ => media
                 .sound(&SoundKey::Reference(reference.file.clone()))
                 .and_then(Slot::ready)
+                .filter(|s| s.frames() > 0)
                 .map(|s| frames_of(s.frames() as u64, fps)),
         };
         lanes.push((Item::Reference, reference.frame, len));
