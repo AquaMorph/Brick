@@ -1095,6 +1095,7 @@ lighting-saturation = Saturation
 lighting-saturation-hint = How deep the color is, from white to the pure hue
 lighting-hex-hint = The color as #RRGGBB hex
 lighting-rgb-hint = Red, green, and blue, from 0 to 255
+lighting-color-gel-hint = { $gel }, Lee { $number }, { $hex }
 lighting-fade = Fade
 lighting-fade-span = Frame { $from } → { $to }
 lighting-fade-each = From each key to the next

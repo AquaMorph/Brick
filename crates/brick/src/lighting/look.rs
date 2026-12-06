@@ -14,22 +14,26 @@ use crate::project::{
 };
 use crate::theme;
 
-/// Colors offered for a light, as gels are: white, then the colors around
-/// the wheel and a few tints (LT7).
-pub const SWATCHES: [Rgb; 12] = [
-    Rgb([255, 255, 255]),
-    Rgb([255, 40, 30]),
-    Rgb([255, 140, 20]),
-    Rgb([255, 200, 120]),
-    Rgb([255, 220, 60]),
-    Rgb([60, 220, 80]),
-    Rgb([40, 230, 200]),
-    Rgb([40, 200, 255]),
-    Rgb([40, 70, 255]),
-    Rgb([150, 90, 255]),
-    Rgb([210, 50, 255]),
-    Rgb([255, 80, 160]),
+/// Color gels offered for a light, by their usual names and Lee numbers,
+/// each as near as the light can show it: Clear, then around the wheel
+/// (LT7).
+pub const SWATCHES: [(Rgb, u16, &str); 12] = [
+    (Rgb([255, 255, 255]), 130, "Clear"),
+    (Rgb([230, 20, 30]), 106, "Primary Red"),
+    (Rgb([255, 120, 10]), 105, "Orange"),
+    (Rgb([255, 170, 110]), 147, "Apricot"),
+    (Rgb([255, 220, 40]), 101, "Yellow"),
+    (Rgb([20, 170, 40]), 139, "Primary Green"),
+    (Rgb([0, 170, 150]), 116, "Medium Blue-Green"),
+    (Rgb([0, 190, 200]), 115, "Peacock Blue"),
+    (Rgb([0, 90, 220]), 132, "Medium Blue"),
+    (Rgb([50, 0, 160]), 181, "Congo Blue"),
+    (Rgb([170, 40, 170]), 126, "Mauve"),
+    (Rgb([255, 40, 150]), 128, "Bright Pink"),
 ];
+
+/// How many of the swatches go on each row of tiles.
+const SWATCH_ROW: usize = 6;
 
 /// Whites offered by name, as a gaffer calls them, in kelvin (LT7).
 const WHITES: [(u32, fn() -> String); 8] = [
@@ -331,10 +335,13 @@ fn tile_strip<T: Copy>(
         let title = (!tile.title.is_empty())
             .then(|| fit(&[&tile.title], FontId::proportional(11.5)))
             .flatten();
-        let value = fit(
-            &[&tile.values[0], &tile.values[1]],
-            FontId::proportional(13.5),
-        );
+        let values: Vec<&str> = tile
+            .values
+            .iter()
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+            .collect();
+        let value = fit(&values, FontId::proportional(13.5));
         let heights =
             title.as_ref().map_or(0.0, |g| g.size().y) + value.as_ref().map_or(0.0, |g| g.size().y);
         let mut y = rect.center().y - heights / 2.0;
@@ -598,7 +605,7 @@ fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
     if white {
         white_field(ui, color, abilities, presets);
     } else {
-        rgb_field(ui, color);
+        rgb_field(ui, color, presets);
     }
 }
 
@@ -753,13 +760,12 @@ fn white_label(kelvin: u32) -> String {
 }
 
 /// A color: by hue and saturation on rails painted with them, typed as hex
-/// or as red, green, and blue, or picked from the swatches (LT7). Its hue
-/// is kept while it is white, so turning its saturation back up returns
-/// to it.
-fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>) {
+/// or as red, green, and blue, or picked from the gels (LT7). Its hue is
+/// kept while it is white, so turning its saturation back up returns to it.
+fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>, presets: bool) {
     let current = match color {
         Some(Color::Rgb(rgb)) => *rgb,
-        _ => SWATCHES[0],
+        _ => SWATCHES[0].0,
     };
     let mut rgb = current;
     let id = ui.scope_id().with("lighting_hue");
@@ -881,36 +887,33 @@ fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>) {
         }
     });
 
-    ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-        let side = ((ui.available_width() - 5.0 * 4.0) / 6.0).clamp(18.0, 30.0);
-        for swatch in SWATCHES {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
-            let chosen = rgb == swatch;
-            ui.painter().rect_filled(
-                rect.shrink(3.0),
-                0.0,
-                color32(swatch.0.map(|c| f32::from(c) / 255.0)),
-            );
-            let stroke = if chosen {
-                Stroke::new(2.0, theme::text())
-            } else if response.hovered() {
-                Stroke::new(1.0, theme::text_dim())
-            } else {
-                Stroke::new(1.0, theme::border())
-            };
-            ui.painter()
-                .rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(hex(swatch))
-                .clicked()
-            {
+    if presets {
+        let swatches: Vec<Tile<Rgb>> = SWATCHES
+            .into_iter()
+            .map(|(swatch, number, name)| Tile {
+                fill: color32(swatch.0.map(|c| f32::from(c) / 255.0)),
+                title: name.to_owned(),
+                values: [format!("L{number}"), String::new()],
+                on: rgb == swatch,
+                enabled: true,
+                hint: t!(
+                    "lighting-color-gel-hint",
+                    gel = name,
+                    number = number,
+                    hex = hex(swatch)
+                ),
+                value: swatch,
+            })
+            .collect();
+        ui.add_space(FIELD_GAP);
+        ui.label(dim(t!("lighting-gel")).size(11.0));
+        ui.add_space(2.0);
+        for (row, tiles) in swatches.chunks(SWATCH_ROW).enumerate() {
+            if let Some(swatch) = tile_strip(ui, &format!("swatches{row}"), tiles, None) {
                 rgb = swatch;
             }
         }
-    });
+    }
 
     // The hue kept for the color as it now is.
     let kept = if rgb == current || (hue, saturation) != before {
