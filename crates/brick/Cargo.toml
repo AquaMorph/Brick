@@ -88,7 +88,7 @@ pulseaudio = "0.3.2"
 # that is not LGPL, so OpenH264 is built from its BSD licensed source.
 openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
 re_mp4 = "0.6.0"
-zbus = "5.13.2"
+zbus = "6.6.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 brick-mediafoundation = { path = "../brick-mediafoundation" }
