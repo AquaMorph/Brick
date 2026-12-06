@@ -104,8 +104,7 @@ mod sys {
 mod sys {
     use std::collections::HashMap;
 
-    use zbus::blocking::Connection;
-    use zbus::zvariant::{OwnedObjectPath, Value};
+    use zbus::{Connection, OwnedObjectPath, Variant, block_on};
 
     const PORTAL: &str = "org.freedesktop.portal.Desktop";
     const SCREEN_SAVER: &str = "org.freedesktop.ScreenSaver";
@@ -113,6 +112,9 @@ mod sys {
     /// screen and suspends the computer.
     const IDLE: u32 = 8;
 
+    /// zbus has no blocking API, so each call runs on the keep-awake
+    /// thread in a [`block_on`] of its own. The connection only has to stay
+    /// open in between, which needs no runtime driving it.
     pub enum Inhibitor {
         Portal(Connection, OwnedObjectPath),
         ScreenSaver(Connection, u32),
@@ -120,31 +122,40 @@ mod sys {
 
     impl super::Hold for Inhibitor {
         fn acquire(reason: &str) -> Result<Self, String> {
-            let conn = Connection::session().map_err(|e| e.to_string())?;
-            let options = HashMap::from([("reason", Value::from(reason))]);
-            let portal = conn
-                .call_method(
-                    Some(PORTAL),
-                    "/org/freedesktop/portal/desktop",
-                    Some("org.freedesktop.portal.Inhibit"),
-                    "Inhibit",
-                    &("", IDLE, options),
-                )
-                .and_then(|reply| reply.body().deserialize::<OwnedObjectPath>());
-            match portal {
-                Ok(handle) => Ok(Inhibitor::Portal(conn, handle)),
-                Err(portal) => conn
+            block_on(async {
+                let conn = Connection::session().await.map_err(|e| e.to_string())?;
+                let options = HashMap::from([("reason", Variant::from(reason))]);
+                let portal = match conn
                     .call_method(
-                        Some(SCREEN_SAVER),
-                        "/org/freedesktop/ScreenSaver",
-                        Some(SCREEN_SAVER),
+                        Some(PORTAL),
+                        "/org/freedesktop/portal/desktop",
+                        Some("org.freedesktop.portal.Inhibit"),
                         "Inhibit",
-                        &("Brick", reason),
+                        &("", IDLE, options),
                     )
-                    .and_then(|reply| reply.body().deserialize::<u32>())
-                    .map(|cookie| Inhibitor::ScreenSaver(conn, cookie))
-                    .map_err(|_| portal.to_string()),
-            }
+                    .await
+                {
+                    Ok(reply) => reply.body().deserialize::<OwnedObjectPath>(),
+                    Err(e) => Err(e),
+                };
+                match portal {
+                    Ok(handle) => Ok(Inhibitor::Portal(conn, handle)),
+                    Err(portal) => match conn
+                        .call_method(
+                            Some(SCREEN_SAVER),
+                            "/org/freedesktop/ScreenSaver",
+                            Some(SCREEN_SAVER),
+                            "Inhibit",
+                            &("Brick", reason),
+                        )
+                        .await
+                        .and_then(|reply| reply.body().deserialize::<u32>())
+                    {
+                        Ok(cookie) => Ok(Inhibitor::ScreenSaver(conn, cookie)),
+                        Err(_) => Err(portal.to_string()),
+                    },
+                }
+            })
         }
     }
 
@@ -152,22 +163,30 @@ mod sys {
         /// Both are also released when the connection closes, so a failure
         /// here leaves nothing behind once the program quits.
         fn drop(&mut self) {
-            let _ = match self {
-                Inhibitor::Portal(conn, handle) => conn.call_method(
-                    Some(PORTAL),
-                    handle.as_str(),
-                    Some("org.freedesktop.portal.Request"),
-                    "Close",
-                    &(),
-                ),
-                Inhibitor::ScreenSaver(conn, cookie) => conn.call_method(
-                    Some(SCREEN_SAVER),
-                    "/org/freedesktop/ScreenSaver",
-                    Some(SCREEN_SAVER),
-                    "UnInhibit",
-                    &(*cookie,),
-                ),
-            };
+            let _ = block_on(async {
+                match self {
+                    Inhibitor::Portal(conn, handle) => {
+                        conn.call_method(
+                            Some(PORTAL),
+                            handle.as_str(),
+                            Some("org.freedesktop.portal.Request"),
+                            "Close",
+                            &(),
+                        )
+                        .await
+                    }
+                    Inhibitor::ScreenSaver(conn, cookie) => {
+                        conn.call_method(
+                            Some(SCREEN_SAVER),
+                            "/org/freedesktop/ScreenSaver",
+                            Some(SCREEN_SAVER),
+                            "UnInhibit",
+                            &(*cookie,),
+                        )
+                        .await
+                    }
+                }
+            });
         }
     }
 }
