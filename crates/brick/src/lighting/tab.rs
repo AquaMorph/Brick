@@ -1610,17 +1610,6 @@ impl LightingTab {
                 );
             }
         }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label(dim(t!("audio-frame", frame = self.playhead + 1)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(dim(if self.follow {
-                    t!("lighting-following")
-                } else {
-                    t!("lighting-not-following")
-                }));
-            });
-        });
     }
 
     /// The selected light: a swatch glowing as it looks at the playhead, its
