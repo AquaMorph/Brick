@@ -9,7 +9,6 @@ use eframe::egui::{
     Vec2,
 };
 
-use crate::controls::{Icon, ToolButton};
 use crate::direct::dim;
 use crate::project::{
     Abilities, Color, Ease, Fade, KELVINS, Key, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv,
@@ -385,11 +384,14 @@ fn ink_on(fill: Color32) -> Color32 {
 
 /// The fields of a look: its intensity and its color as the light can show
 /// them (LT6, LT7).
-pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities) {
-    intensity_field(ui, look, abilities.dims);
+///
+/// With `presets` false, the stops, whites, and gels are left out, for a
+/// shorter card.
+pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities, presets: bool) {
+    intensity_field(ui, look, abilities.dims, presets);
     if abilities.color || abilities.kelvin.is_some() {
         ui.add_space(FIELD_GAP);
-        color_field(ui, &mut look.color, abilities);
+        color_field(ui, &mut look.color, abilities, presets);
     }
     *look = look.clamped();
 }
@@ -398,7 +400,7 @@ pub fn look_fields(ui: &mut egui::Ui, look: &mut Look, abilities: Abilities) {
 /// look's color at full, back to 100% on a double click, or opened and
 /// closed by stops; On and Off for a light that
 /// does not dim (LT7).
-fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
+fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool, presets: bool) {
     if !dims {
         field_line(ui, &t!("lighting-intensity"), |ui| {
             let mut on = look.intensity > 0.0;
@@ -446,6 +448,9 @@ fn intensity_field(ui: &mut egui::Ui, look: &mut Look, dims: bool) {
     );
     if response.double_clicked() {
         look.intensity = MAX_INTENSITY;
+    }
+    if !presets {
+        return;
     }
     // Stops as a ladder of tiles to either side of the light as it is
     // now, each painted the light at the intensity it gives, as the whites
@@ -573,7 +578,7 @@ pub fn gelled(kelvin: u32, mireds: i32, [warm, cool]: [u32; 2]) -> u32 {
 /// A look's color, as the light can show it: a white of a color
 /// temperature, or a color, with toggles between the two for a light that
 /// has both (LT7).
-fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities) {
+fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities, presets: bool) {
     if abilities.color && abilities.kelvin.is_some() {
         let mut white = matches!(color, Some(Color::Kelvin(_)));
         let options = [(true, t!("lighting-white")), (false, t!("lighting-color"))];
@@ -600,7 +605,7 @@ fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
         matches!(color, Some(Color::Kelvin(_)))
     };
     if white {
-        white_field(ui, color, abilities);
+        white_field(ui, color, abilities, presets);
     } else {
         rgb_field(ui, color);
     }
@@ -633,7 +638,7 @@ fn nearest_white(rgb: Rgb, abilities: Abilities) -> u32 {
 
 /// A white: its color temperature typed or on a slider across the light's
 /// whites, a white picked by name, or warmed or cooled by a gel (LT7).
-fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities) {
+fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilities, presets: bool) {
     let range @ [warm, cool] = abilities
         .kelvin
         .unwrap_or([*KELVINS.start(), *KELVINS.end()]);
@@ -670,39 +675,7 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
             .on_hover_text(t!("lighting-temperature-hint"))
         },
     );
-    // The whites and gels fold away to a line, for both the tab and the
-    // dialog, and stay folded until they are opened again.
-    let folded_id = egui::Id::unique("lighting-whites-and-gels-folded");
-    let mut folded = ui.data(|d| d.get_temp::<bool>(folded_id).unwrap_or(false));
-    ui.add_space(FIELD_GAP);
-    let mut toggled = false;
-    ui.horizontal(|ui| {
-        ui.label(dim(t!("lighting-whites-and-gels")).size(11.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (icon, name, hint) = if folded {
-                (
-                    Icon::Expand,
-                    t!("lighting-whites-and-gels-show"),
-                    t!("lighting-whites-and-gels-show-hint"),
-                )
-            } else {
-                (
-                    Icon::Collapse,
-                    t!("lighting-whites-and-gels-hide"),
-                    t!("lighting-whites-and-gels-hide-hint"),
-                )
-            };
-            toggled = ui
-                .add(ToolButton::icon(icon, name))
-                .on_hover_text(hint)
-                .clicked();
-        });
-    });
-    if toggled {
-        folded = !folded;
-        ui.data_mut(|d| d.insert_temp(folded_id, folded));
-    }
-    if !folded {
+    if presets {
         white_and_gel_tiles(ui, &mut kelvin, range);
     }
     if kelvin != before || !matches!(color, Some(Color::Kelvin(_))) {
@@ -728,7 +701,7 @@ fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
         })
         .collect();
     if !whites.is_empty() {
-        ui.add_space(2.0);
+        ui.add_space(FIELD_GAP);
         ui.label(dim(t!("lighting-whites")).size(11.0));
         ui.add_space(2.0);
         if let Some(white) = tile_strip(ui, "whites", &whites, None) {

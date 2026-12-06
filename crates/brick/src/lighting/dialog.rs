@@ -627,7 +627,7 @@ impl LightDialog {
                         Layout::top_down(Align::Min),
                         |ui| {
                             ui.set_width(width);
-                            look_fields(ui, &mut self.rest, abilities);
+                            look_fields(ui, &mut self.rest, abilities, true);
                         },
                     );
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {

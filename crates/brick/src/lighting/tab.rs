@@ -267,6 +267,8 @@ pub struct LightingTab {
     dialog: Option<LightDialog>,
     /// A light waiting for its removal to be confirmed (LT2).
     removing: Option<u32>,
+    /// Whether the stops, whites, and gels are left out of the key's card.
+    presets_hidden: bool,
 }
 
 impl Default for LightingTab {
@@ -296,6 +298,7 @@ impl Default for LightingTab {
             follow: Remembered::default().follow,
             dialog: None,
             removing: None,
+            presets_hidden: false,
         }
     }
 }
@@ -1669,6 +1672,30 @@ impl LightingTab {
         });
     }
 
+    /// A toggle beside a key's heading that shows or hides the stops,
+    /// whites, and gels in its card.
+    fn presets_button(&mut self, ui: &mut egui::Ui) {
+        let shown = !self.presets_hidden;
+        let (name, hint) = if shown {
+            (
+                t!("lighting-presets-hide"),
+                t!("lighting-presets-hide-hint"),
+            )
+        } else {
+            (
+                t!("lighting-presets-show"),
+                t!("lighting-presets-show-hint"),
+            )
+        };
+        if ui
+            .add(ToolButton::icon(Icon::Tiles, name.clone()).toggle(shown))
+            .on_hover_text(format!("{name}\n{hint}"))
+            .clicked()
+        {
+            self.presets_hidden = shown;
+        }
+    }
+
     /// The selected key: its frame, intensity, color, and how it fades to
     /// the next, or, without one, how the light looks at the playhead and
     /// how to key it (LT6, LT7).
@@ -1742,13 +1769,14 @@ impl LightingTab {
                     .prefix(format!("{} ", t!("lighting-frame"))),
             )
             .on_hover_text(t!("lighting-frame-hint"));
+            self.presets_button(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.remove_button(ui, vec![(light.id, key.frame)], changes);
             });
         });
         ui.add_space(4.0);
         details_card(ui, |ui| {
-            look_fields(ui, &mut edited.look, abilities);
+            look_fields(ui, &mut edited.look, abilities, !self.presets_hidden);
         });
 
         ui.add_space(16.0);
@@ -1824,6 +1852,8 @@ impl LightingTab {
                 count = keys.len(),
                 lights = lights.len()
             )));
+            ui.add_space(4.0);
+            self.presets_button(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ids = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
                 self.remove_button(ui, ids, changes);
@@ -1842,7 +1872,7 @@ impl LightingTab {
         details_card(ui, |ui| {
             ui.label(dim(t!("lighting-keys-hint")).size(12.0));
             ui.add_space(FIELD_GAP);
-            look_fields(ui, &mut look, abilities);
+            look_fields(ui, &mut look, abilities, !self.presets_hidden);
         });
         ui.add_space(16.0);
         ui.label(section_title(&t!("lighting-fade")));

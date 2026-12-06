@@ -115,6 +115,9 @@ pub enum Icon {
     PreviousKey,
     /// A triangle pointing right to a diamond, for going to the next key.
     NextKey,
+    /// Two rows of tiles, for the stops, whites, and gels of a light's key
+    /// (LT7).
+    Tiles,
 }
 
 impl Icon {
@@ -509,6 +512,14 @@ impl Icon {
                     (0.4, 0.32),
                 ] {
                     painter.line_segment([p(x, -reach), p(x, reach)], thin);
+                }
+            }
+            Icon::Tiles => {
+                for row in [-0.2, 0.2] {
+                    for column in [-0.3, 0.0, 0.3] {
+                        let tile = Rect::from_center_size(p(column, row), Vec2::splat(side * 0.24));
+                        painter.rect_filled(tile, side * 0.03, color);
+                    }
                 }
             }
             Icon::Eye | Icon::EyeClosed => {
