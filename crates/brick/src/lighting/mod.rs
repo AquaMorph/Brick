@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::project::{Light, Look, Output, Project, ShotLighting};
 
-pub use tab::{DETAILS_WIDTHS, LightingTab, Remembered};
+pub use tab::{DETAILS_WIDTHS, LANE_HEIGHTS, LightingTab, Remembered};
 
 use dmx::{DmxSender, DmxSettings, Universe};
 use home_assistant::{HomeAssistantSender, HomeAssistantSettings, Server};

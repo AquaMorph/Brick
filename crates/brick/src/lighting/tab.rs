@@ -40,8 +40,13 @@ use super::look::{
 /// Height of the ruler over the lanes, as the Audio tab's.
 const RULER_HEIGHT: f32 = 34.0;
 
-/// Height of a light's lane.
-const LANE_HEIGHT: f32 = 64.0;
+/// The heights a light's lane can take, room for its header's name and
+/// look at the least (LT8).
+pub const LANE_HEIGHTS: RangeInclusive<u16> = 48..=200;
+
+/// Height of the edge at the bottom of a light's header that is dragged to
+/// resize the lanes (LT8).
+const RESIZE_EDGE: f32 = 6.0;
 
 /// Space between lanes.
 const LANE_GAP: f32 = 6.0;
@@ -90,6 +95,8 @@ const CLIPBOARD_HEADER: &str = "# Brick lighting keys";
 pub struct Remembered {
     /// The width of the details, within [`DETAILS_WIDTHS`].
     pub details_width: u16,
+    /// The height of the lanes, within [`LANE_HEIGHTS`].
+    pub lane_height: u16,
     /// Whether the lights follow the playhead.
     pub follow: bool,
 }
@@ -98,6 +105,7 @@ impl Default for Remembered {
     fn default() -> Self {
         Self {
             details_width: 340,
+            lane_height: 64,
             follow: true,
         }
     }
@@ -287,6 +295,10 @@ pub struct LightingTab {
     picked: BTreeSet<KeyId>,
     /// Points a frame takes on the timeline.
     zoom: f32,
+    /// The height of the lanes, as remembered or being dragged to.
+    lane_height: f32,
+    /// The height the lanes are being dragged to, until let go (LT8).
+    resizing: Option<f32>,
     drag: Option<Drag>,
     marquee: Option<Marquee>,
     held: Vec<Held>,
@@ -334,6 +346,8 @@ impl Default for LightingTab {
             key: None,
             picked: BTreeSet::new(),
             zoom: DEFAULT_ZOOM,
+            lane_height: f32::from(Remembered::default().lane_height),
+            resizing: None,
             drag: None,
             marquee: None,
             held: Vec::new(),
@@ -652,6 +666,14 @@ impl LightingTab {
                 ..Self::default()
             };
         }
+        // Lanes dragged taller or shorter keep their height once let go
+        // (LT8).
+        if !ui.input(|i| i.pointer.any_down())
+            && let Some(height) = self.resizing.take()
+        {
+            remembered.lane_height = lane_height_of(height);
+        }
+        self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
@@ -2117,7 +2139,7 @@ impl LightingTab {
         }
         let zoom = self.zoom;
         let lights = project.lights();
-        let height = RULER_HEIGHT + LANE_GAP + lights.len() as f32 * (LANE_HEIGHT + LANE_GAP);
+        let height = RULER_HEIGHT + LANE_GAP + lights.len() as f32 * (self.lane_height + LANE_GAP);
         let width = HEADER_WIDTH + reach as f32 * zoom;
 
         theme::scroll_bars(ui);
@@ -2144,11 +2166,12 @@ impl LightingTab {
             let mut marks = Vec::new();
             let mut grabbed = None;
             for light in lights {
-                let lane = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, LANE_HEIGHT));
+                let lane =
+                    Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, self.lane_height));
                 let out = self.light_lane(ui, lane, light, lighting, left, changes);
                 marks.extend(out.marks);
                 grabbed = grabbed.or(out.grabbed);
-                top += LANE_HEIGHT + LANE_GAP;
+                top += self.lane_height + LANE_GAP;
             }
             if let Some((key, origin)) = grabbed {
                 self.start_drag(saved, key, origin);
@@ -2685,6 +2708,7 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         let zoom = self.zoom;
+        let lane_height = self.lane_height;
         let Some(drag) = self.drag.as_mut() else {
             return;
         };
@@ -2699,7 +2723,7 @@ impl LightingTab {
                 }
             }
             let by = (delta.x / zoom).round() as i64;
-            let graph = LANE_HEIGHT - 2.0 * LANE_PADDING;
+            let graph = lane_height - 2.0 * LANE_PADDING;
             let lift = (-delta.y / graph * MAX_INTENSITY).round();
             // Another key's frame is passed over, never landed on.
             if let Some(moved) = shifted(saved, &drag.keys, by, lift, dims) {
@@ -2799,9 +2823,11 @@ impl LightingTab {
         let frame = self.playhead_frame();
         let mut top = lanes_top;
         for light in lights {
-            let row =
-                Rect::from_min_size(Pos2::new(left, top), Vec2::new(HEADER_WIDTH, LANE_HEIGHT));
-            top += LANE_HEIGHT + LANE_GAP;
+            let row = Rect::from_min_size(
+                Pos2::new(left, top),
+                Vec2::new(HEADER_WIDTH, self.lane_height),
+            );
+            top += self.lane_height + LANE_GAP;
             if row.bottom() <= ruler.bottom() {
                 continue;
             }
@@ -2850,8 +2876,13 @@ impl LightingTab {
                 .as_ref()
                 .map_or_else(|| output_short(light), look_summary);
             for (text, y, size, color) in [
-                (light.name.clone(), row.top() + 20.0, 12.5, theme::text()),
-                (summary, row.top() + 40.0, 11.0, theme::text_dim()),
+                (
+                    light.name.clone(),
+                    row.center().y - 10.0,
+                    12.5,
+                    theme::text(),
+                ),
+                (summary, row.center().y + 10.0, 11.0, theme::text_dim()),
             ] {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     text,
@@ -2873,6 +2904,35 @@ impl LightingTab {
                     output_summary(light),
                     t!("lighting-header-hint")
                 ));
+            // Its bottom edge resizes every lane, back to the default on a
+            // double click (LT8).
+            let edge = Rect::from_x_y_ranges(
+                row.x_range(),
+                (row.bottom() - RESIZE_EDGE / 2.0)..=(row.bottom() + RESIZE_EDGE / 2.0),
+            );
+            let edge = ui
+                .interact(
+                    edge,
+                    egui::Id::unique(("lighting_lane_edge", light.id)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+            if edge.double_clicked() {
+                self.resizing = Some(f32::from(Remembered::default().lane_height));
+            } else if edge.dragged() {
+                let height = self.resizing.unwrap_or(self.lane_height) + edge.drag_delta().y;
+                self.resizing = Some(height.clamp(
+                    f32::from(*LANE_HEIGHTS.start()),
+                    f32::from(*LANE_HEIGHTS.end()),
+                ));
+            }
+            if edge.hovered() || edge.dragged() {
+                ui.painter().hline(
+                    row.x_range(),
+                    row.bottom(),
+                    Stroke::new(2.0, theme::brick_hover()),
+                );
+            }
         }
         // The corner beside the ruler.
         let painter = ui.painter();
@@ -3212,10 +3272,26 @@ fn chip(ui: &mut egui::Ui, text: &str) {
         });
 }
 
+/// A lane height dragged to, as saved: whole points within those offered.
+fn lane_height_of(height: f32) -> u16 {
+    // Clamped first, so the cast cannot overflow.
+    height.round().clamp(
+        f32::from(*LANE_HEIGHTS.start()),
+        f32::from(*LANE_HEIGHTS.end()),
+    ) as u16
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::project::{Color, Fixture, Preset};
+
+    #[test]
+    fn lane_heights_are_saved_whole_and_in_range() {
+        assert_eq!(lane_height_of(80.4), 80);
+        assert_eq!(lane_height_of(1.0), *LANE_HEIGHTS.start());
+        assert_eq!(lane_height_of(9000.0), *LANE_HEIGHTS.end());
+    }
 
     fn key(frame: u32, intensity: f32) -> Key {
         Key {

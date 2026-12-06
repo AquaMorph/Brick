@@ -106,6 +106,9 @@ struct SettingsFile {
     /// The width of the Lighting tab's details (LT8).
     #[serde(default = "default_lighting_details_width")]
     lighting_details_width: u16,
+    /// The height of the Lighting tab's lanes (LT8).
+    #[serde(default = "default_lighting_lane_height")]
+    lighting_lane_height: u16,
     /// Whether the lights follow the Lighting tab's playhead (LT8).
     #[serde(default = "default_lights_follow")]
     lights_follow: bool,
@@ -178,6 +181,7 @@ impl Default for SettingsFile {
             audio_details_width: default_audio_details_width(),
             audio_lane_height: default_audio_lane_height(),
             lighting_details_width: default_lighting_details_width(),
+            lighting_lane_height: default_lighting_lane_height(),
             lights_follow: default_lights_follow(),
             project_location: None,
             frame_rate: default_frame_rate(),
@@ -240,6 +244,10 @@ fn default_audio_lane_height() -> u16 {
 
 fn default_lighting_details_width() -> u16 {
     lighting::Remembered::default().details_width
+}
+
+fn default_lighting_lane_height() -> u16 {
+    lighting::Remembered::default().lane_height
 }
 
 fn default_lights_follow() -> bool {
@@ -459,14 +467,18 @@ impl Settings {
         self.save()
     }
 
-    /// What the Lighting tab keeps here: the width of its details, kept
-    /// within those offered, and whether the lights follow its playhead
-    /// (LT8).
+    /// What the Lighting tab keeps here: the width of its details and the
+    /// height of its lanes, kept within those offered, and whether the
+    /// lights follow its playhead (LT8).
     pub fn lighting_tab(&self) -> lighting::Remembered {
         lighting::Remembered {
             details_width: self.file.lighting_details_width.clamp(
                 *lighting::DETAILS_WIDTHS.start(),
                 *lighting::DETAILS_WIDTHS.end(),
+            ),
+            lane_height: self.file.lighting_lane_height.clamp(
+                *lighting::LANE_HEIGHTS.start(),
+                *lighting::LANE_HEIGHTS.end(),
             ),
             follow: self.file.lights_follow,
         }
@@ -477,6 +489,7 @@ impl Settings {
             return Ok(());
         }
         self.file.lighting_details_width = remembered.details_width;
+        self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
         self.save()
     }
@@ -820,6 +833,7 @@ mod tests {
         );
         let tab = lighting::Remembered {
             details_width: 500,
+            lane_height: 120,
             follow: false,
         };
         settings.set_lighting_tab(tab).unwrap();
@@ -838,11 +852,19 @@ mod tests {
         assert!(error.is_none());
         assert_eq!(reloaded.lighting_tab(), tab);
         assert_eq!(reloaded.lighting(), &lighting);
-        std::fs::write(&path, "lighting_details_width = 9000\n").unwrap();
+        std::fs::write(
+            &path,
+            "lighting_details_width = 9000\nlighting_lane_height = 1\n",
+        )
+        .unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(
             reloaded.lighting_tab().details_width,
             *lighting::DETAILS_WIDTHS.end()
+        );
+        assert_eq!(
+            reloaded.lighting_tab().lane_height,
+            *lighting::LANE_HEIGHTS.start()
         );
     }
 
