@@ -150,7 +150,7 @@ impl Difference {
 /// live view frame.
 pub fn subtract(live: &Frame, reference: &egui::ColorImage) -> egui::ColorImage {
     let (width, height) = (live.width as usize, live.height as usize);
-    let [ref_width, ref_height] = reference.size;
+    let [ref_width, ref_height] = reference.resolution();
     if width == 0
         || height == 0
         || ref_width == 0
@@ -163,7 +163,7 @@ pub fn subtract(live: &Frame, reference: &egui::ColorImage) -> egui::ColorImage 
     let columns: Vec<usize> = (0..width).map(|x| x * ref_width / width).collect();
     for (y, row) in live.rgba.chunks_exact(width * 4).take(height).enumerate() {
         let ref_y = y * ref_height / height;
-        let ref_row = &reference.pixels[ref_y * ref_width..(ref_y + 1) * ref_width];
+        let ref_row = &reference.pixels()[ref_y * ref_width..(ref_y + 1) * ref_width];
         for (pixel, &x) in row.as_chunks::<4>().0.iter().zip(&columns) {
             let old = ref_row[x];
             pixels.push(Color32::from_rgb(
@@ -200,8 +200,8 @@ mod tests {
     fn nothing_changed_is_black() {
         let rgb = [[10, 200, 30], [255, 0, 128]];
         let difference = subtract(&frame(2, 1, &rgb), &image([2, 1], &rgb));
-        assert_eq!(difference.size, [2, 1]);
-        assert!(difference.pixels.iter().all(|p| *p == Color32::BLACK));
+        assert_eq!(difference.resolution(), [2, 1]);
+        assert!(difference.pixels().iter().all(|p| *p == Color32::BLACK));
     }
 
     #[test]
@@ -209,9 +209,9 @@ mod tests {
         let live = frame(2, 1, &[[100, 100, 100], [0, 50, 255]]);
         let old = image([2, 1], &[[100, 100, 100], [40, 20, 255]]);
         let difference = subtract(&live, &old);
-        assert_eq!(difference.pixels[0], Color32::BLACK);
+        assert_eq!(difference.pixels()[0], Color32::BLACK);
         // Darker and brighter both show.
-        assert_eq!(difference.pixels[1], Color32::from_rgb(40, 30, 0));
+        assert_eq!(difference.pixels()[1], Color32::from_rgb(40, 30, 0));
     }
 
     #[test]
@@ -220,8 +220,8 @@ mod tests {
         // Left half red, right half black.
         let old = image([2, 1], &[[200, 0, 0], [0, 0, 0]]);
         let difference = subtract(&live, &old);
-        assert_eq!(difference.size, [4, 2]);
-        for row in difference.pixels.chunks(4) {
+        assert_eq!(difference.resolution(), [4, 2]);
+        for row in difference.pixels().chunks(4) {
             assert_eq!(row[0], Color32::BLACK);
             assert_eq!(row[1], Color32::BLACK);
             assert_eq!(row[2], Color32::from_rgb(200, 0, 0));
@@ -233,6 +233,6 @@ mod tests {
     fn an_empty_reference_gives_black() {
         let live = frame(2, 1, &[[1, 2, 3], [4, 5, 6]]);
         let difference = subtract(&live, &egui::ColorImage::filled([0, 0], Color32::BLACK));
-        assert_eq!(difference.size, [2, 1]);
+        assert_eq!(difference.resolution(), [2, 1]);
     }
 }

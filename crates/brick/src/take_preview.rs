@@ -162,7 +162,7 @@ impl TakePreview {
         // A frame that cannot be read leaves the thumbnail blank for its turn
         // rather than stalling playback.
         if let Some(Slot::Ready(texture)) = self.slots.get(&self.frames[index]) {
-            let size = texture.size_vec2();
+            let size = texture.resolution_vec2();
             painter.image(
                 texture.id(),
                 fit(area, size.x / size.y),

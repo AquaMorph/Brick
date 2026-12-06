@@ -635,7 +635,7 @@ fn measure(rgba: &[u8], width: usize, height: usize, guides: &Guides, scope: Sco
 
 fn measure_test(path: &Path, guides: &Guides, scope: Scope) -> Result<Measured, String> {
     let image = images::load(path, TEST_SIDE)?;
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     Ok(measure(image.as_raw(), width, height, guides, scope))
 }
 
@@ -971,9 +971,9 @@ mod tests {
     fn trace_images_put_white_at_the_top() {
         let rgba = picture(&[[255, 255, 255]]);
         let image = trace_image(&trace(&rgba, 1, 1, whole(), false), &[Color32::WHITE]);
-        assert_eq!(image.size, [WAVEFORM_COLUMNS, LEVELS]);
-        assert_eq!(image.pixels[0].a(), 255);
-        assert_eq!(image.pixels[(LEVELS - 1) * WAVEFORM_COLUMNS].a(), 0);
+        assert_eq!(image.resolution(), [WAVEFORM_COLUMNS, LEVELS]);
+        assert_eq!(image.pixels()[0].a(), 255);
+        assert_eq!(image.pixels()[(LEVELS - 1) * WAVEFORM_COLUMNS].a(), 0);
     }
 
     #[test]
