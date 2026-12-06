@@ -15,7 +15,9 @@ permissions:
 jobs:
   regenerate:
     name: Regenerate files
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # Only a run Dependabot starts is given Dependabot secrets. A push by
+    # anyone else, this job's own included, already has its files to hand.
+    if: github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       # A push made with GITHUB_TOKEN does not start CI on the new commit, so
