@@ -144,6 +144,56 @@ struct Held {
     key: Key,
 }
 
+/// Which of a selected key's two fades its details show: the one from the
+/// key before into it, or the one from it to the key after (LT7).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Side {
+    In,
+    #[default]
+    Out,
+}
+
+/// A light's fade from one of its keys to the next: the frames between
+/// them, which the first key's fade carries the light across (LT6).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Gap {
+    light: u32,
+    /// The key the fade leaves, which holds it.
+    from: Key,
+    /// The key the fade arrives at.
+    to: Key,
+}
+
+/// The fade of `light` that `frame` falls in: from its key on or before
+/// the frame to its next key after it, if it has both.
+fn gap_at(lighting: &ShotLighting, light: u32, frame: u32) -> Option<Gap> {
+    let keys = lighting.keys(light);
+    let after = keys.partition_point(|key| key.frame <= frame);
+    Some(Gap {
+        light,
+        from: *keys.get(after.checked_sub(1)?)?,
+        to: *keys.get(after)?,
+    })
+}
+
+/// The fades into and out of `light`'s key on `frame`.
+fn key_gaps(lighting: &ShotLighting, light: u32, frame: u32) -> (Option<Gap>, Option<Gap>) {
+    (
+        gap_at(lighting, light, frame.saturating_sub(1)),
+        gap_at(lighting, light, frame),
+    )
+}
+
+/// The side of a key whose fade shows: the one picked, or the other where
+/// the key has only that one.
+fn shown_side(picked: Side, into: bool, out: bool) -> Side {
+    match picked {
+        Side::In if !into && out => Side::Out,
+        Side::Out if !out && into => Side::In,
+        side => side,
+    }
+}
+
 /// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
 /// which the system sends as such rather than as keys (LT15).
 #[derive(Debug, Clone, PartialEq)]
@@ -269,6 +319,8 @@ pub struct LightingTab {
     removing: Option<u32>,
     /// Whether the stops, whites, and gels are left out of the key's card.
     presets_hidden: bool,
+    /// Which of the selected key's fades shows (LT7).
+    side: Side,
 }
 
 impl Default for LightingTab {
@@ -299,6 +351,7 @@ impl Default for LightingTab {
             dialog: None,
             removing: None,
             presets_hidden: false,
+            side: Side::default(),
         }
     }
 }
@@ -516,6 +569,53 @@ impl LightingTab {
     /// The frame, one based, the playhead is on.
     fn playhead_frame(&self) -> u32 {
         u32::try_from(self.playhead + 1).unwrap_or(1)
+    }
+
+    /// Holds `key` as `light`'s key now on `frame` until it is let go,
+    /// beside any other key held (LT7).
+    fn hold(&mut self, light: u32, frame: u32, key: Key) {
+        match self
+            .held
+            .iter_mut()
+            .find(|held| held.light == light && held.key.frame == frame)
+        {
+            Some(held) => held.key = key,
+            None => self.held.push(Held {
+                light,
+                from: frame,
+                key,
+            }),
+        }
+    }
+
+    /// The fade the details show and the timeline marks (LT7): with a key
+    /// selected alone, the one into it or out of it as picked, or else the
+    /// one the playhead is in on the selected light.
+    fn shown_gap(&self, lighting: &ShotLighting) -> Option<Gap> {
+        if self.picked.len() > 1 || self.drag.is_some() {
+            return None;
+        }
+        let light = self.selected?;
+        let Some(frame) = self.key else {
+            return gap_at(lighting, light, self.playhead_frame());
+        };
+        let (into, out) = key_gaps(lighting, light, frame);
+        match shown_side(self.side, into.is_some(), out.is_some()) {
+            Side::In => into,
+            Side::Out => out,
+        }
+    }
+
+    /// The keys whose fades the Fade menus set (LT14): every selected key
+    /// when there are several, or else the one holding the fade shown.
+    fn fade_targets(&self, lighting: &ShotLighting) -> Vec<(u32, Key)> {
+        if self.picked.len() > 1 {
+            return self.picked_keys(lighting);
+        }
+        self.shown_gap(lighting)
+            .map(|gap| (gap.light, gap.from))
+            .into_iter()
+            .collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1052,7 +1152,7 @@ impl LightingTab {
         });
     }
 
-    /// Changes the fade of every selected key with `fade` (LT14).
+    /// Changes the fades the Fade menus set with `fade` (LT14).
     fn set_fades(
         &self,
         lighting: &ShotLighting,
@@ -1060,7 +1160,7 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         let put: Vec<(u32, Key)> = self
-            .picked_keys(lighting)
+            .fade_targets(lighting)
             .into_iter()
             .map(|(light, key)| {
                 (
@@ -1256,8 +1356,9 @@ impl LightingTab {
                 changes.push(self.new_key(light, lighting));
             }
             let count = self.picked.len();
+            let fades = !self.fade_targets(lighting).is_empty();
             let button = ui
-                .add_enabled(count > 0, ToolButton::text(t!("lighting-fade-menu")))
+                .add_enabled(fades, ToolButton::text(t!("lighting-fade-menu")))
                 .on_hover_text(t!("lighting-fade-menu-hint"))
                 .on_disabled_hover_text(t!("lighting-fade-menu-disabled"));
             egui::Popup::menu(&button).show(|ui| {
@@ -1301,24 +1402,16 @@ impl LightingTab {
         });
     }
 
-    /// The fades offered by name, and reversing the fade, for every
-    /// selected key, in the toolbar's Fade menu and a key's menu (LT14).
+    /// The fades offered by name, and reversing the fade, in the toolbar's
+    /// Fade menu and a key's menu, for the fade the details show, or every
+    /// selected key's when there are several (LT14).
     fn fade_menu(&self, ui: &mut egui::Ui, lighting: &ShotLighting, changes: &mut Vec<Change>) {
-        for fade in Fade::NAMED {
-            let (name, hint) = fade_label(fade);
-            if ui.button(name).on_hover_text(hint).clicked() {
-                self.set_fades(lighting, |_| fade, changes);
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui
-            .button(t!("lighting-fade-reverse"))
-            .on_hover_text(t!("lighting-fade-reverse-hint"))
-            .clicked()
-        {
-            self.set_fades(lighting, Fade::reversed, changes);
-            ui.close();
+        let current = match self.fade_targets(lighting).as_slice() {
+            [(_, key)] => Some(key.fade),
+            _ => None,
+        };
+        if let Some(pick) = fade_picks(ui, current) {
+            self.set_fades(lighting, |fade| pick.apply(fade), changes);
         }
     }
 
@@ -1740,38 +1833,40 @@ impl LightingTab {
             look_fields(ui, &mut edited.look, abilities, !self.presets_hidden);
         });
 
+        // The fade into the key or out of it, whichever is picked. The one
+        // out of it is the key's own; the one into it the key's before.
         ui.add_space(16.0);
-        ui.label(section_title(&t!("lighting-fade")));
-        ui.add_space(6.0);
-        let next = lighting
-            .keys(light.id)
-            .iter()
-            .find(|k| k.frame > key.frame)
-            .copied();
-        details_card(ui, |ui| {
-            let shown = edited;
-            fade_editor(ui, &mut edited.fade, &shown, next.as_ref());
-            if next.is_none() {
-                ui.add_space(8.0);
-                ui.label(dim(t!("lighting-fade-last")).size(12.0));
+        let (into, out) = key_gaps(lighting, light.id, key.frame);
+        let side = shown_side(self.side, into.is_some(), out.is_some());
+        let mut picked = side;
+        match if side == Side::In { into } else { out } {
+            Some(gap) => {
+                let mut fade = gap.from.fade;
+                let sides = (&mut picked, into.is_some(), out.is_some());
+                fade_section(ui, &gap, &mut fade, Some(sides));
+                if fade != gap.from.fade {
+                    match side {
+                        Side::Out => edited.fade = fade,
+                        Side::In => self.hold(light.id, gap.from.frame, Key { fade, ..gap.from }),
+                    }
+                }
             }
-        });
+            None => {
+                ui.label(section_title(&t!("lighting-fade")));
+                ui.add_space(6.0);
+                ui.label(dim(t!("lighting-fade-none")).size(12.0));
+            }
+        }
+        if picked != side {
+            self.side = picked;
+        }
 
         // Never onto another of the light's keys.
         if edited.frame != key.frame && lighting.key(light.id, edited.frame).is_some() {
             edited.frame = key.frame;
         }
         if edited != key {
-            let from = self
-                .held
-                .iter()
-                .find(|held| held.light == light.id && held.key.frame == key.frame)
-                .map_or(key.frame, |held| held.from);
-            self.held = vec![Held {
-                light: light.id,
-                from,
-                key: edited,
-            }];
+            self.hold(light.id, key.frame, edited);
             self.picked.remove(&(light.id, key.frame));
             self.picked.insert((light.id, edited.frame));
             self.key = Some(edited.frame);
@@ -1832,6 +1927,16 @@ impl LightingTab {
                 .clicked()
         {
             changes.push(self.new_key(light, lighting));
+        }
+
+        // The fade the playhead is in, held on the key it leaves.
+        if let Some(gap) = gap_at(lighting, light.id, frame) {
+            ui.add_space(16.0);
+            let mut fade = gap.from.fade;
+            fade_section(ui, &gap, &mut fade, None);
+            if fade != gap.from.fade {
+                self.hold(light.id, gap.from.frame, Key { fade, ..gap.from });
+            }
         }
 
         // A change keys the frame, held until let go as a key's change is,
@@ -1906,8 +2011,13 @@ impl LightingTab {
             look_fields(ui, &mut look, abilities, !self.presets_hidden);
         });
         ui.add_space(16.0);
-        ui.label(section_title(&t!("lighting-fade")));
-        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.set_min_height(BUTTON_HEIGHT);
+            ui.label(section_title(&t!("lighting-fade")));
+            ui.add_space(4.0);
+            ui.label(dim(t!("lighting-fade-each")));
+        });
+        ui.add_space(4.0);
         let next = lighting
             .keys(template_light)
             .iter()
@@ -2228,6 +2338,19 @@ impl LightingTab {
         let id = egui::Id::unique(("lighting_lane", light.id));
         let background = ui.interact(lane.intersect(clip), id, Sense::click_and_drag());
         let index_at = |x: f32| ((x - left) / zoom).max(0.0).floor() as usize;
+        let key_x = |frame: u32| left + (frame as f32 - 0.5) * zoom;
+
+        // The fade the details show, from key to key, tinted behind the
+        // band and bracketed under it (LT7).
+        let gap = self.shown_gap(lighting).filter(|gap| gap.light == light.id);
+        let span = gap.map(|gap| key_x(gap.from.frame)..=key_x(gap.to.frame));
+        if let Some(span) = span.clone() {
+            painter.rect_filled(
+                Rect::from_x_y_ranges(span, lane.y_range()),
+                0.0,
+                theme::brick().gamma_multiply(0.12),
+            );
+        }
 
         // The light's look on every frame in view, as a band and a line
         // along its top.
@@ -2259,6 +2382,19 @@ impl LightingTab {
                 theme::text_dim()
             };
             painter.add(Shape::line(line, Stroke::new(1.2, color)));
+        }
+        if let Some(span) = span {
+            let y = lane.bottom() - LANE_PADDING / 2.0;
+            let stroke = Stroke::new(2.0, theme::brick_hover());
+            painter.add(Shape::line(
+                vec![
+                    Pos2::new(*span.start(), y - 4.0),
+                    Pos2::new(*span.start(), y),
+                    Pos2::new(*span.end(), y),
+                    Pos2::new(*span.end(), y - 4.0),
+                ],
+                stroke,
+            ));
         }
         if !keyed {
             let text = if light.rest.is_some() {
@@ -2325,10 +2461,7 @@ impl LightingTab {
             .flat_map(|d| d.moved.iter().map(|(l, k)| (*l, k.frame)))
             .collect();
         for key in keys {
-            let center = Pos2::new(
-                left + (key.frame as f32 - 0.5) * zoom,
-                y(key.look.intensity),
-            );
+            let center = Pos2::new(key_x(key.frame), y(key.look.intensity));
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
                 continue;
             }
@@ -2395,9 +2528,22 @@ impl LightingTab {
         lighting: &ShotLighting,
         changes: &mut Vec<Change>,
     ) {
-        ui.label(dim(t!("lighting-fade")).size(11.0));
-        self.fade_menu(ui, lighting, changes);
-        ui.separator();
+        let heading = match self.fade_targets(lighting).as_slice() {
+            [] => None,
+            [_] => self.shown_gap(lighting).map(|gap| {
+                t!(
+                    "lighting-fade-span",
+                    from = gap.from.frame,
+                    to = gap.to.frame
+                )
+            }),
+            _ => Some(t!("lighting-fade-each")),
+        };
+        if let Some(heading) = heading {
+            ui.label(dim(format!("{} · {heading}", t!("lighting-fade"))).size(11.0));
+            self.fade_menu(ui, lighting, changes);
+            ui.separator();
+        }
         for (label, clip) in [
             (t!("lighting-copy-keys"), Clip::Copy),
             (t!("lighting-cut-keys"), Clip::Cut),
@@ -2440,6 +2586,27 @@ impl LightingTab {
         {
             changes.push(self.new_key(light, lighting));
             ui.close();
+        }
+        // The fade the frame clicked falls in.
+        if let Some(gap) = gap_at(lighting, light.id, self.playhead_frame()) {
+            let label = format!(
+                "{} · {}",
+                t!("lighting-fade"),
+                t!(
+                    "lighting-fade-span",
+                    from = gap.from.frame,
+                    to = gap.to.frame
+                )
+            );
+            ui.menu_button(label, |ui| {
+                if let Some(pick) = fade_picks(ui, Some(gap.from.fade)) {
+                    let fade = pick.apply(gap.from.fade);
+                    changes.push(Change::Keys {
+                        remove: Vec::new(),
+                        put: vec![(light.id, Key { fade, ..gap.from })],
+                    });
+                }
+            });
         }
         let copied = self.copied.clone();
         if ui
@@ -2931,6 +3098,105 @@ fn look_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// A fade picked from a menu: one offered by name, or the fade reversed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FadePick {
+    To(Fade),
+    Reverse,
+}
+
+impl FadePick {
+    /// `fade` as picked.
+    fn apply(self, fade: Fade) -> Fade {
+        match self {
+            FadePick::To(to) => to,
+            FadePick::Reverse => fade.reversed(),
+        }
+    }
+}
+
+/// The fades offered by name, `current` marked where there is one, and
+/// Reverse, as a menu's buttons. Returns the one picked.
+fn fade_picks(ui: &mut egui::Ui, current: Option<Fade>) -> Option<FadePick> {
+    let mut picked = None;
+    for fade in Fade::NAMED {
+        let (name, hint) = fade_label(fade);
+        let button = egui::Button::selectable(current == Some(fade), name);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            picked = Some(FadePick::To(fade));
+        }
+    }
+    ui.separator();
+    if ui
+        .button(t!("lighting-fade-reverse"))
+        .on_hover_text(t!("lighting-fade-reverse-hint"))
+        .clicked()
+    {
+        picked = Some(FadePick::Reverse);
+    }
+    if picked.is_some() {
+        ui.close();
+    }
+    picked
+}
+
+/// A fade from one of a light's keys to the next (LT7): headed by the
+/// frames it goes between and, for a selected key, In and Out picking the
+/// fade into it or out of it, over the fade's editor.
+fn fade_section(
+    ui: &mut egui::Ui,
+    gap: &Gap,
+    fade: &mut Fade,
+    sides: Option<(&mut Side, bool, bool)>,
+) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(BUTTON_HEIGHT);
+        ui.label(section_title(&t!("lighting-fade")));
+        ui.add_space(4.0);
+        ui.label(dim(t!(
+            "lighting-fade-span",
+            from = gap.from.frame,
+            to = gap.to.frame
+        )));
+        let Some((side, into, out)) = sides else {
+            return;
+        };
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // Right to left, so Out is laid out first.
+            for (choice, there, name, hint, none) in [
+                (
+                    Side::Out,
+                    out,
+                    t!("lighting-fade-out"),
+                    t!("lighting-fade-out-hint"),
+                    t!("lighting-fade-out-none"),
+                ),
+                (
+                    Side::In,
+                    into,
+                    t!("lighting-fade-in"),
+                    t!("lighting-fade-in-hint"),
+                    t!("lighting-fade-in-none"),
+                ),
+            ] {
+                if ui
+                    .add_enabled(there, ToolButton::text(name).toggle(*side == choice))
+                    .on_hover_text(hint)
+                    .on_disabled_hover_text(none)
+                    .clicked()
+                {
+                    *side = choice;
+                }
+            }
+        });
+    });
+    ui.add_space(4.0);
+    details_card(ui, |ui| {
+        fade_editor(ui, fade, &gap.from, Some(&gap.to));
+    });
+}
+
 /// A small heading in capitals, as the other tabs' panels have.
 fn section_title(text: &str) -> RichText {
     crate::direct::section_title(text)
@@ -3199,6 +3465,69 @@ mod tests {
         tab.toggle_key(2, 8);
         assert_eq!((tab.selected, tab.key), (Some(1), Some(4)));
         assert_eq!(tab.picked.len(), 1);
+    }
+
+    #[test]
+    fn a_frame_falls_in_the_fade_from_the_key_on_or_before_it() {
+        let mut lighting = ShotLighting::default();
+        for frame in [5, 10, 20] {
+            lighting.set_key(1, key(frame, 50.0));
+        }
+        let ends = |frame| gap_at(&lighting, 1, frame).map(|gap| (gap.from.frame, gap.to.frame));
+        assert_eq!(ends(4), None);
+        assert_eq!(ends(5), Some((5, 10)));
+        assert_eq!(ends(9), Some((5, 10)));
+        assert_eq!(ends(10), Some((10, 20)));
+        assert_eq!(ends(20), None);
+        // A key's fades: into it from the key before, out of it to the next.
+        let (into, out) = key_gaps(&lighting, 1, 10);
+        assert_eq!(into.map(|gap| gap.from.frame), Some(5));
+        assert_eq!(out.map(|gap| gap.to.frame), Some(20));
+        let (into, out) = key_gaps(&lighting, 1, 5);
+        assert!(into.is_none() && out.is_some());
+    }
+
+    #[test]
+    fn a_key_shows_the_fade_picked_or_the_one_it_has() {
+        assert_eq!(shown_side(Side::In, true, true), Side::In);
+        // The last key shows the fade into it, and the first the one out.
+        assert_eq!(shown_side(Side::Out, true, false), Side::In);
+        assert_eq!(shown_side(Side::In, false, true), Side::Out);
+        assert_eq!(shown_side(Side::Out, false, false), Side::Out);
+    }
+
+    #[test]
+    fn the_fade_menus_set_the_fade_shown() {
+        let mut lighting = ShotLighting::default();
+        for frame in [5, 10, 20] {
+            lighting.set_key(1, key(frame, 50.0));
+        }
+        let mut tab = LightingTab {
+            selected: Some(1),
+            playhead: 13,
+            ..LightingTab::default()
+        };
+        let froms = |tab: &LightingTab| -> Vec<u32> {
+            tab.fade_targets(&lighting)
+                .iter()
+                .map(|(_, key)| key.frame)
+                .collect()
+        };
+        // With no key selected, the fade the playhead is in.
+        assert_eq!(froms(&tab), [10]);
+        // With a key selected, the fade out of it, or into it once picked,
+        // which is held by the key before.
+        tab.select_only(1, 10);
+        assert_eq!(froms(&tab), [10]);
+        tab.side = Side::In;
+        assert_eq!(froms(&tab), [5]);
+        // The last key, with no fade out of it, shows the one into it.
+        tab.select_only(1, 20);
+        tab.side = Side::Out;
+        assert_eq!(froms(&tab), [10]);
+        // Every selected key's own fade, with several selected.
+        tab.select_keys(BTreeSet::from([(1, 5), (1, 20)]));
+        assert_eq!(froms(&tab), [5, 20]);
     }
 
     #[test]
