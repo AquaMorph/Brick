@@ -251,11 +251,11 @@ const GROUP_GAP: f32 = 10.0;
 const TILE_MARK: f32 = 3.0;
 
 /// Tiles as wide as `ui` together, in equal widths, split by a wider gap
-/// before the tile at `split`. `id_salt` tells the strip apart from others in the same `ui`. Returns
+/// before the tile at `split`. `group` tells the strip apart from others in the same `ui`. Returns
 /// the value of the one clicked.
 fn tile_strip<T: Copy>(
     ui: &mut egui::Ui,
-    id_salt: &str,
+    group: &str,
     tiles: &[Tile<T>],
     split: Option<usize>,
 ) -> Option<T> {
@@ -293,7 +293,7 @@ fn tile_strip<T: Copy>(
             Sense::hover()
         };
         let response = ui
-            .interact(rect, ui.scope_id().with((id_salt, i)), sense)
+            .interact(rect, ui.scope_id().with((group, i)), sense)
             .on_hover_text(&tile.hint);
         let hovered = tile.enabled && response.hovered();
         let painter = ui.painter();

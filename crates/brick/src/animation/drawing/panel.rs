@@ -338,7 +338,7 @@ struct Tile {
 /// tile clicked, if one was.
 fn tiles(
     ui: &mut egui::Ui,
-    salt: &str,
+    group: &str,
     columns: usize,
     height: f32,
     stacked: bool,
@@ -363,7 +363,8 @@ fn tiles(
                     ),
                     Vec2::new(tile_width, height),
                 );
-                let response = ui.interact(tile, ui.scope_id().with((salt, index)), Sense::click());
+                let response =
+                    ui.interact(tile, ui.scope_id().with((group, index)), Sense::click());
                 let enabled = ui.is_enabled();
                 response.widget_info(|| {
                     WidgetInfo::selected(Role::Button, enabled, item.chosen, &item.label)
