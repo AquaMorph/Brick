@@ -25,7 +25,7 @@ use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::project::{
-    Abilities, Fade, Key, Light, Look, MAX_INTENSITY, Output, Project, ShotId, ShotKey,
+    Abilities, Color, Fade, Key, Light, Look, MAX_INTENSITY, Output, Project, ShotId, ShotKey,
     ShotLighting,
 };
 use crate::theme;
@@ -1755,14 +1755,21 @@ impl LightingTab {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.add(
-                        egui::Label::new(RichText::new(&light.name).strong().size(16.0)).truncate(),
+                        egui::Label::new(RichText::new(&light.name).strong().size(19.0)).truncate(),
                     );
-                    ui.label(dim(output_summary(light)).size(12.0));
+                    let (protocol, place) = output_parts(light);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        badge(ui, &protocol);
+                        ui.add(egui::Label::new(dim(place).size(12.0)).truncate());
+                    })
+                    .response
+                    .on_hover_text(output_summary(light));
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                        for part in abilities_parts(light.abilities()) {
-                            chip(ui, &part);
+                        for (part, dot) in abilities_parts(light.abilities(), look.as_ref()) {
+                            chip(ui, &part, dot);
                         }
                     });
                 },
@@ -1916,12 +1923,7 @@ impl LightingTab {
     /// selected: the same intensity and color as a key's, so they are
     /// always at hand, and changing them keys the light on the playhead's
     /// frame, or changes its key there (LT7).
-    fn playhead_details(
-        &mut self,
-        ui: &mut egui::Ui,
-        light: &Light,
-        lighting: &ShotLighting,
-    ) {
+    fn playhead_details(&mut self, ui: &mut egui::Ui, light: &Light, lighting: &ShotLighting) {
         let abilities = light.abilities();
         let frame = self.playhead_frame();
         let keyed = lighting.key(light.id, frame).copied();
@@ -3090,6 +3092,23 @@ pub fn output_summary(light: &Light) -> String {
     }
 }
 
+/// How a light is reached, as a badge naming the protocol and where on it
+/// the light is.
+fn output_parts(light: &Light) -> (String, String) {
+    match &light.output {
+        Output::Dmx(fixture) => (
+            t!("lighting-dmx-badge"),
+            t!(
+                "lighting-dmx-place",
+                universe = fixture.universe,
+                first = fixture.address,
+                last = fixture.last_address()
+            ),
+        ),
+        Output::HomeAssistant(entity) => (t!("lighting-ha-badge"), entity.entity.clone()),
+    }
+}
+
 /// How a light is reached, short enough for its lane's header.
 fn output_short(light: &Light) -> String {
     match &light.output {
@@ -3105,21 +3124,33 @@ fn output_short(light: &Light) -> String {
 
 /// What a light can show, in words (LT6).
 pub fn abilities_summary(abilities: Abilities) -> String {
-    abilities_parts(abilities).join(" · ")
+    let parts: Vec<String> = abilities_parts(abilities, None)
+        .into_iter()
+        .map(|(part, _)| part)
+        .collect();
+    parts.join(" · ")
 }
 
-/// What a light can show, a few words for each thing (LT6).
-fn abilities_parts(abilities: Abilities) -> Vec<String> {
+/// What a light can show, a few words for each thing (LT6), each with the
+/// colors of the dot its chip leads with: the color `look` has for Color,
+/// and the ends of the range for color temperature.
+fn abilities_parts(abilities: Abilities, look: Option<&Look>) -> Vec<(String, [Color32; 2])> {
+    let white = color32(Color::Kelvin(3_200).rgb());
     let mut parts = vec![if abilities.dims {
-        t!("lighting-dims")
+        (t!("lighting-dims"), [white; 2])
     } else {
-        t!("lighting-on-off")
+        (t!("lighting-on-off"), [white; 2])
     }];
     if abilities.color {
-        parts.push(t!("lighting-color"));
+        let color = match look.and_then(|look| look.color) {
+            Some(color @ Color::Rgb(_)) => color32(color.rgb()),
+            _ => white,
+        };
+        parts.push((t!("lighting-color"), [color; 2]));
     }
     if let Some([warm, cool]) = abilities.kelvin {
-        parts.push(t!("lighting-kelvin-range", warm = warm, cool = cool));
+        let ends = [warm, cool].map(|kelvin| color32(Color::Kelvin(kelvin).rgb()));
+        parts.push((t!("lighting-kelvin-range", warm = warm, cool = cool), ends));
     }
     parts
 }
@@ -3253,13 +3284,45 @@ fn section_title(text: &str) -> RichText {
     crate::direct::section_title(text)
 }
 
-/// A small bordered tag, for something a light can do.
-fn chip(ui: &mut egui::Ui, text: &str) {
+/// A small bordered tag, for something a light can do, led by a dot of
+/// `dot`'s colors, its left half the first and its right the second.
+fn chip(ui: &mut egui::Ui, text: &str, dot: [Color32; 2]) {
     egui::Frame::new()
         .stroke(Stroke::new(1.0, theme::border()))
         .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(CHIP_DOT), Sense::hover());
+            let center = rect.center();
+            let radius = CHIP_DOT / 2.0;
+            if dot[0] == dot[1] {
+                ui.painter().circle_filled(center, radius, dot[0]);
+            } else {
+                for (color, side) in dot.into_iter().zip([-1.0, 1.0]) {
+                    let half: Vec<Pos2> = (0..=12)
+                        .map(|i| {
+                            let turn = i as f32 / 12.0 * std::f32::consts::PI;
+                            center + Vec2::new(side * turn.sin(), -turn.cos()) * radius
+                        })
+                        .collect();
+                    ui.painter()
+                        .add(Shape::convex_polygon(half, color, Stroke::NONE));
+                }
+            }
             ui.label(dim(text).size(11.0));
+        });
+}
+
+/// Width of the dot leading an ability's chip.
+const CHIP_DOT: f32 = 7.0;
+
+/// A small bordered tag naming the protocol a light is reached by.
+fn badge(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0, theme::border()))
+        .inner_margin(egui::Margin::symmetric(4, 0))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(10.0).strong().color(theme::text()));
         });
 }
 
