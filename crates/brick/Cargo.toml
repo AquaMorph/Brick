@@ -14,7 +14,7 @@ brick-script = { path = "../brick-script" }
 # The simulated camera of development builds (C9).
 brick-simulated = { path = "../brick-simulated" }
 directories = "6.0.0"
-eframe = { version = "0.37", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
     "accesskit",
     "clipboard",
     "default_fonts",
@@ -22,7 +22,7 @@ eframe = { version = "0.37", default-features = false, features = [
     "wgpu",
     "x11",
 ] }
-egui_extras = { version = "0.37", default-features = false, features = ["image", "file"] }
+egui_extras = { version = "0.38", default-features = false, features = ["image", "file"] }
 fluent-bundle = "0.16.0"
 # The free space where an export is written (EX13).
 fs4 = { version = "1.1.1", default-features = false }
