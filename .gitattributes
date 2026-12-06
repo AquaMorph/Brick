@@ -1,5 +1,7 @@
 # Linux packaging assets ship as is, so keep them LF on every checkout.
 *.desktop text eol=lf
+# The app icon is also checked byte for byte against the icon it draws.
+*.svg text eol=lf
 
 # Fuzz seeds are read byte for byte. A PDF's cross reference table holds byte
 # offsets, so a CRLF checkout on Windows would break it.
