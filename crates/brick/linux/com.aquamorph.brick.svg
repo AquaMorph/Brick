@@ -1,12 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="40" fill="#0e0e0e"/>
-  <g fill="#962a1e">
-    <rect x="28" y="54" width="96" height="40" rx="4"/>
-    <rect x="132" y="54" width="96" height="40" rx="4"/>
-    <rect x="28" y="108" width="44" height="40" rx="4"/>
-    <rect x="80" y="108" width="96" height="40" rx="4"/>
-    <rect x="184" y="108" width="44" height="40" rx="4"/>
-    <rect x="28" y="162" width="96" height="40" rx="4"/>
-    <rect x="132" y="162" width="96" height="40" rx="4"/>
+  <rect width="256" height="256" rx="56" fill="#962a1e"/>
+  <g transform="translate(17.6 19.2) scale(0.8)">
+    <path d="M110 92Q108 50 140 50Q172 50 170 92" fill="none" stroke="#dedede" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="68" y="196" width="26" height="32" rx="8" fill="#dedede"/>
+    <rect x="148" y="196" width="26" height="32" rx="8" fill="#dedede"/>
+    <polygon points="80,78 232,78 196,104 44,104" fill="#dedede" stroke="#dedede" stroke-width="12" stroke-linejoin="round"/>
+    <polygon points="196,104 232,78 232,180 196,206" fill="#dedede" stroke="#dedede" stroke-width="12" stroke-linejoin="round"/>
+    <polygon points="44,104 196,104 196,206 44,206" fill="#dedede" stroke="#dedede" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M34 104L196 104L242 71" fill="none" stroke="#962a1e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M196 104L196 216" fill="none" stroke="#962a1e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M60 212L184 212" fill="none" stroke="#962a1e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="56" y="118" width="102" height="70" rx="12" fill="#962a1e"/>
+    <path d="M76 148Q86 135 96 148" fill="none" stroke="#dedede" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M118 148Q128 135 138 148" fill="none" stroke="#dedede" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M94 162Q107 175 120 162" fill="none" stroke="#dedede" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="178" cy="136" r="11" fill="#962a1e"/>
+    <circle cx="178" cy="166" r="7" fill="#962a1e"/>
   </g>
 </svg>
