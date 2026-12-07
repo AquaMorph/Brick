@@ -1606,6 +1606,35 @@ mod tests {
     }
 
     #[test]
+    fn four_equations_are_solved_or_said_to_have_no_answer() {
+        let matrix = [
+            [2.0, 1.0, 0.0, 0.0],
+            [1.0, 3.0, 1.0, 0.0],
+            [0.0, 1.0, 4.0, 1.0],
+            [0.0, 0.0, 1.0, 5.0],
+        ];
+        let solution = solve(matrix, [4.0, 10.0, 18.0, 23.0]).unwrap();
+        for (found, wanted) in solution.iter().zip([1.0, 2.0, 3.0, 4.0]) {
+            assert!((found - wanted).abs() < 1e-9, "{solution:?}");
+        }
+        // One equation twice over: no one answer.
+        let repeated = [
+            [1.0, 2.0, 3.0, 4.0],
+            [2.0, 4.0, 6.0, 8.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        assert_eq!(solve(repeated, [1.0, 2.0, 3.0, 4.0]), None);
+        // Nor where an unknown counts for next to nothing, which would
+        // only give a wild guess at it.
+        let mut faint = [[0.0; 4]; 4];
+        for (i, row) in faint.iter_mut().enumerate() {
+            row[i] = if i == 1 { 1e-12 } else { 1.0 };
+        }
+        assert_eq!(solve(faint, [1.0; 4]), None);
+    }
+
+    #[test]
     fn finds_a_point_that_moved() {
         let from = pyramid(640, 360, 0.0, 0.0);
         for (dx, dy) in [(0.0, 0.0), (3.0, -2.0), (25.0, 10.0), (-60.0, 35.0)] {
