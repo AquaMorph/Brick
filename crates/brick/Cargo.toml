@@ -28,6 +28,9 @@ egui_extras = { version = "0.38", default-features = false, features = ["image",
 fluent-bundle = "0.16.0"
 # The free space where an export is written (EX13).
 fs4 = { version = "1.1.1", default-features = false }
+# Waits for a file or folder dialog away from the window on every platform,
+# and for the sound server on Linux.
+futures-executor = "0.3.31"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
@@ -84,7 +87,6 @@ muda = { version = "0.22.0", default-features = false }
 brick-v4l2 = { path = "../brick-v4l2" }
 # Audio playback speaks the PulseAudio protocol itself, which PipeWire
 # serves too, so no LGPL sound library is loaded (R6, AU8).
-futures-executor = "0.3.31"
 pulseaudio = "0.3.2"
 # The reference video's H.264 pictures (AU4). Linux has no video decoder
 # that is not LGPL, so OpenH264 is built from its BSD licensed source.
