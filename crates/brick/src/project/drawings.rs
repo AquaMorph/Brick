@@ -656,6 +656,25 @@ mod tests {
     }
 
     #[test]
+    fn only_lines_and_curves_have_ticks() {
+        assert!(Kind::Line.is_path() && Kind::Curve.is_path());
+        assert!(!Kind::Stroke.is_path());
+        // A freehand stroke written with ticks loses them (AT32).
+        let mut stroke = line();
+        stroke.kind = Kind::Stroke;
+        stroke.points.push([0.5, 0.5]);
+        assert!(stroke.ticks.is_some());
+        let mut drawings = Drawings {
+            hidden: false,
+            items: vec![stroke, line()],
+        };
+        drawings.tidy();
+        assert_eq!(drawings.items.len(), 2);
+        assert!(drawings.items[0].ticks.is_none());
+        assert!(drawings.items[1].ticks.is_some());
+    }
+
+    #[test]
     fn a_point_placed_by_hand_is_kept_once_a_frame() {
         let mut anchor = line().follow.remove(0);
         // Another frame: a key, replaced when placed there again.
