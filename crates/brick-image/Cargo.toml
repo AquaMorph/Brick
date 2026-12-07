@@ -1,0 +1,16 @@
+[package]
+name = "brick-image"
+description = "Brick's capture pictures shrunk, encoded, and averaged on every core"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# The decoder Brick used before, to check this one against.
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

@@ -575,6 +575,13 @@ name = "brick-edsdk"
 version = "2026.11.0"
 
 [[package]]
+name = "brick-image"
+version = "2026.11.0"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "brick-mediafoundation"
 version = "2026.11.0"
 dependencies = [

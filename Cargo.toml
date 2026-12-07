@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/brick", "crates/brick-avfoundation", "crates/brick-edsdk", "crates/brick-mediafoundation", "crates/brick-script", "crates/brick-simulated", "crates/brick-v4l2", "xtask"]
+members = ["crates/brick", "crates/brick-avfoundation", "crates/brick-edsdk", "crates/brick-image", "crates/brick-mediafoundation", "crates/brick-script", "crates/brick-simulated", "crates/brick-v4l2", "xtask"]
 
 [workspace.package]
 version = "2026.11.0"
@@ -28,6 +28,15 @@ opt-level = 2
 
 [profile.dev.package.brick-mediafoundation]
 opt-level = 2
+
+# Captures are shrunk, encoded, and averaged pixel by pixel, which must take
+# under 100 ms (R15) and takes seconds unoptimized. Overflow checks and debug
+# assertions are left out as they are from release builds, since they keep
+# the pixel loops from being vectorized.
+[profile.dev.package.brick-image]
+opt-level = 2
+overflow-checks = false
+debug-assertions = false
 
 # The simulated camera draws and encodes full size pictures pixel by pixel,
 # which takes many seconds a capture unoptimized.
