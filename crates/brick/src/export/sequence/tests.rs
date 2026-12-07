@@ -96,6 +96,44 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
+/// The color at `(x, y)` of an exported image, as a share of its width
+/// and height.
+fn color_at(path: &Path, x: f32, y: f32) -> [u8; 3] {
+    let image = image::open(path).unwrap().to_rgb8();
+    let at = |share: f32, size: u32| ((share * size as f32) as u32).min(size - 1);
+    image
+        .get_pixel(at(x, image.width()), at(y, image.height()))
+        .0
+}
+
+/// Whether two colors are the same but for what JPEG compression changes.
+fn alike(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8)
+}
+
+/// `jpeg` with an Exif orientation tag saying it is to be shown turned a
+/// quarter turn clockwise, as a camera held on its side writes it.
+fn turned(jpeg: &[u8]) -> Vec<u8> {
+    let mut exif = b"Exif\0\0".to_vec();
+    // Big endian, with the first directory right after the header.
+    exif.extend_from_slice(b"MM\0\x2a\0\0\0\x08");
+    // One entry: the orientation, a short, 6.
+    exif.extend_from_slice(&1u16.to_be_bytes());
+    exif.extend_from_slice(&0x0112u16.to_be_bytes());
+    exif.extend_from_slice(&3u16.to_be_bytes());
+    exif.extend_from_slice(&1u32.to_be_bytes());
+    exif.extend_from_slice(&[0, 6, 0, 0]);
+    // No next directory.
+    exif.extend_from_slice(&0u32.to_be_bytes());
+    // After the start of image marker, an APP1 segment holding it.
+    let mut out = jpeg[..2].to_vec();
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&u16::try_from(exif.len() + 2).unwrap().to_be_bytes());
+    out.extend_from_slice(&exif);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
 fn names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .unwrap()
@@ -366,6 +404,78 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
     );
     let image = image::open(jpeg.join("frame_00001.jpg")).unwrap();
     assert_eq!((image.width(), image.height()), (128, 96));
+}
+
+/// EX10: each frame is written in its own colors, in the order it plays,
+/// its holds repeating it.
+#[test]
+fn reencoded_frames_keep_their_colors_and_order() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    // Shades 0, 40, 40 held, and 80.
+    let take = take_with_frames(&mut project, shot, 3, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+    for (format, extension) in [(Format::Png, "png"), (Format::Jpeg, "jpg")] {
+        let dest = dir.path().join(extension);
+        let options = Options {
+            format,
+            height: None,
+        };
+        assert_eq!(
+            run(&plan.frames, &dest, options, false),
+            Ok(Outcome::Finished)
+        );
+        for (n, shade) in [(1, 0), (2, 40), (3, 40), (4, 80)] {
+            let color = color_at(&dest.join(format!("frame_{n:05}.{extension}")), 0.5, 0.5);
+            assert!(alike(color, [shade, 40, 20]), "{extension} {n}: {color:?}");
+        }
+    }
+}
+
+/// EX10: a frame captured with the camera on its side is written upright.
+#[test]
+fn frames_are_written_upright() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = project.add_take(shot).unwrap();
+    // Red on the left half and blue on the right, as stored.
+    let picture = image::RgbImage::from_fn(128, 96, |x, _| {
+        if x < 64 {
+            image::Rgb([200, 40, 20])
+        } else {
+            image::Rgb([20, 40, 200])
+        }
+    });
+    let mut stored = Vec::new();
+    JpegEncoder::new(Cursor::new(&mut stored))
+        .encode_image(&picture)
+        .unwrap();
+    let capture = Capture {
+        full: Original {
+            extension: "jpg".to_owned(),
+            data: turned(&stored),
+        },
+        high_res: jpeg(64, 48, 0),
+    };
+    project.add_frame_now(take, 0, &capture, None).unwrap();
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("out");
+    let options = Options {
+        format: Format::Png,
+        height: None,
+    };
+    assert_eq!(
+        run(&plan.frames, &dest, options, false),
+        Ok(Outcome::Finished)
+    );
+    let frame = dest.join("frame_00001.png");
+    let image = image::open(&frame).unwrap();
+    assert_eq!((image.width(), image.height()), (96, 128));
+    // Turned a quarter clockwise, the left half is on top.
+    assert!(alike(color_at(&frame, 0.5, 0.25), [200, 40, 20]));
+    assert!(alike(color_at(&frame, 0.5, 0.75), [20, 40, 200]));
 }
 
 #[test]
