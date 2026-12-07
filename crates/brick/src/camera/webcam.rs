@@ -1,10 +1,12 @@
 //! The values offered for webcam settings, shared by the platform backends
 //! that control webcams directly (CT1). Webcams describe each setting as a
 //! range of integers, which is turned into a short list of values the user
-//! can pick from. It also averages frames for a capture (C11), which every
-//! webcam backend does the same way.
+//! can pick from. It also averages frames given as pixels for a capture
+//! (C11), as the macOS and Windows backends get them.
 
-use super::{Control, Error, FRAME_AVERAGING, Frame, Result, Setting, frame_averaging_label};
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+use super::{Capture, Frame};
+use super::{Control, Error, FRAME_AVERAGING, Result, Setting, frame_averaging_label};
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
@@ -75,7 +77,6 @@ pub fn log2_exposure_choices(range: Range) -> Vec<(String, i32)> {
 
 /// The mean of the color channels of RGBA pixels, from a sample of them;
 /// plenty to tell a black frame from a picture (C8).
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub fn mean_brightness(rgba: &[u8]) -> f64 {
     let (sum, count) = rgba.as_chunks::<4>().0.iter().step_by(61).fold(
         (0u64, 0u64),
@@ -116,52 +117,30 @@ pub fn averaging(value: &str) -> Result<u16> {
         })
 }
 
-/// Averages `frames` consecutive frames, each from `next`, pixel by pixel, to
-/// lower the sensor noise of a still picture (C11). `next` is given the index
-/// of the frame it reads, so the first can skip frames taken before the
-/// capture was asked for. One frame is returned as it is.
-pub fn average(frames: u16, mut next: impl FnMut(u16) -> Result<Frame>) -> Result<Frame> {
+/// A capture of the average of `frames` consecutive frames, each from
+/// `next`, sample by sample, to lower the sensor noise of a still picture
+/// (C11). `next` is given the index of the frame it reads, so the first can
+/// skip frames taken before the capture was asked for. A capture of one
+/// frame is of that frame. Each frame is added on every core as it comes,
+/// so once the last has come only it is left to add (R15).
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+pub fn average(frames: u16, mut next: impl FnMut(u16) -> Result<Frame>) -> Result<Capture> {
     let first = next(0)?;
     if frames <= 1 {
-        return Ok(first);
+        return Capture::from_rgba(first.width, first.height, first.rgba);
     }
-    // At most 16 frames of 255 fit in a `u16` with room to spare.
-    let mut sums: Vec<u16> = first.rgba.iter().map(|v| u16::from(*v)).collect();
+    let mut sum = brick_image::Sum::new();
+    let size_changed = || Error::Failed(t!("camera-webcam-averaging-size-changed"));
+    if !sum.add(first.width, first.height, &first.rgba) {
+        return Err(size_changed());
+    }
     for index in 1..frames {
         let frame = next(index)?;
-        if (frame.width, frame.height) != (first.width, first.height)
-            || frame.rgba.len() != sums.len()
-        {
-            return Err(Error::Failed(t!("camera-webcam-averaging-size-changed")));
-        }
-        for (sum, value) in sums.iter_mut().zip(&frame.rgba) {
-            *sum += u16::from(*value);
+        if !sum.add(frame.width, frame.height, &frame.rgba) {
+            return Err(size_changed());
         }
     }
-    let half = frames / 2;
-    Ok(Frame {
-        width: first.width,
-        height: first.height,
-        rgba: sums
-            .into_iter()
-            .map(|sum| ((sum + half) / frames) as u8)
-            .collect(),
-    })
-}
-
-/// A webcam frame as a JPEG, for a capture.
-pub fn jpeg(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>> {
-    use image::codecs::jpeg::JpegEncoder;
-
-    const QUALITY: u8 = 95;
-    let rgb = image::RgbaImage::from_raw(width, height, rgba)
-        .map(|rgba| image::DynamicImage::ImageRgba8(rgba).into_rgb8())
-        .ok_or_else(|| Error::Failed(t!("camera-webcam-unreadable-frame")))?;
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(std::io::Cursor::new(&mut jpeg), QUALITY)
-        .encode_image(&rgb)
-        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
-    Ok(jpeg)
+    Capture::from_sum(sum)
 }
 
 fn exposure_choices(range: Range) -> Vec<(String, i32)> {
@@ -316,7 +295,20 @@ mod tests {
         })
         .unwrap();
         assert_eq!(read, [0, 1, 2, 3]);
-        assert_eq!(averaged.rgba, [1, 15, 191, 255]);
+        // As near as its JPEG keeps it.
+        let pixel = pixels(&averaged.full.data);
+        for (got, want) in pixel.iter().zip([1u8, 15, 191, 255]) {
+            assert!(got.abs_diff(want) <= 4, "{pixel:?}");
+        }
+        assert_eq!(averaged.high_res, averaged.full.data);
+    }
+
+    /// The RGBA pixels of a capture's JPEG.
+    fn pixels(jpeg: &[u8]) -> Vec<u8> {
+        image::load_from_memory(jpeg)
+            .unwrap()
+            .into_rgba8()
+            .into_raw()
     }
 
     #[test]
@@ -334,7 +326,15 @@ mod tests {
                 .collect();
             Ok(frame(rgba))
         };
-        let spread = |f: &Frame| f.rgba.iter().map(|v| v.abs_diff(128) as u32).sum::<u32>();
+        let spread = |c: &Capture| {
+            pixels(&c.full.data)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| &p[..3])
+                .map(|v| v.abs_diff(128) as u32)
+                .sum::<u32>()
+        };
         let one = average(1, &mut noisy).unwrap();
         let sixteen = average(16, &mut noisy).unwrap();
         assert!(spread(&sixteen) * 3 < spread(&one));

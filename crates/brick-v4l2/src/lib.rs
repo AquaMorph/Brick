@@ -413,25 +413,25 @@ impl Drop for Stream {
     }
 }
 
-/// Converts a packed YUYV 4:2:2 frame (BT.601) to 8 bit RGB. `None` if
-/// `data` is too short for the format.
-pub fn yuyv_to_rgb(data: &[u8], format: PixFormat) -> Option<Vec<u8>> {
+/// Converts a packed YUYV 4:2:2 frame (BT.601) to 8 bit RGBA, opaque.
+/// `None` if `data` is too short for the format.
+pub fn yuyv_to_rgba(data: &[u8], format: PixFormat) -> Option<Vec<u8>> {
     let (width, height) = (format.width as usize, format.height as usize);
     let stride = (format.bytes_per_line as usize).max(width * 2);
     if height == 0 || data.len() < stride * (height - 1) + width * 2 {
         return None;
     }
-    let mut rgb = Vec::with_capacity(width * height * 3);
+    let mut rgba = Vec::with_capacity(width * height * 4);
     for row in data.chunks(stride).take(height) {
         for &[y0, u, y1, v] in row[..width * 2].as_chunks::<4>().0 {
-            rgb.extend_from_slice(&yuv(y0, u, v));
-            rgb.extend_from_slice(&yuv(y1, u, v));
+            rgba.extend_from_slice(&yuv(y0, u, v));
+            rgba.extend_from_slice(&yuv(y1, u, v));
         }
     }
-    Some(rgb)
+    Some(rgba)
 }
 
-fn yuv(y: u8, u: u8, v: u8) -> [u8; 3] {
+fn yuv(y: u8, u: u8, v: u8) -> [u8; 4] {
     let c = (f32::from(y) - 16.0) * 1.164;
     let d = f32::from(u) - 128.0;
     let e = f32::from(v) - 128.0;
@@ -440,6 +440,7 @@ fn yuv(y: u8, u: u8, v: u8) -> [u8; 3] {
         clamp(c + 1.596 * e),
         clamp(c - 0.392 * d - 0.813 * e),
         clamp(c + 2.017 * d),
+        255,
     ]
 }
 
@@ -476,10 +477,10 @@ mod tests {
             bytes_per_line: 4,
         };
         assert_eq!(
-            yuyv_to_rgb(&[126, 128, 126, 128], format),
-            Some(vec![128; 6])
+            yuyv_to_rgba(&[126, 128, 126, 128], format),
+            Some(vec![128, 128, 128, 255, 128, 128, 128, 255])
         );
-        assert_eq!(yuyv_to_rgb(&[0; 3], format), None);
+        assert_eq!(yuyv_to_rgba(&[0; 3], format), None);
     }
 
     #[test]
@@ -500,10 +501,12 @@ mod tests {
             41, 240, 40, 110,
         ];
         assert_eq!(
-            yuyv_to_rgb(&data, format),
-            Some(vec![254, 0, 0, 255, 1, 0, 0, 0, 255, 0, 0, 254])
+            yuyv_to_rgba(&data, format),
+            Some(vec![
+                254, 0, 0, 255, 255, 1, 0, 255, 0, 0, 255, 255, 0, 0, 254, 255
+            ])
         );
-        assert_eq!(yuyv_to_rgb(&data[..9], format), None);
+        assert_eq!(yuyv_to_rgba(&data[..9], format), None);
     }
 
     #[test]

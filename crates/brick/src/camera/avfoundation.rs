@@ -354,10 +354,7 @@ impl Camera for Webcam {
         if !was_running {
             let _ = self.device.set_running(false);
         }
-        let image = result?;
-
-        let jpeg = webcam::jpeg(image.width, image.height, image.rgba)?;
-        Capture::from_jpeg(jpeg)
+        result
     }
 }
 

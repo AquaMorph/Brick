@@ -267,9 +267,12 @@ pub const HIGH_RES_EDGE: u32 = 2048;
 const HIGH_RES_LIMIT: u32 = 2560;
 /// Quality of the high resolution previews the program makes.
 const HIGH_RES_QUALITY: u8 = 90;
+/// Quality of the final images the program makes of a webcam's pictures.
+const WEBCAM_QUALITY: u8 = 95;
 
 impl Capture {
-    /// A capture whose final image is a JPEG, such as every webcam capture.
+    /// A capture whose final image is a JPEG, such as a DSLR's or a
+    /// webcam's motion JPEG frame.
     pub fn from_jpeg(jpeg: Vec<u8>) -> Result<Self> {
         let high_res = high_res(&jpeg)?;
         Ok(Self {
@@ -296,6 +299,55 @@ impl Capture {
             full: Original {
                 extension: extension.to_ascii_lowercase(),
                 data: raw,
+            },
+            high_res,
+        })
+    }
+
+    /// A capture of a picture the camera gives as pixels, which the program
+    /// encodes itself, such as a webcam's frame on macOS or Windows: its
+    /// final image is a JPEG of them, and its preview is shrunk from them
+    /// rather than from that JPEG, which would have to be decoded again
+    /// (R15).
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
+        let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
+        let jpeg =
+            brick_image::encode(width, height, &rgba, 4, WEBCAM_QUALITY).ok_or_else(unreadable)?;
+        let high_res = if width.max(height) <= HIGH_RES_LIMIT {
+            jpeg.clone()
+        } else {
+            brick_image::shrink_rgba(width, height, &rgba, HIGH_RES_EDGE, HIGH_RES_QUALITY)
+                .ok_or_else(unreadable)?
+        };
+        Ok(Self {
+            full: Original {
+                extension: "jpg".to_owned(),
+                data: jpeg,
+            },
+            high_res,
+        })
+    }
+
+    /// A capture of the average of a webcam's frames (C11): its final image
+    /// is a JPEG of the average, keeping its chroma as the webcam kept it,
+    /// and its preview is shrunk from the average rather than from that
+    /// JPEG, which would have to be decoded again (R15).
+    pub fn from_sum(mut sum: brick_image::Sum) -> Result<Self> {
+        let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
+        let (width, height) = sum
+            .size()
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-no-picture")))?;
+        let jpeg = sum.encode(WEBCAM_QUALITY).ok_or_else(unreadable)?;
+        let high_res = if width.max(height) <= HIGH_RES_LIMIT {
+            jpeg.clone()
+        } else {
+            sum.shrink(HIGH_RES_EDGE, HIGH_RES_QUALITY)
+                .ok_or_else(unreadable)?
+        };
+        Ok(Self {
+            full: Original {
+                extension: "jpg".to_owned(),
+                data: jpeg,
             },
             high_res,
         })

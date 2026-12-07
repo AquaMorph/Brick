@@ -7,11 +7,12 @@
 //! picture does not flicker between frames (C8). A capture can average
 //! several frames to lower the noise (C11).
 
-use std::io::{self, Cursor};
+use std::io;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use brick_v4l2::{self as v4l2, Device, FourCc, PixFormat, Stream};
-use image::codecs::jpeg::JpegEncoder;
 
 use super::webcam::{self, Range};
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
@@ -23,7 +24,6 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
 /// Frames dropped after the stream starts for a capture, while the sensor
 /// settles.
 const WARM_UP_FRAMES: usize = 3;
-const JPEG_QUALITY: u8 = 95;
 /// Frames read before judging the exposure, so it has time to settle.
 const SETTLE_FRAMES: usize = 12;
 /// A mean brightness below this is a black frame.
@@ -197,15 +197,14 @@ impl Webcam {
     /// The mean brightness (0 to 255) of a frame taken once the exposure has
     /// had time to settle.
     fn brightness(&mut self) -> Option<f64> {
+        let format = self.format;
         let stream = self.start().ok()?;
         let mut data = Vec::new();
         for _ in 0..SETTLE_FRAMES {
             data = stream.next_frame(FRAME_TIMEOUT).ok()?;
         }
-        // A small copy is plenty to tell a black frame from a picture.
-        let small = self.decode(&data).ok()?.thumbnail(64, 64).into_rgb8();
-        let sum: u64 = small.as_raw().iter().map(|v| u64::from(*v)).sum();
-        Some(sum as f64 / small.as_raw().len().max(1) as f64)
+        let frame = decode(format, &data).ok()?;
+        Some(webcam::mean_brightness(&frame.rgba))
     }
 
     fn start(&mut self) -> Result<&mut Stream> {
@@ -219,25 +218,6 @@ impl Webcam {
         self.stream
             .as_mut()
             .ok_or_else(|| Error::Failed(t!("camera-webcam-not-streaming")))
-    }
-
-    fn decode(&self, data: &[u8]) -> Result<image::DynamicImage> {
-        let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
-        match self.format.fourcc {
-            FourCc::MJPG => image::load_from_memory_with_format(data, image::ImageFormat::Jpeg)
-                .map_err(|e| {
-                    Error::Failed(t!(
-                        "camera-webcam-unreadable-frame-error",
-                        error = e.to_string()
-                    ))
-                }),
-            _ => {
-                let rgb = v4l2::yuyv_to_rgb(data, self.format).ok_or_else(unreadable)?;
-                image::RgbImage::from_raw(self.format.width, self.format.height, rgb)
-                    .map(image::DynamicImage::ImageRgb8)
-                    .ok_or_else(unreadable)
-            }
-        }
     }
 
     /// Changes the frame size. The stream has to stop while the format
@@ -359,25 +339,16 @@ impl Camera for Webcam {
         let data = stream
             .latest_frame(FRAME_TIMEOUT)
             .map_err(|e| error(&e, &t!("camera-no-live-view-frame")))?;
-        let rgba = self.decode(&data)?.into_rgba8();
-        Ok(Frame {
-            width: rgba.width(),
-            height: rgba.height(),
-            rgba: rgba.into_raw(),
-        })
+        decode(self.format, &data)
     }
 
     /// Webcams have no shutter: a capture is the next frame from the stream,
     /// or the average of the next few (C11).
     fn capture(&mut self) -> Result<Capture> {
         let was_streaming = self.stream.is_some();
-        let frames = usize::from(self.averaging.max(1));
+        let format = self.format;
+        let frames = self.averaging.max(1);
         let stream = self.start()?;
-        let read = |stream: &mut Stream| {
-            stream
-                .next_frame(FRAME_TIMEOUT)
-                .map_err(|e| error(&e, &t!("camera-webcam-no-picture")))
-        };
         if was_streaming {
             // Frames already waiting were taken before the capture was asked
             // for, possibly with the animator's hand still in the shot.
@@ -392,50 +363,152 @@ impl Camera for Webcam {
                 read(stream)?;
             }
         }
-        // Every frame is read before any is decoded, so they follow each
-        // other as closely as the webcam sends them.
-        let mut data = Vec::with_capacity(frames);
-        for _ in 0..frames {
-            data.push(read(stream)?);
-        }
+        let capture = if frames > 1 {
+            average(format, frames, || read(stream))
+        } else {
+            read(stream).and_then(|data| single(format, data))
+        };
         if !was_streaming {
             self.stream = None;
         }
-
-        if frames > 1 {
-            let mut data = data.into_iter();
-            let averaged = webcam::average(self.averaging, |_| {
-                let data = data
-                    .next()
-                    .ok_or_else(|| Error::Failed(t!("camera-webcam-no-picture")))?;
-                let rgba = self.decode(&data)?.into_rgba8();
-                Ok(Frame {
-                    width: rgba.width(),
-                    height: rgba.height(),
-                    rgba: rgba.into_raw(),
-                })
-            })?;
-            let jpeg = webcam::jpeg(averaged.width, averaged.height, averaged.rgba)?;
-            return Capture::from_jpeg(jpeg);
-        }
-
-        let data = data
-            .pop()
-            .ok_or_else(|| Error::Failed(t!("camera-webcam-no-picture")))?;
-        let rgb = self.decode(&data)?.into_rgb8();
-        // A motion JPEG frame is a complete JPEG when it carries its Huffman
-        // tables, so it can be kept as the camera sent it.
-        let jpeg = if self.format.fourcc == FourCc::MJPG && has_huffman_tables(&data) {
-            data
-        } else {
-            let mut jpeg = Vec::new();
-            JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), JPEG_QUALITY)
-                .encode_image(&rgb)
-                .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))?;
-            jpeg
-        };
-        Capture::from_jpeg(jpeg)
+        capture
     }
+}
+
+/// The next frame the webcam sends.
+fn read(stream: &mut Stream) -> Result<Vec<u8>> {
+    stream
+        .next_frame(FRAME_TIMEOUT)
+        .map_err(|e| error(&e, &t!("camera-webcam-no-picture")))
+}
+
+/// A capture of the average of `frames` frames, each from `read` (C11). Each
+/// frame is decoded and added on other threads while the next is read, so
+/// the frames follow each other as closely as the webcam sends them, and
+/// once the last has come only it is left to add (R15).
+pub(super) fn average(
+    format: PixFormat,
+    frames: u16,
+    mut read: impl FnMut() -> Result<Vec<u8>>,
+) -> Result<Capture> {
+    let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+    let sum = thread::scope(|scope| {
+        let summing = scope.spawn(move || {
+            let mut sum = brick_image::Sum::new();
+            for _ in 0..frames {
+                let data = receiver
+                    .recv()
+                    .map_err(|_| Error::Failed(t!("camera-webcam-no-picture")))?;
+                add(&mut sum, format, &data)?;
+            }
+            Ok(sum)
+        });
+        let mut failed = None;
+        for _ in 0..frames {
+            match read() {
+                // Sending fails once a frame could not be added, which the
+                // sum reports.
+                Ok(data) => {
+                    if sender.send(data).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            }
+        }
+        drop(sender);
+        let sum = summing
+            .join()
+            .unwrap_or_else(|_| Err(Error::Failed(t!("camera-webcam-no-picture"))));
+        // A webcam gone while the frames were read is reported as gone.
+        match failed {
+            Some(e) => Err(e),
+            None => sum,
+        }
+    })?;
+    Capture::from_sum(sum)
+}
+
+/// Adds a frame to `sum`. A motion JPEG frame is decoded straight into it,
+/// on every core.
+fn add(sum: &mut brick_image::Sum, format: PixFormat, data: &[u8]) -> Result<()> {
+    let size_changed = || Error::Failed(t!("camera-webcam-averaging-size-changed"));
+    if format.fourcc == FourCc::MJPG {
+        match sum.add_jpeg(data) {
+            Some(true) => return Ok(()),
+            Some(false) => return Err(size_changed()),
+            // A kind of JPEG only a decoder of every kind reads.
+            None => {}
+        }
+    }
+    let frame = decode(format, data)?;
+    if sum.add(frame.width, frame.height, &frame.rgba) {
+        Ok(())
+    } else {
+        Err(size_changed())
+    }
+}
+
+/// A capture of one frame. A motion JPEG frame that carries its Huffman
+/// tables is a complete JPEG, so it is kept as the webcam sent it; any
+/// other frame is encoded.
+pub(super) fn single(format: PixFormat, data: Vec<u8>) -> Result<Capture> {
+    if format.fourcc == FourCc::MJPG && has_huffman_tables(&data) {
+        // A frame damaged on the way is never kept (C7). The decoder that
+        // reads every kind of JPEG has the last word on one that cannot be
+        // read whole, and says why.
+        if !brick_image::readable(&data) {
+            decode(format, &data)?;
+        }
+        return Capture::from_jpeg(data);
+    }
+    let frame = decode_capture(format, &data)?;
+    Capture::from_rgba(frame.width, frame.height, frame.rgba)
+}
+
+/// A frame as RGBA pixels, as live view shows it.
+fn decode(format: PixFormat, data: &[u8]) -> Result<Frame> {
+    if format.fourcc != FourCc::MJPG {
+        let rgba = v4l2::yuyv_to_rgba(data, format)
+            .ok_or_else(|| Error::Failed(t!("camera-webcam-unreadable-frame")))?;
+        return Ok(Frame {
+            width: format.width,
+            height: format.height,
+            rgba,
+        });
+    }
+    let rgba = image::load_from_memory_with_format(data, image::ImageFormat::Jpeg)
+        .map_err(|e| {
+            Error::Failed(t!(
+                "camera-webcam-unreadable-frame-error",
+                error = e.to_string()
+            ))
+        })?
+        .into_rgba8();
+    Ok(Frame {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// A frame as RGBA pixels for a capture: a motion JPEG frame is decoded on
+/// every core (R15), unless it is a kind of JPEG only a decoder of every
+/// kind reads.
+fn decode_capture(format: PixFormat, data: &[u8]) -> Result<Frame> {
+    if format.fourcc == FourCc::MJPG
+        && let Some(image) = brick_image::decode(data)
+    {
+        return Ok(Frame {
+            width: image.width,
+            height: image.height,
+            rgba: image.pixels,
+        });
+    }
+    decode(format, data)
 }
 
 fn error(e: &io::Error, context: &str) -> Error {
