@@ -597,6 +597,30 @@ mod tests {
     }
 
     #[test]
+    fn lights_are_listed_with_the_token() {
+        let (url, thread) = serve_once(
+            200,
+            r#"[{"entity_id": "light.lamp", "attributes": {"friendly_name": "Lamp"}}]"#,
+        );
+        let server = Server::new(&HomeAssistantSettings {
+            url,
+            token: "secret".into(),
+        })
+        .unwrap();
+        let lights = server.lights().unwrap();
+        assert_eq!(lights.len(), 1);
+        assert_eq!(lights[0].name, "Lamp");
+        let request = thread.join().unwrap();
+        assert!(request.starts_with("GET /api/states HTTP/1.1"), "{request}");
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer secret"),
+            "{request}"
+        );
+    }
+
+    #[test]
     fn a_refused_token_is_said_so() {
         let (url, thread) = serve_once(401, "{}");
         let server = Server::new(&HomeAssistantSettings {
