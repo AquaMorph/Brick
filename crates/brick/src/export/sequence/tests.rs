@@ -523,6 +523,9 @@ fn frame_numbers_widen_for_long_sequences() {
 #[test]
 fn job_runs_in_the_background() {
     let (dir, mut project) = new_project();
+    project
+        .set_frame_rate(FrameRate::try_from(12).unwrap())
+        .unwrap();
     let scene = project.add_scene("One").unwrap();
     let shot = project.add_shot(scene, "Wide").unwrap();
     let take = take_with_frames(&mut project, shot, 3, false);
@@ -548,6 +551,12 @@ fn job_runs_in_the_background() {
     assert_eq!(result, Ok(Outcome::Finished));
     assert_eq!(job.written(), 4);
     assert_eq!(job.total(), 4);
+    // The sequence file has the project's name and frame rate (EX6).
+    let text = fs::read_to_string(dest.join(SEQUENCE_FILE)).unwrap();
+    let info: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(info["project"].as_str(), Some("Film"));
+    assert_eq!(info["frame_rate"].as_integer(), Some(12));
+    assert_eq!(info["frame_count"].as_integer(), Some(4));
 
     // The finished export is not empty, so a second one is refused there.
     let plan = Plan::new(&project, Scope::Take(take));
