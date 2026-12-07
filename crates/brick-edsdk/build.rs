@@ -7,7 +7,10 @@
 //! `docs/edsdk.md`.
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+#[path = "src/locate.rs"]
+mod locate;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(brick_edsdk)");
@@ -15,14 +18,13 @@ fn main() {
 
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    let sdk = match env::var_os("BRICK_EDSDK_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../edsdk")
-            .join(&os),
-    };
+    // Where the crate is as this runs, not where this script was compiled,
+    // which can be another checkout sharing the target directory.
+    let manifest_dir = env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    let sdk = locate::sdk_dir(&manifest_dir, &os);
 
-    let Some(libs) = library_dir(&sdk, &os, &arch) else {
+    let Some(libs) = locate::library_dir(&sdk, &os, &arch) else {
         // Cargo reruns a build script every build while a path it watches is
         // missing, so only this file is watched. `cargo xtask edsdk` touches
         // it after installing the SDK so the next build finds it.
@@ -42,16 +44,4 @@ fn main() {
     if os != "windows" {
         println!("cargo::rustc-link-arg=-Wl,-rpath,{}", libs.display());
     }
-}
-
-/// The directory holding the SDK library for the target, if it is installed.
-fn library_dir(sdk: &Path, os: &str, arch: &str) -> Option<PathBuf> {
-    let (dir, library) = match os {
-        "macos" => (sdk.to_owned(), "EDSDK.framework/EDSDK"),
-        "linux" => (sdk.join(arch), "libEDSDK.so"),
-        "windows" => (sdk.join(arch), "EDSDK.lib"),
-        _ => return None,
-    };
-    let dir = dir.canonicalize().ok()?;
-    dir.join(library).exists().then_some(dir)
 }
