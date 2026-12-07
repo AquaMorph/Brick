@@ -16,6 +16,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
 use crate::direct::{dim, format_duration, panel_frame, section_title};
+use crate::file_dialog;
 use crate::project::{Project, Shot, ShotId, TakeId};
 use crate::theme;
 
@@ -53,6 +54,8 @@ pub struct ExportTab {
     options: Options,
     /// The destination folder as typed or picked (EX1).
     dest: String,
+    /// The system's dialog for choosing the destination, while it is open.
+    browsing: Option<file_dialog::Pending<PathBuf>>,
     job: Option<Job>,
     finished: Option<Finished>,
     /// What is exported, played back (EX11, EX12).
@@ -75,6 +78,10 @@ impl ExportTab {
             self.scope = Scope::Film;
         }
         self.poll(ui.ctx(), errors);
+        if let Some(path) = file_dialog::take(&mut self.browsing) {
+            self.dest = path.display().to_string();
+            self.finished = None;
+        }
         let mut action = None;
 
         egui::Panel::left("export_tree")
@@ -423,7 +430,7 @@ impl ExportTab {
                 .add(egui::Button::new(browse).min_size(Vec2::new(button_width, CONTROL_HEIGHT)))
                 .clicked()
             {
-                self.browse(project);
+                self.browse(ui.ctx(), project);
             }
         });
         ui.add_space(6.0);
@@ -441,8 +448,11 @@ impl ExportTab {
         }
     }
 
-    fn browse(&mut self, project: &Project) {
-        let mut picker = rfd::FileDialog::new().set_title(t!("export-choose-destination"));
+    fn browse(&mut self, ctx: &egui::Context, project: &Project) {
+        if self.browsing.is_some() {
+            return;
+        }
+        let mut picker = rfd::AsyncFileDialog::new().set_title(t!("export-choose-destination"));
         let current = PathBuf::from(self.dest.trim());
         let start = if current.is_dir() {
             Some(current.as_path())
@@ -452,10 +462,7 @@ impl ExportTab {
         if let Some(start) = start {
             picker = picker.set_directory(start);
         }
-        if let Some(path) = picker.pick_folder() {
-            self.dest = path.display().to_string();
-            self.finished = None;
-        }
+        self.browsing = Some(file_dialog::pick_folder(ctx, picker));
     }
 
     fn export_button(

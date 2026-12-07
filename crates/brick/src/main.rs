@@ -22,6 +22,7 @@ mod develop;
 mod difference;
 mod direct;
 mod export;
+mod file_dialog;
 mod file_menu;
 mod frame_cache;
 mod guides;

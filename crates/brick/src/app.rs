@@ -17,6 +17,7 @@ use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
 use crate::direct::DirectTab;
 use crate::export::{self, ExportTab};
+use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::keymap::{self, Command, Shortcut};
@@ -124,6 +125,8 @@ pub struct BrickApp {
     applied_shot: Option<ShotKey>,
     settings: Settings,
     dialog: Option<ProjectDialog>,
+    /// The system's dialog for choosing a project to open, while it is open.
+    open_picker: Option<file_dialog::Pending<PathBuf>>,
     /// The open Help menu dialog (F13, F16).
     help: Option<HelpDialog>,
     /// The open Project Settings dialog (F20).
@@ -294,6 +297,7 @@ impl BrickApp {
             applied_shot: None,
             settings,
             dialog: None,
+            open_picker: None,
             help: None,
             project_settings: None,
             app_settings: None,
@@ -342,6 +346,13 @@ impl eframe::App for BrickApp {
         self.update_min_window_size(&ctx);
         self.update_title(&ctx);
         self.poll_copy(&ctx);
+        // Nothing may change the open project while it is being copied or
+        // exported, so a project chosen meanwhile waits for that to end.
+        if !self.busy()
+            && let Some(path) = file_dialog::take(&mut self.open_picker)
+        {
+            self.open_project(&path);
+        }
         self.keep_awake
             .set(self.project.is_some() && self.settings.keep_awake());
         if let Some(e) = self.keep_awake.error() {
@@ -606,13 +617,14 @@ impl BrickApp {
                 ));
             }
             FileAction::Open => {
-                let mut picker = rfd::FileDialog::new().set_title(t!("open-project-title"));
+                if self.open_picker.is_some() {
+                    return;
+                }
+                let mut picker = rfd::AsyncFileDialog::new().set_title(t!("open-project-title"));
                 if let Some(parent) = self.project.as_ref().and_then(|p| p.root().parent()) {
                     picker = picker.set_directory(parent);
                 }
-                if let Some(path) = picker.pick_folder() {
-                    self.open_project(&path);
-                }
+                self.open_picker = Some(file_dialog::pick_folder(ctx, picker));
             }
             FileAction::OpenRecent(path) => self.open_project(&path),
             FileAction::ClearRecent => {
@@ -1253,7 +1265,8 @@ impl BrickApp {
                 // A shot left out of the export, shown on the Direct tab to
                 // choose its take (EX12).
                 Some(export::Action::ShowShot(shot)) => {
-                    self.direct.show_shot(project, shot, &mut self.errors);
+                    self.direct
+                        .show_shot(&self.ctx, project, shot, &mut self.errors);
                     self.show_tab(Tab::Direct);
                 }
                 // A take chosen on the Export tab (EX14).

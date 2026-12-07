@@ -18,6 +18,7 @@ use crate::animation::column_title;
 use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::ToolButton;
 use crate::countdown::MAX_DELAY;
+use crate::file_dialog;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
 use crate::lighting::LightingSettings;
 use crate::lighting::dmx::{self, Protocol, SerialPort};
@@ -139,6 +140,8 @@ pub struct AppSettingsDialog {
     current: Option<PathBuf>,
     /// The folder as edited in the dialog. Empty means the default.
     location: String,
+    /// The system's dialog for choosing the folder, while it is open.
+    browsing: Option<file_dialog::Pending<PathBuf>>,
     /// The frame rate for new projects when the dialog opened.
     current_frame_rate: FrameRate,
     /// The frame rate for new projects as edited in the dialog (F24).
@@ -203,6 +206,7 @@ impl AppSettingsDialog {
         Self {
             current: project_location.map(Path::to_owned),
             location: project_location.map_or_else(String::new, |p| p.display().to_string()),
+            browsing: None,
             current_frame_rate: frame_rate,
             frame_rate,
             current_keep_awake: keep_awake,
@@ -323,6 +327,9 @@ impl AppSettingsDialog {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<AppSettingsAction> {
+        if let Some(folder) = file_dialog::take(&mut self.browsing) {
+            self.location = folder.display().to_string();
+        }
         self.record(ctx);
         if let Some(ServerTest::Running(answer)) = &self.server_test {
             match answer.try_recv() {
@@ -927,8 +934,9 @@ impl AppSettingsDialog {
             );
             let browse =
                 egui::Button::new(t!("dialog-browse")).min_size(Vec2::new(browse_width, 0.0));
-            if ui.add(browse).clicked() {
-                let mut picker = rfd::FileDialog::new().set_title(t!("dialog-choose-location"));
+            if ui.add(browse).clicked() && self.browsing.is_none() {
+                let mut picker =
+                    rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
                 let start = match self.location.trim() {
                     "" => default.as_str(),
                     location => location,
@@ -936,9 +944,7 @@ impl AppSettingsDialog {
                 if Path::new(start).is_dir() {
                     picker = picker.set_directory(start);
                 }
-                if let Some(folder) = picker.pick_folder() {
-                    self.location = folder.display().to_string();
-                }
+                self.browsing = Some(file_dialog::pick_folder(ui.ctx(), picker));
             }
             let reset =
                 egui::Button::new(t!("app-settings-reset")).min_size(Vec2::new(reset_width, 0.0));

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::file_dialog;
 use crate::markdown;
 use crate::project::{self, Project, ShotId, TakeId};
 use crate::script::{self, Change, Estimate, Plan, ScriptScene};
@@ -134,6 +135,9 @@ pub struct DirectTab {
     preview: TakePreview,
     /// The film script being imported (DT10).
     import: Option<Import>,
+    /// The system's dialog for choosing a script to import, while it is
+    /// open.
+    picking: Option<file_dialog::Pending<PathBuf>>,
     /// The film script the project keeps (DT12).
     script: ScriptCopy,
     /// Whether the script copy has been loaded for the open project.
@@ -224,15 +228,21 @@ impl DirectTab {
         }
 
         for action in actions {
-            self.apply(action, project, errors);
+            self.apply(ui.ctx(), action, project, errors);
         }
     }
 
     /// Selects a shot, as clicking it in the tree does, so its take can be
     /// chosen when the Export tab points at it (EX12).
-    pub fn show_shot(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+    pub fn show_shot(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        id: ShotId,
+        errors: &mut Vec<String>,
+    ) {
         self.started = true;
-        self.apply(Action::Select(Selection::Shot(id)), project, errors);
+        self.apply(ctx, Action::Select(Selection::Shot(id)), project, errors);
     }
 
     /// Writes any name or notes still being edited to the project.
@@ -274,7 +284,13 @@ impl DirectTab {
         }
     }
 
-    fn apply(&mut self, action: Action, project: &mut Project, errors: &mut Vec<String>) {
+    fn apply(
+        &mut self,
+        ctx: &egui::Context,
+        action: Action,
+        project: &mut Project,
+        errors: &mut Vec<String>,
+    ) {
         self.commit_edits(project, errors);
         let result = match action {
             Action::CommitEdits => Ok(()),
@@ -315,7 +331,7 @@ impl DirectTab {
                 .move_shot_to(shot, scene, position)
                 .map(|id| self.selection = Selection::Shot(id)),
             Action::ImportScript => {
-                self.start_import();
+                self.start_import(ctx);
                 Ok(())
             }
             Action::ApplyImport => match self.import.take() {
@@ -380,15 +396,19 @@ impl DirectTab {
         self.load_edits(project);
     }
 
-    /// Asks for a script file and starts reading it (DT10).
-    fn start_import(&mut self) {
-        let picked = rfd::FileDialog::new()
-            .set_title(t!("script-import-pick"))
-            .add_filter(t!("script-filter"), script::EXTENSIONS)
-            .pick_file();
-        let Some(path) = picked else {
+    /// Asks for a script file, which is read once it is chosen (DT10).
+    fn start_import(&mut self, ctx: &egui::Context) {
+        if self.picking.is_some() || self.import.is_some() {
             return;
-        };
+        }
+        let picker = rfd::AsyncFileDialog::new()
+            .set_title(t!("script-import-pick"))
+            .add_filter(t!("script-filter"), script::EXTENSIONS);
+        self.picking = Some(file_dialog::pick_file(ctx, picker));
+    }
+
+    /// Starts reading the script file at `path` (DT10).
+    fn read_script(&mut self, path: PathBuf) {
         let (sender, done) = mpsc::channel();
         let job = path.clone();
         thread::spawn(move || {
@@ -405,6 +425,9 @@ impl DirectTab {
 
     /// Shows the changes a script makes once it has been read.
     fn poll_import(&mut self, ctx: &egui::Context, project: &Project, errors: &mut Vec<String>) {
+        if let Some(path) = file_dialog::take(&mut self.picking) {
+            self.read_script(path);
+        }
         let Some(Import::Reading { path, done }) = &self.import else {
             return;
         };

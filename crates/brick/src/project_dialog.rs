@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 
 use crate::controls::{Icon, ToolButton, segmented};
+use crate::file_dialog;
 use crate::picker::display_path;
 use crate::project::{FrameRate, MAX_NAME_LEN, project_dir_name};
 use crate::project_settings::{fps_label, primary, secondary};
@@ -78,6 +79,8 @@ pub struct ProjectDialog {
     /// Whether the dialog has been shown, and so given the name the focus.
     shown: bool,
     error: Option<String>,
+    /// The system's dialog for choosing the location, while it is open.
+    browsing: Option<file_dialog::Pending<PathBuf>>,
 }
 
 /// Why the project cannot be written where the dialog says.
@@ -118,6 +121,7 @@ impl ProjectDialog {
             frame_rate,
             shown: false,
             error: None,
+            browsing: None,
         }
     }
 
@@ -132,6 +136,10 @@ impl ProjectDialog {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<DialogResult> {
+        if let Some(folder) = file_dialog::take(&mut self.browsing) {
+            self.location = folder.display().to_string();
+            self.error = None;
+        }
         let mut result = None;
         let modal = egui::Modal::new(egui::Id::unique("project_dialog"))
             .frame(title_card::frame(ctx))
@@ -343,15 +351,12 @@ impl ProjectDialog {
             self.error = None;
         }
         let browse = row.add(ToolButton::text(t!("dialog-browse")).min_width(BROWSE_WIDTH));
-        if browse.clicked() {
-            let mut picker = rfd::FileDialog::new().set_title(t!("dialog-choose-location"));
+        if browse.clicked() && self.browsing.is_none() {
+            let mut picker = rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
             if Path::new(self.location.trim()).is_dir() {
                 picker = picker.set_directory(self.location.trim());
             }
-            if let Some(folder) = picker.pick_folder() {
-                self.location = folder.display().to_string();
-                self.error = None;
-            }
+            self.browsing = Some(file_dialog::pick_folder(row.ctx(), picker));
         }
         row.painter().vline(
             browse.rect.left() - FIELD_PADDING / 2.0,

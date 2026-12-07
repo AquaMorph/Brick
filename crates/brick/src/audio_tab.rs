@@ -18,6 +18,7 @@ use crate::audio::{self, Peaks};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, panel_frame};
+use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia, Slot, SoundKey};
 use crate::project::{
@@ -238,6 +239,9 @@ pub struct AudioTab {
     /// The shot's audio as the tab last left it, to notice what changed
     /// without it, such as an audio file done being added (AU14).
     known: Option<ShotAudio>,
+    /// The system's dialog for choosing files to add to a shot, while it is
+    /// open.
+    picking: Option<Picking>,
 }
 
 impl Default for AudioTab {
@@ -264,8 +268,24 @@ impl Default for AudioTab {
             lane_height: f32::from(Remembered::default().lane_height),
             resizing: None,
             known: None,
+            picking: None,
         }
     }
+}
+
+/// What is being chosen in the system's dialog, and the shot it is for.
+enum Picking {
+    /// Sounds, placed from `frame` (AU2).
+    Sounds {
+        shot: ShotKey,
+        frame: i32,
+        dialog: file_dialog::Pending<Vec<PathBuf>>,
+    },
+    /// The reference video (AU9).
+    Reference {
+        shot: ShotKey,
+        dialog: file_dialog::Pending<PathBuf>,
+    },
 }
 
 /// How many frames at `fps` a sound of `frames` at the mixing rate covers,
@@ -276,6 +296,39 @@ fn frames_of(frames: u64, fps: u32) -> usize {
 }
 
 impl AudioTab {
+    /// Adds what was chosen in the system's dialog once it is closed, to the
+    /// shot it was opened for.
+    fn poll_picking(&mut self, project: &Project, media: &mut ShotMedia, current: ShotKey) {
+        match &mut self.picking {
+            None => {}
+            Some(Picking::Sounds {
+                shot,
+                frame,
+                dialog,
+            }) => {
+                let Some(answer) = dialog.poll() else {
+                    return;
+                };
+                if let Some(paths) = answer {
+                    media.import_audio(project, *shot, paths, *frame);
+                }
+                self.picking = None;
+            }
+            Some(Picking::Reference { shot, dialog }) => {
+                let Some(answer) = dialog.poll() else {
+                    return;
+                };
+                if let Some(path) = answer {
+                    media.import_video(project, *shot, path);
+                    if *shot == current {
+                        self.selected = Some(Item::Reference);
+                    }
+                }
+                self.picking = None;
+            }
+        }
+    }
+
     /// Reads the tab's keyboard shortcuts, as the Animation tab does (K1,
     /// AU12, AU13). Stepping repeats while its key is held.
     pub fn read_keys(&mut self, ctx: &egui::Context) {
@@ -370,9 +423,12 @@ impl AudioTab {
                 shot: Some(key),
                 zoom: self.zoom,
                 scrub_audio: self.scrub_audio,
+                // Files chosen for the shot left go to it all the same.
+                picking: self.picking.take(),
                 ..Self::default()
             };
         }
+        self.poll_picking(project, media, key);
         // Lanes dragged taller or shorter keep their height once let go
         // (AU17).
         if !ui.input(|i| i.pointer.any_down())
@@ -438,7 +494,7 @@ impl AudioTab {
                     .fill(theme::background())
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
-            .show(ui, |ui| self.toolbar(ui, project, media, key, &audio, span));
+            .show(ui, |ui| self.toolbar(ui, media, key, &audio, span));
         // The transport bar under everything else, as on the Animation tab
         // (AT14, AU12).
         egui::Panel::bottom("audio_transport")
@@ -889,8 +945,7 @@ impl AudioTab {
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
-        project: &Project,
-        media: &mut ShotMedia,
+        media: &ShotMedia,
         key: ShotKey,
         audio: &ShotAudio,
         span: Span,
@@ -901,15 +956,16 @@ impl AudioTab {
                 .add(ToolButton::icon_text(Icon::Speaker, t!("audio-add")))
                 .on_hover_text(t!("audio-add-hint"))
                 .clicked()
+                && self.picking.is_none()
             {
-                let picked = rfd::FileDialog::new()
+                let picker = rfd::AsyncFileDialog::new()
                     .set_title(t!("audio-add-title"))
-                    .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS)
-                    .pick_files();
-                if let Some(paths) = picked {
-                    let frame = i32::try_from(self.playhead + 1).unwrap_or(1);
-                    media.import_audio(project, key, paths, frame);
-                }
+                    .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS);
+                self.picking = Some(Picking::Sounds {
+                    shot: key,
+                    frame: i32::try_from(self.playhead + 1).unwrap_or(1),
+                    dialog: file_dialog::pick_files(ui.ctx(), picker),
+                });
             }
             let label = if audio.reference.is_some() {
                 t!("audio-replace-reference")
@@ -920,15 +976,15 @@ impl AudioTab {
                 .add(ToolButton::icon_text(Icon::Film, label))
                 .on_hover_text(t!("audio-reference-hint"))
                 .clicked()
+                && self.picking.is_none()
             {
-                let picked = rfd::FileDialog::new()
+                let picker = rfd::AsyncFileDialog::new()
                     .set_title(t!("audio-reference-title"))
-                    .add_filter(t!("audio-videos"), &VIDEO_EXTENSIONS)
-                    .pick_file();
-                if let Some(path) = picked {
-                    media.import_video(project, key, path);
-                    self.selected = Some(Item::Reference);
-                }
+                    .add_filter(t!("audio-videos"), &VIDEO_EXTENSIONS);
+                self.picking = Some(Picking::Reference {
+                    shot: key,
+                    dialog: file_dialog::pick_file(ui.ctx(), picker),
+                });
             }
             let importing = media.importing(key);
             if importing > 0 {
