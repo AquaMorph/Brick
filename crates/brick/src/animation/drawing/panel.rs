@@ -1319,6 +1319,48 @@ mod tests {
     }
 
     #[test]
+    fn a_new_color_or_width_restyles_the_selected_drawing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        let line = Drawing {
+            id: 1,
+            kind: Kind::Line,
+            color: SWATCHES[0],
+            width: 3.0,
+            hidden: false,
+            points: vec![[0.1, 0.1], [0.3, 0.2]],
+            ticks: None,
+            follow: Vec::new(),
+        };
+        let drawings = Drawings {
+            hidden: false,
+            items: vec![line],
+        };
+        project.set_drawings(shot, drawings).unwrap();
+        let mut tab = AnimationTab::default();
+        tab.drawing.selected = Some(1);
+        let (color, width) = (tab.drawing.color, tab.drawing.width);
+        let other = *SWATCHES.iter().find(|c| **c != color).unwrap();
+        let style = |tab: &mut AnimationTab| {
+            let drawing = tab.drawings_mut(&project, take).unwrap().get(1).unwrap();
+            (drawing.color, drawing.width)
+        };
+
+        // Only the color picked.
+        tab.restyle(&project, take, other, width);
+        assert_eq!(style(&mut tab), (other, width));
+        // Only the width.
+        tab.restyle(&project, take, other, width + 2.0);
+        assert_eq!(style(&mut tab), (other, width + 2.0));
+        // New drawings take them too.
+        assert_eq!((tab.drawing.color, tab.drawing.width), (other, width + 2.0));
+    }
+
+    #[test]
     fn panel_never_grows_on_its_own() {
         let dir = tempfile::tempdir().unwrap();
         let mut project =
