@@ -21,6 +21,40 @@ fn dirs(path: &Path) -> Vec<String> {
     names
 }
 
+/// What a finished change must never leave under `root`: a config file
+/// written part way, a directory part way through a rename, or a discarded
+/// copy.
+fn leftovers(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![root.to_owned()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if name.ends_with(".tmp")
+                || name.ends_with(".moving")
+                || name.contains(disk::DISCARD_MARK)
+            {
+                found.push(path.clone());
+            }
+            if path.is_dir() {
+                stack.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// Makes every write of the config file at `path` fail until the returned
+/// directory is removed: it stands where the file is written first.
+fn block_writes(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap().to_owned();
+    name.push(".tmp");
+    let blocker = path.with_file_name(name);
+    fs::create_dir(&blocker).unwrap();
+    blocker
+}
+
 #[test]
 fn hierarchy_round_trips_through_disk() {
     let (_dir, mut project) = new_project();
@@ -38,6 +72,7 @@ fn hierarchy_round_trips_through_disk() {
         root.join("0001_SCENE_ONE/0001_WIDE/0001_TAKE/take.conf")
             .is_file()
     );
+    assert_eq!(leftovers(&root), Vec::<PathBuf>::new());
 
     drop(project);
     let reopened = Project::open(&root).unwrap();
@@ -144,6 +179,7 @@ fn rename_and_reorder_rename_directories() {
     );
 
     let root = project.root().to_owned();
+    assert_eq!(leftovers(&root), Vec::<PathBuf>::new());
     drop(project);
     let reopened = Project::open(&root).unwrap();
     assert_eq!(reopened.scenes()[0].name(), "Big b");
@@ -235,11 +271,35 @@ fn open_repairs_interrupted_rename() {
 }
 
 #[test]
+fn a_take_deleted_by_hand_is_no_longer_chosen_or_active() {
+    let (_dir, mut project, take) = new_take();
+    project
+        .set_chosen_take(take.shot_id(), Some(take.take))
+        .unwrap();
+    project.set_active(Some(take)).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    fs::remove_dir_all(root.join("0001_SCENE/0001_SHOT/0001_TAKE")).unwrap();
+
+    let reopened = Project::open(&root).unwrap();
+    let shot = reopened.shot(take.shot_id()).unwrap();
+    assert!(shot.takes().is_empty());
+    assert_eq!(shot.chosen_take(), None);
+    assert_eq!(reopened.active(), None);
+}
+
+#[test]
 fn names_are_validated() {
     let (_dir, mut project) = new_project();
     assert!(project.add_scene("   ").is_err());
     assert!(project.add_scene(&"x".repeat(MAX_NAME_LEN + 1)).is_err());
     assert_eq!(project.scenes().len(), 0);
+    // The longest name allowed is kept whole, counted in characters rather
+    // than bytes.
+    for longest in ["x".repeat(MAX_NAME_LEN), "é".repeat(MAX_NAME_LEN)] {
+        let scene = project.add_scene(&longest).unwrap();
+        assert_eq!(project.scenes()[scene].name(), longest);
+    }
 }
 
 #[test]
@@ -1077,6 +1137,107 @@ fn a_failed_capture_leaves_the_take_unchanged() {
         "{saved:?}"
     );
     assert!(frames(&project, take).is_empty());
+}
+
+#[test]
+fn a_shot_change_that_cannot_be_saved_is_undone() {
+    let (_dir, mut project, take) = new_take();
+    let shot = take.shot_id();
+    project.set_shot_notes(shot, "Before").unwrap();
+    let root = project.root().to_owned();
+    let blocker = block_writes(&root.join("0001_SCENE/0001_SHOT/shot.conf"));
+
+    let mut camera = CameraSettings::default();
+    camera.set(Setting::Iso, Some("400".into()));
+    assert!(project.set_shot_notes(shot, "After").is_err());
+    assert!(project.rename_shot(shot, "Wide").is_err());
+    assert!(project.set_chosen_take(shot, Some(take.take)).is_err());
+    assert!(project.set_shot_camera(shot, &camera).is_err());
+    assert!(project.add_take(shot).is_err());
+    let unchanged = project.shot(shot).unwrap();
+    assert_eq!(unchanged.notes(), "Before");
+    assert_eq!(unchanged.name(), "Shot");
+    assert_eq!(unchanged.chosen_take(), None);
+    assert_eq!(unchanged.camera(), &CameraSettings::default());
+    assert_eq!(unchanged.takes().len(), 1);
+    assert_eq!(dirs(&root.join("0001_SCENE")), ["0001_SHOT"]);
+
+    fs::remove_dir(&blocker).unwrap();
+    // The number a failed new take reserved was never saved, so it is the
+    // next one handed out.
+    assert_eq!(project.add_take(shot).unwrap().take, 2);
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    let saved = reopened.shot(shot).unwrap();
+    assert_eq!(saved.notes(), "Before");
+    assert_eq!(saved.chosen_take(), None);
+    assert_eq!(saved.takes().len(), 2);
+}
+
+#[test]
+fn a_take_change_that_cannot_be_saved_is_undone() {
+    let (_dir, mut project, take) = new_take();
+    for byte in 1..=2 {
+        project
+            .add_frame_now(take, 9, &capture(byte), None)
+            .unwrap();
+    }
+    project.set_take_notes(take, "Before").unwrap();
+    let dir = project.root().join("0001_SCENE/0001_SHOT/0001_TAKE");
+    let blocker = block_writes(&dir.join("take.conf"));
+
+    assert!(project.set_take_notes(take, "After").is_err());
+    // A frame taken out is put back, with its image.
+    assert!(project.set_frames(take, vec![2]).is_err());
+    assert!(project.add_frame_now(take, 0, &capture(3), None).is_err());
+    assert_eq!(project.take(take).unwrap().notes(), "Before");
+    assert_eq!(frames(&project, take), [1, 2]);
+    assert_eq!(
+        fs::read(dir.join("frames/full_res/000001.cr3")).unwrap(),
+        [1; 8]
+    );
+
+    fs::remove_dir(&blocker).unwrap();
+    // The capture that could not join the take keeps its number (P5).
+    assert_eq!(
+        project.add_frame_now(take, 9, &capture(4), None).unwrap(),
+        4
+    );
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.take(take).unwrap().notes(), "Before");
+    assert_eq!(frames(&reopened, take), [1, 2, 4]);
+}
+
+#[test]
+fn a_project_change_that_cannot_be_saved_is_undone() {
+    let (_dir, mut project, take) = new_take();
+    let root = project.root().to_owned();
+    let blocker = block_writes(&root.join("project.conf"));
+
+    assert!(project.set_name("Second Film").is_err());
+    assert!(
+        project
+            .set_frame_rate(FrameRate::try_from(12).unwrap())
+            .is_err()
+    );
+    let guides = Guides {
+        shown: true,
+        ..Guides::default()
+    };
+    assert!(project.set_guides(guides).is_err());
+    assert!(project.set_active(Some(take)).is_err());
+    assert!(project.add_light(dmx_light("Key")).is_err());
+    assert_eq!(project.name(), "Film");
+    assert_eq!(project.frame_rate(), FrameRate::default());
+    assert_eq!(project.guides(), Guides::default());
+    assert_eq!(project.active(), None);
+    assert!(project.lights().is_empty());
+
+    fs::remove_dir(&blocker).unwrap();
+    // The id a failed light reserved was never saved, so it is handed out.
+    assert_eq!(project.add_light(dmx_light("Key")).unwrap(), 1);
 }
 
 #[test]
