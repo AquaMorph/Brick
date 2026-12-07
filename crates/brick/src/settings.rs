@@ -700,6 +700,14 @@ impl Settings {
 }
 
 #[cfg(test)]
+impl Settings {
+    /// The default settings, which are never saved.
+    pub fn unsaved() -> Self {
+        Self::load_from(None).0
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::project::Column;

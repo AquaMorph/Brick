@@ -1862,6 +1862,199 @@ mod tests {
         assert_eq!(pending.capture, None);
     }
 
+    const STILL: &str = "still";
+
+    /// A camera whose live view and captures are small gray pictures.
+    struct Still;
+
+    impl crate::camera::Camera for Still {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> crate::camera::Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> crate::camera::Result<()> {
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> crate::camera::Result<crate::camera::Frame> {
+            // About as often as a camera gives them.
+            thread::sleep(Duration::from_millis(10));
+            Ok(crate::camera::Frame {
+                width: 64,
+                height: 48,
+                rgba: vec![128; 64 * 48 * 4],
+            })
+        }
+
+        fn capture(&mut self) -> crate::camera::Result<Capture> {
+            let picture = image::RgbImage::from_pixel(96, 64, image::Rgb([128, 128, 128]));
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut jpeg))
+                .encode_image(&picture)
+                .unwrap();
+            Capture::from_jpeg(jpeg)
+        }
+    }
+
+    /// Always finds the one camera, [`Still`].
+    struct StillPort;
+
+    impl crate::camera::Backend for StillPort {
+        fn detect(&mut self) -> Vec<crate::camera::CameraInfo> {
+            vec![crate::camera::CameraInfo {
+                id: STILL.into(),
+                name: "Still".into(),
+            }]
+        }
+
+        fn open(&mut self, _: &str) -> crate::camera::Result<Box<dyn crate::camera::Camera>> {
+            Ok(Box::new(Still))
+        }
+    }
+
+    /// A Home Assistant server that reads one request, and answers it only
+    /// once told to.
+    fn held_server() -> (String, mpsc::Sender<()>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (answer, told) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            let _ = told.recv();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
+            );
+        });
+        (url, answer)
+    }
+
+    /// Calls `done` until it says so, failing after ten seconds.
+    fn wait_for(mut done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(10), "timed out");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        // A Home Assistant light keyed for the first frame.
+        let light = project
+            .add_light(project::Light {
+                id: 0,
+                name: "Key".into(),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: "light.key".into(),
+                    dims: true,
+                    ..project::Entity::default()
+                }),
+            })
+            .unwrap();
+        let mut lighting = project::ShotLighting::default();
+        lighting.set_key(
+            light,
+            project::Key {
+                frame: 1,
+                look: project::Look {
+                    intensity: 80.0,
+                    color: None,
+                },
+                fade: project::Fade::Linear,
+            },
+        );
+        project.set_lighting(shot, lighting).unwrap();
+
+        let (url, answer) = held_server();
+        let mut settings = Settings::unsaved();
+        settings
+            .set_lighting(lighting::LightingSettings {
+                home_assistant: lighting::home_assistant::HomeAssistantSettings {
+                    url,
+                    token: "token".into(),
+                },
+                ..lighting::LightingSettings::default()
+            })
+            .unwrap();
+        let ctx = egui::Context::default();
+        let cameras = Cameras::with_backends(&ctx, Some(STILL.into()), vec![Box::new(StillPort)]);
+        let mut app = BrickApp::with(&ctx, settings, cameras);
+        app.set_project(project);
+        app.tab = Tab::Animation;
+        app.lights.configure(app.settings.lighting());
+        wait_for(|| {
+            app.cameras.set_live_view(true);
+            let events = app.cameras.poll();
+            app.camera_events(events);
+            app.cameras.is_connected()
+        });
+
+        // Captured at the end of the take, on frame 1, whose look the light
+        // is sent. The capture waits until the light is set (LT11).
+        app.animation_action(animation::Action::Capture { at: 0 });
+        for _ in 0..50 {
+            app.drive_lights();
+            app.release_capture();
+            assert!(app.pending.capture.is_none() && !app.cameras.is_capturing());
+            thread::sleep(Duration::from_millis(2));
+        }
+        answer.send(()).unwrap();
+        wait_for(|| {
+            app.drive_lights();
+            app.release_capture();
+            app.pending.capture.is_some()
+        });
+        wait_for(|| {
+            let events = app.cameras.poll();
+            app.camera_events(events);
+            !app.cameras.is_capturing()
+        });
+        app.finish_capture();
+        assert!(app.errors.is_empty(), "{:?}", app.errors);
+
+        let project = app.project.as_ref().unwrap();
+        assert_eq!(project.take(take).unwrap().frames(), [1]);
+        // Kept with the live view frame of the moment as its preview (P14).
+        let low = project.frame_path(take, 1, project::Preview::Low);
+        assert_ne!(low, project.frame_path(take, 1, project::Preview::High));
+        assert!(low.exists());
+    }
+
     #[test]
     fn changes_asked_of_a_camera_before_it_opened_are_forgotten() {
         let (_dir, wide, _) = two_shots();
