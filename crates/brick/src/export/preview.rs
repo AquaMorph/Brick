@@ -1283,6 +1283,84 @@ mod tests {
     }
 
     #[test]
+    fn pressing_a_shot_left_out_shows_it_and_leaves_the_playhead() {
+        use crate::camera::{Capture, Original};
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            crate::project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("One").unwrap();
+        let mut ids = Vec::new();
+        for name in ["Wide", "Close", "Insert"] {
+            ids.push(project.add_shot(scene, name).unwrap());
+        }
+        for &id in [ids[0], ids[2]].iter() {
+            let take = project.add_take(id).unwrap();
+            for at in 0..2 {
+                let capture = Capture {
+                    full: Original {
+                        extension: "cr3".into(),
+                        data: vec![1; 8],
+                    },
+                    high_res: vec![1; 4],
+                };
+                project.add_frame_now(take, at, &capture, None).unwrap();
+            }
+            project.set_chosen_take(id, Some(take.take)).unwrap();
+        }
+        // The close up has no take chosen, so the film leaves it out.
+        let plan = Plan::new(&project, Scope::Film);
+        assert!(matches!(plan.parts[1], Part::Missing(id) if id == ids[1]));
+
+        let ctx = egui::Context::default();
+        let mut preview = Preview::default();
+        let mut time = 0.0;
+        // Draws the filmstrip once, giving back what it asks for and the
+        // area it was drawn at the top of.
+        let mut pass = |preview: &mut Preview, events| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                events,
+                ..Default::default()
+            };
+            let (mut action, mut area) = (None, Rect::NOTHING);
+            let mut output = ctx.run_ui(input, |ui| {
+                area = ui.available_rect_before_wrap();
+                action = preview.filmstrip(ui, &project, &plan, 24, &mut Vec::new());
+            });
+            output.textures_delta.clear();
+            (action, area)
+        };
+        let (_, area) = pass(&mut preview, Vec::new());
+        let strip = Strip::new(&plan.parts, plan.frames.len(), area.x_range());
+        let y = area.top() + STRIP_HEIGHT / 2.0;
+        let middle = |span: &Span| Pos2::new((span.left + span.right) / 2.0, y);
+
+        let [hover, press, release] = crate::ui_test::click(middle(&strip.spans[1]));
+        pass(&mut preview, hover);
+        assert_eq!(pass(&mut preview, press).0, None);
+        // Held down on it, the playhead stays where it is.
+        assert_eq!(preview.position, 0);
+        assert_eq!(
+            pass(&mut preview, release).0,
+            Some(Action::ShowShot(ids[1]))
+        );
+        assert_eq!(preview.position, 0);
+
+        // Pressed on a take, the playhead goes to the frame there (EX11).
+        let [hover, press, release] = crate::ui_test::click(middle(&strip.spans[2]));
+        pass(&mut preview, hover);
+        pass(&mut preview, press);
+        pass(&mut preview, release);
+        assert_eq!(strip.part_at_frame(preview.position), Some(2));
+    }
+
+    #[test]
     fn shots_left_out_never_crowd_out_the_takes() {
         let parts: Vec<Part> = (0..10)
             .map(|i| Part::Missing(shot(i)))
