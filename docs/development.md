@@ -43,7 +43,7 @@ cd Brick
 cargo run --package brick
 ```
 
-Starts with the last opened project, or the project picker on first launch (R9, P2). A project folder can be given on the command line; it is opened, or a new project is created there if it does not hold one yet:
+Starts with the last opened project, or the project picker on first launch or when that project was closed with Close Project (R9, P2). A project folder can be given on the command line; it is opened, or a new project is created there if it does not hold one yet:
 
 ```sh
 cargo run --package brick -- ~/stop-motion/test-project

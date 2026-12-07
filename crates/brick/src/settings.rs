@@ -41,6 +41,10 @@ struct SettingsFile {
     /// Most recently opened first.
     #[serde(default)]
     recent: Vec<RecentProject>,
+    /// Whether the last project was closed with Close Project (F8), so the
+    /// next launch shows the project picker instead of reopening it (R9).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    project_closed: bool,
     /// The id of the last used camera, reconnected to automatically (C5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_camera: Option<String>,
@@ -163,6 +167,7 @@ impl Default for SettingsFile {
     fn default() -> Self {
         Self {
             recent: Vec::new(),
+            project_closed: false,
             last_camera: None,
             theme: ThemeChoice::default(),
             ui_scale: UiScale::default(),
@@ -303,8 +308,10 @@ impl Settings {
         &self.file.recent
     }
 
-    /// Moves `path` to the front of the recent projects.
+    /// Moves `path` to the front of the recent projects. The project is open,
+    /// so the next launch reopens it (R9).
     pub fn add_recent(&mut self, path: &Path, name: &str) -> project::Result<()> {
+        self.file.project_closed = false;
         self.file.recent.retain(|r| r.path != path);
         self.file.recent.insert(
             0,
@@ -314,6 +321,22 @@ impl Settings {
             },
         );
         self.file.recent.truncate(MAX_RECENT);
+        self.save()
+    }
+
+    /// Whether the last project was closed with Close Project (F8) rather
+    /// than left open when the program quit (R9).
+    pub fn project_closed(&self) -> bool {
+        self.file.project_closed
+    }
+
+    /// Remembers that the project was closed with Close Project (F8), so the
+    /// next launch shows the project picker (R9).
+    pub fn set_project_closed(&mut self) -> project::Result<()> {
+        if self.file.project_closed {
+            return Ok(());
+        }
+        self.file.project_closed = true;
         self.save()
     }
 
@@ -730,6 +753,23 @@ mod tests {
         settings.clear_recent().unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.recent().is_empty());
+    }
+
+    #[test]
+    fn closing_a_project_is_remembered_until_one_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(!settings.project_closed());
+
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+        settings.set_project_closed().unwrap();
+        let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(reloaded.project_closed());
+
+        reloaded.add_recent(Path::new("/a"), "A").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(!reloaded.project_closed());
     }
 
     #[test]

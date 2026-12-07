@@ -308,8 +308,12 @@ impl BrickApp {
     }
 
     /// Opens the last opened project, or explains why it could not be opened
-    /// and leaves the project picker showing (R9).
+    /// and leaves the project picker showing (R9). A project closed with
+    /// Close Project (F8) is not reopened.
     fn open_last_project(&mut self) {
+        if self.settings.project_closed() {
+            return;
+        }
         let Some(last) = self.settings.recent().first().cloned() else {
             return;
         };
@@ -633,7 +637,13 @@ impl BrickApp {
                     self.project_settings = Some(ProjectSettingsDialog::new(project));
                 }
             }
-            FileAction::Close => self.close_project(),
+            FileAction::Close => {
+                self.close_project();
+                if let Err(e) = self.settings.set_project_closed() {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+            }
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
             FileAction::Theme(_)
