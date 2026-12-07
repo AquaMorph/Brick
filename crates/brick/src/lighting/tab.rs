@@ -3765,6 +3765,65 @@ mod tests {
     }
 
     #[test]
+    fn the_follow_button_turns_following_on_and_off() {
+        use crate::ui_test::{click, named};
+        let (_dir, mut project) = project_with_lights(1);
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        // No camera: the test must not depend on the hardware it runs on.
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut remembered = Remembered::default();
+        let mut tab = LightingTab::default();
+        let mut time = 0.0;
+        let mut pass = |tab: &mut LightingTab, remembered: &mut Remembered, events| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                events,
+                ..Default::default()
+            };
+            let mut errors = Vec::new();
+            let mut output = ctx.run_ui(input, |ui| {
+                tab.ui(
+                    ui,
+                    &mut project,
+                    &mut cameras,
+                    &HomeAssistantSettings::default(),
+                    &mut errors,
+                    remembered,
+                );
+            });
+            output.textures_delta.clear();
+            assert!(errors.is_empty(), "{errors:?}");
+            output
+        };
+        let follow = t!("lighting-follow");
+        let shown = pass(&mut tab, &mut remembered, Vec::new());
+        assert!(remembered.follow);
+        assert_eq!(named(&ctx, &shown, &follow).on, Some(true));
+
+        for events in click(named(&ctx, &shown, &follow).rect.center()) {
+            pass(&mut tab, &mut remembered, events);
+        }
+        // The lights stay as they are, and the choice is kept (LT8).
+        assert!(!remembered.follow);
+        assert!(tab.followed().is_none());
+        let shown = pass(&mut tab, &mut remembered, Vec::new());
+        assert_eq!(named(&ctx, &shown, &follow).on, Some(false));
+
+        for events in click(named(&ctx, &shown, &follow).rect.center()) {
+            pass(&mut tab, &mut remembered, events);
+        }
+        assert!(remembered.follow);
+        assert!(tab.followed().is_some());
+    }
+
+    #[test]
     fn the_lights_follow_only_while_asked() {
         let mut tab = LightingTab {
             playhead: 9,

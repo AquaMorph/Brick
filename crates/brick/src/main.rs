@@ -45,6 +45,8 @@ mod take_preview;
 mod theme;
 mod track;
 mod ui_scale;
+#[cfg(test)]
+mod ui_test;
 
 use std::path::PathBuf;
 

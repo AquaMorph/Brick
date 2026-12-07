@@ -1261,6 +1261,51 @@ fn fade_graph(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&Key>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_test::{click, named};
+
+    #[test]
+    fn a_light_that_does_not_dim_shows_and_takes_on_or_off() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let abilities = Abilities {
+            dims: false,
+            color: false,
+            kelvin: None,
+        };
+        let mut time = 0.0;
+        let mut pass = |look: &mut Look, events: Vec<egui::Event>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| look_fields(ui, look, abilities, true));
+            // No renderer takes the font texture.
+            output.textures_delta.clear();
+            output
+        };
+        let (on, off) = (t!("app-settings-on"), t!("app-settings-off"));
+        let mut look = Look {
+            intensity: MAX_INTENSITY,
+            color: None,
+        };
+        let shown = pass(&mut look, Vec::new());
+        assert_eq!(named(&ctx, &shown, &on).on, Some(true));
+        assert_eq!(named(&ctx, &shown, &off).on, Some(false));
+        for events in click(named(&ctx, &shown, &off).rect.center()) {
+            pass(&mut look, events);
+        }
+        assert_eq!(look.intensity, 0.0);
+        let shown = pass(&mut look, Vec::new());
+        assert_eq!(named(&ctx, &shown, &on).on, Some(false));
+        assert_eq!(named(&ctx, &shown, &off).on, Some(true));
+        // Turned on, it is at full.
+        for events in click(named(&ctx, &shown, &on).rect.center()) {
+            pass(&mut look, events);
+        }
+        assert_eq!(look.intensity, MAX_INTENSITY);
+    }
 
     #[test]
     fn ink_stands_out_from_its_tile() {
