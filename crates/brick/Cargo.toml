@@ -10,6 +10,8 @@ rust-version.workspace = true
 
 [dependencies]
 brick-edsdk = { path = "../brick-edsdk" }
+# Captures shrunk, encoded, and averaged in under 100 ms (R15).
+brick-image = { path = "../brick-image" }
 brick-script = { path = "../brick-script" }
 # The simulated camera of development builds (C9).
 brick-simulated = { path = "../brick-simulated" }

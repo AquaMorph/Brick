@@ -522,6 +522,7 @@ version = "2026.11.0"
 dependencies = [
  "brick-avfoundation",
  "brick-edsdk",
+ "brick-image",
  "brick-mediafoundation",
  "brick-script",
  "brick-simulated",

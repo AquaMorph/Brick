@@ -304,8 +304,24 @@ impl Capture {
 
 /// The high resolution preview of a JPEG (P14): the JPEG itself when it is
 /// about 2K or smaller, and otherwise the JPEG turned upright and scaled
-/// down to [`HIGH_RES_EDGE`] on its long edge.
+/// down to [`HIGH_RES_EDGE`] on its long edge. A camera's baseline JPEG is
+/// shrunk as it is decoded, on every core, so it is ready in a fraction of
+/// the time decoding it whole would take (R15); any other JPEG, or a
+/// damaged one, is left to a decoder that reads every kind.
 fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
+    if let Some((width, height)) = brick_image::size(jpeg) {
+        if width.max(height) <= HIGH_RES_LIMIT {
+            return Ok(jpeg.to_vec());
+        }
+        if let Some(preview) = brick_image::shrink(jpeg, HIGH_RES_EDGE, HIGH_RES_QUALITY) {
+            return Ok(preview);
+        }
+    }
+    decoded_high_res(jpeg)
+}
+
+/// [`high_res`] by decoding the whole JPEG, which reads any kind of JPEG.
+fn decoded_high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
     use image::{ImageDecoder, ImageReader};
     let unreadable = |e: &dyn fmt::Display| {
         Error::Failed(t!("camera-unreadable-capture", error = e.to_string()))
