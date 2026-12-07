@@ -53,16 +53,43 @@ mod ui_test;
 
 use std::path::PathBuf;
 
-use eframe::egui;
+use eframe::{egui, egui_wgpu, wgpu};
 
 use project::{FrameRate, Project};
 
 /// Minimum supported window size (U4).
 pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 
+/// The graphics API quickest to start on each platform (R14). Each takes
+/// tens of milliseconds to start, Vulkan on Linux the longest, as it loads
+/// every driver installed.
+#[cfg(target_os = "windows")]
+const QUICKEST: wgpu::Backends = wgpu::Backends::DX12;
+#[cfg(target_os = "macos")]
+const QUICKEST: wgpu::Backends = wgpu::Backends::METAL;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const QUICKEST: wgpu::Backends = wgpu::Backends::GL;
+
 fn main() -> eframe::Result {
     // A copy of the program started only to develop a RAW file (EX10).
     develop::run_if_asked();
+    // Only the quickest graphics API to start is tried, and the others only
+    // if it cannot draw the window (R14), unless `WGPU_BACKEND` names some.
+    if let Some(asked) = wgpu::Backends::from_env() {
+        return run(asked);
+    }
+    match run(QUICKEST) {
+        Err(eframe::Error::Wgpu(_)) => {
+            run((wgpu::Backends::PRIMARY | wgpu::Backends::GL).difference(QUICKEST))
+        }
+        result => result,
+    }
+}
+
+/// Runs the program in a window drawn with one of `backends`.
+fn run(backends: wgpu::Backends) -> eframe::Result {
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = backends;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(t!("app-name"))
@@ -73,6 +100,10 @@ fn main() -> eframe::Result {
             .with_icon(window_icon())
             .with_inner_size(MIN_WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
+        wgpu_options: egui_wgpu::WgpuConfiguration {
+            wgpu_setup: setup.into(),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
