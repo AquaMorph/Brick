@@ -1912,15 +1912,20 @@ impl LightingTab {
         if picked != side {
             self.side = picked;
         }
+        self.edit_key(lighting, light.id, key, edited);
+    }
 
-        // Never onto another of the light's keys.
-        if edited.frame != key.frame && lighting.key(light.id, edited.frame).is_some() {
+    /// Holds a light's selected `key` as `edited` in its details, keeping
+    /// it selected. It stays on its frame rather than land on another of
+    /// the light's keys (LT7).
+    fn edit_key(&mut self, lighting: &ShotLighting, light: u32, key: Key, mut edited: Key) {
+        if edited.frame != key.frame && lighting.key(light, edited.frame).is_some() {
             edited.frame = key.frame;
         }
         if edited != key {
-            self.hold(light.id, key.frame, edited);
-            self.picked.remove(&(light.id, key.frame));
-            self.picked.insert((light.id, edited.frame));
+            self.hold(light, key.frame, edited);
+            self.picked.remove(&(light, key.frame));
+            self.picked.insert((light, edited.frame));
             self.key = Some(edited.frame);
         }
     }
