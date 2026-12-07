@@ -247,11 +247,36 @@ impl BrickApp {
     /// last opened project is opened (R9).
     pub fn new(ctx: &egui::Context, from_args: Option<project::Result<Project>>) -> Self {
         let (settings, settings_error) = Settings::load();
+        let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
+        let mut app = Self::with(ctx, settings, cameras);
+        if let Some(e) = settings_error {
+            app.errors
+                .push(t!("error-read-settings", error = e.to_string()));
+        }
+        #[cfg(target_os = "macos")]
+        match file_menu::NativeMenu::install(ctx) {
+            Ok(menu) => app.native_menu = Some(menu),
+            Err(e) => app
+                .errors
+                .push(t!("error-create-menu-bar", error = e.to_string())),
+        }
+
+        match from_args {
+            Some(Ok(project)) => app.set_project(project),
+            Some(Err(e)) => app
+                .errors
+                .push(t!("error-open-project", error = e.to_string())),
+            None => app.open_last_project(),
+        }
+        app
+    }
+
+    /// The program with `settings` and `cameras`, and no project open.
+    fn with(ctx: &egui::Context, settings: Settings, cameras: Cameras) -> Self {
         theme::apply(ctx, settings.theme());
         ui_scale::apply(ctx, settings.ui_scale());
         keymap::install(ctx, settings.keymap());
-        let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
-        let mut app = Self {
+        Self {
             ctx: ctx.clone(),
             tab: Tab::Direct,
             project: None,
@@ -279,29 +304,7 @@ impl BrickApp {
             errors: Vec::new(),
             min_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
-        };
-        if let Some(e) = settings_error {
-            app.errors
-                .push(t!("error-read-settings", error = e.to_string()));
         }
-        #[cfg(target_os = "macos")]
-        match file_menu::NativeMenu::install(ctx) {
-            Ok(menu) => app.native_menu = Some(menu),
-            Err(e) => app
-                .errors
-                .push(t!("error-create-menu-bar", error = e.to_string())),
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = ctx;
-
-        match from_args {
-            Some(Ok(project)) => app.set_project(project),
-            Some(Err(e)) => app
-                .errors
-                .push(t!("error-open-project", error = e.to_string())),
-            None => app.open_last_project(),
-        }
-        app
     }
 
     /// Opens the last opened project, or explains why it could not be opened
