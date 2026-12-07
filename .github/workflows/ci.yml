@@ -112,6 +112,14 @@ jobs:
           workspaces: |
             .
             crates/brick-script/fuzz
+      # Each run starts from every input the runs before it found, not only
+      # the seeds, so the fuzzing reaches further over time. A run saves what
+      # it found under a key of its own; the next restores the newest.
+      - uses: actions/cache@v6
+        with:
+          path: crates/brick-script/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
       - run: cargo xtask fuzz --seconds 30
       - uses: actions/upload-artifact@v7
         if: failure()
