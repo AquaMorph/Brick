@@ -16,7 +16,7 @@ Brick's logo is Buddy, a smiling brick shaped like a lunchbox. The lunchbox is a
 
 The logo files are cropped tight to Buddy and have transparent backgrounds. The screen, buttons, and the gaps between the faces of the box are cut out, so they show whatever is behind the logo.
 
-The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon and the Windows `.ico`. A test checks that both have the same shapes, so change them together.
+The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon and the Windows `.ico`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for About Brick (F16).
 
 ### Usage
 
@@ -38,6 +38,8 @@ The name is written "Brick", with a capital B, in Fredoka Medium. It goes beside
 | Wordmark | [brick red](branding/wordmark.svg), [ink](branding/wordmark-one-color.svg) | [light gray](branding/wordmark-on-dark.svg) |
 
 The horizontal lockup is the default, for headers and anywhere wide. The stacked lockup is for square spaces such as a splash screen or a social media avatar. In the horizontal lockup, the wordmark's capitals run from the top of Buddy's lid to the bottom of the box, so the name is exactly as tall as the box, with the handle above and the feet below. The gap between them is about a sixth of Buddy's width. In the stacked lockup, Buddy stands on the name: its feet sit just above the capitals, which are a little over half of Buddy's height, and the middle of the box's front face is over the middle of the name, so Buddy looks centered even though its side makes it wider on the right. Use the files rather than setting the pieces again.
+
+About Brick (F16) shows the horizontal lockup on its title card. It reads Buddy's place and the wordmark's outlines from [`lockup-horizontal-one-color.svg`](branding/lockup-horizontal-one-color.svg), so the program ships no copy of Fredoka, and a change to the lockup files shows there too.
 
 The wordmark is brick red on light backgrounds and light gray on dark ones, never brick red on dark, where it is too faint to read. One color lockups use ink or light gray for both Buddy and the name.
 

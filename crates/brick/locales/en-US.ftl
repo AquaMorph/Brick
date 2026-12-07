@@ -312,9 +312,11 @@ keymap-error-full = { $count ->
 
 ## About Brick (F16)
 
-about-version = Version { $version }
-about-description = Stop motion animation for DSLRs and webcams
+about-byline = An opinionated stop motion program
+about-buddy = Make Buddy hop
+about-version = Version
 about-license = License
+about-source = Source code
 about-third-party = Third party components ({ $count })
 about-edsdk = Canon DSLR support uses the Canon EDSDK. This software is based in part on the work of the Independent JPEG Group.
 error-open-in-browser = Could not open { $url } in the browser: { $error }

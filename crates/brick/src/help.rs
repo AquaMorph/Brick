@@ -9,18 +9,12 @@ use std::thread;
 use eframe::egui::{self, RichText};
 
 use crate::keymap::{self, Group};
-use crate::theme;
+use crate::{about, theme};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The version shown in About Brick and in bug reports (F14, F16).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Brick's own license (R5).
-const LICENSE: &str = include_str!("../../../LICENSE");
-/// The third party components built into the program, one
-/// `name<TAB>version<TAB>license` line each. Written by
-/// `cargo xtask licenses` (B1).
-const THIRD_PARTY: &str = include_str!("../third_party_licenses.tsv");
 
 /// Something picked from the Help menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,23 +56,26 @@ impl HelpDialog {
     pub fn show(self, ctx: &egui::Context) -> Result<bool, String> {
         let mut close = false;
         let mut error = None;
-        let modal = egui::Modal::new(egui::Id::unique("help_dialog")).show(ctx, |ui| match self {
+        let mut modal = egui::Modal::new(egui::Id::unique("help_dialog"));
+        if self == HelpDialog::About {
+            modal = modal.frame(about::frame(ctx));
+        }
+        let modal = modal.show(ctx, |ui| match self {
             HelpDialog::Shortcuts => {
                 ui.set_width(440.0);
                 shortcuts(ui);
                 ui.add_space(12.0);
                 close = close_button(ui);
             }
-            HelpDialog::About => {
-                ui.set_width(600.0);
-                if let Err(e) = about(ui) {
-                    error = Some(e);
-                }
-                ui.add_space(12.0);
-                close = close_button(ui);
-            }
+            HelpDialog::About => match about::show(ui) {
+                Ok(clicked) => close = clicked,
+                Err(e) => error = Some(e),
+            },
         });
         let open = !(close || modal.should_close());
+        if !open && self == HelpDialog::About {
+            about::closed(ctx);
+        }
         match error {
             Some(e) => Err(e),
             None => Ok(open),
@@ -122,149 +119,6 @@ fn shortcuts(ui: &mut egui::Ui) {
                 }
             });
     }
-}
-
-/// Which list About Brick shows below its header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-enum AboutSection {
-    #[default]
-    License,
-    ThirdParty,
-}
-
-/// Size the icon is drawn at in About Brick, in points.
-const ABOUT_ICON_SIZE: f32 = 72.0;
-/// Height of the license and third party list, so switching between them
-/// does not resize the dialog.
-const ABOUT_LIST_HEIGHT: f32 = 260.0;
-
-/// The version, licenses, and repository link (F16).
-fn about(ui: &mut egui::Ui) -> Result<(), String> {
-    let mut result = Ok(());
-    ui.horizontal(|ui| {
-        ui.add(
-            egui::Image::new(&icon_texture(ui.ctx()))
-                .fit_to_exact_size(egui::Vec2::splat(ABOUT_ICON_SIZE)),
-        );
-        ui.add_space(12.0);
-        ui.vertical(|ui| {
-            ui.label(RichText::new(t!("app-name")).size(26.0).strong());
-            ui.label(
-                RichText::new(t!("about-version", version = VERSION)).color(theme::text_dim()),
-            );
-            ui.add_space(6.0);
-            ui.label(t!("about-description"));
-            let shown = REPOSITORY.trim_start_matches("https://");
-            if ui.link(shown).on_hover_text(REPOSITORY).clicked() {
-                result = open_external(REPOSITORY).map_err(|e| {
-                    t!(
-                        "error-open-in-browser",
-                        url = REPOSITORY,
-                        error = e.to_string()
-                    )
-                });
-            }
-        });
-    });
-
-    ui.add_space(16.0);
-    let id = egui::Id::unique("about_section");
-    let mut section: AboutSection = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    ui.horizontal(|ui| {
-        let third_party = t!("about-third-party", count = THIRD_PARTY.lines().count());
-        for (value, label) in [
-            (AboutSection::License, t!("about-license")),
-            (AboutSection::ThirdParty, third_party),
-        ] {
-            if ui.selectable_label(section == value, label).clicked() {
-                section = value;
-            }
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(id, section));
-    ui.add_space(4.0);
-
-    egui::Frame::new()
-        .fill(theme::background())
-        .stroke(egui::Stroke::new(1.0, theme::border()))
-        .inner_margin(12.0)
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt(("about_list", section))
-                .auto_shrink(false)
-                .max_height(ABOUT_LIST_HEIGHT)
-                .show(ui, |ui| match section {
-                    AboutSection::License => {
-                        for paragraph in paragraphs(LICENSE) {
-                            ui.label(paragraph);
-                            ui.add_space(8.0);
-                        }
-                    }
-                    AboutSection::ThirdParty => third_party_list(ui),
-                });
-        });
-
-    if brick_edsdk::AVAILABLE {
-        // Required wherever the EDSDK libraries ship (docs/edsdk.md).
-        ui.add_space(12.0);
-        ui.label(RichText::new(t!("about-edsdk")).color(theme::text_dim()));
-    }
-    result
-}
-
-/// Every bundled component's name, version, and license (F16).
-fn third_party_list(ui: &mut egui::Ui) {
-    egui::Grid::new("third_party_grid")
-        .num_columns(3)
-        .spacing([24.0, 6.0])
-        .striped(true)
-        .show(ui, |ui| {
-            for line in THIRD_PARTY.lines() {
-                let mut parts = line.split('\t');
-                ui.label(parts.next().unwrap_or_default());
-                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::text_dim()));
-                ui.label(RichText::new(parts.next().unwrap_or_default()).color(theme::text_dim()));
-                ui.end_row();
-            }
-        });
-}
-
-/// The program icon (U7) as a texture, made once and kept for the session.
-/// Also shown by the project picker (P2).
-pub fn icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let id = egui::Id::unique("about_icon");
-    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-        return texture;
-    }
-    // Twice the drawn size so it stays sharp on high DPI displays (U4).
-    let size = (ABOUT_ICON_SIZE * 2.0) as u32;
-    let image =
-        egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], &crate::icon::rgba(size));
-    let texture = ctx.load_texture("about_icon", image, egui::TextureOptions::LINEAR);
-    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
-    texture
-}
-
-/// Text hard wrapped into lines, as paragraphs that wrap to the dialog's
-/// width instead. Paragraphs are split on blank lines, so CRLF text (as git
-/// checks it out on Windows) reflows the same as LF text.
-fn paragraphs(text: &str) -> Vec<String> {
-    let mut paragraphs = Vec::new();
-    let mut words: Vec<&str> = Vec::new();
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            if !words.is_empty() {
-                paragraphs.push(words.join(" "));
-                words.clear();
-            }
-        } else {
-            words.extend(line.split_whitespace());
-        }
-    }
-    if !words.is_empty() {
-        paragraphs.push(words.join(" "));
-    }
-    paragraphs
 }
 
 /// Opens the new issue page with the version and operating system filled in
@@ -425,28 +279,6 @@ mod tests {
     fn percent_encoding_keeps_unreserved_characters() {
         assert_eq!(percent_encode("a-Z_0.~"), "a-Z_0.~");
         assert_eq!(percent_encode("a b/é"), "a%20b%2F%C3%A9");
-    }
-
-    #[test]
-    fn about_lists_bundled_components() {
-        assert!(THIRD_PARTY.lines().count() > 0);
-        for line in THIRD_PARTY.lines() {
-            assert_eq!(line.split('\t').count(), 3, "{line}");
-        }
-        assert!(!THIRD_PARTY.lines().any(|l| l.starts_with("brick\t")));
-    }
-
-    #[test]
-    fn license_is_reflowed_into_paragraphs() {
-        assert_eq!(
-            paragraphs("MIT License\n\nPermission is\ngranted.\n\n\nEnd\n"),
-            ["MIT License", "Permission is granted.", "End"]
-        );
-        assert_eq!(
-            paragraphs("MIT License\r\n\r\nPermission is\r\ngranted.\r\n"),
-            ["MIT License", "Permission is granted."]
-        );
-        assert!(paragraphs(LICENSE).len() > 2);
     }
 
     #[test]

@@ -209,10 +209,7 @@ impl Prepared {
 /// The icon as `size` by `size` RGBA pixels, row by row from the top, with
 /// straight (not premultiplied) alpha.
 pub fn rgba(size: u32) -> Vec<u8> {
-    let buddy: Vec<(Prepared, [u8; 3])> = BUDDY
-        .iter()
-        .map(|(shape, paint)| (Prepared::new(shape), paint.color()))
-        .collect();
+    let buddy = prepared();
     let scale = SIZE as f32 / size as f32;
     let mut pixels = Vec::with_capacity(size as usize * size as usize * 4);
     for row in 0..size {
@@ -243,6 +240,59 @@ pub fn rgba(size: u32) -> Vec<u8> {
     pixels
 }
 
+/// Where Buddy is in its drawing, as `x`, `y`, width, and height: from the
+/// left of the box's front to the right of its side, and from the top of the
+/// handle to the bottom of the feet. The logo files are cropped to it.
+pub const BUDDY_BOUNDS: [f32; 4] = [38.0, 44.0, 200.0, 184.0];
+
+/// Buddy alone, at `scale` pixels to a unit of its drawing and cropped to
+/// [`BUDDY_BOUNDS`]: the width and height in pixels, and how much of each
+/// pixel Buddy covers, from 0 to 255, row by row from the top. With
+/// `cutouts`, the screen, buttons, and gaps are cut out as in the one color
+/// logo files, so whatever is behind Buddy shows through them. Without,
+/// Buddy is solid: its silhouette.
+pub fn buddy_coverage(scale: f32, cutouts: bool) -> (usize, usize, Vec<u8>) {
+    let buddy = prepared();
+    let covers = |point: [f32; 2]| {
+        if cutouts {
+            paint_at(point, &buddy) == Some(MARK)
+        } else {
+            buddy
+                .iter()
+                .any(|(shape, color)| *color == MARK && shape.contains(point))
+        }
+    };
+    let [left, top, width, height] = BUDDY_BOUNDS;
+    let columns = (width * scale).ceil() as usize;
+    let rows = (height * scale).ceil() as usize;
+    let all = SAMPLES * SAMPLES;
+    let mut coverage = Vec::with_capacity(columns * rows);
+    for row in 0..rows {
+        for column in 0..columns {
+            let mut covered = 0;
+            for sy in 0..SAMPLES {
+                for sx in 0..SAMPLES {
+                    let x = left + (column as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / scale;
+                    let y = top + (row as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / scale;
+                    if covers([x, y]) {
+                        covered += 1;
+                    }
+                }
+            }
+            coverage.push(((covered * 255 + all / 2) / all) as u8);
+        }
+    }
+    (columns, rows, coverage)
+}
+
+/// Buddy's shapes ready to test points against, with their colors.
+fn prepared() -> Vec<(Prepared, [u8; 3])> {
+    BUDDY
+        .iter()
+        .map(|(shape, paint)| (Prepared::new(shape), paint.color()))
+        .collect()
+}
+
 /// The color at a point in the icon's coordinates, or `None` outside it.
 fn color_at(x: f32, y: f32, buddy: &[(Prepared, [u8; 3])]) -> Option<[u8; 3]> {
     let size = SIZE as f32;
@@ -250,8 +300,14 @@ fn color_at(x: f32, y: f32, buddy: &[(Prepared, [u8; 3])]) -> Option<[u8; 3]> {
         return None;
     }
     let point = [(x - OFFSET[0]) / SCALE, (y - OFFSET[1]) / SCALE];
+    Some(paint_at(point, buddy).unwrap_or(BRICK))
+}
+
+/// The color of the shape on top at a point in Buddy's drawing, or `None`
+/// where no shape is.
+fn paint_at(point: [f32; 2], buddy: &[(Prepared, [u8; 3])]) -> Option<[u8; 3]> {
     let top = buddy.iter().rev().find(|(shape, _)| shape.contains(point));
-    Some(top.map_or(BRICK, |&(_, color)| color))
+    top.map(|&(_, color)| color)
 }
 
 fn in_rounded_rect(x: f32, y: f32, [left, top, width, height]: [f32; 4], radius: f32) -> bool {
@@ -402,5 +458,35 @@ mod tests {
         // Edges are smoothed.
         let edge = pixel(&rgba(16), 16, 0, 1)[3];
         assert!(edge > 0 && edge < 255, "{edge}");
+    }
+
+    #[test]
+    fn draws_buddy_alone_with_its_cutouts_clear() {
+        let scale = 0.5;
+        let (width, height, coverage) = buddy_coverage(scale, true);
+        let (_, _, solid) = buddy_coverage(scale, false);
+        assert_eq!((width, height), (100, 92));
+        let at = |coverage: &[u8], [x, y]: [f32; 2]| {
+            let column = ((x - BUDDY_BOUNDS[0]) * scale) as usize;
+            let row = ((y - BUDDY_BOUNDS[1]) * scale) as usize;
+            coverage[row * width + column]
+        };
+        // The box is covered, and its screen, buttons, and the gap between
+        // its front and side are not, unless Buddy is solid.
+        assert_eq!(at(&coverage, [48.0, 160.0]), 255);
+        for cutout in [[66.0, 128.0], [178.0, 136.0], [196.0, 160.0]] {
+            assert_eq!(at(&coverage, cutout), 0);
+            assert_eq!(at(&solid, cutout), 255);
+        }
+        // The smile is on the screen, and nothing is between the feet.
+        assert_eq!(at(&coverage, [107.0, 168.5]), 255);
+        assert_eq!(at(&coverage, [120.0, 220.0]), 0);
+        assert_eq!(at(&solid, [120.0, 220.0]), 0);
+        // Buddy reaches every edge of its bounds.
+        let column = |c: usize| (0..height).map(|r| coverage[r * width + c]).max();
+        let row = |r: usize| coverage[r * width..(r + 1) * width].iter().copied().max();
+        for edge in [column(0), column(width - 1), row(0), row(height - 1)] {
+            assert!(edge > Some(0), "{edge:?}");
+        }
     }
 }

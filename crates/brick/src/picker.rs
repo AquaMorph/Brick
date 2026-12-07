@@ -9,7 +9,7 @@ use eframe::egui::{
 
 use crate::file_menu::FileAction;
 use crate::settings::RecentProject;
-use crate::{help, theme};
+use crate::{icon, theme};
 
 /// The width of the column everything is laid out in, at most.
 const WIDTH: f32 = 460.0;
@@ -31,10 +31,7 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
 
     ui.vertical_centered(|ui| {
         ui.add_space(top);
-        ui.add(
-            egui::Image::new(&help::icon_texture(ui.ctx()))
-                .fit_to_exact_size(Vec2::splat(ICON_SIZE)),
-        );
+        ui.add(egui::Image::new(&icon_texture(ui.ctx())).fit_to_exact_size(Vec2::splat(ICON_SIZE)));
         ui.add_space(14.0);
         ui.label(RichText::new(t!("app-name")).size(30.0).strong());
         ui.add_space(32.0);
@@ -94,6 +91,20 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
         });
     });
     action
+}
+
+/// The program icon (U7) as a texture, made once and kept for the session.
+fn icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::unique("picker_icon");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    // Twice the drawn size so it stays sharp on high DPI displays (U4).
+    let size = (ICON_SIZE * 2.0) as u32;
+    let image = egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], &icon::rgba(size));
+    let texture = ctx.load_texture("picker_icon", image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
 }
 
 /// One recent project: its name over its folder, left aligned. The whole

@@ -7,6 +7,7 @@
 #[macro_use]
 mod i18n;
 
+mod about;
 mod animation;
 mod app;
 mod app_settings;
@@ -29,6 +30,7 @@ mod icon;
 mod images;
 mod keymap;
 mod lighting;
+mod lockup;
 mod markdown;
 mod media;
 mod picker;
