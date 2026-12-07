@@ -376,6 +376,53 @@ fn capture(byte: u8) -> Capture {
     }
 }
 
+/// A config file damaged outside Brick keeps the project from opening, with
+/// an error naming it, rather than being read as empty and then saved over,
+/// losing what it held. Nothing is written to it.
+#[test]
+fn a_damaged_config_file_is_named_and_left_as_it_is() {
+    let damaged = "this is = = not toml [";
+    let shot_dir = Path::new("0001_SCENE").join("0001_SHOT");
+    for file in [
+        PathBuf::from(PROJECT_CONF),
+        Path::new("0001_SCENE").join(SCENE_CONF),
+        shot_dir.join(SHOT_CONF),
+        shot_dir.join(DRAWINGS_CONF),
+        shot_dir.join(LIGHTING_CONF),
+        shot_dir.join("0001_TAKE").join(TAKE_CONF),
+    ] {
+        let (_dir, mut project) = new_project();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        project.add_take(shot).unwrap();
+        let drawings = Drawings {
+            hidden: true,
+            items: Vec::new(),
+        };
+        project.set_drawings(shot, drawings).unwrap();
+        let key = project.add_light(dmx_light("Key")).unwrap();
+        let mut lighting = ShotLighting::default();
+        lighting.set_key(key, lit(1, 100.0));
+        project.set_lighting(shot, lighting).unwrap();
+        let root = project.root().to_owned();
+        drop(project);
+
+        let path = root.join(&file);
+        assert!(path.is_file(), "{}", file.display());
+        fs::write(&path, damaged).unwrap();
+        let error = match Project::open(&root) {
+            Ok(_) => panic!("opened with {} damaged", file.display()),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            error.contains(&file.display().to_string()),
+            "{}: {error}",
+            file.display()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+    }
+}
+
 #[test]
 fn test_shots_are_numbered_and_never_reused() {
     let (_dir, mut project) = new_project();
