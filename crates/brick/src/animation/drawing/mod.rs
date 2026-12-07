@@ -2019,6 +2019,25 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_under_the_pointer_shows_it_can_be_dragged() {
+        let mut viewer = Viewer::with(8, false);
+        // The selected line, marked with ticks.
+        let shot = viewer.take.shot_id();
+        let mut drawings = viewer.drawings();
+        drawings.items[0].ticks = Some(Ticks::default());
+        viewer.project.set_drawings(shot, drawings.clone()).unwrap();
+        let (_, ticks) = screen_ticks(placement(), &drawings.items[0], [0.0, 0.0]).unwrap();
+        let tick = ticks.iter().find(|t| !t.key).unwrap();
+        viewer.frame(vec![Event::PointerMoved(tick.at)]);
+        viewer.frame(vec![Event::PointerMoved(tick.at)]);
+        // It is shown held, under a hand that can grab it.
+        assert_eq!(viewer.tab.drawing.hovered_tick, Some(tick.index));
+        // Away from it, nothing is.
+        viewer.frame(vec![Event::PointerMoved(Pos2::new(600.0, 40.0))]);
+        assert_eq!(viewer.tab.drawing.hovered_tick, None);
+    }
+
+    #[test]
     fn clicking_a_dot_of_the_path_shows_its_frame() {
         let mut viewer = Viewer::new(3);
         viewer.settle();
