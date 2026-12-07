@@ -3419,6 +3419,76 @@ mod tests {
     }
 
     #[test]
+    fn key_changes_are_undone_and_redone_in_turn() {
+        let (_dir, mut project) = project_with_lights(1);
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        let light = project.lights()[0].id;
+        let ctx = egui::Context::default();
+        // No camera: the test must not depend on the hardware it runs on.
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut remembered = Remembered::default();
+        let mut tab = LightingTab::default();
+        // Draws the tab once with `commands` given, as the shortcuts and the
+        // transport bar's buttons give them.
+        let mut frame = |tab: &mut LightingTab, project: &mut Project, commands: &[Command]| {
+            tab.commands.extend_from_slice(commands);
+            let mut errors = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                tab.ui(
+                    ui,
+                    project,
+                    &mut cameras,
+                    &HomeAssistantSettings::default(),
+                    &mut errors,
+                    &mut remembered,
+                );
+            });
+            output.textures_delta.clear();
+            assert!(errors.is_empty(), "{errors:?}");
+        };
+        frame(&mut tab, &mut project, &[]);
+
+        // A key put on frame 3, then made brighter: two changes.
+        let mut errors = Vec::new();
+        for (from, intensity) in [(None, 40.0), (Some(3), 80.0)] {
+            let saved = project.shot(shot).unwrap().lighting().clone();
+            let change = Change::Key {
+                light,
+                from,
+                key: key(3, intensity),
+            };
+            tab.apply(&mut project, shot, &saved, vec![change], &mut errors);
+        }
+        assert!(errors.is_empty(), "{errors:?}");
+        let on_three = |project: &Project| {
+            let lighting = project.shot(shot).unwrap().lighting();
+            lighting.key(light, 3).map(|key| key.look.intensity)
+        };
+        assert_eq!(on_three(&project), Some(80.0));
+
+        frame(&mut tab, &mut project, &[Command::LightingUndo]);
+        assert_eq!(on_three(&project), Some(40.0));
+        frame(&mut tab, &mut project, &[Command::LightingUndo]);
+        assert_eq!(on_three(&project), None);
+        // Nothing left to undo.
+        frame(&mut tab, &mut project, &[Command::LightingUndo]);
+        assert_eq!(on_three(&project), None);
+        frame(&mut tab, &mut project, &[Command::LightingRedo]);
+        assert_eq!(on_three(&project), Some(40.0));
+        frame(&mut tab, &mut project, &[Command::LightingRedo]);
+        assert_eq!(on_three(&project), Some(80.0));
+        // The key that changed is selected, at the playhead.
+        assert_eq!((tab.selected, tab.key), (Some(light), Some(3)));
+        assert_eq!(tab.playhead, 2);
+        // And undone again after the redo.
+        frame(&mut tab, &mut project, &[Command::LightingUndo]);
+        assert_eq!(on_three(&project), Some(40.0));
+    }
+
+    #[test]
     fn a_key_is_never_moved_onto_another() {
         let mut lighting = ShotLighting::default();
         lighting.set_key(1, key(1, 10.0));
