@@ -1344,7 +1344,12 @@ mod tests {
         let mut tab = AnimationTab::default();
         tab.drawing.selected = Some(1);
         let (color, width) = (tab.drawing.color, tab.drawing.width);
-        let other = *SWATCHES.iter().find(|c| **c != color).unwrap();
+        // A color neither the line nor new drawings have yet, so picking it
+        // changes both.
+        let other = *SWATCHES
+            .iter()
+            .find(|c| **c != color && **c != SWATCHES[0])
+            .unwrap();
         let style = |tab: &mut AnimationTab| {
             let drawing = tab.drawings_mut(&project, take).unwrap().get(1).unwrap();
             (drawing.color, drawing.width)
