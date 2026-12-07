@@ -76,9 +76,18 @@ impl Cameras {
     /// Starts looking for cameras. `preferred` is the last used camera, which
     /// is opened as soon as it is found (C5).
     pub fn new(ctx: &egui::Context, preferred: Option<String>) -> Self {
+        Self::with_backends(ctx, preferred, super::backends())
+    }
+
+    /// [`Cameras::new`] with only the cameras `backends` find.
+    pub fn with_backends(
+        ctx: &egui::Context,
+        preferred: Option<String>,
+        backends: Vec<Box<dyn Backend>>,
+    ) -> Self {
         let repaint = ctx.clone();
         let wake: Waker = Arc::new(move || repaint.request_repaint());
-        let backends: Backends = Arc::new(Mutex::new(super::backends()));
+        let backends: Backends = Arc::new(Mutex::new(backends));
         let (sender, detected) = mpsc::channel();
         let detect_backends = Arc::clone(&backends);
         let detect_wake = Arc::clone(&wake);
@@ -431,4 +440,232 @@ fn detect(backends: &Backends) -> Vec<(usize, CameraInfo)> {
         .enumerate()
         .flat_map(|(index, backend)| backend.detect().into_iter().map(move |info| (index, info)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::Sender;
+
+    use super::*;
+    use crate::camera::{Camera, Error, Original, Result};
+
+    const ID: &str = "fake";
+    const WAIT: Duration = Duration::from_secs(5);
+
+    /// A camera the test drives. Each settings change and live view frame
+    /// waits at a gate until the test lets it through, and the camera is
+    /// unplugged once the test drops its side of the gate.
+    struct Fake {
+        settings: CameraSettings,
+        gate: Receiver<()>,
+        /// Told each time the camera starts waiting at the gate.
+        waiting: Sender<()>,
+    }
+
+    impl Fake {
+        fn pass(&self) -> Result<()> {
+            let _ = self.waiting.send(());
+            self.gate
+                .recv()
+                .map_err(|_| Error::Disconnected("unplugged".into()))
+        }
+    }
+
+    impl Camera for Fake {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            self.settings.clone()
+        }
+
+        fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
+            self.pass()?;
+            self.settings.set(setting, Some(value.to_owned()));
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            self.pass()?;
+            Ok(Frame {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            })
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Ok(Capture {
+                full: Original {
+                    extension: "jpg".into(),
+                    data: vec![1],
+                },
+                high_res: vec![1],
+            })
+        }
+    }
+
+    /// Always finds the fake camera, and opens the next one plugged in.
+    struct Port(Receiver<Fake>);
+
+    impl Backend for Port {
+        fn detect(&mut self) -> Vec<CameraInfo> {
+            vec![CameraInfo {
+                id: ID.into(),
+                name: "Fake".into(),
+            }]
+        }
+
+        fn open(&mut self, _: &str) -> Result<Box<dyn Camera>> {
+            match self.0.try_recv() {
+                Ok(camera) => Ok(Box::new(camera)),
+                Err(_) => Err(Error::Failed("nothing is plugged in".into())),
+            }
+        }
+    }
+
+    /// The test's side of a fake camera: its gate, and word that it waits.
+    struct Plug {
+        gate: Sender<()>,
+        waiting: Receiver<()>,
+    }
+
+    impl Plug {
+        /// Lets the camera's next change or frame through.
+        fn let_through(&self) {
+            self.waiting.recv_timeout(WAIT).unwrap();
+            self.gate.send(()).unwrap();
+        }
+    }
+
+    fn plug_in(port: &Sender<Fake>) -> Plug {
+        let (gate, gate_rx) = mpsc::channel();
+        let (waiting_tx, waiting) = mpsc::channel();
+        port.send(Fake {
+            settings: CameraSettings::default(),
+            gate: gate_rx,
+            waiting: waiting_tx,
+        })
+        .unwrap();
+        Plug { gate, waiting }
+    }
+
+    /// Cameras that prefer the fake camera, and the port to plug it into.
+    fn cameras() -> (Cameras, Sender<Fake>) {
+        let (port, plugged) = mpsc::channel();
+        let backends: Vec<Box<dyn Backend>> = vec![Box::new(Port(plugged))];
+        let cameras = Cameras::with_backends(&egui::Context::default(), Some(ID.into()), backends);
+        (cameras, port)
+    }
+
+    /// Polls until `done` holds, returning the events seen on the way.
+    fn poll_until(
+        cameras: &mut Cameras,
+        done: impl Fn(&Cameras, &[CameraEvent]) -> bool,
+    ) -> Vec<CameraEvent> {
+        let deadline = Instant::now() + WAIT;
+        let mut events = Vec::new();
+        loop {
+            events.extend(cameras.poll());
+            if done(cameras, &events) {
+                return events;
+            }
+            assert!(Instant::now() < deadline, "timed out");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn iso(cameras: &Cameras) -> Option<&str> {
+        cameras.settings().get(Setting::Iso)
+    }
+
+    #[test]
+    fn the_preferred_camera_is_opened_once_found() {
+        let (mut cameras, port) = cameras();
+        let _plug = plug_in(&port);
+        let events = poll_until(&mut cameras, |c, _| c.is_connected());
+        assert!(matches!(events.as_slice(), [CameraEvent::Connected]));
+        assert_eq!(
+            cameras.connection(),
+            &Connection::Connected(CameraInfo {
+                id: ID.into(),
+                name: "Fake".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn changes_show_until_the_camera_has_answered_them_all() {
+        let (mut cameras, port) = cameras();
+        let plug = plug_in(&port);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+
+        cameras.set(Setting::Iso, "200");
+        cameras.set(Setting::Iso, "400");
+        assert_eq!(iso(&cameras), Some("400"));
+        // The camera's answer to the first change lacks the second, which
+        // must still show (CT10).
+        plug.let_through();
+        let answered = |_: &Cameras, events: &[CameraEvent]| {
+            events
+                .iter()
+                .any(|e| matches!(e, CameraEvent::SettingChanged(..)))
+        };
+        poll_until(&mut cameras, answered);
+        assert_eq!(iso(&cameras), Some("400"));
+        plug.let_through();
+        poll_until(&mut cameras, answered);
+        assert_eq!(iso(&cameras), Some("400"));
+    }
+
+    #[test]
+    fn a_camera_lost_during_a_capture_says_so_and_is_opened_again_later() {
+        let (mut cameras, port) = cameras();
+        let plug = plug_in(&port);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        cameras.set_live_view(true);
+        plug.let_through();
+        // The camera is unplugged while it waits for a live view frame, with
+        // a capture asked for that it never takes.
+        plug.waiting.recv_timeout(WAIT).unwrap();
+        assert!(cameras.capture(true));
+        drop(plug);
+        let events = poll_until(&mut cameras, |c, _| {
+            matches!(c.connection(), Connection::Lost(..))
+        });
+        assert!(
+            events.iter().any(|e| matches!(e, CameraEvent::Error(_))),
+            "the lost capture was not reported"
+        );
+        assert!(!cameras.is_capturing());
+        assert!(cameras.settings().is_empty());
+
+        // It is not opened again at once (C6)...
+        let _plug = plug_in(&port);
+        assert!(cameras.poll().is_empty());
+        assert!(matches!(cameras.connection(), Connection::Lost(..)));
+        // ...but once the wait is over.
+        cameras.retry_at = Some(Instant::now());
+        let events = poll_until(&mut cameras, |c, _| c.is_connected());
+        assert!(matches!(events.as_slice(), [CameraEvent::Connected]));
+    }
+
+    #[test]
+    fn a_camera_that_fails_to_open_is_tried_again_later() {
+        let (mut cameras, port) = cameras();
+        poll_until(&mut cameras, |c, _| {
+            matches!(c.connection(), Connection::Lost(..))
+        });
+        assert!(cameras.poll().is_empty());
+        assert!(matches!(cameras.connection(), Connection::Lost(..)));
+
+        let _plug = plug_in(&port);
+        cameras.retry_at = Some(Instant::now());
+        poll_until(&mut cameras, |c, _| c.is_connected());
+    }
 }

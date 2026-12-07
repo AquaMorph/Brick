@@ -1166,7 +1166,8 @@ mod tests {
             project.add_frame_now(take, i, &capture, None).unwrap();
         }
         let ctx = egui::Context::default();
-        let mut cameras = Cameras::new(&ctx, None);
+        // No camera: the test must not depend on the hardware it runs on.
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
         let mut tab = AnimationTab::default();
         let mut time = 0.0;
         let mut frame = |events: Vec<egui::Event>, tab: &mut AnimationTab| {
