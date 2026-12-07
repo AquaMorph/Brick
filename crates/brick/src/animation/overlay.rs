@@ -122,6 +122,13 @@ impl AnimationTab {
         });
     }
 
+    /// The frames onion skinned over live view: as many as picked of those
+    /// just before the capture point, in timeline order (AT8, AT13).
+    pub(super) fn onion_skins<'a>(&self, frames: &'a [u32]) -> &'a [u32] {
+        let point = self.capture_point(frames.len());
+        &frames[point.saturating_sub(self.onion_frames)..point]
+    }
+
     /// Live view with the earlier frames onion skinned over it (AT8), or
     /// the difference from the frame before the capture point (AT18).
     pub(super) fn live(
@@ -196,10 +203,9 @@ impl AnimationTab {
         }
 
         let painter = ui.painter();
-        if self.overlay_on && self.overlay == Overlay::Onion && self.onion_frames > 0 {
-            let earlier = &frames[point.saturating_sub(self.onion_frames)..point];
+        if self.overlay_on && self.overlay == Overlay::Onion {
             // The oldest first, so the newest is drawn on top.
-            for (age, number) in earlier.iter().rev().enumerate().rev() {
+            for (age, number) in self.onion_skins(frames).iter().rev().enumerate().rev() {
                 let key = FrameKey::play(*number, Preview::Low);
                 self.frames
                     .request(key, project.frame_path(take, *number, Preview::Low));

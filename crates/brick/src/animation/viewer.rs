@@ -192,12 +192,14 @@ impl AnimationTab {
             return;
         }
         self.decoded_around = Some((index, preview));
-        let point = self.capture_point(frames.len());
-        let onion = &frames[point.saturating_sub(self.onion_frames)..point];
         let keep: HashSet<FrameKey> = wanted
             .iter()
             .map(|n| FrameKey::play(*n, preview))
-            .chain(onion.iter().map(|n| FrameKey::play(*n, Preview::Low)))
+            .chain(
+                self.onion_skins(frames)
+                    .iter()
+                    .map(|n| FrameKey::play(*n, Preview::Low)),
+            )
             .chain(self.viewed)
             .chain(self.black.and_then(|b| b.last))
             .collect();
