@@ -1024,6 +1024,26 @@ mod tests {
     }
 
     #[test]
+    fn a_row_number_shows_its_frame_or_live_view() {
+        let mut tab = AnimationTab::default();
+        // [1 | 2 3], with the plan running past them.
+        tab.show_row(2, 1, 3);
+        assert_eq!(tab.view, View::Frame(2));
+        tab.show_row(1, 1, 3);
+        assert_eq!(tab.view, View::Live);
+        tab.show_row(0, 1, 3);
+        assert_eq!(tab.view, View::Frame(0));
+        // Rows with no frame on them show nothing new.
+        tab.show_row(3, 1, 3);
+        assert_eq!(tab.view, View::Frame(0));
+        tab.show_row(9, 1, 3);
+        assert_eq!(tab.view, View::Frame(0));
+        // At the end of the take, the row after its frames is live view.
+        tab.show_row(3, 3, 3);
+        assert_eq!(tab.view, View::Live);
+    }
+
+    #[test]
     fn rows_reach_the_longest_of_plan_take_and_writing() {
         let mut sheet = XSheet::default();
         // The take's frames and the live view row after them.
