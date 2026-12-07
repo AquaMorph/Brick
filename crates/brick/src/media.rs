@@ -769,6 +769,32 @@ mod tests {
         assert_eq!(fs::read_dir(project.import_dir()).unwrap().count(), 0);
     }
 
+    // As above, the video is decoded by OpenH264 only on Linux.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reference_video_without_sound_is_silent() {
+        let (_dir, mut project, shot) = project();
+        let key = project.shot(shot).unwrap().key();
+        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.mp4");
+        let mut media = ShotMedia::default();
+        media.import_video(&project, key, video);
+        let sound = |media: &ShotMedia, project: &Project| {
+            let reference = project.shot(shot)?.audio().reference.as_ref()?;
+            media
+                .sound(&SoundKey::Reference(reference.file.clone()))
+                .cloned()
+        };
+        let errors = until(&mut media, &mut project, |media, project| {
+            matches!(media.video(), Some((Slot::Ready(_), _)))
+                && !matches!(sound(media, project), None | Some(Slot::Loading))
+        });
+        assert!(errors.is_empty(), "{errors:?}");
+        match sound(&media, &project) {
+            Some(Slot::Ready(sound)) => assert_eq!(sound.frames(), 0),
+            other => panic!("the sound is {other:?}"),
+        }
+    }
+
     // The video is decoded by OpenH264 on Linux, and by the operating
     // system elsewhere, which a build machine may not have.
     #[cfg(target_os = "linux")]

@@ -209,6 +209,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_video_without_sound_is_silent_not_unreadable() {
+        // The test video with its audio track taken out.
+        let video = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.mp4");
+        assert_eq!(decode(&video).unwrap_err(), t!("audio-no-track"));
+        assert_eq!(decode_video(&video).unwrap().frames(), 0);
+        // So is one whose audio track holds nothing.
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("empty.wav");
         std::fs::write(&path, wav(RATE, 2, &[])).unwrap();
