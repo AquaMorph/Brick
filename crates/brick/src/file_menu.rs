@@ -807,6 +807,22 @@ mod tests {
     }
 
     #[test]
+    fn file_shortcuts_match_f10() {
+        let command = Modifiers::COMMAND;
+        let shifted = command.plus(Modifiers::SHIFT);
+        assert_eq!(press(Key::N, command, true), Some(FileAction::New));
+        assert_eq!(press(Key::O, command, true), Some(FileAction::Open));
+        assert_eq!(press(Key::S, shifted, true), Some(FileAction::SaveAs));
+        assert_eq!(press(Key::W, command, true), Some(FileAction::Close));
+        assert_eq!(press(Key::Comma, command, true), Some(FileAction::Settings));
+        assert_eq!(press(Key::Q, command, true), Some(FileAction::Quit));
+        // Saving and closing need a project open; quitting does not.
+        assert_eq!(press(Key::S, shifted, false), None);
+        assert_eq!(press(Key::W, command, false), None);
+        assert_eq!(press(Key::Q, command, false), Some(FileAction::Quit));
+    }
+
+    #[test]
     fn settings_shortcut_works_without_a_project() {
         assert_eq!(
             press(Key::Comma, Modifiers::COMMAND, false),
