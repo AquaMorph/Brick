@@ -1009,9 +1009,8 @@ pub fn hint(ctx: &egui::Context, command: Command, text: impl Into<String>) -> S
     }
 }
 
-/// The command's first shortcut as a menu shows it, or nothing (K5). The
-/// macOS menu bar shows its own.
-#[cfg(any(test, not(target_os = "macos")))]
+/// The command's first shortcut as a menu or the project picker (P2) shows
+/// it, or nothing (K5). The macOS menu bar shows its own.
 pub fn menu_text(ctx: &egui::Context, command: Command) -> String {
     current(ctx)
         .get(command)

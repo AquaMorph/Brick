@@ -45,6 +45,7 @@ mod script_view;
 mod settings;
 mod take_preview;
 mod theme;
+mod title_card;
 mod track;
 mod ui_scale;
 #[cfg(test)]

@@ -9,7 +9,7 @@ use std::thread;
 use eframe::egui::{self, RichText};
 
 use crate::keymap::{self, Group};
-use crate::{about, theme};
+use crate::{about, theme, title_card};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -58,7 +58,7 @@ impl HelpDialog {
         let mut error = None;
         let mut modal = egui::Modal::new(egui::Id::unique("help_dialog"));
         if self == HelpDialog::About {
-            modal = modal.frame(about::frame(ctx));
+            modal = modal.frame(title_card::frame(ctx));
         }
         let modal = modal.show(ctx, |ui| match self {
             HelpDialog::Shortcuts => {
@@ -73,9 +73,6 @@ impl HelpDialog {
             },
         });
         let open = !(close || modal.should_close());
-        if !open && self == HelpDialog::About {
-            about::closed(ctx);
-        }
         match error {
             Some(e) => Err(e),
             None => Ok(open),

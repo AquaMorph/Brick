@@ -105,6 +105,10 @@ pub enum Icon {
     Cross,
     /// A waste bin, to take something off the project for good.
     Trash,
+    /// A plus, to make something new.
+    Plus,
+    /// A folder, to open something kept in one.
+    Folder,
     /// A film light on a stand throwing a soft beam, for the Lighting tab
     /// (LT1) and lights that follow the playhead (LT8).
     FilmLight,
@@ -573,6 +577,31 @@ impl Icon {
                 for x in [-0.07, 0.07] {
                     painter.line_segment([p(x, -0.04), p(x, 0.3)], thin);
                 }
+            }
+            Icon::Plus => {
+                painter.line_segment([p(-0.36, 0.0), p(0.36, 0.0)], stroke);
+                painter.line_segment([p(0.0, -0.36), p(0.0, 0.36)], stroke);
+            }
+            Icon::Folder => {
+                // The folder's back with its tab at the top left, and its
+                // front, open a little from the back.
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                let back = vec![
+                    p(-0.42, 0.34),
+                    p(-0.42, -0.32),
+                    p(-0.12, -0.32),
+                    p(-0.02, -0.2),
+                    p(0.36, -0.2),
+                    p(0.36, -0.06),
+                ];
+                painter.add(Shape::line(back, thin));
+                let front = vec![
+                    p(-0.42, 0.34),
+                    p(-0.26, -0.06),
+                    p(0.46, -0.06),
+                    p(0.3, 0.34),
+                ];
+                painter.add(Shape::closed_line(front, thin));
             }
             Icon::Nearer(count) | Icon::Farther(count) => {
                 // Filled triangles overlapping like the transport's first and

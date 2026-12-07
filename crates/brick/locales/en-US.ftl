@@ -110,7 +110,8 @@ picker-new-project = New Project…
 picker-open-project = Open Project…
 picker-recent = Recent projects
 picker-no-recent = No recent projects
-picker-missing = { $path }  (missing)
+picker-no-recent-hint = Projects you create or open are listed here.
+picker-missing = Missing
 
 ## New Project and Save Project As dialog (P3, F3, F6)
 
@@ -310,10 +311,13 @@ keymap-error-full = { $count ->
    *[other] A command can have at most { $count } shortcuts.
 }
 
+## The title card of About Brick and the project picker (F16, P2)
+
+title-card-byline = An opinionated stop motion program
+title-card-buddy = Make Buddy hop
+
 ## About Brick (F16)
 
-about-byline = An opinionated stop motion program
-about-buddy = Make Buddy hop
 about-version = Version
 about-license = License
 about-source = Source code
