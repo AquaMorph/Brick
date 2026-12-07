@@ -676,21 +676,37 @@ mod tests {
     #[test]
     fn sacn_packets_follow_e131() {
         let mut data = [0; UNIVERSE_SIZE];
+        data[0] = 9;
         data[511] = 255;
         let cid = [7; 16];
         let packet = sacn(258, &cid, 5, &data);
         assert_eq!(packet.len(), 638);
-        assert_eq!(&packet[4..16], b"ASC-E1.17\0\0\0");
-        assert_eq!(&packet[16..18], &[0x72, 0x6e]);
-        assert_eq!(&packet[22..38], &cid);
-        assert_eq!(&packet[38..40], &[0x72, 0x58]);
-        assert_eq!(&packet[44..49], b"Brick");
-        assert_eq!(packet[108], 100);
-        assert_eq!(packet[111], 5);
-        assert_eq!(&packet[113..115], &[1, 2]);
-        assert_eq!(&packet[115..117], &[0x72, 0x0b]);
-        assert_eq!(&packet[123..126], &[0x02, 0x01, 0]);
-        assert_eq!(packet[637], 255);
+        // Every byte before the channels, layer by layer as E1.31 lays them
+        // out: a receiver drops a packet with any of them wrong.
+        let mut name = [0; 64];
+        name[..5].copy_from_slice(b"Brick");
+        let header: [&[u8]; 8] = [
+            // Root layer: preamble and postamble sizes, the packet
+            // identifier, flags and length, VECTOR_ROOT_E131_DATA, the CID.
+            &[0x00, 0x10, 0x00, 0x00],
+            b"ASC-E1.17\0\0\0",
+            &[0x72, 0x6e, 0x00, 0x00, 0x00, 0x04],
+            &cid,
+            // Framing layer: flags and length, VECTOR_E131_DATA_PACKET, the
+            // source name, priority, synchronization address, sequence
+            // number, options, universe.
+            &[0x72, 0x58, 0x00, 0x00, 0x00, 0x02],
+            &name,
+            &[100, 0x00, 0x00, 5, 0x00, 0x01, 0x02],
+            // DMP layer: flags and length, VECTOR_DMP_SET_PROPERTY, address
+            // and data type, first address, increment, property count, and
+            // the start code.
+            &[
+                0x72, 0x0b, 0x02, 0xa1, 0x00, 0x00, 0x00, 0x01, 0x02, 0x01, 0x00,
+            ],
+        ];
+        assert_eq!(&packet[..126], header.concat().as_slice());
+        assert_eq!(&packet[126..], &data);
         assert_eq!(sacn_group(258), Ipv4Addr::new(239, 255, 1, 2));
     }
 
