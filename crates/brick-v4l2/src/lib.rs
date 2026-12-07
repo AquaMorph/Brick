@@ -483,6 +483,30 @@ mod tests {
     }
 
     #[test]
+    fn yuyv_colors_land_in_their_channels_row_by_row() {
+        // Two rows of two pixels, each row padded to six bytes. The last
+        // row's padding may be left off.
+        let format = PixFormat {
+            width: 2,
+            height: 2,
+            fourcc: FourCc::YUYV,
+            bytes_per_line: 6,
+        };
+        #[rustfmt::skip]
+        let data = [
+            // Red, as Y0 U Y1 V, then padding.
+            81, 90, 82, 240, 0xee, 0xee,
+            // Blue.
+            41, 240, 40, 110,
+        ];
+        assert_eq!(
+            yuyv_to_rgb(&data, format),
+            Some(vec![254, 0, 0, 255, 1, 0, 0, 0, 255, 0, 0, 254])
+        );
+        assert_eq!(yuyv_to_rgb(&data[..9], format), None);
+    }
+
+    #[test]
     fn c_strings_stop_at_nul() {
         assert_eq!(c_string(b"Laptop Camera\0\0garbage"), "Laptop Camera");
         assert_eq!(c_string(b"full"), "full");
