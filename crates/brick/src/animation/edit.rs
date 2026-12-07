@@ -357,6 +357,189 @@ impl AnimationTab {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::{Capture, Original};
+    use crate::project::{FrameRate, Preview};
+
+    fn capture() -> Capture {
+        Capture {
+            full: Original {
+                extension: "cr3".into(),
+                data: vec![1; 8],
+            },
+            high_res: vec![1; 4],
+        }
+    }
+
+    /// A take of `count` frames, numbered from 1, each with its image
+    /// files.
+    fn take_of(count: usize) -> (tempfile::TempDir, Project, TakeId) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        for at in 0..count {
+            project.add_frame_now(take, at, &capture(), None).unwrap();
+        }
+        (dir, project, take)
+    }
+
+    #[test]
+    fn a_removed_frame_comes_back_on_undo_and_goes_again_on_redo() {
+        let (_dir, mut project, take) = take_of(4);
+        let image = project.frame_path(take, 2, Preview::High);
+        let full = project.full_path(take, 2).unwrap();
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+
+        tab.remove(&mut project, take, 1, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 3, 4]);
+        // In the trash (P8).
+        assert!(!image.exists() && !full.exists());
+
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3, 4]);
+        assert!(image.exists() && full.exists());
+        // The viewer shows where the change was.
+        assert_eq!(tab.view, View::Frame(1));
+
+        tab.redo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 3, 4]);
+        assert!(!image.exists() && !full.exists());
+
+        // Each undo puts back what the redo before it trashed.
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3, 4]);
+        assert!(image.exists() && full.exists());
+        assert!(errors.is_empty(), "{errors:?}");
+        // Nothing more to undo, and undoing again changes nothing.
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3, 4]);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn undoing_a_capture_trashes_its_frame_and_redoing_brings_it_back() {
+        let (_dir, mut project, take) = take_of(3);
+        let mut tab = AnimationTab {
+            take: take_key(&project, take),
+            ..AnimationTab::default()
+        };
+        // The capture of frame 3, as the app records it once it is saved.
+        tab.captured(&project, take, 2, vec![1, 2], vec![1, 2, 3]);
+        let image = project.frame_path(take, 3, Preview::High);
+        let mut errors = Vec::new();
+
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2]);
+        assert!(!image.exists());
+        tab.redo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3]);
+        assert!(image.exists());
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn a_new_edit_drops_what_could_be_redone() {
+        let (_dir, mut project, take) = take_of(3);
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+        tab.remove(&mut project, take, 0, &mut errors);
+        tab.undo(&mut project, take, &mut errors);
+        tab.hold(&mut project, take, 2, &mut errors);
+        tab.redo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3, 3]);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn removing_a_frame_keeps_the_next_capture_after_the_same_frame() {
+        let (_dir, mut project, take) = take_of(4);
+        // [1 2 | 3 4]
+        let mut tab = AnimationTab {
+            capture_at: Some(2),
+            ..AnimationTab::default()
+        };
+        let mut errors = Vec::new();
+        // [2 | 3 4]
+        tab.remove(&mut project, take, 0, &mut errors);
+        assert_eq!(tab.capture_point(3), 1);
+        // A frame after the capture point leaves it be: [2 | 3]
+        tab.remove(&mut project, take, 2, &mut errors);
+        assert_eq!(tab.capture_point(2), 1);
+        assert_eq!(frames_of(&project, take), [2, 3]);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn frames_move_with_their_holds_to_either_end() {
+        let (_dir, mut project, take) = take_of(4);
+        project.set_frames(take, vec![1, 1, 2, 3, 4]).unwrap();
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+        // Its hold dragged into the gap after the last frame.
+        tab.move_frame(&mut project, take, 1, 5, &mut errors);
+        assert_eq!(frames_of(&project, take), [2, 3, 4, 1, 1]);
+        // The viewer shows the frame moved where it landed.
+        assert_eq!(tab.view, View::Frame(4));
+        // And back to the start.
+        tab.move_frame(&mut project, take, 3, 0, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 1, 2, 3, 4]);
+        assert_eq!(tab.view, View::Frame(0));
+        // Never between another frame's holds: the gap after them instead.
+        tab.move_frame(&mut project, take, 4, 1, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 1, 4, 2, 3]);
+        // Each move is undone on its own.
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 1, 2, 3, 4]);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn a_hold_repeats_its_frame_before_the_capture_point() {
+        let (_dir, mut project, take) = take_of(3);
+        // [1 2 | 3]
+        let mut tab = AnimationTab {
+            capture_at: Some(2),
+            ..AnimationTab::default()
+        };
+        let mut errors = Vec::new();
+        tab.hold(&mut project, take, 0, &mut errors);
+        // [1 1 2 | 3], the hold shown.
+        assert_eq!(frames_of(&project, take), [1, 1, 2, 3]);
+        assert_eq!(tab.capture_point(4), 3);
+        assert_eq!(tab.view, View::Frame(1));
+        // A hold shares its frame's image (AT10).
+        let images = |project: &Project| {
+            walk(project.root())
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|e| e == "jpg"))
+                .count()
+        };
+        assert_eq!(images(&project), 3);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3]);
+        assert_eq!(images(&project), 3);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    /// Every file under `dir`.
+    fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut files = Vec::new();
+        let mut stack = vec![dir.to_owned()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    files.push(path);
+                }
+            }
+        }
+        files
+    }
 
     #[test]
     fn holds_are_linked_to_their_frame() {

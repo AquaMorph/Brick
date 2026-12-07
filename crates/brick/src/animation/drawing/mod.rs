@@ -2004,8 +2004,18 @@ mod tests {
         let at = viewer.on(3);
         assert!(at.placed);
         assert_eq!(at.point, anchor.keys[0].point);
-        // One change to undo.
+        // One change to undo, and to redo (AT36, AT38).
         assert_eq!(viewer.tab.history.undo.len(), 1);
+        let mut errors = Vec::new();
+        viewer
+            .tab
+            .undo(&mut viewer.project, viewer.take, &mut errors);
+        assert!(viewer.anchor().keys.is_empty());
+        viewer
+            .tab
+            .redo(&mut viewer.project, viewer.take, &mut errors);
+        assert_eq!(viewer.anchor().keys, anchor.keys);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
