@@ -3396,6 +3396,29 @@ mod tests {
     }
 
     #[test]
+    fn a_key_edited_in_its_details_never_lands_on_another() {
+        let mut lighting = ShotLighting::default();
+        lighting.set_key(1, key(1, 10.0));
+        lighting.set_key(1, key(5, 50.0));
+        let mut tab = LightingTab::default();
+        tab.select_only(1, 1);
+
+        // Typed onto the key on frame 5: the new intensity is kept, on the
+        // frame it was on.
+        tab.edit_key(&lighting, 1, key(1, 10.0), key(5, 20.0));
+        let held: Vec<(u32, Key)> = tab.held.iter().map(|h| (h.from, h.key)).collect();
+        assert_eq!(held, [(1, key(1, 20.0))]);
+        assert_eq!(tab.key, Some(1));
+
+        // Typed onto a free frame, it moves there, still selected.
+        tab.edit_key(&lighting, 1, key(1, 20.0), key(3, 20.0));
+        let held: Vec<(u32, Key)> = tab.held.iter().map(|h| (h.from, h.key)).collect();
+        assert_eq!(held, [(1, key(3, 20.0))]);
+        assert_eq!(tab.key, Some(3));
+        assert!(tab.picked.contains(&(1, 3)) && !tab.picked.contains(&(1, 1)));
+    }
+
+    #[test]
     fn a_key_is_never_moved_onto_another() {
         let mut lighting = ShotLighting::default();
         lighting.set_key(1, key(1, 10.0));
