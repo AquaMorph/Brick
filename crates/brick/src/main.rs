@@ -111,11 +111,17 @@ fn run(backends: wgpu::Backends) -> eframe::Result {
         "Brick",
         options,
         Box::new(|cc| {
-            egui_extras::install_image_loaders(&cc.egui_ctx);
-            markdown::install_fonts(&cc.egui_ctx);
+            install(&cc.egui_ctx);
             Ok(Box::new(app::BrickApp::new(&cc.egui_ctx, open_from_args())))
         }),
     )
+}
+
+/// Readies `ctx` for the program to be made with it: what loads images and
+/// the fonts.
+fn install(ctx: &egui::Context) {
+    egui_extras::install_image_loaders(ctx);
+    markdown::install_fonts(ctx);
 }
 
 /// The window's icon, which the build script draws (`build.rs`).

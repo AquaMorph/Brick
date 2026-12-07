@@ -2086,4 +2086,64 @@ mod tests {
         assert!(pending.answer(CameraEvent::Connected, false).is_none());
         assert!(pending.answer(changed("200"), false).is_none());
     }
+
+    /// The program must launch in under 100 ms (R14), most of which goes to
+    /// opening its window and starting the graphics API. What the program
+    /// does itself on the way to its first frame must take under half of
+    /// that even unoptimized: its window's icon, the program made with no
+    /// project open, and the first frame of the project picker (P2), Buddy
+    /// and all, made ready for the graphics card. Screens of one and two
+    /// pixels to the point are tried, each launched up to three times in
+    /// case the other tests running beside this one hold it up.
+    #[test]
+    fn does_its_part_of_launching_in_half_the_time() {
+        const LAUNCH: Duration = Duration::from_millis(100);
+        for scale in [1.0, 2.0] {
+            let mut took = Vec::new();
+            while took.len() < 3 && took.last().is_none_or(|took| *took >= LAUNCH / 2) {
+                took.push(launch(scale));
+            }
+            assert!(
+                took.last().is_some_and(|took| *took < LAUNCH / 2),
+                "{took:?} at {scale} pixels to the point"
+            );
+        }
+    }
+
+    /// How long the program takes to do its part of launching
+    /// ([`does_its_part_of_launching_in_half_the_time`]) on a screen of
+    /// `scale` pixels to the point.
+    fn launch(scale: f32) -> Duration {
+        let start = Instant::now();
+        let icon = crate::window_icon();
+        let ctx = egui::Context::default();
+        crate::install(&ctx);
+        let cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut app = BrickApp::with(&ctx, Settings::unsaved(), cameras);
+        let viewport = egui::ViewportInfo {
+            native_pixels_per_point: Some(scale),
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                crate::MIN_WINDOW_SIZE,
+            )),
+            viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
+            ..Default::default()
+        };
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        let meshes = ctx.tessellate(output.shapes, output.pixels_per_point);
+        let took = start.elapsed();
+
+        assert_eq!(icon.rgba.len(), (icon.width * icon.height * 4) as usize);
+        assert!(app.project.is_none() && !meshes.is_empty());
+        // The fonts, and Buddy, its silhouette, and the wordmark.
+        let textures = output.textures_delta.set.len();
+        assert!(textures >= 4, "{textures} textures");
+        // No renderer takes them.
+        output.textures_delta.clear();
+        took
+    }
 }
