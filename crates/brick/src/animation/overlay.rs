@@ -245,6 +245,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn onion_skins_are_the_frames_just_before_the_capture_point() {
+        let frames = [1, 2, 3, 4, 5];
+        let mut tab = AnimationTab {
+            onion_frames: 2,
+            ..AnimationTab::default()
+        };
+        // At the end of the take, the last two captured.
+        assert_eq!(tab.onion_skins(&frames), [4, 5]);
+        // Moved, the two before it, never the ones after (AT13).
+        tab.capture_at = Some(3);
+        assert_eq!(tab.onion_skins(&frames), [2, 3]);
+        // Only as many as there are.
+        tab.capture_at = Some(1);
+        assert_eq!(tab.onion_skins(&frames), [1]);
+        tab.capture_at = Some(0);
+        assert!(tab.onion_skins(&frames).is_empty());
+        tab.capture_at = None;
+        tab.onion_frames = MAX_ONION_FRAMES;
+        assert_eq!(tab.onion_skins(&frames), frames);
+        assert!(tab.onion_skins(&[]).is_empty());
+        // None asked for.
+        tab.onion_frames = 0;
+        assert!(tab.onion_skins(&frames).is_empty());
+    }
+
+    #[test]
     fn default_onion_opacity_is_the_middle_of_its_range() {
         let middle = (ONION_OPACITY.start() + ONION_OPACITY.end()) / 2.0;
         assert!((DEFAULT_ONION_OPACITY - middle).abs() < f32::EPSILON);
