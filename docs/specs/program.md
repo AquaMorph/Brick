@@ -13,3 +13,4 @@
 - **R11** — The program must build and run without the EDSDK installed. In that case DSLR support is compiled out and only webcams are available.
 - **R12** — The program collects no telemetry and makes no network connections, except to the lights the user sets up: the Home Assistant server and the Art-Net or sACN DMX output picked in Settings (F31, LT3, LT4).
 - **R13** — A crash or power loss must never lose a frame that was shown as captured, and must never leave a project in a state the program cannot open.
+- **R14** — The program must launch in under 100 ms, from when it is started to its first frame on screen. To do so it starts only the graphics API quickest to start on its platform (OpenGL on Linux, Direct3D 12 on Windows, Metal on macOS), trying the others only when that one cannot draw its window, and its window's icon (U7) is drawn when it is built rather than each time it starts.
