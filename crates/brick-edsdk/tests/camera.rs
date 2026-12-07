@@ -19,9 +19,14 @@ fn main() {
         println!("skipped: set BRICK_EDSDK_CAMERA_TEST=1 with a Canon camera connected");
         return;
     }
+    // Asked for, the test never passes without having driven a camera.
     if !brick_edsdk::AVAILABLE {
-        println!("skipped: built without the EDSDK");
-        return;
+        eprintln!(
+            "failed: built without the EDSDK; install it with `cargo xtask edsdk` \
+             (docs/edsdk.md), or if it is installed, `touch crates/brick-edsdk/build.rs` \
+             so the next build looks for it again"
+        );
+        std::process::exit(1);
     }
     // The camera is driven from another thread, as in the program, while
     // this thread runs the main run loop the SDK needs on macOS.

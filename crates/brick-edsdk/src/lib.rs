@@ -22,6 +22,9 @@ mod sys;
 #[path = "missing.rs"]
 mod sdk;
 
+#[cfg(test)]
+mod locate;
+
 use std::fmt;
 use std::time::Duration;
 
@@ -272,6 +275,26 @@ impl Drop for Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build made where the SDK is installed has it (R10). One that looked
+    /// for it where it was not, such as another checkout sharing the target
+    /// directory, keeps going without it until its build script runs again.
+    #[test]
+    fn an_installed_sdk_is_linked() {
+        let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(
+            || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+            std::path::PathBuf::from,
+        );
+        let os = std::env::consts::OS;
+        let sdk = locate::sdk_dir(&manifest_dir, os);
+        let installed = locate::library_dir(&sdk, os, std::env::consts::ARCH).is_some();
+        assert!(
+            AVAILABLE || !installed,
+            "the EDSDK is installed in {} but this build was made without it; \
+             `touch crates/brick-edsdk/build.rs` makes the next build look for it again",
+            sdk.display()
+        );
+    }
 
     #[test]
     fn errors_name_their_code() {
