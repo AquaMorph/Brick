@@ -42,6 +42,24 @@ impl History {
     }
 }
 
+/// Why an edit could not be undone or redone.
+enum Failed {
+    /// The take or the drawings were changed in a way the history does not
+    /// know about, so the history is forgotten.
+    OutOfDate,
+    /// The change could not be saved, so the edit is kept to try again.
+    Saving(String),
+}
+
+impl Failed {
+    fn message(&self) -> String {
+        match self {
+            Failed::OutOfDate => t!("error-history-out-of-date"),
+            Failed::Saving(error) => error.clone(),
+        }
+    }
+}
+
 /// The timeline positions of the frame at `index` and its holds, the frames
 /// right beside it that repeat its image (AT10, AT22). The capture point
 /// (AT13) splits them, so live view is never inside them.
@@ -282,9 +300,11 @@ impl AnimationTab {
         };
         match self.step(project, take, &mut edit, false) {
             Ok(()) => self.history.redo.push(edit),
-            Err(e) => {
-                errors.push(t!("error-undo", error = e.to_string()));
-                self.history.undo.push(edit);
+            Err(failed) => {
+                errors.push(t!("error-undo", error = failed.message()));
+                if let Failed::Saving(_) = failed {
+                    self.history.undo.push(edit);
+                }
             }
         }
     }
@@ -295,9 +315,11 @@ impl AnimationTab {
         };
         match self.step(project, take, &mut edit, true) {
             Ok(()) => self.history.undo.push(edit),
-            Err(e) => {
-                errors.push(t!("error-redo", error = e.to_string()));
-                self.history.redo.push(edit);
+            Err(failed) => {
+                errors.push(t!("error-redo", error = failed.message()));
+                if let Failed::Saving(_) = failed {
+                    self.history.redo.push(edit);
+                }
             }
         }
     }
@@ -311,7 +333,8 @@ impl AnimationTab {
         take: TakeId,
         edit: &mut Edit,
         forward: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failed> {
+        let saving = |e: crate::project::Error| Failed::Saving(e.to_string());
         let (before, after, capture_before, capture_after, trashed) = match edit {
             Edit::Frames {
                 before,
@@ -329,11 +352,9 @@ impl AnimationTab {
                 let shot = take.shot_id();
                 if project.shot(shot).map(|s| s.drawings()) != Some(from) {
                     self.history = History::default();
-                    return Err(t!("error-history-out-of-date"));
+                    return Err(Failed::OutOfDate);
                 }
-                project
-                    .set_drawings(shot, to.clone())
-                    .map_err(|e| e.to_string())?;
+                project.set_drawings(shot, to.clone()).map_err(saving)?;
                 self.drawing.changed_to(to);
                 return Ok(());
             }
@@ -345,15 +366,11 @@ impl AnimationTab {
         };
         if project.take(take).map(|t| t.frames()) != Some(from.as_slice()) {
             self.history = History::default();
-            return Err(t!("error-history-out-of-date"));
+            return Err(Failed::OutOfDate);
         }
         self.halt();
-        project
-            .restore_images(take, trashed)
-            .map_err(|e| e.to_string())?;
-        *trashed = project
-            .set_frames(take, to.clone())
-            .map_err(|e| e.to_string())?;
+        project.restore_images(take, trashed).map_err(saving)?;
+        *trashed = project.set_frames(take, to.clone()).map_err(saving)?;
         self.capture_at = capture_at;
         // Show where the change happened.
         let changed = from.iter().zip(to).position(|(a, b)| a != b);
@@ -465,6 +482,20 @@ mod tests {
         tab.redo(&mut project, take, &mut errors);
         assert_eq!(frames_of(&project, take), [1, 2, 3, 3]);
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn frames_changed_elsewhere_are_never_undone() {
+        let (_dir, mut project, take) = take_of(3);
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+        tab.remove(&mut project, take, 0, &mut errors);
+        project.set_frames(take, vec![3, 2]).unwrap();
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [3, 2]);
+        assert_eq!(errors.len(), 1);
+        // The history no longer fits the take, so it is forgotten.
+        assert!(tab.history.undo.is_empty() && tab.history.redo.is_empty());
     }
 
     #[test]
