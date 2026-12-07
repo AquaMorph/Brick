@@ -829,6 +829,38 @@ mod tests {
     }
 
     #[test]
+    fn opaque_bars_keep_what_they_crop_out_of_the_measure() {
+        // A wide picture, black at either side of the middle half that a
+        // 4:3 guide frames, which is white.
+        let pixels: Vec<[u8; 3]> = (0..3)
+            .flat_map(|_| {
+                (0..8).map(|x| {
+                    if (2..6).contains(&x) {
+                        [255; 3]
+                    } else {
+                        [0; 3]
+                    }
+                })
+            })
+            .collect();
+        let rgba = picture(&pixels);
+        let mut guides = Guides {
+            shown: true,
+            aspect: Some(crate::guides::AspectGuide::FourThree),
+            shade: 1.0,
+            ..Guides::default()
+        };
+        let counts = measure(&rgba, 8, 3, &guides, Scope::Histogram).counts;
+        assert!(counts.samples > 0);
+        assert_eq!(counts.luma[255], counts.samples);
+        assert_eq!(counts.crushed, 0);
+        // See-through bars crop nothing (CT12).
+        guides.shade = 0.5;
+        let counts = measure(&rgba, 8, 3, &guides, Scope::Histogram).counts;
+        assert_eq!(counts.crushed, counts.samples / 2);
+    }
+
+    #[test]
     fn large_pictures_are_sampled() {
         let (width, height) = (1000, 1000);
         let rgba = vec![100; width * height * 4];
