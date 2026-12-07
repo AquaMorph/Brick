@@ -117,11 +117,8 @@ pub struct BrickApp {
     /// and Animation tabs (AU1-AU12).
     media: ShotMedia,
     cameras: Cameras,
-    /// Where the running capture goes.
-    pending_capture: Option<CaptureTarget>,
-    /// Setting changes the user asked for that the camera has not confirmed
-    /// yet, with the shot to save them to (CT7).
-    pending_settings: Vec<(ShotKey, Setting, String)>,
+    /// What the camera was asked for and has not answered yet.
+    pending: Pending,
     /// The shot whose camera settings were last applied to the open camera
     /// (CT7).
     applied_shot: Option<ShotKey>,
@@ -147,12 +144,80 @@ pub struct BrickApp {
 }
 
 /// Where a capture is saved once the camera delivers it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureTarget {
     /// A test shot of a shot (CT5).
     Test(ShotKey),
     /// A frame inserted into a take at a timeline position (AT13).
     Frame { shot: ShotKey, take: u32, at: usize },
+}
+
+/// What the camera was asked for and has not answered yet, so each answer
+/// reaches the shot it was asked for, wherever that shot has moved to.
+#[derive(Default)]
+struct Pending {
+    /// Where the running capture goes.
+    capture: Option<CaptureTarget>,
+    /// Setting changes the user asked for that the camera has not confirmed
+    /// yet, with the shot to save them to (CT7).
+    settings: Vec<(ShotKey, Setting, String)>,
+}
+
+/// What to do with something the camera did.
+enum Answer {
+    /// Save a setting the camera confirmed to the shot it was asked for
+    /// (CT7).
+    Setting(ShotKey, Setting, String),
+    /// Save a capture where it was asked for (CT5, AT13).
+    Capture {
+        target: CaptureTarget,
+        capture: Capture,
+        settings: Box<CameraSettings>,
+        preview: Option<Vec<u8>>,
+    },
+    /// Show an error (U5).
+    Error(String),
+}
+
+impl Pending {
+    /// What `event` asks of the program. `capturing` is whether the camera
+    /// is still taking a picture, which an error does not stop.
+    fn answer(&mut self, event: CameraEvent, capturing: bool) -> Option<Answer> {
+        match event {
+            // Changes asked of a camera before it opened are never answered.
+            CameraEvent::Connected => {
+                self.settings.clear();
+                None
+            }
+            CameraEvent::SettingChanged(setting, value) => {
+                let index = self
+                    .settings
+                    .iter()
+                    .position(|(_, s, v)| *s == setting && *v == value)?;
+                let (key, _, _) = self.settings.remove(index);
+                Some(Answer::Setting(key, setting, value))
+            }
+            CameraEvent::Captured {
+                capture,
+                settings,
+                preview,
+            } => Some(match self.capture.take() {
+                Some(target) => Answer::Capture {
+                    target,
+                    capture,
+                    settings,
+                    preview,
+                },
+                None => Answer::Error(t!("error-unexpected-capture")),
+            }),
+            CameraEvent::Error(message) => {
+                if !capturing {
+                    self.capture = None;
+                }
+                Some(Answer::Error(message))
+            }
+        }
+    }
 }
 
 /// How long closing a project waits for a running capture to be written (F9).
@@ -200,8 +265,7 @@ impl BrickApp {
             held_capture: None,
             media: ShotMedia::default(),
             cameras,
-            pending_capture: None,
-            pending_settings: Vec::new(),
+            pending: Pending::default(),
             applied_shot: None,
             settings,
             dialog: None,
@@ -809,7 +873,7 @@ impl BrickApp {
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
         self.export = ExportTab::default();
-        self.pending_settings.clear();
+        self.pending.settings.clear();
         self.applied_shot = None;
         self.tab = Tab::Direct;
     }
@@ -821,7 +885,7 @@ impl BrickApp {
             let events = self.cameras.finish_capture(CAPTURE_TIMEOUT);
             self.camera_events(events);
         }
-        if self.pending_capture.take().is_some() {
+        if self.pending.capture.take().is_some() {
             self.errors.push(t!("error-capture-unfinished"));
         }
         self.held_capture = None;
@@ -1206,14 +1270,14 @@ impl BrickApp {
             cinematography::Action::Set(setting, value) => {
                 if let Some(key) = active_key {
                     self.cameras.set(setting, &value);
-                    self.pending_settings.push((key, setting, value));
+                    self.pending.settings.push((key, setting, value));
                 }
             }
             cinematography::Action::TestShot => {
                 if let Some(key) = active_key
                     && self.cameras.capture(false)
                 {
-                    self.pending_capture = Some(CaptureTarget::Test(key));
+                    self.pending.capture = Some(CaptureTarget::Test(key));
                 }
             }
             cinematography::Action::Focus(drive) => {
@@ -1299,7 +1363,7 @@ impl BrickApp {
         }
         self.held_capture = None;
         if self.cameras.capture(true) {
-            self.pending_capture = Some(CaptureTarget::Frame {
+            self.pending.capture = Some(CaptureTarget::Frame {
                 shot: held.shot,
                 take: held.take,
                 at: held.at,
@@ -1309,39 +1373,27 @@ impl BrickApp {
 
     fn camera_events(&mut self, events: Vec<CameraEvent>) {
         for event in events {
-            match event {
-                CameraEvent::Connected => {
-                    self.applied_shot = None;
-                    self.pending_settings.clear();
-                }
-                CameraEvent::SettingChanged(setting, value) => {
-                    let Some(index) = self
-                        .pending_settings
-                        .iter()
-                        .position(|(_, s, v)| *s == setting && *v == value)
-                    else {
-                        continue;
-                    };
-                    let (key, _, _) = self.pending_settings.remove(index);
+            if matches!(event, CameraEvent::Connected) {
+                self.applied_shot = None;
+            }
+            match self.pending.answer(event, self.cameras.is_capturing()) {
+                None => {}
+                Some(Answer::Setting(key, setting, value)) => {
                     self.save_shot_setting(key, setting, value);
                 }
-                CameraEvent::Captured {
+                Some(Answer::Capture {
+                    target: CaptureTarget::Test(key),
                     capture,
                     settings,
+                    ..
+                }) => self.save_test_shot(key, capture, *settings),
+                Some(Answer::Capture {
+                    target: CaptureTarget::Frame { shot, take, at },
+                    capture,
                     preview,
-                } => match self.pending_capture.take() {
-                    Some(CaptureTarget::Test(key)) => self.save_test_shot(key, capture, *settings),
-                    Some(CaptureTarget::Frame { shot, take, at }) => {
-                        self.save_frame(shot, take, at, capture, preview);
-                    }
-                    None => self.errors.push(t!("error-unexpected-capture")),
-                },
-                CameraEvent::Error(message) => {
-                    if !self.cameras.is_capturing() {
-                        self.pending_capture = None;
-                    }
-                    self.errors.push(message);
-                }
+                    ..
+                }) => self.save_frame(shot, take, at, capture, preview),
+                Some(Answer::Error(message)) => self.errors.push(message),
             }
         }
     }
@@ -1442,7 +1494,7 @@ impl BrickApp {
         }
         // Changes still on their way to the camera must not overwrite the
         // new settings when they arrive.
-        self.pending_settings.retain(|(k, _, _)| *k != key);
+        self.pending.settings.retain(|(k, _, _)| *k != key);
         self.applied_shot = None;
     }
 
