@@ -412,7 +412,7 @@ fn silent(drive_mode: &str) -> bool {
 
 /// Sorts the files of a capture into its final image and the JPEG beside a
 /// RAW file (C4).
-fn split_capture(files: Vec<edsdk::File>) -> Result<Capture> {
+pub(super) fn split_capture(files: Vec<edsdk::File>) -> Result<Capture> {
     let mut jpeg = None;
     let mut raw = None;
     for file in files {
