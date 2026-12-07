@@ -1,10 +1,12 @@
 //! Brick's icon (U7): Buddy, a smiling brick shaped like a lunchbox, in light
 //! gray on a brick red (U2) rounded square. These are the shapes of
 //! `linux/com.aquamorph.brick.svg`, drawn without an SVG renderer so the
-//! program can use the icon for its window and `cargo xtask package` can turn
-//! it into the Windows installer's `.ico`, which includes this file.
+//! program's build script can draw the icon for its window and `cargo xtask
+//! package` can turn it into the Windows installer's `.ico`, which both
+//! include this file. The program draws Buddy alone with it for its title
+//! card.
 //!
-//! It only uses the standard library, because both crates compile it.
+//! It only uses the standard library, because all three compile it.
 
 /// The size the shapes are given at, in pixels.
 pub const SIZE: u32 = 256;
@@ -345,6 +347,8 @@ fn placed(outlines: Vec<Vec<[f32; 2]>>, offset: [f32; 2], scale: f32) -> Vec<Vec
 
 /// The icon as `size` by `size` RGBA pixels, row by row from the top, with
 /// straight (not premultiplied) alpha.
+// Drawn by the build script and `cargo xtask package`, not the program.
+#[allow(dead_code)]
 pub fn rgba(size: u32) -> Vec<u8> {
     let size = size as usize;
     // Pixels to a unit of the icon.

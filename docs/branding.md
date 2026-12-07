@@ -16,7 +16,7 @@ Brick's logo is Buddy, a smiling brick shaped like a lunchbox. The lunchbox is a
 
 The logo files are cropped tight to Buddy and have transparent backgrounds. The screen, buttons, and the gaps between the faces of the box are cut out, so they show whatever is behind the logo.
 
-The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon and the Windows `.ico`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2).
+The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon, which the build script draws (R14), and the Windows `.ico`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2).
 
 ### Usage
 

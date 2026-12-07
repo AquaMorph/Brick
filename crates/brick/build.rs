@@ -8,14 +8,24 @@
 //!
 //! In a git clone it also refuses to build until the `commit-msg` and
 //! `pre-commit` hooks are turned on (B11, B13).
+//!
+//! It also draws the window's icon (U7), so the program does not spend its
+//! start drawing it.
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// The program draws Buddy alone with it too, which the window's icon does
+// not.
+#[allow(dead_code)]
+#[path = "src/icon.rs"]
+mod icon;
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    draw_icon();
     require_hooks();
     println!("cargo::rerun-if-env-changed=DEP_EDSDK_DIR");
     println!("cargo::rerun-if-env-changed=BRICK_EDSDK_RPATH");
@@ -33,6 +43,17 @@ fn main() {
         // find it there instead (`cargo xtask package`).
         let rpath = env::var("BRICK_EDSDK_RPATH").unwrap_or_else(|_| sdk.display().to_string());
         println!("cargo::rustc-link-arg=-Wl,-rpath,{rpath}");
+    }
+}
+
+/// Writes the window's icon to `OUT_DIR` as `icon::SIZE` by `icon::SIZE`
+/// RGBA pixels, which the program includes.
+fn draw_icon() {
+    println!("cargo::rerun-if-changed=src/icon.rs");
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let path = out_dir.join("icon.rgba");
+    if let Err(e) = fs::write(&path, icon::rgba(icon::SIZE)) {
+        panic!("could not write {}: {e}", path.display());
     }
 }
 

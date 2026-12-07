@@ -70,11 +70,7 @@ fn main() -> eframe::Result {
             // desktop shows its name and icon for the window.
             .with_app_id("com.aquamorph.brick")
             // Shown by the taskbar or dock instead of egui's logo (U7).
-            .with_icon(egui::IconData {
-                width: icon::SIZE,
-                height: icon::SIZE,
-                rgba: icon::rgba(icon::SIZE),
-            })
+            .with_icon(window_icon())
             .with_inner_size(MIN_WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()
@@ -89,6 +85,15 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::BrickApp::new(&cc.egui_ctx, open_from_args())))
         }),
     )
+}
+
+/// The window's icon, which the build script draws (`build.rs`).
+fn window_icon() -> egui::IconData {
+    egui::IconData {
+        width: icon::SIZE,
+        height: icon::SIZE,
+        rgba: include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec(),
+    }
 }
 
 /// Opens the project folder given on the command line, creating a new
