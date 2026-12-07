@@ -1746,4 +1746,125 @@ mod tests {
         assert!(changes.is_empty());
         assert_eq!(complete.get(Setting::FrameAveraging), None);
     }
+
+    /// The keys of two shots of a new project.
+    fn two_shots() -> (tempfile::TempDir, ShotKey, ShotKey) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let wide = project.add_shot(scene, "Wide").unwrap();
+        let close = project.add_shot(scene, "Close").unwrap();
+        let key = |id| project.shot(id).unwrap().key();
+        let keys = (key(wide), key(close));
+        (dir, keys.0, keys.1)
+    }
+
+    fn changed(value: &str) -> CameraEvent {
+        CameraEvent::SettingChanged(Setting::Iso, value.to_owned())
+    }
+
+    fn captured() -> CameraEvent {
+        CameraEvent::Captured {
+            capture: Capture {
+                full: crate::camera::Original {
+                    extension: "jpg".into(),
+                    data: vec![1],
+                },
+                high_res: vec![1],
+            },
+            settings: Box::default(),
+            preview: None,
+        }
+    }
+
+    fn saved_to(answer: Option<Answer>) -> Option<(ShotKey, String)> {
+        match answer {
+            Some(Answer::Setting(key, Setting::Iso, value)) => Some((key, value)),
+            _ => None,
+        }
+    }
+
+    fn captured_for(answer: Option<Answer>) -> Option<CaptureTarget> {
+        match answer {
+            Some(Answer::Capture { target, .. }) => Some(target),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_confirmed_setting_is_saved_to_the_shot_it_was_asked_for() {
+        let (_dir, wide, close) = two_shots();
+        let mut pending = Pending::default();
+        pending.settings.push((wide, Setting::Iso, "200".into()));
+        pending.settings.push((close, Setting::Iso, "400".into()));
+
+        assert_eq!(
+            saved_to(pending.answer(changed("400"), false)),
+            Some((close, "400".into()))
+        );
+        // A change the user did not ask for is not saved to any shot.
+        assert!(pending.answer(changed("800"), false).is_none());
+        assert_eq!(
+            saved_to(pending.answer(changed("200"), false)),
+            Some((wide, "200".into()))
+        );
+        assert!(pending.settings.is_empty());
+    }
+
+    #[test]
+    fn a_capture_is_saved_where_it_was_asked_for_once() {
+        let (_dir, wide, _) = two_shots();
+        let mut pending = Pending::default();
+        let target = CaptureTarget::Frame {
+            shot: wide,
+            take: 1,
+            at: 3,
+        };
+        pending.capture = Some(target);
+        assert_eq!(
+            captured_for(pending.answer(captured(), false)),
+            Some(target)
+        );
+        // A picture nobody asked for is not saved anywhere.
+        assert!(matches!(
+            pending.answer(captured(), false),
+            Some(Answer::Error(_))
+        ));
+    }
+
+    #[test]
+    fn an_error_while_the_camera_still_captures_leaves_the_capture_its_place() {
+        let (_dir, wide, _) = two_shots();
+        let mut pending = Pending::default();
+        let target = CaptureTarget::Test(wide);
+        pending.capture = Some(target);
+        // A settings change failed while the camera takes the picture.
+        assert!(matches!(
+            pending.answer(CameraEvent::Error("busy".into()), true),
+            Some(Answer::Error(_))
+        ));
+        assert_eq!(
+            captured_for(pending.answer(captured(), false)),
+            Some(target)
+        );
+
+        // Once the camera has stopped, an error means the capture failed.
+        pending.capture = Some(target);
+        pending.answer(CameraEvent::Error("unplugged".into()), false);
+        assert_eq!(pending.capture, None);
+    }
+
+    #[test]
+    fn changes_asked_of_a_camera_before_it_opened_are_forgotten() {
+        let (_dir, wide, _) = two_shots();
+        let mut pending = Pending::default();
+        pending.settings.push((wide, Setting::Iso, "200".into()));
+        assert!(pending.answer(CameraEvent::Connected, false).is_none());
+        assert!(pending.answer(changed("200"), false).is_none());
+    }
 }
