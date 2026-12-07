@@ -2056,6 +2056,29 @@ mod tests {
     }
 
     #[test]
+    fn settings_open_neither_behind_a_dialog_nor_during_a_copy() {
+        let ctx = egui::Context::default();
+        let cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut app = BrickApp::with(&ctx, Settings::unsaved(), cameras);
+        app.file_action(&ctx, FileAction::New);
+        assert!(app.dialog.is_some());
+        app.file_action(&ctx, FileAction::Settings);
+        assert!(app.app_settings.is_none());
+        app.dialog = None;
+        // While the project is copied (F21).
+        let (_copied, done) = mpsc::channel();
+        app.copy = Some(CopyJob {
+            dest: PathBuf::new(),
+            done,
+        });
+        app.file_action(&ctx, FileAction::Settings);
+        assert!(app.app_settings.is_none());
+        app.copy = None;
+        app.file_action(&ctx, FileAction::Settings);
+        assert!(app.app_settings.is_some());
+    }
+
+    #[test]
     fn changes_asked_of_a_camera_before_it_opened_are_forgotten() {
         let (_dir, wide, _) = two_shots();
         let mut pending = Pending::default();
