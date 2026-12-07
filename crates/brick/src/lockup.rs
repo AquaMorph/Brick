@@ -14,9 +14,6 @@ use crate::icon;
 const SVG: &str = include_str!("../../../docs/branding/lockup-horizontal-one-color.svg");
 /// Lines each curve of the wordmark is drawn as.
 const CURVE_STEPS: usize = 8;
-/// Rows sampled in each row of pixels to smooth the wordmark's edges. Along
-/// a row the coverage is exact.
-const SUBROWS: usize = 5;
 
 /// The lockup, in the units of its file, which are those of Buddy's drawing.
 #[derive(Debug)]
@@ -101,68 +98,21 @@ impl Lockup {
         let origin = self.wordmark_bounds.min;
         let width = (self.wordmark_bounds.width() * scale).ceil() as usize;
         let height = (self.wordmark_bounds.height() * scale).ceil() as usize;
-        let pixel = |point: Pos2| ((point - origin) * scale).to_pos2();
-        let edges: Vec<(Pos2, Pos2)> = self
+        let outlines: Vec<Vec<[f32; 2]>> = self
             .wordmark
             .iter()
-            .flat_map(|outline| {
-                let next = outline.iter().cycle().skip(1);
+            .map(|outline| {
                 outline
                     .iter()
-                    .zip(next)
-                    .map(|(&a, &b)| (pixel(a), pixel(b)))
+                    .map(|&point| ((point - origin) * scale).into())
+                    .collect()
             })
             .collect();
-
-        let mut coverage = vec![0.0; width * height];
-        let mut crossings: Vec<(f32, i32)> = Vec::new();
-        for (row, line) in coverage.chunks_mut(width.max(1)).enumerate() {
-            for subrow in 0..SUBROWS {
-                let y = row as f32 + (subrow as f32 + 0.5) / SUBROWS as f32;
-                crossings.clear();
-                for &(a, b) in &edges {
-                    if (a.y <= y) != (b.y <= y) {
-                        let x = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
-                        crossings.push((x, if b.y > a.y { 1 } else { -1 }));
-                    }
-                }
-                crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-                // Filled wherever the outlines wind around the point, as
-                // fonts fill their glyphs.
-                let mut winding = 0;
-                let mut start = 0.0;
-                for &(x, direction) in &crossings {
-                    let before = winding;
-                    winding += direction;
-                    if before == 0 {
-                        start = x;
-                    } else if winding == 0 {
-                        cover(line, start, x, 1.0 / SUBROWS as f32);
-                    }
-                }
-            }
-        }
-        let coverage = coverage
+        let coverage = icon::fill(width, height, &outlines)
             .into_iter()
-            .map(|c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .map(icon::byte)
             .collect();
         (width, height, coverage)
-    }
-}
-
-/// Adds `weight` times how much of each pixel of `line` lies between `from`
-/// and `to`.
-fn cover(line: &mut [f32], from: f32, to: f32, weight: f32) {
-    let from = from.max(0.0);
-    let to = to.min(line.len() as f32);
-    if to <= from {
-        return;
-    }
-    let first = from.floor() as usize;
-    let last = (to.ceil() as usize).min(line.len());
-    for (column, value) in line.iter_mut().enumerate().take(last).skip(first) {
-        let column = column as f32;
-        *value += (to.min(column + 1.0) - from.max(column)) * weight;
     }
 }
 
@@ -427,14 +377,5 @@ mod tests {
         assert!(outlines("M0 0C1 1 2 2 3 3Z").is_none());
         assert!(outlines("M0 0l5 5Z").is_none());
         assert!(numbers("1 x").is_none());
-    }
-
-    #[test]
-    fn covers_parts_of_pixels() {
-        let mut line = [0.0; 4];
-        cover(&mut line, 0.5, 2.25, 1.0);
-        assert_eq!(line, [0.5, 1.0, 0.25, 0.0]);
-        cover(&mut line, -3.0, 9.0, 0.5);
-        assert_eq!(line, [1.0, 1.5, 0.75, 0.5]);
     }
 }

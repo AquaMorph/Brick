@@ -15,14 +15,14 @@ const MARK: [u8; 3] = [0xde, 0xde, 0xde];
 /// so its outline is centered.
 const OFFSET: [f32; 2] = [17.6, 19.2];
 const SCALE: f32 = 0.8;
-/// Samples taken across each pixel in each direction, to smooth the edges.
-const SAMPLES: u32 = 4;
+/// The most a round shape is drawn off from where it truly is, in pixels.
+const TOLERANCE: f32 = 0.1;
 /// Lines each curve is drawn as.
 const CURVE_STEPS: u32 = 16;
 
 /// What a shape is filled with. The cutouts are painted in the background's
 /// brick red.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Paint {
     Mark,
     Brick,
@@ -147,97 +147,235 @@ const BUDDY: [(Shape, Paint); 15] = [
     (Shape::Circle([178.0, 166.0], 7.0), Paint::Brick),
 ];
 
-/// A shape ready to test points against, with curves made into lines.
-enum Prepared {
-    Rect([f32; 4], f32),
-    Circle([f32; 2], f32),
-    Polygon(&'static [[f32; 2]], f32),
-    /// Points along the line, and half its width.
-    Stroke(Vec<[f32; 2]>, f32),
+impl Shape {
+    /// The shape as outlines in the units of Buddy's drawing, all turned the
+    /// same way so that [`fill`] covers their union. Round parts are made
+    /// into lines that stray from them by at most [`TOLERANCE`] at `scale`
+    /// pixels to a unit.
+    fn outlines(&self, scale: f32) -> Vec<Vec<[f32; 2]>> {
+        let outlines = match *self {
+            Shape::Rect(rect, radius) => vec![rounded_rect(rect, radius, scale)],
+            Shape::Circle(center, radius) => vec![circle(center, radius, scale)],
+            Shape::Polygon(corners, grow) => {
+                let mut outlines = vec![corners.to_vec()];
+                outlines.extend(round_line(corners, grow, scale, true));
+                outlines
+            }
+            Shape::Stroke(start, segments, width) => {
+                round_line(&points(start, segments), width / 2.0, scale, false)
+            }
+        };
+        outlines.into_iter().map(turned).collect()
+    }
 }
 
-impl Prepared {
-    fn new(shape: &Shape) -> Self {
-        match *shape {
-            Shape::Rect(rect, radius) => Prepared::Rect(rect, radius),
-            Shape::Circle(center, radius) => Prepared::Circle(center, radius),
-            Shape::Polygon(corners, grow) => Prepared::Polygon(corners, grow),
-            Shape::Stroke(start, segments, width) => {
-                let mut points = vec![start];
-                let mut from = start;
-                for segment in segments {
-                    match *segment {
-                        Segment::Line(to) => {
-                            points.push(to);
-                            from = to;
-                        }
-                        Segment::Quad([cx, cy], to) => {
-                            for step in 1..=CURVE_STEPS {
-                                let t = step as f32 / CURVE_STEPS as f32;
-                                let u = 1.0 - t;
-                                points.push([
-                                    u * u * from[0] + 2.0 * u * t * cx + t * t * to[0],
-                                    u * u * from[1] + 2.0 * u * t * cy + t * t * to[1],
-                                ]);
-                            }
-                            from = to;
-                        }
-                    }
+/// The points along a line from `start` through `segments`, with each
+/// curve made into [`CURVE_STEPS`] lines.
+fn points(start: [f32; 2], segments: &[Segment]) -> Vec<[f32; 2]> {
+    let mut points = vec![start];
+    let mut from = start;
+    for segment in segments {
+        match *segment {
+            Segment::Line(to) => {
+                points.push(to);
+                from = to;
+            }
+            Segment::Quad([cx, cy], to) => {
+                for step in 1..=CURVE_STEPS {
+                    let t = step as f32 / CURVE_STEPS as f32;
+                    let u = 1.0 - t;
+                    points.push([
+                        u * u * from[0] + 2.0 * u * t * cx + t * t * to[0],
+                        u * u * from[1] + 2.0 * u * t * cy + t * t * to[1],
+                    ]);
                 }
-                Prepared::Stroke(points, width / 2.0)
+                from = to;
             }
         }
     }
+    points
+}
 
-    fn contains(&self, [x, y]: [f32; 2]) -> bool {
-        match self {
-            Prepared::Rect(rect, radius) => in_rounded_rect(x, y, *rect, *radius),
-            Prepared::Circle([cx, cy], radius) => {
-                (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius
-            }
-            Prepared::Polygon(corners, grow) => {
-                in_polygon([x, y], corners)
-                    || edges(corners).any(|(a, b)| near_segment([x, y], a, b, *grow))
-            }
-            Prepared::Stroke(points, half) => points
-                .windows(2)
-                .any(|pair| near_segment([x, y], pair[0], pair[1], *half)),
+/// Lines a whole circle of `radius` units is made into at `scale` pixels to
+/// a unit, so that none strays from it by more than [`TOLERANCE`]. A
+/// multiple of four, so each quarter has as many.
+fn steps(radius: f32, scale: f32) -> usize {
+    let radius = radius * scale;
+    if radius <= TOLERANCE {
+        return 4;
+    }
+    // A line across an angle of the circle strays from it by
+    // radius * (1 - cos(angle / 2)).
+    let angle = 2.0 * (1.0 - TOLERANCE / radius).acos();
+    ((std::f32::consts::TAU / angle).ceil() as usize).next_multiple_of(4)
+}
+
+/// The point `radius` from `center` at `angle` radians, clockwise from the
+/// right as the y axis points down.
+fn around([x, y]: [f32; 2], radius: f32, angle: f32) -> [f32; 2] {
+    [x + radius * angle.cos(), y + radius * angle.sin()]
+}
+
+fn circle(center: [f32; 2], radius: f32, scale: f32) -> Vec<[f32; 2]> {
+    let steps = steps(radius, scale);
+    (0..steps)
+        .map(|step| {
+            let angle = step as f32 / steps as f32 * std::f32::consts::TAU;
+            around(center, radius, angle)
+        })
+        .collect()
+}
+
+/// `x`, `y`, width, and height, with corners rounded by `radius`.
+fn rounded_rect([x, y, width, height]: [f32; 4], radius: f32, scale: f32) -> Vec<[f32; 2]> {
+    let quarter = steps(radius, scale) / 4;
+    let (left, top) = (x + radius, y + radius);
+    let (right, bottom) = (x + width - radius, y + height - radius);
+    // Each corner from where its arc starts, going clockwise from the top
+    // left.
+    let corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+    let mut outline = Vec::with_capacity(4 * (quarter + 1));
+    for (corner, center) in corners.into_iter().enumerate() {
+        for step in 0..=quarter {
+            let turns = (corner + 2) as f32 + step as f32 / quarter as f32;
+            let angle = turns * std::f32::consts::FRAC_PI_2;
+            outline.push(around(center, radius, angle));
         }
     }
+    outline
+}
+
+/// A line through `points`, `half` its width to either side, with round
+/// caps and joins, and back to the first point if `closed`. Each part is a
+/// band; where the line bends so little that a mitered join strays from a
+/// round one by at most [`TOLERANCE`] at `scale` pixels to a unit, the
+/// bands meet in a miter, and elsewhere they end square and a circle rounds
+/// the join or cap.
+fn round_line(points: &[[f32; 2]], half: f32, scale: f32, closed: bool) -> Vec<Vec<[f32; 2]>> {
+    let count = points.len();
+    let at = |index: usize| points[index % count];
+    // How far to the left of the line each point's bands reach, where
+    // they meet in a miter.
+    let miters: Vec<Option<[f32; 2]>> = (0..count)
+        .map(|index| {
+            if !closed && (index == 0 || index + 1 == count) {
+                return None;
+            }
+            let before = direction(at(index + count - 1), at(index))?;
+            let after = direction(at(index), at(index + 1))?;
+            let turn = before[0] * after[0] + before[1] * after[1];
+            // The cosine of half the angle the line turns by.
+            let half_cos = ((1.0 + turn) / 2.0).sqrt();
+            if half_cos == 0.0 || half * scale * (1.0 / half_cos - 1.0) > TOLERANCE {
+                return None;
+            }
+            let (left, next_left) = (left_of(before), left_of(after));
+            let reach = half / (1.0 + turn);
+            Some([
+                (left[0] + next_left[0]) * reach,
+                (left[1] + next_left[1]) * reach,
+            ])
+        })
+        .collect();
+    let parts = if closed {
+        count
+    } else {
+        count.saturating_sub(1)
+    };
+    let bands = (0..parts).filter_map(|index| {
+        let (a, b) = (at(index), at(index + 1));
+        let left = left_of(direction(a, b)?).map(|l| l * half);
+        let from = miters[index].unwrap_or(left);
+        let to = miters[(index + 1) % count].unwrap_or(left);
+        Some(vec![
+            [a[0] + from[0], a[1] + from[1]],
+            [b[0] + to[0], b[1] + to[1]],
+            [b[0] - to[0], b[1] - to[1]],
+            [a[0] - from[0], a[1] - from[1]],
+        ])
+    });
+    (0..count)
+        .filter(|&index| miters[index].is_none())
+        .map(|index| circle(points[index], half, scale))
+        .chain(bands)
+        .collect()
+}
+
+/// The direction from `a` to `b`, one unit long, or `None` if they are the
+/// same point.
+fn direction(a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx.hypot(dy);
+    (length > 0.0).then(|| [dx / length, dy / length])
+}
+
+/// `direction` turned a quarter turn to its left, as the y axis points
+/// down.
+fn left_of([dx, dy]: [f32; 2]) -> [f32; 2] {
+    [dy, -dx]
+}
+
+/// `outline`, reversed if needed so that it goes clockwise as the y axis
+/// points down.
+fn turned(mut outline: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    let next = outline.iter().cycle().skip(1);
+    let area: f32 = outline
+        .iter()
+        .zip(next)
+        .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+        .sum();
+    if area < 0.0 {
+        outline.reverse();
+    }
+    outline
+}
+
+/// `outlines` moved by `offset` and then scaled by `scale`.
+fn placed(outlines: Vec<Vec<[f32; 2]>>, offset: [f32; 2], scale: f32) -> Vec<Vec<[f32; 2]>> {
+    outlines
+        .into_iter()
+        .map(|outline| {
+            outline
+                .into_iter()
+                .map(|[x, y]| [(x + offset[0]) * scale, (y + offset[1]) * scale])
+                .collect()
+        })
+        .collect()
 }
 
 /// The icon as `size` by `size` RGBA pixels, row by row from the top, with
 /// straight (not premultiplied) alpha.
 pub fn rgba(size: u32) -> Vec<u8> {
-    let buddy = prepared();
-    let scale = SIZE as f32 / size as f32;
-    let mut pixels = Vec::with_capacity(size as usize * size as usize * 4);
-    for row in 0..size {
-        for column in 0..size {
-            // Color summed over the covered samples, and how many there were.
-            let mut sum = [0u32; 3];
-            let mut covered = 0u32;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let x = (column as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
-                    let y = (row as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
-                    let Some(color) = color_at(x, y, &buddy) else {
-                        continue;
-                    };
-                    covered += 1;
-                    for (sum, channel) in sum.iter_mut().zip(color) {
-                        *sum += u32::from(channel);
-                    }
-                }
+    let size = size as usize;
+    // Pixels to a unit of the icon.
+    let scale = size as f32 / SIZE as f32;
+    // Each pixel's color and alpha, from 0 to 1, with the color multiplied
+    // by the alpha, so each shape is laid over the ones before it.
+    let mut pixels = vec![[0.0f32; 4]; size * size];
+    let mut paint = |outlines: &[Vec<[f32; 2]>], [r, g, b]: [u8; 3]| {
+        let color = [r, g, b, 255].map(|channel| f32::from(channel) / 255.0);
+        paint_coverage(size, size, outlines, |at, coverage| {
+            for (channel, value) in pixels[at].iter_mut().zip(color) {
+                *channel += (value - *channel) * coverage;
             }
-            let all = SAMPLES * SAMPLES;
-            for channel in sum {
-                pixels.push(channel.checked_div(covered).unwrap_or(0) as u8);
-            }
-            pixels.push(((covered * 255 + all / 2) / all) as u8);
-        }
+        });
+    };
+    let background = [0.0, 0.0, SIZE as f32, SIZE as f32];
+    let background = vec![rounded_rect(background, BACKGROUND_RADIUS, scale)];
+    paint(&placed(background, [0.0, 0.0], scale), BRICK);
+    // Buddy's units to the icon's are a move by OFFSET after a scale by
+    // SCALE, which is a move by OFFSET / SCALE before it.
+    let offset = OFFSET.map(|o| o / SCALE);
+    for (outlines, color) in layers(scale * SCALE) {
+        paint(&placed(outlines, offset, scale * SCALE), color.color());
     }
     pixels
+        .into_iter()
+        .flat_map(|[r, g, b, a]| {
+            let straight = |channel: f32| if a > 0.0 { byte(channel / a) } else { 0 };
+            [straight(r), straight(g), straight(b), byte(a)]
+        })
+        .collect()
 }
 
 /// Where Buddy is in its drawing, as `x`, `y`, width, and height: from the
@@ -252,105 +390,197 @@ pub const BUDDY_BOUNDS: [f32; 4] = [38.0, 44.0, 200.0, 184.0];
 /// logo files, so whatever is behind Buddy shows through them. Without,
 /// Buddy is solid: its silhouette.
 pub fn buddy_coverage(scale: f32, cutouts: bool) -> (usize, usize, Vec<u8>) {
-    let buddy = prepared();
-    let covers = |point: [f32; 2]| {
-        if cutouts {
-            paint_at(point, &buddy) == Some(MARK)
-        } else {
-            buddy
-                .iter()
-                .any(|(shape, color)| *color == MARK && shape.contains(point))
-        }
-    };
     let [left, top, width, height] = BUDDY_BOUNDS;
     let columns = (width * scale).ceil() as usize;
     let rows = (height * scale).ceil() as usize;
-    let all = SAMPLES * SAMPLES;
-    let mut coverage = Vec::with_capacity(columns * rows);
-    for row in 0..rows {
-        for column in 0..columns {
-            let mut covered = 0;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let x = left + (column as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / scale;
-                    let y = top + (row as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / scale;
-                    if covers([x, y]) {
-                        covered += 1;
-                    }
-                }
-            }
-            coverage.push(((covered * 255 + all / 2) / all) as u8);
+    let layers = layers(scale)
+        .into_iter()
+        .map(|(outlines, paint)| (placed(outlines, [-left, -top], scale), paint));
+    let coverage = if cutouts {
+        let mut coverage = vec![0.0; columns * rows];
+        for (outlines, paint) in layers {
+            let value = match paint {
+                Paint::Mark => 1.0,
+                Paint::Brick => 0.0,
+            };
+            paint_coverage(columns, rows, &outlines, |at, covered| {
+                coverage[at] += (value - coverage[at]) * covered;
+            });
+        }
+        coverage
+    } else {
+        let marks: Vec<Vec<[f32; 2]>> = layers
+            .filter(|(_, paint)| *paint == Paint::Mark)
+            .flat_map(|(outlines, _)| outlines)
+            .collect();
+        fill(columns, rows, &marks)
+    };
+    (columns, rows, coverage.into_iter().map(byte).collect())
+}
+
+/// Buddy's shapes in the order they are painted, as outlines in the units
+/// of its drawing (`Shape::outlines`), each run of shapes painted alike
+/// filled at once, so where they meet leaves no seam between them.
+fn layers(scale: f32) -> Vec<(Vec<Vec<[f32; 2]>>, Paint)> {
+    let mut layers: Vec<(Vec<Vec<[f32; 2]>>, Paint)> = Vec::new();
+    for (shape, paint) in &BUDDY {
+        match layers.last_mut() {
+            Some((outlines, last)) if last == paint => outlines.extend(shape.outlines(scale)),
+            _ => layers.push((shape.outlines(scale), *paint)),
         }
     }
-    (columns, rows, coverage)
+    layers
 }
 
-/// Buddy's shapes ready to test points against, with their colors.
-fn prepared() -> Vec<(Prepared, [u8; 3])> {
-    BUDDY
-        .iter()
-        .map(|(shape, paint)| (Prepared::new(shape), paint.color()))
-        .collect()
+/// A share from 0 to 1 as a byte from 0 to 255.
+pub fn byte(share: f32) -> u8 {
+    (share.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// The color at a point in the icon's coordinates, or `None` outside it.
-fn color_at(x: f32, y: f32, buddy: &[(Prepared, [u8; 3])]) -> Option<[u8; 3]> {
-    let size = SIZE as f32;
-    if !in_rounded_rect(x, y, [0.0, 0.0, size, size], BACKGROUND_RADIUS) {
-        return None;
+/// How much of each pixel of a `width` by `height` grid `outlines` cover,
+/// from 0 to 1, row by row from the top, their points being in pixels. A
+/// point is covered where the outlines wind around it, as fonts fill their
+/// glyphs: outlines turned the same way cover their union, and one turned
+/// the other way inside another cuts a hole in it.
+///
+/// Each edge adds the area it closes off to the pixels it passes, and the
+/// sum of what the pixels up to one have is how much it is covered, as
+/// `font-rs` fills glyphs. Nothing is sampled, so edges are smoothed by the
+/// exact part of each pixel they cover.
+pub fn fill(width: usize, height: usize, outlines: &[Vec<[f32; 2]>]) -> Vec<f32> {
+    // Two more, as an edge on the right side of the grid adds to the pixel
+    // after it, which the sum passes before the next row.
+    let mut area = vec![0.0; width * height + 2];
+    for outline in outlines {
+        let next = outline.iter().cycle().skip(1);
+        for (&a, &b) in outline.iter().zip(next) {
+            for [a, b] in within_sides(a, b, width as f32) {
+                add_edge(&mut area, width, height, a, b);
+            }
+        }
     }
-    let point = [(x - OFFSET[0]) / SCALE, (y - OFFSET[1]) / SCALE];
-    Some(paint_at(point, buddy).unwrap_or(BRICK))
-}
-
-/// The color of the shape on top at a point in Buddy's drawing, or `None`
-/// where no shape is.
-fn paint_at(point: [f32; 2], buddy: &[(Prepared, [u8; 3])]) -> Option<[u8; 3]> {
-    let top = buddy.iter().rev().find(|(shape, _)| shape.contains(point));
-    top.map(|&(_, color)| color)
-}
-
-fn in_rounded_rect(x: f32, y: f32, [left, top, width, height]: [f32; 4], radius: f32) -> bool {
-    let (right, bottom) = (left + width, top + height);
-    if x < left || x > right || y < top || y > bottom {
-        return false;
+    area.truncate(width * height);
+    let mut winding = 0.0f32;
+    for value in &mut area {
+        winding += *value;
+        *value = winding.abs().min(1.0);
     }
-    // How far the point is into a corner's square, past the straight edges.
-    let dx = (left + radius - x).max(x - (right - radius)).max(0.0);
-    let dy = (top + radius - y).max(y - (bottom - radius)).max(0.0);
-    dx * dx + dy * dy <= radius * radius
+    area
 }
 
-/// Each side of a polygon, from one corner to the next.
-fn edges(corners: &[[f32; 2]]) -> impl Iterator<Item = ([f32; 2], [f32; 2])> + '_ {
-    corners
-        .iter()
-        .zip(corners.iter().cycle().skip(1))
-        .map(|(&a, &b)| (a, b))
-}
-
-fn in_polygon([x, y]: [f32; 2], corners: &[[f32; 2]]) -> bool {
-    // Count the sides crossed by a ray going right from the point.
-    edges(corners)
-        .filter(|&([ax, ay], [bx, by])| {
-            (ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax)
-        })
-        .count()
-        % 2
-        == 1
-}
-
-/// Whether a point is within `distance` of the segment from `a` to `b`.
-fn near_segment([x, y]: [f32; 2], [ax, ay]: [f32; 2], [bx, by]: [f32; 2], distance: f32) -> bool {
-    let (dx, dy) = (bx - ax, by - ay);
-    let length = dx * dx + dy * dy;
-    let t = if length == 0.0 {
-        0.0
-    } else {
-        (((x - ax) * dx + (y - ay) * dy) / length).clamp(0.0, 1.0)
+/// The edge from `a` to `b`, cut where it crosses the left and right sides
+/// of a grid `width` wide, with the parts beyond them moved onto them. A
+/// part beyond a side covers the pixels beside it as it did, whole.
+fn within_sides(a: [f32; 2], b: [f32; 2], width: f32) -> Vec<[[f32; 2]; 2]> {
+    let mut cuts = vec![0.0, 1.0];
+    for side in [0.0, width] {
+        let t = (side - a[0]) / (b[0] - a[0]);
+        if t > 0.0 && t < 1.0 {
+            cuts.push(t);
+        }
+    }
+    cuts.sort_by(f32::total_cmp);
+    let at = |t: f32| {
+        let x = a[0] + (b[0] - a[0]) * t;
+        [x.clamp(0.0, width), a[1] + (b[1] - a[1]) * t]
     };
-    let (px, py) = (ax + t * dx - x, ay + t * dy - y);
-    px * px + py * py <= distance * distance
+    cuts.windows(2).map(|t| [at(t[0]), at(t[1])]).collect()
+}
+
+/// Adds to `area`, a grid `width` by `height` with two more after it, what
+/// the edge from `a` to `b` adds to the winding of each pixel it passes,
+/// and takes it away again from the pixel after it on each row. The edge
+/// is within the grid's sides.
+fn add_edge(area: &mut [f32], width: usize, height: usize, a: [f32; 2], b: [f32; 2]) {
+    if a[1] == b[1] {
+        return;
+    }
+    let (direction, top, bottom) = if a[1] < b[1] {
+        (1.0, a, b)
+    } else {
+        (-1.0, b, a)
+    };
+    let slope = (bottom[0] - top[0]) / (bottom[1] - top[1]);
+    let limit = width as f32;
+    let first = top[1].max(0.0);
+    let mut x = (top[0] + (first - top[1]) * slope).clamp(0.0, limit);
+    let end = (bottom[1].ceil().max(0.0) as usize).min(height);
+    for row in first as usize..end {
+        let start = row * width;
+        // How far down the row the edge goes, and where it leaves it.
+        let dy = ((row + 1) as f32).min(bottom[1]) - (row as f32).max(top[1]);
+        let next = (x + slope * dy).clamp(0.0, limit);
+        let d = dy * direction;
+        let (x0, x1) = if x < next { (x, next) } else { (next, x) };
+        let (left, right) = (x0.floor(), x1.ceil());
+        let (first_column, end_column) = (left as usize, right as usize);
+        if end_column <= first_column + 1 {
+            // Within one pixel: the share of it right of where the edge is
+            // on average.
+            let beyond = 0.5 * (x + next) - left;
+            area[start + first_column] += d - d * beyond;
+            area[start + first_column + 1] += d * beyond;
+        } else {
+            // Across several: the triangles the edge cuts off the first and
+            // last pixels, and as much of each pixel between as the edge
+            // goes down across it.
+            let per_column = (x1 - x0).recip();
+            let into_first = x0 - left;
+            let first_share = 0.5 * per_column * (1.0 - into_first) * (1.0 - into_first);
+            let into_last = x1 - right + 1.0;
+            let last_share = 0.5 * per_column * into_last * into_last;
+            area[start + first_column] += d * first_share;
+            if end_column == first_column + 2 {
+                area[start + first_column + 1] += d * (1.0 - first_share - last_share);
+            } else {
+                let second = per_column * (1.5 - into_first);
+                area[start + first_column + 1] += d * (second - first_share);
+                for column in first_column + 2..end_column - 1 {
+                    area[start + column] += d * per_column;
+                }
+                let before_last = second + (end_column - first_column - 3) as f32 * per_column;
+                area[start + end_column - 1] += d * (1.0 - before_last - last_share);
+            }
+            area[start + end_column] += d * last_share;
+        }
+        x = next;
+    }
+}
+
+/// Calls `each` with the index of every pixel of a `width` by `height` grid
+/// that `outlines` cover, row by row from the top, and how much they cover
+/// it, as [`fill`] gives it. Only the pixels around the outlines are
+/// filled, so a small shape on a large grid takes little time.
+fn paint_coverage(
+    width: usize,
+    height: usize,
+    outlines: &[Vec<[f32; 2]>],
+    mut each: impl FnMut(usize, f32),
+) {
+    let (mut min, mut max) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for &[x, y] in outlines.iter().flatten() {
+        min = [min[0].min(x), min[1].min(y)];
+        max = [max[0].max(x), max[1].max(y)];
+    }
+    let within = |value: f32, size: usize| (value.max(0.0) as usize).min(size);
+    let (left, top) = (
+        within(min[0].floor(), width),
+        within(min[1].floor(), height),
+    );
+    let (right, bottom) = (within(max[0].ceil(), width), within(max[1].ceil(), height));
+    if right <= left || bottom <= top {
+        return;
+    }
+    let columns = right - left;
+    let moved = placed(outlines.to_vec(), [-(left as f32), -(top as f32)], 1.0);
+    let coverage = fill(columns, bottom - top, &moved);
+    for (row, line) in (top..).zip(coverage.chunks(columns)) {
+        for (column, &covered) in (left..).zip(line) {
+            if covered > 0.0 {
+                each(row * width + column, covered);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -488,5 +718,38 @@ mod tests {
         for edge in [column(0), column(width - 1), row(0), row(height - 1)] {
             assert!(edge > Some(0), "{edge:?}");
         }
+    }
+
+    /// Whether each of `coverage` is close to what is `expected`.
+    fn assert_near(coverage: &[f32], expected: &[f32]) {
+        let near = coverage
+            .iter()
+            .zip(expected)
+            .all(|(c, e)| (c - e).abs() < 1e-5);
+        assert!(near && coverage.len() == expected.len(), "{coverage:?}");
+    }
+
+    #[test]
+    fn fills_where_outlines_wind_around() {
+        let square = |[x, y]: [f32; 2], size: f32| {
+            vec![[x, y], [x + size, y], [x + size, y + size], [x, y + size]]
+        };
+        // Two squares turned the same way cover their union once.
+        let union = [square([0.0, 0.0], 2.0), square([1.0, 0.0], 2.0)];
+        assert_near(&fill(4, 1, &union), &[1.0, 1.0, 1.0, 0.0]);
+        // Turned the other way inside another, one cuts a hole.
+        let mut hole = square([1.0, 0.0], 1.0);
+        hole.reverse();
+        assert_near(
+            &fill(3, 1, &[square([0.0, 0.0], 3.0), hole]),
+            &[1.0, 0.0, 1.0],
+        );
+        // Edges across pixels cover the parts of them inside.
+        assert_near(&fill(2, 1, &[square([0.5, 0.0], 1.0)]), &[0.5, 0.5]);
+        let wide = vec![[0.5, 0.0], [2.25, 0.0], [2.25, 1.0], [0.5, 1.0]];
+        assert_near(&fill(4, 1, &[wide]), &[0.5, 1.0, 0.25, 0.0]);
+        assert_near(&fill(2, 1, &[square([-2.0, -1.0], 9.0)]), &[1.0, 1.0]);
+        let lower_part = vec![[0.0, 0.6], [3.0, 0.6], [3.0, 3.0], [0.0, 3.0]];
+        assert_near(&fill(3, 2, &[lower_part]), &[0.4, 0.4, 0.4, 1.0, 1.0, 1.0]);
     }
 }
