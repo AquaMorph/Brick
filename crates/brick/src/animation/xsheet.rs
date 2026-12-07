@@ -298,14 +298,7 @@ impl AnimationTab {
         }
 
         if let Some(index) = clicked_number {
-            self.halt();
-            if index == point {
-                self.view = View::Live;
-                self.follow = true;
-            } else if index < frames.len() {
-                self.view = View::Frame(index);
-                self.follow = true;
-            }
+            self.show_row(index, point, frames.len());
         }
         if let Some((index, column)) = clicked_cell {
             self.xsheet_view.title = None;
@@ -317,6 +310,20 @@ impl AnimationTab {
                 text,
                 focus: true,
             });
+        }
+    }
+
+    /// Shows what the row at `index`, whose number was clicked, stands for:
+    /// live view on the capture point's row, or the frame on it. A row past
+    /// the take's frames leaves the viewer as it is (AT24).
+    fn show_row(&mut self, index: usize, point: usize, len: usize) {
+        self.halt();
+        if index == point {
+            self.view = View::Live;
+            self.follow = true;
+        } else if index < len {
+            self.view = View::Frame(index);
+            self.follow = true;
         }
     }
 
