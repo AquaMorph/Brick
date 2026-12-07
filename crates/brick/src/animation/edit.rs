@@ -14,6 +14,11 @@ pub(super) enum Edit {
     Frames {
         before: Vec<u32>,
         after: Vec<u32>,
+        /// Where the capture point (AT13) was before and after the change,
+        /// so undoing or redoing it puts the capture point back with the
+        /// frames.
+        capture_before: Option<usize>,
+        capture_after: Option<usize>,
         /// Images moved to the trash by the last time this edit was done or
         /// undone, put back when it is undone or redone.
         trashed: Vec<TrashedImage>,
@@ -124,23 +129,27 @@ impl AnimationTab {
         if self.take != take_key(project, take) {
             return;
         }
+        // The frame went in at the capture point, which moves after it.
+        let capture_after = self.capture_at.map(|_| at + 1);
         self.history.push(Edit::Frames {
             before,
             after,
+            capture_before: self.capture_at.map(|_| at),
+            capture_after,
             trashed: Vec::new(),
         });
-        if self.capture_at.is_some() {
-            self.capture_at = Some(at + 1);
-        }
+        self.capture_at = capture_after;
         self.view = View::Live;
         self.follow = true;
     }
 
-    /// Changes the frame order and records the change so it can be undone.
+    /// Changes the frame order and moves the capture point to `capture_at`,
+    /// and records both so they can be undone.
     fn edit(
         &mut self,
         project: &mut Project,
         take: TakeId,
+        capture_at: Option<usize>,
         errors: &mut Vec<String>,
         change: impl FnOnce(&mut Vec<u32>),
     ) -> bool {
@@ -158,8 +167,11 @@ impl AnimationTab {
                 self.history.push(Edit::Frames {
                     before,
                     after,
+                    capture_before: self.capture_at,
+                    capture_after: capture_at,
                     trashed,
                 });
+                self.capture_at = capture_at;
                 true
             }
             Err(e) => {
@@ -179,15 +191,15 @@ impl AnimationTab {
         errors: &mut Vec<String>,
     ) {
         let point = self.capture_point(frame_count(project, take));
-        if self.edit(project, take, errors, |frames| {
+        // A frame before the capture point takes it one frame back.
+        let capture_at = self
+            .capture_at
+            .map(|at| if index < point { point - 1 } else { at });
+        self.edit(project, take, capture_at, errors, |frames| {
             if index < frames.len() {
                 frames.remove(index);
             }
-        }) && self.capture_at.is_some()
-            && index < point
-        {
-            self.capture_at = Some(point - 1);
-        }
+        });
     }
 
     /// Holds the frame at `index` one frame longer by repeating its image
@@ -216,13 +228,13 @@ impl AnimationTab {
         errors: &mut Vec<String>,
     ) {
         let point = self.capture_point(frame_count(project, take));
-        let (start, old) = (run.start, run.clone());
-        if self.edit(project, take, errors, |frames| {
+        let start = run.start;
+        let capture_at = self
+            .capture_at
+            .map(|_| point_after_resize(point, run.clone(), len));
+        if self.edit(project, take, capture_at, errors, |frames| {
             resize_run(frames, run, len);
         }) {
-            if self.capture_at.is_some() {
-                self.capture_at = Some(point_after_resize(point, old, len));
-            }
             self.view = View::Frame(start + len.max(1) - 1);
             self.follow = true;
         }
@@ -252,14 +264,13 @@ impl AnimationTab {
             gap
         };
         let offset = from - run.start;
-        let moved = run.clone();
-        if self.edit(project, take, errors, |frames| {
-            let numbers: Vec<u32> = frames.drain(moved).collect();
+        let capture_at = self
+            .capture_at
+            .map(|_| point_after_move(point, run.clone(), gap));
+        if self.edit(project, take, capture_at, errors, |frames| {
+            let numbers: Vec<u32> = frames.drain(run).collect();
             frames.splice(start..start, numbers);
         }) {
-            if self.capture_at.is_some() {
-                self.capture_at = Some(point_after_move(point, run, gap));
-            }
             self.view = View::Frame(start + offset);
             self.follow = true;
         }
@@ -301,12 +312,14 @@ impl AnimationTab {
         edit: &mut Edit,
         forward: bool,
     ) -> Result<(), String> {
-        let (before, after, trashed) = match edit {
+        let (before, after, capture_before, capture_after, trashed) = match edit {
             Edit::Frames {
                 before,
                 after,
+                capture_before,
+                capture_after,
                 trashed,
-            } => (before, after, trashed),
+            } => (before, after, *capture_before, *capture_after, trashed),
             Edit::Drawings { before, after } => {
                 let (from, to) = if forward {
                     (&*before, &*after)
@@ -325,10 +338,10 @@ impl AnimationTab {
                 return Ok(());
             }
         };
-        let (from, to) = if forward {
-            (&*before, &*after)
+        let (from, to, capture_at) = if forward {
+            (&*before, &*after, capture_after)
         } else {
-            (&*after, &*before)
+            (&*after, &*before, capture_before)
         };
         if project.take(take).map(|t| t.frames()) != Some(from.as_slice()) {
             self.history = History::default();
@@ -341,6 +354,7 @@ impl AnimationTab {
         *trashed = project
             .set_frames(take, to.clone())
             .map_err(|e| e.to_string())?;
+        self.capture_at = capture_at;
         // Show where the change happened.
         let changed = from.iter().zip(to).position(|(a, b)| a != b);
         let index = changed.unwrap_or(from.len().min(to.len()));
@@ -469,6 +483,60 @@ mod tests {
         tab.remove(&mut project, take, 2, &mut errors);
         assert_eq!(tab.capture_point(2), 1);
         assert_eq!(frames_of(&project, take), [2, 3]);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn undo_and_redo_put_the_capture_point_back() {
+        let (_dir, mut project, take) = take_of(5);
+        // [1 2 3 | 4 5]
+        let mut tab = AnimationTab {
+            take: take_key(&project, take),
+            capture_at: Some(3),
+            ..AnimationTab::default()
+        };
+        let mut errors = Vec::new();
+        let point =
+            |tab: &AnimationTab, project: &Project| tab.capture_point(frame_count(project, take));
+
+        // The frame last captured removed by mistake (AT39): [1 2 | 4 5]
+        tab.remove(&mut project, take, 2, &mut errors);
+        assert_eq!(point(&tab, &project), 2);
+        // Undone, it is before the capture point again, so the next
+        // capture still follows it: [1 2 3 | 4 5]
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(point(&tab, &project), 3);
+        tab.redo(&mut project, take, &mut errors);
+        assert_eq!(point(&tab, &project), 2);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(point(&tab, &project), 3);
+
+        // A capture there undone leaves the capture point where the frame
+        // went in: [1 2 3 6 | 4 5], then [1 2 3 | 4 5]
+        project.add_frame_now(take, 3, &capture(), None).unwrap();
+        tab.captured(
+            &project,
+            take,
+            3,
+            vec![1, 2, 3, 4, 5],
+            frames_of(&project, take),
+        );
+        assert_eq!(point(&tab, &project), 4);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(point(&tab, &project), 3);
+
+        // A hold before it: [1 2 3 3 | 4 5], then [1 2 3 | 4 5]
+        tab.hold(&mut project, take, 2, &mut errors);
+        assert_eq!(point(&tab, &project), 4);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(point(&tab, &project), 3);
+
+        // A frame moved past it: [2 3 | 4 5 1], then [1 2 3 | 4 5]
+        tab.move_frame(&mut project, take, 0, 5, &mut errors);
+        assert_eq!(point(&tab, &project), 2);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(frames_of(&project, take), [1, 2, 3, 4, 5]);
+        assert_eq!(point(&tab, &project), 3);
         assert!(errors.is_empty(), "{errors:?}");
     }
 
