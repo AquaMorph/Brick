@@ -1518,6 +1518,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn edits_are_saved_to_what_is_selected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            crate::project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        let mut tab = DirectTab::default();
+        let mut errors = Vec::new();
+        let mut edit = |tab: &mut DirectTab, selection, name: &str, notes: &str| {
+            tab.selection = selection;
+            tab.name = name.to_owned();
+            tab.notes = notes.to_owned();
+            tab.commit_edits(&mut project, &mut errors);
+        };
+
+        edit(&mut tab, Selection::Scene(scene), " Opening ", "Dawn");
+        edit(&mut tab, Selection::Shot(shot), "Wide", "Dolly in");
+        // A take has notes but no name.
+        edit(&mut tab, Selection::Take(take), "", "Good");
+        // A name the project refuses keeps both as saved, and the fields
+        // show them again.
+        edit(&mut tab, Selection::Shot(shot), "  ", "Changed");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(
+            (tab.name.as_str(), tab.notes.as_str()),
+            ("Wide", "Dolly in")
+        );
+
+        let scene = project.scene(scene).unwrap();
+        assert_eq!((scene.name(), scene.notes()), ("Opening", "Dawn"));
+        let shot = project.shot(shot).unwrap();
+        assert_eq!((shot.name(), shot.notes()), ("Wide", "Dolly in"));
+        assert_eq!(project.take(take).unwrap().notes(), "Good");
+    }
+
+    #[test]
     fn durations() {
         assert_eq!(format_duration(0, 12), "0.0 s");
         assert_eq!(format_duration(24, 12), "2.0 s");
