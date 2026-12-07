@@ -203,6 +203,20 @@ mod tests {
         Arc::new(Sound::from_stereo(&vec![level; frames * 2]))
     }
 
+    /// A sound of `frames` stereo frames, `left` and `right` loud.
+    fn stereo(frames: usize, left: f32, right: f32) -> Arc<Sound> {
+        let samples: Vec<f32> = (0..frames).flat_map(|_| [left, right]).collect();
+        Arc::new(Sound::from_stereo(&samples))
+    }
+
+    /// The left or right channel of interleaved `samples`, to two decimals.
+    fn channel(samples: &[f32], right: bool) -> Vec<f32> {
+        samples
+            .chunks(2)
+            .map(|f| (f[usize::from(right)] * 100.0).round() / 100.0)
+            .collect()
+    }
+
     #[test]
     fn sounds_are_mixed_where_they_are_placed() {
         let mix = Mix {
@@ -214,7 +228,7 @@ mod tests {
                     cut: None,
                 },
                 Source {
-                    sound: tone(4, 0.25),
+                    sound: stereo(4, 0.25, 0.1),
                     offset: -2,
                     gain: 2.0,
                     cut: None,
@@ -224,12 +238,16 @@ mod tests {
         assert_eq!(mix.end(), 6);
         let mut out = vec![0.0; 16];
         mix.add_to(0, &mut out);
-        let left: Vec<f32> = out
-            .chunks(2)
-            .map(|f| (f[0] * 100.0).round() / 100.0)
-            .collect();
         // The second sound started two frames before the shot.
-        assert_eq!(left, [0.5, 0.5, 0.25, 0.25, 0.25, 0.25, 0.0, 0.0]);
+        assert_eq!(
+            channel(&out, false),
+            [0.5, 0.5, 0.25, 0.25, 0.25, 0.25, 0.0, 0.0]
+        );
+        // Each channel is mixed on its own.
+        assert_eq!(
+            channel(&out, true),
+            [0.2, 0.2, 0.25, 0.25, 0.25, 0.25, 0.0, 0.0]
+        );
         // Starting part way in.
         let mut out = vec![0.0; 4];
         mix.add_to(5, &mut out);
