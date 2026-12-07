@@ -2552,6 +2552,72 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("p"),
+            "P",
+            crate::project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        let staged = project.import_dir().join("line.wav");
+        std::fs::create_dir_all(project.import_dir()).unwrap();
+        std::fs::write(&staged, audio::wav(audio::RATE, 1, &[9000; 4800])).unwrap();
+        project
+            .add_audio_clip(shot, &staged, "line.wav", 5)
+            .unwrap();
+        let file = project.audio_path(shot, "line.wav");
+        assert!(file.exists());
+
+        let ctx = egui::Context::default();
+        let mut media = ShotMedia::default();
+        let mut tab = AudioTab::default();
+        // Draws the tab once with `commands` given, as the shortcuts and the
+        // transport bar's buttons give them.
+        let mut frame = |tab: &mut AudioTab, project: &mut Project, commands: &[Command]| {
+            tab.commands.extend_from_slice(commands);
+            let mut errors = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                tab.ui(
+                    ui,
+                    project,
+                    &mut media,
+                    &mut errors,
+                    &mut Remembered::default(),
+                );
+            });
+            output.textures_delta.clear();
+            assert!(errors.is_empty(), "{errors:?}");
+        };
+        let clips = |project: &Project| project.shot(shot).unwrap().audio().clips.len();
+        frame(&mut tab, &mut project, &[]);
+        tab.selected = Some(Item::Clip("line.wav".into()));
+        frame(&mut tab, &mut project, &[Command::AudioRemove]);
+        assert_eq!(clips(&project), 0);
+        // In the trash (P8).
+        assert!(!file.exists());
+
+        frame(&mut tab, &mut project, &[Command::AudioUndo]);
+        assert_eq!(clips(&project), 1);
+        assert!(file.exists());
+        // Selected again, on the frame it was on.
+        assert_eq!(tab.selected, Some(Item::Clip("line.wav".into())));
+        assert_eq!(project.shot(shot).unwrap().audio().clips[0].frame, 5);
+
+        frame(&mut tab, &mut project, &[Command::AudioRedo]);
+        assert_eq!(clips(&project), 0);
+        assert!(!file.exists());
+        // Each undo brings back what the redo before it trashed.
+        frame(&mut tab, &mut project, &[Command::AudioUndo]);
+        assert_eq!(clips(&project), 1);
+        assert!(file.exists());
+    }
+
+    #[test]
     fn dropped_files_are_sorted_by_what_they_are() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("takes.wav");
