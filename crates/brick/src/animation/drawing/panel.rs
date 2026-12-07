@@ -664,6 +664,12 @@ impl AnimationTab {
             fitted_slider(ui, &mut width, MIN_WIDTH..=MAX_WIDTH, 0.5, shown)
                 .on_hover_text(t!("drawing-width-hint"));
         });
+        self.restyle(project, take, color, width);
+    }
+
+    /// Makes `color` and `width` those of new drawings and of the selected
+    /// drawing, once either of them changes (AT31).
+    fn restyle(&mut self, project: &Project, take: TakeId, color: Rgb, width: f32) {
         if color != self.drawing.color || width != self.drawing.width {
             self.drawing.color = color;
             self.drawing.width = width;
