@@ -1,12 +1,9 @@
 //! Runs one open camera on its own thread so live view, capture, and
 //! settings changes never block the UI (AT12).
 
-use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-
-use image::codecs::jpeg::JpegEncoder;
 
 use super::{Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, Result, Setting};
 
@@ -192,12 +189,16 @@ fn run(
                         newest.or_else(|| camera.live_view().ok().map(Arc::new))
                     })
                     .flatten();
-                let result = camera.capture();
+                // The preview is made while the camera takes the picture, so
+                // it is ready by the time the picture is (R15).
+                let (result, preview) = thread::scope(|scope| {
+                    let preview = frame.map(|frame| scope.spawn(move || make_preview(&frame)));
+                    let result = camera.capture();
+                    let preview = preview.and_then(|p| p.join().ok().flatten());
+                    (result, preview)
+                });
                 let lost = disconnected(&result);
-                let preview = match (&result, frame) {
-                    (Ok(_), Some(frame)) => make_preview(&frame),
-                    _ => None,
-                };
+                let preview = preview.filter(|_| result.is_ok());
                 send(Event::Captured {
                     result,
                     settings,
@@ -239,13 +240,7 @@ fn run(
 /// grabbed at the moment of capture (P14). It is never made from the captured
 /// image, so the preview always shows what the animator was looking at.
 fn make_preview(frame: &Frame) -> Option<Vec<u8>> {
-    let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())?;
-    let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), PREVIEW_QUALITY)
-        .encode_image(&rgb)
-        .ok()?;
-    Some(jpeg)
+    brick_image::encode(frame.width, frame.height, &frame.rgba, 4, PREVIEW_QUALITY)
 }
 
 fn disconnected<T>(result: &Result<T>) -> Option<Error> {
@@ -418,7 +413,10 @@ mod tests {
 
 #[cfg(test)]
 mod preview_tests {
+    use std::io::Cursor;
     use std::time::Duration;
+
+    use image::codecs::jpeg::JpegEncoder;
 
     use super::*;
 
