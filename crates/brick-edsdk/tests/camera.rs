@@ -1,6 +1,6 @@
 //! Drives a connected Canon camera through everything Brick uses: settings,
-//! live view, and a capture. It only runs when asked, with a camera plugged
-//! in and turned on:
+//! live view, lens focus, and a capture. It only runs when asked, with a
+//! camera plugged in and turned on:
 //!
 //! ```sh
 //! BRICK_EDSDK_CAMERA_TEST=1 cargo test -p brick-edsdk --test camera
@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use brick_edsdk::{Camera, Property};
+use brick_edsdk::{Camera, LensDrive, Property, Step};
 
 fn main() {
     if std::env::var_os("BRICK_EDSDK_CAMERA_TEST").is_none() {
@@ -106,6 +106,27 @@ fn connected_camera() {
     camera.set_live_view(true, false).unwrap();
     live_view(30);
     camera.set_live_view(true, true).unwrap();
+    live_view(10);
+
+    // The lens's focus is driven both ways and focused once (C13).
+    let af_mode = camera.get(Property::AfMode);
+    println!("AfMode: {af_mode:x?}");
+    for drive in [
+        LensDrive::Near(Step::Small),
+        LensDrive::Near(Step::Medium),
+        LensDrive::Near(Step::Large),
+        LensDrive::Far(Step::Small),
+        LensDrive::Far(Step::Medium),
+        LensDrive::Far(Step::Large),
+    ] {
+        let result = camera.drive_lens(drive);
+        println!("{drive:?}: {result:?}");
+        result.unwrap();
+        live_view(3);
+    }
+    let result = camera.autofocus((0.5, 0.5));
+    println!("autofocus: {result:?}");
+    result.unwrap();
     live_view(10);
 
     // The second image of an image quality has format 0 when there is none.
