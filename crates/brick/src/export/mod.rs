@@ -865,3 +865,90 @@ fn take_row(ui: &mut egui::Ui, id: ShotId, shot: &Shot) -> Option<Action> {
     }
     action
 }
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Pos2, Rect};
+
+    use super::*;
+    use crate::project::FrameRate;
+
+    #[test]
+    fn a_take_picked_from_the_list_is_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let id = project.add_shot(scene, "Shot").unwrap();
+        project.add_take(id).unwrap();
+        project.add_take(id).unwrap();
+        project.set_chosen_take(id, Some(1)).unwrap();
+        let shot = project.shot(id).unwrap();
+
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut picked = Vec::new();
+        // Runs one UI frame of the picker, keeping what it reports.
+        let mut frame = |events: Vec<egui::Event>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                picked.extend(take_picker(ui, id, shot, 200.0));
+            });
+            output.textures_delta.clear();
+        };
+        frame(Vec::new());
+        // What can be clicked, from the top down: the picker, then the rows
+        // of its list while it is open.
+        let clickable = || {
+            let mut rects: Vec<Rect> = ctx.viewport(|v| {
+                v.prev_pass
+                    .widgets
+                    .layers()
+                    .flat_map(|(_, w)| w.iter())
+                    .filter(|w| w.sense.senses_click())
+                    .map(|w| w.rect)
+                    .collect()
+            });
+            rects.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            rects
+        };
+        let mut click = |at: Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![button(true)]);
+            frame(vec![button(false)]);
+            frame(Vec::new());
+        };
+        // Opens the list and picks its row `row`: no chosen take, then the
+        // takes in order.
+        let mut pick = |row: usize| {
+            click(clickable()[0].center());
+            // The list's rows, inside the list that can be clicked too.
+            let list = clickable().split_off(1);
+            let rows: Vec<Rect> = list
+                .iter()
+                .copied()
+                .filter(|r| !list.iter().any(|o| o != r && r.contains_rect(*o)))
+                .collect();
+            assert_eq!(rows.len(), 3, "the list shows every take: {list:?}");
+            click(rows[row].center());
+        };
+
+        pick(2);
+        // Picking the take already chosen changes nothing.
+        pick(1);
+        pick(0);
+        assert_eq!(picked, [Some(2), None]);
+    }
+}
