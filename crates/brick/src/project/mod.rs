@@ -2316,13 +2316,12 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
     let mut tests = Vec::new();
     for number in disk::image_numbers(&tests_dir, "jpg")? {
         let conf = tests_dir.join(image_name(number, TEST_CONF_EXTENSION));
-        // A test shot without its config file still shows; it just has no
-        // settings to offer.
-        let camera = if conf.exists() {
-            disk::read_config::<TestConf>(&conf)?.camera
-        } else {
-            CameraSettings::default()
-        };
+        // A test shot without its config file, or with one that cannot be
+        // read, still shows; it just has no settings to offer. Nothing saves
+        // over the file, so reading it as empty loses nothing (P15).
+        let camera = disk::read_config::<TestConf>(&conf)
+            .map(|conf| conf.camera)
+            .unwrap_or_default();
         tests.push(TestShot { number, camera });
     }
     // A test shot cut off part way through still holds its number (P5).

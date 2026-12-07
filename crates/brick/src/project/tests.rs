@@ -423,6 +423,39 @@ fn a_damaged_config_file_is_named_and_left_as_it_is() {
     }
 }
 
+/// A test shot whose config file was damaged outside Brick still shows,
+/// with no settings recorded, as one without a config file does (P15).
+#[test]
+fn a_test_shot_with_a_damaged_config_file_shows_without_settings() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let mut settings = CameraSettings::default();
+    settings.set(crate::camera::Setting::Iso, Some("400".into()));
+    for byte in [1, 2] {
+        project
+            .add_test_shot_now(shot, &capture(byte), &settings)
+            .unwrap();
+    }
+    let root = project.root().to_owned();
+    drop(project);
+
+    let conf = root
+        .join("0001_SCENE")
+        .join("0001_SHOT")
+        .join(TESTS_DIR)
+        .join(image_name(1, TEST_CONF_EXTENSION));
+    let damaged = "this is = = not toml [";
+    fs::write(&conf, damaged).unwrap();
+    let project = Project::open(&root).unwrap();
+    let tests = project.shot(shot).unwrap().tests();
+    assert_eq!(tests.len(), 2);
+    assert_eq!(tests[0].camera(), &CameraSettings::default());
+    assert_eq!(tests[1].camera(), &settings);
+    // Left as it is.
+    assert_eq!(fs::read_to_string(&conf).unwrap(), damaged);
+}
+
 #[test]
 fn test_shots_are_numbered_and_never_reused() {
     let (_dir, mut project) = new_project();
