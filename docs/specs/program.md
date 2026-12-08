@@ -8,7 +8,7 @@
 - **R6** — No GPL/LGPL/AGPL code, not even reading it: `cargo xtask licenses --check`
 - **R7** — The program must never export video footage. Exported footage will be frames only.
 - **R8** — All project data must be self contained in the project save directory.
-- **R9** — When the program is opened by default it will open the last project that was opened, unless that project was closed with Close Project (F8) before the program was closed; then it shows the project picker (P2). If that project no longer exists or cannot be opened, the program shows the project picker (P2) with an error explaining why.
+- **R9** — When the program is opened by default it will open the last project that was opened, unless that project was closed with Close Project (F8) before the program was closed, or Settings says to start at the project picker (F33); then it shows the project picker (P2). If that project no longer exists or cannot be opened, the program shows the project picker (P2) with an error explaining why.
 - **R10** — DSLR support for Canon is done with the EDSDK. The source code for which must not be included in this project. Documentation about how do take a download from Canon and install it into the build should be provided.
 - **R11** — The program must build and run without the EDSDK installed. In that case DSLR support is compiled out and only webcams are available.
 - **R12** — The program collects no telemetry and makes no network connections, except to the lights the user sets up: the Home Assistant server and the Art-Net or sACN DMX output picked in Settings (F31, LT3, LT4).

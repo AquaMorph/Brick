@@ -134,6 +134,9 @@ struct SettingsFile {
     /// dragged to (AU13, F30).
     #[serde(default = "default_scrub_audio")]
     scrub_audio: bool,
+    /// Whether the last project is opened again at launch (R9, F33).
+    #[serde(default = "default_reopen_last_project")]
+    reopen_last_project: bool,
     /// The seconds a capture waits, counting down, before it is taken
     /// (F26). A longer delay than allowed gives the longest.
     #[serde(default)]
@@ -203,6 +206,7 @@ impl Default for SettingsFile {
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
             scrub_audio: default_scrub_audio(),
+            reopen_last_project: default_reopen_last_project(),
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
@@ -253,6 +257,10 @@ fn default_keep_awake() -> bool {
 }
 
 fn default_scrub_audio() -> bool {
+    true
+}
+
+fn default_reopen_last_project() -> bool {
     true
 }
 
@@ -619,6 +627,19 @@ impl Settings {
             return Ok(());
         }
         self.file.scrub_audio = on;
+        self.save()
+    }
+
+    /// Whether the last project is opened again at launch (R9, F33).
+    pub fn reopen_last_project(&self) -> bool {
+        self.file.reopen_last_project
+    }
+
+    pub fn set_reopen_last_project(&mut self, on: bool) -> project::Result<()> {
+        if self.file.reopen_last_project == on {
+            return Ok(());
+        }
+        self.file.reopen_last_project = on;
         self.save()
     }
 
@@ -1150,6 +1171,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.scrub_audio());
+    }
+
+    #[test]
+    fn reopen_last_project_is_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.reopen_last_project());
+
+        settings.set_reopen_last_project(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.reopen_last_project());
+
+        // Settings saved before it existed reopen the last project.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.reopen_last_project());
     }
 
     #[test]

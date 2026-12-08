@@ -316,9 +316,10 @@ impl BrickApp {
 
     /// Opens the last opened project, or explains why it could not be opened
     /// and leaves the project picker showing (R9). A project closed with
-    /// Close Project (F8) is not reopened.
+    /// Close Project (F8) is not reopened, and none is when Settings says
+    /// to start at the project picker (F33).
     fn open_last_project(&mut self) {
-        if self.settings.project_closed() {
+        if self.settings.project_closed() || !self.settings.reopen_last_project() {
             return;
         }
         let Some(last) = self.settings.recent().first().cloned() else {
@@ -599,6 +600,7 @@ impl BrickApp {
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
                     self.settings.scrub_audio(),
+                    self.settings.reopen_last_project(),
                     CaptureSettings {
                         delay: self.settings.capture_delay(),
                         frame_averaging: self.settings.frame_averaging(),
@@ -738,6 +740,7 @@ impl BrickApp {
                 frame_rate,
                 keep_awake,
                 scrub_audio,
+                reopen_last_project,
                 capture,
                 estimate,
                 xsheet_titles,
@@ -750,6 +753,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
                     .and_then(|()| self.settings.set_scrub_audio(scrub_audio))
+                    .and_then(|()| self.settings.set_reopen_last_project(reopen_last_project))
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
