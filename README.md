@@ -1,6 +1,13 @@
-# Brick
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/branding/lockup-horizontal-two-color-on-dark.svg">
+    <img src="docs/branding/lockup-horizontal-two-color.svg" alt="Brick" width="360">
+  </picture>
+</h1>
 
-Brick is an open source stop motion program for Linux, Windows, and macOS. It supports Canon DSLRs through the EDSDK and webcams.
+<p align="center">An opinionated stop motion program</p>
+
+Brick supports Canon DSLRs through the EDSDK and webcams on Linux, Windows, and macOS.
 
 ## Building
 
