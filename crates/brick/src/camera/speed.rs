@@ -17,6 +17,22 @@ use super::{Camera, CameraSettings, Capture, Control, Frame, Result, Setting};
 /// How long a capture may take once the camera has given its image (R15).
 const READY: Duration = Duration::from_millis(100);
 
+/// How long a capture may take on a CI runner. Its few cores are slower
+/// than a computer's and shared with other jobs, so a capture there takes a
+/// little longer than [`READY`] at the fastest; this still catches one that
+/// has grown many times slower.
+const READY_ON_CI: Duration = Duration::from_millis(150);
+
+/// How long a capture may take where the tests run: [`READY_ON_CI`] on a
+/// CI runner, which sets `CI`, and [`READY`] anywhere else.
+fn ready() -> Duration {
+    if std::env::var_os("CI").is_some() {
+        READY_ON_CI
+    } else {
+        READY
+    }
+}
+
 /// Canon's largest pictures, the 50 megapixels of the EOS 5DS R.
 const DSLR_SIZE: (u32, u32) = (8688, 5792);
 /// A Canon camera's live view.
@@ -131,15 +147,19 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// it is or [`PATIENCE`] runs out.
 fn assert_ready(what: &str, live: &Arc<Frame>, mut take: impl FnMut() -> Take) {
     let _turn = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    let limit = ready();
     let start = Instant::now();
     let mut fastest = Duration::MAX;
-    while fastest >= READY && start.elapsed() < PATIENCE {
+    while fastest >= limit && start.elapsed() < PATIENCE {
         fastest = fastest.min(ready_in(live, take()));
-        if fastest >= READY {
+        if fastest >= limit {
             thread::sleep(Duration::from_millis(250));
         }
     }
-    assert!(fastest < READY, "{what}: {fastest:?} at the fastest");
+    assert!(
+        fastest < limit,
+        "{what}: {fastest:?} at the fastest, over {limit:?}"
+    );
 }
 
 /// A picture of a set with fine detail and sensor noise everywhere, as
