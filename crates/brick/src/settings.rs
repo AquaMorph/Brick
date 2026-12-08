@@ -145,6 +145,13 @@ struct SettingsFile {
     /// Whether a DSLR shows live view on its own screen too (C15, F28).
     #[serde(default)]
     camera_screen: bool,
+    /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
+    #[serde(default = "default_turn_off_stabilizer")]
+    turn_off_stabilizer: bool,
+    /// Whether a picture taken with the lens stabilizer on is warned about
+    /// (C16, F32).
+    #[serde(default = "default_stabilizer_warning")]
+    stabilizer_warning: bool,
     /// The assumptions behind script length estimates (DT13, F23). After
     /// the plain values, as a TOML table.
     #[serde(default)]
@@ -199,12 +206,22 @@ impl Default for SettingsFile {
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
+            turn_off_stabilizer: default_turn_off_stabilizer(),
+            stabilizer_warning: default_stabilizer_warning(),
             estimate: Estimate::default(),
             xsheet_titles: Titles::default(),
             lighting: LightingSettings::default(),
             shortcuts: BTreeMap::new(),
         }
     }
+}
+
+fn default_turn_off_stabilizer() -> bool {
+    true
+}
+
+fn default_stabilizer_warning() -> bool {
+    true
 }
 
 fn default_xsheet_width() -> u16 {
@@ -646,6 +663,33 @@ impl Settings {
             return Ok(());
         }
         self.file.camera_screen = on;
+        self.save()
+    }
+
+    /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
+    pub fn turn_off_stabilizer(&self) -> bool {
+        self.file.turn_off_stabilizer
+    }
+
+    pub fn set_turn_off_stabilizer(&mut self, on: bool) -> project::Result<()> {
+        if self.file.turn_off_stabilizer == on {
+            return Ok(());
+        }
+        self.file.turn_off_stabilizer = on;
+        self.save()
+    }
+
+    /// Whether a picture taken with the lens stabilizer on is warned about
+    /// (C16, F32).
+    pub fn stabilizer_warning(&self) -> bool {
+        self.file.stabilizer_warning
+    }
+
+    pub fn set_stabilizer_warning(&mut self, on: bool) -> project::Result<()> {
+        if self.file.stabilizer_warning == on {
+            return Ok(());
+        }
+        self.file.stabilizer_warning = on;
         self.save()
     }
 
@@ -1139,6 +1183,27 @@ mod tests {
         settings.set_camera_screen(false).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(!reloaded.camera_screen());
+    }
+
+    #[test]
+    fn stabilizer_settings_are_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.turn_off_stabilizer());
+        assert!(settings.stabilizer_warning());
+
+        settings.set_turn_off_stabilizer(false).unwrap();
+        settings.set_stabilizer_warning(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.turn_off_stabilizer());
+        assert!(!reloaded.stabilizer_warning());
+
+        // Settings saved before they existed keep them on.
+        std::fs::write(&path, "camera_screen = true\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.turn_off_stabilizer());
+        assert!(reloaded.stabilizer_warning());
     }
 
     #[test]

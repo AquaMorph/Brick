@@ -23,6 +23,8 @@ pub enum Command {
     LiveView(bool),
     /// Whether live view shows on the camera's own screen too (C15).
     CameraScreen(bool),
+    /// Whether the lens stabilizer is turned off (C16).
+    TurnOffStabilizer(bool),
     /// Takes a picture. With `preview`, the live view frame at the moment of
     /// capture is kept as a low resolution JPEG (P14).
     Capture {
@@ -53,6 +55,9 @@ pub enum Event {
         settings: CameraSettings,
         /// The low resolution preview, when asked for and it could be made.
         preview: Option<Vec<u8>>,
+        /// Whether the lens stabilizer was on for the picture, if the camera
+        /// recorded it (C16).
+        stabilizer: Option<bool>,
     },
     /// The camera could not be opened or was disconnected. The worker has
     /// stopped.
@@ -177,6 +182,13 @@ fn run(
                     _ => None,
                 }
             }
+            Some(Command::TurnOffStabilizer(off)) => {
+                match camera.turn_off_stabilizer(off) {
+                    Err(Error::Disconnected(e)) => Some(Error::Disconnected(e)),
+                    // A camera that cannot keeps it as the user set it.
+                    _ => None,
+                }
+            }
             Some(Command::Capture { preview }) => {
                 let settings = camera.settings();
                 // The newest live view frame is what the animator saw when
@@ -199,10 +211,12 @@ fn run(
                 });
                 let lost = disconnected(&result);
                 let preview = preview.filter(|_| result.is_ok());
+                let stabilizer = camera.stabilizer().filter(|_| result.is_ok());
                 send(Event::Captured {
                     result,
                     settings,
                     preview,
+                    stabilizer,
                 });
                 lost
             }

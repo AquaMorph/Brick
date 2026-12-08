@@ -107,6 +107,8 @@ struct Dslr {
     /// Whether live view shows on the camera's own screen too (C15).
     screen: bool,
     last_frame: Instant,
+    /// Whether the lens stabilizer was on for the last picture (C16).
+    stabilizer: Option<bool>,
 }
 
 impl Dslr {
@@ -151,6 +153,7 @@ impl Dslr {
             live_view: false,
             screen: false,
             last_frame: Instant::now(),
+            stabilizer: None,
         };
 
         // C12: nothing the camera works out for itself changes the picture
@@ -290,6 +293,18 @@ impl Camera for Dslr {
         Ok(())
     }
 
+    fn turn_off_stabilizer(&mut self, off: bool) -> Result<()> {
+        match self.camera.turn_off_stabilizer(off) {
+            Err(edsdk::Error::Disconnected) => Err(error(edsdk::Error::Disconnected)),
+            // A camera or lens that cannot keeps it as the user set it.
+            _ => Ok(()),
+        }
+    }
+
+    fn stabilizer(&self) -> Option<bool> {
+        self.stabilizer
+    }
+
     fn live_view(&mut self) -> Result<Frame> {
         if !self.live_view {
             return Err(Error::Failed(t!("camera-live-view-off")));
@@ -323,6 +338,10 @@ impl Camera for Dslr {
         }
         let count = images(quality).iter().flatten().count();
         let files = self.camera.capture(count, CAPTURE_TIMEOUT).map_err(error)?;
+        // C16: Canon records the stabilizer with the picture.
+        self.stabilizer = files
+            .iter()
+            .find_map(|file| crate::raw::stabilizer(&file.data));
         split_capture(files)
     }
 

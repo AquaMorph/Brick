@@ -6,8 +6,12 @@
 //! (R6). CR3 files are ISO base media files whose first track is the JPEG;
 //! CR2 files are TIFF files whose first image is the JPEG.
 //!
+//! It also reads whether the lens stabilizer was on, which Canon records in
+//! the maker notes of every RAW file and JPEG it takes (C16).
+//!
 //! RAW files can come from anywhere, so a damaged file only ever means no
-//! JPEG is found: every length and offset is checked against the file.
+//! JPEG or setting is found: every length and offset is checked against the
+//! file.
 
 /// The start of every JPEG.
 const JPEG_START: [u8; 2] = [0xFF, 0xD8];
@@ -166,6 +170,149 @@ fn cr2_jpeg(file: &[u8]) -> Option<&[u8]> {
     file.get(start..end)
 }
 
+/// The maker note tag holding Canon's camera settings, and the place of the
+/// image stabilization setting among them.
+const CAMERA_SETTINGS: u16 = 0x0001;
+const IMAGE_STABILIZATION: usize = 34;
+/// The Exif tags leading to the maker notes.
+const EXIF_IFD: u16 = 0x8769;
+const MAKER_NOTE: u16 = 0x927C;
+/// The UUID of the box in a CR3 file's `moov` holding its metadata.
+const CANON_METADATA: [u8; 16] = [
+    0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,
+];
+
+/// Whether the lens stabilizer was on when a Canon camera took the picture
+/// in `file`, a CR3 file or a JPEG, if the camera recorded it (C16). Canon
+/// records it as Off, On, Shoot Only, Panning, or Dynamic, with 256 added
+/// on newer cameras; every mode but Off counts as on.
+pub fn stabilizer(file: &[u8]) -> Option<bool> {
+    let value = if file.get(4..8) == Some(b"ftyp") {
+        let notes = cr3_maker_notes(file)?;
+        let tiff = Tiff::new(notes)?;
+        tiff.short_at(CAMERA_SETTINGS, tiff.first_ifd()?, IMAGE_STABILIZATION)?
+    } else {
+        let tiff = Tiff::new(jpeg_exif(file)?)?;
+        let exif = tiff.long(EXIF_IFD, tiff.first_ifd()?)?;
+        let notes = tiff.long(MAKER_NOTE, usize::try_from(exif).ok()?)?;
+        tiff.short_at(
+            CAMERA_SETTINGS,
+            usize::try_from(notes).ok()?,
+            IMAGE_STABILIZATION,
+        )?
+    };
+    match value & 0xFF {
+        0 => Some(false),
+        1..=4 => Some(true),
+        _ => None,
+    }
+}
+
+/// The maker notes of a CR3 file, a TIFF file of their own in the `CMT3`
+/// box of its metadata box.
+fn cr3_maker_notes(file: &[u8]) -> Option<&[u8]> {
+    let moov = child(file, b"moov")?;
+    boxes(moov)
+        .filter(|b| &b.kind == b"uuid" && b.body.get(..16) == Some(&CANON_METADATA[..]))
+        .find_map(|b| child(&b.body[16..], b"CMT3"))
+}
+
+/// The TIFF data of a JPEG's Exif segment.
+fn jpeg_exif(file: &[u8]) -> Option<&[u8]> {
+    if !file.starts_with(&JPEG_START) {
+        return None;
+    }
+    let mut at = 2;
+    loop {
+        let marker = *file.get(at + 1)?;
+        // The picture data starts, or the picture ends, before any Exif.
+        if file[at] != 0xFF || marker == 0xDA || marker == 0xD9 {
+            return None;
+        }
+        let length = usize::from(u16::from_be_bytes(
+            file.get(at + 2..at + 4)?.try_into().ok()?,
+        ));
+        let segment = file.get(at + 4..at.checked_add(2 + length)?)?;
+        if marker == 0xE1
+            && let Some(tiff) = segment.strip_prefix(b"Exif\0\0")
+        {
+            return Some(tiff);
+        }
+        at += 2 + length;
+    }
+}
+
+/// TIFF data, read in its own byte order. Offsets are from its start.
+struct Tiff<'a> {
+    data: &'a [u8],
+    little: bool,
+}
+
+impl<'a> Tiff<'a> {
+    fn new(data: &'a [u8]) -> Option<Self> {
+        let little = match data.get(..2)? {
+            b"II" => true,
+            b"MM" => false,
+            _ => return None,
+        };
+        Some(Self { data, little })
+    }
+
+    fn u16(&self, at: usize) -> Option<u16> {
+        let bytes = self.data.get(at..at.checked_add(2)?)?.try_into().ok()?;
+        Some(if self.little {
+            u16::from_le_bytes(bytes)
+        } else {
+            u16::from_be_bytes(bytes)
+        })
+    }
+
+    fn u32(&self, at: usize) -> Option<u32> {
+        let bytes = self.data.get(at..at.checked_add(4)?)?.try_into().ok()?;
+        Some(if self.little {
+            u32::from_le_bytes(bytes)
+        } else {
+            u32::from_be_bytes(bytes)
+        })
+    }
+
+    fn first_ifd(&self) -> Option<usize> {
+        usize::try_from(self.u32(4)?).ok()
+    }
+
+    /// The entry for `tag` in the directory at `ifd`: its type, count, and
+    /// where its value is, in the entry when it fits and elsewhere when not.
+    fn entry(&self, tag: u16, ifd: usize) -> Option<(u16, u32, usize)> {
+        let count = usize::from(self.u16(ifd)?);
+        (0..count).find_map(|i| {
+            let at = ifd.checked_add(2 + 12 * i)?;
+            (self.u16(at)? == tag).then_some(())?;
+            Some((self.u16(at + 2)?, self.u32(at + 4)?, at + 8))
+        })
+    }
+
+    /// A tag's value as an offset or a single LONG.
+    fn long(&self, tag: u16, ifd: usize) -> Option<u32> {
+        let (_, _, value) = self.entry(tag, ifd)?;
+        self.u32(value)
+    }
+
+    /// The SHORT at `index` of a tag holding several.
+    fn short_at(&self, tag: u16, ifd: usize, index: usize) -> Option<u16> {
+        const SHORT: u16 = 3;
+        let (kind, count, value) = self.entry(tag, ifd)?;
+        if kind != SHORT || index >= usize::try_from(count).ok()? {
+            return None;
+        }
+        let values = if count > 2 {
+            usize::try_from(self.u32(value)?).ok()?
+        } else {
+            value
+        };
+        self.u16(values.checked_add(2 * index)?)
+    }
+}
+
 fn be_u32(data: &[u8], at: usize) -> Option<u32> {
     let bytes = data.get(at..at.checked_add(4)?)?;
     Some(u32::from_be_bytes(bytes.try_into().ok()?))
@@ -283,6 +430,109 @@ mod tests {
                     let mut broken = file.clone();
                     broken[at] = byte;
                     let _ = embedded_jpeg(&broken);
+                }
+            }
+        }
+    }
+
+    /// Canon's camera settings with image stabilization set to `value`, as
+    /// a maker note directory at `at` in little endian TIFF data.
+    fn camera_settings(at: u32, value: u16) -> Vec<u8> {
+        let mut settings = [0u16; 40];
+        settings[0] = 80;
+        settings[IMAGE_STABILIZATION] = value;
+        let mut ifd = 1u16.to_le_bytes().to_vec();
+        ifd.extend_from_slice(&CAMERA_SETTINGS.to_le_bytes());
+        ifd.extend_from_slice(&3u16.to_le_bytes());
+        ifd.extend_from_slice(&40u32.to_le_bytes());
+        ifd.extend_from_slice(&(at + 18).to_le_bytes());
+        ifd.extend_from_slice(&0u32.to_le_bytes());
+        ifd.extend(settings.iter().flat_map(|v| v.to_le_bytes()));
+        ifd
+    }
+
+    /// A one entry directory at `at` whose tag points to `to`.
+    fn pointer(tag: u16, kind: u16, to: u32) -> Vec<u8> {
+        let mut ifd = 1u16.to_le_bytes().to_vec();
+        ifd.extend_from_slice(&tag.to_le_bytes());
+        ifd.extend_from_slice(&kind.to_le_bytes());
+        ifd.extend_from_slice(&1u32.to_le_bytes());
+        ifd.extend_from_slice(&to.to_le_bytes());
+        ifd.extend_from_slice(&0u32.to_le_bytes());
+        ifd
+    }
+
+    /// A JPEG whose Exif maker notes record image stabilization as `value`.
+    fn jpeg_with(value: u16) -> Vec<u8> {
+        // The header, then IFD0, the Exif directory, and the maker notes,
+        // 18 bytes each but the last.
+        let mut tiff = b"II\x2A\x00".to_vec();
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend(pointer(EXIF_IFD, 4, 26));
+        tiff.extend(pointer(MAKER_NOTE, 7, 44));
+        tiff.extend(camera_settings(44, value));
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xE1];
+        let length = u16::try_from(2 + 6 + tiff.len()).unwrap();
+        jpeg.extend_from_slice(&length.to_be_bytes());
+        jpeg.extend_from_slice(b"Exif\0\0");
+        jpeg.extend(tiff);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0, 2, 0xFF, 0xD9]);
+        jpeg
+    }
+
+    /// A CR3 file whose maker notes record image stabilization as `value`.
+    fn cr3_with(value: u16) -> Vec<u8> {
+        fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = u32::try_from(body.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        let mut notes = b"II\x2A\x00".to_vec();
+        notes.extend_from_slice(&8u32.to_le_bytes());
+        notes.extend(camera_settings(8, value));
+        let mut uuid = CANON_METADATA.to_vec();
+        uuid.extend(boxed(b"CMT1", b"II\x2A\x00\x08\0\0\0\0\0"));
+        uuid.extend(boxed(b"CMT3", &notes));
+        let moov = boxed(b"moov", &boxed(b"uuid", &uuid));
+        [boxed(b"ftyp", b"crx \0\0\0\x01crx isom"), moov].concat()
+    }
+
+    /// C16: the stabilizer is read from a JPEG and a CR3 file, as Canon
+    /// cameras old and new record it.
+    #[test]
+    fn stabilizer_is_read_from_the_maker_notes() {
+        for (value, on) in [
+            (0, Some(false)),
+            (1, Some(true)),
+            (4, Some(true)),
+            (256, Some(false)),
+            (257, Some(true)),
+            (0xFFFF, None),
+        ] {
+            assert_eq!(stabilizer(&jpeg_with(value)), on, "JPEG {value}");
+            assert_eq!(stabilizer(&cr3_with(value)), on, "CR3 {value}");
+        }
+        assert_eq!(stabilizer(JPEG), None);
+        assert_eq!(stabilizer(&cr3(JPEG, b"sensor data")), None);
+        assert_eq!(stabilizer(b""), None);
+    }
+
+    /// No damaged maker notes panic or read past the file's end.
+    #[test]
+    fn damaged_maker_notes_give_nothing() {
+        for file in [jpeg_with(257), cr3_with(257)] {
+            for len in 0..file.len() {
+                let _ = stabilizer(&file[..len]);
+            }
+            for at in 0..file.len() {
+                for byte in [0x00, 0x01, 0x7F, 0xFF] {
+                    let mut broken = file.clone();
+                    broken[at] = byte;
+                    let _ = stabilizer(&broken);
                 }
             }
         }

@@ -96,7 +96,7 @@ struct Recording {
     down: Vec<Key>,
 }
 
-/// The settings on the Capture page (F26-F28).
+/// The settings on the Capture page (F26-F28, F32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaptureSettings {
     /// The seconds a capture counts down before it is taken (F26).
@@ -105,6 +105,11 @@ pub struct CaptureSettings {
     pub frame_averaging: u16,
     /// Whether a DSLR shows live view on its own screen too (F28).
     pub camera_screen: bool,
+    /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
+    pub turn_off_stabilizer: bool,
+    /// Whether a picture taken with the lens stabilizer on is warned about
+    /// (C16, F32).
+    pub stabilizer_warning: bool,
 }
 
 /// Asking the Home Assistant server whether it answers (F31).
@@ -119,7 +124,7 @@ pub enum AppSettingsAction {
     /// their frame rate (F24), whether the computer is kept awake (F25), the
     /// estimate assumptions (F23), the default X-sheet column titles (F29),
     /// whether frames are heard while scrubbing audio (F30), and the Capture
-    /// page (F26-F28).
+    /// page (F26-F28, F32).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
@@ -502,7 +507,8 @@ impl AppSettingsDialog {
     }
 
     /// The capture delay, the frames a webcam averages for each capture by
-    /// default, and whether a DSLR's screen shows live view (F26-F28).
+    /// default, whether a DSLR's screen shows live view, and what is done
+    /// about its lens stabilizer (F26-F28, F32).
     fn capture(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-countdown"));
         card(ui, |ui| self.capture_delay_row(ui));
@@ -533,24 +539,30 @@ impl AppSettingsDialog {
 
         section(ui, &t!("app-settings-dslrs"));
         card(ui, |ui| {
-            row(ui, &t!("app-settings-camera-screen"), |ui| {
-                // The same flat toggles as keeping the computer awake.
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for (on, label) in [
-                    (true, t!("app-settings-on")),
-                    (false, t!("app-settings-off")),
-                ] {
-                    let button = ToolButton::text(label)
-                        .toggle(self.capture.camera_screen == on)
-                        .min_width(56.0);
-                    if ui.add(button).clicked() {
-                        self.capture.camera_screen = on;
-                    }
-                }
-            });
+            on_off_row(
+                ui,
+                &t!("app-settings-camera-screen"),
+                &mut self.capture.camera_screen,
+            );
         });
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-camera-screen-explanation"));
+        ui.add_space(12.0);
+        card(ui, |ui| {
+            on_off_row(
+                ui,
+                &t!("app-settings-turn-off-stabilizer"),
+                &mut self.capture.turn_off_stabilizer,
+            );
+            divider(ui);
+            on_off_row(
+                ui,
+                &t!("app-settings-stabilizer-warning"),
+                &mut self.capture.stabilizer_warning,
+            );
+        });
+        ui.add_space(6.0);
+        explanation(ui, &t!("app-settings-stabilizer-explanation"));
     }
 
     /// The Home Assistant server, with a test of whether it answers, and the
@@ -1194,6 +1206,23 @@ impl Chip {
     }
 }
 
+/// A row with On and Off toggles for `on`, the same flat toggles as keeping
+/// the computer awake.
+fn on_off_row(ui: &mut egui::Ui, label: &str, on: &mut bool) {
+    row(ui, label, |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (value, text) in [
+            (true, t!("app-settings-on")),
+            (false, t!("app-settings-off")),
+        ] {
+            let button = ToolButton::text(text).toggle(*on == value).min_width(56.0);
+            if ui.add(button).clicked() {
+                *on = value;
+            }
+        }
+    });
+}
+
 /// A note under a group of settings.
 fn explanation(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
@@ -1269,6 +1298,8 @@ mod tests {
                 delay: 0,
                 frame_averaging: 1,
                 camera_screen: false,
+                turn_off_stabilizer: true,
+                stabilizer_warning: true,
             },
             Estimate::default(),
             Titles::default(),
@@ -1311,6 +1342,8 @@ mod tests {
                 delay: 0,
                 frame_averaging: 1,
                 camera_screen: false,
+                turn_off_stabilizer: true,
+                stabilizer_warning: true,
             },
             Estimate::default(),
             Titles::default(),

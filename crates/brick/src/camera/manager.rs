@@ -40,6 +40,9 @@ pub enum CameraEvent {
         /// The low resolution preview as a JPEG, when one was asked for (P14).
         preview: Option<Vec<u8>>,
     },
+    /// A picture was taken with the lens stabilizer on, the first since the
+    /// camera was opened or since one was taken with it off (C16).
+    StabilizerOn,
     /// Something failed. The message is shown to the user (U5).
     Error(String),
 }
@@ -67,6 +70,11 @@ pub struct Cameras {
     live_view: bool,
     /// Whether live view shows on the camera's own screen too (C15).
     camera_screen: bool,
+    /// Whether the lens stabilizer is turned off (C16).
+    turn_off_stabilizer: bool,
+    /// Whether a picture taken with the stabilizer on has been reported
+    /// since the camera was opened or one was taken with it off (C16).
+    stabilizer_reported: bool,
     live_sequence: u64,
     live_frame: Option<Arc<Frame>>,
     live_texture: Option<egui::TextureHandle>,
@@ -121,6 +129,8 @@ impl Cameras {
             capturing: false,
             live_view: false,
             camera_screen: false,
+            turn_off_stabilizer: true,
+            stabilizer_reported: false,
             live_sequence: 0,
             live_frame: None,
             live_texture: None,
@@ -223,6 +233,17 @@ impl Cameras {
         }
     }
 
+    /// Turns the lens stabilizer off, or leaves it as the lens's switch has
+    /// it (C16).
+    pub fn set_turn_off_stabilizer(&mut self, off: bool) {
+        if self.turn_off_stabilizer != off {
+            self.turn_off_stabilizer = off;
+            if let Some(worker) = self.connected_worker() {
+                worker.send(Command::TurnOffStabilizer(off));
+            }
+        }
+    }
+
     /// Starts a capture unless one is already running. Returns whether it
     /// started. With `preview`, a low resolution preview of the capture is
     /// made from live view (P14).
@@ -309,6 +330,7 @@ impl Cameras {
                 self.controls = controls;
                 self.settings = settings;
                 self.drives_focus = focus;
+                self.stabilizer_reported = false;
                 if let Connection::Connecting(info) = &self.connection {
                     self.connection = Connection::Connected(info.clone());
                 }
@@ -316,6 +338,7 @@ impl Cameras {
                     // The screen is picked before live view starts, so it
                     // never lights up first.
                     worker.send(Command::CameraScreen(self.camera_screen));
+                    worker.send(Command::TurnOffStabilizer(self.turn_off_stabilizer));
                     if self.live_view {
                         worker.send(Command::LiveView(true));
                     }
@@ -356,8 +379,17 @@ impl Cameras {
                 result,
                 settings,
                 preview,
+                stabilizer,
             } => {
                 self.capturing = false;
+                match stabilizer {
+                    Some(true) if !self.stabilizer_reported => {
+                        self.stabilizer_reported = true;
+                        events.push(CameraEvent::StabilizerOn);
+                    }
+                    Some(false) => self.stabilizer_reported = false,
+                    _ => {}
+                }
                 match result {
                     Ok(capture) => events.push(CameraEvent::Captured {
                         capture,
@@ -460,6 +492,12 @@ mod tests {
         gate: Receiver<()>,
         /// Told each time the camera starts waiting at the gate.
         waiting: Sender<()>,
+        /// Whether the lens stabilizer is on for each picture to be taken,
+        /// in order (C16).
+        stabilizers: Vec<Option<bool>>,
+        stabilizer: Option<bool>,
+        /// Told each time the stabilizer is turned off or back.
+        turned_off: Option<Sender<bool>>,
     }
 
     impl Fake {
@@ -499,7 +537,21 @@ mod tests {
             })
         }
 
+        fn turn_off_stabilizer(&mut self, off: bool) -> Result<()> {
+            if let Some(turned_off) = &self.turned_off {
+                let _ = turned_off.send(off);
+            }
+            Ok(())
+        }
+
+        fn stabilizer(&self) -> Option<bool> {
+            self.stabilizer
+        }
+
         fn capture(&mut self) -> Result<Capture> {
+            if !self.stabilizers.is_empty() {
+                self.stabilizer = self.stabilizers.remove(0);
+            }
             Ok(Capture {
                 full: Original {
                     extension: "jpg".into(),
@@ -550,6 +602,9 @@ mod tests {
             settings: CameraSettings::default(),
             gate: gate_rx,
             waiting: waiting_tx,
+            stabilizers: Vec::new(),
+            stabilizer: None,
+            turned_off: None,
         })
         .unwrap();
         Plug { gate, waiting }
@@ -667,5 +722,43 @@ mod tests {
         let _plug = plug_in(&port);
         cameras.retry_at = Some(Instant::now());
         poll_until(&mut cameras, |c, _| c.is_connected());
+    }
+
+    /// C16: the stabilizer is turned off as the setting asks when the camera
+    /// opens, and a picture taken with it on is reported once, until one is
+    /// taken with it off.
+    #[test]
+    fn a_stabilizer_left_on_is_reported_once() {
+        let (mut cameras, port) = cameras();
+        let (gate, gate_rx) = mpsc::channel();
+        let (waiting_tx, _waiting) = mpsc::channel();
+        let (turned_off_tx, turned_off) = mpsc::channel();
+        port.send(Fake {
+            settings: CameraSettings::default(),
+            gate: gate_rx,
+            waiting: waiting_tx,
+            stabilizers: vec![Some(true), Some(true), None, Some(false), Some(true)],
+            stabilizer: None,
+            turned_off: Some(turned_off_tx),
+        })
+        .unwrap();
+        cameras.set_turn_off_stabilizer(false);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        assert_eq!(turned_off.recv_timeout(WAIT), Ok(false));
+        cameras.set_turn_off_stabilizer(true);
+        assert_eq!(turned_off.recv_timeout(WAIT), Ok(true));
+
+        let mut reported = Vec::new();
+        for _ in 0..5 {
+            assert!(cameras.capture(false));
+            let events = poll_until(&mut cameras, |c, _| !c.is_capturing());
+            reported.push(
+                events
+                    .iter()
+                    .any(|e| matches!(e, CameraEvent::StabilizerOn)),
+            );
+        }
+        assert_eq!(reported, [true, false, false, false, true]);
+        drop(gate);
     }
 }

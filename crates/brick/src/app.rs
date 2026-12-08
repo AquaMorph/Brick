@@ -178,6 +178,8 @@ enum Answer {
         settings: Box<CameraSettings>,
         preview: Option<Vec<u8>>,
     },
+    /// Warn that a picture was taken with the lens stabilizer on (C16).
+    StabilizerOn,
     /// Show an error (U5).
     Error(String),
 }
@@ -213,6 +215,7 @@ impl Pending {
                 },
                 None => Answer::Error(t!("error-unexpected-capture")),
             }),
+            CameraEvent::StabilizerOn => Some(Answer::StabilizerOn),
             CameraEvent::Error(message) => {
                 if !capturing {
                     self.capture = None;
@@ -366,6 +369,8 @@ impl eframe::App for BrickApp {
             .set_live_view(self.project.is_some() && live_tab);
         self.cameras
             .set_camera_screen(self.settings.camera_screen());
+        self.cameras
+            .set_turn_off_stabilizer(self.settings.turn_off_stabilizer());
         if self.project.is_some()
             && self.tab == Tab::Animation
             && !self.dialog_open()
@@ -592,6 +597,8 @@ impl BrickApp {
                         delay: self.settings.capture_delay(),
                         frame_averaging: self.settings.frame_averaging(),
                         camera_screen: self.settings.camera_screen(),
+                        turn_off_stabilizer: self.settings.turn_off_stabilizer(),
+                        stabilizer_warning: self.settings.stabilizer_warning(),
                     },
                     self.settings.estimate(),
                     self.settings.xsheet_titles(),
@@ -739,6 +746,14 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
+                    .and_then(|()| {
+                        self.settings
+                            .set_turn_off_stabilizer(capture.turn_off_stabilizer)
+                    })
+                    .and_then(|()| {
+                        self.settings
+                            .set_stabilizer_warning(capture.stabilizer_warning)
+                    })
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
                     .and_then(|()| self.settings.set_lighting(*lighting))
@@ -1419,6 +1434,12 @@ impl BrickApp {
                     preview,
                     ..
                 }) => self.save_frame(shot, take, at, capture, preview),
+                Some(Answer::StabilizerOn) => {
+                    let warning = t!("warning-stabilizer-on");
+                    if self.settings.stabilizer_warning() && !self.errors.contains(&warning) {
+                        self.errors.push(warning);
+                    }
+                }
                 Some(Answer::Error(message)) => self.errors.push(message),
             }
         }

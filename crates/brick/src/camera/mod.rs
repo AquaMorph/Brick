@@ -448,11 +448,24 @@ pub trait Camera: Send {
         Ok(())
     }
 
+    /// Turns the lens stabilizer off whatever the lens's switch says, or
+    /// back to how it was (C16). Cameras that cannot leave it as it is.
+    fn turn_off_stabilizer(&mut self, _off: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Waits for the next live view frame.
     fn live_view(&mut self) -> Result<Frame>;
 
     /// Takes a picture and transfers it to the computer (C3).
     fn capture(&mut self) -> Result<Capture>;
+
+    /// Whether the lens stabilizer was on for the last picture taken, as
+    /// the camera recorded it with the picture, or `None` if it did not
+    /// (C16).
+    fn stabilizer(&self) -> Option<bool> {
+        None
+    }
 
     /// Whether the program can drive the lens's focus (C13).
     fn drives_focus(&self) -> bool {
