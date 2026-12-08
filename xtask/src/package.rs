@@ -84,7 +84,7 @@ fn macos() -> Result<(), String> {
         eprintln!("bundling {}", framework.display());
         let frameworks = contents.join("Frameworks");
         create_dir(&frameworks)?;
-        // ditto keeps the framework's symlinks and Canon's signature intact.
+        // ditto keeps the framework's symlinks intact.
         run_command(
             Command::new("ditto")
                 .arg(framework)
@@ -150,13 +150,16 @@ fn sign(app: &Path) -> Result<(), String> {
             .arg(workspace_root().join("crates/brick/macos/Brick.entitlements"));
     }
     let frameworks = app.join("Contents/Frameworks");
-    if identity != "-" && frameworks.exists() {
-        // A hardened program only loads libraries signed by its own team.
-        run_command(
-            Command::new("codesign")
-                .args(["--force", "--timestamp", "--sign", &identity])
-                .arg(frameworks.join("EDSDK.framework")),
-        )?;
+    if frameworks.exists() {
+        // A hardened program only loads libraries signed by its own team, and
+        // Canon's own seal on the framework does not match the bundles it
+        // ships inside it, so the framework is always signed again.
+        let mut framework = Command::new("codesign");
+        framework.args(["--force", "--sign", &identity]);
+        if identity != "-" {
+            framework.arg("--timestamp");
+        }
+        run_command(framework.arg(frameworks.join("EDSDK.framework")))?;
     }
     run_command(codesign.arg(app))?;
     run_command(
