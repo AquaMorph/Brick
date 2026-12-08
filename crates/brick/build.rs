@@ -39,9 +39,9 @@ fn main() {
     let Some(sdk) = env::var_os("DEP_EDSDK_DIR").map(PathBuf::from) else {
         return;
     };
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        copy_dlls(&sdk);
-    } else {
+    // On Windows, `brick-edsdk`'s build script puts the SDK's DLLs where the
+    // program finds them.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         // Development builds load the SDK from where it was installed. Linux
         // packages ship it beside the program and set `BRICK_EDSDK_RPATH` to
         // find it there instead (`cargo xtask package`).
@@ -178,59 +178,6 @@ fn embed_info_plist() {
         "cargo::rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
         path.display()
     );
-}
-
-/// Windows looks for DLLs beside the program, so the SDK's DLLs are copied
-/// into the build's output directory and beside the test programs, with the
-/// folders the EDSDK for RAW Develop keeps its RAW engine in.
-fn copy_dlls(sdk: &Path) {
-    let Some(out_dir) = env::var_os("OUT_DIR").map(PathBuf::from) else {
-        return;
-    };
-    // OUT_DIR is <target>/<profile>/build/<package>/out.
-    let Some(profile) = out_dir.ancestors().nth(3) else {
-        return;
-    };
-    for dir in [profile.to_owned(), profile.join("deps")] {
-        copy_sdk_files(sdk, &dir);
-    }
-}
-
-/// Copies the DLLs in `from` to `to`, and every folder with what it holds.
-fn copy_sdk_files(from: &Path, to: &Path) {
-    let Ok(entries) = fs::read_dir(from) else {
-        return;
-    };
-    let _ = fs::create_dir_all(to);
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name();
-        if path.is_dir() {
-            copy_tree(&path, &to.join(&name));
-        } else if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
-            && let Err(e) = fs::copy(&path, to.join(&name))
-        {
-            println!("cargo::warning=could not copy {}: {e}", path.display());
-        }
-    }
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    let Ok(entries) = fs::read_dir(from) else {
-        return;
-    };
-    let _ = fs::create_dir_all(to);
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let dest = to.join(entry.file_name());
-        if path.is_dir() {
-            copy_tree(&path, &dest);
-        } else if let Err(e) = fs::copy(&path, &dest) {
-            println!("cargo::warning=could not copy {}: {e}", path.display());
-        }
-    }
 }
 
 /// The hooks in `.githooks/` a clone must run: `commit-msg` checks the

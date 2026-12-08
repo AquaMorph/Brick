@@ -7,7 +7,8 @@
 //! `docs/edsdk.md`.
 
 use std::env;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[path = "src/locate.rs"]
 mod locate;
@@ -41,7 +42,84 @@ fn main() {
     println!("cargo::rustc-link-search={kind}={}", libs.display());
     // Lets this crate's tests find the library when they run. The program
     // does the same in its own build script.
-    if os != "windows" {
+    if os == "windows" {
+        copy_dlls(&libs);
+    } else {
         println!("cargo::rustc-link-arg=-Wl,-rpath,{}", libs.display());
+    }
+}
+
+/// Windows looks for DLLs beside the program and on the `PATH`, so the SDK's
+/// DLLs are copied, with the folders the EDSDK for RAW Develop keeps its RAW
+/// engine in, to two places:
+///
+/// - `OUT_DIR/bin`, named as a library search path. Cargo puts the search
+///   paths inside the target directory on the `PATH` of every program it
+///   runs, so every test and `cargo run` finds the SDK wherever Cargo keeps
+///   the program.
+/// - `target/<profile>/`, beside the program, so it also runs when started
+///   by hand.
+fn copy_dlls(libs: &Path) {
+    let Some(out_dir) = env::var_os("OUT_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let bin = out_dir.join("bin");
+    copy_sdk_files(libs, &bin);
+    println!("cargo::rustc-link-search=native={}", bin.display());
+    if let Some(profile) = profile_dir(&out_dir) {
+        copy_sdk_files(libs, profile);
+    }
+}
+
+/// `target/<profile>/` for `out_dir`, which is
+/// `<profile>/build/<package>-<hash>/out` or, in Cargo's newer layout,
+/// `<profile>/build/<package>/<hash>/out`.
+fn profile_dir(out_dir: &Path) -> Option<&Path> {
+    out_dir
+        .ancestors()
+        .skip(2)
+        .take(2)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))?
+        .parent()
+}
+
+/// Copies the DLLs in `from` to `to`, and every folder with what it holds.
+fn copy_sdk_files(from: &Path, to: &Path) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    let _ = fs::create_dir_all(to);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_tree(&path, &to.join(entry.file_name()));
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+        {
+            copy(&path, &to.join(entry.file_name()));
+        }
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    let _ = fs::create_dir_all(to);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let dest = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_tree(&path, &dest);
+        } else {
+            copy(&path, &dest);
+        }
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    if let Err(e) = fs::copy(from, to) {
+        println!("cargo::warning=could not copy {}: {e}", from.display());
     }
 }
