@@ -6,29 +6,24 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, TextStyle,
-    Vec2,
-};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::animation::{
-    BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame, until_next,
-};
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use crate::audio::{self, Peaks};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, panel_frame};
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
+use crate::lane_timeline::{
+    self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
+    transport_buttons,
+};
 use crate::media::{Cue, ShotMedia, Slot, SoundKey};
 use crate::project::{
     Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
 };
 use crate::theme;
-
-/// Height of the ruler over the lanes: the seconds in its upper half, the
-/// frames and the playhead's frame in its lower half.
-const RULER_HEIGHT: f32 = 34.0;
 
 /// The heights a lane, the reference video's or an audio file's, can
 /// take, room for its header's name and buttons at the least (AU17).
@@ -43,10 +38,6 @@ const LANE_GAP: f32 = 6.0;
 /// Width of the column at the left of the timeline, with each lane's name,
 /// mute and solo, pinned as the lanes scroll across.
 const HEADER_WIDTH: f32 = 176.0;
-
-/// The points a frame can take on the timeline, and the default.
-const ZOOMS: std::ops::RangeInclusive<f32> = 2.0..=48.0;
-const DEFAULT_ZOOM: f32 = 12.0;
 
 /// The widths the details at the right can take (AU17).
 pub const DETAILS_WIDTHS: std::ops::RangeInclusive<u16> = 300..=720;
@@ -83,19 +74,6 @@ const FRAME_RANGE: std::ops::RangeInclusive<i32> = -99_999..=99_999;
 /// How long the output stays open after a frame is heard while scrubbing,
 /// so the next one is heard at once (AU13).
 const SCRUB_HOLD: Duration = Duration::from_millis(1500);
-
-/// Room kept between the playhead and the edge of the view when a key moves
-/// it out of sight (AU13).
-const REVEAL_MARGIN: f32 = 48.0;
-
-/// While playing, once the playhead passes this part of the view's width,
-/// the view turns a page to put it at [`FOLLOW_START`] (AU12).
-const FOLLOW_EDGE: f32 = 0.85;
-const FOLLOW_START: f32 = 0.1;
-
-/// Width of the play button, wider than the other transport buttons, as on
-/// the Animation tab.
-const PLAY_WIDTH: f32 = 40.0;
 
 /// Audio file extensions offered when adding audio (AU2).
 const AUDIO_EXTENSIONS: [&str; 12] = [
@@ -195,12 +173,9 @@ fn sounds_end(lanes: &[Lane]) -> usize {
 pub struct AudioTab {
     /// The shot everything below belongs to.
     shot: Option<ShotKey>,
-    /// The timeline position, from 0, the playhead is on.
-    playhead: usize,
-    /// The position playback started from and when (AU12).
-    playing: Option<(usize, Instant)>,
-    /// How many frames playback runs for.
-    play_frames: usize,
+    /// The playhead, playback, and how the timeline is zoomed and scrolled
+    /// (AU3, AU12, AU13).
+    timeline: LaneTimeline,
     /// The frame last heard while scrubbing, and when (AU13).
     scrub: Option<(usize, Instant)>,
     /// Whether each frame the playhead is stepped or dragged to is heard,
@@ -210,18 +185,7 @@ pub struct AudioTab {
     /// where it is let go (AU13).
     resume: bool,
     selected: Option<Item>,
-    /// Points a frame takes on the timeline.
-    zoom: f32,
     drag: Option<Drag>,
-    /// How far the timeline is scrolled across, and how wide its view is,
-    /// as last drawn.
-    scroll: f32,
-    view: f32,
-    /// Where to scroll the timeline across to when it is next drawn.
-    scroll_to: Option<f32>,
-    /// Whether to bring the playhead into view when the timeline is next
-    /// drawn.
-    reveal: bool,
     commands: Vec<Command>,
     history: History,
     /// A sound's settings being changed in its details, from pressing a
@@ -248,19 +212,12 @@ impl Default for AudioTab {
     fn default() -> Self {
         Self {
             shot: None,
-            playhead: 0,
-            playing: None,
-            play_frames: 0,
+            timeline: LaneTimeline::new(HEADER_WIDTH),
             scrub: None,
             scrub_audio: true,
             resume: false,
             selected: None,
-            zoom: DEFAULT_ZOOM,
             drag: None,
-            scroll: 0.0,
-            view: 0.0,
-            scroll_to: None,
-            reveal: false,
             commands: Vec::new(),
             history: History::default(),
             held: None,
@@ -363,7 +320,7 @@ impl AudioTab {
 
     /// Stops playback, for example when another tab is shown.
     pub fn stop(&mut self) {
-        self.playing = None;
+        self.timeline.playing = None;
         self.scrub = None;
         self.resume = false;
         self.commands.clear();
@@ -373,10 +330,10 @@ impl AudioTab {
     /// What of the shot's audio plays, if anything: playback, or the frame
     /// last stepped or scrubbed to (AU12, AU13).
     pub fn cue(&self) -> Option<Cue> {
-        if let Some((from, started)) = self.playing {
+        if let Some((from, started)) = self.timeline.playing {
             return Some(Cue {
                 from,
-                frames: self.play_frames,
+                frames: self.timeline.play_frames,
                 looping: false,
                 started,
             });
@@ -421,7 +378,7 @@ impl AudioTab {
         if self.shot != Some(key) {
             *self = Self {
                 shot: Some(key),
-                zoom: self.zoom,
+                timeline: self.timeline.fresh(),
                 scrub_audio: self.scrub_audio,
                 // Files chosen for the shot left go to it all the same.
                 picking: self.picking.take(),
@@ -434,7 +391,7 @@ impl AudioTab {
         if !ui.input(|i| i.pointer.any_down())
             && let Some(height) = self.resizing.take()
         {
-            remembered.lane_height = lane_height_of(height);
+            remembered.lane_height = lane_height_of(height, LANE_HEIGHTS);
         }
         self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
         self.catch_up(project, id);
@@ -484,7 +441,7 @@ impl AudioTab {
         // Playback held by the playhead goes on once it is let go (AU13).
         if self.resume && !ui.input(|i| i.pointer.any_down()) {
             self.resume = false;
-            self.play_from(self.playhead, span.end);
+            self.play_from(self.timeline.playhead, span.end);
         }
         self.advance(ui.ctx(), fps);
 
@@ -531,7 +488,7 @@ impl AudioTab {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
                 }
             });
-        drop_overlay(ui.ctx(), tab, self.playhead);
+        drop_overlay(ui.ctx(), tab, self.timeline.playhead);
         // Held settings are saved once the slider or field is let go, or
         // typing in it ends, as one change (AU6, AU14).
         let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
@@ -604,7 +561,7 @@ impl AudioTab {
             _ => errors.push(t!("error-drop-videos")),
         }
         if !drops.audio.is_empty() {
-            let frame = i32::try_from(self.playhead + 1).unwrap_or(1);
+            let frame = i32::try_from(self.timeline.playhead + 1).unwrap_or(1);
             media.import_audio(project, key, drops.audio, frame);
         }
     }
@@ -733,21 +690,20 @@ impl AudioTab {
         let to = match command {
             Command::PlayAudio => return self.play_stop(span.end),
             // Going to the first frame keeps playing from there.
-            Command::AudioFirst if self.playing.is_some() => {
+            Command::AudioFirst if self.timeline.playing.is_some() => {
                 return self.play_from(0, span.end);
             }
             Command::AudioFirst => 0,
-            Command::AudioPrevious => self.playhead.saturating_sub(1),
-            Command::AudioNext => {
-                (self.playhead + 1).min(span.frames().saturating_sub(1).max(self.playhead))
-            }
+            Command::AudioPrevious => self.timeline.playhead.saturating_sub(1),
+            Command::AudioNext => (self.timeline.playhead + 1)
+                .min(span.frames().saturating_sub(1).max(self.timeline.playhead)),
             Command::AudioLast => span.end.saturating_sub(1),
             _ => return,
         };
-        self.playing = None;
+        self.timeline.playing = None;
         self.resume = false;
         self.hear(to);
-        self.reveal = true;
+        self.timeline.reveal = true;
     }
 
     /// Runs a shortcut on the selected sound: removing it, moving it a
@@ -796,28 +752,23 @@ impl AudioTab {
 
     /// Plays from the playhead to the end of the shot's audio, or stops.
     /// From the last frame, or past it, it starts over from the first.
+    /// Playback held by the playhead stops too (AU13).
     fn play_stop(&mut self, end: usize) {
-        if self.playing.take().is_some() || self.resume {
-            self.resume = false;
+        if std::mem::take(&mut self.resume) {
+            self.timeline.playing = None;
             return;
         }
-        let from = if self.playhead + 1 >= end {
-            0
-        } else {
-            self.playhead
-        };
-        self.play_from(from, end);
-        self.reveal = true;
+        let was_playing = self.timeline.playing.is_some();
+        self.timeline.play_stop(end);
+        if !was_playing && self.timeline.playing.is_some() {
+            self.scrub = None;
+        }
     }
 
     /// Plays from timeline position `from` to `end`, if there is anything
     /// to play there.
     fn play_from(&mut self, from: usize, end: usize) {
-        self.playhead = from;
-        self.playing = None;
-        if from < end {
-            self.play_frames = end - from;
-            self.playing = Some((from, Instant::now()));
+        if self.timeline.play_from(from, end) {
             self.scrub = None;
         }
     }
@@ -825,7 +776,7 @@ impl AudioTab {
     /// Moves the playhead to `index` and plays its frame's sound, unless
     /// that is turned off in Settings (AU13, F30).
     fn hear(&mut self, index: usize) {
-        self.playhead = index;
+        self.timeline.playhead = index;
         if self.scrub_audio {
             self.scrub = Some((index, Instant::now()));
         }
@@ -842,78 +793,7 @@ impl AudioTab {
                 ctx.request_repaint_after(left);
             }
         }
-        let Some((from, started)) = self.playing else {
-            return;
-        };
-        let elapsed = started.elapsed();
-        let played = (elapsed.as_secs_f64() * f64::from(fps)).floor() as usize;
-        if played >= self.play_frames {
-            self.playing = None;
-            self.playhead = from + self.play_frames.saturating_sub(1);
-            return;
-        }
-        self.playhead = from + played;
-        ctx.request_repaint_after(until_next(elapsed, fps));
-    }
-
-    /// Sets how wide frames are, keeping the frame `anchor` points from the
-    /// left of the view where it is (AU13).
-    fn zoom_to(&mut self, zoom: f32, anchor: f32) {
-        let zoom = zoom.clamp(*ZOOMS.start(), *ZOOMS.end());
-        let frame = (anchor + self.scroll) / self.zoom;
-        self.zoom = zoom;
-        self.scroll = (frame * zoom - anchor).max(0.0);
-        self.scroll_to = Some(self.scroll);
-    }
-
-    /// Where on the view a zoom from the toolbar keeps still: the playhead
-    /// when it is in sight, or else the middle of the view.
-    fn zoom_anchor(&self) -> f32 {
-        let head = (self.playhead as f32 + 0.5) * self.zoom - self.scroll;
-        if (0.0..=self.view).contains(&head) {
-            head
-        } else {
-            self.view / 2.0
-        }
-    }
-
-    /// Zooms so the whole shot fits the view, from its first frame (AU13).
-    fn fit(&mut self, span: Span) {
-        if self.view <= 0.0 {
-            return;
-        }
-        let frames = span.frames().max(1) as f32;
-        self.zoom = (self.view * 0.97 / frames).clamp(*ZOOMS.start(), *ZOOMS.end());
-        self.scroll = 0.0;
-        self.scroll_to = Some(0.0);
-    }
-
-    /// Where the timeline has to scroll across to for the playhead: a page
-    /// on while playing once it nears the right of the view, or just into
-    /// view after a key moved it (AU12, AU13).
-    fn follow(&mut self) -> Option<f32> {
-        let reveal = std::mem::take(&mut self.reveal);
-        if self.view <= 0.0 {
-            return None;
-        }
-        let left = self.playhead as f32 * self.zoom;
-        let right = left + self.zoom;
-        let (start, end) = (self.scroll, self.scroll + self.view);
-        if self.playing.is_some() {
-            (left < start || right > start + self.view * FOLLOW_EDGE)
-                .then(|| (left - self.view * FOLLOW_START).max(0.0))
-        } else if reveal {
-            let margin = REVEAL_MARGIN.min(self.view / 4.0);
-            if left < start + margin {
-                Some((left - margin).max(0.0))
-            } else if right > end - margin {
-                Some(right + margin - self.view)
-            } else {
-                None
-            }
-        } else {
-            None
-        }
+        self.timeline.advance(ctx, fps);
     }
 
     /// Moves the playhead where `response` is pressed or dragged on the
@@ -926,17 +806,17 @@ impl AudioTab {
         let Some(pointer) = response.interact_pointer_pos() else {
             return;
         };
-        let index = ((pointer.x - left) / self.zoom).max(0.0).floor() as usize;
+        let index = self.timeline.index_at(pointer.x, left);
         if ui.input(|i| i.pointer.any_pressed()) {
-            if self.playing.take().is_some() {
+            if self.timeline.playing.take().is_some() {
                 self.resume = true;
             }
             if self.resume {
-                self.playhead = index;
+                self.timeline.playhead = index;
             } else {
                 self.hear(index);
             }
-        } else if index != self.playhead {
+        } else if index != self.timeline.playhead {
             self.hear(index);
         }
     }
@@ -963,7 +843,7 @@ impl AudioTab {
                     .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS);
                 self.picking = Some(Picking::Sounds {
                     shot: key,
-                    frame: i32::try_from(self.playhead + 1).unwrap_or(1),
+                    frame: i32::try_from(self.timeline.playhead + 1).unwrap_or(1),
                     dialog: file_dialog::pick_files(ui.ctx(), picker),
                 });
             }
@@ -993,36 +873,7 @@ impl AudioTab {
                 ui.label(dim(t!("audio-importing", count = importing)));
             }
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(span.frames() > 0, ToolButton::text(t!("audio-fit")))
-                    .on_hover_text(t!("audio-fit-hint"))
-                    .clicked()
-                {
-                    self.fit(span);
-                }
-                ui.add_space(8.0);
-                ui.spacing_mut().slider_width = 140.0;
-                let before = self.zoom;
-                let anchor = self.zoom_anchor();
-                let slider = egui::Slider::new(&mut self.zoom, ZOOMS)
-                    .show_value(false)
-                    .trailing_fill(true);
-                let mut response = ui
-                    .add(slider)
-                    .interact(Sense::click())
-                    .on_hover_text(t!("audio-zoom-hint"));
-                if response.double_clicked() {
-                    self.zoom = DEFAULT_ZOOM;
-                    response.mark_changed();
-                }
-                if self.zoom != before {
-                    let zoom = self.zoom;
-                    self.zoom = before;
-                    self.zoom_to(zoom, anchor);
-                }
-                ui.label(dim(t!("audio-zoom")));
-            });
+            self.timeline.zoom_controls(ui, span.frames());
         });
     }
 
@@ -1031,125 +882,43 @@ impl AudioTab {
     /// frame of the audio, the transport controls with the play button in
     /// the center of the window, and undo and redo (AU12, AU13, AU14).
     fn transport_bar(&mut self, ui: &mut egui::Ui, fps: u32, span: Span) {
-        let bar = ui.max_rect();
-        let readout_end = readout(ui.painter(), bar, fps, self.playhead, READOUT_SIZE);
-        let position = if span.end > 0 {
-            t!(
-                "audio-position",
-                frame = self.playhead + 1,
-                frames = span.end
-            )
-        } else {
-            t!("audio-frame", frame = self.playhead + 1)
-        };
-        // As wide as the longest position the audio can have, so the
-        // controls beside it never move as the playhead does.
-        let widest = t!(
-            "audio-position",
-            frame = span.end.max(1),
-            frames = span.end.max(1)
+        let playhead = self.timeline.playhead;
+        lane_timeline::transport_bar(
+            ui,
+            self,
+            "audio_transport_layout",
+            fps,
+            playhead,
+            span.end,
+            |tab, ui| {
+                let undo = (Command::AudioUndo, !tab.history.undo.is_empty());
+                let redo = (Command::AudioRedo, !tab.history.redo.is_empty());
+                tab.commands.extend(history_buttons(ui, undo, redo));
+            },
+            |tab, ui| tab.transport(ui, span),
         );
-        let width = ui
-            .painter()
-            .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
-            .size()
-            .x;
-        let label = Rect::from_min_size(
-            Pos2::new(readout_end + 12.0, bar.top()),
-            Vec2::new(width, bar.height()),
-        );
-        ui.put(label, egui::Label::new(dim(position)).selectable(false));
-
-        let right_start = ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .max_rect(bar)
-                    .layout(Layout::right_to_left(Align::Center)),
-                |ui| self.history_buttons(ui),
-            )
-            .response
-            .rect
-            .left();
-
-        // The play button sits in the center of the window, as on the
-        // Animation tab, kept clear of the groups beside it where the window
-        // is narrow. Where it is in its group and how wide the group is are
-        // measured as they are drawn and used from the next frame on.
-        let layout_id = egui::Id::unique("audio_transport_layout");
-        let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
-        let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
-        let center = ui.ctx().content_rect().center().x;
-        let left = (center - play_offset)
-            .min(right_start - BAR_GROUP_GAP - group_width)
-            .max(label.right() + BAR_GROUP_GAP);
-        let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
-        let inner = ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(controls)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| self.transport(ui, span),
-        );
-        let group = inner.response.rect;
-        let used = (inner.inner - group.left(), group.width());
-        match measured {
-            None => ui.ctx().request_discard("center the audio play button"),
-            Some((offset, width))
-                if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
-            {
-                ui.ctx().request_repaint();
-            }
-            Some(_) => {}
-        }
-        ui.data_mut(|d| d.insert_temp(layout_id, used));
-    }
-
-    /// Undo and redo, at the right of the transport bar (AU14). The right
-    /// to left layout puts redo first.
-    fn history_buttons(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (icon, label, command, enabled) in [
-            (
-                Icon::Redo,
-                t!("audio-redo"),
-                Command::AudioRedo,
-                !self.history.redo.is_empty(),
-            ),
-            (
-                Icon::Undo,
-                t!("audio-undo"),
-                Command::AudioUndo,
-                !self.history.undo.is_empty(),
-            ),
-        ] {
-            let hint = keymap::hint(ui.ctx(), command, label.clone());
-            if ui
-                .add_enabled(enabled, ToolButton::icon(icon, label))
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.commands.push(command);
-                ui.ctx().request_repaint();
-            }
-        }
     }
 
     /// The buttons going to the first frame, a frame back, playing, a frame
     /// on, and to the end, as on the Animation tab (AU12, AU13). Returns
     /// where the play button's center is.
     fn transport(&mut self, ui: &mut egui::Ui, span: Span) -> f32 {
-        let playing = self.playing.is_some() || self.resume;
-        let buttons = [
+        let playing = self.timeline.playing.is_some() || self.resume;
+        let moves = span.frames() > 0 || self.timeline.playhead > 0;
+        let buttons: [TransportButton; 5] = [
             (
                 Icon::First,
                 t!("shortcut-audio-first"),
                 t!("audio-first-hint"),
                 Command::AudioFirst,
+                moves,
             ),
             (
                 Icon::Previous,
                 t!("shortcut-previous-frame"),
                 t!("audio-previous-hint"),
                 Command::AudioPrevious,
+                moves,
             ),
             if playing {
                 (
@@ -1157,6 +926,7 @@ impl AudioTab {
                     t!("audio-stop"),
                     t!("audio-stop-hint"),
                     Command::PlayAudio,
+                    true,
                 )
             } else {
                 (
@@ -1164,6 +934,7 @@ impl AudioTab {
                     t!("audio-play"),
                     t!("audio-play-hint"),
                     Command::PlayAudio,
+                    span.end > 0,
                 )
             },
             (
@@ -1171,37 +942,19 @@ impl AudioTab {
                 t!("shortcut-next-frame"),
                 t!("audio-next-hint"),
                 Command::AudioNext,
+                moves,
             ),
             (
                 Icon::Last,
                 t!("shortcut-audio-last"),
                 t!("audio-last-hint"),
                 Command::AudioLast,
+                span.end > 0,
             ),
         ];
-        let mut play_center = ui.cursor().left();
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (icon, name, hint, command) in buttons {
-            let play = command == Command::PlayAudio;
-            let button = ToolButton::icon(icon, name).min_width(if play {
-                PLAY_WIDTH
-            } else {
-                BUTTON_HEIGHT
-            });
-            let enabled = match command {
-                Command::PlayAudio => playing || span.end > 0,
-                Command::AudioLast => span.end > 0,
-                _ => span.frames() > 0 || self.playhead > 0,
-            };
-            let hint = keymap::hint(ui.ctx(), command, hint);
-            let response = ui.add_enabled(enabled, button).on_hover_text(hint);
-            if play {
-                play_center = response.rect.center().x;
-            }
-            if response.clicked() {
-                self.run(command, span);
-                ui.ctx().request_repaint();
-            }
+        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayAudio);
+        if let Some(command) = clicked {
+            self.run(command, span);
         }
         play_center
     }
@@ -1231,7 +984,7 @@ impl AudioTab {
                 Some((Slot::Failed(e), _)) => Some(e.clone()),
                 Some((Slot::Ready(_), _)) => None,
             };
-            let picture = media.picture(&ctx, self.playhead);
+            let picture = media.picture(&ctx, self.timeline.playhead);
             // As wide as the details, as tall as the video's shape makes it,
             // to half their height (AU17).
             let aspect = picture.as_ref().map_or(16.0 / 9.0, |t| t.aspect_ratio());
@@ -1254,7 +1007,7 @@ impl AudioTab {
                     );
                 }
                 (status, _) => {
-                    let text = status.unwrap_or_else(|| media.no_picture(self.playhead));
+                    let text = status.unwrap_or_else(|| media.no_picture(self.timeline.playhead));
                     // While it is read, the text sits above a bar of how far
                     // reading has got.
                     let center = match reading {
@@ -1278,7 +1031,7 @@ impl AudioTab {
                     }
                 }
             }
-            ui.label(dim(t!("audio-frame", frame = self.playhead + 1)));
+            ui.label(dim(t!("audio-frame", frame = self.timeline.playhead + 1)));
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(6.0);
@@ -1407,44 +1160,18 @@ impl AudioTab {
         span: Span,
         changes: &mut Vec<Change>,
     ) {
-        let fps_frames = fps.max(1) as usize;
-        let reach = span.frames().max(self.playhead + 1).max(10 * fps_frames) + 2 * fps_frames;
-        // Pinching, or scrolling with Ctrl (Cmd on macOS) held, zooms around
-        // the pointer.
-        let view = ui.max_rect();
-        if ui.rect_contains_pointer(view) {
-            let delta = ui.input(|i| i.zoom_delta());
-            if delta != 1.0
-                && let Some(pointer) = ui.ctx().pointer_hover_pos()
-            {
-                self.zoom_to(self.zoom * delta, pointer.x - view.left() - HEADER_WIDTH);
-            }
-        }
-        let zoom = self.zoom;
+        let reach = self.timeline.reach(span.frames(), fps);
+        let scroll = self.timeline.scroll_area(ui);
         let height = RULER_HEIGHT
             + MIX_HEIGHT
             + LANE_GAP
             + lanes.len() as f32 * (self.lane_height + LANE_GAP);
-        let width = HEADER_WIDTH + reach as f32 * zoom;
-
-        theme::scroll_bars(ui);
-        let mut scroll = egui::ScrollArea::both()
-            .auto_shrink([false, false])
-            .scroll_source(egui::scroll_area::ScrollSource {
-                drag: egui::scroll_area::DragScroll::Never,
-                ..Default::default()
-            });
-        let follow = self.follow();
-        if let Some(offset) = self.scroll_to.take().or(follow) {
-            scroll = scroll.horizontal_scroll_offset(offset);
-        }
+        let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             // The timeline starts after the header column.
             let left = area.left() + HEADER_WIDTH;
-            let x = |index: f64| left + index as f32 * zoom;
             let clip = ui.clip_rect();
-            let headers = clip.left() + HEADER_WIDTH;
             // Pressing or dragging where there is no sound moves the
             // playhead, as on the ruler.
             let below = Rect::from_min_max(Pos2::new(left, area.top() + RULER_HEIGHT), area.max);
@@ -1473,53 +1200,12 @@ impl AudioTab {
             );
             self.mix_band(ui, mix, media.waveform(), fps, left);
 
-            // Where the take's frames end and the planned length, from the
-            // X-sheet (AT23).
-            let painter = ui.painter_at(area);
-            for (frames, label) in [
-                (span.take, t!("audio-take-end", count = span.take)),
-                (span.planned, t!("audio-planned-end", count = span.planned)),
-            ] {
-                if frames == 0 {
-                    continue;
-                }
-                let at = x(frames as f64);
-                painter.vline(at, below.y_range(), Stroke::new(1.0, theme::text_dim()));
-                painter.text(
-                    Pos2::new(at + 4.0, area.bottom() - 4.0),
-                    Align2::LEFT_BOTTOM,
-                    label,
-                    FontId::proportional(11.0),
-                    theme::text_dim(),
-                );
-            }
-            // The frame under the pointer, to see where a click puts the
-            // playhead.
-            let hovered = ui
-                .ctx()
-                .pointer_hover_pos()
-                .filter(|p| clip.contains(*p) && p.x >= headers && ui.rect_contains_pointer(clip))
-                .filter(|_| self.drag.is_none())
-                .map(|p| ((p.x - left) / zoom).max(0.0).floor() as usize)
-                .filter(|index| *index != self.playhead);
-            if let Some(index) = hovered {
-                painter.vline(
-                    x(index as f64 + 0.5),
-                    below.y_range(),
-                    Stroke::new(1.0, theme::text_dim().gamma_multiply(0.5)),
-                );
-            }
-            // The playhead's frame.
-            let head = Rect::from_x_y_ranges(
-                x(self.playhead as f64)..=x(self.playhead as f64 + 1.0),
-                below.y_range(),
-            );
-            painter.rect_filled(head, 0.0, theme::brick().gamma_multiply(0.18));
-            painter.vline(
-                head.center().x,
-                below.y_range(),
-                Stroke::new(1.5, theme::brick_hover()),
-            );
+            let hovered = self
+                .timeline
+                .hovered(ui, clip, left)
+                .filter(|_| self.drag.is_none());
+            self.timeline
+                .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
             let ruler = Rect::from_min_size(
                 Pos2::new(left, area.top().max(clip.top())),
@@ -1528,8 +1214,7 @@ impl AudioTab {
             self.ruler(ui, ruler, fps, reach, left, hovered);
             self.headers(ui, lanes, audio, lanes_top, ruler, mix, changes);
         });
-        self.scroll = output.state.clamped_offset().x;
-        self.view = (output.inner_rect.width() - HEADER_WIDTH).max(0.0);
+        self.timeline.scrolled(&output);
     }
 
     /// The ruler: the seconds labeled as far apart as they fit, a tick on
@@ -1551,72 +1236,8 @@ impl AudioTab {
             Sense::click_and_drag(),
         );
         self.scrub_with(ui, &response, left);
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme::border()),
-        );
-        let zoom = self.zoom;
-        let clip = ui.clip_rect();
-        let fps = fps.max(1) as usize;
-        let first = ((clip.left() - left) / zoom).max(0.0) as usize;
-        let last = ((((clip.right() - left) / zoom).ceil().max(0.0)) as usize + 1).min(reach);
-        let seconds = labeled_seconds(fps, zoom);
-        let numbers = numbered_frames(zoom);
-        for frame in first..last {
-            let at = left + frame as f32 * zoom;
-            if frame.is_multiple_of(fps) {
-                let second = frame / fps;
-                let labeled = second.is_multiple_of(seconds);
-                let top = if labeled { rect.top() } else { rect.center().y };
-                painter.vline(at, top..=rect.bottom(), Stroke::new(1.0, theme::text_dim()));
-                if labeled {
-                    painter.text(
-                        Pos2::new(at + 4.0, rect.top() + 2.0),
-                        Align2::LEFT_TOP,
-                        t!("anim-ruler-seconds", seconds = second),
-                        FontId::proportional(11.0),
-                        theme::text(),
-                    );
-                }
-            } else if zoom >= 4.0 {
-                painter.vline(
-                    at,
-                    (rect.bottom() - 4.0)..=rect.bottom(),
-                    Stroke::new(1.0, theme::border()),
-                );
-            }
-            if numbers.is_some_and(|n| (frame + 1).is_multiple_of(n)) {
-                painter.text(
-                    Pos2::new(at + zoom / 2.0, rect.bottom() - 10.0),
-                    Align2::CENTER_CENTER,
-                    (frame + 1).to_string(),
-                    FontId::proportional(9.5),
-                    theme::text_dim(),
-                );
-            }
-        }
-        let center = |index: usize| left + (index as f32 + 0.5) * zoom;
-        if let Some(index) = hovered {
-            flag(
-                &painter,
-                rect,
-                center(index),
-                index,
-                theme::border(),
-                theme::text(),
-            );
-        }
-        flag(
-            &painter,
-            rect,
-            center(self.playhead),
-            self.playhead,
-            theme::brick(),
-            theme::on_brick(),
-        );
+        self.timeline
+            .paint_ruler(ui, rect, fps, reach, left, hovered);
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("audio-ruler-hint"));
@@ -1641,9 +1262,9 @@ impl AudioTab {
         let dragging = self.drag.as_ref().filter(|d| d.item == *item);
         let frame = dragging.map_or(frame, |d| d.to);
         let len = len.unwrap_or(fps.max(1) as usize);
-        let start = left + (frame - 1) as f32 * self.zoom;
+        let start = left + (frame - 1) as f32 * self.timeline.zoom;
         let bar = Rect::from_x_y_ranges(
-            start..=(start + len as f32 * self.zoom).max(start + 2.0),
+            start..=(start + len as f32 * self.timeline.zoom).max(start + 2.0),
             lane.y_range(),
         );
         let painter = ui.painter_at(lane);
@@ -1693,7 +1314,7 @@ impl AudioTab {
                 theme::text_dim().gamma_multiply(0.35)
             };
             let peaks = sound.peaks();
-            let zoom = self.zoom;
+            let zoom = self.timeline.zoom;
             let fps = f64::from(fps.max(1));
             draw_waveform(
                 &painter,
@@ -1729,7 +1350,7 @@ impl AudioTab {
         }
         if let Some(drag) = self.drag.as_mut().filter(|d| d.item == *item) {
             if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-                let moved = ((pointer.x - drag.origin) / self.zoom).round() as i32;
+                let moved = ((pointer.x - drag.origin) / self.timeline.zoom).round() as i32;
                 drag.to = (drag.from + moved).clamp(*FRAME_RANGE.start(), *FRAME_RANGE.end());
             }
             if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
@@ -2019,7 +1640,7 @@ impl AudioTab {
     ) {
         let response = ui.interact(band, egui::Id::unique("audio_mix"), Sense::click_and_drag());
         self.scrub_with(ui, &response, left);
-        let zoom = self.zoom;
+        let zoom = self.timeline.zoom;
         let clip = ui.clip_rect();
         let painter = ui.painter_at(band);
         painter.rect_filled(band, 0.0, theme::surface());
@@ -2099,15 +1720,6 @@ pub(crate) fn preview_size(width: f32, aspect: f32, max_height: f32) -> Vec2 {
         16.0 / 9.0
     };
     Vec2::new(width, (width / aspect).min(max_height.max(80.0)))
-}
-
-/// A lane height dragged to, as saved: whole points within those offered.
-fn lane_height_of(height: f32) -> u16 {
-    // Clamped first, so the cast cannot overflow.
-    height.round().clamp(
-        f32::from(*LANE_HEIGHTS.start()),
-        f32::from(*LANE_HEIGHTS.end()),
-    ) as u16
 }
 
 /// Files dropped on the tab, by what they are added as (AU2, AU4).
@@ -2225,38 +1837,6 @@ fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
     lanes
 }
 
-/// Every how many seconds the ruler labels, so the labels stay apart.
-pub(crate) fn labeled_seconds(fps: usize, zoom: f32) -> usize {
-    let second = fps as f32 * zoom;
-    [1, 2, 5, 10, 15, 30, 60, 120, 300]
-        .into_iter()
-        .find(|n| *n as f32 * second >= 40.0)
-        .unwrap_or(600)
-}
-
-/// Every how many frames the ruler numbers them, when frames are wide
-/// enough for it.
-pub(crate) fn numbered_frames(zoom: f32) -> Option<usize> {
-    [1, 2, 5, 10].into_iter().find(|n| *n as f32 * zoom >= 24.0)
-}
-
-/// A frame's number in a tag on the lower half of the ruler, centered on
-/// `x`: the playhead's, or the frame under the pointer.
-pub(crate) fn flag(
-    painter: &egui::Painter,
-    ruler: Rect,
-    x: f32,
-    index: usize,
-    fill: Color32,
-    text: Color32,
-) {
-    let galley = painter.layout_no_wrap((index + 1).to_string(), FontId::proportional(11.0), text);
-    let size = galley.size() + Vec2::new(10.0, 2.0);
-    let rect = Rect::from_center_size(Pos2::new(x, ruler.bottom() - 1.0 - size.y / 2.0), size);
-    painter.rect_filled(rect, 3.0, fill);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, text);
-}
-
 /// Draws a waveform across `area`, in columns, each as loud as `peak`
 /// says between its left and right, only where `clip` shows it.
 fn draw_waveform(
@@ -2347,6 +1927,13 @@ fn volume_field(ui: &mut egui::Ui, volume: &mut u16, enabled: bool) {
 mod tests {
     use super::*;
 
+    /// A timeline with the playhead on `playhead`.
+    fn at(playhead: usize) -> LaneTimeline {
+        let mut timeline = LaneTimeline::new(HEADER_WIDTH);
+        timeline.playhead = playhead;
+        timeline
+    }
+
     #[test]
     fn sounds_cover_whole_frames() {
         // 24 fps: 2000 frames at 48 kHz each.
@@ -2366,7 +1953,7 @@ mod tests {
     #[test]
     fn playback_runs_from_the_playhead_to_the_end() {
         let mut tab = AudioTab {
-            playhead: 10,
+            timeline: at(10),
             ..AudioTab::default()
         };
         tab.play_stop(30);
@@ -2383,24 +1970,24 @@ mod tests {
     fn playback_from_the_end_starts_over() {
         for playhead in [29, 30, 45] {
             let mut tab = AudioTab {
-                playhead,
+                timeline: at(playhead),
                 ..AudioTab::default()
             };
             tab.play_stop(30);
             let cue = tab.cue().unwrap();
             assert_eq!((cue.from, cue.frames), (0, 30));
-            assert_eq!(tab.playhead, 0);
+            assert_eq!(tab.timeline.playhead, 0);
         }
     }
 
     #[test]
     fn stepping_hears_each_frame() {
         let mut tab = AudioTab {
-            playhead: 5,
+            timeline: at(5),
             ..AudioTab::default()
         };
         tab.run(Command::AudioNext, span(30));
-        assert_eq!(tab.playhead, 6);
+        assert_eq!(tab.timeline.playhead, 6);
         let cue = tab.cue().unwrap();
         assert_eq!((cue.from, cue.frames, cue.looping), (6, 1, false));
         // The frame is heard from its start, however late the output opens.
@@ -2409,26 +1996,26 @@ mod tests {
         tab.run(Command::AudioPrevious, span(30));
         assert_eq!(tab.cue().unwrap().from, 4);
         tab.run(Command::AudioLast, span(30));
-        assert_eq!(tab.playhead, 29);
+        assert_eq!(tab.timeline.playhead, 29);
         // Stepping on stops at the end of what the timeline shows.
         tab.run(Command::AudioNext, span(30));
-        assert_eq!(tab.playhead, 29);
+        assert_eq!(tab.timeline.playhead, 29);
         let longer = Span {
             take: 40,
             ..span(30)
         };
         tab.run(Command::AudioNext, longer);
-        assert_eq!(tab.playhead, 30);
+        assert_eq!(tab.timeline.playhead, 30);
         tab.run(Command::AudioFirst, span(30));
-        assert_eq!(tab.playhead, 0);
+        assert_eq!(tab.timeline.playhead, 0);
         tab.run(Command::AudioPrevious, span(30));
-        assert_eq!(tab.playhead, 0);
+        assert_eq!(tab.timeline.playhead, 0);
     }
 
     #[test]
     fn stepping_stops_playback_but_going_to_the_start_plays_on() {
         let mut tab = AudioTab {
-            playhead: 10,
+            timeline: at(10),
             ..AudioTab::default()
         };
         tab.play_stop(30);
@@ -2436,7 +2023,7 @@ mod tests {
         let cue = tab.cue().unwrap();
         assert_eq!((cue.from, cue.frames), (0, 30));
         tab.run(Command::AudioNext, span(30));
-        assert!(tab.playing.is_none());
+        assert!(tab.timeline.playing.is_none());
         assert_eq!(tab.cue().unwrap().frames, 1);
     }
 
@@ -2454,85 +2041,11 @@ mod tests {
         let mut tab = AudioTab::default();
         tab.set_scrub_audio(false);
         tab.run(Command::AudioNext, span(30));
-        assert_eq!(tab.playhead, 1);
+        assert_eq!(tab.timeline.playhead, 1);
         assert!(tab.cue().is_none());
         // Playback is still heard.
         tab.play_stop(30);
         assert!(tab.cue().is_some());
-    }
-
-    #[test]
-    fn zooming_keeps_the_anchor_still() {
-        let mut tab = AudioTab {
-            zoom: 10.0,
-            scroll: 200.0,
-            view: 600.0,
-            ..AudioTab::default()
-        };
-        // The frame 100 points into the view is frame 30.
-        tab.zoom_to(20.0, 100.0);
-        assert_eq!(tab.zoom, 20.0);
-        assert_eq!(tab.scroll_to, Some(500.0));
-        assert_eq!((100.0 + tab.scroll) / tab.zoom, 30.0);
-        // Zooming is kept to its range, and never scrolls before the start.
-        tab.zoom_to(1000.0, 0.0);
-        assert_eq!(tab.zoom, *ZOOMS.end());
-        tab.zoom_to(0.1, 0.0);
-        assert_eq!(tab.zoom, *ZOOMS.start());
-        assert!(tab.scroll >= 0.0);
-    }
-
-    #[test]
-    fn fitting_shows_the_whole_shot() {
-        let mut tab = AudioTab {
-            view: 1000.0,
-            scroll: 300.0,
-            ..AudioTab::default()
-        };
-        tab.fit(Span {
-            planned: 50,
-            ..span(40)
-        });
-        assert!(50.0 * tab.zoom <= 1000.0);
-        assert!(50.0 * tab.zoom > 900.0);
-        assert_eq!(tab.scroll_to, Some(0.0));
-    }
-
-    #[test]
-    fn playback_turns_pages_to_follow_the_playhead() {
-        let mut tab = AudioTab {
-            zoom: 10.0,
-            view: 1000.0,
-            playing: Some((0, Instant::now())),
-            ..AudioTab::default()
-        };
-        tab.playhead = 50;
-        assert_eq!(tab.follow(), None);
-        // Past 85% of the view, the playhead goes to 10% of it.
-        tab.playhead = 85;
-        assert_eq!(tab.follow(), Some(750.0));
-        // Scrolled away from it, the view comes back.
-        tab.scroll = 3000.0;
-        tab.playhead = 10;
-        assert_eq!(tab.follow(), Some(0.0));
-    }
-
-    #[test]
-    fn keys_bring_the_playhead_into_view() {
-        let mut tab = AudioTab {
-            zoom: 10.0,
-            view: 1000.0,
-            playhead: 200,
-            ..AudioTab::default()
-        };
-        // Not asked to, the view stays.
-        assert_eq!(tab.follow(), None);
-        tab.reveal = true;
-        assert_eq!(tab.follow(), Some(2010.0 + REVEAL_MARGIN - 1000.0));
-        assert!(!tab.reveal);
-        tab.playhead = 5;
-        tab.reveal = true;
-        assert_eq!(tab.follow(), None);
     }
 
     fn with_clip(volume: u16) -> ShotAudio {
@@ -2831,23 +2344,5 @@ mod tests {
         );
         // A picture not read yet is taken as wide.
         assert_eq!(preview_size(320.0, f32::NAN, 400.0).y, 180.0);
-    }
-
-    #[test]
-    fn lane_heights_are_saved_whole_and_in_range() {
-        assert_eq!(lane_height_of(80.4), 80);
-        assert_eq!(lane_height_of(1.0), *LANE_HEIGHTS.start());
-        assert_eq!(lane_height_of(9000.0), *LANE_HEIGHTS.end());
-    }
-
-    #[test]
-    fn ruler_labels_stay_apart() {
-        assert_eq!(labeled_seconds(24, 12.0), 1);
-        assert_eq!(labeled_seconds(12, 2.0), 2);
-        assert_eq!(labeled_seconds(24, 0.1), 30);
-        assert_eq!(numbered_frames(48.0), Some(1));
-        assert_eq!(numbered_frames(12.0), Some(2));
-        assert_eq!(numbered_frames(5.0), Some(5));
-        assert_eq!(numbered_frames(2.0), None);
     }
 }

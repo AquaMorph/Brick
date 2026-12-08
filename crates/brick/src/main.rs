@@ -30,6 +30,7 @@ mod help;
 mod icon;
 mod images;
 mod keymap;
+mod lane_timeline;
 mod lighting;
 mod lockup;
 mod markdown;

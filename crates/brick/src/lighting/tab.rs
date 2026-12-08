@@ -8,22 +8,22 @@
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
-use std::time::Instant;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke,
-    TextStyle, Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
-use crate::animation::{
-    BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame, until_next,
-};
-use crate::audio_tab::{flag, labeled_seconds, numbered_frames, preview_size};
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
+use crate::audio_tab::preview_size;
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, panel_frame};
 use crate::keymap::{self, Command, Group};
+use crate::lane_timeline::{
+    self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
+    transport_buttons,
+};
 use crate::project::{
     Abilities, Color, Fade, Key, Light, Look, MAX_INTENSITY, Output, Project, ShotId, ShotKey,
     ShotLighting,
@@ -36,9 +36,6 @@ use super::look::{
     FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, fade_editor, fade_label, format_intensity,
     glow_swatch, hue_of, look_fields, look_summary, paint_swatch,
 };
-
-/// Height of the ruler over the lanes, as the Audio tab's.
-const RULER_HEIGHT: f32 = 34.0;
 
 /// The heights a light's lane can take, room for its header's name and
 /// look at the least (LT8).
@@ -58,10 +55,6 @@ const LANE_PADDING: f32 = 9.0;
 /// and look at the playhead, pinned as the lanes scroll across.
 const HEADER_WIDTH: f32 = 196.0;
 
-/// The points a frame can take on the timeline, and the default.
-const ZOOMS: RangeInclusive<f32> = 2.0..=48.0;
-const DEFAULT_ZOOM: f32 = 12.0;
-
 /// The widths the details at the right can take (LT8).
 pub const DETAILS_WIDTHS: RangeInclusive<u16> = 300..=720;
 
@@ -73,18 +66,6 @@ const KEY_SIZE: f32 = 6.0;
 
 /// The frames a key can be on.
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
-
-/// Room kept between the playhead and the edge of the view when a key moves
-/// it out of sight.
-const REVEAL_MARGIN: f32 = 48.0;
-
-/// While playing, once the playhead passes this part of the view's width,
-/// the view turns a page to put it at [`FOLLOW_START`].
-const FOLLOW_EDGE: f32 = 0.85;
-const FOLLOW_START: f32 = 0.1;
-
-/// Width of the play button, wider than the other transport buttons.
-const PLAY_WIDTH: f32 = 40.0;
 
 /// The first line of keys copied as text, so only keys are pasted (LT15).
 const CLIPBOARD_HEADER: &str = "# Brick lighting keys";
@@ -283,12 +264,9 @@ struct LaneOutput {
 pub struct LightingTab {
     /// The shot everything below belongs to.
     shot: Option<ShotKey>,
-    /// The timeline position, from 0, the playhead is on.
-    playhead: usize,
-    /// The position playback started from and when (LT9).
-    playing: Option<(usize, Instant)>,
-    /// How many frames playback runs for.
-    play_frames: usize,
+    /// The playhead, playback, and how the timeline is zoomed and scrolled
+    /// (LT5, LT9).
+    timeline: LaneTimeline,
     /// The light selected, by id, whose details show.
     selected: Option<u32>,
     /// The selected light's key whose details show, by its frame. Always
@@ -296,8 +274,6 @@ pub struct LightingTab {
     key: Option<u32>,
     /// Every key selected, of any light (LT13).
     picked: BTreeSet<KeyId>,
-    /// Points a frame takes on the timeline.
-    zoom: f32,
     /// The height of the lanes, as remembered or being dragged to.
     lane_height: f32,
     /// The height the lanes are being dragged to, until let go (LT8).
@@ -309,15 +285,6 @@ pub struct LightingTab {
     copied: Option<String>,
     /// Clipboard commands not carried out yet.
     clips: Vec<Clip>,
-    /// How far the timeline is scrolled across, and how wide its view is,
-    /// as last drawn.
-    scroll: f32,
-    view: f32,
-    /// Where to scroll the timeline across to when it is next drawn.
-    scroll_to: Option<f32>,
-    /// Whether to bring the playhead into view when the timeline is next
-    /// drawn.
-    reveal: bool,
     commands: Vec<Command>,
     history: History,
     /// The shot's keys as the tab last left them, to notice what changed
@@ -342,13 +309,10 @@ impl Default for LightingTab {
     fn default() -> Self {
         Self {
             shot: None,
-            playhead: 0,
-            playing: None,
-            play_frames: 0,
+            timeline: LaneTimeline::new(HEADER_WIDTH),
             selected: None,
             key: None,
             picked: BTreeSet::new(),
-            zoom: DEFAULT_ZOOM,
             lane_height: f32::from(Remembered::default().lane_height),
             resizing: None,
             drag: None,
@@ -356,10 +320,6 @@ impl Default for LightingTab {
             held: Vec::new(),
             copied: None,
             clips: Vec::new(),
-            scroll: 0.0,
-            view: 0.0,
-            scroll_to: None,
-            reveal: false,
             commands: Vec::new(),
             history: History::default(),
             known: None,
@@ -508,7 +468,7 @@ impl LightingTab {
     /// Stops playback, a drag, and a box, for example when another tab is
     /// shown.
     pub fn stop(&mut self) {
-        self.playing = None;
+        self.timeline.playing = None;
         self.commands.clear();
         self.clips.clear();
         self.drag = None;
@@ -526,7 +486,7 @@ impl LightingTab {
         if !self.follow {
             return None;
         }
-        let frame = u32::try_from(self.playhead + 1).unwrap_or(u32::MAX);
+        let frame = u32::try_from(self.timeline.playhead + 1).unwrap_or(u32::MAX);
         Some((frame, self.shown.as_ref()?))
     }
 
@@ -585,7 +545,7 @@ impl LightingTab {
 
     /// The frame, one based, the playhead is on.
     fn playhead_frame(&self) -> u32 {
-        u32::try_from(self.playhead + 1).unwrap_or(1)
+        u32::try_from(self.timeline.playhead + 1).unwrap_or(1)
     }
 
     /// Holds `key` as `light`'s key now on `frame` until it is let go,
@@ -662,7 +622,7 @@ impl LightingTab {
         if self.shot != Some(shot_key) {
             *self = Self {
                 shot: Some(shot_key),
-                zoom: self.zoom,
+                timeline: self.timeline.fresh(),
                 follow: self.follow,
                 dialog: self.dialog.take(),
                 copied: self.copied.take(),
@@ -676,7 +636,7 @@ impl LightingTab {
         if !ui.input(|i| i.pointer.any_down())
             && let Some(height) = self.resizing.take()
         {
-            remembered.lane_height = lane_height_of(height);
+            remembered.lane_height = lane_height_of(height, LANE_HEIGHTS);
         }
         self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
         self.catch_up(project, id);
@@ -734,7 +694,7 @@ impl LightingTab {
             self.edit_selected(command, project, &lighting, &mut changes);
         }
         self.clipboard(ui.ctx(), project, &lighting, &mut changes);
-        self.advance(ui.ctx(), fps);
+        self.timeline.advance(ui.ctx(), fps);
 
         egui::Panel::top("lighting_toolbar")
             .frame(
@@ -963,8 +923,8 @@ impl LightingTab {
         // Select the key that changed, when it is still there.
         if let Some((light, frame)) = changed_key(from, to) {
             self.select_only(light, frame);
-            self.playhead = frame as usize - 1;
-            self.reveal = true;
+            self.timeline.playhead = frame as usize - 1;
+            self.timeline.reveal = true;
         }
         self.known = Some(to.clone());
         if forward {
@@ -979,19 +939,20 @@ impl LightingTab {
     fn run(&mut self, command: Command, span: Span) {
         let end = span.end();
         let to = match command {
-            Command::PlayLighting => return self.play_stop(end),
-            Command::LightingFirst if self.playing.is_some() => return self.play_from(0, end),
+            Command::PlayLighting => return self.timeline.play_stop(end),
+            Command::LightingFirst if self.timeline.playing.is_some() => {
+                self.timeline.play_from(0, end);
+                return;
+            }
             Command::LightingFirst => 0,
-            Command::LightingPrevious => self.playhead.saturating_sub(1),
+            Command::LightingPrevious => self.timeline.playhead.saturating_sub(1),
             Command::LightingNext => {
-                (self.playhead + 1).min(end.saturating_sub(1).max(self.playhead))
+                (self.timeline.playhead + 1).min(end.saturating_sub(1).max(self.timeline.playhead))
             }
             Command::LightingLast => end.saturating_sub(1),
             _ => return,
         };
-        self.playing = None;
-        self.playhead = to;
-        self.reveal = true;
+        self.timeline.go_to(to);
     }
 
     /// Runs a shortcut on the selection: adding a key for the selected
@@ -1073,9 +1034,7 @@ impl LightingTab {
         let Some(to) = self.key_beyond(lighting, next) else {
             return;
         };
-        self.playing = None;
-        self.playhead = to as usize - 1;
-        self.reveal = true;
+        self.timeline.go_to(to as usize - 1);
         if let Some(light) = self.selected
             && lighting.key(light, to).is_some()
         {
@@ -1211,7 +1170,7 @@ impl LightingTab {
     /// A key for `light` at the playhead, looking as the light does there,
     /// so adding it changes nothing until it is changed (LT7).
     fn new_key(&self, light: &Light, lighting: &ShotLighting) -> Change {
-        let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
+        let frame = u32::try_from(self.timeline.playhead + 1).unwrap_or(1);
         let look = lighting
             .look(light.id, frame)
             .unwrap_or_else(|| light.first_look());
@@ -1228,107 +1187,6 @@ impl LightingTab {
         }
     }
 
-    /// Plays from the playhead to the end of the shot, or stops. From the
-    /// last frame, or past it, it starts over from the first (LT9).
-    fn play_stop(&mut self, end: usize) {
-        if self.playing.take().is_some() {
-            return;
-        }
-        let from = if self.playhead + 1 >= end {
-            0
-        } else {
-            self.playhead
-        };
-        self.play_from(from, end);
-        self.reveal = true;
-    }
-
-    fn play_from(&mut self, from: usize, end: usize) {
-        self.playhead = from;
-        self.playing = None;
-        if from < end {
-            self.play_frames = end - from;
-            self.playing = Some((from, Instant::now()));
-        }
-    }
-
-    /// Moves the playhead with playback, by the clock, and stops on the
-    /// last frame (LT9).
-    fn advance(&mut self, ctx: &egui::Context, fps: u32) {
-        let Some((from, started)) = self.playing else {
-            return;
-        };
-        let elapsed = started.elapsed();
-        let played = (elapsed.as_secs_f64() * f64::from(fps)).floor() as usize;
-        if played >= self.play_frames {
-            self.playing = None;
-            self.playhead = from + self.play_frames.saturating_sub(1);
-            return;
-        }
-        self.playhead = from + played;
-        ctx.request_repaint_after(until_next(elapsed, fps));
-    }
-
-    /// Sets how wide frames are, keeping the frame `anchor` points from the
-    /// left of the view where it is.
-    fn zoom_to(&mut self, zoom: f32, anchor: f32) {
-        let zoom = zoom.clamp(*ZOOMS.start(), *ZOOMS.end());
-        let frame = (anchor + self.scroll) / self.zoom;
-        self.zoom = zoom;
-        self.scroll = (frame * zoom - anchor).max(0.0);
-        self.scroll_to = Some(self.scroll);
-    }
-
-    /// Where a zoom from the toolbar keeps still: the playhead when it is in
-    /// sight, or else the middle of the view.
-    fn zoom_anchor(&self) -> f32 {
-        let head = (self.playhead as f32 + 0.5) * self.zoom - self.scroll;
-        if (0.0..=self.view).contains(&head) {
-            head
-        } else {
-            self.view / 2.0
-        }
-    }
-
-    /// Zooms so the whole shot fits the view, from its first frame.
-    fn fit(&mut self, span: Span) {
-        if self.view <= 0.0 {
-            return;
-        }
-        let frames = span.end().max(1) as f32;
-        self.zoom = (self.view * 0.97 / frames).clamp(*ZOOMS.start(), *ZOOMS.end());
-        self.scroll = 0.0;
-        self.scroll_to = Some(0.0);
-    }
-
-    /// Where the timeline has to scroll across to for the playhead: a page
-    /// on while playing once it nears the right of the view, or just into
-    /// view after a key moved it.
-    fn follow_playhead(&mut self) -> Option<f32> {
-        let reveal = std::mem::take(&mut self.reveal);
-        if self.view <= 0.0 {
-            return None;
-        }
-        let left = self.playhead as f32 * self.zoom;
-        let right = left + self.zoom;
-        let (start, end) = (self.scroll, self.scroll + self.view);
-        if self.playing.is_some() {
-            (left < start || right > start + self.view * FOLLOW_EDGE)
-                .then(|| (left - self.view * FOLLOW_START).max(0.0))
-        } else if reveal {
-            let margin = REVEAL_MARGIN.min(self.view / 4.0);
-            if left < start + margin {
-                Some((left - margin).max(0.0))
-            } else if right > end - margin {
-                Some(right + margin - self.view)
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    }
-
     /// Moves the playhead where `response` is pressed or dragged on the
     /// timeline. Pressing stops playback (LT9).
     fn scrub_with(&mut self, response: &egui::Response, left: f32) {
@@ -1338,8 +1196,8 @@ impl LightingTab {
         let Some(pointer) = response.interact_pointer_pos() else {
             return;
         };
-        self.playing = None;
-        self.playhead = ((pointer.x - left) / self.zoom).max(0.0).floor() as usize;
+        self.timeline.playing = None;
+        self.timeline.playhead = self.timeline.index_at(pointer.x, left);
     }
 
     /// Adding a light, adding a key, the fade of the selected keys, and the
@@ -1397,36 +1255,7 @@ impl LightingTab {
                 ui.label(dim(t!("lighting-keys-selected", count = count)));
             }
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(span.end() > 0, ToolButton::text(t!("audio-fit")))
-                    .on_hover_text(t!("audio-fit-hint"))
-                    .clicked()
-                {
-                    self.fit(span);
-                }
-                ui.add_space(8.0);
-                ui.spacing_mut().slider_width = 140.0;
-                let before = self.zoom;
-                let anchor = self.zoom_anchor();
-                let slider = egui::Slider::new(&mut self.zoom, ZOOMS)
-                    .show_value(false)
-                    .trailing_fill(true);
-                let mut response = ui
-                    .add(slider)
-                    .interact(Sense::click())
-                    .on_hover_text(t!("audio-zoom-hint"));
-                if response.double_clicked() {
-                    self.zoom = DEFAULT_ZOOM;
-                    response.mark_changed();
-                }
-                if self.zoom != before {
-                    let zoom = self.zoom;
-                    self.zoom = before;
-                    self.zoom_to(zoom, anchor);
-                }
-                ui.label(dim(t!("audio-zoom")));
-            });
+            self.timeline.zoom_controls(ui, span.end());
         });
     }
 
@@ -1455,139 +1284,63 @@ impl LightingTab {
         lighting: &ShotLighting,
         remembered: &mut Remembered,
     ) {
-        let bar = ui.max_rect();
-        let readout_end = readout(ui.painter(), bar, fps, self.playhead, READOUT_SIZE);
-        let end = span.end();
-        let position = if end > 0 {
-            t!("audio-position", frame = self.playhead + 1, frames = end)
-        } else {
-            t!("audio-frame", frame = self.playhead + 1)
-        };
-        // As wide as the longest position the shot can have, so the
-        // controls beside it never move as the playhead does.
-        let widest = t!("audio-position", frame = end.max(1), frames = end.max(1));
-        let width = ui
-            .painter()
-            .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
-            .size()
-            .x;
-        let label = Rect::from_min_size(
-            Pos2::new(readout_end + 12.0, bar.top()),
-            Vec2::new(width, bar.height()),
+        let playhead = self.timeline.playhead;
+        lane_timeline::transport_bar(
+            ui,
+            self,
+            "lighting_transport_layout",
+            fps,
+            playhead,
+            span.end(),
+            |tab, ui| {
+                let undo = (Command::LightingUndo, !tab.history.undo.is_empty());
+                let redo = (Command::LightingRedo, !tab.history.redo.is_empty());
+                tab.commands.extend(history_buttons(ui, undo, redo));
+                ui.add_space(12.0);
+                let hint = if remembered.follow {
+                    t!("lighting-follow-on-hint")
+                } else {
+                    t!("lighting-follow-off-hint")
+                };
+                let button = ToolButton::icon_text(Icon::FilmLight, t!("lighting-follow"))
+                    .toggle(remembered.follow);
+                if ui.add(button).on_hover_text(hint).clicked() {
+                    remembered.follow = !remembered.follow;
+                    tab.follow = remembered.follow;
+                }
+            },
+            |tab, ui| tab.transport(ui, span, lighting),
         );
-        ui.put(label, egui::Label::new(dim(position)).selectable(false));
-
-        let right_start = ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .max_rect(bar)
-                    .layout(Layout::right_to_left(Align::Center)),
-                |ui| {
-                    self.history_buttons(ui);
-                    ui.add_space(12.0);
-                    let (name, hint) = if remembered.follow {
-                        (t!("lighting-follow"), t!("lighting-follow-on-hint"))
-                    } else {
-                        (t!("lighting-follow"), t!("lighting-follow-off-hint"))
-                    };
-                    let button =
-                        ToolButton::icon_text(Icon::FilmLight, name).toggle(remembered.follow);
-                    if ui.add(button).on_hover_text(hint).clicked() {
-                        remembered.follow = !remembered.follow;
-                        self.follow = remembered.follow;
-                    }
-                },
-            )
-            .response
-            .rect
-            .left();
-
-        // The play button sits in the center of the window, as on the
-        // Animation tab, kept clear of the groups beside it where the window
-        // is narrow. Where it is in its group and how wide the group is are
-        // measured as they are drawn and used from the next frame on.
-        let layout_id = egui::Id::unique("lighting_transport_layout");
-        let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
-        let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
-        let center = ui.ctx().content_rect().center().x;
-        let left = (center - play_offset)
-            .min(right_start - BAR_GROUP_GAP - group_width)
-            .max(label.right() + BAR_GROUP_GAP);
-        let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
-        let inner = ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(controls)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| self.transport(ui, span, lighting),
-        );
-        let group = inner.response.rect;
-        let used = (inner.inner - group.left(), group.width());
-        match measured {
-            None => ui.ctx().request_discard("center the lighting play button"),
-            Some((offset, width))
-                if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
-            {
-                ui.ctx().request_repaint();
-            }
-            Some(_) => {}
-        }
-        ui.data_mut(|d| d.insert_temp(layout_id, used));
-    }
-
-    /// Undo and redo, at the right of the transport bar (LT10). The right
-    /// to left layout puts redo first.
-    fn history_buttons(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (icon, label, command, enabled) in [
-            (
-                Icon::Redo,
-                t!("audio-redo"),
-                Command::LightingRedo,
-                !self.history.redo.is_empty(),
-            ),
-            (
-                Icon::Undo,
-                t!("audio-undo"),
-                Command::LightingUndo,
-                !self.history.undo.is_empty(),
-            ),
-        ] {
-            let hint = keymap::hint(ui.ctx(), command, label.clone());
-            if ui
-                .add_enabled(enabled, ToolButton::icon(icon, label))
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.commands.push(command);
-                ui.ctx().request_repaint();
-            }
-        }
     }
 
     /// The buttons going to the first frame, the previous key, a frame back,
     /// playing, a frame on, the next key, and to the end (LT9). Returns
     /// where the play button's center is.
     fn transport(&mut self, ui: &mut egui::Ui, span: Span, lighting: &ShotLighting) -> f32 {
-        let playing = self.playing.is_some();
+        let playing = self.timeline.playing.is_some();
         let end = span.end();
-        let buttons = [
+        let moves = end > 0 || self.timeline.playhead > 0;
+        let buttons: [TransportButton; 7] = [
             (
                 Icon::First,
                 t!("shortcut-first-frame"),
                 t!("audio-first-hint"),
                 Command::LightingFirst,
+                moves,
             ),
             (
                 Icon::PreviousKey,
                 t!("shortcut-lighting-previous-key"),
                 t!("lighting-previous-key-hint"),
                 Command::LightingPreviousKey,
+                self.key_beyond(lighting, false).is_some(),
             ),
             (
                 Icon::Previous,
                 t!("shortcut-previous-frame"),
                 t!("lighting-previous-hint"),
                 Command::LightingPrevious,
+                moves,
             ),
             if playing {
                 (
@@ -1595,6 +1348,7 @@ impl LightingTab {
                     t!("audio-stop"),
                     t!("audio-stop-hint"),
                     Command::PlayLighting,
+                    true,
                 )
             } else {
                 (
@@ -1602,6 +1356,7 @@ impl LightingTab {
                     t!("audio-play"),
                     t!("lighting-play-hint"),
                     Command::PlayLighting,
+                    end > 0,
                 )
             },
             (
@@ -1609,49 +1364,29 @@ impl LightingTab {
                 t!("shortcut-next-frame"),
                 t!("lighting-next-hint"),
                 Command::LightingNext,
+                moves,
             ),
             (
                 Icon::NextKey,
                 t!("shortcut-lighting-next-key"),
                 t!("lighting-next-key-hint"),
                 Command::LightingNextKey,
+                self.key_beyond(lighting, true).is_some(),
             ),
             (
                 Icon::Last,
                 t!("shortcut-lighting-last"),
                 t!("lighting-last-hint"),
                 Command::LightingLast,
+                end > 0,
             ),
         ];
-        let mut play_center = ui.cursor().left();
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (icon, name, hint, command) in buttons {
-            let play = command == Command::PlayLighting;
-            let button = ToolButton::icon(icon, name).min_width(if play {
-                PLAY_WIDTH
-            } else {
-                BUTTON_HEIGHT
-            });
-            let enabled = match command {
-                Command::PlayLighting => playing || end > 0,
-                Command::LightingLast => end > 0,
-                Command::LightingPreviousKey => self.key_beyond(lighting, false).is_some(),
-                Command::LightingNextKey => self.key_beyond(lighting, true).is_some(),
-                _ => end > 0 || self.playhead > 0,
-            };
-            let hint = keymap::hint(ui.ctx(), command, hint);
-            let response = ui.add_enabled(enabled, button).on_hover_text(hint);
-            if play {
-                play_center = response.rect.center().x;
-            }
-            if response.clicked() {
-                match command {
-                    Command::LightingPreviousKey => self.go_to_key(lighting, false),
-                    Command::LightingNextKey => self.go_to_key(lighting, true),
-                    _ => self.run(command, span),
-                }
-                ui.ctx().request_repaint();
-            }
+        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayLighting);
+        match clicked {
+            Some(Command::LightingPreviousKey) => self.go_to_key(lighting, false),
+            Some(Command::LightingNextKey) => self.go_to_key(lighting, true),
+            Some(command) => self.run(command, span),
+            None => {}
         }
         play_center
     }
@@ -1747,7 +1482,7 @@ impl LightingTab {
         server: &HomeAssistantSettings,
         changes: &mut Vec<Change>,
     ) {
-        let frame = u32::try_from(self.playhead + 1).unwrap_or(1);
+        let frame = u32::try_from(self.timeline.playhead + 1).unwrap_or(1);
         let look = lighting.look(light.id, frame).or(light.rest);
         let buttons = 3.0 * BUTTON_HEIGHT + 2.0 * ui.spacing().item_spacing.x;
         ui.horizontal_top(|ui| {
@@ -2128,41 +1863,15 @@ impl LightingTab {
         span: Span,
         changes: &mut Vec<Change>,
     ) {
-        let fps_frames = fps.max(1) as usize;
-        let reach = span.end().max(self.playhead + 1).max(10 * fps_frames) + 2 * fps_frames;
-        // Pinching, or scrolling with Ctrl (Cmd on macOS) held, zooms around
-        // the pointer.
-        let view = ui.max_rect();
-        if ui.rect_contains_pointer(view) {
-            let delta = ui.input(|i| i.zoom_delta());
-            if delta != 1.0
-                && let Some(pointer) = ui.ctx().pointer_hover_pos()
-            {
-                self.zoom_to(self.zoom * delta, pointer.x - view.left() - HEADER_WIDTH);
-            }
-        }
-        let zoom = self.zoom;
+        let reach = self.timeline.reach(span.end(), fps);
+        let scroll = self.timeline.scroll_area(ui);
         let lights = project.lights();
         let height = RULER_HEIGHT + LANE_GAP + lights.len() as f32 * (self.lane_height + LANE_GAP);
-        let width = HEADER_WIDTH + reach as f32 * zoom;
-
-        theme::scroll_bars(ui);
-        let mut scroll = egui::ScrollArea::both()
-            .auto_shrink([false, false])
-            .scroll_source(egui::scroll_area::ScrollSource {
-                drag: egui::scroll_area::DragScroll::Never,
-                ..Default::default()
-            });
-        let follow = self.follow_playhead();
-        if let Some(offset) = self.scroll_to.take().or(follow) {
-            scroll = scroll.horizontal_scroll_offset(offset);
-        }
+        let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             let left = area.left() + HEADER_WIDTH;
-            let x = |index: f64| left + index as f32 * zoom;
             let clip = ui.clip_rect();
-            let headers = clip.left() + HEADER_WIDTH;
             let below = Rect::from_min_max(Pos2::new(left, area.top() + RULER_HEIGHT), area.max);
 
             let lanes_top = below.top() + LANE_GAP;
@@ -2183,52 +1892,12 @@ impl LightingTab {
             self.drag_keys(ui, project, saved, changes);
             self.drag_marquee(ui, &marks);
 
-            // Where the take's frames end and the planned length, from the
-            // X-sheet (AT23).
-            let painter = ui.painter_at(area);
-            for (frames, label) in [
-                (span.take, t!("audio-take-end", count = span.take)),
-                (span.planned, t!("audio-planned-end", count = span.planned)),
-            ] {
-                if frames == 0 {
-                    continue;
-                }
-                let at = x(frames as f64);
-                painter.vline(at, below.y_range(), Stroke::new(1.0, theme::text_dim()));
-                painter.text(
-                    Pos2::new(at + 4.0, area.bottom() - 4.0),
-                    Align2::LEFT_BOTTOM,
-                    label,
-                    FontId::proportional(11.0),
-                    theme::text_dim(),
-                );
-            }
-            // The frame under the pointer, to see where a click goes.
-            let hovered = ui
-                .ctx()
-                .pointer_hover_pos()
-                .filter(|p| clip.contains(*p) && p.x >= headers && ui.rect_contains_pointer(clip))
-                .filter(|_| self.drag.is_none() && self.marquee.is_none())
-                .map(|p| ((p.x - left) / zoom).max(0.0).floor() as usize)
-                .filter(|index| *index != self.playhead);
-            if let Some(index) = hovered {
-                painter.vline(
-                    x(index as f64 + 0.5),
-                    below.y_range(),
-                    Stroke::new(1.0, theme::text_dim().gamma_multiply(0.5)),
-                );
-            }
-            // The playhead's frame.
-            let head = Rect::from_x_y_ranges(
-                x(self.playhead as f64)..=x(self.playhead as f64 + 1.0),
-                below.y_range(),
-            );
-            painter.rect_filled(head, 0.0, theme::brick().gamma_multiply(0.18));
-            painter.vline(
-                head.center().x,
-                below.y_range(),
-                Stroke::new(1.5, theme::brick_hover()),
-            );
+            let hovered = self
+                .timeline
+                .hovered(ui, clip, left)
+                .filter(|_| self.drag.is_none() && self.marquee.is_none());
+            self.timeline
+                .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
             let ruler = Rect::from_min_size(
                 Pos2::new(left, area.top().max(clip.top())),
@@ -2237,8 +1906,7 @@ impl LightingTab {
             self.ruler(ui, ruler, fps, reach, left, hovered);
             self.headers(ui, lights, lighting, lanes_top, ruler);
         });
-        self.scroll = output.state.clamped_offset().x;
-        self.view = (output.inner_rect.width() - HEADER_WIDTH).max(0.0);
+        self.timeline.scrolled(&output);
     }
 
     /// The ruler, as the Audio tab's: seconds labeled as far apart as they
@@ -2259,72 +1927,8 @@ impl LightingTab {
             Sense::click_and_drag(),
         );
         self.scrub_with(&response, left);
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme::border()),
-        );
-        let zoom = self.zoom;
-        let clip = ui.clip_rect();
-        let fps = fps.max(1) as usize;
-        let first = ((clip.left() - left) / zoom).max(0.0) as usize;
-        let last = ((((clip.right() - left) / zoom).ceil().max(0.0)) as usize + 1).min(reach);
-        let seconds = labeled_seconds(fps, zoom);
-        let numbers = numbered_frames(zoom);
-        for frame in first..last {
-            let at = left + frame as f32 * zoom;
-            if frame.is_multiple_of(fps) {
-                let second = frame / fps;
-                let labeled = second.is_multiple_of(seconds);
-                let top = if labeled { rect.top() } else { rect.center().y };
-                painter.vline(at, top..=rect.bottom(), Stroke::new(1.0, theme::text_dim()));
-                if labeled {
-                    painter.text(
-                        Pos2::new(at + 4.0, rect.top() + 2.0),
-                        Align2::LEFT_TOP,
-                        t!("anim-ruler-seconds", seconds = second),
-                        FontId::proportional(11.0),
-                        theme::text(),
-                    );
-                }
-            } else if zoom >= 4.0 {
-                painter.vline(
-                    at,
-                    (rect.bottom() - 4.0)..=rect.bottom(),
-                    Stroke::new(1.0, theme::border()),
-                );
-            }
-            if numbers.is_some_and(|n| (frame + 1).is_multiple_of(n)) {
-                painter.text(
-                    Pos2::new(at + zoom / 2.0, rect.bottom() - 10.0),
-                    Align2::CENTER_CENTER,
-                    (frame + 1).to_string(),
-                    FontId::proportional(9.5),
-                    theme::text_dim(),
-                );
-            }
-        }
-        let center = |index: usize| left + (index as f32 + 0.5) * zoom;
-        if let Some(index) = hovered {
-            flag(
-                &painter,
-                rect,
-                center(index),
-                index,
-                theme::border(),
-                theme::text(),
-            );
-        }
-        flag(
-            &painter,
-            rect,
-            center(self.playhead),
-            self.playhead,
-            theme::brick(),
-            theme::on_brick(),
-        );
+        self.timeline
+            .paint_ruler(ui, rect, fps, reach, left, hovered);
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("lighting-ruler-hint"));
@@ -2347,7 +1951,7 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) -> LaneOutput {
         let mut out = LaneOutput::default();
-        let zoom = self.zoom;
+        let zoom = self.timeline.zoom;
         let clip = ui.clip_rect();
         let selected = self.selected == Some(light.id);
         let painter = ui.painter_at(lane);
@@ -2447,13 +2051,13 @@ impl LightingTab {
             if !adding {
                 self.deselect_keys();
             }
-            self.playing = None;
-            self.playhead = index_at(pointer.x);
+            self.timeline.playing = None;
+            self.timeline.playhead = index_at(pointer.x);
         }
         if background.double_clicked()
             && let Some(pointer) = background.interact_pointer_pos()
         {
-            self.playhead = index_at(pointer.x);
+            self.timeline.playhead = index_at(pointer.x);
             changes.push(self.new_key(light, lighting));
         }
         if background.drag_started()
@@ -2472,8 +2076,8 @@ impl LightingTab {
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.selected = Some(light.id);
-            self.playing = None;
-            self.playhead = index_at(pointer.x);
+            self.timeline.playing = None;
+            self.timeline.playhead = index_at(pointer.x);
         }
         background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
         background
@@ -2520,8 +2124,8 @@ impl LightingTab {
                 } else {
                     self.select_only(light.id, key.frame);
                 }
-                self.playing = None;
-                self.playhead = key.frame as usize - 1;
+                self.timeline.playing = None;
+                self.timeline.playhead = key.frame as usize - 1;
             }
             if response.drag_started()
                 && let Some(origin) = ui.input(|i| i.pointer.press_origin())
@@ -2608,7 +2212,10 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         if ui
-            .button(t!("lighting-add-key-here", frame = self.playhead + 1))
+            .button(t!(
+                "lighting-add-key-here",
+                frame = self.timeline.playhead + 1
+            ))
             .clicked()
         {
             changes.push(self.new_key(light, lighting));
@@ -2711,7 +2318,7 @@ impl LightingTab {
         saved: &ShotLighting,
         changes: &mut Vec<Change>,
     ) {
-        let zoom = self.zoom;
+        let zoom = self.timeline.zoom;
         let lane_height = self.lane_height;
         let Some(drag) = self.drag.as_mut() else {
             return;
@@ -3337,26 +2944,17 @@ fn badge(ui: &mut egui::Ui, text: &str) {
         });
 }
 
-/// A lane height dragged to, as saved: whole points within those offered.
-fn lane_height_of(height: f32) -> u16 {
-    // Clamped first, so the cast cannot overflow.
-    height.round().clamp(
-        f32::from(*LANE_HEIGHTS.start()),
-        f32::from(*LANE_HEIGHTS.end()),
-    ) as u16
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Color, Fixture, Preset};
 
-    #[test]
-    fn lane_heights_are_saved_whole_and_in_range() {
-        assert_eq!(lane_height_of(80.4), 80);
-        assert_eq!(lane_height_of(1.0), *LANE_HEIGHTS.start());
-        assert_eq!(lane_height_of(9000.0), *LANE_HEIGHTS.end());
+    /// A timeline with the playhead on `playhead`.
+    fn at(playhead: usize) -> LaneTimeline {
+        let mut timeline = LaneTimeline::new(HEADER_WIDTH);
+        timeline.playhead = playhead;
+        timeline
     }
+    use crate::project::{Color, Fixture, Preset};
 
     fn key(frame: u32, intensity: f32) -> Key {
         Key {
@@ -3482,7 +3080,7 @@ mod tests {
         assert_eq!(on_three(&project), Some(80.0));
         // The key that changed is selected, at the playhead.
         assert_eq!((tab.selected, tab.key), (Some(light), Some(3)));
-        assert_eq!(tab.playhead, 2);
+        assert_eq!(tab.timeline.playhead, 2);
         // And undone again after the redo.
         frame(&mut tab, &mut project, &[Command::LightingUndo]);
         assert_eq!(on_three(&project), Some(40.0));
@@ -3549,7 +3147,7 @@ mod tests {
 
         let (_dir, project) = project_with_lights(2);
         let mut tab = LightingTab {
-            playhead: 19,
+            timeline: at(19),
             ..LightingTab::default()
         };
         let mut changes = Vec::new();
@@ -3574,7 +3172,7 @@ mod tests {
             },
         )]);
         tab.selected = Some(2);
-        tab.playhead = 0;
+        tab.timeline.playhead = 0;
         let mut changes = Vec::new();
         tab.paste(&one, &project, &mut changes);
         let Change::Keys { put, .. } = &changes[0] else {
@@ -3591,7 +3189,7 @@ mod tests {
         lighting.set_key(1, key(1, 0.0));
         lighting.set_key(1, key(11, 100.0));
         let tab = LightingTab {
-            playhead: 5,
+            timeline: at(5),
             ..LightingTab::default()
         };
         let Change::Key { key, from, .. } = tab.new_key(&light(1), &lighting) else {
@@ -3615,18 +3213,18 @@ mod tests {
             planned: 0,
         };
         let mut tab = LightingTab {
-            playhead: 4,
+            timeline: at(4),
             ..LightingTab::default()
         };
         tab.run(Command::PlayLighting, span);
-        assert_eq!(tab.playing.map(|(from, _)| from), Some(4));
-        assert_eq!(tab.play_frames, 26);
+        assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(4));
+        assert_eq!(tab.timeline.play_frames, 26);
         tab.run(Command::PlayLighting, span);
-        assert!(tab.playing.is_none());
+        assert!(tab.timeline.playing.is_none());
         tab.run(Command::LightingLast, span);
-        assert_eq!(tab.playhead, 29);
+        assert_eq!(tab.timeline.playhead, 29);
         tab.run(Command::PlayLighting, span);
-        assert_eq!(tab.playing.map(|(from, _)| from), Some(0));
+        assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(0));
     }
 
     #[test]
@@ -3677,17 +3275,17 @@ mod tests {
         lighting.set_key(2, key(6, 10.0));
         let mut tab = LightingTab::default();
         tab.go_to_key(&lighting, true);
-        assert_eq!(tab.playhead, 3);
+        assert_eq!(tab.timeline.playhead, 3);
         tab.go_to_key(&lighting, true);
-        assert_eq!(tab.playhead, 5, "any light's without one selected");
+        assert_eq!(tab.timeline.playhead, 5, "any light's without one selected");
         tab.selected = Some(1);
         tab.go_to_key(&lighting, true);
-        assert_eq!(tab.playhead, 8);
+        assert_eq!(tab.timeline.playhead, 8);
         assert_eq!(tab.picked, BTreeSet::from([(1, 9)]));
         tab.go_to_key(&lighting, true);
-        assert_eq!(tab.playhead, 8, "no key after the last");
+        assert_eq!(tab.timeline.playhead, 8, "no key after the last");
         tab.go_to_key(&lighting, false);
-        assert_eq!(tab.playhead, 3);
+        assert_eq!(tab.timeline.playhead, 3);
     }
 
     #[test]
@@ -3738,7 +3336,7 @@ mod tests {
         }
         let mut tab = LightingTab {
             selected: Some(1),
-            playhead: 13,
+            timeline: at(13),
             ..LightingTab::default()
         };
         let froms = |tab: &LightingTab| -> Vec<u32> {
@@ -3826,7 +3424,7 @@ mod tests {
     #[test]
     fn the_lights_follow_only_while_asked() {
         let mut tab = LightingTab {
-            playhead: 9,
+            timeline: at(9),
             shown: Some(ShotLighting::default()),
             ..LightingTab::default()
         };

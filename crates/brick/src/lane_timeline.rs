@@ -1,0 +1,701 @@
+//! The timeline the Audio and Lighting tabs share: a ruler over lanes that
+//! scroll across, a playhead moved by playback at the project frame rate,
+//! zooming with a slider, by pinching, or by scrolling with Ctrl (Cmd on
+//! macOS) held, and a transport bar with its play button in the center of
+//! the window (AU3, AU12, AU13, LT5, LT9). Each tab draws its own lanes and
+//! headers in it.
+
+use std::ops::RangeInclusive;
+use std::time::Instant;
+
+use eframe::egui::{
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke, TextStyle, Vec2,
+};
+
+use crate::animation::{BAR_GROUP_GAP, READOUT_SIZE, readout, until_next};
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::direct::dim;
+use crate::keymap::{self, Command};
+use crate::theme;
+
+/// Height of the ruler over the lanes: the seconds in its upper half, the
+/// frames and the playhead's frame in its lower half.
+pub const RULER_HEIGHT: f32 = 34.0;
+
+/// The points a frame can take on the timeline, and the default.
+pub const ZOOMS: RangeInclusive<f32> = 2.0..=48.0;
+pub const DEFAULT_ZOOM: f32 = 12.0;
+
+/// Room kept between the playhead and the edge of the view when a key moves
+/// it out of sight (AU13).
+pub const REVEAL_MARGIN: f32 = 48.0;
+
+/// While playing, once the playhead passes this part of the view's width,
+/// the view turns a page to put it at [`FOLLOW_START`] (AU12).
+const FOLLOW_EDGE: f32 = 0.85;
+const FOLLOW_START: f32 = 0.1;
+
+/// Width of the play button, wider than the other transport buttons, as on
+/// the Animation tab.
+const PLAY_WIDTH: f32 = 40.0;
+
+/// Where the playhead is, playback, and how the timeline is zoomed and
+/// scrolled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneTimeline {
+    /// The timeline position, from 0, the playhead is on.
+    pub playhead: usize,
+    /// The position playback started from and when.
+    pub playing: Option<(usize, Instant)>,
+    /// How many frames playback runs for.
+    pub play_frames: usize,
+    /// Points a frame takes on the timeline.
+    pub zoom: f32,
+    /// How far the timeline is scrolled across, and how wide its view is,
+    /// as last drawn.
+    pub scroll: f32,
+    pub view: f32,
+    /// Where to scroll the timeline across to when it is next drawn.
+    pub scroll_to: Option<f32>,
+    /// Whether to bring the playhead into view when the timeline is next
+    /// drawn.
+    pub reveal: bool,
+    /// Width of the column at the left of the timeline heading each lane,
+    /// pinned as the lanes scroll across.
+    header_width: f32,
+}
+
+impl LaneTimeline {
+    pub fn new(header_width: f32) -> Self {
+        Self {
+            playhead: 0,
+            playing: None,
+            play_frames: 0,
+            zoom: DEFAULT_ZOOM,
+            scroll: 0.0,
+            view: 0.0,
+            scroll_to: None,
+            reveal: false,
+            header_width,
+        }
+    }
+
+    /// A timeline for another shot, zoomed as this one.
+    pub fn fresh(&self) -> Self {
+        Self {
+            zoom: self.zoom,
+            ..Self::new(self.header_width)
+        }
+    }
+
+    /// Moves the playhead to `to`, stopping playback, and brings it into
+    /// view.
+    pub fn go_to(&mut self, to: usize) {
+        self.playing = None;
+        self.playhead = to;
+        self.reveal = true;
+    }
+
+    /// Plays from the playhead to `end`, or stops. From the last frame, or
+    /// past it, it starts over from the first.
+    pub fn play_stop(&mut self, end: usize) {
+        if self.playing.take().is_some() {
+            return;
+        }
+        let from = if self.playhead + 1 >= end {
+            0
+        } else {
+            self.playhead
+        };
+        self.play_from(from, end);
+        self.reveal = true;
+    }
+
+    /// Plays from timeline position `from` to `end`, if there is anything
+    /// to play there. Returns whether it plays.
+    pub fn play_from(&mut self, from: usize, end: usize) -> bool {
+        self.playhead = from;
+        self.playing = None;
+        if from < end {
+            self.play_frames = end - from;
+            self.playing = Some((from, Instant::now()));
+        }
+        self.playing.is_some()
+    }
+
+    /// Moves the playhead with playback, by the clock, and stops on the
+    /// last frame.
+    pub fn advance(&mut self, ctx: &egui::Context, fps: u32) {
+        let Some((from, started)) = self.playing else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        let played = (elapsed.as_secs_f64() * f64::from(fps)).floor() as usize;
+        if played >= self.play_frames {
+            self.playing = None;
+            self.playhead = from + self.play_frames.saturating_sub(1);
+            return;
+        }
+        self.playhead = from + played;
+        ctx.request_repaint_after(until_next(elapsed, fps));
+    }
+
+    /// Sets how wide frames are, keeping the frame `anchor` points from the
+    /// left of the view where it is (AU13).
+    pub fn zoom_to(&mut self, zoom: f32, anchor: f32) {
+        let zoom = zoom.clamp(*ZOOMS.start(), *ZOOMS.end());
+        let frame = (anchor + self.scroll) / self.zoom;
+        self.zoom = zoom;
+        self.scroll = (frame * zoom - anchor).max(0.0);
+        self.scroll_to = Some(self.scroll);
+    }
+
+    /// Where on the view a zoom from the toolbar keeps still: the playhead
+    /// when it is in sight, or else the middle of the view.
+    fn zoom_anchor(&self) -> f32 {
+        let head = (self.playhead as f32 + 0.5) * self.zoom - self.scroll;
+        if (0.0..=self.view).contains(&head) {
+            head
+        } else {
+            self.view / 2.0
+        }
+    }
+
+    /// Zooms so `frames` fit the view, from the first frame (AU13).
+    pub fn fit(&mut self, frames: usize) {
+        if self.view <= 0.0 {
+            return;
+        }
+        let frames = frames.max(1) as f32;
+        self.zoom = (self.view * 0.97 / frames).clamp(*ZOOMS.start(), *ZOOMS.end());
+        self.scroll = 0.0;
+        self.scroll_to = Some(0.0);
+    }
+
+    /// Where the timeline has to scroll across to for the playhead: a page
+    /// on while playing once it nears the right of the view, or just into
+    /// view after a key moved it (AU12, AU13).
+    pub fn follow(&mut self) -> Option<f32> {
+        let reveal = std::mem::take(&mut self.reveal);
+        if self.view <= 0.0 {
+            return None;
+        }
+        let left = self.playhead as f32 * self.zoom;
+        let right = left + self.zoom;
+        let (start, end) = (self.scroll, self.scroll + self.view);
+        if self.playing.is_some() {
+            (left < start || right > start + self.view * FOLLOW_EDGE)
+                .then(|| (left - self.view * FOLLOW_START).max(0.0))
+        } else if reveal {
+            let margin = REVEAL_MARGIN.min(self.view / 4.0);
+            if left < start + margin {
+                Some((left - margin).max(0.0))
+            } else if right > end - margin {
+                Some(right + margin - self.view)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+
+    /// The timeline position at `x`, on a timeline starting at `left`.
+    pub fn index_at(&self, x: f32, left: f32) -> usize {
+        ((x - left) / self.zoom).max(0.0).floor() as usize
+    }
+
+    /// How many frames the timeline runs to: past the shot's `frames` and
+    /// the playhead, ten seconds at the least, and two seconds more to drop
+    /// things into.
+    pub fn reach(&self, frames: usize, fps: u32) -> usize {
+        let fps = fps.max(1) as usize;
+        frames.max(self.playhead + 1).max(10 * fps) + 2 * fps
+    }
+
+    /// The area the lanes scroll across in, zooming around the pointer
+    /// first where it is pinched or scrolled with Ctrl (Cmd on macOS)
+    /// held, and scrolled to where the playhead has to be seen. Shown with
+    /// [`Self::show`].
+    pub fn scroll_area(&mut self, ui: &mut egui::Ui) -> egui::ScrollArea {
+        let view = ui.max_rect();
+        if ui.rect_contains_pointer(view) {
+            let delta = ui.input(|i| i.zoom_delta());
+            if delta != 1.0
+                && let Some(pointer) = ui.ctx().pointer_hover_pos()
+            {
+                self.zoom_to(
+                    self.zoom * delta,
+                    pointer.x - view.left() - self.header_width,
+                );
+            }
+        }
+        theme::scroll_bars(ui);
+        let mut scroll = egui::ScrollArea::both()
+            .auto_shrink([false, false])
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            });
+        let follow = self.follow();
+        if let Some(offset) = self.scroll_to.take().or(follow) {
+            scroll = scroll.horizontal_scroll_offset(offset);
+        }
+        scroll
+    }
+
+    /// Notes how far the lanes were scrolled and how wide their view was.
+    pub fn scrolled<R>(&mut self, output: &egui::scroll_area::ScrollAreaOutput<R>) {
+        self.scroll = output.state.clamped_offset().x;
+        self.view = (output.inner_rect.width() - self.header_width).max(0.0);
+    }
+
+    /// The frame under the pointer, other than the playhead's, while it is
+    /// over the lanes' `clip` past the headers, to see where a click puts
+    /// the playhead.
+    pub fn hovered(&self, ui: &egui::Ui, clip: Rect, left: f32) -> Option<usize> {
+        let headers = clip.left() + self.header_width;
+        ui.ctx()
+            .pointer_hover_pos()
+            .filter(|p| clip.contains(*p) && p.x >= headers && ui.rect_contains_pointer(clip))
+            .map(|p| self.index_at(p.x, left))
+            .filter(|index| *index != self.playhead)
+    }
+
+    /// Draws over the lanes `below` the ruler: where the take's frames end
+    /// and the planned length of the X-sheet (AT23), labeled at the bottom
+    /// of `area`, a line on the frame under the pointer, and the playhead.
+    pub fn paint_marks(
+        &self,
+        ui: &egui::Ui,
+        area: Rect,
+        below: Rect,
+        left: f32,
+        (take, planned): (usize, usize),
+        hovered: Option<usize>,
+    ) {
+        let x = |index: f64| left + index as f32 * self.zoom;
+        let painter = ui.painter_at(area);
+        for (frames, label) in [
+            (take, t!("audio-take-end", count = take)),
+            (planned, t!("audio-planned-end", count = planned)),
+        ] {
+            if frames == 0 {
+                continue;
+            }
+            let at = x(frames as f64);
+            painter.vline(at, below.y_range(), Stroke::new(1.0, theme::text_dim()));
+            painter.text(
+                Pos2::new(at + 4.0, area.bottom() - 4.0),
+                Align2::LEFT_BOTTOM,
+                label,
+                FontId::proportional(11.0),
+                theme::text_dim(),
+            );
+        }
+        if let Some(index) = hovered {
+            painter.vline(
+                x(index as f64 + 0.5),
+                below.y_range(),
+                Stroke::new(1.0, theme::text_dim().gamma_multiply(0.5)),
+            );
+        }
+        let head = Rect::from_x_y_ranges(
+            x(self.playhead as f64)..=x(self.playhead as f64 + 1.0),
+            below.y_range(),
+        );
+        painter.rect_filled(head, 0.0, theme::brick().gamma_multiply(0.18));
+        painter.vline(
+            head.center().x,
+            below.y_range(),
+            Stroke::new(1.5, theme::brick_hover()),
+        );
+    }
+
+    /// Draws the ruler in `rect`: the seconds labeled as far apart as they
+    /// fit, a tick on every frame and their numbers where frames are wide
+    /// enough, the frame under the pointer, and the playhead's frame.
+    pub fn paint_ruler(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        fps: u32,
+        reach: usize,
+        left: f32,
+        hovered: Option<usize>,
+    ) {
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, theme::surface());
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, theme::border()),
+        );
+        let zoom = self.zoom;
+        let clip = ui.clip_rect();
+        let fps = fps.max(1) as usize;
+        let first = ((clip.left() - left) / zoom).max(0.0) as usize;
+        let last = ((((clip.right() - left) / zoom).ceil().max(0.0)) as usize + 1).min(reach);
+        let seconds = labeled_seconds(fps, zoom);
+        let numbers = numbered_frames(zoom);
+        for frame in first..last {
+            let at = left + frame as f32 * zoom;
+            if frame.is_multiple_of(fps) {
+                let second = frame / fps;
+                let labeled = second.is_multiple_of(seconds);
+                let top = if labeled { rect.top() } else { rect.center().y };
+                painter.vline(at, top..=rect.bottom(), Stroke::new(1.0, theme::text_dim()));
+                if labeled {
+                    painter.text(
+                        Pos2::new(at + 4.0, rect.top() + 2.0),
+                        Align2::LEFT_TOP,
+                        t!("anim-ruler-seconds", seconds = second),
+                        FontId::proportional(11.0),
+                        theme::text(),
+                    );
+                }
+            } else if zoom >= 4.0 {
+                painter.vline(
+                    at,
+                    (rect.bottom() - 4.0)..=rect.bottom(),
+                    Stroke::new(1.0, theme::border()),
+                );
+            }
+            if numbers.is_some_and(|n| (frame + 1).is_multiple_of(n)) {
+                painter.text(
+                    Pos2::new(at + zoom / 2.0, rect.bottom() - 10.0),
+                    Align2::CENTER_CENTER,
+                    (frame + 1).to_string(),
+                    FontId::proportional(9.5),
+                    theme::text_dim(),
+                );
+            }
+        }
+        let center = |index: usize| left + (index as f32 + 0.5) * zoom;
+        if let Some(index) = hovered {
+            flag(
+                &painter,
+                rect,
+                center(index),
+                index,
+                theme::border(),
+                theme::text(),
+            );
+        }
+        flag(
+            &painter,
+            rect,
+            center(self.playhead),
+            self.playhead,
+            theme::brick(),
+            theme::on_brick(),
+        );
+    }
+
+    /// The zoom slider, which a double click returns to its default, and a
+    /// Fit button zooming so `frames` fit the view, at the right of a
+    /// toolbar (AU3, AU13).
+    pub fn zoom_controls(&mut self, ui: &mut egui::Ui, frames: usize) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add_enabled(frames > 0, ToolButton::text(t!("audio-fit")))
+                .on_hover_text(t!("audio-fit-hint"))
+                .clicked()
+            {
+                self.fit(frames);
+            }
+            ui.add_space(8.0);
+            ui.spacing_mut().slider_width = 140.0;
+            let before = self.zoom;
+            let anchor = self.zoom_anchor();
+            let slider = egui::Slider::new(&mut self.zoom, ZOOMS)
+                .show_value(false)
+                .trailing_fill(true);
+            let mut response = ui
+                .add(slider)
+                .interact(Sense::click())
+                .on_hover_text(t!("audio-zoom-hint"));
+            if response.double_clicked() {
+                self.zoom = DEFAULT_ZOOM;
+                response.mark_changed();
+            }
+            if self.zoom != before {
+                let zoom = self.zoom;
+                self.zoom = before;
+                self.zoom_to(zoom, anchor);
+            }
+            ui.label(dim(t!("audio-zoom")));
+        });
+    }
+}
+
+/// The bar under the timeline, laid out as the Animation tab's transport
+/// bar (AT14): at its left the playhead's position as a timecode and as its
+/// frame of `end`, then the transport controls `tab` draws with `controls`,
+/// which returns where its play button's center is, put so that button
+/// sits in the center of the window, and what `tab` draws with `right` at
+/// the right, from right to left. `id` tells the bar apart from other tabs'.
+#[allow(clippy::too_many_arguments)]
+pub fn transport_bar<T>(
+    ui: &mut egui::Ui,
+    tab: &mut T,
+    id: &'static str,
+    fps: u32,
+    playhead: usize,
+    end: usize,
+    right: impl FnOnce(&mut T, &mut egui::Ui),
+    controls: impl FnOnce(&mut T, &mut egui::Ui) -> f32,
+) {
+    let bar = ui.max_rect();
+    let readout_end = readout(ui.painter(), bar, fps, playhead, READOUT_SIZE);
+    let position = if end > 0 {
+        t!("audio-position", frame = playhead + 1, frames = end)
+    } else {
+        t!("audio-frame", frame = playhead + 1)
+    };
+    // As wide as the longest position the shot can have, so the controls
+    // beside it never move as the playhead does.
+    let widest = t!("audio-position", frame = end.max(1), frames = end.max(1));
+    let width = ui
+        .painter()
+        .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
+        .size()
+        .x;
+    let label = Rect::from_min_size(
+        Pos2::new(readout_end + 12.0, bar.top()),
+        Vec2::new(width, bar.height()),
+    );
+    ui.put(label, egui::Label::new(dim(position)).selectable(false));
+
+    let right_start = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(bar)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| right(tab, ui),
+        )
+        .response
+        .rect
+        .left();
+
+    // The play button sits in the center of the window, as on the Animation
+    // tab, kept clear of the groups beside it where the window is narrow.
+    // Where it is in its group and how wide the group is are measured as
+    // they are drawn and used from the next frame on.
+    let layout_id = egui::Id::unique(id);
+    let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
+    let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
+    let center = ui.ctx().content_rect().center().x;
+    let left = (center - play_offset)
+        .min(right_start - BAR_GROUP_GAP - group_width)
+        .max(label.right() + BAR_GROUP_GAP);
+    let rect = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
+    let inner = ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| controls(tab, ui),
+    );
+    let group = inner.response.rect;
+    let used = (inner.inner - group.left(), group.width());
+    match measured {
+        None => ui.ctx().request_discard("center the play button"),
+        Some((offset, width)) if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 => {
+            ui.ctx().request_repaint();
+        }
+        Some(_) => {}
+    }
+    ui.data_mut(|d| d.insert_temp(layout_id, used));
+}
+
+/// A transport button: its icon, name, hint, command, and whether it can be
+/// pressed.
+pub type TransportButton = (Icon, String, String, Command, bool);
+
+/// The transport buttons, the one running `play` wider than the others, as
+/// on the Animation tab. Returns where the play button's center is, and the
+/// command of the button clicked.
+pub fn transport_buttons(
+    ui: &mut egui::Ui,
+    buttons: impl IntoIterator<Item = TransportButton>,
+    play: Command,
+) -> (f32, Option<Command>) {
+    let mut play_center = ui.cursor().left();
+    let mut clicked = None;
+    ui.spacing_mut().item_spacing.x = 2.0;
+    for (icon, name, hint, command, enabled) in buttons {
+        let button = ToolButton::icon(icon, name).min_width(if command == play {
+            PLAY_WIDTH
+        } else {
+            BUTTON_HEIGHT
+        });
+        let hint = keymap::hint(ui.ctx(), command, hint);
+        let response = ui.add_enabled(enabled, button).on_hover_text(hint);
+        if command == play {
+            play_center = response.rect.center().x;
+        }
+        if response.clicked() {
+            clicked = Some(command);
+            ui.ctx().request_repaint();
+        }
+    }
+    (play_center, clicked)
+}
+
+/// Undo and redo, at the right of the transport bar, each with its command
+/// and whether there is anything to undo or redo. The right to left layout
+/// puts redo first. Returns the command of the button clicked.
+pub fn history_buttons(
+    ui: &mut egui::Ui,
+    (undo, can_undo): (Command, bool),
+    (redo, can_redo): (Command, bool),
+) -> Option<Command> {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let mut clicked = None;
+    for (icon, label, command, enabled) in [
+        (Icon::Redo, t!("audio-redo"), redo, can_redo),
+        (Icon::Undo, t!("audio-undo"), undo, can_undo),
+    ] {
+        let hint = keymap::hint(ui.ctx(), command, label.clone());
+        if ui
+            .add_enabled(enabled, ToolButton::icon(icon, label))
+            .on_hover_text(hint)
+            .clicked()
+        {
+            clicked = Some(command);
+            ui.ctx().request_repaint();
+        }
+    }
+    clicked
+}
+
+/// A lane height dragged to, as saved: whole points within `heights`.
+pub fn lane_height_of(height: f32, heights: RangeInclusive<u16>) -> u16 {
+    // Clamped first, so the cast cannot overflow.
+    height
+        .round()
+        .clamp(f32::from(*heights.start()), f32::from(*heights.end())) as u16
+}
+
+/// Every how many seconds the ruler labels, so the labels stay apart.
+fn labeled_seconds(fps: usize, zoom: f32) -> usize {
+    let second = fps as f32 * zoom;
+    [1, 2, 5, 10, 15, 30, 60, 120, 300]
+        .into_iter()
+        .find(|n| *n as f32 * second >= 40.0)
+        .unwrap_or(600)
+}
+
+/// Every how many frames the ruler numbers them, when frames are wide
+/// enough for it.
+fn numbered_frames(zoom: f32) -> Option<usize> {
+    [1, 2, 5, 10].into_iter().find(|n| *n as f32 * zoom >= 24.0)
+}
+
+/// A frame's number in a tag on the lower half of the ruler, centered on
+/// `x`: the playhead's, or the frame under the pointer.
+fn flag(painter: &egui::Painter, ruler: Rect, x: f32, index: usize, fill: Color32, text: Color32) {
+    let galley = painter.layout_no_wrap((index + 1).to_string(), FontId::proportional(11.0), text);
+    let size = galley.size() + Vec2::new(10.0, 2.0);
+    let rect = Rect::from_center_size(Pos2::new(x, ruler.bottom() - 1.0 - size.y / 2.0), size);
+    painter.rect_filled(rect, 3.0, fill);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timeline() -> LaneTimeline {
+        LaneTimeline::new(0.0)
+    }
+
+    #[test]
+    fn zooming_keeps_the_anchor_still() {
+        let mut timeline = LaneTimeline {
+            zoom: 10.0,
+            scroll: 200.0,
+            view: 600.0,
+            ..timeline()
+        };
+        // The frame 100 points into the view is frame 30.
+        timeline.zoom_to(20.0, 100.0);
+        assert_eq!(timeline.zoom, 20.0);
+        assert_eq!(timeline.scroll_to, Some(500.0));
+        assert_eq!((100.0 + timeline.scroll) / timeline.zoom, 30.0);
+        // Zooming is kept to its range, and never scrolls before the start.
+        timeline.zoom_to(1000.0, 0.0);
+        assert_eq!(timeline.zoom, *ZOOMS.end());
+        timeline.zoom_to(0.1, 0.0);
+        assert_eq!(timeline.zoom, *ZOOMS.start());
+        assert!(timeline.scroll >= 0.0);
+    }
+
+    #[test]
+    fn fitting_shows_the_whole_shot() {
+        let mut timeline = LaneTimeline {
+            view: 1000.0,
+            scroll: 300.0,
+            ..timeline()
+        };
+        timeline.fit(50);
+        assert!(50.0 * timeline.zoom <= 1000.0);
+        assert!(50.0 * timeline.zoom > 900.0);
+        assert_eq!(timeline.scroll_to, Some(0.0));
+    }
+
+    #[test]
+    fn playback_turns_pages_to_follow_the_playhead() {
+        let mut timeline = LaneTimeline {
+            zoom: 10.0,
+            view: 1000.0,
+            playing: Some((0, Instant::now())),
+            ..timeline()
+        };
+        timeline.playhead = 50;
+        assert_eq!(timeline.follow(), None);
+        // Past 85% of the view, the playhead goes to 10% of it.
+        timeline.playhead = 85;
+        assert_eq!(timeline.follow(), Some(750.0));
+        // Scrolled away from it, the view comes back.
+        timeline.scroll = 3000.0;
+        timeline.playhead = 10;
+        assert_eq!(timeline.follow(), Some(0.0));
+    }
+
+    #[test]
+    fn keys_bring_the_playhead_into_view() {
+        let mut timeline = LaneTimeline {
+            zoom: 10.0,
+            view: 1000.0,
+            playhead: 200,
+            ..timeline()
+        };
+        // Not asked to, the view stays.
+        assert_eq!(timeline.follow(), None);
+        timeline.reveal = true;
+        assert_eq!(timeline.follow(), Some(2010.0 + REVEAL_MARGIN - 1000.0));
+        assert!(!timeline.reveal);
+        timeline.playhead = 5;
+        timeline.reveal = true;
+        assert_eq!(timeline.follow(), None);
+    }
+
+    #[test]
+    fn lane_heights_are_saved_whole_and_in_range() {
+        assert_eq!(lane_height_of(80.4, 56..=200), 80);
+        assert_eq!(lane_height_of(1.0, 56..=200), 56);
+        assert_eq!(lane_height_of(9000.0, 56..=200), 200);
+    }
+
+    #[test]
+    fn ruler_labels_stay_apart() {
+        assert_eq!(labeled_seconds(24, 12.0), 1);
+        assert_eq!(labeled_seconds(12, 2.0), 2);
+        assert_eq!(labeled_seconds(24, 0.1), 30);
+        assert_eq!(numbered_frames(48.0), Some(1));
+        assert_eq!(numbered_frames(12.0), Some(2));
+        assert_eq!(numbered_frames(5.0), Some(5));
+        assert_eq!(numbered_frames(2.0), None);
+    }
+}
