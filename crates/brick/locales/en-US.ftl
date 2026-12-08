@@ -1271,8 +1271,8 @@ xsheet-frame = Frame
 xsheet-action = Action
 xsheet-audio = Audio
 xsheet-camera = Camera
-xsheet-title-hint = Click to rename this column for the shot. Leave it empty for the default title from Settings. Right-click to remove it.
-xsheet-own-title-hint = Click to rename this column. Right-click to remove it.
+xsheet-title-hint = Click to rename this column for the shot. Leave it empty for the default title from Settings.
+xsheet-own-title-hint = Click to rename this column.
 # The title of a column the shot added and has not named.
 xsheet-untitled = Untitled
 xsheet-add-column = Add column
@@ -1281,6 +1281,12 @@ xsheet-new-column = New column
 xsheet-rename-column = Rename
 xsheet-remove-column = Remove column
 xsheet-remove-last-column-hint = The X-sheet keeps at least one column
+xsheet-remove-title = Remove the { $name } column?
+xsheet-remove-detail = { $count ->
+    [0] Nothing is written in it. Undo brings it back.
+    [one] What is written in it, on 1 row, is removed too. Undo brings it back.
+   *[other] What is written in it, on { $count } rows, is removed too. Undo brings it back.
+}
 xsheet-resize-hint = Drag to make the columns either side wider or narrower. Double-click to give every column its default width.
 xsheet-tag-hint = Click to tag this row as a key, a breakdown, or an in-between
 xsheet-tag = Tag

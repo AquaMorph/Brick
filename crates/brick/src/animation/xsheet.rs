@@ -196,6 +196,8 @@ pub(super) struct XSheetView {
     resize: Option<Resize>,
     /// Where the column titles were last drawn.
     title_strip: Option<Rect>,
+    /// A column whose removal waits for the user to confirm it (AT42).
+    removing: Option<ColumnId>,
 }
 
 /// The edge between two columns being dragged (AT42).
@@ -858,12 +860,40 @@ impl AnimationTab {
                 .interact(rect, id, Sense::click())
                 .on_hover_cursor(egui::CursorIcon::Text)
                 .on_hover_text(hint);
+            // A button that removes it, while the pointer is over it (AT42).
+            let cross = Rect::from_center_size(
+                egui::pos2(rect.right() - 11.0, rect.center().y),
+                Vec2::splat(16.0),
+            );
+            let cross_shown = removable
+                && self.xsheet_view.resize.is_none()
+                && rect.width() > 48.0
+                && response.contains_pointer();
+            if cross_shown {
+                let button = ui
+                    .interact(cross, id.with("remove"), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(t!("xsheet-remove-column"));
+                let color = if button.hovered() {
+                    theme::brick_hover()
+                } else {
+                    theme::text_dim()
+                };
+                let mark = Rect::from_center_size(cross.center(), Vec2::splat(7.0));
+                let stroke = Stroke::new(1.5, color);
+                painter.line_segment([mark.left_top(), mark.right_bottom()], stroke);
+                painter.line_segment([mark.right_top(), mark.left_bottom()], stroke);
+                if button.clicked() {
+                    removed = Some(column);
+                }
+            }
             let mut job = LayoutJob::simple_singleline(
                 shown_title(column, sheet, &self.xsheet_titles),
                 font.clone(),
                 theme::text_dim(),
             );
-            job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * CELL_PADDING);
+            let room = if cross_shown { 18.0 } else { 0.0 };
+            job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * CELL_PADDING - room);
             let galley = painter.layout_job(job);
             let top = rect.center().y - galley.size().y / 2.0;
             painter.galley(
@@ -902,11 +932,86 @@ impl AnimationTab {
             self.xsheet_view.title = Some(title_editing(sheet, column));
         }
         if let Some(column) = removed {
-            self.stop_editing_xsheet();
-            self.xsheet_view.selection = None;
-            self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
-            self.commit_xsheet(project, shot);
+            self.stop_editing_cell(ui.ctx());
+            self.xsheet_view.removing = Some(column);
         }
+        self.confirm_remove_column(ui.ctx(), project, shot, sheet, errors);
+    }
+
+    /// Asks the user to confirm removing a column, with everything written
+    /// in it, before it is removed (AT42).
+    fn confirm_remove_column(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        shot: ShotId,
+        sheet: &XSheet,
+        errors: &mut Vec<String>,
+    ) {
+        let Some(column) = self.xsheet_view.removing else {
+            return;
+        };
+        if !sheet.columns().contains(&column) || sheet.columns().len() <= 1 {
+            self.xsheet_view.removing = None;
+            return;
+        }
+        let name = shown_title(column, sheet, &self.xsheet_titles);
+        let written = (0..sheet.written())
+            .filter(|&i| !sheet.cell(i, column).is_empty())
+            .count();
+        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
+        let modal = egui::Modal::new(egui::Id::unique("xsheet_remove_column"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    RichText::new(t!("xsheet-remove-title", name = name.as_str()))
+                        .size(17.0)
+                        .strong(),
+                );
+                ui.add_space(10.0);
+                ui.label(dim(t!("xsheet-remove-detail", count = written)));
+                ui.add_space(18.0);
+                let mut answer = None;
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if theme::destructive_button(
+                        ui,
+                        t!("xsheet-remove-column"),
+                        Vec2::new(130.0, 30.0),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        answer = Some(true);
+                    }
+                    if ui
+                        .add(crate::project_settings::secondary(&t!("cancel")))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                });
+                answer
+            });
+        match modal.inner {
+            Some(true) => {
+                self.xsheet_view.removing = None;
+                self.stop_editing_xsheet();
+                self.xsheet_view.selection = None;
+                self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
+                self.commit_xsheet(project, shot);
+            }
+            Some(false) => self.xsheet_view.removing = None,
+            None if modal.should_close() => self.xsheet_view.removing = None,
+            None => {}
+        }
+    }
+
+    /// Whether the X-sheet's dialog is open, which takes the keyboard from
+    /// the tab.
+    pub(super) fn xsheet_dialog_open(&self) -> bool {
+        self.xsheet_view.removing.is_some()
     }
 
     /// The edges between the column titles, dragged to make the column on
@@ -2485,6 +2590,74 @@ mod tests {
             });
         }
         events
+    }
+
+    #[test]
+    fn the_cross_on_a_title_removes_its_column() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut start = XSheet::default();
+        start.set_cell(0, Column::Audio, "OO");
+        project.set_xsheet(shot, start).unwrap();
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let audio = tab.xsheet_view.column_x[1];
+        let cross = egui::pos2(
+            audio.max - 11.0,
+            tab.xsheet_view.title_strip.unwrap().center().y,
+        );
+        frame(&ctx, &mut tab, &mut project, take, pointer(cross, None));
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            pointer(cross, Some(true)),
+        );
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            pointer(cross, Some(false)),
+        );
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        // Nothing is removed until it is confirmed.
+        assert_eq!(tab.xsheet_view.removing, Some(AUDIO));
+        assert!(tab.dialog_open());
+        assert_eq!(sheet(&project, shot).columns(), [ACTION, AUDIO, CAMERA]);
+
+        // Escape cancels it.
+        let escape = key(Key::Escape, Modifiers::NONE);
+        frame(&ctx, &mut tab, &mut project, take, escape);
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert_eq!(tab.xsheet_view.removing, None);
+        assert_eq!(sheet(&project, shot).columns(), [ACTION, AUDIO, CAMERA]);
+        assert!(tab.history.undo.is_empty());
+
+        // Remove Column, the red button at the dialog's bottom right,
+        // removes it.
+        tab.xsheet_view.removing = Some(AUDIO);
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let area = ctx
+            .memory(|m| m.area_rect(egui::Id::unique("xsheet_remove_column")))
+            .unwrap();
+        let button = egui::pos2(area.right() - 22.0 - 65.0, area.bottom() - 22.0 - 15.0);
+        for pressed in [None, Some(true), Some(false)] {
+            frame(&ctx, &mut tab, &mut project, take, pointer(button, pressed));
+        }
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert_eq!(tab.xsheet_view.removing, None);
+        let removed = sheet(&project, shot);
+        assert_eq!(removed.columns(), [ACTION, CAMERA]);
+        assert_eq!(removed.cell(0, AUDIO), "");
+        // Not editing its title, and undone as one change.
+        assert!(!tab.editing_xsheet());
+        assert_eq!(tab.history.undo.len(), 1);
+        let mut errors = Vec::new();
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(sheet(&project, shot).cell(0, AUDIO), "OO");
     }
 
     #[test]

@@ -698,6 +698,7 @@ impl BrickApp {
             || self.project_settings.is_some()
             || self.app_settings.is_some()
             || self.lighting.dialog_open()
+            || self.animation.dialog_open()
     }
 
     /// Whether the open project is being copied (F6) or exported (EX9).

@@ -392,6 +392,12 @@ impl AnimationTab {
         }
     }
 
+    /// Whether a dialog of the tab is open, which takes the keyboard, such
+    /// as the one confirming a column of the X-sheet is removed (AT42).
+    pub fn dialog_open(&self) -> bool {
+        self.xsheet_dialog_open()
+    }
+
     /// Forgets the undo and redo history, for example once the trash it
     /// restores images from has been emptied (AT11, P8).
     pub fn clear_history(&mut self) {
