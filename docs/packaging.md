@@ -36,7 +36,7 @@ The macOS installer is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESI
 
 ## Releasing
 
-Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on the default branch (B17). It sets the next version from the date (B8), commits and tags it, builds and checks every platform, and publishes the release with its notes (B9, B10).
+Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on the default branch (B17). It sets the next version from the date (B8), commits and tags it, builds and checks every platform, and publishes the release with its notes (B9, B10). The packages bundle the Canon EDSDK, so the `EDSDK_TOKEN` secret must be set (see [edsdk.md](edsdk.md#continuous-integration)).
 
 `cargo xtask release` makes the same commit and tag locally without pushing; push them together with `git push --atomic origin HEAD v<version>` and the tag starts the release. A tag pushed by hand still releases as before, as long as it matches the workspace version.
 

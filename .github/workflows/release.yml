@@ -71,6 +71,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.version.outputs.tag }}
+    # The packages bundle the Canon EDSDK from its private repository (B9).
+    secrets:
+      EDSDK_TOKEN: ${{ secrets.EDSDK_TOKEN }}
 
   publish:
     name: Publish

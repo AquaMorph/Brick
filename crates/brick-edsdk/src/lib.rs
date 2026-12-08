@@ -3,7 +3,7 @@
 //! This crate holds all of the unsafe code needed to talk to the EDSDK (R4).
 //! The rest of Brick only sees the safe API: [`cameras`] and [`Camera`].
 //!
-//! The EDSDK cannot be distributed with Brick (R10), so the build script
+//! The EDSDK is not part of Brick's source (R10), so the build script
 //! links it only when it has been installed with `cargo xtask edsdk`. Without
 //! it, [`AVAILABLE`] is `false` and every call fails with
 //! [`Error::NotInstalled`] (R11).

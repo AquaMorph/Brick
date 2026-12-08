@@ -1,6 +1,6 @@
 # Canon EDSDK
 
-Brick talks to Canon DSLRs through Canon's EOS Digital SDK (EDSDK) (R10, C3). Canon does not allow the SDK to be redistributed, so it is not part of this repository. Brick builds and runs without it; DSLR support is compiled out and only webcams are available (R11).
+Brick talks to Canon DSLRs through Canon's EOS Digital SDK (EDSDK) (R10, C3). The SDK belongs to Canon and is not part of this repository. Brick builds and runs without it; DSLR support is compiled out and only webcams are available (R11). Released packages are built with it (B9), from a private repository that CI uses (see [Continuous integration](#continuous-integration)).
 
 ## Download
 
@@ -82,6 +82,20 @@ BRICK_EDSDK_CAMERA_TEST=1 cargo test -p brick-edsdk --test camera
 ```
 
 It reads the camera's settings, streams live view, and takes a picture, and fails on a build made without the SDK. Set `BRICK_EDSDK_TEST_OUT` to a directory to keep the captured files.
+
+## Continuous integration
+
+CI (B3) installs the SDK from the private repository `AquaMorph/Brick-Restricted`, which holds Canon's downloads in Git LFS. The `.github/actions/canon-sdk` action checks it out with the read only token in the `EDSDK_TOKEN` secret, picks the download for the runner's platform (`EDSDK_v*_Linux.zip`, `EDSDK_v*_Raw_Win.zip`, or `EDSDK_v*_Raw_Mac.zip`), and runs `cargo xtask edsdk` on it. The download is cached under its Git LFS object id, so Git LFS bandwidth is only spent when it changes.
+
+Each platform is tested with and without the SDK. The packages are built with it on pushes and releases, which fail without it, and without it in pull requests from forks, where secrets are not available.
+
+To set up the token:
+
+1. On GitHub, open Settings → Developer settings → Personal access tokens → Fine-grained tokens and generate a new token. Give it the resource owner `AquaMorph`, access to only the `AquaMorph/Brick-Restricted` repository, and the repository permission Contents: Read-only. Nothing else is needed.
+2. In `AquaMorph/Brick`, add the token as the Actions secret `EDSDK_TOKEN`, and as a Dependabot secret of the same name so Dependabot's pull requests build with it too.
+3. Before the token expires, generate a new one and replace both secrets. Pushes and releases fail once it has expired.
+
+To upgrade the SDK, replace the download in `AquaMorph/Brick-Restricted` with the new one, keeping one download per platform. The next CI run picks it up.
 
 ## Distribution
 

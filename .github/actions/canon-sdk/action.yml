@@ -1,0 +1,114 @@
+name: Install the Canon EDSDK
+description: >-
+  Checks out the private repository holding the Canon EDSDK downloads and
+  installs the one for the runner's platform with `cargo xtask edsdk` (B2, B3).
+  Without the token, as in pull requests from forks, Brick is built
+  without the SDK (R11), unless the SDK is required. The download is cached,
+  keyed on its Git LFS object, so the LFS bandwidth is only spent once per
+  archive. Run it after the Rust toolchain is set up.
+
+inputs:
+  token:
+    description: A token that can read the contents of the private EDSDK repository.
+    required: false
+    default: ""
+  required:
+    description: Fail when the token is missing, rather than building without the SDK.
+    required: false
+    default: "false"
+  repository:
+    description: The private repository holding the EDSDK downloads.
+    required: false
+    default: AquaMorph/Brick-Restricted
+
+outputs:
+  installed:
+    description: Whether the EDSDK was installed.
+    value: ${{ steps.key.outputs.present == 'true' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Look for the token
+      id: key
+      shell: bash
+      env:
+        KEY: ${{ inputs.token }}
+        REQUIRED: ${{ inputs.required }}
+      run: |
+        if [ -n "$KEY" ]; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+        elif [ "$REQUIRED" = true ]; then
+          echo "::error::the EDSDK_TOKEN secret is not set, so the EDSDK cannot be installed (B9)"
+          exit 1
+        else
+          echo "::notice::the EDSDK_TOKEN secret is not available; building without the EDSDK (R11)"
+          echo "present=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    # Only the LFS pointers, which say which archive version is there.
+    - uses: actions/checkout@v7
+      if: steps.key.outputs.present == 'true'
+      with:
+        repository: ${{ inputs.repository }}
+        token: ${{ inputs.token }}
+        path: edsdk-restricted
+        lfs: false
+
+    # The EDSDK for RAW Develop on Windows and macOS, which also develops RAW
+    # frames for export (EX10). There is none for Linux.
+    - name: Pick the archive for this platform
+      id: archive
+      if: steps.key.outputs.present == 'true'
+      shell: bash
+      working-directory: edsdk-restricted
+      run: |
+        case "$RUNNER_OS" in
+          Linux) pattern='EDSDK_v*_Linux.zip' ;;
+          Windows) pattern='EDSDK_v*_Raw_Win.zip' ;;
+          macOS) pattern='EDSDK_v*_Raw_Mac.zip' ;;
+          *) echo "::error::no EDSDK for $RUNNER_OS"; exit 1 ;;
+        esac
+        shopt -s nullglob
+        matches=($pattern)
+        if [ "${#matches[@]}" -ne 1 ]; then
+          echo "::error::expected one $pattern in ${{ inputs.repository }}, found ${#matches[@]}"
+          exit 1
+        fi
+        oid=$(sed -n 's/^oid sha256://p' "${matches[0]}")
+        if [ -z "$oid" ]; then
+          echo "::error::${matches[0]} is not stored with Git LFS"
+          exit 1
+        fi
+        echo "name=${matches[0]}" >> "$GITHUB_OUTPUT"
+        echo "oid=$oid" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/restore@v6
+      id: cache
+      if: steps.key.outputs.present == 'true'
+      with:
+        path: edsdk-restricted/${{ steps.archive.outputs.name }}
+        key: edsdk-${{ steps.archive.outputs.oid }}
+
+    - name: Download the archive
+      if: steps.key.outputs.present == 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: edsdk-restricted
+      env:
+        ARCHIVE: ${{ steps.archive.outputs.name }}
+      run: git lfs pull --include="$ARCHIVE"
+
+    - uses: actions/cache/save@v6
+      if: steps.key.outputs.present == 'true' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: edsdk-restricted/${{ steps.archive.outputs.name }}
+        key: edsdk-${{ steps.archive.outputs.oid }}
+
+    - name: Install the EDSDK
+      if: steps.key.outputs.present == 'true'
+      shell: bash
+      env:
+        ARCHIVE: edsdk-restricted/${{ steps.archive.outputs.name }}
+      run: |
+        cargo xtask edsdk "$ARCHIVE"
+        cat edsdk/*/VERSION

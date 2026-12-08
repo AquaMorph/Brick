@@ -12,6 +12,10 @@ on:
         description: The tag to check and package, when it is not the commit that started the run (B17).
         type: string
         default: ""
+    secrets:
+      EDSDK_TOKEN:
+        description: A token that can read the private repository holding the Canon EDSDK (B3).
+        required: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -72,14 +76,17 @@ jobs:
           fi
           cargo xtask commit-msg --range "$BASE..$HEAD"
 
-  # B3: build and test on every supported platform. EDSDK builds are not run
-  # here because the SDK cannot be distributed with the project (R10).
+  # B3: build and test on every supported platform, with and without the
+  # Canon EDSDK. The SDK comes from a private repository (R10), so the EDSDK
+  # builds fall back to building without it where its token is not
+  # available, as in pull requests from forks.
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}${{ matrix.edsdk && ', EDSDK' || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        edsdk: [false, true]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -89,6 +96,12 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: edsdk-${{ matrix.edsdk }}
+      - uses: ./.github/actions/canon-sdk
+        if: matrix.edsdk
+        with:
+          token: ${{ secrets.EDSDK_TOKEN }}
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo test --workspace --locked
 
@@ -158,6 +171,12 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # B9: pushes and releases always bundle the EDSDK.
+      - uses: ./.github/actions/canon-sdk
+        id: edsdk
+        with:
+          token: ${{ secrets.EDSDK_TOKEN }}
+          required: ${{ github.event_name != 'pull_request' }}
       - name: Install packaging tools
         run: |
           # Launchpad answers 503 now and then, so apt retries each fetch.
@@ -190,6 +209,12 @@ jobs:
           flatpak install --user --noninteractive dist/*.flatpak
           flatpak info --show-permissions com.aquamorph.brick
           flatpak info --show-location com.aquamorph.brick | xargs -I{} test -x {}/files/bin/brick
+      - name: Check the packages bundle the EDSDK
+        if: steps.edsdk.outputs.installed == 'true'
+        run: |
+          dpkg-deb --contents dist/*.deb | grep -q '/usr/lib/brick/libEDSDK.so$'
+          rpm -qlp dist/*.rpm | grep -qx /usr/lib/brick/libEDSDK.so
+          flatpak info --show-location com.aquamorph.brick | xargs -I{} test -f {}/files/lib/brick/libEDSDK.so
       - uses: actions/upload-artifact@v7
         with:
           name: brick-linux
@@ -209,6 +234,12 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # B9: pushes and releases always bundle the EDSDK.
+      - uses: ./.github/actions/canon-sdk
+        id: edsdk
+        with:
+          token: ${{ secrets.EDSDK_TOKEN }}
+          required: ${{ github.event_name != 'pull_request' }}
       - name: Install the WiX Toolset
         run: |
           dotnet tool install --global wix --version 5.0.2
@@ -216,6 +247,8 @@ jobs:
       - run: cargo xtask package
       - name: Install and uninstall the package
         shell: pwsh
+        env:
+          EDSDK: ${{ steps.edsdk.outputs.installed }}
         run: |
           $msi = (Get-Item dist/*.msi).FullName
           $install = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /l*v install.log"
@@ -224,6 +257,8 @@ jobs:
           if (-not (Test-Path $program)) { throw "$program was not installed" }
           $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Brick.lnk"
           if (-not (Test-Path $shortcut)) { throw "$shortcut was not installed" }
+          $sdk = "$env:ProgramFiles\Brick\EDSDK.dll"
+          if ($env:EDSDK -eq 'true' -and -not (Test-Path $sdk)) { throw "$sdk was not installed" }
           $uninstall = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
           if ($uninstall.ExitCode -ne 0) { exit 1 }
           if (Test-Path $program) { throw "$program was not uninstalled" }
@@ -242,8 +277,16 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # B9: pushes and releases always bundle the EDSDK.
+      - uses: ./.github/actions/canon-sdk
+        id: edsdk
+        with:
+          token: ${{ secrets.EDSDK_TOKEN }}
+          required: ${{ github.event_name != 'pull_request' }}
       - run: cargo xtask package
       - name: Check the disk image
+        env:
+          EDSDK: ${{ steps.edsdk.outputs.installed }}
         run: |
           dmg=$(ls dist/*.dmg)
           hdiutil verify "$dmg"
@@ -255,6 +298,10 @@ jobs:
           test -x "$app/Contents/MacOS/brick"
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --deep --strict --verbose=2 "$app"
+          if [ "$EDSDK" = true ]; then
+            test -f "$app/Contents/Frameworks/EDSDK.framework/Versions/A/EDSDK"
+            otool -L "$app/Contents/MacOS/brick" | grep -q '@rpath/EDSDK.framework'
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: brick-macos

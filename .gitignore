@@ -5,6 +5,8 @@
 /edsdk/
 EDSDK*/
 EDSDK*.zip
+# The private EDSDK repository, checked out here by CI (B3)
+/edsdk-restricted/
 
 # Packaging output (deb, rpm, AppImage, MSI, DMG)
 /dist/
