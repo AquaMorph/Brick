@@ -117,8 +117,16 @@ pub const PROP_EVF_OUTPUT_DEVICE: EdsPropertyId = 0x0000_0500;
 pub const PROP_EVF_MODE: EdsPropertyId = 0x0000_0501;
 pub const PROP_EVF_ZOOM_POSITION: EdsPropertyId = 0x0000_0508;
 pub const PROP_EVF_COORDINATE_SYSTEM: EdsPropertyId = 0x0000_0540;
+pub const PROP_LENS_IS_SETTING: EdsPropertyId = 0x0100_04c0;
+
+/// Writing a property's ID to this property with its key, before a session
+/// is opened, lets the session use that property. Canon's API reference
+/// lists the key for each property that needs it.
+pub const PROP_ENABLE: EdsPropertyId = 0x0100_0000;
+pub const ENABLE_KEY_LENS_IS_SETTING: i32 = 0x2532_744B;
 
 pub const SAVE_TO_HOST: u32 = 2;
+pub const LENS_IS_FORCE_OFF: u32 = 1;
 
 // Image sources (`EdsImageSource`) and output types (`EdsTargetImageType`).
 pub const IMAGE_SRC_RAW_FULL_VIEW: u32 = 4;

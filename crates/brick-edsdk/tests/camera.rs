@@ -86,6 +86,14 @@ fn connected_camera() {
         let choices = camera.choices(property);
         println!("{property:?}: {value:x?} of {choices:x?}");
     }
+    // C16: the lens stabilizer is turned off where the camera and lens
+    // allow it.
+    let turned_off = camera.turn_off_stabilizer(true);
+    let stabilizer = camera.get(Property::LensStabilizer);
+    println!("turning off the lens stabilizer: {turned_off:?}, now {stabilizer:x?}");
+    if turned_off.is_ok() {
+        assert_eq!(stabilizer, Ok(1), "the lens stabilizer was not turned off");
+    }
 
     let live_view = |count: usize| {
         let mut frames = 0;

@@ -78,6 +78,9 @@ pub enum Property {
     Iso,
     Av,
     Tv,
+    /// Whether the lens stabilizer follows the lens's switch, 0, or is
+    /// forced off, 1 (C16). Only some cameras have it, with RF lenses.
+    LensStabilizer,
 }
 
 impl Property {
@@ -93,6 +96,7 @@ impl Property {
             Property::Iso => 0x0000_0402,
             Property::Av => 0x0000_0405,
             Property::Tv => 0x0000_0406,
+            Property::LensStabilizer => 0x0100_04c0,
         }
     }
 }
@@ -230,6 +234,13 @@ impl Camera {
     /// with the mode dial and the lens.
     pub fn choices(&self, property: Property) -> Result<Vec<u32>> {
         sdk::choices(self.id, property.id())
+    }
+
+    /// Turns the lens stabilizer off whatever the lens's switch says, or
+    /// back to how it was before (C16). It goes back when the camera is
+    /// closed too. Only some cameras allow it, and only with RF lenses.
+    pub fn turn_off_stabilizer(&self, off: bool) -> Result<()> {
+        sdk::turn_off_stabilizer(self.id, off)
     }
 
     /// Starts or stops sending live view to the computer. While it is on,

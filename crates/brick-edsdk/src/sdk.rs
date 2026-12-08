@@ -248,6 +248,9 @@ struct Open {
     release_af_at: Option<Instant>,
     /// When the camera was last asked to put off its auto power-off.
     kept_on: Instant,
+    /// The lens stabilizer setting the camera had before it was turned off
+    /// (C16), or `None` while it is as the user left it.
+    stabilizer_before: Option<u32>,
 }
 
 impl Open {
@@ -261,6 +264,7 @@ impl Open {
             coordinates: None,
             release_af_at: None,
             kept_on: Instant::now(),
+            stabilizer_before: None,
         };
         let context = std::ptr::from_ref::<Mutex<Events>>(&open.events)
             .cast_mut()
@@ -284,6 +288,21 @@ impl Open {
                 context,
             )
         })?;
+        // The lens stabilizer setting can only be used once it is enabled
+        // before the session opens. Cameras that do not know it refuse,
+        // which does not matter.
+        let id = sys::PROP_LENS_IS_SETTING;
+        // SAFETY: The camera reference is alive and `id` is a buffer of the
+        // size passed.
+        unsafe {
+            sys::EdsSetPropertyData(
+                open.camera.0,
+                sys::PROP_ENABLE,
+                sys::ENABLE_KEY_LENS_IS_SETTING,
+                size_of::<u32>() as u32,
+                std::ptr::from_ref(&id).cast(),
+            );
+        }
         // SAFETY: The camera reference is alive.
         check(unsafe { sys::EdsOpenSession(open.camera.0) })?;
         open.session = true;
@@ -367,6 +386,23 @@ impl Open {
             .iter()
             .map(|code| code.cast_unsigned())
             .collect())
+    }
+
+    /// Turns the lens stabilizer off, or back to how it was before (C16).
+    fn turn_off_stabilizer(&mut self, off: bool) -> Result<()> {
+        match (off, self.stabilizer_before) {
+            (true, None) => {
+                let before = self.get(sys::PROP_LENS_IS_SETTING)?;
+                self.set(sys::PROP_LENS_IS_SETTING, sys::LENS_IS_FORCE_OFF)?;
+                self.stabilizer_before = Some(before);
+            }
+            (false, Some(before)) => {
+                self.set(sys::PROP_LENS_IS_SETTING, before)?;
+                self.stabilizer_before = None;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn set_live_view(&mut self, on: bool, screen: bool) -> Result<()> {
@@ -551,6 +587,10 @@ impl Drop for Open {
     fn drop(&mut self) {
         if self.session {
             let _ = self.set_live_view(false, false);
+            // C16: the lens stabilizer goes back to how it was.
+            if let Some(before) = self.stabilizer_before.take() {
+                let _ = self.set(sys::PROP_LENS_IS_SETTING, before);
+            }
             // SAFETY: The session is open.
             unsafe {
                 sys::EdsCloseSession(self.camera.0);
@@ -815,6 +855,10 @@ pub fn set(camera: u64, property: u32, value: u32) -> Result<()> {
 
 pub fn choices(camera: u64, property: u32) -> Result<Vec<u32>> {
     call(move |state| state.camera(camera)?.choices(property))
+}
+
+pub fn turn_off_stabilizer(camera: u64, off: bool) -> Result<()> {
+    call(move |state| state.camera(camera)?.turn_off_stabilizer(off))
 }
 
 pub fn set_live_view(camera: u64, on: bool, screen: bool) -> Result<()> {
