@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::*;
+
 /// The loudest a sound can be set to play, in percent of how it was
 /// recorded (AU6).
 pub const MAX_VOLUME: u16 = 200;
@@ -104,6 +106,263 @@ pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .map(|n| format!("{stem} ({n}){extension}"))
         .find(|candidate| !taken(candidate))
         .unwrap_or_else(|| name.to_owned())
+}
+
+impl Project {
+    /// Where an audio file or video is copied while it is imported, before
+    /// it joins a shot (AU2, AU4). It is generated data (P9).
+    pub fn import_dir(&self) -> PathBuf {
+        self.root.join(CACHE_DIR).join(IMPORT_DIR)
+    }
+
+    /// Where reference videos are kept as read, so they are not read again
+    /// each time they are shown (AU4). It is generated data (P9).
+    pub fn reference_cache_dir(&self) -> PathBuf {
+        self.root.join(CACHE_DIR).join(REFERENCE_CACHE_DIR)
+    }
+
+    /// Where a shot keeps its audio file `file` (P16).
+    pub fn audio_path(&self, id: ShotId, file: &str) -> PathBuf {
+        self.root
+            .join(self.shot_relative(id))
+            .join(AUDIO_DIR)
+            .join(file)
+    }
+
+    /// Where a shot keeps its reference video `file` (P16).
+    pub fn reference_path(&self, id: ShotId, file: &str) -> PathBuf {
+        self.root
+            .join(self.shot_relative(id))
+            .join(REFERENCE_DIR)
+            .join(file)
+    }
+
+    /// Places the audio file `staged`, copied into the import folder, on a
+    /// shot's timeline starting on `frame` (AU2, AU3). It is kept in the
+    /// shot's `audio/` folder as `name`, numbered when a file there has the
+    /// name. Returns its file name.
+    pub fn add_audio_clip(
+        &mut self,
+        id: ShotId,
+        staged: &Path,
+        name: &str,
+        frame: i32,
+    ) -> Result<String> {
+        let shot = self
+            .shot(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
+        let dir = self.root.join(self.shot_relative(id)).join(AUDIO_DIR);
+        let file = audio::unique_name(&kept_name(name)?, |n| {
+            dir.join(n).exists() || shot.audio.clip(n).is_some()
+        });
+        let mut audio = shot.audio.clone();
+        audio.clips.push(Clip {
+            file: file.clone(),
+            frame,
+            volume: DEFAULT_VOLUME,
+            heard: true,
+        });
+        disk::create_dir(&dir)?;
+        let path = dir.join(&file);
+        disk::rename(staged, &path)?;
+        if let Err(e) = self.set_audio(id, audio) {
+            // The copy was never part of the project.
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(file)
+    }
+
+    /// Changes where an audio clip of a shot starts and how loud it plays
+    /// (AU3, AU6). The clip is found by its file.
+    pub fn set_audio_clip(&mut self, id: ShotId, clip: Clip) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let slot = audio
+            .clips
+            .iter_mut()
+            .find(|c| c.file == clip.file)
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        *slot = Clip {
+            volume: clip.volume.min(MAX_VOLUME),
+            ..clip
+        };
+        self.set_audio(id, audio)
+    }
+
+    /// Takes an audio clip off a shot's timeline, and its file to the trash
+    /// (AU2, P8). Returns the file trashed, so the removal can be undone
+    /// with [`Project::restore_audio`] (AU14).
+    pub fn remove_audio_clip(&mut self, id: ShotId, file: &str) -> Result<Vec<TrashedAudio>> {
+        let mut audio = self.shot_audio(id)?;
+        let index = audio
+            .clips
+            .iter()
+            .position(|c| c.file == file)
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        audio.clips.remove(index);
+        let relative = self.shot_relative(id).join(AUDIO_DIR).join(file);
+        self.set_audio_trashing(id, audio, &relative)
+    }
+
+    /// Makes the video `staged`, copied into the import folder, a shot's
+    /// reference video, starting on its first frame with its audio heard
+    /// (AU4, AU5). It is kept in the shot's `reference/` folder as `name`.
+    /// The video it replaces, and anything else in the folder, goes to the
+    /// trash (P8).
+    pub fn set_reference(&mut self, id: ShotId, staged: &Path, name: &str) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let name = kept_name(name)?;
+        let relative_dir = self.shot_relative(id).join(REFERENCE_DIR);
+        let dir = self.root.join(&relative_dir);
+        let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries
+                .flatten()
+                .map(|e| relative_dir.join(e.file_name()))
+                .collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(Error::io(&dir, e)),
+        };
+        if !earlier.is_empty() {
+            disk::move_all_to_trash(&self.root, &earlier)?;
+        }
+        disk::create_dir(&dir)?;
+        disk::rename(staged, &dir.join(&name))?;
+        audio.reference = Some(Reference {
+            file: name,
+            frame: 1,
+            audio: true,
+            volume: DEFAULT_VOLUME,
+        });
+        self.set_audio(id, audio)
+    }
+
+    /// Changes where a shot's reference video starts, whether its audio is
+    /// heard, and how loud (AU4-AU6). Its file stays the same.
+    pub fn set_reference_settings(&mut self, id: ShotId, settings: Reference) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        let reference = audio
+            .reference
+            .as_mut()
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        *reference = Reference {
+            file: reference.file.clone(),
+            volume: settings.volume.min(MAX_VOLUME),
+            ..settings
+        };
+        self.set_audio(id, audio)
+    }
+
+    /// Takes a shot's reference video away, its file to the trash (AU4,
+    /// P8). Returns the file trashed, so the removal can be undone with
+    /// [`Project::restore_audio`] (AU14).
+    pub fn remove_reference(&mut self, id: ShotId) -> Result<Vec<TrashedAudio>> {
+        let mut audio = self.shot_audio(id)?;
+        let reference = audio
+            .reference
+            .take()
+            .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
+        let relative = self
+            .shot_relative(id)
+            .join(REFERENCE_DIR)
+            .join(&reference.file);
+        self.set_audio_trashing(id, audio, &relative)
+    }
+
+    pub(super) fn shot_audio(&self, id: ShotId) -> Result<ShotAudio> {
+        self.shot(id)
+            .map(|shot| shot.audio.clone())
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))
+    }
+
+    pub(super) fn set_audio(&mut self, id: ShotId, audio: ShotAudio) -> Result<()> {
+        if self.shot(id).is_some_and(|shot| shot.audio == audio) {
+            return Ok(());
+        }
+        self.update_shot(id, |shot| shot.audio = audio)
+    }
+
+    /// Saves `audio`, which no longer has the file at `relative`, and moves
+    /// the file to the trash (P8), returning it. A file already gone is no
+    /// matter.
+    pub(super) fn set_audio_trashing(
+        &mut self,
+        id: ShotId,
+        audio: ShotAudio,
+        relative: &Path,
+    ) -> Result<Vec<TrashedAudio>> {
+        let trashed = self.trash_audio_files(vec![relative.to_owned()])?;
+        if let Err(e) = self.set_audio(id, audio) {
+            self.untrash_audio_files(&trashed);
+            return Err(e);
+        }
+        Ok(trashed)
+    }
+
+    /// Sets a shot's audio to `audio`, as undoing or redoing a change on the
+    /// Audio tab does (AU14). The files in `trashed` are brought back from
+    /// the trash first, each taken out of it once it is back; on failure the
+    /// rest stay in it. The files of sounds `audio` no longer has go to the
+    /// trash and are returned, to be brought back in turn.
+    pub fn restore_audio(
+        &mut self,
+        id: ShotId,
+        audio: ShotAudio,
+        trashed: &mut Vec<TrashedAudio>,
+    ) -> Result<Vec<TrashedAudio>> {
+        let current = self.shot_audio(id)?;
+        while let Some(file) = trashed.last() {
+            disk::restore_from_trash(&file.trashed, &self.root.join(&file.relative))?;
+            trashed.pop();
+        }
+        let kept = self.audio_files(id, &audio);
+        let gone = self
+            .audio_files(id, &current)
+            .into_iter()
+            .filter(|file| !kept.contains(file))
+            .collect();
+        let removed = self.trash_audio_files(gone)?;
+        if let Err(e) = self.set_audio(id, audio) {
+            self.untrash_audio_files(&removed);
+            return Err(e);
+        }
+        Ok(removed)
+    }
+
+    /// The files of a shot's sounds, relative to the project (P16).
+    pub(super) fn audio_files(&self, id: ShotId, audio: &ShotAudio) -> Vec<PathBuf> {
+        let shot = self.shot_relative(id);
+        let clips = audio
+            .clips
+            .iter()
+            .map(|clip| shot.join(AUDIO_DIR).join(&clip.file));
+        let reference = audio
+            .reference
+            .iter()
+            .map(|reference| shot.join(REFERENCE_DIR).join(&reference.file));
+        clips.chain(reference).collect()
+    }
+
+    /// Moves the files at `relative` that are there to the trash (P8).
+    pub(super) fn trash_audio_files(
+        &self,
+        mut relative: Vec<PathBuf>,
+    ) -> Result<Vec<TrashedAudio>> {
+        relative.retain(|file| self.root.join(file).exists());
+        let moved = disk::move_all_to_trash(&self.root, &relative)?;
+        Ok(relative
+            .into_iter()
+            .zip(moved)
+            .map(|(relative, trashed)| TrashedAudio { relative, trashed })
+            .collect())
+    }
+
+    /// Puts back files [`Project::trash_audio_files`] moved, after the
+    /// change they were moved for failed.
+    pub(super) fn untrash_audio_files(&self, trashed: &[TrashedAudio]) {
+        for file in trashed {
+            let _ = disk::restore_from_trash(&file.trashed, &self.root.join(&file.relative));
+        }
+    }
 }
 
 #[cfg(test)]

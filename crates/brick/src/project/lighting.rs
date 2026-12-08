@@ -4,11 +4,14 @@
 //! `lighting.conf` beside `shot.conf` (P12).
 
 use std::fmt;
+use std::io;
 use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::drawings::{Ease, Rgb};
+
+use super::{Error, LIGHTING_CONF, Project, ShotId, clean_name, disk};
 
 /// The brightest a light can be set to, in percent (LT6).
 pub const MAX_INTENSITY: f32 = 100.0;
@@ -776,6 +779,107 @@ pub fn to_srgb(c: f32) -> f32 {
         c * 12.92
     } else {
         1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+impl Project {
+    /// The lights on the set, in the order they were added (LT2).
+    pub fn lights(&self) -> &[Light] {
+        &self.lights
+    }
+
+    pub fn light(&self, id: u32) -> Option<&Light> {
+        self.lights.iter().find(|light| light.id == id)
+    }
+
+    /// Adds a light to the project, giving it the next id (LT2). Returns
+    /// its id.
+    pub fn add_light(&mut self, mut light: Light) -> super::Result<u32> {
+        light.name = clean_name(&light.name)?;
+        light.id = self.next_light;
+        self.lights.push(light);
+        self.next_light += 1;
+        if let Err(e) = self.save_project_conf() {
+            self.lights.pop();
+            self.next_light -= 1;
+            return Err(e);
+        }
+        Ok(self.next_light - 1)
+    }
+
+    /// Changes a light's name, how it is reached, or how it looks without
+    /// keys (LT2).
+    pub fn set_light(&mut self, mut light: Light) -> super::Result<()> {
+        light.name = clean_name(&light.name)?;
+        let Some(index) = self.lights.iter().position(|l| l.id == light.id) else {
+            return Err(Error::Invalid(t!("project-no-light")));
+        };
+        if self.lights[index] == light {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.lights[index], light);
+        if let Err(e) = self.save_project_conf() {
+            self.lights[index] = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Takes a light off the set, with its keys in every shot (LT2).
+    pub fn remove_light(&mut self, id: u32) -> super::Result<()> {
+        let Some(index) = self.lights.iter().position(|l| l.id == id) else {
+            return Ok(());
+        };
+        // The keys go first, so a light is never left with keys it lost
+        // only in part.
+        let shots: Vec<ShotId> = self
+            .scenes
+            .iter()
+            .enumerate()
+            .flat_map(|(scene, s)| {
+                s.shots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, shot)| !shot.lighting.keys(id).is_empty())
+                    .map(move |(shot, _)| ShotId { scene, shot })
+            })
+            .collect();
+        for shot in shots {
+            let Some(mut lighting) = self.shot(shot).map(|s| s.lighting.clone()) else {
+                continue;
+            };
+            lighting.retain_lights(|light| light != id);
+            self.set_lighting(shot, lighting)?;
+        }
+        let light = self.lights.remove(index);
+        if let Err(e) = self.save_project_conf() {
+            self.lights.insert(index, light);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Saves a shot's lighting keys in its `lighting.conf`, which is removed
+    /// when there are none (LT6, P12).
+    pub fn set_lighting(&mut self, id: ShotId, mut lighting: ShotLighting) -> super::Result<()> {
+        let Some(shot) = self.shot(id) else {
+            return Err(Error::Invalid(t!("project-no-shot")));
+        };
+        lighting.tidy();
+        if shot.lighting == lighting {
+            return Ok(());
+        }
+        let path = self.root.join(self.shot_relative(id)).join(LIGHTING_CONF);
+        if lighting.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
+                _ => {}
+            }
+        } else {
+            disk::write_config(&path, &lighting)?;
+        }
+        self.scenes[id.scene].shots[id.shot].lighting = lighting;
+        Ok(())
     }
 }
 

@@ -1,7 +1,11 @@
 //! A shot's reference drawings, drawn over the Animation tab's viewer and
 //! saved in `drawings.conf` beside `shot.conf` (AT29-AT36, P12).
 
+use std::io;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::{DRAWINGS_CONF, Error, Project, ShotId, disk};
 
 /// A place on the picture, from 0 at its left and top to 1 at its right and
 /// bottom, so it stays on the same part of the picture whatever size the
@@ -566,6 +570,30 @@ mod points {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Point>, D::Error> {
         Vec::<[f32; 2]>::deserialize(deserializer)
+    }
+}
+
+impl Project {
+    /// Saves a shot's reference drawings in its `drawings.conf`, which is
+    /// removed when there are none (AT29, P12).
+    pub fn set_drawings(&mut self, id: ShotId, drawings: Drawings) -> super::Result<()> {
+        let Some(shot) = self.shot(id) else {
+            return Err(Error::Invalid(t!("project-no-shot")));
+        };
+        if shot.drawings == drawings {
+            return Ok(());
+        }
+        let path = self.root.join(self.shot_relative(id)).join(DRAWINGS_CONF);
+        if drawings.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
+                _ => {}
+            }
+        } else {
+            disk::write_config(&path, &drawings)?;
+        }
+        self.scenes[id.scene].shots[id.shot].drawings = drawings;
+        Ok(())
     }
 }
 
