@@ -790,8 +790,56 @@ impl Widget for ToolButton {
     }
 }
 
+/// Size of a switch's track.
+pub const SWITCH_SIZE: Vec2 = Vec2::new(30.0, 16.0);
+
+/// Fills `rect` as a switch that is `on` or off, `lit` while hovered: a
+/// flat track with a square knob that slides across and turns the track
+/// brick red as it goes.
+pub fn paint_switch(ui: &Ui, rect: Rect, id: egui::Id, on: bool, lit: bool) {
+    let how_on = ui.ctx().animate_bool_with_time(id, on, 0.12);
+    let off_track = if lit {
+        theme::text_dim().gamma_multiply(0.6)
+    } else {
+        theme::border()
+    };
+    let on_track = if lit {
+        theme::brick_hover()
+    } else {
+        theme::brick()
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 0.0, off_track.lerp_to_gamma(on_track, how_on));
+    let knob = rect.height() - 6.0;
+    let left = rect.left() + 3.0 + knob / 2.0;
+    let right = rect.right() - 3.0 - knob / 2.0;
+    let center = Pos2::new(left + (right - left) * how_on, rect.center().y);
+    let color = theme::text_dim().lerp_to_gamma(theme::on_brick(), how_on);
+    painter.rect_filled(
+        Rect::from_center_size(center, Vec2::splat(knob)),
+        0.0,
+        color,
+    );
+}
+
+/// A switch alone, [`SWITCH_SIZE`], named `name` for screen readers.
+/// Returns its response, clicked when it is flipped.
+pub fn switch(ui: &mut Ui, on: bool, name: String) -> Response {
+    switch_sized(ui, SWITCH_SIZE, on, name)
+}
+
+/// A switch alone, `size` large, named `name` for screen readers. Returns
+/// its response, clicked when it is flipped.
+pub fn switch_sized(ui: &mut Ui, size: Vec2, on: bool, name: String) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, &name));
+    paint_switch(ui, rect, response.id, on, response.hovered());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Height of a segmented control.
-const SEGMENT_HEIGHT: f32 = 32.0;
+pub const SEGMENT_HEIGHT: f32 = 32.0;
 
 /// A choice of one of a few `options`, side by side in one bordered box as
 /// `width` wide, the one picked filled with the brick accent (U2), so every

@@ -6,17 +6,17 @@
 //! shortcuts (K3).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, FontId, Key, Layout, Margin, Pos2, Rect, RichText, Sense,
-    Stroke, Vec2,
+    self, Align, Align2, CornerRadius, FontId, Key, Layout, Margin, Pos2, Rect, RichText, Role,
+    Sense, Stroke, Vec2, WidgetInfo,
 };
 
 use crate::animation::column_title;
 use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
-use crate::controls::ToolButton;
+use crate::controls::{SEGMENT_HEIGHT, ToolButton, paint_switch, segmented};
 use crate::countdown::MAX_DELAY;
 use crate::file_dialog;
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
@@ -44,6 +44,18 @@ const COMMAND_WIDTH: f32 = 220.0;
 const ROW_HEIGHT: f32 = 36.0;
 /// Width of the action at the end of a row returning it to its defaults.
 const RESET_WIDTH: f32 = 56.0;
+/// Space above and below the text of a setting row on the Capture page.
+const SETTING_PADDING: f32 = 12.0;
+/// Space between a setting's name and what it does.
+const SETTING_LINE_GAP: f32 = 3.0;
+/// Least space between a setting's text and its control.
+const SETTING_GAP: f32 = 32.0;
+/// Size of a setting's switch, larger than the drawing panel's.
+const SETTING_SWITCH: Vec2 = Vec2::new(40.0, 22.0);
+/// Width of the capture delay's field.
+const DELAY_WIDTH: f32 = 72.0;
+/// Width of each number in the frames averaged control.
+const AVERAGING_SEGMENT: f32 = 44.0;
 /// Height of a shortcut chip.
 const CHIP_HEIGHT: f32 = 24.0;
 /// Height of a page, which scrolls when it is taller, so the dialog keeps
@@ -508,61 +520,70 @@ impl AppSettingsDialog {
 
     /// The capture delay, the frames a webcam averages for each capture by
     /// default, whether a DSLR's screen shows live view, and what is done
-    /// about its lens stabilizer (F26-F28, F32).
+    /// about its lens stabilizer (F26-F28, F32). Each setting is a row with
+    /// its name and what it does at the left and its control at the right.
     fn capture(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-countdown"));
-        card(ui, |ui| self.capture_delay_row(ui));
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-capture-delay-explanation"));
+        card(ui, |ui| {
+            setting_row(
+                ui,
+                &t!("app-settings-capture-delay"),
+                &t!("app-settings-capture-delay-detail"),
+                DELAY_WIDTH,
+                |ui| {
+                    ui.add_sized(
+                        Vec2::new(DELAY_WIDTH, SEGMENT_HEIGHT),
+                        egui::DragValue::new(&mut self.capture.delay)
+                            .range(0..=MAX_DELAY)
+                            .speed(0.1)
+                            .suffix(t!("app-settings-seconds-suffix")),
+                    )
+                    .on_hover_text(t!("app-settings-capture-delay-tooltip"));
+                },
+            );
+        });
 
         section(ui, &t!("app-settings-webcams"));
         card(ui, |ui| {
-            row(ui, &t!("setting-frame-averaging"), |ui| {
-                // The same flat toggles as keeping the computer awake.
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for frames in FRAME_AVERAGING {
-                    let button = ToolButton::text(frame_averaging_label(frames))
-                        .toggle(self.capture.frame_averaging == frames)
-                        .min_width(40.0);
-                    if ui
-                        .add(button)
-                        .on_hover_text(t!("app-settings-frame-averaging-tooltip", frames = frames))
-                        .clicked()
-                    {
-                        self.capture.frame_averaging = frames;
-                    }
-                }
-            });
+            let width = AVERAGING_SEGMENT * FRAME_AVERAGING.len() as f32;
+            setting_row(
+                ui,
+                &t!("setting-frame-averaging"),
+                &t!("app-settings-frame-averaging-detail"),
+                width,
+                |ui| {
+                    let options: Vec<(u16, String)> = FRAME_AVERAGING
+                        .into_iter()
+                        .map(|frames| (frames, frame_averaging_label(frames)))
+                        .collect();
+                    segmented(ui, width, &mut self.capture.frame_averaging, &options);
+                },
+            );
         });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-frame-averaging-explanation"));
 
         section(ui, &t!("app-settings-dslrs"));
         card(ui, |ui| {
-            on_off_row(
+            switch_row(
                 ui,
                 &t!("app-settings-camera-screen"),
+                &t!("app-settings-camera-screen-detail"),
                 &mut self.capture.camera_screen,
             );
-        });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-camera-screen-explanation"));
-        ui.add_space(12.0);
-        card(ui, |ui| {
-            on_off_row(
+            divider(ui);
+            switch_row(
                 ui,
                 &t!("app-settings-turn-off-stabilizer"),
+                &t!("app-settings-turn-off-stabilizer-detail"),
                 &mut self.capture.turn_off_stabilizer,
             );
             divider(ui);
-            on_off_row(
+            switch_row(
                 ui,
                 &t!("app-settings-stabilizer-warning"),
+                &t!("app-settings-stabilizer-warning-detail"),
                 &mut self.capture.stabilizer_warning,
             );
         });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-stabilizer-explanation"));
     }
 
     /// The Home Assistant server, with a test of whether it answers, and the
@@ -970,19 +991,6 @@ impl AppSettingsDialog {
         });
     }
 
-    /// The seconds a capture counts down before it is taken (F26).
-    fn capture_delay_row(&mut self, ui: &mut egui::Ui) {
-        row(ui, &t!("app-settings-capture-delay"), |ui| {
-            ui.add(
-                egui::DragValue::new(&mut self.capture.delay)
-                    .range(0..=MAX_DELAY)
-                    .speed(0.1)
-                    .suffix(t!("app-settings-seconds-suffix")),
-            )
-            .on_hover_text(t!("app-settings-capture-delay-tooltip"));
-        });
-    }
-
     /// The frame rate new projects start at (F24).
     fn frame_rate_row(&mut self, ui: &mut egui::Ui) {
         row(ui, &t!("dialog-frame-rate"), |ui| {
@@ -1206,21 +1214,106 @@ impl Chip {
     }
 }
 
-/// A row with On and Off toggles for `on`, the same flat toggles as keeping
-/// the computer awake.
-fn on_off_row(ui: &mut egui::Ui, label: &str, on: &mut bool) {
-    row(ui, label, |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (value, text) in [
-            (true, t!("app-settings-on")),
-            (false, t!("app-settings-off")),
-        ] {
-            let button = ToolButton::text(text).toggle(*on == value).min_width(56.0);
-            if ui.add(button).clicked() {
-                *on = value;
-            }
+/// The name of a setting and what it does, laid out to wrap at a width:
+/// the name, and under it the description, dimmer and smaller.
+struct SettingText {
+    title: Arc<egui::Galley>,
+    detail: Arc<egui::Galley>,
+}
+
+impl SettingText {
+    fn new(ui: &egui::Ui, title: &str, detail: &str, width: f32) -> Self {
+        let painter = ui.painter();
+        Self {
+            title: painter.layout(
+                title.to_owned(),
+                FontId::proportional(14.0),
+                theme::text(),
+                width,
+            ),
+            detail: painter.layout(
+                detail.to_owned(),
+                FontId::proportional(12.0),
+                theme::text_dim(),
+                width,
+            ),
         }
-    });
+    }
+
+    fn height(&self) -> f32 {
+        self.title.size().y + SETTING_LINE_GAP + self.detail.size().y
+    }
+
+    /// Paints the text at the left of `rect`, centered in its height.
+    fn paint(self, ui: &egui::Ui, rect: Rect) {
+        let top = rect.center().y - self.height() / 2.0;
+        let below = top + self.title.size().y + SETTING_LINE_GAP;
+        let painter = ui.painter();
+        painter.galley(Pos2::new(rect.left(), top), self.title, theme::text());
+        painter.galley(
+            Pos2::new(rect.left(), below),
+            self.detail,
+            theme::text_dim(),
+        );
+    }
+}
+
+/// The rect of a setting row as wide as `ui` and tall enough for `text`,
+/// allocated with `sense`.
+fn allocate_setting(ui: &mut egui::Ui, text: &SettingText, sense: Sense) -> (Rect, egui::Response) {
+    let height = text.height().max(SEGMENT_HEIGHT) + 2.0 * SETTING_PADDING;
+    ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense)
+}
+
+/// A setting with its name and what it does at the left and `control`,
+/// `control_width` wide, at the right, centered in the row's height.
+fn setting_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    detail: &str,
+    control_width: f32,
+    control: impl FnOnce(&mut egui::Ui),
+) {
+    let text_width = ui.available_width() - control_width - SETTING_GAP;
+    let text = SettingText::new(ui, title, detail, text_width);
+    let (rect, _) = allocate_setting(ui, &text, Sense::hover());
+    text.paint(ui, rect);
+    let at = Rect::from_min_max(
+        Pos2::new(rect.right() - control_width, rect.top()),
+        rect.max,
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(at)
+            .layout(Layout::right_to_left(Align::Center)),
+        control,
+    );
+}
+
+/// A setting that is on or off, with a switch at the right. A click
+/// anywhere on the row flips it, and the row lights while hovered.
+fn switch_row(ui: &mut egui::Ui, title: &str, detail: &str, on: &mut bool) {
+    let text_width = ui.available_width() - SETTING_SWITCH.x - SETTING_GAP;
+    let text = SettingText::new(ui, title, detail, text_width);
+    let (rect, response) = allocate_setting(ui, &text, Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *on, title));
+    if response.clicked() {
+        *on = !*on;
+    }
+    let lit = response.hovered();
+    if lit {
+        let margin = f32::from(CARD_MARGIN);
+        ui.painter()
+            .rect_filled(rect.expand2(Vec2::new(margin, 0.0)), 0.0, theme::surface());
+    }
+    text.paint(ui, rect);
+    let track = Rect::from_center_size(
+        Pos2::new(rect.right() - SETTING_SWITCH.x / 2.0, rect.center().y),
+        SETTING_SWITCH,
+    );
+    paint_switch(ui, track, response.id, *on, lit);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
 /// A note under a group of settings.

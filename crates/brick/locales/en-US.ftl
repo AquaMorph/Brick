@@ -155,20 +155,17 @@ app-settings-project-location-explanation = New projects are saved here at this 
 app-settings-capture = Capture
 app-settings-countdown = Countdown
 app-settings-webcams = Webcams
-app-settings-frame-averaging-tooltip = { $frames ->
-    [one] Capture a single frame
-   *[other] Average { $frames } frames for each capture
-}
-app-settings-frame-averaging-explanation = Webcam captures average this many frames to lower the noise of a still set; anything that moves while they are taken blurs. A shot takes this number the first time it is used with a webcam and keeps it after, so changing it here leaves shots already used as they are. A shot's number can be changed on the Cinematography tab.
+app-settings-frame-averaging-detail = Averages each webcam capture over this many frames to lower the noise of a still set. Anything that moves blurs. New shots start with it; a shot's own is changed on the Cinematography tab.
 app-settings-dslrs = DSLRs
-app-settings-camera-screen = Camera screen
-app-settings-camera-screen-explanation = While live view is shown here, a DSLR's own screen is off so it does not light the set or run down the battery. Turn it on to see live view on the camera too. Once live view stops, the camera's screen is left as it was.
-app-settings-turn-off-stabilizer = Turn off stabilizer
-app-settings-stabilizer-warning = Warn when stabilizer is on
-app-settings-stabilizer-explanation = On a tripod, a lens's image stabilizer can move the picture slightly between frames. Brick turns it off while the camera is open and turns it back on when it closes the camera, where the camera and lens allow it: Canon allows it only on some newer cameras, with RF lenses. Otherwise Brick warns after a picture is taken with it on, so its switch on the lens can be turned off.
+app-settings-camera-screen = Live view on the camera
+app-settings-camera-screen-detail = Off keeps the camera's own screen dark while live view is shown here, so it does not light the set or run down the battery. It is left as it was once live view stops.
+app-settings-turn-off-stabilizer = Turn off the stabilizer
+app-settings-turn-off-stabilizer-detail = On a tripod, a lens's stabilizer can move the picture between frames. It is turned off while the camera is open and back on after, where the camera allows it: on Canon, some newer cameras with RF lenses.
+app-settings-stabilizer-warning = Warn when the stabilizer is on
+app-settings-stabilizer-warning-detail = After a picture is taken with the stabilizer on, a warning asks for its switch on the lens to be turned off.
 app-settings-capture-delay = Delay
 app-settings-capture-delay-tooltip = Seconds to count down before each capture, up to 60. 0 captures at once.
-app-settings-capture-delay-explanation = With a delay, capturing a frame or a test shot counts down first, so hands and shadows can leave the set. Capture again to stop the countdown. 0 captures at once.
+app-settings-capture-delay-detail = Counts down before a frame or test shot is taken, so hands and shadows can leave the set. Capture again to stop it. 0 captures at once.
 capture-countdown = Cancel ({ $seconds })
 app-settings-power = Power
 app-settings-keep-awake = Keep awake
