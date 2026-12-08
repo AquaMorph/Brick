@@ -44,7 +44,8 @@ const COMMAND_WIDTH: f32 = 220.0;
 const ROW_HEIGHT: f32 = 36.0;
 /// Width of the action at the end of a row returning it to its defaults.
 const RESET_WIDTH: f32 = 56.0;
-/// Space above and below the text of a setting row on the Capture page.
+/// Space above and below the text of a setting row on the General and
+/// Capture pages.
 const SETTING_PADDING: f32 = 12.0;
 /// Space between a setting's name and what it does.
 const SETTING_LINE_GAP: f32 = 3.0;
@@ -54,6 +55,12 @@ const SETTING_GAP: f32 = 32.0;
 const SETTING_SWITCH: Vec2 = Vec2::new(40.0, 22.0);
 /// Width of the capture delay's field.
 const DELAY_WIDTH: f32 = 72.0;
+/// Width of a number typed or dragged, such as the script estimates.
+const NUMBER_WIDTH: f32 = 72.0;
+/// Width of the frame rate new projects start at.
+const FRAME_RATE_WIDTH: f32 = 120.0;
+/// Width of an X-sheet column title's field.
+const TITLE_WIDTH: f32 = 200.0;
 /// Width of each number in the frames averaged control.
 const AVERAGING_SEGMENT: f32 = 44.0;
 /// Height of a shortcut chip.
@@ -454,7 +461,7 @@ impl AppSettingsDialog {
 
     /// Where new projects are saved, their frame rate, keeping the computer
     /// awake, the script estimates, and the X-sheet column titles (F22-F25,
-    /// F29).
+    /// F29), each a row laid out as on the Capture page.
     fn general(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-projects"));
         card(ui, |ui| {
@@ -462,60 +469,47 @@ impl AppSettingsDialog {
             divider(ui);
             self.frame_rate_row(ui);
         });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-project-location-explanation"));
 
         section(ui, &t!("app-settings-power"));
         card(ui, |ui| {
-            row(ui, &t!("app-settings-keep-awake"), |ui| {
-                // The same flat toggles as the scope picker (CT13).
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for (on, label) in [
-                    (true, t!("app-settings-on")),
-                    (false, t!("app-settings-off")),
-                ] {
-                    let button = ToolButton::text(label)
-                        .toggle(self.keep_awake == on)
-                        .min_width(56.0);
-                    if ui.add(button).clicked() {
-                        self.keep_awake = on;
-                    }
-                }
-            });
+            switch_row(
+                ui,
+                &t!("app-settings-keep-awake"),
+                &t!("app-settings-keep-awake-detail"),
+                &mut self.keep_awake,
+            );
         });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-keep-awake-explanation"));
 
         section(ui, &t!("app-settings-audio"));
         card(ui, |ui| {
-            row(ui, &t!("app-settings-scrub-audio"), |ui| {
-                // The same flat toggles as keeping the computer awake.
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for (on, label) in [
-                    (true, t!("app-settings-on")),
-                    (false, t!("app-settings-off")),
-                ] {
-                    let button = ToolButton::text(label)
-                        .toggle(self.scrub_audio == on)
-                        .min_width(56.0);
-                    if ui.add(button).clicked() {
-                        self.scrub_audio = on;
-                    }
-                }
-            });
+            switch_row(
+                ui,
+                &t!("app-settings-scrub-audio"),
+                &t!("app-settings-scrub-audio-detail"),
+                &mut self.scrub_audio,
+            );
         });
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-scrub-audio-explanation"));
 
-        section(ui, &t!("app-settings-estimates"));
+        let default = Estimate::default();
+        if section_with_default(
+            ui,
+            &t!("app-settings-estimates"),
+            self.estimate != default,
+            &t!("app-settings-estimates-reset-tooltip"),
+        ) {
+            self.estimate = default;
+        }
         card(ui, |ui| self.estimate_rows(ui));
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-estimates-explanation"));
 
-        section(ui, &t!("app-settings-xsheet"));
+        if section_with_default(
+            ui,
+            &t!("app-settings-xsheet"),
+            !self.xsheet_titles.is_empty(),
+            &t!("app-settings-xsheet-reset-tooltip"),
+        ) {
+            self.xsheet_titles = Titles::default();
+        }
         card(ui, |ui| self.xsheet_title_rows(ui));
-        ui.add_space(6.0);
-        explanation(ui, &t!("app-settings-xsheet-explanation"));
     }
 
     /// The capture delay, the frames a webcam averages for each capture by
@@ -950,134 +944,144 @@ impl AppSettingsDialog {
         }
     }
 
-    /// The folder for new projects, with Browse and a reset to the default.
-    /// While it is empty the default is shown grayed out in its place.
+    /// The folder for new projects, with Browse and a reset to the default,
+    /// under its name and what it does. While it is empty the default is
+    /// shown grayed out in its place.
     fn location_row(&mut self, ui: &mut egui::Ui) {
         let default = default_project_location()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        row(ui, &t!("app-settings-project-location"), |ui| {
-            let browse_width = 90.0;
-            let reset_width = 70.0;
-            let gaps = 2.0 * ui.spacing().item_spacing.x;
-            ui.add(
-                egui::TextEdit::singleline(&mut self.location)
-                    .hint_text(&default)
-                    .desired_width(ui.available_width() - browse_width - reset_width - gaps),
-            );
-            let browse =
-                egui::Button::new(t!("dialog-browse")).min_size(Vec2::new(browse_width, 0.0));
-            if ui.add(browse).clicked() && self.browsing.is_none() {
-                let mut picker =
-                    rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
-                let start = match self.location.trim() {
-                    "" => default.as_str(),
-                    location => location,
-                };
-                if Path::new(start).is_dir() {
-                    picker = picker.set_directory(start);
+        stacked_row(
+            ui,
+            &t!("app-settings-project-location"),
+            &t!("app-settings-project-location-detail"),
+            |ui| {
+                let browse_width = 90.0;
+                let reset_width = 70.0;
+                let gaps = 2.0 * ui.spacing().item_spacing.x;
+                ui.add_sized(
+                    Vec2::new(
+                        ui.available_width() - browse_width - reset_width - gaps,
+                        SEGMENT_HEIGHT,
+                    ),
+                    egui::TextEdit::singleline(&mut self.location)
+                        .hint_text(&default)
+                        .align(Align2::LEFT_CENTER),
+                );
+                let browse = egui::Button::new(t!("dialog-browse"))
+                    .min_size(Vec2::new(browse_width, SEGMENT_HEIGHT));
+                if ui.add(browse).clicked() && self.browsing.is_none() {
+                    let mut picker =
+                        rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
+                    let start = match self.location.trim() {
+                        "" => default.as_str(),
+                        location => location,
+                    };
+                    if Path::new(start).is_dir() {
+                        picker = picker.set_directory(start);
+                    }
+                    self.browsing = Some(file_dialog::pick_folder(ui.ctx(), picker));
                 }
-                self.browsing = Some(file_dialog::pick_folder(ui.ctx(), picker));
-            }
-            let reset =
-                egui::Button::new(t!("app-settings-reset")).min_size(Vec2::new(reset_width, 0.0));
-            if ui
-                .add_enabled(!self.location.trim().is_empty(), reset)
-                .on_hover_text(t!("app-settings-reset-tooltip", path = default.as_str()))
-                .clicked()
-            {
-                self.location.clear();
-            }
-        });
+                let reset = egui::Button::new(t!("app-settings-reset"))
+                    .min_size(Vec2::new(reset_width, SEGMENT_HEIGHT));
+                if ui
+                    .add_enabled(!self.location.trim().is_empty(), reset)
+                    .on_hover_text(t!("app-settings-reset-tooltip", path = default.as_str()))
+                    .clicked()
+                {
+                    self.location.clear();
+                }
+            },
+        );
     }
 
     /// The frame rate new projects start at (F24).
     fn frame_rate_row(&mut self, ui: &mut egui::Ui) {
-        row(ui, &t!("dialog-frame-rate"), |ui| {
-            egui::ComboBox::from_id_salt("app_settings_fps")
-                .width(120.0)
-                .selected_text(fps_label(self.frame_rate))
-                .show_ui(ui, |ui| {
-                    for rate in FrameRate::SUPPORTED
-                        .into_iter()
-                        .filter_map(|fps| FrameRate::try_from(fps).ok())
-                    {
-                        ui.selectable_value(&mut self.frame_rate, rate, fps_label(rate));
-                    }
-                })
-                .response
-                .on_hover_text(t!("app-settings-frame-rate-tooltip"));
-        });
+        setting_row(
+            ui,
+            &t!("dialog-frame-rate"),
+            &t!("app-settings-frame-rate-detail"),
+            FRAME_RATE_WIDTH,
+            |ui| {
+                egui::ComboBox::from_id_salt("app_settings_fps")
+                    .width(FRAME_RATE_WIDTH)
+                    .selected_text(fps_label(self.frame_rate))
+                    .show_ui(ui, |ui| {
+                        for rate in FrameRate::SUPPORTED
+                            .into_iter()
+                            .filter_map(|fps| FrameRate::try_from(fps).ok())
+                        {
+                            ui.selectable_value(&mut self.frame_rate, rate, fps_label(rate));
+                        }
+                    });
+            },
+        );
     }
 
-    /// The assumptions behind script length estimates (F23), with a reset to
-    /// the industry standard.
+    /// The assumptions behind script length estimates (F23). Their reset
+    /// to the industry standard is beside the section's title.
     fn estimate_rows(&mut self, ui: &mut egui::Ui) {
-        let reset_width = 70.0;
-        let default = Estimate::default();
-        row(ui, &t!("app-settings-seconds-per-page"), |ui| {
-            ui.add(
-                egui::DragValue::new(&mut self.estimate.seconds_per_page)
-                    .range(Estimate::SECONDS_PER_PAGE)
-                    .speed(0.5)
-                    .suffix(t!("app-settings-seconds-suffix")),
-            )
-            .on_hover_text(t!("app-settings-seconds-per-page-tooltip"));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let reset = egui::Button::new(t!("app-settings-reset"))
-                    .min_size(Vec2::new(reset_width, 0.0));
-                if ui
-                    .add_enabled(self.estimate != default, reset)
-                    .on_hover_text(t!("app-settings-estimates-reset-tooltip"))
-                    .clicked()
-                {
-                    self.estimate = default;
-                }
-            });
-        });
+        setting_row(
+            ui,
+            &t!("app-settings-seconds-per-page"),
+            &t!("app-settings-seconds-per-page-detail"),
+            NUMBER_WIDTH,
+            |ui| {
+                ui.add_sized(
+                    Vec2::new(NUMBER_WIDTH, SEGMENT_HEIGHT),
+                    egui::DragValue::new(&mut self.estimate.seconds_per_page)
+                        .range(Estimate::SECONDS_PER_PAGE)
+                        .speed(0.5)
+                        .suffix(t!("app-settings-seconds-suffix")),
+                );
+            },
+        );
         divider(ui);
-        row(ui, &t!("app-settings-lines-per-page"), |ui| {
-            ui.add(
-                egui::DragValue::new(&mut self.estimate.lines_per_page)
-                    .range(Estimate::LINES_PER_PAGE)
-                    .speed(0.2),
-            )
-            .on_hover_text(t!("app-settings-lines-per-page-tooltip"));
-        });
+        setting_row(
+            ui,
+            &t!("app-settings-lines-per-page"),
+            &t!("app-settings-lines-per-page-detail"),
+            NUMBER_WIDTH,
+            |ui| {
+                ui.add_sized(
+                    Vec2::new(NUMBER_WIDTH, SEGMENT_HEIGHT),
+                    egui::DragValue::new(&mut self.estimate.lines_per_page)
+                        .range(Estimate::LINES_PER_PAGE)
+                        .speed(0.2),
+                );
+            },
+        );
     }
 
     /// The default title of each column of the X-sheet, the program's own
-    /// shown grayed out while one is empty, with a reset to them all (F29).
+    /// shown grayed out while one is empty (F29), the first with what they
+    /// do. Their reset to the program's own is beside the section's title.
     fn xsheet_title_rows(&mut self, ui: &mut egui::Ui) {
-        let reset_width = 70.0;
         for (i, column) in Column::ALL.into_iter().enumerate() {
+            let builtin = column_title(column);
+            let detail = if i == 0 {
+                t!("app-settings-xsheet-explanation")
+            } else {
+                String::new()
+            };
             if i > 0 {
                 divider(ui);
             }
-            let builtin = column_title(column);
-            row(
+            setting_row(
                 ui,
                 &t!("app-settings-xsheet-column", column = builtin.as_str()),
+                &detail,
+                TITLE_WIDTH,
                 |ui| {
                     let mut title = self.xsheet_titles.get(column).to_owned();
                     let field = egui::TextEdit::singleline(&mut title)
                         .hint_text(&builtin)
-                        .desired_width(200.0);
-                    if ui.add(field).changed() {
+                        .align(Align2::LEFT_CENTER);
+                    if ui
+                        .add_sized(Vec2::new(TITLE_WIDTH, SEGMENT_HEIGHT), field)
+                        .changed()
+                    {
                         self.xsheet_titles.set(column, &title);
-                    }
-                    if i == 0 {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let reset = egui::Button::new(t!("app-settings-reset"))
-                                .min_size(Vec2::new(reset_width, 0.0));
-                            if ui
-                                .add_enabled(!self.xsheet_titles.is_empty(), reset)
-                                .on_hover_text(t!("app-settings-xsheet-reset-tooltip"))
-                                .clicked()
-                            {
-                                self.xsheet_titles = Titles::default();
-                            }
-                        });
                     }
                 },
             );
@@ -1241,6 +1245,9 @@ impl SettingText {
     }
 
     fn height(&self) -> f32 {
+        if self.detail.is_empty() {
+            return self.title.size().y;
+        }
         self.title.size().y + SETTING_LINE_GAP + self.detail.size().y
     }
 
@@ -1288,6 +1295,48 @@ fn setting_row(
             .layout(Layout::right_to_left(Align::Center)),
         control,
     );
+}
+
+/// A setting whose control is too wide to sit beside its text: its name
+/// and what it does, and under them `control` filling the row.
+fn stacked_row(ui: &mut egui::Ui, title: &str, detail: &str, control: impl FnOnce(&mut egui::Ui)) {
+    let text = SettingText::new(ui, title, detail, ui.available_width());
+    ui.add_space(SETTING_PADDING);
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), text.height()),
+        Sense::hover(),
+    );
+    text.paint(ui, rect);
+    ui.add_space(SETTING_PADDING - 2.0);
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), SEGMENT_HEIGHT),
+        Layout::left_to_right(Align::Center),
+        control,
+    );
+    ui.add_space(SETTING_PADDING);
+}
+
+/// A section heading above a card, with an action at its right that
+/// returns the section's settings to their defaults, offered while
+/// `changed`. Returns whether it was clicked.
+fn section_with_default(ui: &mut egui::Ui, title: &str, changed: bool, tooltip: &str) -> bool {
+    ui.add_space(10.0);
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(title.to_uppercase())
+                .size(11.0)
+                .color(theme::text_dim())
+                .strong(),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            clicked = ui
+                .add_enabled(changed, ToolButton::text(t!("app-settings-reset")))
+                .on_hover_text(tooltip)
+                .clicked();
+        });
+    });
+    clicked
 }
 
 /// A setting that is on or off, with a switch at the right. A click
