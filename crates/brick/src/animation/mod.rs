@@ -14,7 +14,7 @@ use crate::direct::dim;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
-use crate::project::{Preview, Project, ShotKey, TakeId, Titles};
+use crate::project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
 
 mod drawing;
 mod edit;
@@ -45,7 +45,7 @@ use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
 use waveform::{WAVE_GAP, wave_open};
-use xsheet::{XSheetView, xsheet_frame};
+use xsheet::{Clip, XSheetView, xsheet_frame};
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -244,6 +244,14 @@ pub struct AnimationTab {
     xsheet_drawn: f32,
     /// The default X-sheet column titles, picked in Settings (F29).
     xsheet_titles: Titles,
+    /// The X-sheet as it was before the change under way, to undo it as
+    /// one (AT44).
+    xsheet_before: Option<XSheet>,
+    /// What the X-sheet last copied, as text and as it was, so it pastes
+    /// back with what text cannot hold (AT40).
+    xsheet_copied: Option<(String, Block)>,
+    /// Clipboard commands for the X-sheet (AT40).
+    xsheet_clips: Vec<Clip>,
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
@@ -286,6 +294,9 @@ impl Default for AnimationTab {
             xsheet_view: XSheetView::default(),
             xsheet_drawn: 0.0,
             xsheet_titles: Titles::default(),
+            xsheet_before: None,
+            xsheet_copied: None,
+            xsheet_clips: Vec::new(),
             sidebar_drawn: Sidebar::XSheet,
             drawing: DrawingView::default(),
         }
@@ -345,9 +356,23 @@ impl AnimationTab {
             return;
         }
         let keymap = keymap::current(ctx);
-        let found = ctx.input_mut(|input| {
-            keymap.consume(input, |command, _| command.group() == Group::Animation)
+        let (found, clips) = ctx.input_mut(|input| {
+            let found = keymap.consume(input, |command, _| command.group() == Group::Animation);
+            // The clipboard's, for the X-sheet (AT40).
+            let mut clips = Vec::new();
+            input.events.retain(|event| {
+                let clip = match event {
+                    egui::Event::Copy => Clip::Copy,
+                    egui::Event::Cut => Clip::Cut,
+                    egui::Event::Paste(text) => Clip::Paste(text.clone()),
+                    _ => return true,
+                };
+                clips.push(clip);
+                false
+            });
+            (found, clips)
         });
+        self.xsheet_clips.extend(clips);
         let now = ctx.input(|input| input.time);
         for (command, repeat) in found {
             if repeat && !command.repeats() {
@@ -378,6 +403,7 @@ impl AnimationTab {
     pub fn stop(&mut self) {
         self.halt();
         self.commands.clear();
+        self.xsheet_clips.clear();
         self.remove_tap = None;
         self.countdown = None;
         self.stop_editing_xsheet();
@@ -446,6 +472,11 @@ impl AnimationTab {
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
         self.overlay = remembered.overlay;
+        // A change to the X-sheet ends when nothing on it is under way, so
+        // undo takes it back whole (AT44).
+        if self.xsheet_idle() {
+            self.commit_xsheet(project, take.shot_id());
+        }
 
         for command in std::mem::take(&mut self.commands) {
             if command == Command::Timeline {
@@ -475,8 +506,18 @@ impl AnimationTab {
                 self.remove_drawing(project, take, id);
                 continue;
             }
+            // While the X-sheet has a selection, its cells are cleared
+            // rather than the frame removed (AT40).
+            if command == Command::Remove
+                && remembered.sidebar() == Sidebar::XSheet
+                && self.xsheet_selected()
+            {
+                self.clear_xsheet_selection(&ctx, project, take, errors);
+                continue;
+            }
             if command == Command::Live {
                 self.drawing.cancel();
+                self.deselect_xsheet();
             }
             if command == Command::Mute {
                 remembered.muted = !remembered.muted;
@@ -632,6 +673,7 @@ impl AnimationTab {
         }
         if sidebar != Sidebar::XSheet {
             self.reset_xsheet();
+            self.xsheet_clips.clear();
         }
         // The width is saved once the pointer is let go and the panel has
         // stopped sliding.
@@ -681,6 +723,7 @@ impl AnimationTab {
         self.capture_at = None;
         self.countdown = None;
         self.history = History::default();
+        self.xsheet_before = None;
         self.halt();
         self.frames = FrameCache::default();
         self.viewed = None;

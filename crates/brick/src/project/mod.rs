@@ -38,7 +38,7 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use writer::Waker;
-pub use xsheet::{Column, Titles, XSheet};
+pub use xsheet::{Block, Column, ColumnId, Tag, Titles, XSheet};
 
 use writer::{Step, Writer};
 
@@ -1174,11 +1174,12 @@ impl Project {
 
     /// Writes `text` in a cell of a shot's X-sheet, on the row at timeline
     /// position `index` (AT23, AT25).
+    #[cfg(test)]
     pub fn set_xsheet_cell(
         &mut self,
         id: ShotId,
         index: usize,
-        column: Column,
+        column: impl Into<ColumnId>,
         text: &str,
     ) -> Result<()> {
         let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
@@ -1188,20 +1189,29 @@ impl Project {
 
     /// Gives a column of a shot's X-sheet `title`, or its default when
     /// empty (AT27).
-    pub fn set_xsheet_title(&mut self, id: ShotId, column: Column, title: &str) -> Result<()> {
+    #[cfg(test)]
+    pub fn set_xsheet_title(
+        &mut self,
+        id: ShotId,
+        column: impl Into<ColumnId>,
+        title: &str,
+    ) -> Result<()> {
         let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
         xsheet.set_title(column, title);
         self.set_xsheet(id, xsheet)
     }
 
     /// Sets the planned length of a shot's X-sheet, in frames (AT23).
+    #[cfg(test)]
     pub fn set_xsheet_length(&mut self, id: ShotId, length: u32) -> Result<()> {
         let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
         xsheet.set_length(length);
         self.set_xsheet(id, xsheet)
     }
 
-    fn set_xsheet(&mut self, id: ShotId, xsheet: XSheet) -> Result<()> {
+    /// Gives a shot `xsheet` in place of the one it has, as a change to it
+    /// is made or undone (AT40-AT44).
+    pub fn set_xsheet(&mut self, id: ShotId, xsheet: XSheet) -> Result<()> {
         if self.shot(id).is_some_and(|shot| shot.xsheet == xsheet) {
             return Ok(());
         }

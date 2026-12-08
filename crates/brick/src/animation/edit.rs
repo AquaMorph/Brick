@@ -1,10 +1,10 @@
 //! Frame edits: removing, holding, and moving frames with their holds, and
-//! undoing and redoing them with the changes to the shot's drawings (AT10,
-//! AT11, AT22, AT36).
+//! undoing and redoing them with the changes to the shot's drawings and
+//! X-sheet (AT10, AT11, AT22, AT36, AT44).
 
 use std::ops::Range;
 
-use crate::project::{Drawings, Project, TakeId, TrashedImage};
+use crate::project::{Drawings, Project, TakeId, TrashedImage, XSheet};
 
 use super::{AnimationTab, View, frame_count, frames_of, take_key};
 
@@ -25,6 +25,11 @@ pub(super) enum Edit {
     },
     /// A change to the shot's drawings (AT36).
     Drawings { before: Drawings, after: Drawings },
+    /// A change to the shot's X-sheet (AT44).
+    XSheet {
+        before: Box<XSheet>,
+        after: Box<XSheet>,
+    },
 }
 
 /// The undo and redo history of the active take (AT11), with the changes
@@ -356,6 +361,21 @@ impl AnimationTab {
                 }
                 project.set_drawings(shot, to.clone()).map_err(saving)?;
                 self.drawing.changed_to(to);
+                return Ok(());
+            }
+            Edit::XSheet { before, after } => {
+                let (from, to) = if forward {
+                    (&**before, &**after)
+                } else {
+                    (&**after, &**before)
+                };
+                let shot = take.shot_id();
+                if project.shot(shot).map(|s| s.xsheet()) != Some(from) {
+                    self.history = History::default();
+                    return Err(Failed::OutOfDate);
+                }
+                project.set_xsheet(shot, to.clone()).map_err(saving)?;
+                self.xsheet_changed(from, to);
                 return Ok(());
             }
         };

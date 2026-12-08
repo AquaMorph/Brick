@@ -1,15 +1,22 @@
 //! The X-sheet beside the viewer: the shot's plan frame by frame, with the
-//! active take's frames against it (AT23-AT27).
+//! active take's frames against it (AT23-AT27), its selection, clipboard,
+//! duration lines, columns, and tags (AT40-AT43), and its changes undone
+//! with the frame edits (AT44).
+
+use std::ops::Range;
 
 use eframe::egui::{
-    self, Align, Align2, FontId, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, RichText, Sense,
+    Stroke, Vec2,
     text::{LayoutJob, TextWrapping},
 };
 
+use crate::controls::ToolButton;
 use crate::direct::{dim, format_duration};
-use crate::project::{Column, Project, ShotId, TakeId, Titles, XSheet};
+use crate::project::{Block, Column, ColumnId, Project, ShotId, Tag, TakeId, Titles, XSheet};
 use crate::theme;
 
+use super::edit::Edit;
 use super::transport::{COUNT_SIZE, frame_count_value};
 use super::{AnimationTab, PANEL_MARGIN, Shown, View};
 
@@ -23,20 +30,33 @@ const ROW_HEIGHT: f32 = 22.0;
 /// Width of the frame numbers at the left of the X-sheet.
 const NUMBER_WIDTH: f32 = 40.0;
 
-/// Width of the exposure column beside the frame numbers (AT24).
+/// Width of the tag column beside the frame numbers (AT43).
+const TAG_WIDTH: f32 = 16.0;
+
+/// Width of the exposure column beside the tags (AT24).
 const EXPOSURE_WIDTH: f32 = 16.0;
 
 /// Width of the Audio column, narrow as on a paper exposure sheet.
 const AUDIO_WIDTH: f32 = 72.0;
 
-/// Width of the Camera column. The Action column takes the rest.
+/// Width of the Camera column.
 const CAMERA_WIDTH: f32 = 96.0;
+
+/// Width of a column of the shot's own (AT42).
+const OWN_WIDTH: f32 = 88.0;
+
+/// The narrowest the Action column, which takes the width the others leave,
+/// is made before the others share the width with it (AT42).
+const ACTION_MIN: f32 = 96.0;
 
 /// Size of the text in the X-sheet's cells.
 const CELL_FONT: f32 = 12.0;
 
 /// Space between a cell's edge and its text.
 const CELL_PADDING: f32 = 4.0;
+
+/// How far a duration line is from its cell's left edge (AT41).
+const LINE_INSET: f32 = CELL_PADDING + 3.0;
 
 /// The longest planned length offered, in frames.
 const MAX_LENGTH: usize = 99_999;
@@ -46,7 +66,7 @@ const MAX_LENGTH: usize = 99_999;
 struct Editing {
     /// Row, by timeline position.
     index: usize,
-    column: Column,
+    column: ColumnId,
     /// The text as typed.
     text: String,
     /// What the cell held before, put back by Escape.
@@ -58,13 +78,90 @@ struct Editing {
 /// A column title being edited (AT27).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TitleEditing {
-    column: Column,
+    column: ColumnId,
     /// The shot's own title as typed, empty for the default.
     text: String,
     /// The shot's own title before, put back by Escape.
     original: String,
     /// The text field still has to take the keyboard focus.
     focus: bool,
+}
+
+/// Rows or a block of cells selected (AT40), from the row and column, by
+/// its place from the left, where it was started to where it reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Selection {
+    anchor: (usize, usize),
+    end: (usize, usize),
+    /// Whole rows, every column and the rows' tags with them.
+    whole: bool,
+}
+
+impl Selection {
+    fn cells(anchor: (usize, usize), end: (usize, usize)) -> Self {
+        Self {
+            anchor,
+            end,
+            whole: false,
+        }
+    }
+
+    fn rows_from(first: usize, last: usize) -> Self {
+        Self {
+            anchor: (first, 0),
+            end: (last, 0),
+            whole: true,
+        }
+    }
+
+    fn rows(&self) -> Range<usize> {
+        self.anchor.0.min(self.end.0)..self.anchor.0.max(self.end.0) + 1
+    }
+
+    /// The columns, by place from the left, of `count` columns.
+    fn columns(&self, count: usize) -> Range<usize> {
+        if self.whole {
+            return 0..count;
+        }
+        let first = self.anchor.1.min(self.end.1).min(count);
+        let last = (self.anchor.1.max(self.end.1) + 1).min(count);
+        first..last
+    }
+
+    /// Whether it covers the row at `index` in the column at `column`, or
+    /// with `None`, the row's frame number.
+    fn contains(&self, index: usize, column: Option<usize>, count: usize) -> bool {
+        self.rows().contains(&index)
+            && column.map_or(self.whole, |c| self.columns(count).contains(&c))
+    }
+}
+
+/// A drag on the X-sheet, carried out when it is let go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drag {
+    /// Selecting rows or cells (AT40).
+    Select,
+    /// Moving the selection, picked up at `grab` and over `to`, each a row
+    /// and a column by place (AT40).
+    Move {
+        grab: (usize, usize),
+        to: (usize, usize),
+    },
+    /// Drawing a cell's duration line (AT41).
+    Lasts {
+        index: usize,
+        column: ColumnId,
+        lasts: u32,
+    },
+}
+
+/// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
+/// which the system sends as such rather than as keys (AT40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Clip {
+    Copy,
+    Cut,
+    Paste(String),
 }
 
 /// What the tab keeps about its X-sheet between frames.
@@ -80,6 +177,30 @@ pub(super) struct XSheetView {
     /// drawn.
     offset: f32,
     viewport: f32,
+    selection: Option<Selection>,
+    /// The row and column a Shift-click selects from (AT40).
+    anchor: Option<(usize, usize)>,
+    drag: Option<Drag>,
+    /// Where the top of the first row is, and the left and right of each
+    /// column, as last drawn, to find the cell under the pointer.
+    origin: f32,
+    column_x: Vec<egui::Rangef>,
+    drawn_columns: Vec<ColumnId>,
+    /// The planned length is being dragged or typed.
+    length_active: bool,
+}
+
+impl XSheetView {
+    /// The row and column under `pos`, the row as far as `rows`.
+    fn cell_at(&self, pos: Pos2, rows: usize) -> (usize, usize) {
+        let row = ((pos.y - self.origin) / ROW_HEIGHT).floor().max(0.0) as usize;
+        let column = self
+            .column_x
+            .iter()
+            .position(|x| pos.x < x.max)
+            .unwrap_or(self.column_x.len().saturating_sub(1));
+        (row.min(rows), column)
+    }
 }
 
 /// How a take's frame stands on a row of the X-sheet (AT24).
@@ -108,8 +229,8 @@ fn exposure(frames: &[u32], index: usize) -> Exposure {
 }
 
 /// How many rows the X-sheet shows: up to its planned length, the take's
-/// frames and the live view row after them, or its last row written in,
-/// whichever is longest (AT23).
+/// frames and the live view row after them, or its last row written in or
+/// reached by a duration line, whichever is longest (AT23, AT41).
 fn row_count(xsheet: &XSheet, frames: usize) -> usize {
     (xsheet.length() as usize)
         .max(frames + 1)
@@ -130,35 +251,81 @@ fn offset_to_show(index: usize, offset: f32, viewport: f32) -> f32 {
     }
 }
 
-/// The left and right of each column of a row that spans `row`.
-fn cell_rects(row: Rect) -> (Rect, Rect, [(Column, Rect); 3]) {
-    let number = Rect::from_min_size(row.min, Vec2::new(NUMBER_WIDTH, row.height()));
-    let exposure = Rect::from_min_size(
-        egui::pos2(number.right(), row.top()),
-        Vec2::new(EXPOSURE_WIDTH, row.height()),
-    );
-    let camera = Rect::from_min_max(egui::pos2(row.right() - CAMERA_WIDTH, row.top()), row.max);
-    let audio = Rect::from_min_max(
-        egui::pos2(camera.left() - AUDIO_WIDTH, row.top()),
-        egui::pos2(camera.left(), row.bottom()),
-    );
-    let action = Rect::from_min_max(
-        egui::pos2(exposure.right(), row.top()),
-        egui::pos2(audio.left(), row.bottom()),
-    );
-    (
-        number,
-        exposure,
-        [
-            (Column::Action, action),
-            (Column::Audio, audio),
-            (Column::Camera, camera),
-        ],
-    )
+/// How wide each of `columns` is across `total`: the Action column takes
+/// what the others leave, and where that is too little, or there is no
+/// Action column, they share the width (AT42).
+fn column_widths(total: f32, columns: &[ColumnId]) -> Vec<f32> {
+    let action = ColumnId::Builtin(Column::Action);
+    let preferred = |column: ColumnId| match column {
+        ColumnId::Builtin(Column::Action) => 0.0,
+        ColumnId::Builtin(Column::Audio) => AUDIO_WIDTH,
+        ColumnId::Builtin(Column::Camera) => CAMERA_WIDTH,
+        ColumnId::Own(_) => OWN_WIDTH,
+    };
+    let fixed: f32 = columns.iter().map(|&c| preferred(c)).sum();
+    let total = total.max(0.0);
+    let (action_width, scale) = if columns.contains(&action) {
+        let width = (total - fixed).max(ACTION_MIN.min(total));
+        let scale = if fixed > 0.0 {
+            ((total - width) / fixed).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (width, scale)
+    } else if fixed > 0.0 {
+        (0.0, total / fixed)
+    } else {
+        (0.0, 1.0)
+    };
+    columns
+        .iter()
+        .map(|&c| {
+            if c == action {
+                action_width
+            } else {
+                preferred(c) * scale
+            }
+        })
+        .collect()
 }
 
-/// The program's own title of a column, used where neither the shot nor
-/// Settings gives it one (AT27, F29).
+/// The parts of a row that spans `row`: its frame number, its tag, its
+/// exposure, and each of `columns` (AT24, AT42, AT43).
+fn cell_rects(row: Rect, columns: &[ColumnId]) -> (Rect, Rect, Rect, Vec<(ColumnId, Rect)>) {
+    let number = Rect::from_min_size(row.min, Vec2::new(NUMBER_WIDTH, row.height()));
+    let tag = Rect::from_min_size(
+        egui::pos2(number.right(), row.top()),
+        Vec2::new(TAG_WIDTH, row.height()),
+    );
+    let exposure = Rect::from_min_size(
+        egui::pos2(tag.right(), row.top()),
+        Vec2::new(EXPOSURE_WIDTH, row.height()),
+    );
+    let widths = column_widths(row.right() - exposure.right(), columns);
+    let mut left = exposure.right();
+    let count = columns.len();
+    let cells = columns
+        .iter()
+        .zip(widths)
+        .enumerate()
+        .map(|(i, (&column, width))| {
+            // The last column reaches the row's end whatever rounding left.
+            let right = if i + 1 == count {
+                row.right()
+            } else {
+                left + width
+            };
+            let rect =
+                Rect::from_min_max(egui::pos2(left, row.top()), egui::pos2(right, row.bottom()));
+            left = right;
+            (column, rect)
+        })
+        .collect();
+    (number, tag, exposure, cells)
+}
+
+/// The program's own title of a built-in column, used where neither the
+/// shot nor Settings gives it one (AT27, F29).
 pub fn column_title(column: Column) -> String {
     match column {
         Column::Action => t!("xsheet-action"),
@@ -168,20 +335,103 @@ pub fn column_title(column: Column) -> String {
 }
 
 /// The title a column shows when the shot gives it none: the default picked
-/// in Settings, or the program's own (AT27, F29).
-fn default_title(column: Column, defaults: &Titles) -> String {
-    match defaults.get(column) {
-        "" => column_title(column),
-        title => title.to_owned(),
+/// in Settings, or the program's own, or Untitled for a column of the
+/// shot's own (AT27, AT42, F29).
+fn default_title(column: ColumnId, defaults: &Titles) -> String {
+    match column {
+        ColumnId::Builtin(builtin) => match defaults.get(builtin) {
+            "" => column_title(builtin),
+            title => title.to_owned(),
+        },
+        ColumnId::Own(_) => t!("xsheet-untitled"),
     }
 }
 
 /// The title a column shows: the shot's own, or its default (AT27).
-fn shown_title(column: Column, sheet: &XSheet, defaults: &Titles) -> String {
-    match sheet.titles().get(column) {
+fn shown_title(column: ColumnId, sheet: &XSheet, defaults: &Titles) -> String {
+    match sheet.title(column) {
         "" => default_title(column, defaults),
         title => title.to_owned(),
     }
+}
+
+/// The color a tag is shown in (AT43).
+fn tag_color(tag: Tag) -> Color32 {
+    match tag {
+        Tag::Key => Color32::from_rgb(232, 176, 52),
+        Tag::Breakdown => Color32::from_rgb(92, 160, 220),
+        Tag::Inbetween => Color32::from_rgb(132, 184, 116),
+    }
+}
+
+fn tag_letter(tag: Tag) -> String {
+    match tag {
+        Tag::Key => t!("xsheet-tag-key-letter"),
+        Tag::Breakdown => t!("xsheet-tag-breakdown-letter"),
+        Tag::Inbetween => t!("xsheet-tag-inbetween-letter"),
+    }
+}
+
+fn tag_name(tag: Option<Tag>) -> String {
+    match tag {
+        Some(Tag::Key) => t!("xsheet-tag-key"),
+        Some(Tag::Breakdown) => t!("xsheet-tag-breakdown"),
+        Some(Tag::Inbetween) => t!("xsheet-tag-inbetween"),
+        None => t!("xsheet-tag-none"),
+    }
+}
+
+/// Paints `tag` as its colored letter on a chip centered in `area`, on the
+/// X-sheet and the timeline alike (AT43).
+pub(super) fn paint_tag(painter: &egui::Painter, area: Rect, tag: Tag) {
+    let chip = Rect::from_center_size(area.center(), Vec2::new(13.0, 14.0));
+    painter.rect_filled(chip, 3.0, tag_color(tag));
+    painter.text(
+        chip.center(),
+        Align2::CENTER_CENTER,
+        tag_letter(tag),
+        FontId::proportional(10.0),
+        Color32::from_gray(24),
+    );
+}
+
+/// Where the top left of `selection`, of `count` columns, lands when it is
+/// picked up at `grab` and dragged to `to` (AT40). Whole rows stay in the
+/// first column, and cells never go past the last.
+fn move_target(
+    selection: Selection,
+    grab: (usize, usize),
+    to: (usize, usize),
+    count: usize,
+) -> (usize, usize) {
+    let rows = selection.rows();
+    let columns = selection.columns(count);
+    let row = (rows.start + to.0).saturating_sub(grab.0);
+    let column = if selection.whole {
+        0
+    } else {
+        (columns.start + to.1)
+            .saturating_sub(grab.1)
+            .min(count.saturating_sub(columns.len()))
+    };
+    (row, column)
+}
+
+/// The first row two X-sheets differ on, to show where a change undone or
+/// redone happened (AT44).
+fn first_difference(a: &XSheet, b: &XSheet) -> Option<usize> {
+    let mut columns = a.columns();
+    for column in b.columns() {
+        if !columns.contains(&column) {
+            columns.push(column);
+        }
+    }
+    (0..a.written().max(b.written())).find(|&i| {
+        a.tag(i) != b.tag(i)
+            || columns
+                .iter()
+                .any(|&c| a.cell(i, c) != b.cell(i, c) || a.lasts(i, c) != b.lasts(i, c))
+    })
 }
 
 pub(super) fn xsheet_frame() -> egui::Frame {
@@ -195,9 +445,93 @@ pub(super) fn xsheet_frame() -> egui::Frame {
         })
 }
 
+/// What was done on a row of the X-sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowEvent {
+    /// The frame number clicked.
+    Number {
+        shift: bool,
+    },
+    /// A cell clicked, by its column's place from the left.
+    Cell {
+        column: usize,
+        shift: bool,
+    },
+    /// The tag column clicked (AT43).
+    Tag,
+    /// A drag started on the frame number (`None`) or a cell.
+    Drag {
+        column: Option<usize>,
+    },
+    /// A drag started on a cell's duration handle (AT41).
+    Lasts {
+        column: ColumnId,
+    },
+    /// A cell's duration handle double clicked (AT41).
+    ClearLasts {
+        column: ColumnId,
+    },
+    /// The frame number (`None`) or a cell right-clicked, opening the
+    /// selection's menu.
+    Menu {
+        column: Option<usize>,
+    },
+    Choice(Choice),
+}
+
+/// What the selection's menu does (AT40, AT43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Copy,
+    Cut,
+    Paste,
+    Clear,
+    Tag(Option<Tag>),
+    InsertRows,
+    DeleteRows,
+}
+
+/// The selection's menu, for a selection of `rows` rows (AT40).
+fn selection_menu(ui: &mut egui::Ui, rows: usize, can_paste: bool, chosen: &mut Option<Choice>) {
+    let mut item = |ui: &mut egui::Ui, text: String, enabled: bool, choice: Choice| {
+        let response = ui.add_enabled(enabled, egui::Button::new(text));
+        let response = if choice == Choice::Paste {
+            response.on_hover_text(t!("xsheet-paste-hint"))
+        } else {
+            response
+        };
+        if response.clicked() {
+            *chosen = Some(choice);
+        }
+    };
+    item(ui, t!("xsheet-cut"), true, Choice::Cut);
+    item(ui, t!("xsheet-copy"), true, Choice::Copy);
+    item(ui, t!("xsheet-paste"), can_paste, Choice::Paste);
+    item(ui, t!("xsheet-clear"), true, Choice::Clear);
+    ui.separator();
+    ui.menu_button(t!("xsheet-tag"), |ui| {
+        for tag in Tag::ALL.into_iter().map(Some).chain([None]) {
+            item(ui, tag_name(tag), true, Choice::Tag(tag));
+        }
+    });
+    ui.separator();
+    item(
+        ui,
+        t!("xsheet-insert-rows", count = rows),
+        true,
+        Choice::InsertRows,
+    );
+    item(
+        ui,
+        t!("xsheet-delete-rows", count = rows),
+        true,
+        Choice::DeleteRows,
+    );
+}
+
 impl AnimationTab {
     /// The X-sheet: its planned length, its column titles, and a row for
-    /// every frame (AT23-AT25, AT27).
+    /// every frame (AT23-AT25, AT27, AT40-AT43).
     pub(super) fn xsheet(
         &mut self,
         ui: &mut egui::Ui,
@@ -207,7 +541,7 @@ impl AnimationTab {
         errors: &mut Vec<String>,
     ) {
         let shot = take.shot_id();
-        let Some(sheet) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+        let Some(saved) = project.shot(shot).map(|s| s.xsheet().clone()) else {
             return;
         };
         let frames = project
@@ -215,26 +549,16 @@ impl AnimationTab {
             .map_or_else(Vec::new, |t| t.frames().to_vec());
         let fps = project.frame_rate().fps();
         let point = self.capture_point(frames.len());
+        let columns = saved.columns();
 
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t!("xsheet-title")).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let mut length = sheet.length() as usize;
-                ui.label(dim(format_duration(length, fps)));
-                let response = ui
-                    .add_sized(COUNT_SIZE, frame_count_value(&mut length, 0..=MAX_LENGTH))
-                    .on_hover_text(t!("xsheet-length-hint"));
-                if response.changed()
-                    && let Err(e) = project.set_xsheet_length(shot, length as u32)
-                {
-                    errors.push(t!("error-save-xsheet", error = e.to_string()));
-                }
-                ui.label(dim(t!("xsheet-length")));
-            });
-        });
+        self.xsheet_header(ui, project, shot, &saved, fps, errors);
         ui.add_space(6.0);
+        self.xsheet_titles(ui, project, shot, &saved, &columns, errors);
 
-        self.xsheet_titles(ui, project, shot, &sheet, errors);
+        // What a drag makes of the X-sheet, shown while it is dragged.
+        let copy = ui.input(|i| i.modifiers.alt);
+        let preview = self.drag_preview(&saved, columns.len(), copy);
+        let sheet = preview.as_ref().unwrap_or(&saved);
 
         // The row of what the viewer shows. The black frame playback ends
         // on is no row's (AT7).
@@ -247,11 +571,18 @@ impl AnimationTab {
             self.xsheet_view.reveal = self.xsheet_view.reveal.or(current);
         }
         let editing_row = self.xsheet_view.editing.as_ref().map(|e| e.index);
-        let count = row_count(&sheet, frames.len()).max(editing_row.map_or(0, |i| i + 1));
+        let selected_rows = self.xsheet_view.selection.map_or(0, |s| s.rows().end);
+        let count = row_count(sheet, frames.len())
+            .max(editing_row.map_or(0, |i| i + 1))
+            .max(selected_rows);
 
         let mut area = egui::ScrollArea::vertical()
             .id_salt("animation_xsheet_rows")
             .auto_shrink([false, false])
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            })
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
         // The view's height is known once the rows have been drawn, so a row
         // is scrolled to from then on.
@@ -263,53 +594,134 @@ impl AnimationTab {
         }
         theme::scroll_bars(ui);
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut clicked_number = None;
-        let mut clicked_cell = None;
+        let mut events = Vec::new();
         let output = area.show_rows(ui, ROW_HEIGHT, count, |ui, rows| {
+            let first = rows.start;
             for index in rows {
                 let (row, _) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), ROW_HEIGHT),
                     Sense::hover(),
                 );
+                if index == first {
+                    self.xsheet_view.origin = row.top() - index as f32 * ROW_HEIGHT;
+                    let (_, _, _, cells) = cell_rects(row, &columns);
+                    self.xsheet_view.column_x = cells.iter().map(|(_, r)| r.x_range()).collect();
+                    self.xsheet_view.drawn_columns = columns.clone();
+                }
                 let row_id = ui.scope_id().with(("xsheet_row", index));
-                if let Some(click) = self.xsheet_row(
+                self.xsheet_row(
                     ui,
                     row,
                     row_id,
                     index,
-                    &sheet,
+                    sheet,
+                    &columns,
                     &frames,
                     point,
                     fps,
                     current == Some(index),
-                ) {
-                    match click {
-                        RowClick::Number => clicked_number = Some(index),
-                        RowClick::Cell(column) => clicked_cell = Some((index, column)),
-                    }
-                }
-                self.edit_cell(ui, project, shot, row, row_id, index, errors);
+                    &mut events,
+                );
+                self.edit_cell(ui, project, shot, row, row_id, index, &columns, errors);
             }
         });
         self.xsheet_view.offset = output.state.clamped_offset().y;
         self.xsheet_view.viewport = output.inner_rect.height();
+        self.selection_outline(ui, output.inner_rect, columns.len());
         if self.xsheet_view.reveal.is_some() {
             ui.ctx().request_repaint();
         }
 
-        if let Some(index) = clicked_number {
-            self.show_row(index, point, frames.len());
-        }
-        if let Some((index, column)) = clicked_cell {
-            self.xsheet_view.title = None;
-            let text = sheet.cell(index, column).to_owned();
-            self.xsheet_view.editing = Some(Editing {
+        for (index, event) in events {
+            self.row_event(
+                ui.ctx(),
+                project,
+                shot,
+                &saved,
+                &columns,
+                frames.len(),
+                point,
                 index,
-                column,
-                original: text.clone(),
-                text,
-                focus: true,
+                event,
+                errors,
+            );
+        }
+        self.xsheet_drag(ui.ctx(), project, shot, count, preview, errors);
+        self.xsheet_clipboard(ui.ctx(), project, shot, errors);
+        if self.xsheet_idle() {
+            self.commit_xsheet(project, shot);
+        }
+    }
+
+    /// The X-sheet's title, Add column (AT42), and the planned length.
+    fn xsheet_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        shot: ShotId,
+        sheet: &XSheet,
+        fps: u32,
+        errors: &mut Vec<String>,
+    ) {
+        let mut add = None;
+        let mut length_changed = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t!("xsheet-title")).strong());
+            ui.add_space(6.0);
+            let button = ui
+                .add(ToolButton::text(t!("xsheet-add-column")))
+                .on_hover_text(t!("xsheet-add-column-hint"));
+            if sheet.removed().is_empty() {
+                if button.clicked() {
+                    add = Some(None);
+                }
+            } else {
+                egui::Popup::menu(&button).show(|ui| {
+                    if ui.button(t!("xsheet-new-column")).clicked() {
+                        add = Some(None);
+                    }
+                    ui.separator();
+                    for &column in sheet.removed() {
+                        let name = default_title(column.into(), &self.xsheet_titles);
+                        if ui.button(name).clicked() {
+                            add = Some(Some(column));
+                        }
+                    }
+                });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let mut length = sheet.length() as usize;
+                ui.label(dim(format_duration(length, fps)));
+                let response = ui
+                    .add_sized(COUNT_SIZE, frame_count_value(&mut length, 0..=MAX_LENGTH))
+                    .on_hover_text(t!("xsheet-length-hint"));
+                self.xsheet_view.length_active = response.dragged() || response.has_focus();
+                if response.changed() {
+                    length_changed = Some(length as u32);
+                }
+                ui.label(dim(t!("xsheet-length")));
             });
+        });
+        if let Some(length) = length_changed {
+            self.change_xsheet(project, shot, errors, |s| s.set_length(length));
+        }
+        match add {
+            Some(Some(column)) => {
+                self.change_xsheet(project, shot, errors, |s| s.restore_column(column));
+                self.commit_xsheet(project, shot);
+            }
+            Some(None) => {
+                let mut added = None;
+                self.change_xsheet(project, shot, errors, |s| added = Some(s.add_column()));
+                // Named straight away, as one change with adding it.
+                if let Some(column) = added
+                    && let Some(sheet) = project.shot(shot).map(|s| s.xsheet())
+                {
+                    self.stop_editing_cell(ui.ctx());
+                    self.xsheet_view.title = Some(title_editing(sheet, column));
+                }
+            }
+            None => {}
         }
     }
 
@@ -328,23 +740,24 @@ impl AnimationTab {
     }
 
     /// The column titles, lined up with the cells under them. Clicking a
-    /// written column's title edits it as the shot's own: saved as it is
-    /// typed, Enter or a click elsewhere stops editing, Tab and Shift+Tab
-    /// edit the title beside it, and Escape puts back what it was. An empty
-    /// title shows the default (AT27).
+    /// column's title edits it as the shot's own: saved as it is typed,
+    /// Enter or a click elsewhere stops editing, Tab and Shift+Tab edit the
+    /// title beside it, and Escape puts back what it was. An empty title
+    /// shows the default (AT27). Its menu renames or removes it (AT42).
     fn xsheet_titles(
         &mut self,
         ui: &mut egui::Ui,
         project: &mut Project,
         shot: ShotId,
         sheet: &XSheet,
+        columns: &[ColumnId],
         errors: &mut Vec<String>,
     ) {
         let (strip, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width() - theme::SCROLL_BAR_SPACE, ROW_HEIGHT),
             Sense::hover(),
         );
-        let (number, _, cells) = cell_rects(strip);
+        let (number, _, _, cells) = cell_rects(strip, columns);
         let font = FontId::proportional(CELL_FONT);
         let painter = ui.painter_at(strip);
         painter.text(
@@ -360,7 +773,9 @@ impl AnimationTab {
             Stroke::new(1.0, theme::border()),
         );
         let mut clicked = None;
-        for (column, rect) in cells {
+        let mut removed = None;
+        let removable = columns.len() > 1;
+        for &(column, rect) in &cells {
             if self
                 .xsheet_view
                 .title
@@ -370,11 +785,15 @@ impl AnimationTab {
                 self.edit_title(ui, project, shot, rect, column, errors);
                 continue;
             }
-            let id = ui.scope_id().with(("xsheet_title", column_id(column)));
+            let id = ui.scope_id().with(("xsheet_title", column));
+            let hint = match column {
+                ColumnId::Builtin(_) => t!("xsheet-title-hint"),
+                ColumnId::Own(_) => t!("xsheet-own-title-hint"),
+            };
             let response = ui
                 .interact(rect, id, Sense::click())
                 .on_hover_cursor(egui::CursorIcon::Text)
-                .on_hover_text(t!("xsheet-title-hint"));
+                .on_hover_text(hint);
             let mut job = LayoutJob::simple_singleline(
                 shown_title(column, sheet, &self.xsheet_titles),
                 font.clone(),
@@ -399,10 +818,29 @@ impl AnimationTab {
             if response.clicked() {
                 clicked = Some(column);
             }
+            response.context_menu(|ui| {
+                if ui.button(t!("xsheet-rename-column")).clicked() {
+                    clicked = Some(column);
+                }
+                if ui
+                    .add_enabled(removable, egui::Button::new(t!("xsheet-remove-column")))
+                    .on_disabled_hover_text(t!("xsheet-remove-last-column-hint"))
+                    .clicked()
+                {
+                    removed = Some(column);
+                }
+            });
         }
         if let Some(column) = clicked {
-            self.xsheet_view.editing = None;
+            self.stop_editing_cell(ui.ctx());
+            self.commit_xsheet(project, shot);
             self.xsheet_view.title = Some(title_editing(sheet, column));
+        }
+        if let Some(column) = removed {
+            self.stop_editing_xsheet();
+            self.xsheet_view.selection = None;
+            self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
+            self.commit_xsheet(project, shot);
         }
     }
 
@@ -413,14 +851,14 @@ impl AnimationTab {
         project: &mut Project,
         shot: ShotId,
         rect: Rect,
-        column: Column,
+        column: ColumnId,
         errors: &mut Vec<String>,
     ) {
         let hint = default_title(column, &self.xsheet_titles);
         let Some(editing) = self.xsheet_view.title.as_mut() else {
             return;
         };
-        let id = ui.scope_id().with(("xsheet_title_edit", column_id(column)));
+        let id = ui.scope_id().with(("xsheet_title_edit", column));
         let just_focused = editing.focus;
         let (enter, escape, tab, back_tab) = if !just_focused {
             ui.input_mut(|i| {
@@ -457,36 +895,46 @@ impl AnimationTab {
             response.request_focus();
             editing.focus = false;
         }
-        let save = |project: &mut Project, text: &str, errors: &mut Vec<String>| {
-            if let Err(e) = project.set_xsheet_title(shot, column, text) {
-                errors.push(t!("error-save-xsheet", error = e.to_string()));
-            }
-        };
-        if response.changed() {
-            save(project, &editing.text, errors);
-        }
+        let typed = response.changed().then(|| editing.text.clone());
+        let original = editing.original.clone();
         let next = if escape {
-            save(project, &editing.original, errors);
             ui.memory_mut(|m| m.surrender_focus(id));
             None
         } else if enter {
             ui.memory_mut(|m| m.surrender_focus(id));
             None
         } else if tab || back_tab {
-            Some(column.beside(back_tab).unwrap_or(column))
+            Some(column)
         } else if !just_focused && !response.has_focus() {
             None
         } else {
+            if let Some(text) = typed {
+                self.change_xsheet(project, shot, errors, |s| s.set_title(column, &text));
+            }
             return;
         };
-        self.xsheet_view.title = next.and_then(|column| {
-            project
-                .shot(shot)
-                .map(|s| title_editing(s.xsheet(), column))
+        if let Some(text) = typed {
+            self.change_xsheet(project, shot, errors, |s| s.set_title(column, &text));
+        }
+        if escape {
+            self.change_xsheet(project, shot, errors, |s| s.set_title(column, &original));
+        }
+        let Some(sheet) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+            self.xsheet_view.title = None;
+            return;
+        };
+        self.xsheet_view.title = next.map(|column| {
+            // Each title is a change of its own (AT44).
+            let beside = sheet.beside(column, back_tab).unwrap_or(column);
+            title_editing(&sheet, beside)
         });
+        if next.is_some() {
+            self.commit_xsheet(project, shot);
+        }
     }
 
-    /// Draws a row of the X-sheet, and returns what on it was clicked.
+    /// Draws a row of the X-sheet from `sheet`, and adds what was done on
+    /// it to `events`.
     #[allow(clippy::too_many_arguments)]
     fn xsheet_row(
         &self,
@@ -495,17 +943,36 @@ impl AnimationTab {
         row_id: egui::Id,
         index: usize,
         sheet: &XSheet,
+        columns: &[ColumnId],
         frames: &[u32],
         point: usize,
         fps: u32,
         current: bool,
-    ) -> Option<RowClick> {
+        events: &mut Vec<(usize, RowEvent)>,
+    ) {
+        let mut push = |event| events.push((index, event));
         let painter = ui.painter_at(row);
-        let (number, exposure_cell, cells) = cell_rects(row);
+        let (number, tag_cell, exposure_cell, cells) = cell_rects(row, columns);
         let live = index == point;
         let captured = index < frames.len();
+        let count = columns.len();
+        let selection = self.xsheet_view.selection;
+        let shift = ui.input(|i| i.modifiers.shift);
         if current {
             painter.rect_filled(row, 0.0, theme::brick().gamma_multiply(0.35));
+        }
+        // The selection, shaded (AT40).
+        let shade = theme::brick_hover().gamma_multiply(0.22);
+        if let Some(selection) = selection {
+            if selection.contains(index, None, count) {
+                painter.rect_filled(row, 0.0, shade);
+            } else if selection.rows().contains(&index) {
+                for (place, (_, rect)) in cells.iter().enumerate() {
+                    if selection.columns(count).contains(&place) {
+                        painter.rect_filled(*rect, 0.0, shade);
+                    }
+                }
+            }
         }
         // A heavier line where each second starts at the frame rate.
         let second = fps > 0 && index > 0 && index.is_multiple_of(fps as usize);
@@ -526,18 +993,10 @@ impl AnimationTab {
             painter.vline(rect.left() + 0.5, row.y_range(), divider);
         }
 
-        // The frame number, and the live view row's mark (AT24).
-        let mut clicked = None;
+        // The frame number, and the live view row's mark (AT24). Dragging
+        // down the numbers selects rows (AT40).
         let clickable = live || captured;
-        let response = ui.interact(
-            number,
-            row_id.with("number"),
-            if clickable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
+        let response = ui.interact(number, row_id.with("number"), Sense::click_and_drag());
         if live {
             let bar = Rect::from_min_size(number.min, Vec2::new(3.0, number.height()));
             painter.rect_filled(bar, 0.0, theme::brick());
@@ -556,18 +1015,49 @@ impl AnimationTab {
             FontId::proportional(CELL_FONT),
             color,
         );
-        if clickable {
+        let response = if clickable {
             let hint = if live {
                 t!("xsheet-live-hint", frame = index + 1)
             } else {
                 t!("xsheet-frame-hint", frame = index + 1)
             };
-            let response = response
+            response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(hint);
-            if response.clicked() {
-                clicked = Some(RowClick::Number);
-            }
+                .on_hover_text(hint)
+        } else {
+            response
+        };
+        if response.clicked() {
+            push(RowEvent::Number { shift });
+        }
+        if response.drag_started() {
+            push(RowEvent::Drag { column: None });
+        }
+        if response.secondary_clicked() {
+            push(RowEvent::Menu { column: None });
+        }
+        let mut chosen = None;
+        let rows = selection.map_or(1, |s| s.rows().len());
+        let can_paste = self.xsheet_copied.is_some();
+        response.context_menu(|ui| selection_menu(ui, rows, can_paste, &mut chosen));
+
+        // The row's tag, which a click runs through (AT43).
+        let tag_response = ui
+            .interact(tag_cell, row_id.with("tag"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(t!("xsheet-tag-hint"));
+        if let Some(tag) = sheet.tag(index) {
+            paint_tag(&painter, tag_cell, tag);
+        } else if tag_response.hovered() {
+            painter.rect_stroke(
+                Rect::from_center_size(tag_cell.center(), Vec2::new(13.0, 14.0)),
+                3.0,
+                Stroke::new(1.0, theme::text_dim()),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if tag_response.clicked() {
+            push(RowEvent::Tag);
         }
 
         // The exposure column: a mark for each frame and a line down its
@@ -601,13 +1091,28 @@ impl AnimationTab {
         }
 
         // The cells, cut short where they are too long and shown whole on
-        // hover (AT25).
+        // hover (AT25), with their duration lines and handles (AT41).
         let editing = self.xsheet_view.editing.as_ref();
-        for (column, rect) in cells {
+        let dragging_lasts = match self.xsheet_view.drag {
+            Some(Drag::Lasts {
+                index: i, column, ..
+            }) if i == index => Some(column),
+            _ => None,
+        };
+        for (place, &(column, rect)) in cells.iter().enumerate() {
+            let line_x = rect.left() + LINE_INSET;
+            // A line from a cell above running over this one.
+            if let Some(end) = sheet.line(index, column) {
+                let bottom = if end { rect.center().y } else { row.bottom() };
+                painter.vline(line_x, row.top()..=bottom, line);
+                if end {
+                    painter.hline(line_x - 3.0..=line_x + 3.0, bottom, line);
+                }
+            }
             if editing.is_some_and(|e| e.index == index && e.column == column) {
                 continue;
             }
-            let response = ui.interact(rect, row_id.with(column_id(column)), Sense::click());
+            let response = ui.interact(rect, row_id.with(column), Sense::click_and_drag());
             let text = sheet.cell(index, column);
             if !text.is_empty() {
                 let mut job = LayoutJob::simple_singleline(
@@ -627,6 +1132,10 @@ impl AnimationTab {
                 if elided {
                     response.clone().on_hover_text(text);
                 }
+                // Its own line starts under its text.
+                if sheet.lasts(index, column) > 0 {
+                    painter.vline(line_x, rect.center().y + 7.0..=row.bottom(), line);
+                }
             }
             if response.hovered() {
                 painter.rect_stroke(
@@ -637,10 +1146,132 @@ impl AnimationTab {
                 );
             }
             if response.clicked() {
-                clicked = Some(RowClick::Cell(column));
+                push(RowEvent::Cell {
+                    column: place,
+                    shift,
+                });
+            }
+            if response.drag_started() {
+                push(RowEvent::Drag {
+                    column: Some(place),
+                });
+            }
+            if response.secondary_clicked() {
+                push(RowEvent::Menu {
+                    column: Some(place),
+                });
+            }
+            response.context_menu(|ui| selection_menu(ui, rows, can_paste, &mut chosen));
+
+            // The handle that draws its duration line (AT41), over the
+            // cell so it takes the pointer first, only where a line can be
+            // drawn or changed.
+            if sheet.can_last(index, column) || dragging_lasts == Some(column) {
+                let handle = Rect::from_center_size(
+                    egui::pos2(line_x, rect.bottom() - 4.0),
+                    Vec2::new(12.0, 8.0),
+                );
+                let grip = ui
+                    .interact(
+                        handle,
+                        row_id.with(("lasts", column)),
+                        Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeVertical)
+                    .on_hover_text(t!("xsheet-lasts-hint"));
+                let held = dragging_lasts == Some(column);
+                if response.contains_pointer() || held {
+                    let color = if grip.hovered() || held {
+                        theme::brick_hover()
+                    } else {
+                        theme::text_dim()
+                    };
+                    painter.circle_filled(handle.center(), 3.0, color);
+                }
+                if grip.double_clicked() {
+                    push(RowEvent::ClearLasts { column });
+                } else if grip.drag_started() {
+                    push(RowEvent::Lasts { column });
+                }
             }
         }
-        clicked
+        if let Some(choice) = chosen {
+            push(RowEvent::Choice(choice));
+        }
+    }
+
+    /// Outlines the selection, and while one is dragged, where its cells
+    /// land or how long the line drawn makes its note last (AT40, AT41).
+    fn selection_outline(&self, ui: &egui::Ui, clip: Rect, count: usize) {
+        let view = &self.xsheet_view;
+        let painter = ui.painter().with_clip_rect(clip);
+        let area = |rows: Range<usize>, columns: Range<usize>, whole: bool| {
+            let left = if whole {
+                view.column_x
+                    .first()
+                    .map(|x| x.min - NUMBER_WIDTH - TAG_WIDTH - EXPOSURE_WIDTH)
+            } else {
+                view.column_x.get(columns.start).map(|x| x.min)
+            };
+            let right = view
+                .column_x
+                .get(columns.end.saturating_sub(1))
+                .map(|x| x.max);
+            let (Some(left), Some(right)) = (left, right) else {
+                return None;
+            };
+            let top = view.origin + rows.start as f32 * ROW_HEIGHT;
+            let bottom = view.origin + rows.end as f32 * ROW_HEIGHT;
+            Some(Rect::from_min_max(
+                egui::pos2(left, top),
+                egui::pos2(right, bottom),
+            ))
+        };
+        let stroke = Stroke::new(1.5, theme::brick_hover());
+        if let Some(selection) = view.selection {
+            let (rows, columns) = match view.drag {
+                Some(Drag::Move { grab, to }) => {
+                    let (row, column) = move_target(selection, grab, to, count);
+                    let rows = selection.rows();
+                    let width = selection.columns(count).len();
+                    (row..row + rows.len(), column..column + width)
+                }
+                _ => (selection.rows(), selection.columns(count)),
+            };
+            if let Some(rect) = area(rows, columns, selection.whole) {
+                painter.rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
+            }
+        }
+        if let Some(Drag::Lasts {
+            index,
+            column,
+            lasts,
+        }) = view.drag
+            && let Some(place) = self.xsheet_columns_place(column)
+            && let Some(x) = view.column_x.get(place)
+        {
+            let y = view.origin + (index as f32 + lasts as f32 + 0.5) * ROW_HEIGHT;
+            let galley = painter.layout_no_wrap(
+                t!("xsheet-lasts", count = lasts as usize),
+                FontId::proportional(11.0),
+                theme::text(),
+            );
+            let pad = Vec2::new(6.0, 2.0);
+            let backing = Rect::from_min_size(
+                egui::pos2(x.min + LINE_INSET + 8.0, y - galley.size().y / 2.0 - pad.y),
+                galley.size() + pad * 2.0,
+            );
+            painter.rect_filled(backing, backing.height() / 2.0, theme::border());
+            painter.galley(backing.min + pad, galley, theme::text());
+        }
+    }
+
+    /// The place from the left of `column` as last drawn.
+    fn xsheet_columns_place(&self, column: ColumnId) -> Option<usize> {
+        self.xsheet_view
+            .drawn_columns
+            .iter()
+            .position(|&c| c == column)
     }
 
     /// The text field of the cell being edited, if it is on this row. The
@@ -656,6 +1287,7 @@ impl AnimationTab {
         row: Rect,
         row_id: egui::Id,
         index: usize,
+        columns: &[ColumnId],
         errors: &mut Vec<String>,
     ) {
         let Some(editing) = self.xsheet_view.editing.as_mut() else {
@@ -664,11 +1296,13 @@ impl AnimationTab {
         if editing.index != index {
             return;
         }
-        let (_, _, cells) = cell_rects(row);
+        let (_, _, _, cells) = cell_rects(row, columns);
         let Some(&(column, rect)) = cells.iter().find(|(c, _)| *c == editing.column) else {
+            // Its column was removed.
+            self.xsheet_view.editing = None;
             return;
         };
-        let id = row_id.with(("edit", column_id(column)));
+        let id = row_id.with(("edit", column));
         let just_focused = editing.focus;
         // The keys that move between cells, taken before the text field
         // sees them, once it has been shown. egui lets go of the focus as
@@ -708,28 +1342,35 @@ impl AnimationTab {
             response.request_focus();
             editing.focus = false;
         }
-        let save = |project: &mut Project, text: &str, errors: &mut Vec<String>| {
-            if let Err(e) = project.set_xsheet_cell(shot, index, column, text) {
-                errors.push(t!("error-save-xsheet", error = e.to_string()));
-            }
-        };
-        if response.changed() {
-            save(project, &editing.text, errors);
+        let typed = response.changed().then(|| editing.text.clone());
+        let original = editing.original.clone();
+        if let Some(text) = typed {
+            self.change_xsheet(project, shot, errors, |s| s.set_cell(index, column, &text));
         }
         let next = if escape {
-            save(project, &editing.original, errors);
+            self.change_xsheet(project, shot, errors, |s| {
+                s.set_cell(index, column, &original);
+            });
             ui.memory_mut(|m| m.surrender_focus(id));
             None
         } else if enter {
             Some((index + 1, column))
         } else if tab || back_tab {
-            Some((index, column.beside(back_tab).unwrap_or(column)))
+            let beside = project
+                .shot(shot)
+                .and_then(|s| s.xsheet().beside(column, back_tab))
+                .unwrap_or(column);
+            Some((index, beside))
         } else if !just_focused && !response.has_focus() {
             // Clicked elsewhere: the text is already saved.
             None
         } else {
             return;
         };
+        // Each cell is a change of its own (AT44).
+        if next.is_some() {
+            self.commit_xsheet(project, shot);
+        }
         self.xsheet_view.editing = next.map(|(index, column)| {
             let text = project
                 .shot(shot)
@@ -743,8 +1384,393 @@ impl AnimationTab {
                 focus: true,
             }
         });
-        if let Some((index, _)) = next {
+        if let Some((index, column)) = next {
             self.xsheet_view.reveal = Some(index);
+            if let Some(place) = columns.iter().position(|&c| c == column) {
+                self.xsheet_view.anchor = Some((index, place));
+            }
+        }
+    }
+
+    /// Carries out what was done on the row at `index` (AT24, AT25,
+    /// AT40-AT43).
+    #[allow(clippy::too_many_arguments)]
+    fn row_event(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        shot: ShotId,
+        sheet: &XSheet,
+        columns: &[ColumnId],
+        len: usize,
+        point: usize,
+        index: usize,
+        event: RowEvent,
+        errors: &mut Vec<String>,
+    ) {
+        let count = columns.len();
+        let selection = self.xsheet_view.selection;
+        let inside = |column| selection.is_some_and(|s| s.contains(index, column, count));
+        match event {
+            RowEvent::Number { shift: true } => {
+                let from = self.xsheet_view.anchor.map_or(index, |(row, _)| row);
+                self.xsheet_view.selection = Some(Selection::rows_from(from, index));
+                self.stop_editing_cell(ctx);
+            }
+            RowEvent::Number { shift: false } => {
+                self.xsheet_view.selection = None;
+                self.xsheet_view.anchor = Some((index, 0));
+                self.show_row(index, point, len);
+            }
+            RowEvent::Cell {
+                column,
+                shift: true,
+            } => {
+                let from = self.xsheet_view.anchor.unwrap_or((index, column));
+                self.xsheet_view.selection = Some(Selection::cells(from, (index, column)));
+                self.stop_editing_cell(ctx);
+            }
+            RowEvent::Cell {
+                column,
+                shift: false,
+            } => {
+                self.xsheet_view.selection = None;
+                self.xsheet_view.anchor = Some((index, column));
+                self.xsheet_view.title = None;
+                let Some(&id) = columns.get(column) else {
+                    return;
+                };
+                let text = sheet.cell(index, id).to_owned();
+                // Each cell is a change of its own, even where the one
+                // edited before let go of its text field first (AT44).
+                self.commit_xsheet(project, shot);
+                self.xsheet_view.editing = Some(Editing {
+                    index,
+                    column: id,
+                    original: text.clone(),
+                    text,
+                    focus: true,
+                });
+            }
+            RowEvent::Tag => {
+                let tag = Tag::next(sheet.tag(index));
+                self.change_xsheet(project, shot, errors, |s| s.set_tag(index, tag));
+                self.commit_xsheet(project, shot);
+            }
+            RowEvent::Drag { column } => {
+                if inside(column) {
+                    let at = (index, column.unwrap_or(0));
+                    self.xsheet_view.drag = Some(Drag::Move { grab: at, to: at });
+                } else {
+                    self.xsheet_view.selection = Some(match column {
+                        None => Selection::rows_from(index, index),
+                        Some(c) => Selection::cells((index, c), (index, c)),
+                    });
+                    self.xsheet_view.anchor = Some((index, column.unwrap_or(0)));
+                    self.xsheet_view.drag = Some(Drag::Select);
+                }
+                self.stop_editing_cell(ctx);
+            }
+            RowEvent::Lasts { column } => {
+                self.xsheet_view.drag = Some(Drag::Lasts {
+                    index,
+                    column,
+                    lasts: sheet.lasts(index, column),
+                });
+                self.stop_editing_cell(ctx);
+            }
+            RowEvent::ClearLasts { column } => {
+                self.change_xsheet(project, shot, errors, |s| s.set_lasts(index, column, 0));
+                self.commit_xsheet(project, shot);
+            }
+            RowEvent::Menu { column } => {
+                if !inside(column) {
+                    self.xsheet_view.selection = Some(match column {
+                        None => Selection::rows_from(index, index),
+                        Some(c) => Selection::cells((index, c), (index, c)),
+                    });
+                    self.xsheet_view.anchor = Some((index, column.unwrap_or(0)));
+                }
+                self.stop_editing_cell(ctx);
+            }
+            RowEvent::Choice(choice) => self.selection_choice(ctx, project, shot, choice, errors),
+        }
+    }
+
+    /// Carries out a choice from the selection's menu (AT40, AT43).
+    fn selection_choice(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        shot: ShotId,
+        choice: Choice,
+        errors: &mut Vec<String>,
+    ) {
+        let Some(sheet) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+            return;
+        };
+        let Some(selection) = self.xsheet_view.selection else {
+            return;
+        };
+        let count = sheet.columns().len();
+        let rows = selection.rows();
+        let columns = selection.columns(count);
+        let whole = selection.whole;
+        match choice {
+            Choice::Copy | Choice::Cut => {
+                let block = sheet.block(rows.clone(), columns.clone(), whole);
+                let text = block.to_text();
+                ctx.copy_text(text.clone());
+                self.xsheet_copied = Some((text, block));
+                if choice == Choice::Cut {
+                    self.change_xsheet(project, shot, errors, |s| s.clear(rows, columns, whole));
+                }
+            }
+            Choice::Paste => {
+                if let Some((_, block)) = self.xsheet_copied.clone() {
+                    self.paste_block(project, shot, &block, rows.start, columns.start, errors);
+                }
+            }
+            Choice::Clear => {
+                self.change_xsheet(project, shot, errors, |s| s.clear(rows, columns, whole));
+            }
+            Choice::Tag(tag) => {
+                self.change_xsheet(project, shot, errors, |s| {
+                    for index in rows {
+                        s.set_tag(index, tag);
+                    }
+                });
+            }
+            Choice::InsertRows => {
+                self.change_xsheet(project, shot, errors, |s| {
+                    s.insert_rows(rows.start, rows.len());
+                });
+            }
+            Choice::DeleteRows => {
+                self.change_xsheet(project, shot, errors, |s| s.delete_rows(rows));
+                self.xsheet_view.selection = None;
+            }
+        }
+        self.commit_xsheet(project, shot);
+    }
+
+    /// Writes `block` with its top left on the row at `index` in the column
+    /// at `column`, and selects what it covers (AT40).
+    fn paste_block(
+        &mut self,
+        project: &mut Project,
+        shot: ShotId,
+        block: &Block,
+        index: usize,
+        column: usize,
+        errors: &mut Vec<String>,
+    ) {
+        if block.rows.is_empty() {
+            return;
+        }
+        self.change_xsheet(project, shot, errors, |s| s.put(index, column, block));
+        let count = project.shot(shot).map_or(0, |s| s.xsheet().columns().len());
+        let last = (column + block.width().max(1) - 1).min(count.saturating_sub(1));
+        self.xsheet_view.selection = Some(Selection {
+            anchor: (index, column),
+            end: (index + block.rows.len() - 1, last),
+            whole: block.whole && column == 0,
+        });
+        self.xsheet_view.reveal = Some(index);
+    }
+
+    /// Copies, cuts, and pastes with the clipboard (AT40). What the X-sheet
+    /// copied pastes back as it was, with its duration lines and tags; other
+    /// text is read as a spreadsheet's cells.
+    fn xsheet_clipboard(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        shot: ShotId,
+        errors: &mut Vec<String>,
+    ) {
+        for clip in std::mem::take(&mut self.xsheet_clips) {
+            match clip {
+                Clip::Copy => self.selection_choice(ctx, project, shot, Choice::Copy, errors),
+                Clip::Cut => self.selection_choice(ctx, project, shot, Choice::Cut, errors),
+                Clip::Paste(text) => {
+                    let count = project.shot(shot).map_or(0, |s| s.xsheet().columns().len());
+                    let at = match self.xsheet_view.selection {
+                        Some(s) => Some((s.rows().start, s.columns(count).start)),
+                        None => self.xsheet_view.anchor,
+                    };
+                    let Some((index, column)) = at else {
+                        continue;
+                    };
+                    let text = text.replace("\r\n", "\n");
+                    let block = match &self.xsheet_copied {
+                        Some((copied, block)) if *copied == text => Some(block.clone()),
+                        _ => Block::from_text(&text),
+                    };
+                    if let Some(block) = block {
+                        self.paste_block(project, shot, &block, index, column, errors);
+                        self.commit_xsheet(project, shot);
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the drag under way makes of `sheet`, of `count` columns: the
+    /// selection moved, or copied with `copy`, or a duration line drawn
+    /// (AT40, AT41). `None` while it changes nothing.
+    fn drag_preview(&self, sheet: &XSheet, count: usize, copy: bool) -> Option<XSheet> {
+        let mut preview = sheet.clone();
+        match self.xsheet_view.drag? {
+            Drag::Select => return None,
+            Drag::Move { grab, to } => {
+                let selection = self.xsheet_view.selection?;
+                let rows = selection.rows();
+                let columns = selection.columns(count);
+                let (row, column) = move_target(selection, grab, to, count);
+                if (row, column) == (rows.start, columns.start) {
+                    return None;
+                }
+                preview.move_block(rows, columns, selection.whole, row, column, copy);
+            }
+            Drag::Lasts {
+                index,
+                column,
+                lasts,
+            } => preview.set_lasts(index, column, lasts),
+        }
+        (preview != *sheet).then_some(preview)
+    }
+
+    /// Follows the pointer while a drag is under way, scrolling the rows to
+    /// keep it in sight, and carries the drag out when it is let go (AT40,
+    /// AT41).
+    fn xsheet_drag(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        shot: ShotId,
+        rows: usize,
+        preview: Option<XSheet>,
+        errors: &mut Vec<String>,
+    ) {
+        let Some(mut drag) = self.xsheet_view.drag else {
+            return;
+        };
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.xsheet_view.drag = None;
+            let Some(preview) = preview else {
+                return;
+            };
+            if let Drag::Move { grab, to } = drag
+                && let Some(selection) = self.xsheet_view.selection
+            {
+                // The selection goes with what moved.
+                let count = preview.columns().len();
+                let (row, column) = move_target(selection, grab, to, count);
+                let height = selection.rows().len();
+                let width = selection.columns(count).len();
+                self.xsheet_view.selection = Some(Selection {
+                    anchor: (row, column),
+                    end: (row + height - 1, column + width.max(1) - 1),
+                    whole: selection.whole,
+                });
+            }
+            self.change_xsheet(project, shot, errors, |s| *s = preview);
+            self.commit_xsheet(project, shot);
+            return;
+        }
+        let Some(pos) = ctx.pointer_latest_pos() else {
+            return;
+        };
+        let (row, column) = self.xsheet_view.cell_at(pos, rows);
+        match &mut drag {
+            Drag::Select => {
+                if let Some(selection) = &mut self.xsheet_view.selection {
+                    selection.end = (row, column);
+                }
+            }
+            Drag::Move { to, .. } => *to = (row, column),
+            Drag::Lasts { index, lasts, .. } => {
+                *lasts = u32::try_from(row.saturating_sub(*index)).unwrap_or(u32::MAX);
+            }
+        }
+        if !matches!(drag, Drag::Lasts { .. }) {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else {
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        self.xsheet_view.drag = Some(drag);
+        self.xsheet_view.reveal = Some(row);
+        ctx.request_repaint();
+    }
+
+    /// Changes the shot's X-sheet, remembering how it was before the change
+    /// under way so it can be undone as one (AT44).
+    fn change_xsheet(
+        &mut self,
+        project: &mut Project,
+        shot: ShotId,
+        errors: &mut Vec<String>,
+        change: impl FnOnce(&mut XSheet),
+    ) {
+        let Some(before) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+            return;
+        };
+        let mut after = before.clone();
+        change(&mut after);
+        if after == before {
+            return;
+        }
+        self.xsheet_before.get_or_insert(before);
+        if let Err(e) = project.set_xsheet(shot, after) {
+            errors.push(t!("error-save-xsheet", error = e.to_string()));
+        }
+    }
+
+    /// Ends the change under way to the X-sheet, as one change to undo
+    /// (AT44).
+    pub(super) fn commit_xsheet(&mut self, project: &Project, shot: ShotId) {
+        let Some(before) = self.xsheet_before.take() else {
+            return;
+        };
+        let Some(after) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+            return;
+        };
+        if after != before {
+            self.history.push(Edit::XSheet {
+                before: Box::new(before),
+                after: Box::new(after),
+            });
+        }
+    }
+
+    /// Whether nothing on the X-sheet is under way: no cell or title being
+    /// edited, no drag, and the planned length let go (AT44).
+    pub(super) fn xsheet_idle(&self) -> bool {
+        let view = &self.xsheet_view;
+        view.editing.is_none() && view.title.is_none() && view.drag.is_none() && !view.length_active
+    }
+
+    /// Shows the X-sheet as an undo or redo left it, where it changed
+    /// (AT44).
+    pub(super) fn xsheet_changed(&mut self, from: &XSheet, to: &XSheet) {
+        let view = &mut self.xsheet_view;
+        view.editing = None;
+        view.title = None;
+        view.drag = None;
+        view.selection = None;
+        if let Some(index) = first_difference(from, to) {
+            view.reveal = Some(index);
+        }
+    }
+
+    /// Lets go of the cell being edited, keeping what is typed in it, and
+    /// of the keyboard focus its text field had.
+    fn stop_editing_cell(&mut self, ctx: &egui::Context) {
+        let view = &mut self.xsheet_view;
+        if view.editing.take().is_some() || view.title.take().is_some() {
+            ctx.memory_mut(|m| m.stop_text_input());
         }
     }
 
@@ -765,11 +1791,34 @@ impl AnimationTab {
         self.xsheet_view.editing = None;
         self.xsheet_view.title = None;
     }
+
+    /// Whether rows or cells of the X-sheet are selected (AT40).
+    pub(super) fn xsheet_selected(&self) -> bool {
+        self.xsheet_view.selection.is_some()
+    }
+
+    /// Lets go of the X-sheet's selection and any drag of it (AT40).
+    pub(super) fn deselect_xsheet(&mut self) {
+        self.xsheet_view.selection = None;
+        self.xsheet_view.drag = None;
+    }
+
+    /// Clears the selected cells, as Delete does while there is a
+    /// selection (AT40).
+    pub(super) fn clear_xsheet_selection(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        take: TakeId,
+        errors: &mut Vec<String>,
+    ) {
+        self.selection_choice(ctx, project, take.shot_id(), Choice::Clear, errors);
+    }
 }
 
 /// Starts editing a column's title, from the shot's own.
-fn title_editing(sheet: &XSheet, column: Column) -> TitleEditing {
-    let text = sheet.titles().get(column).to_owned();
+fn title_editing(sheet: &XSheet, column: ColumnId) -> TitleEditing {
+    let text = sheet.title(column).to_owned();
     TitleEditing {
         column,
         original: text.clone(),
@@ -778,26 +1827,15 @@ fn title_editing(sheet: &XSheet, column: Column) -> TitleEditing {
     }
 }
 
-/// What was clicked on a row of the X-sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RowClick {
-    Number,
-    Cell(Column),
-}
-
-fn column_id(column: Column) -> &'static str {
-    match column {
-        Column::Action => "action",
-        Column::Audio => "audio",
-        Column::Camera => "camera",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::project::FrameRate;
 
     use super::*;
+
+    const ACTION: ColumnId = ColumnId::Builtin(Column::Action);
+    const AUDIO: ColumnId = ColumnId::Builtin(Column::Audio);
+    const CAMERA: ColumnId = ColumnId::Builtin(Column::Camera);
 
     /// Runs the X-sheet for one UI frame with `events`.
     fn frame(
@@ -833,24 +1871,38 @@ mod tests {
         }]
     }
 
-    #[test]
-    fn cells_save_as_typed_and_keys_move_between_them() {
+    /// A project with one shot and one take of it.
+    fn shot() -> (tempfile::TempDir, Project, ShotId, TakeId) {
         let dir = tempfile::tempdir().unwrap();
         let mut project =
             Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
         let scene = project.add_scene("Scene").unwrap();
         let shot = project.add_shot(scene, "Shot").unwrap();
         let take = project.add_take(shot).unwrap();
+        (dir, project, shot, take)
+    }
+
+    fn sheet(project: &Project, shot: ShotId) -> XSheet {
+        project.shot(shot).unwrap().xsheet().clone()
+    }
+
+    fn editing_at(index: usize, column: ColumnId) -> Editing {
+        Editing {
+            index,
+            column,
+            text: String::new(),
+            original: String::new(),
+            focus: true,
+        }
+    }
+
+    #[test]
+    fn cells_save_as_typed_and_keys_move_between_them() {
+        let (_dir, mut project, shot, take) = shot();
         let ctx = egui::Context::default();
         let mut tab = AnimationTab::default();
-        let cell = |project: &Project, index, column| {
-            project
-                .shot(shot)
-                .unwrap()
-                .xsheet()
-                .cell(index, column)
-                .to_owned()
-        };
+        let cell =
+            |project: &Project, index, column| sheet(project, shot).cell(index, column).to_owned();
         let editing = |tab: &AnimationTab| {
             tab.xsheet_view
                 .editing
@@ -858,19 +1910,13 @@ mod tests {
                 .map(|e| (e.index, e.column))
         };
 
-        tab.xsheet_view.editing = Some(Editing {
-            index: 0,
-            column: Column::Action,
-            text: String::new(),
-            original: String::new(),
-            focus: true,
-        });
+        tab.xsheet_view.editing = Some(editing_at(0, ACTION));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         assert!(ctx.text_edit_focused());
         let text = vec![egui::Event::Text("lift".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
         // Saved as it is typed.
-        assert_eq!(cell(&project, 0, Column::Action), "lift");
+        assert_eq!(cell(&project, 0, ACTION), "lift");
 
         // Enter edits the cell below.
         frame(
@@ -880,7 +1926,7 @@ mod tests {
             take,
             key(Key::Enter, Modifiers::NONE),
         );
-        assert_eq!(editing(&tab), Some((1, Column::Action)));
+        assert_eq!(editing(&tab), Some((1, ACTION)));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         assert!(ctx.text_edit_focused());
 
@@ -892,7 +1938,7 @@ mod tests {
             take,
             key(Key::Tab, Modifiers::NONE),
         );
-        assert_eq!(editing(&tab), Some((1, Column::Audio)));
+        assert_eq!(editing(&tab), Some((1, AUDIO)));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         let text = vec![egui::Event::Text("OO".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
@@ -903,14 +1949,14 @@ mod tests {
             take,
             key(Key::Tab, Modifiers::SHIFT),
         );
-        assert_eq!(editing(&tab), Some((1, Column::Action)));
-        assert_eq!(cell(&project, 1, Column::Audio), "OO");
+        assert_eq!(editing(&tab), Some((1, ACTION)));
+        assert_eq!(cell(&project, 1, AUDIO), "OO");
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
 
         // Escape puts back what the cell held and stops editing.
         let text = vec![egui::Event::Text("oops".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
-        assert_eq!(cell(&project, 1, Column::Action), "oops");
+        assert_eq!(cell(&project, 1, ACTION), "oops");
         frame(
             &ctx,
             &mut tab,
@@ -918,53 +1964,58 @@ mod tests {
             take,
             key(Key::Escape, Modifiers::NONE),
         );
-        assert_eq!(cell(&project, 1, Column::Action), "");
+        assert_eq!(cell(&project, 1, ACTION), "");
         assert_eq!(editing(&tab), None);
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         assert!(!ctx.text_edit_focused());
-        assert_eq!(cell(&project, 0, Column::Action), "lift");
+        assert_eq!(cell(&project, 0, ACTION), "lift");
+
+        // Each cell written is one change to undo, and the one put back
+        // by Escape is none (AT44).
+        assert_eq!(tab.history.undo.len(), 2);
+        let mut errors = Vec::new();
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(cell(&project, 1, AUDIO), "");
+        assert_eq!(cell(&project, 0, ACTION), "lift");
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(cell(&project, 0, ACTION), "");
+        tab.redo(&mut project, take, &mut errors);
+        assert_eq!(cell(&project, 0, ACTION), "lift");
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
     fn titles_are_the_shots_then_settings_then_the_programs() {
         let mut sheet = XSheet::default();
         let mut defaults = Titles::default();
-        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Audio");
+        assert_eq!(shown_title(AUDIO, &sheet, &defaults), "Audio");
         defaults.set(Column::Audio, "Sound");
-        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Sound");
+        assert_eq!(shown_title(AUDIO, &sheet, &defaults), "Sound");
         sheet.set_title(Column::Audio, "Lip sync");
-        assert_eq!(shown_title(Column::Audio, &sheet, &defaults), "Lip sync");
-        assert_eq!(shown_title(Column::Action, &sheet, &defaults), "Action");
+        assert_eq!(shown_title(AUDIO, &sheet, &defaults), "Lip sync");
+        assert_eq!(shown_title(ACTION, &sheet, &defaults), "Action");
+        // A column of the shot's own, untitled until it is named.
+        let own = sheet.add_column();
+        assert_eq!(shown_title(own, &sheet, &defaults), "Untitled");
+        sheet.set_title(own, "Eyes");
+        assert_eq!(shown_title(own, &sheet, &defaults), "Eyes");
     }
 
     #[test]
     fn titles_save_as_typed_and_escape_puts_them_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut project =
-            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
-        let scene = project.add_scene("Scene").unwrap();
-        let shot = project.add_shot(scene, "Shot").unwrap();
-        let take = project.add_take(shot).unwrap();
+        let (_dir, mut project, shot, take) = shot();
         let ctx = egui::Context::default();
         let mut tab = AnimationTab::default();
-        let title = |project: &Project, column| {
-            project
-                .shot(shot)
-                .unwrap()
-                .xsheet()
-                .titles()
-                .get(column)
-                .to_owned()
-        };
+        let title = |project: &Project, column| sheet(project, shot).title(column).to_owned();
         let editing = |tab: &AnimationTab| tab.xsheet_view.title.as_ref().map(|e| e.column);
 
-        tab.xsheet_view.title = Some(title_editing(&XSheet::default(), Column::Audio));
+        tab.xsheet_view.title = Some(title_editing(&XSheet::default(), AUDIO));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         assert!(ctx.text_edit_focused());
         assert!(tab.editing_xsheet());
         let text = vec![egui::Event::Text("Sound".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
-        assert_eq!(title(&project, Column::Audio), "Sound");
+        assert_eq!(title(&project, AUDIO), "Sound");
 
         // Tab edits the title beside it.
         frame(
@@ -974,11 +2025,11 @@ mod tests {
             take,
             key(Key::Tab, Modifiers::NONE),
         );
-        assert_eq!(editing(&tab), Some(Column::Camera));
+        assert_eq!(editing(&tab), Some(CAMERA));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         let text = vec![egui::Event::Text("Cam".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
-        assert_eq!(title(&project, Column::Camera), "Cam");
+        assert_eq!(title(&project, CAMERA), "Cam");
 
         // Escape puts back what it was and stops editing.
         frame(
@@ -988,14 +2039,11 @@ mod tests {
             take,
             key(Key::Escape, Modifiers::NONE),
         );
-        assert_eq!(title(&project, Column::Camera), "");
+        assert_eq!(title(&project, CAMERA), "");
         assert_eq!(editing(&tab), None);
 
         // Enter keeps it.
-        tab.xsheet_view.title = Some(title_editing(
-            project.shot(shot).unwrap().xsheet(),
-            Column::Action,
-        ));
+        tab.xsheet_view.title = Some(title_editing(&sheet(&project, shot), ACTION));
         frame(&ctx, &mut tab, &mut project, take, Vec::new());
         let text = vec![egui::Event::Text("Move".into())];
         frame(&ctx, &mut tab, &mut project, take, text);
@@ -1007,8 +2055,190 @@ mod tests {
             key(Key::Enter, Modifiers::NONE),
         );
         assert_eq!(editing(&tab), None);
-        assert_eq!(title(&project, Column::Action), "Move");
-        assert_eq!(title(&project, Column::Audio), "Sound");
+        assert_eq!(title(&project, ACTION), "Move");
+        assert_eq!(title(&project, AUDIO), "Sound");
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        // Each title is a change of its own (AT44).
+        assert_eq!(tab.history.undo.len(), 2);
+    }
+
+    #[test]
+    fn copied_cells_paste_back_with_their_lines() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut start = XSheet::default();
+        start.set_cell(0, Column::Action, "walk");
+        start.set_lasts(0, Column::Action, 3);
+        start.set_cell(0, Column::Audio, "OO");
+        project.set_xsheet(shot, start).unwrap();
+
+        tab.xsheet_view.selection = Some(Selection::cells((0, 0), (0, 1)));
+        tab.xsheet_clips.push(Clip::Copy);
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let (text, _) = tab.xsheet_copied.clone().unwrap();
+        assert_eq!(text, "walk\tOO\n");
+
+        // Pasted on row 10, as the clipboard gives it back.
+        tab.xsheet_view.selection = Some(Selection::cells((10, 0), (10, 0)));
+        tab.xsheet_clips
+            .push(Clip::Paste(text.replace('\n', "\r\n")));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let pasted = sheet(&project, shot);
+        assert_eq!(pasted.cell(10, ACTION), "walk");
+        assert_eq!(pasted.lasts(10, ACTION), 3);
+        assert_eq!(pasted.cell(10, AUDIO), "OO");
+        // What was pasted is selected.
+        assert_eq!(
+            tab.xsheet_view.selection,
+            Some(Selection::cells((10, 0), (10, 1)))
+        );
+
+        // Text from elsewhere is read as a spreadsheet's cells.
+        tab.xsheet_view.selection = Some(Selection::cells((20, 1), (20, 1)));
+        tab.xsheet_clips
+            .push(Clip::Paste("AH\tpush in\textra\nM".into()));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let pasted = sheet(&project, shot);
+        assert_eq!(pasted.cell(20, AUDIO), "AH");
+        assert_eq!(pasted.cell(20, CAMERA), "push in");
+        assert_eq!(pasted.cell(21, AUDIO), "M");
+
+        // Cutting clears the selection's cells, and each is one change.
+        tab.xsheet_view.selection = Some(Selection::rows_from(20, 21));
+        tab.xsheet_clips.push(Clip::Cut);
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert_eq!(sheet(&project, shot).cell(20, AUDIO), "");
+        assert_eq!(tab.history.undo.len(), 3);
+        let mut errors = Vec::new();
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(sheet(&project, shot).cell(21, AUDIO), "M");
+        // Undoing lets go of the selection and shows where it changed.
+        assert_eq!(tab.xsheet_view.selection, None);
+        assert_eq!(tab.xsheet_view.reveal, Some(20));
+    }
+
+    #[test]
+    fn delete_clears_the_selection_as_one_change() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut start = XSheet::default();
+        start.set_cell(2, Column::Camera, "pan");
+        start.set_tag(3, Some(Tag::Key));
+        project.set_xsheet(shot, start.clone()).unwrap();
+        tab.xsheet_view.selection = Some(Selection::rows_from(2, 3));
+        let mut errors = Vec::new();
+        tab.clear_xsheet_selection(&ctx, &mut project, take, &mut errors);
+        assert!(sheet(&project, shot).is_empty());
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(sheet(&project, shot), start);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn letting_go_of_a_drag_moves_the_selection() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut start = XSheet::default();
+        start.set_cell(0, Column::Action, "walk");
+        project.set_xsheet(shot, start).unwrap();
+
+        // Picked up on row 1 and let go on row 5.
+        tab.xsheet_view.selection = Some(Selection::cells((0, 0), (0, 0)));
+        tab.xsheet_view.drag = Some(Drag::Move {
+            grab: (0, 0),
+            to: (4, 1),
+        });
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let moved = sheet(&project, shot);
+        assert_eq!(moved.cell(0, ACTION), "");
+        assert_eq!(moved.cell(4, AUDIO), "walk");
+        assert_eq!(tab.xsheet_view.drag, None);
+        assert_eq!(
+            tab.xsheet_view.selection,
+            Some(Selection::cells((4, 1), (4, 1)))
+        );
+        assert_eq!(tab.history.undo.len(), 1);
+
+        // A duration line drawn down from it.
+        tab.xsheet_view.drag = Some(Drag::Lasts {
+            index: 4,
+            column: AUDIO,
+            lasts: 6,
+        });
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert_eq!(sheet(&project, shot).lasts(4, AUDIO), 6);
+        assert_eq!(tab.history.undo.len(), 2);
+    }
+
+    #[test]
+    fn clicking_another_cell_starts_a_change_of_its_own() {
+        let (_dir, mut project, shot, _) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+        // Typed in a cell whose text field has already let go.
+        tab.change_xsheet(&mut project, shot, &mut errors, |s| {
+            s.set_cell(0, Column::Action, "walk");
+        });
+        let saved = sheet(&project, shot);
+        let columns = saved.columns();
+        tab.row_event(
+            &ctx,
+            &mut project,
+            shot,
+            &saved,
+            &columns,
+            0,
+            0,
+            5,
+            RowEvent::Cell {
+                column: 1,
+                shift: false,
+            },
+            &mut errors,
+        );
+        assert_eq!(tab.history.undo.len(), 1);
+        assert_eq!(
+            tab.xsheet_view
+                .editing
+                .as_ref()
+                .map(|e| (e.index, e.column)),
+            Some((5, AUDIO))
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn a_new_column_is_named_as_one_change() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        let mut errors = Vec::new();
+        let mut added = None;
+        tab.change_xsheet(&mut project, shot, &mut errors, |s| {
+            added = Some(s.add_column());
+        });
+        let own = added.unwrap();
+        tab.xsheet_view.title = Some(title_editing(&sheet(&project, shot), own));
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let text = vec![egui::Event::Text("Eyes".into())];
+        frame(&ctx, &mut tab, &mut project, take, text);
+        frame(
+            &ctx,
+            &mut tab,
+            &mut project,
+            take,
+            key(Key::Enter, Modifiers::NONE),
+        );
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        assert_eq!(sheet(&project, shot).title(own), "Eyes");
+        assert_eq!(tab.history.undo.len(), 1);
+        tab.undo(&mut project, take, &mut errors);
+        assert_eq!(sheet(&project, shot).columns(), [ACTION, AUDIO, CAMERA]);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
@@ -1044,7 +2274,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_reach_the_longest_of_plan_take_and_writing() {
+    fn rows_reach_the_longest_of_plan_take_writing_and_lines() {
         let mut sheet = XSheet::default();
         // The take's frames and the live view row after them.
         assert_eq!(row_count(&sheet, 0), 1);
@@ -1054,6 +2284,8 @@ mod tests {
         assert_eq!(row_count(&sheet, 60), 61);
         sheet.set_cell(99, Column::Action, "bow");
         assert_eq!(row_count(&sheet, 60), 100);
+        sheet.set_lasts(99, Column::Action, 20);
+        assert_eq!(row_count(&sheet, 60), 120);
     }
 
     #[test]
@@ -1073,15 +2305,86 @@ mod tests {
     #[test]
     fn columns_fill_the_row_without_overlapping() {
         let row = Rect::from_min_size(egui::pos2(10.0, 0.0), Vec2::new(360.0, ROW_HEIGHT));
-        let (number, exposure, cells) = cell_rects(row);
-        assert_eq!(number.left(), row.left());
-        assert_eq!(exposure.left(), number.right());
-        let mut left = exposure.right();
-        for (_, rect) in cells {
-            assert_eq!(rect.left(), left);
-            assert!(rect.width() > 0.0);
-            left = rect.right();
+        let layouts = [
+            vec![ACTION, AUDIO, CAMERA],
+            vec![ACTION, AUDIO, CAMERA, ColumnId::Own(1), ColumnId::Own(2)],
+            vec![AUDIO, ColumnId::Own(1)],
+        ];
+        for columns in layouts {
+            let (number, tag, exposure, cells) = cell_rects(row, &columns);
+            assert_eq!(number.left(), row.left());
+            assert_eq!(tag.left(), number.right());
+            assert_eq!(exposure.left(), tag.right());
+            let mut left = exposure.right();
+            for (_, rect) in &cells {
+                assert!((rect.left() - left).abs() < 0.01, "{columns:?}");
+                assert!(rect.width() > 0.0);
+                left = rect.right();
+            }
+            assert_eq!(left, row.right());
         }
-        assert_eq!(left, row.right());
+    }
+
+    #[test]
+    fn action_takes_what_is_left_until_the_columns_share() {
+        let widths = column_widths(400.0, &[ACTION, AUDIO, CAMERA]);
+        assert_eq!(
+            widths,
+            [
+                400.0 - AUDIO_WIDTH - CAMERA_WIDTH,
+                AUDIO_WIDTH,
+                CAMERA_WIDTH
+            ]
+        );
+        // Too narrow: Action keeps its narrowest and the others share
+        // the rest.
+        let columns = [ACTION, AUDIO, ColumnId::Own(1), ColumnId::Own(2)];
+        let widths = column_widths(300.0, &columns);
+        assert_eq!(widths[0], ACTION_MIN);
+        assert!((widths.iter().sum::<f32>() - 300.0).abs() < 0.01);
+        assert!(widths[1] < AUDIO_WIDTH);
+        // Without Action, the columns share it all.
+        let widths = column_widths(320.0, &[AUDIO, CAMERA]);
+        assert!((widths.iter().sum::<f32>() - 320.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn selections_cover_rows_or_blocks() {
+        let rows = Selection::rows_from(5, 2);
+        assert_eq!(rows.rows(), 2..6);
+        assert_eq!(rows.columns(4), 0..4);
+        assert!(rows.contains(3, None, 4));
+        assert!(rows.contains(3, Some(3), 4));
+        let block = Selection::cells((4, 2), (1, 1));
+        assert_eq!(block.rows(), 1..5);
+        assert_eq!(block.columns(4), 1..3);
+        assert!(!block.contains(2, None, 4));
+        assert!(!block.contains(2, Some(0), 4));
+        // A column removed since leaves it narrower.
+        assert_eq!(block.columns(2), 1..2);
+    }
+
+    #[test]
+    fn moved_blocks_stay_on_the_sheet() {
+        let block = Selection::cells((2, 1), (3, 2));
+        // Dragged down three rows and one column left.
+        assert_eq!(move_target(block, (2, 1), (5, 0), 4), (5, 0));
+        // Never above the first row or past the last column.
+        assert_eq!(move_target(block, (3, 1), (0, 3), 4), (0, 2));
+        // Whole rows stay in the first column.
+        let rows = Selection::rows_from(4, 4);
+        assert_eq!(move_target(rows, (4, 0), (8, 2), 4), (8, 0));
+    }
+
+    #[test]
+    fn differences_are_found_on_their_row() {
+        let mut a = XSheet::default();
+        a.set_cell(3, Column::Action, "walk");
+        let mut b = a.clone();
+        assert_eq!(first_difference(&a, &b), None);
+        b.set_tag(7, Some(Tag::Key));
+        assert_eq!(first_difference(&a, &b), Some(7));
+        b.set_lasts(3, Column::Action, 2);
+        assert_eq!(first_difference(&a, &b), Some(3));
     }
 }

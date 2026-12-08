@@ -1260,7 +1260,7 @@ reference-unreadable = The video cannot be read: { $error }
 reference-unsupported-format = The video's format is not supported. Use an MP4 or QuickTime (MOV) file.
 reference-unsupported-codec = The video's codec ({ $codec }) is not supported. Use H.264 video.
 
-## X-sheet (AT23-AT27)
+## X-sheet (AT23-AT27, AT40-AT44)
 
 xsheet-title = X-sheet
 xsheet-length = Planned
@@ -1271,7 +1271,44 @@ xsheet-frame = Frame
 xsheet-action = Action
 xsheet-audio = Audio
 xsheet-camera = Camera
-xsheet-title-hint = Click to rename this column for the shot. Leave it empty for the default title from Settings.
+xsheet-title-hint = Click to rename this column for the shot. Leave it empty for the default title from Settings. Right-click to remove it.
+xsheet-own-title-hint = Click to rename this column. Right-click to remove it.
+# The title of a column the shot added and has not named.
+xsheet-untitled = Untitled
+xsheet-add-column = Add column
+xsheet-add-column-hint = Add a column for the shot, such as one for each character, or bring back a column removed
+xsheet-new-column = New column
+xsheet-rename-column = Rename
+xsheet-remove-column = Remove column
+xsheet-remove-last-column-hint = The X-sheet keeps at least one column
+xsheet-tag-hint = Click to tag this row as a key, a breakdown, or an in-between
+xsheet-tag = Tag
+xsheet-tag-key = Key
+xsheet-tag-breakdown = Breakdown
+xsheet-tag-inbetween = In-between
+xsheet-tag-none = No tag
+# The letters the tags show as, on the X-sheet and the timeline.
+xsheet-tag-key-letter = K
+xsheet-tag-breakdown-letter = B
+xsheet-tag-inbetween-letter = I
+xsheet-copy = Copy
+xsheet-cut = Cut
+xsheet-paste = Paste
+xsheet-paste-hint = Paste what was last copied in the X-sheet here. Ctrl+V pastes from the clipboard.
+xsheet-clear = Clear
+xsheet-insert-rows = { $count ->
+    [one] Insert a row above
+   *[other] Insert { $count } rows above
+}
+xsheet-delete-rows = { $count ->
+    [one] Delete row
+   *[other] Delete { $count } rows
+}
+xsheet-lasts-hint = Drag down to show how long this lasts. Double-click to remove the line.
+xsheet-lasts = { $count ->
+    [one] Lasts 1 more frame
+   *[other] Lasts { $count } more frames
+}
 xsheet-frame-hint = Show frame { $frame }
 xsheet-live-hint = Live view. The next capture is frame { $frame }.
 error-save-xsheet = Could not save the X-sheet: { $error }
