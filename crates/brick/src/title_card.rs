@@ -2,7 +2,9 @@
 //! open on: Buddy beside the wordmark, as in the horizontal lockup
 //! (`docs/branding.md`), above the byline. Buddy hops when the card is shown
 //! and whenever it is clicked. The New Project dialog (P3) has a Buddy of
-//! its own, drawn by [`buddy`], that hops at the project's frame rate.
+//! its own, drawn by [`buddy`], that hops at the project's frame rate. Now
+//! and then, and when clicked a few times in a row, Buddy does something
+//! other than hop (F16): a little surprise for whoever is looking.
 
 use std::time::Duration;
 
@@ -37,6 +39,22 @@ const HOP_HEIGHT: f32 = 0.25;
 const BOUNCE_HEIGHT: f32 = 0.05;
 /// Seconds after Buddy is shown that it hops to say hello.
 const GREETING: f64 = 0.4;
+/// Seconds Buddy stands still before it does a surprise on its own: some
+/// time between these, picked at random each time, so it is seldom enough
+/// not to distract.
+const IDLE_SECONDS: [f64; 2] = [60.0, 180.0];
+/// Clicks in a row it takes for Buddy to do a surprise instead of a hop.
+const POKES: u32 = 4;
+/// Seconds after Buddy lands that a click still counts as in a row.
+const POKE_GAP: f64 = 1.0;
+/// How far Buddy steps to each side as it shuffles, and how far it sways as
+/// it shivers, as a share of its height: little enough to keep clear of the
+/// wordmark beside it and the edge of the card.
+const SHUFFLE_STEP: f32 = 0.06;
+const SHIVER_SWAY: f32 = 0.035;
+/// How many times a second Buddy sways as it shivers: not a divisor of the
+/// usual frame rates, so each drawing catches it somewhere new.
+const SHIVER_RATE: f64 = 5.5;
 /// How strongly the drawings before the one shown show around it while Buddy
 /// hops, newest first: two onion skins, as strong as the Animation tab first
 /// shows them (AT8).
@@ -149,18 +167,18 @@ pub fn buddy(ui: &mut egui::Ui, id: egui::Id, origin: Pos2, height: f32, rate: f
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, t!("title-card-buddy")));
     let now = ui.input(|i| i.time);
-    let start = hop_start(&ctx, id, now, rate, response.clicked());
-    let elapsed = now - start;
-    if let Some(wait) = next_drawing(elapsed, rate) {
-        ctx.request_repaint_after(Duration::from_secs_f64(wait));
-    }
-    let drawings = drawings(elapsed, rate);
+    let hop = hop_start(&ctx, id, now, rate, response.clicked());
+    let elapsed = now - hop.start;
+    // Painted again as each drawing is due, or when Buddy does a surprise.
+    let wait = next_drawing(hop.act, elapsed, rate).unwrap_or(hop.idle - now);
+    ctx.request_repaint_after(Duration::from_secs_f64(wait.max(0.0)));
+    let drawings = drawings(hop.act, elapsed, rate);
     let shown = drawings.len() - 1;
     let painter = ui.painter();
     let color = theme::on_brick();
-    for (i, (height, opacity)) in drawings.into_iter().enumerate() {
-        let lift = Vec2::new(0.0, -height * standing.height()).round_to_pixels(pixels_per_point);
-        let at = standing.translate(lift);
+    for (i, (pose, opacity)) in drawings.into_iter().enumerate() {
+        let shift = Vec2::new(pose.x, -pose.y) * standing.height();
+        let at = standing.translate(shift.round_to_pixels(pixels_per_point));
         if i == shown {
             // Solid, so the onion skins show only around it.
             painter.image(textures.silhouette.id(), at, UV, theme::brick());
@@ -169,32 +187,171 @@ pub fn buddy(ui: &mut egui::Ui, id: egui::Id, origin: Pos2, height: f32, rate: f
     }
 }
 
-/// When Buddy's hop starts, in seconds of `egui::InputState::time`, the
-/// drawings a second it hops at, and the pass Buddy was last shown in, kept
-/// under its id.
+/// What Buddy does when it moves: the hop it greets and answers clicks
+/// with, or one of the surprises it does now and then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Hop,
+    /// Two little hops and then a full one: hop, hop, hop.
+    HopHop,
+    /// A hop to the left, a hop across to the right, and a hop back.
+    Shuffle,
+    /// Swaying from side to side on the spot, less and less.
+    Shiver,
+}
+
+/// The acts Buddy does now and then instead of a hop.
+const SURPRISES: [Act; 3] = [Act::HopHop, Act::Shuffle, Act::Shiver];
+
+impl Act {
+    /// Seconds the act takes.
+    fn seconds(self) -> f64 {
+        match self {
+            Act::Hop => HOP_SECONDS,
+            Act::HopHop => 0.6 + HOP_SECONDS,
+            Act::Shuffle => 1.1,
+            Act::Shiver => 0.75,
+        }
+    }
+
+    /// Where Buddy is `seconds` into the act, as a share of its height:
+    /// across to the right and up from where it stands, which it is at
+    /// before and after. Never higher than a hop, so every act keeps to the
+    /// space above Buddy.
+    fn pose(self, seconds: f64) -> Vec2 {
+        if !(0.0..self.seconds()).contains(&seconds) {
+            return Vec2::ZERO;
+        }
+        let up = |y: f32| Vec2::new(0.0, y);
+        match self {
+            Act::Hop => up(height(seconds)),
+            Act::HopHop if seconds < 0.6 => up(arc(seconds % 0.3, 0.3, 0.14)),
+            Act::HopHop => up(height(seconds - 0.6)),
+            Act::Shuffle => {
+                // Three hops a third of a second long, each from one spot to
+                // the next, with a moment's rest between them.
+                const SPOTS: [f32; 4] = [0.0, -SHUFFLE_STEP, SHUFFLE_STEP, 0.0];
+                let step = (seconds / 0.4) as usize;
+                let into = seconds - step as f64 * 0.4;
+                if into >= 0.3 {
+                    return Vec2::new(SPOTS[step + 1], 0.0);
+                }
+                let along = (into / 0.3) as f32;
+                let x = SPOTS[step] + (SPOTS[step + 1] - SPOTS[step]) * along;
+                Vec2::new(x, arc(into, 0.3, 0.08))
+            }
+            Act::Shiver => {
+                let fading = 1.0 - (seconds / self.seconds()) as f32;
+                let sway = (seconds * SHIVER_RATE * std::f64::consts::TAU).sin() as f32;
+                Vec2::new(SHIVER_SWAY * fading * sway, 0.0)
+            }
+        }
+    }
+}
+
+/// How high Buddy is `along` seconds into an arc `length` seconds long that
+/// peaks at `peak`: up and down a parabola.
+fn arc(along: f64, length: f64, peak: f32) -> f32 {
+    let along = (along / length) as f32;
+    4.0 * peak * along * (1.0 - along)
+}
+
+/// When Buddy's act starts, in seconds of `egui::InputState::time`, what the
+/// act is, the drawings a second it is done at, and the pass Buddy was last
+/// shown in, kept under its id. With them, when Buddy does a surprise if
+/// it is left standing, how many times it was clicked in a row, and where
+/// its random picks are up to.
 #[derive(Debug, Clone, Copy)]
 struct Hop {
     start: f64,
+    act: Act,
     rate: f64,
     pass: u64,
+    idle: f64,
+    pokes: u32,
+    seed: u64,
 }
 
-/// When the hop of the Buddy with `id` starts, as it is shown `now` hopping
-/// at `rate`: a moment after it is shown, having not been shown in the pass
-/// before; when it is `clicked` while it is not hopping; and now when its
-/// rate changed, even partway through a hop, to show the new rate.
-fn hop_start(ctx: &egui::Context, id: egui::Id, now: f64, rate: f64, clicked: bool) -> f64 {
+impl Hop {
+    /// Starts `act` at `start`, and picks when Buddy does a surprise once it
+    /// is over and it is left standing.
+    fn begin(&mut self, act: Act, start: f64) {
+        self.act = act;
+        self.start = start;
+        let [shortest, longest] = IDLE_SECONDS;
+        let share = (self.random() % 1000) as f64 / 1000.0;
+        self.idle = self.end() + shortest + share * (longest - shortest);
+    }
+
+    /// When the last drawing of the act is over.
+    fn end(&self) -> f64 {
+        self.start + act_drawings(self.act, self.rate) as f64 / self.rate
+    }
+
+    /// A surprise picked at random.
+    fn surprise(&mut self) -> Act {
+        SURPRISES[(self.random() % SURPRISES.len() as u64) as usize]
+    }
+
+    /// The next of a run of random numbers, by xorshift: good enough to pick
+    /// what Buddy does.
+    fn random(&mut self) -> u64 {
+        let mut x = self.seed;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.seed = x;
+        x
+    }
+}
+
+/// What the Buddy with `id` does and when, as it is shown `now` at `rate`.
+/// It hops a moment after it is shown, having not been shown in the pass
+/// before; when it is `clicked` while it is standing; and now when its rate
+/// changed, even partway through an act, to show the new rate. Every
+/// [`POKES`]th click in a row, and when it has stood still a while, it does a
+/// surprise instead.
+fn hop_start(ctx: &egui::Context, id: egui::Id, now: f64, rate: f64, clicked: bool) -> Hop {
     let pass = ctx.cumulative_pass_nr();
     let shown = ctx
         .data(|d| d.get_temp::<Hop>(id))
         .filter(|hop| hop.pass + 1 >= pass);
-    let mut start = shown.map_or(now + GREETING, |hop| hop.start);
-    let new_rate = shown.is_some_and(|hop| hop.rate != rate);
-    if new_rate || (clicked && drawing(now - start, rate).is_none()) {
-        start = now;
+    let mut hop = shown.unwrap_or_else(|| {
+        let mut hop = Hop {
+            start: 0.0,
+            act: Act::Hop,
+            rate,
+            pass,
+            idle: 0.0,
+            pokes: 0,
+            // Never zero, which xorshift would keep at zero.
+            seed: (id.value() ^ now.to_bits()) | 1,
+        };
+        hop.begin(Act::Hop, now + GREETING);
+        hop
+    });
+    let standing = drawing(hop.act, now - hop.start, rate).is_none();
+    if shown.is_some_and(|hop| hop.rate != rate) {
+        hop.rate = rate;
+        hop.pokes = 0;
+        hop.begin(Act::Hop, now);
+    } else if clicked && standing {
+        let in_a_row = now - hop.end() < POKE_GAP;
+        hop.pokes = if in_a_row { hop.pokes + 1 } else { 1 };
+        let act = if hop.pokes.is_multiple_of(POKES) {
+            hop.surprise()
+        } else {
+            Act::Hop
+        };
+        hop.begin(act, now);
+    } else if standing && now >= hop.idle {
+        hop.pokes = 0;
+        let act = hop.surprise();
+        hop.begin(act, now);
     }
-    ctx.data_mut(|d| d.insert_temp(id, Hop { start, rate, pass }));
-    start
+    hop.pass = pass;
+    ctx.data_mut(|d| d.insert_temp(id, hop));
+    hop
 }
 
 /// When the hop of the Buddy with `id` starts and the drawings a second it
@@ -208,10 +365,6 @@ pub(crate) fn hop_of(ctx: &egui::Context, id: egui::Id) -> Option<(f64, f64)> {
 /// How high Buddy is `seconds` into its hop, as a share of its height: up
 /// and down a parabola, then a little bounce, and standing before and after.
 fn height(seconds: f64) -> f32 {
-    let arc = |seconds: f64, length: f64, peak: f32| {
-        let along = (seconds / length) as f32;
-        4.0 * peak * along * (1.0 - along)
-    };
     if !(0.0..HOP_SECONDS).contains(&seconds) {
         0.0
     } else if seconds < BOUNCE_START {
@@ -225,23 +378,23 @@ fn height(seconds: f64) -> f32 {
     }
 }
 
-/// The drawings of a hop at `rate` drawings a second: each one is Buddy
-/// where the hop has it when the drawing is due, the last standing again.
-/// Fewer drawings a second make a choppier hop, as fewer frames do in a film.
-fn hop_drawings(rate: f64) -> usize {
-    // Less a hair, so a rate the hop's length divides evenly lands on time.
-    (HOP_SECONDS * rate - 1e-9).ceil() as usize + 1
+/// The drawings of `act` at `rate` drawings a second: each one is Buddy
+/// where the act has it when the drawing is due, the last standing again.
+/// Fewer drawings a second make a choppier act, as fewer frames do in a film.
+fn act_drawings(act: Act, rate: f64) -> usize {
+    // Less a hair, so a rate the act's length divides evenly lands on time.
+    (act.seconds() * rate - 1e-9).ceil() as usize + 1
 }
 
-/// The drawings of Buddy hopping at `rate` to paint `elapsed` seconds after
-/// its hop starts, oldest first and ending with the one shown: how high each
-/// is, as a share of Buddy's height, and how strongly it shows.
-fn drawings(elapsed: f64, rate: f64) -> Vec<(f32, f32)> {
-    let Some(shown) = drawing(elapsed, rate) else {
-        return vec![(0.0, 1.0)];
+/// The drawings of Buddy doing `act` at `rate` to paint `elapsed` seconds
+/// after it starts, oldest first and ending with the one shown: where each
+/// is, as a share of Buddy's height (`Act::pose`), and how strongly it shows.
+fn drawings(act: Act, elapsed: f64, rate: f64) -> Vec<(Vec2, f32)> {
+    let Some(shown) = drawing(act, elapsed, rate) else {
+        return vec![(Vec2::ZERO, 1.0)];
     };
-    let at = |drawing: usize| height(drawing as f64 / rate);
-    let mut drawings: Vec<(f32, f32)> = ONION_SKINS
+    let at = |drawing: usize| act.pose(drawing as f64 / rate);
+    let mut drawings: Vec<(Vec2, f32)> = ONION_SKINS
         .iter()
         .enumerate()
         .rev()
@@ -251,24 +404,24 @@ fn drawings(elapsed: f64, rate: f64) -> Vec<(f32, f32)> {
     drawings
 }
 
-/// The drawing of a hop at `rate` shown `elapsed` seconds after it starts,
-/// held until the next is due, or `None` before the hop starts and once it
+/// The drawing of `act` at `rate` shown `elapsed` seconds after it starts,
+/// held until the next is due, or `None` before the act starts and once it
 /// is over.
-fn drawing(elapsed: f64, rate: f64) -> Option<usize> {
+fn drawing(act: Act, elapsed: f64, rate: f64) -> Option<usize> {
     if elapsed < 0.0 {
         return None;
     }
     let drawing = (elapsed * rate) as usize;
-    (drawing < hop_drawings(rate)).then_some(drawing)
+    (drawing < act_drawings(act, rate)).then_some(drawing)
 }
 
-/// Seconds from `elapsed` until another drawing of a hop at `rate` is
-/// shown, or `None` once the hop is over.
-fn next_drawing(elapsed: f64, rate: f64) -> Option<f64> {
+/// Seconds from `elapsed` until another drawing of `act` at `rate` is
+/// shown, or `None` once the act is over.
+fn next_drawing(act: Act, elapsed: f64, rate: f64) -> Option<f64> {
     if elapsed < 0.0 {
         return Some(-elapsed);
     }
-    let shown = drawing(elapsed, rate)?;
+    let shown = drawing(act, elapsed, rate)?;
     Some(((shown + 1) as f64 / rate - elapsed).max(0.0))
 }
 
@@ -349,31 +502,31 @@ mod tests {
 
     #[test]
     fn hops_on_twos_and_then_stands_still() {
-        assert_eq!(drawing(-0.1, HOP_RATE), None);
-        assert_eq!(drawing(0.0, HOP_RATE), Some(0));
+        assert_eq!(drawing(Act::Hop, -0.1, HOP_RATE), None);
+        assert_eq!(drawing(Act::Hop, 0.0, HOP_RATE), Some(0));
         // Each drawing is held for a twelfth of a second.
-        assert_eq!(drawing(0.08, HOP_RATE), Some(0));
-        assert_eq!(drawing(0.09, HOP_RATE), Some(1));
-        assert_eq!(drawing(0.7, HOP_RATE), Some(8));
-        assert_eq!(drawing(0.75, HOP_RATE), None);
+        assert_eq!(drawing(Act::Hop, 0.08, HOP_RATE), Some(0));
+        assert_eq!(drawing(Act::Hop, 0.09, HOP_RATE), Some(1));
+        assert_eq!(drawing(Act::Hop, 0.7, HOP_RATE), Some(8));
+        assert_eq!(drawing(Act::Hop, 0.75, HOP_RATE), None);
         // Up and down a parabola a quarter of Buddy's height, then a little
         // bounce as it lands where it left from.
-        let heights: Vec<f32> = (0..hop_drawings(HOP_RATE))
+        let heights: Vec<f32> = (0..act_drawings(Act::Hop, HOP_RATE))
             .map(|n| (at(n) * 100.0).round() / 100.0)
             .collect();
         assert_eq!(heights, [0.0, 0.14, 0.22, 0.25, 0.22, 0.14, 0.0, 0.05, 0.0]);
         // The program is painted again as each drawing is due, and then
         // left alone.
-        assert_eq!(next_drawing(-0.25, HOP_RATE), Some(0.25));
-        let wait = next_drawing(0.05, HOP_RATE).unwrap();
+        assert_eq!(next_drawing(Act::Hop, -0.25, HOP_RATE), Some(0.25));
+        let wait = next_drawing(Act::Hop, 0.05, HOP_RATE).unwrap();
         assert!((wait - (1.0 / HOP_RATE - 0.05)).abs() < 1e-9);
-        assert_eq!(next_drawing(1.0, HOP_RATE), None);
+        assert_eq!(next_drawing(Act::Hop, 1.0, HOP_RATE), None);
     }
 
     #[test]
     fn hops_in_fewer_drawings_at_a_lower_rate() {
         for (rate, count) in [(8.0, 7), (12.0, 9), (15.0, 11), (24.0, 17), (30.0, 21)] {
-            assert_eq!(hop_drawings(rate), count, "{rate}");
+            assert_eq!(act_drawings(Act::Hop, rate), count, "{rate}");
             // Each lands where it left from, as long after leaving.
             let landed = (count - 1) as f64 / rate;
             assert_eq!(height(landed), 0.0, "{rate}");
@@ -381,7 +534,7 @@ mod tests {
                 (HOP_SECONDS..HOP_SECONDS + 1.0 / rate).contains(&landed),
                 "{rate}"
             );
-            assert_eq!(drawing(count as f64 / rate, rate), None, "{rate}");
+            assert_eq!(drawing(Act::Hop, count as f64 / rate, rate), None, "{rate}");
         }
         // At 8 a second the drawings jump further apart than at 24.
         let step = |rate: f64| height(1.0 / rate);
@@ -420,17 +573,30 @@ mod tests {
     }
 
     /// The drawings of the Buddy on `card` painted at `time`, oldest first.
-    fn drawn_at(ctx: &egui::Context, card: &str, time: f64) -> Vec<(f32, f32)> {
-        let hop = ctx
-            .data(|d| d.get_temp::<Hop>(card_id(card)))
-            .expect("the card was shown");
-        drawings(time - hop.start, hop.rate)
+    fn drawn_at(ctx: &egui::Context, card: &str, time: f64) -> Vec<(Vec2, f32)> {
+        let hop = shown(ctx, card);
+        drawings(hop.act, time - hop.start, hop.rate)
+    }
+
+    /// What the Buddy on `card` does and when.
+    fn shown(ctx: &egui::Context, card: &str) -> Hop {
+        ctx.data(|d| d.get_temp::<Hop>(card_id(card)))
+            .expect("the card was shown")
     }
 
     /// How high Buddy is in the `n`th drawing of the card's hop.
     fn at(n: usize) -> f32 {
         height(n as f64 / HOP_RATE)
     }
+
+    /// Buddy `n` drawings into the card's hop, shown as strongly as
+    /// `opacity`.
+    fn up(n: usize, opacity: f32) -> (Vec2, f32) {
+        (Vec2::new(0.0, at(n)), opacity)
+    }
+
+    /// Buddy standing.
+    const STANDING: [(Vec2, f32); 1] = [(Vec2::ZERO, 1.0)];
 
     /// Partway through the `n`th drawing of a hop that starts at `start`.
     fn during(start: f64, n: usize) -> f64 {
@@ -441,18 +607,18 @@ mod tests {
     fn says_hello_when_the_card_is_shown() {
         let ctx = context();
         pass(&ctx, 1.0, Vec::new(), &["about"]);
-        assert_eq!(drawn_at(&ctx, "about", 1.0), [(0.0, 1.0)]);
+        assert_eq!(drawn_at(&ctx, "about", 1.0), STANDING);
         let hopping = drawn_at(&ctx, "about", during(1.0 + GREETING, 3));
         // The two drawings before it show as onion skins, the older fainter.
-        assert_eq!(hopping, [(at(1), 0.3), (at(2), 0.5), (at(3), 1.0)]);
+        assert_eq!(hopping, [up(1, 0.3), up(2, 0.5), up(3, 1.0)]);
         pass(&ctx, 3.0, Vec::new(), &["about"]);
-        assert_eq!(drawn_at(&ctx, "about", 3.0), [(0.0, 1.0)]);
+        assert_eq!(drawn_at(&ctx, "about", 3.0), STANDING);
 
         // Shown again after a pass without it, it says hello again.
         pass(&ctx, 4.0, Vec::new(), &[]);
         pass(&ctx, 5.0, Vec::new(), &["about"]);
         let hopping = drawn_at(&ctx, "about", during(5.0 + GREETING, 3));
-        assert_eq!(hopping.last(), Some(&(at(3), 1.0)));
+        assert_eq!(hopping.last(), Some(&up(3, 1.0)));
     }
 
     #[test]
@@ -462,14 +628,14 @@ mod tests {
         let buddy = named(&ctx, &shown, &t!("title-card-buddy"));
         // After the greeting, it stands still until it is clicked.
         pass(&ctx, 3.0, Vec::new(), &["about"]);
-        assert_eq!(drawn_at(&ctx, "about", 3.0), [(0.0, 1.0)]);
+        assert_eq!(drawn_at(&ctx, "about", 3.0), STANDING);
         let mut time = 3.0;
         for events in click(buddy.rect.center()) {
             time += 0.01;
             pass(&ctx, time, events, &["about"]);
         }
         let hopping = drawn_at(&ctx, "about", during(time, 3));
-        assert_eq!(hopping.last(), Some(&(at(3), 1.0)));
+        assert_eq!(hopping.last(), Some(&up(3, 1.0)));
         // A click while it is in the air leaves the hop as it is.
         for events in click(buddy.rect.center()) {
             pass(&ctx, during(time, 2), events, &["about"]);
@@ -500,8 +666,97 @@ mod tests {
             time += 0.01;
             pass(&ctx, time, events, &cards);
         }
-        assert_eq!(drawn_at(&ctx, "picker", during(time, 3)), [(0.0, 1.0)]);
+        assert_eq!(drawn_at(&ctx, "picker", during(time, 3)), STANDING);
         let hopping = drawn_at(&ctx, "about", during(time, 3));
-        assert_eq!(hopping.last(), Some(&(at(3), 1.0)));
+        assert_eq!(hopping.last(), Some(&up(3, 1.0)));
+    }
+
+    #[test]
+    fn every_act_keeps_to_the_space_a_hop_takes() {
+        for act in [Act::Hop, Act::HopHop, Act::Shuffle, Act::Shiver] {
+            for rate in [8.0, 12.0, 15.0, 24.0, 30.0, 60.0] {
+                let count = act_drawings(act, rate);
+                let poses: Vec<Vec2> = (0..count).map(|n| act.pose(n as f64 / rate)).collect();
+                // It starts and ends standing where it stood.
+                assert_eq!(poses[0], Vec2::ZERO, "{act:?} at {rate}");
+                assert_eq!(poses[count - 1], Vec2::ZERO, "{act:?} at {rate}");
+                // It moves, and never higher than a hop or further to the
+                // side than a shuffle step.
+                assert!(poses.iter().any(|pose| *pose != Vec2::ZERO), "{act:?}");
+                for pose in poses {
+                    assert!((0.0..=HOP_HEIGHT).contains(&pose.y), "{act:?} {pose:?}");
+                    assert!(pose.x.abs() <= SHUFFLE_STEP, "{act:?} {pose:?}");
+                }
+            }
+        }
+        // The shuffle steps left, then right, then home.
+        let shuffle = |seconds: f64| Act::Shuffle.pose(seconds).x;
+        assert_eq!(shuffle(0.35), -SHUFFLE_STEP);
+        assert_eq!(shuffle(0.75), SHUFFLE_STEP);
+        // The shiver sways both ways at 12 drawings a second.
+        let sways: Vec<f32> = (0..9)
+            .map(|n| Act::Shiver.pose(n as f64 / 12.0).x)
+            .collect();
+        assert!(sways.iter().any(|x| *x > 0.01) && sways.iter().any(|x| *x < -0.01));
+    }
+
+    #[test]
+    fn does_a_surprise_when_left_standing_a_while() {
+        let ctx = context();
+        pass(&ctx, 1.0, Vec::new(), &["about"]);
+        let greeting = shown(&ctx, "about");
+        assert_eq!(greeting.act, Act::Hop);
+        let [shortest, longest] = IDLE_SECONDS;
+        let waited = greeting.idle - greeting.end();
+        assert!((shortest..longest).contains(&waited), "{waited}");
+
+        // Until then it stands still, however often it is painted.
+        pass(&ctx, greeting.idle - 1.0, Vec::new(), &["about"]);
+        assert_eq!(shown(&ctx, "about").act, Act::Hop);
+        let output = pass(&ctx, greeting.idle - 0.5, Vec::new(), &["about"]);
+        // The program is painted again when the surprise is due.
+        let wait = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!((wait.as_secs_f64() - 0.5).abs() < 1e-3, "{wait:?}");
+
+        pass(&ctx, greeting.idle, Vec::new(), &["about"]);
+        let surprise = shown(&ctx, "about");
+        assert!(SURPRISES.contains(&surprise.act), "{:?}", surprise.act);
+        assert_eq!(surprise.start, greeting.idle);
+        // And waits a while again before the next.
+        assert!(surprise.idle - surprise.end() >= shortest);
+    }
+
+    #[test]
+    fn does_a_surprise_when_clicked_a_few_times_in_a_row() {
+        let ctx = context();
+        let shown_at = pass(&ctx, 1.0, Vec::new(), &["about"]);
+        let buddy = named(&ctx, &shown_at, &t!("title-card-buddy"));
+        let mut time = 3.0;
+        let poke = |time: &mut f64| {
+            for events in click(buddy.rect.center()) {
+                *time += 0.01;
+                pass(&ctx, *time, events, &["about"]);
+            }
+            let hop = shown(&ctx, "about");
+            // Clicked again just after it lands.
+            *time = hop.end() + POKE_GAP / 2.0;
+            hop.act
+        };
+        let acts: Vec<Act> = (0..POKES * 2).map(|_| poke(&mut time)).collect();
+        for (n, act) in acts.iter().enumerate() {
+            let surprise = (n as u32 + 1).is_multiple_of(POKES);
+            assert_eq!(
+                SURPRISES.contains(act),
+                surprise,
+                "click {}: {act:?}",
+                n + 1
+            );
+        }
+
+        // Clicks with a pause between them are only ever hops.
+        for _ in 0..POKES * 2 {
+            time += POKE_GAP * 2.0;
+            assert_eq!(poke(&mut time), Act::Hop);
+        }
     }
 }
