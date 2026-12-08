@@ -417,3 +417,12 @@ fn the_preview_takes_the_details_width_and_the_videos_shape() {
     // A picture not read yet is taken as wide.
     assert_eq!(preview_size(320.0, f32::NAN, 400.0).y, 180.0);
 }
+
+#[test]
+fn typed_volumes_read_back() {
+    assert_eq!(lanes::parse_percent("80%"), Some(80.0));
+    assert_eq!(lanes::parse_percent(" 150 "), Some(150.0));
+    assert_eq!(lanes::parse_percent("-50"), Some(0.0));
+    assert_eq!(lanes::parse_percent("-50%"), Some(0.0));
+    assert_eq!(lanes::parse_percent("loud"), None);
+}

@@ -4,6 +4,21 @@
 
 use super::*;
 
+/// Width of the volume field in a lane's header (AU3).
+const VOLUME_WIDTH: f32 = 48.0;
+
+/// The number in a volume typed by the user, with or without its percent
+/// sign, so "80%" reads back as 80 and a negative number as 0.
+pub(super) fn parse_percent(text: &str) -> Option<f64> {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let number: f64 = digits.parse().ok()?;
+    Some(if text.trim_start().starts_with('-') {
+        0.0
+    } else {
+        number
+    })
+}
+
 /// Height of the mix's band, pinned under the ruler.
 pub(super) const MIX_HEIGHT: f32 = 52.0;
 
@@ -437,13 +452,15 @@ impl AudioTab {
         // tall the lane is.
         let buttons_top = row.top() + 26.0;
         let lower = buttons_top + BUTTON_HEIGHT / 2.0;
-        painter.text(
-            Pos2::new(row.right() - 10.0, lower),
-            Align2::RIGHT_CENTER,
-            format!("{volume}%"),
-            FontId::proportional(11.0),
-            theme::text_dim(),
-        );
+        if !buttons {
+            painter.text(
+                Pos2::new(row.right() - 10.0, lower),
+                Align2::RIGHT_CENTER,
+                format!("{volume}%"),
+                FontId::proportional(11.0),
+                theme::text_dim(),
+            );
+        }
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("audio-header-hint"));
@@ -505,6 +522,45 @@ impl AudioTab {
                     if let Some(clip) = audio.clip(file).cloned() {
                         changes.push(Change::Clip(Clip {
                             heard: !clip.heard,
+                            ..clip
+                        }));
+                    }
+                }
+            }
+        }
+        // Its volume can be dragged or typed here as in its details, held
+        // until let go so it is saved as one change (AU6).
+        let field = Rect::from_min_max(
+            Pos2::new(row.right() - 8.0 - VOLUME_WIDTH, lower - 10.0),
+            Pos2::new(row.right() - 8.0, lower + 10.0),
+        );
+        let mut edited = volume;
+        ui.scope(|ui| {
+            ui.style_mut().override_font_id = Some(FontId::proportional(11.0));
+            let value = egui::DragValue::new(&mut edited)
+                .range(0..=MAX_VOLUME)
+                .speed(0.5)
+                .suffix("%")
+                .custom_parser(parse_percent);
+            ui.add_enabled_ui(heard, |ui| ui.put(field, value))
+                .inner
+                .on_hover_text(t!("audio-header-volume-hint"))
+                .on_disabled_hover_text(t!("audio-volume-left-out-hint"));
+        });
+        if edited != volume {
+            match item {
+                Item::Reference => {
+                    if let Some(reference) = audio.reference.clone() {
+                        self.held = Some(Selection::Reference(Reference {
+                            volume: edited,
+                            ..reference
+                        }));
+                    }
+                }
+                Item::Clip(file) => {
+                    if let Some(clip) = audio.clip(file).cloned() {
+                        self.held = Some(Selection::Clip(Clip {
+                            volume: edited,
                             ..clip
                         }));
                     }
