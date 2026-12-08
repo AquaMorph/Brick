@@ -16,7 +16,9 @@
 //! stabilizer off as on a Canon camera that allows it (C16), except on the
 //! neon city, whose lens keeps it as the switch has it. While it is on, the
 //! picture moves a little each time the shutter fires, and each picture
-//! records it. As a webcam it offers the resolutions, exposure time, gain, white
+//! records it. Its live view shows the lens wide open, with less depth of
+//! field than a picture at a smaller aperture, unless the depth of field is
+//! previewed (CT17). As a webcam it offers the resolutions, exposure time, gain, white
 //! balance, focus, and frames averaged (C11) of a webcam, as the webcam
 //! backends list them, and its picture has sensor noise that grows with
 //! gain, which averaging frames lowers. Either way the settings change its
@@ -173,6 +175,9 @@ const DSLR_FOUND: [(Setting, &str); 3] = [
 /// is in focus at `LENS_SHARP`.
 const LENS_FAR: i32 = 1000;
 const LENS_SHARP: i32 = 500;
+/// The aperture at which a lens out of focus blurs the picture as much as
+/// `MOST_BLUR` says. Wider apertures blur it more, and smaller less.
+const BLUR_APERTURE: &str = "f/5.6";
 /// How far the lens moves for each of the three step sizes (C13).
 const LENS_STEPS: [i32; 3] = [4, 20, 100];
 /// The most a lens stabilizer left on moves the picture each way when the
@@ -306,6 +311,8 @@ struct SimulatedCamera {
     drift: (f32, f32),
     /// The state of the random numbers that move the stabilizer.
     drift_random: u32,
+    /// Whether live view previews the depth of field (CT17).
+    depth_of_field: bool,
 }
 
 impl SimulatedCamera {
@@ -332,6 +339,7 @@ impl SimulatedCamera {
             stabilizer: body == Body::Dslr,
             drift: (0.0, 0.0),
             drift_random: 0x9e37_79b9,
+            depth_of_field: false,
         };
         if body == Body::Dslr {
             // C12, as on a Canon camera.
@@ -430,10 +438,22 @@ impl SimulatedCamera {
     }
 
     /// How far out of focus the picture is, as a blur radius in pixels for a
-    /// picture `height` pixels high.
-    fn blur(&self, height: u32) -> usize {
+    /// picture `height` pixels high. A DSLR's lens blurs more the wider its
+    /// aperture: the one set for a picture, and in `live` view the widest,
+    /// as cameras show it, unless the depth of field is previewed (CT17).
+    fn blur(&self, height: u32, live: bool) -> usize {
         let off = match (self.body, self.values(Setting::Focus)) {
-            (Body::Dslr, _) => (self.lens - LENS_SHARP).abs() as f32 / LENS_SHARP as f32,
+            (Body::Dslr, _) => {
+                let off = (self.lens - LENS_SHARP).abs() as f32 / LENS_SHARP as f32;
+                let aperture = if live && !self.depth_of_field {
+                    self.values(Setting::Aperture)
+                        .and_then(|v| v.choices.first())
+                        .map_or("", |(label, _)| label.as_str())
+                } else {
+                    self.value(Setting::Aperture)
+                };
+                off * f_number(BLUR_APERTURE) / f_number(aperture)
+            }
             (Body::Webcam, Some(focus)) => {
                 (focus.number() - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32
             }
@@ -488,8 +508,15 @@ impl SimulatedCamera {
     }
 
     /// The scene `size` pixels big at `time`, as the lens and picture style
-    /// show it but without noise, drawn over the still scene in `still`.
-    fn draw(&self, still: &mut Option<Still>, (width, height): (u32, u32), time: f32) -> Vec<u8> {
+    /// show it in `live` view or a picture, but without noise, drawn over the
+    /// still scene in `still`.
+    fn draw(
+        &self,
+        still: &mut Option<Still>,
+        (width, height): (u32, u32),
+        time: f32,
+        live: bool,
+    ) -> Vec<u8> {
         let gain = self.gain();
         let mut rgba = Still::of(still, self.scene, gain, (width, height)).to_vec();
         let mut canvas = Canvas {
@@ -500,7 +527,7 @@ impl SimulatedCamera {
         };
         self.scene.draw_moving(&mut canvas, time);
         apply_style(&mut rgba, self.style());
-        box_blur(&mut rgba, width, height, self.blur(height));
+        box_blur(&mut rgba, width, height, self.blur(height, live));
         shift(&mut rgba, width, height, self.drift_pixels(height));
         rgba
     }
@@ -553,6 +580,13 @@ impl Still {
             .map(|still| still.rgba.as_slice())
             .unwrap_or_default()
     }
+}
+
+/// The f-number of an aperture named as Canon names it, such as `f/5.6`, or
+/// 1 if it is not one.
+fn f_number(aperture: &str) -> f32 {
+    // A third of a stop brighter is a sixth of a power of two smaller.
+    thirds(Setting::Aperture, aperture).map_or(1.0, |t| 2f32.powf(-t as f32 / 6.0))
 }
 
 /// The resolutions and settings of a Canon DSLR.
@@ -714,6 +748,18 @@ impl Camera for SimulatedCamera {
         (self.body == Body::Dslr).then_some(self.stabilizer)
     }
 
+    fn previews_depth_of_field(&self) -> bool {
+        self.body == Body::Dslr
+    }
+
+    fn set_depth_of_field_preview(&mut self, on: bool) -> Result<()> {
+        if self.body != Body::Dslr {
+            return Err(Error::Failed(t!("camera-depth-of-field-unsupported")));
+        }
+        self.depth_of_field = on;
+        Ok(())
+    }
+
     fn live_view(&mut self) -> Result<Frame> {
         let wait = LIVE_INTERVAL.saturating_sub(self.last_frame.elapsed());
         thread::sleep(wait);
@@ -721,7 +767,7 @@ impl Camera for SimulatedCamera {
 
         let (width, height) = self.live_size();
         let mut still = self.live_still.take();
-        let mut rgba = self.draw(&mut still, (width, height), self.time());
+        let mut rgba = self.draw(&mut still, (width, height), self.time(), true);
         self.live_still = still;
         self.add_noise(&mut rgba);
         Ok(Frame {
@@ -743,7 +789,7 @@ impl Camera for SimulatedCamera {
         let (width, height) = self.size();
         let time = self.time();
         let mut still = self.capture_still.take();
-        let clean = self.draw(&mut still, (width, height), time);
+        let clean = self.draw(&mut still, (width, height), time, false);
         self.capture_still = still;
         // The scene is drawn once; only the noise changes from frame to
         // frame, which is what averaging lowers.
@@ -760,7 +806,7 @@ impl Camera for SimulatedCamera {
             // scene again at that size is much faster than scaling it down.
             let (width, height) = DSLR_PREVIEW_SIZE;
             let mut still = self.preview_still.take();
-            let beside = self.draw(&mut still, (width, height), time);
+            let beside = self.draw(&mut still, (width, height), time, false);
             self.preview_still = still;
             let beside = brick_simulated::to_rgb(&beside, width, height)
                 .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
@@ -1015,20 +1061,20 @@ mod tests {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
         assert!(camera.drives_focus());
         assert!(!SimulatedCamera::new(Scene::MoonBase).drives_focus());
-        assert_eq!(camera.blur(640), 0);
+        assert_eq!(camera.blur(640, false), 0);
         let near = FocusDrive::Near(FocusStep::Large);
         assert!(camera.drive_focus(near).is_err());
         camera.set_live_view(true).unwrap();
         camera.drive_focus(near).unwrap();
         camera.drive_focus(near).unwrap();
-        let blurred = camera.blur(640);
+        let blurred = camera.blur(640, false);
         assert!(blurred > 0);
         camera
             .drive_focus(FocusDrive::Far(FocusStep::Small))
             .unwrap();
-        assert!(camera.blur(640) <= blurred);
+        assert!(camera.blur(640, false) <= blurred);
         camera.drive_focus(FocusDrive::Auto(0.5, 0.5)).unwrap();
-        assert_eq!(camera.blur(640), 0);
+        assert_eq!(camera.blur(640, false), 0);
         // The lens stops at the ends of its travel.
         for _ in 0..20 {
             camera
@@ -1078,6 +1124,38 @@ mod tests {
         webcam.capture().unwrap();
         assert_eq!(webcam.drift_pixels(360), (0, 0));
         assert_eq!(webcam.stabilizer(), None);
+    }
+
+    /// CT17: live view shows the lens wide open, blurring more than the
+    /// picture at a smaller aperture, unless the depth of field is
+    /// previewed.
+    #[test]
+    fn live_view_previews_the_depth_of_field() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        assert!(camera.previews_depth_of_field());
+        assert!((f_number("f/5.6") - 5.66).abs() < 0.01);
+        assert!((f_number("f/1.4") - 1.41).abs() < 0.01);
+        camera.set_live_view(true).unwrap();
+        camera
+            .drive_focus(FocusDrive::Near(FocusStep::Large))
+            .unwrap();
+        camera.set(Setting::Aperture, "f/11").unwrap();
+        let picture = camera.blur(640, false);
+        let wide_open = camera.blur(640, true);
+        assert!(
+            picture > 0 && wide_open > 4 * picture,
+            "{wide_open} {picture}"
+        );
+        camera.set_depth_of_field_preview(true).unwrap();
+        assert_eq!(camera.blur(640, true), picture);
+        // At the widest aperture the preview changes nothing.
+        camera.set(Setting::Aperture, "f/1.4").unwrap();
+        camera.set_depth_of_field_preview(false).unwrap();
+        assert_eq!(camera.blur(640, true), camera.blur(640, false));
+
+        let mut webcam = SimulatedCamera::new(Scene::MoonBase);
+        assert!(!webcam.previews_depth_of_field());
+        assert!(webcam.set_depth_of_field_preview(true).is_err());
     }
 
     #[test]
@@ -1136,7 +1214,7 @@ mod tests {
         }
         assert!((camera.exposure() - 1.0).abs() < 0.01);
         assert_eq!(camera.gain()[0], camera.gain()[2]);
-        assert_eq!(camera.blur(1080), 0);
+        assert_eq!(camera.blur(1080, false), 0);
     }
 
     #[test]
@@ -1157,7 +1235,7 @@ mod tests {
         assert!(red < blue);
 
         camera.set(Setting::Focus, "0").unwrap();
-        assert!(camera.blur(540) > 3);
+        assert!(camera.blur(540, false) > 3);
     }
 
     /// How much neighboring pixels differ, which noise raises.
