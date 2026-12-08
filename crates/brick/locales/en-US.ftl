@@ -1281,6 +1281,7 @@ xsheet-new-column = New column
 xsheet-rename-column = Rename
 xsheet-remove-column = Remove column
 xsheet-remove-last-column-hint = The X-sheet keeps at least one column
+xsheet-resize-hint = Drag to make the columns either side wider or narrower. Double-click to give every column its default width.
 xsheet-tag-hint = Click to tag this row as a key, a breakdown, or an in-between
 xsheet-tag = Tag
 xsheet-tag-key = Key

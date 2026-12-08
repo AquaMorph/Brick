@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 /// The longest a duration line runs, in rows (AT41).
 const MAX_LASTS: u32 = 99_999;
 
+/// The widths a column can be given, in points (AT42).
+pub const COLUMN_WIDTHS: std::ops::RangeInclusive<u32> = 24..=2000;
+
 /// A built-in column of the X-sheet to write in (AT23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -302,6 +305,10 @@ pub struct XSheet {
     /// The titles the shot gives the built-in columns (AT27). A TOML table.
     #[serde(default, skip_serializing_if = "Titles::is_empty")]
     titles: Titles,
+    /// The widths the columns were given by dragging their edges, by their
+    /// keys, in points (AT42). A TOML table.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    widths: BTreeMap<String, u32>,
     /// The columns of the shot's own, in the order they were added (AT42).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     columns: Vec<OwnColumn>,
@@ -327,6 +334,7 @@ impl XSheet {
             && self.titles.is_empty()
             && self.removed.is_empty()
             && self.columns.is_empty()
+            && self.widths.is_empty()
             && self.rows.is_empty()
     }
 
@@ -388,10 +396,33 @@ impl XSheet {
             }
             ColumnId::Own(id) => self.columns.retain(|c| c.id != id),
         }
+        self.widths.remove(&column.key());
         for row in &mut self.rows {
             row.notes.remove(&column);
         }
         self.rows.retain(|row| !row.is_empty());
+    }
+
+    /// The width a column was given by dragging its edge, in points, or
+    /// `None` for its default (AT42).
+    pub fn width(&self, column: ColumnId) -> Option<u32> {
+        self.widths.get(&column.key()).copied()
+    }
+
+    /// Gives columns the widths they were dragged to, in points (AT42).
+    pub fn set_widths(&mut self, widths: impl IntoIterator<Item = (ColumnId, u32)>) {
+        let columns = self.columns();
+        for (column, width) in widths {
+            if columns.contains(&column) {
+                let width = width.clamp(*COLUMN_WIDTHS.start(), *COLUMN_WIDTHS.end());
+                self.widths.insert(column.key(), width);
+            }
+        }
+    }
+
+    /// Returns every column to its default width (AT42).
+    pub fn reset_widths(&mut self) {
+        self.widths.clear();
     }
 
     /// The titles the shot gives the built-in columns, each empty where the
@@ -697,6 +728,11 @@ impl XSheet {
             self.removed.retain(|&c| c != Column::Action);
         }
         let columns = self.columns();
+        let keys: Vec<String> = columns.iter().map(|c| c.key()).collect();
+        self.widths.retain(|key, _| keys.contains(key));
+        for width in self.widths.values_mut() {
+            *width = (*width).clamp(*COLUMN_WIDTHS.start(), *COLUMN_WIDTHS.end());
+        }
         for row in &mut self.rows {
             row.notes
                 .retain(|c, note| columns.contains(c) && !note.text.trim().is_empty());
@@ -888,6 +924,31 @@ mod tests {
         assert_eq!(sheet.written(), 9);
         assert_eq!(sheet.rows.len(), 2);
         assert_eq!(sheet.titles().get(Column::Action), "Move");
+    }
+
+    #[test]
+    fn widths_are_kept_by_column_and_go_with_it() {
+        let mut sheet = XSheet::default();
+        let own = sheet.add_column();
+        sheet.set_widths([(ACTION, 180), (own, 5), (ColumnId::Own(9), 50)]);
+        assert_eq!(sheet.width(ACTION), Some(180));
+        // Never narrower than a column can be, and only for columns it has.
+        assert_eq!(sheet.width(own), Some(*COLUMN_WIDTHS.start()));
+        assert_eq!(sheet.width(ColumnId::Own(9)), None);
+        assert_eq!(sheet.width(AUDIO), None);
+        let text = toml::to_string(&sheet).unwrap();
+        assert!(
+            text.contains("[widths]\naction = 180\ncolumn1 = 24\n"),
+            "{text}"
+        );
+        let mut read: XSheet = toml::from_str(&text).unwrap();
+        read.tidy();
+        assert_eq!(read, sheet);
+        sheet.remove_column(own);
+        assert_eq!(sheet.width(own), None);
+        sheet.reset_widths();
+        assert!(sheet.width(ACTION).is_none());
+        assert!(sheet.is_empty());
     }
 
     #[test]

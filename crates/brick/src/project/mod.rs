@@ -38,7 +38,7 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use writer::Waker;
-pub use xsheet::{Block, Column, ColumnId, Tag, Titles, XSheet};
+pub use xsheet::{Block, COLUMN_WIDTHS, Column, ColumnId, Tag, Titles, XSheet};
 
 use writer::{Step, Writer};
 

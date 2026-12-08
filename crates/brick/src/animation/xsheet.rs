@@ -13,7 +13,9 @@ use eframe::egui::{
 
 use crate::controls::ToolButton;
 use crate::direct::{dim, format_duration};
-use crate::project::{Block, Column, ColumnId, Project, ShotId, Tag, TakeId, Titles, XSheet};
+use crate::project::{
+    Block, COLUMN_WIDTHS, Column, ColumnId, Project, ShotId, Tag, TakeId, Titles, XSheet,
+};
 use crate::theme;
 
 use super::edit::Edit;
@@ -188,6 +190,48 @@ pub(super) struct XSheetView {
     drawn_columns: Vec<ColumnId>,
     /// The planned length is being dragged or typed.
     length_active: bool,
+    /// The widths the columns are drawn at this frame, `None` for a
+    /// default, with a resize under way shown (AT42).
+    widths: Vec<Option<f32>>,
+    resize: Option<Resize>,
+    /// Where the column titles were last drawn.
+    title_strip: Option<Rect>,
+}
+
+/// The edge between two columns being dragged (AT42).
+#[derive(Debug, Clone, PartialEq)]
+struct Resize {
+    /// The column left of the edge, by its place.
+    left: usize,
+    /// Where the pointer was when the drag started.
+    origin: f32,
+    /// The columns' widths as drawn when it started.
+    start: Vec<f32>,
+    /// Their widths as dragged so far.
+    widths: Vec<f32>,
+}
+
+impl Resize {
+    /// The widths with the edge dragged `dx` across: the column left of it
+    /// as much wider as the one right of it is narrower, neither narrower
+    /// than a column can be (AT42).
+    fn dragged(&self, dx: f32) -> Vec<f32> {
+        let mut widths = self.start.clone();
+        let (Some(&left), Some(&right)) =
+            (self.start.get(self.left), self.start.get(self.left + 1))
+        else {
+            return widths;
+        };
+        let narrowest = *COLUMN_WIDTHS.start() as f32;
+        let pair = left + right;
+        let new_left = (left + dx).clamp(
+            narrowest.min(pair / 2.0),
+            (pair - narrowest).max(pair / 2.0),
+        );
+        widths[self.left] = new_left;
+        widths[self.left + 1] = pair - new_left;
+        widths
+    }
 }
 
 impl XSheetView {
@@ -251,20 +295,30 @@ fn offset_to_show(index: usize, offset: f32, viewport: f32) -> f32 {
     }
 }
 
-/// How wide each of `columns` is across `total`: the Action column takes
-/// what the others leave, and where that is too little, or there is no
-/// Action column, they share the width (AT42).
-fn column_widths(total: f32, columns: &[ColumnId]) -> Vec<f32> {
-    let action = ColumnId::Builtin(Column::Action);
-    let preferred = |column: ColumnId| match column {
-        ColumnId::Builtin(Column::Action) => 0.0,
-        ColumnId::Builtin(Column::Audio) => AUDIO_WIDTH,
-        ColumnId::Builtin(Column::Camera) => CAMERA_WIDTH,
-        ColumnId::Own(_) => OWN_WIDTH,
-    };
-    let fixed: f32 = columns.iter().map(|&c| preferred(c)).sum();
+/// The width a column has until its edge is dragged, or `None` for the
+/// Action column, which takes the width the others leave (AT42).
+fn default_width(column: ColumnId) -> Option<f32> {
+    match column {
+        ColumnId::Builtin(Column::Action) => None,
+        ColumnId::Builtin(Column::Audio) => Some(AUDIO_WIDTH),
+        ColumnId::Builtin(Column::Camera) => Some(CAMERA_WIDTH),
+        ColumnId::Own(_) => Some(OWN_WIDTH),
+    }
+}
+
+/// How wide each of `columns` is across `total`, given the widths `stored`
+/// for those whose edges were dragged. The Action column, until it is given
+/// a width, takes what the others leave; where that is too little, or every
+/// column has a width, they share the width in proportion (AT42).
+fn column_widths(total: f32, columns: &[ColumnId], stored: &[Option<f32>]) -> Vec<f32> {
     let total = total.max(0.0);
-    let (action_width, scale) = if columns.contains(&action) {
+    let preferred: Vec<Option<f32>> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| stored.get(i).copied().flatten().or(default_width(c)))
+        .collect();
+    let fixed: f32 = preferred.iter().flatten().sum();
+    let (flexible, scale) = if preferred.iter().any(Option::is_none) {
         let width = (total - fixed).max(ACTION_MIN.min(total));
         let scale = if fixed > 0.0 {
             ((total - width) / fixed).clamp(0.0, 1.0)
@@ -277,21 +331,20 @@ fn column_widths(total: f32, columns: &[ColumnId]) -> Vec<f32> {
     } else {
         (0.0, 1.0)
     };
-    columns
+    preferred
         .iter()
-        .map(|&c| {
-            if c == action {
-                action_width
-            } else {
-                preferred(c) * scale
-            }
-        })
+        .map(|p| p.map_or(flexible, |w| w * scale))
         .collect()
 }
 
 /// The parts of a row that spans `row`: its frame number, its tag, its
-/// exposure, and each of `columns` (AT24, AT42, AT43).
-fn cell_rects(row: Rect, columns: &[ColumnId]) -> (Rect, Rect, Rect, Vec<(ColumnId, Rect)>) {
+/// exposure, and each of `columns`, `widths` wide where their edges were
+/// dragged (AT24, AT42, AT43).
+fn cell_rects(
+    row: Rect,
+    columns: &[ColumnId],
+    widths: &[Option<f32>],
+) -> (Rect, Rect, Rect, Vec<(ColumnId, Rect)>) {
     let number = Rect::from_min_size(row.min, Vec2::new(NUMBER_WIDTH, row.height()));
     let tag = Rect::from_min_size(
         egui::pos2(number.right(), row.top()),
@@ -301,7 +354,7 @@ fn cell_rects(row: Rect, columns: &[ColumnId]) -> (Rect, Rect, Rect, Vec<(Column
         egui::pos2(tag.right(), row.top()),
         Vec2::new(EXPOSURE_WIDTH, row.height()),
     );
-    let widths = column_widths(row.right() - exposure.right(), columns);
+    let widths = column_widths(row.right() - exposure.right(), columns, widths);
     let mut left = exposure.right();
     let count = columns.len();
     let cells = columns
@@ -551,6 +604,16 @@ impl AnimationTab {
         let point = self.capture_point(frames.len());
         let columns = saved.columns();
 
+        self.xsheet_view.widths = match &self.xsheet_view.resize {
+            Some(resize) if resize.widths.len() == columns.len() => {
+                resize.widths.iter().copied().map(Some).collect()
+            }
+            _ => columns
+                .iter()
+                .map(|&c| saved.width(c).map(|w| w as f32))
+                .collect(),
+        };
+
         self.xsheet_header(ui, project, shot, &saved, fps, errors);
         ui.add_space(6.0);
         self.xsheet_titles(ui, project, shot, &saved, &columns, errors);
@@ -604,7 +667,7 @@ impl AnimationTab {
                 );
                 if index == first {
                     self.xsheet_view.origin = row.top() - index as f32 * ROW_HEIGHT;
-                    let (_, _, _, cells) = cell_rects(row, &columns);
+                    let (_, _, _, cells) = cell_rects(row, &columns, &self.xsheet_view.widths);
                     self.xsheet_view.column_x = cells.iter().map(|(_, r)| r.x_range()).collect();
                     self.xsheet_view.drawn_columns = columns.clone();
                 }
@@ -757,7 +820,8 @@ impl AnimationTab {
             Vec2::new(ui.available_width() - theme::SCROLL_BAR_SPACE, ROW_HEIGHT),
             Sense::hover(),
         );
-        let (number, _, _, cells) = cell_rects(strip, columns);
+        self.xsheet_view.title_strip = Some(strip);
+        let (number, _, _, cells) = cell_rects(strip, columns, &self.xsheet_view.widths);
         let font = FontId::proportional(CELL_FONT);
         let painter = ui.painter_at(strip);
         painter.text(
@@ -831,6 +895,7 @@ impl AnimationTab {
                 }
             });
         }
+        self.resize_columns(ui, project, shot, &cells, errors);
         if let Some(column) = clicked {
             self.stop_editing_cell(ui.ctx());
             self.commit_xsheet(project, shot);
@@ -842,6 +907,84 @@ impl AnimationTab {
             self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
             self.commit_xsheet(project, shot);
         }
+    }
+
+    /// The edges between the column titles, dragged to make the column on
+    /// one side wider and the other narrower, and double clicked to return
+    /// every column to its default width. The widths are saved, as one
+    /// change, when the edge is let go (AT42, AT44).
+    fn resize_columns(
+        &mut self,
+        ui: &egui::Ui,
+        project: &mut Project,
+        shot: ShotId,
+        cells: &[(ColumnId, Rect)],
+        errors: &mut Vec<String>,
+    ) {
+        let ctx = ui.ctx().clone();
+        let mut reset = false;
+        for (left, pair) in cells.windows(2).enumerate() {
+            let x = pair[0].1.right();
+            let edge = Rect::from_x_y_ranges(x - 4.0..=x + 4.0, pair[0].1.y_range());
+            let id = ui.scope_id().with(("xsheet_edge", left));
+            let response = ui
+                .interact(edge, id, Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeColumn)
+                .on_hover_text(t!("xsheet-resize-hint"));
+            let active = self
+                .xsheet_view
+                .resize
+                .as_ref()
+                .is_some_and(|r| r.left == left);
+            if response.hovered() || active {
+                ui.painter()
+                    .vline(x, edge.y_range(), Stroke::new(2.0, theme::brick_hover()));
+            }
+            if response.double_clicked() {
+                reset = true;
+            } else if response.drag_started()
+                && let Some(origin) = ctx.input(|i| i.pointer.press_origin())
+            {
+                let start: Vec<f32> = cells.iter().map(|(_, r)| r.width()).collect();
+                self.stop_editing_cell(&ctx);
+                self.xsheet_view.resize = Some(Resize {
+                    left,
+                    origin: origin.x,
+                    widths: start.clone(),
+                    start,
+                });
+            }
+        }
+        if reset {
+            self.xsheet_view.resize = None;
+            self.change_xsheet(project, shot, errors, XSheet::reset_widths);
+            self.commit_xsheet(project, shot);
+            return;
+        }
+        let Some(resize) = &mut self.xsheet_view.resize else {
+            return;
+        };
+        if ctx.input(|i| i.pointer.primary_down()) {
+            if let Some(pointer) = ctx.pointer_latest_pos() {
+                resize.widths = resize.dragged(pointer.x - resize.origin);
+            }
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+            ctx.request_repaint();
+            return;
+        }
+        let Some(resize) = self.xsheet_view.resize.take() else {
+            return;
+        };
+        if resize.widths == resize.start {
+            return;
+        }
+        let widths: Vec<(ColumnId, u32)> = cells
+            .iter()
+            .zip(&resize.widths)
+            .map(|((column, _), width)| (*column, width.round() as u32))
+            .collect();
+        self.change_xsheet(project, shot, errors, |s| s.set_widths(widths));
+        self.commit_xsheet(project, shot);
     }
 
     /// The text field of the column title being edited (AT27).
@@ -952,7 +1095,8 @@ impl AnimationTab {
     ) {
         let mut push = |event| events.push((index, event));
         let painter = ui.painter_at(row);
-        let (number, tag_cell, exposure_cell, cells) = cell_rects(row, columns);
+        let (number, tag_cell, exposure_cell, cells) =
+            cell_rects(row, columns, &self.xsheet_view.widths);
         let live = index == point;
         let captured = index < frames.len();
         let count = columns.len();
@@ -1296,7 +1440,7 @@ impl AnimationTab {
         if editing.index != index {
             return;
         }
-        let (_, _, _, cells) = cell_rects(row, columns);
+        let (_, _, _, cells) = cell_rects(row, columns, &self.xsheet_view.widths);
         let Some(&(column, rect)) = cells.iter().find(|(c, _)| *c == editing.column) else {
             // Its column was removed.
             self.xsheet_view.editing = None;
@@ -1749,7 +1893,11 @@ impl AnimationTab {
     /// edited, no drag, and the planned length let go (AT44).
     pub(super) fn xsheet_idle(&self) -> bool {
         let view = &self.xsheet_view;
-        view.editing.is_none() && view.title.is_none() && view.drag.is_none() && !view.length_active
+        view.editing.is_none()
+            && view.title.is_none()
+            && view.drag.is_none()
+            && view.resize.is_none()
+            && !view.length_active
     }
 
     /// Shows the X-sheet as an undo or redo left it, where it changed
@@ -2311,7 +2459,7 @@ mod tests {
             vec![AUDIO, ColumnId::Own(1)],
         ];
         for columns in layouts {
-            let (number, tag, exposure, cells) = cell_rects(row, &columns);
+            let (number, tag, exposure, cells) = cell_rects(row, &columns, &[]);
             assert_eq!(number.left(), row.left());
             assert_eq!(tag.left(), number.right());
             assert_eq!(exposure.left(), tag.right());
@@ -2325,9 +2473,82 @@ mod tests {
         }
     }
 
+    /// The pointer moved to `pos`, pressed or let go there.
+    fn pointer(pos: Pos2, pressed: Option<bool>) -> Vec<egui::Event> {
+        let mut events = vec![egui::Event::PointerMoved(pos)];
+        if let Some(pressed) = pressed {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        events
+    }
+
+    #[test]
+    fn dragging_the_edge_between_titles_resizes_both_columns() {
+        let (_dir, mut project, shot, take) = shot();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let action = tab.xsheet_view.column_x[0];
+        let y = tab.xsheet_view.title_strip.unwrap().center().y;
+        let edge = egui::pos2(action.max, y);
+        let moves = [
+            pointer(edge, None),
+            pointer(edge, Some(true)),
+            pointer(edge - Vec2::new(20.0, 0.0), None),
+            pointer(edge - Vec2::new(40.0, 0.0), None),
+        ];
+        for events in moves {
+            frame(&ctx, &mut tab, &mut project, take, events);
+        }
+        // Shown while it is dragged, and saved only once it is let go.
+        assert!(tab.xsheet_view.resize.is_some());
+        assert_eq!(sheet(&project, shot).width(AUDIO), None);
+        let released = pointer(edge - Vec2::new(40.0, 0.0), Some(false));
+        frame(&ctx, &mut tab, &mut project, take, released);
+        let resized = sheet(&project, shot);
+        let width = action.max - action.min;
+        assert_eq!(resized.width(ACTION), Some((width - 40.0).round() as u32));
+        assert_eq!(resized.width(AUDIO), Some(AUDIO_WIDTH as u32 + 40));
+        assert_eq!(resized.width(CAMERA), Some(CAMERA_WIDTH as u32));
+        assert_eq!(tab.history.undo.len(), 1);
+        // Drawn at those widths.
+        frame(&ctx, &mut tab, &mut project, take, Vec::new());
+        let audio = tab.xsheet_view.column_x[1];
+        assert!((audio.max - audio.min - (AUDIO_WIDTH + 40.0)).abs() < 1.0);
+    }
+
+    #[test]
+    fn an_edge_stops_before_a_column_is_too_narrow() {
+        let resize = Resize {
+            left: 0,
+            origin: 0.0,
+            start: vec![100.0, 60.0, 80.0],
+            widths: Vec::new(),
+        };
+        assert_eq!(resize.dragged(20.0), [120.0, 40.0, 80.0]);
+        assert_eq!(resize.dragged(200.0), [136.0, 24.0, 80.0]);
+        assert_eq!(resize.dragged(-200.0), [24.0, 136.0, 80.0]);
+    }
+
+    #[test]
+    fn widths_given_are_kept_in_proportion() {
+        // Every column given a width: they share what there is.
+        let columns = [ACTION, AUDIO];
+        let widths = column_widths(300.0, &columns, &[Some(100.0), Some(50.0)]);
+        assert_eq!(widths, [200.0, 100.0]);
+        // Only some: Action still takes what the others leave.
+        let widths = column_widths(300.0, &columns, &[None, Some(120.0)]);
+        assert_eq!(widths, [180.0, 120.0]);
+    }
+
     #[test]
     fn action_takes_what_is_left_until_the_columns_share() {
-        let widths = column_widths(400.0, &[ACTION, AUDIO, CAMERA]);
+        let widths = column_widths(400.0, &[ACTION, AUDIO, CAMERA], &[]);
         assert_eq!(
             widths,
             [
@@ -2339,12 +2560,12 @@ mod tests {
         // Too narrow: Action keeps its narrowest and the others share
         // the rest.
         let columns = [ACTION, AUDIO, ColumnId::Own(1), ColumnId::Own(2)];
-        let widths = column_widths(300.0, &columns);
+        let widths = column_widths(300.0, &columns, &[]);
         assert_eq!(widths[0], ACTION_MIN);
         assert!((widths.iter().sum::<f32>() - 300.0).abs() < 0.01);
         assert!(widths[1] < AUDIO_WIDTH);
         // Without Action, the columns share it all.
-        let widths = column_widths(320.0, &[AUDIO, CAMERA]);
+        let widths = column_widths(320.0, &[AUDIO, CAMERA], &[]);
         assert!((widths.iter().sum::<f32>() - 320.0).abs() < 0.01);
     }
 
