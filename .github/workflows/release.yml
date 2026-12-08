@@ -2,37 +2,75 @@ name: Release
 
 # B9: pushing a version tag such as v2026.11.0 checks it, builds the packages
 # for every platform with the CI workflow, and publishes them as a release.
+# B17: running this workflow by hand from the default branch first sets the
+# next version, commits and tags it, and pushes both, then releases that tag.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One release at a time, so two runs never take the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   version:
-    name: Check the tag
+    name: Version
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
+      - name: Release only from the default branch
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::run the release from ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}"
+          exit 1
+      # The version tags, to count this month's releases (B8).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        if: github.event_name == 'workflow_dispatch'
+      - name: Set and tag the next version (B17)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version=$(cargo xtask release)
+          # A tag pushed with the workflow's token starts no other run, so
+          # this run releases it.
+          git push --atomic origin "HEAD:refs/heads/$BRANCH" "v$version"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
       - name: Match the tag with the workspace version (B8)
         id: version
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
+          # A run started by hand tagged the release in the step before.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           if [ "$TAG" != "v$version" ]; then
             echo "::error::tag $TAG does not match the workspace version $version; tag the release v$version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.version.outputs.tag }}
 
   publish:
     name: Publish
@@ -44,6 +82,7 @@ jobs:
       # The whole history and its tags, to find the previous release (B10).
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.tag }}
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -65,7 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           gh release create "$TAG" dist/* \

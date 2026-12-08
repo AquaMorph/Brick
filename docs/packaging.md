@@ -33,3 +33,11 @@ The installer is not signed, so Windows SmartScreen asks for confirmation before
 ## macOS
 
 The macOS installer is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESIGN_IDENTITY` set to a Developer ID the app is signed ad hoc, so macOS asks for confirmation the first time it is opened on another Mac (right click, Open).
+
+## Releasing
+
+Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on the default branch (B17). It sets the next version from the date (B8), commits and tags it, builds and checks every platform, and publishes the release with its notes (B9, B10).
+
+`cargo xtask release` makes the same commit and tag locally without pushing; push them together with `git push --atomic origin HEAD v<version>` and the tag starts the release. A tag pushed by hand still releases as before, as long as it matches the workspace version.
+
+When the default branch is protected, let GitHub Actions push to it, or the workflow cannot commit the version.

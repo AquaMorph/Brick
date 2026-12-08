@@ -88,7 +88,7 @@ pub fn run(path: &str) -> Result<(), String> {
 
 /// The ways a commit message breaks the commit rules (B11). Empty when
 /// it follows them.
-fn check(message: &str) -> Vec<String> {
+pub(crate) fn check(message: &str) -> Vec<String> {
     let lines: Vec<&str> = message
         .lines()
         .take_while(|line| *line != SCISSORS)

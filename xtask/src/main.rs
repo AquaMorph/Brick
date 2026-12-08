@@ -8,6 +8,7 @@ mod edsdk;
 mod fuzz;
 mod licenses;
 mod package;
+mod release;
 mod specs;
 mod spelling;
 
@@ -55,6 +56,10 @@ tasks:
                        flatpak to build only those. On Windows this is an MSI, built with the WiX
                        Toolset. On macOS this is a DMG holding Brick.app,
                        signed with BRICK_CODESIGN_IDENTITY or ad hoc.
+  release              Ready a release (B17): set the next version (B8) from
+                       today's date and this month's version tags, commit
+                       it, and tag the commit. Pushing the tag publishes the
+                       release (B9).
   specs                Check that every spec is defined once, in the file of
                        its prefix, and that every spec number cited resolves
                        (B14).
@@ -79,6 +84,7 @@ fn main() -> ExitCode {
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
+        ["release"] => release::run(),
         ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),
         ["spelling", "--staged"] => spelling::run(true),
