@@ -1,0 +1,280 @@
+//! Opening, creating, copying, and closing projects (F3-F9).
+
+use super::*;
+
+/// A Save Project As copy running on a background thread (F6).
+pub(super) struct CopyJob {
+    pub(super) dest: PathBuf,
+    pub(super) done: mpsc::Receiver<project::Result<()>>,
+}
+
+impl BrickApp {
+    pub(super) fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
+        // The theme is not project data, so it can change at any time.
+        if let FileAction::Theme(choice) = action {
+            if let Err(e) = self.settings.set_theme(choice) {
+                self.errors
+                    .push(t!("error-save-theme", error = e.to_string()));
+            }
+            theme::apply(ctx, choice);
+            return;
+        }
+        // Neither is the UI scale (U10).
+        if let FileAction::UiScale(scale) = action {
+            if let Err(e) = self.settings.set_ui_scale(scale) {
+                self.errors
+                    .push(t!("error-save-ui-scale", error = e.to_string()));
+            }
+            ui_scale::apply(ctx, scale);
+            return;
+        }
+        // Switching tabs changes no project data, so it works during an
+        // export, but not behind a dialog or while copying (F18).
+        if let FileAction::Tab(tab) = action {
+            if self.project.is_some() && !self.dialog_open() && self.copy.is_none() {
+                self.show_tab(tab);
+            }
+            return;
+        }
+        // Application settings are not project data, so they can be changed
+        // during an export, but not behind another dialog or while copying
+        // (F21).
+        if action == FileAction::Settings {
+            if !self.dialog_open() && self.copy.is_none() {
+                self.app_settings = Some(AppSettingsDialog::new(
+                    self.settings.project_location(),
+                    self.settings.frame_rate(),
+                    self.settings.keep_awake(),
+                    self.settings.scrub_audio(),
+                    self.settings.reopen_last_project(),
+                    CaptureSettings {
+                        delay: self.settings.capture_delay(),
+                        frame_averaging: self.settings.frame_averaging(),
+                        camera_screen: self.settings.camera_screen(),
+                        turn_off_stabilizer: self.settings.turn_off_stabilizer(),
+                        stabilizer_warning: self.settings.stabilizer_warning(),
+                    },
+                    self.settings.estimate(),
+                    self.settings.xsheet_titles(),
+                    self.settings.lighting().clone(),
+                    self.settings.keymap(),
+                ));
+            }
+            return;
+        }
+        // Nothing may change the open project while it is being copied or
+        // exported.
+        if self.busy() && action != FileAction::Quit {
+            return;
+        }
+        match action {
+            FileAction::New => {
+                let location = self.settings.new_project_location();
+                self.dialog = Some(ProjectDialog::new(
+                    DialogKind::New,
+                    "",
+                    location.as_deref(),
+                    self.settings.frame_rate(),
+                ));
+            }
+            FileAction::Open => {
+                if self.open_picker.is_some() {
+                    return;
+                }
+                let mut picker = rfd::AsyncFileDialog::new().set_title(t!("open-project-title"));
+                if let Some(parent) = self.project.as_ref().and_then(|p| p.root().parent()) {
+                    picker = picker.set_directory(parent);
+                }
+                self.open_picker = Some(file_dialog::pick_folder(ctx, picker));
+            }
+            FileAction::OpenRecent(path) => self.open_project(&path),
+            FileAction::ClearRecent => {
+                if let Err(e) = self.settings.clear_recent() {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+            }
+            FileAction::SaveAs => {
+                let Some(project) = &self.project else {
+                    return;
+                };
+                self.dialog = Some(ProjectDialog::new(
+                    DialogKind::SaveAs,
+                    &t!("project-copy-name", name = project.name()),
+                    project.root().parent(),
+                    project.frame_rate(),
+                ));
+            }
+            FileAction::ProjectSettings => {
+                if let Some(project) = &self.project {
+                    self.project_settings = Some(ProjectSettingsDialog::new(project));
+                }
+            }
+            FileAction::Close => {
+                self.close_project();
+                if let Err(e) = self.settings.set_project_closed() {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+            }
+            FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            FileAction::Help(action) => self.help_action(action),
+            FileAction::Theme(_)
+            | FileAction::UiScale(_)
+            | FileAction::Tab(_)
+            | FileAction::Settings => {
+                unreachable!("handled above")
+            }
+        }
+    }
+
+    /// Opens the project in `path` in place of the open one (F4, F9). The
+    /// open project stays open if the new one cannot be opened.
+    pub(super) fn open_project(&mut self, path: &Path) {
+        let same = |root: &Path| match (path.canonicalize(), root.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => path == root,
+        };
+        if self.project.as_ref().is_some_and(|p| same(p.root())) {
+            return;
+        }
+        if !Project::exists(path) {
+            self.errors
+                .push(t!("error-not-a-project", path = path.display().to_string()));
+            return;
+        }
+        match Project::open(path) {
+            Ok(project) => {
+                self.close_project();
+                self.set_project(project);
+            }
+            Err(e) => self
+                .errors
+                .push(t!("error-open-project", error = e.to_string())),
+        }
+    }
+
+    /// Makes `project` the open project and remembers it as the most recent
+    /// one (R9, P11).
+    pub(super) fn set_project(&mut self, mut project: Project) {
+        let ctx = self.ctx.clone();
+        project.set_waker(Arc::new(move || ctx.request_repaint()));
+        if let Err(e) = self.settings.add_recent(project.root(), project.name()) {
+            self.errors
+                .push(t!("error-save-recent", error = e.to_string()));
+        }
+        self.project = Some(project);
+        self.direct = DirectTab::default();
+        self.audio = AudioTab::default();
+        self.lighting = LightingTab::default();
+        self.lights.forget();
+        self.held_capture = None;
+        self.media = ShotMedia::default();
+        self.cinematography = CinematographyTab::default();
+        self.animation = AnimationTab::default();
+        self.export = ExportTab::default();
+        self.applied_shot = None;
+        // The tab last shown, even in another project or before the
+        // program was closed (W10).
+        self.tab = self.settings.tab();
+    }
+
+    /// Closes the open project and returns to the project picker (F8, F9).
+    /// Every change is already on disk (P6), so there is nothing to ask.
+    pub(super) fn close_project(&mut self) {
+        self.finish_capture();
+        if let Some(project) = &mut self.project {
+            self.direct.commit_edits(project, &mut self.errors);
+        }
+        self.project = None;
+        self.direct = DirectTab::default();
+        self.audio = AudioTab::default();
+        self.lighting = LightingTab::default();
+        self.lights.forget();
+        self.held_capture = None;
+        self.media = ShotMedia::default();
+        self.cinematography = CinematographyTab::default();
+        self.animation = AnimationTab::default();
+        self.export = ExportTab::default();
+        self.pending.settings.clear();
+        self.applied_shot = None;
+        self.tab = Tab::Direct;
+    }
+
+    /// Copies the open project on a background thread so the window keeps
+    /// drawing while large RAW files are copied (F6).
+    pub(super) fn start_copy(&mut self, dest: PathBuf, name: String) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        self.direct.commit_edits(project, &mut self.errors);
+        // The copy holds every capture already taken.
+        project.finish_saving();
+        self.poll_saved();
+        let Some(project) = &self.project else {
+            return;
+        };
+        let source = project.root().to_owned();
+        let (sender, done) = mpsc::channel();
+        let job_dest = dest.clone();
+        thread::spawn(move || {
+            let _ = sender.send(project::copy_project(&source, &job_dest, &name));
+        });
+        self.copy = Some(CopyJob { dest, done });
+    }
+
+    pub(super) fn poll_copy(&mut self, ctx: &egui::Context) {
+        let Some(copy) = &self.copy else {
+            return;
+        };
+        let result = match copy.done.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(project::Error::Invalid(t!("error-copy-stopped")))
+            }
+        };
+        let dest = copy.dest.clone();
+        self.copy = None;
+        match result {
+            Ok(()) => match Project::open(&dest) {
+                Ok(project) => {
+                    self.close_project();
+                    self.set_project(project);
+                }
+                Err(e) => self
+                    .errors
+                    .push(t!("error-open-copied-project", error = e.to_string())),
+            },
+            Err(e) => self
+                .errors
+                .push(t!("error-save-copy", error = e.to_string())),
+        }
+    }
+
+    pub(super) fn update_title(&mut self, ctx: &egui::Context) {
+        let title = match &self.project {
+            Some(project) => t!("window-title-project", name = project.name()),
+            None => t!("app-name"),
+        };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+}
+/// Shown while Save Project As copies the project (F6).
+pub(super) fn copying(ctx: &egui::Context, dest: &Path) {
+    egui::Modal::new(egui::Id::unique("copying_project")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(t!("copying-project")).size(17.0).strong());
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new(dest.display().to_string()).color(theme::text_dim()));
+    });
+}

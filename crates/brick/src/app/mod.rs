@@ -1,0 +1,1037 @@
+//! The main window: menu bar, tab bar, active tab, and status bar (U3, W2),
+//! and opening, creating, copying, and closing projects (F1-F10).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Align, Layout, RichText};
+
+use crate::animation::{self, AnimationTab, Sidebar};
+use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
+use crate::audio_tab::AudioTab;
+use crate::awake::KeepAwake;
+use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
+use crate::cinematography::{self, CinematographyTab};
+use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
+use crate::direct::DirectTab;
+use crate::export::{self, ExportTab};
+use crate::file_dialog;
+use crate::file_menu::{self, FileAction};
+use crate::help::{self, HelpAction, HelpDialog};
+use crate::keymap::{self, Command, Shortcut};
+use crate::lighting::{self, LightingTab, Lights};
+use crate::media::ShotMedia;
+use crate::picker;
+use crate::project::{self, Project, ShotKey};
+use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
+use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
+use crate::script_view::{FilmLength, format_length};
+use crate::settings::Settings;
+use crate::theme;
+use crate::ui_scale;
+
+mod capture;
+mod files;
+
+use capture::*;
+use files::*;
+
+/// Size of each tab's title.
+const TAB_TEXT: f32 = 15.0;
+/// Side of the icon before each tab's title.
+const TAB_ICON: f32 = 16.0;
+/// Space between each tab's icon and its title.
+const TAB_ICON_GAP: f32 = 8.0;
+
+/// The stages of a project, in the order the user moves through them (W2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tab {
+    Direct,
+    Audio,
+    Lighting,
+    Cinematography,
+    Animation,
+    Export,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 6] = [
+        Tab::Direct,
+        Tab::Audio,
+        Tab::Lighting,
+        Tab::Cinematography,
+        Tab::Animation,
+        Tab::Export,
+    ];
+
+    /// The name the tab is remembered by in the settings (W10).
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Direct => "direct",
+            Tab::Audio => "audio",
+            Tab::Lighting => "lighting",
+            Tab::Cinematography => "cinematography",
+            Tab::Animation => "animation",
+            Tab::Export => "export",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|tab| tab.key() == key)
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            Tab::Direct => t!("tab-direct"),
+            Tab::Audio => t!("tab-audio"),
+            Tab::Lighting => t!("tab-lighting"),
+            Tab::Cinematography => t!("tab-cinematography"),
+            Tab::Animation => t!("tab-animation"),
+            Tab::Export => t!("tab-export"),
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Tab::Direct => Icon::Clapperboard,
+            Tab::Audio => Icon::Speaker,
+            Tab::Lighting => Icon::FilmLight,
+            Tab::Cinematography => Icon::Camera,
+            Tab::Animation => Icon::BouncingBall,
+            Tab::Export => Icon::Export,
+        }
+    }
+}
+
+pub struct BrickApp {
+    /// Woken from background threads, such as when a capture is written.
+    ctx: egui::Context,
+    tab: Tab,
+    project: Option<Project>,
+    direct: DirectTab,
+    audio: AudioTab,
+    lighting: LightingTab,
+    cinematography: CinematographyTab,
+    animation: AnimationTab,
+    export: ExportTab,
+    /// The lights on the set, set as the Lighting tab keys them (LT3, LT4).
+    lights: Lights,
+    /// A capture waiting for the lights to be set for its frame (LT11).
+    held_capture: Option<HeldCapture>,
+    /// The active shot's audio and reference video, shared by the Audio
+    /// and Animation tabs (AU1-AU12).
+    media: ShotMedia,
+    cameras: Cameras,
+    /// What the camera was asked for and has not answered yet.
+    pending: Pending,
+    /// The shot whose camera settings were last applied to the open camera
+    /// (CT7).
+    applied_shot: Option<ShotKey>,
+    settings: Settings,
+    dialog: Option<ProjectDialog>,
+    /// The system's dialog for choosing a project to open, while it is open.
+    open_picker: Option<file_dialog::Pending<PathBuf>>,
+    /// The open Help menu dialog (F13, F16).
+    help: Option<HelpDialog>,
+    /// The open Project Settings dialog (F20).
+    project_settings: Option<ProjectSettingsDialog>,
+    /// The open Settings dialog (F21).
+    app_settings: Option<AppSettingsDialog>,
+    copy: Option<CopyJob>,
+    /// The window title last sent to the window.
+    title: String,
+    #[cfg(target_os = "macos")]
+    native_menu: Option<file_menu::NativeMenu>,
+    /// Errors shown at the top of the window until dismissed (U5).
+    errors: Vec<String>,
+    /// The minimum window size last sent to the window (U4, U10).
+    min_window_size: Option<egui::Vec2>,
+    /// Keeps the computer awake while a project is open (F25).
+    keep_awake: KeepAwake,
+}
+
+impl BrickApp {
+    /// `from_args` is the project given on the command line. Without one the
+    /// last opened project is opened (R9).
+    pub fn new(ctx: &egui::Context, from_args: Option<project::Result<Project>>) -> Self {
+        let (settings, settings_error) = Settings::load();
+        let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
+        let mut app = Self::with(ctx, settings, cameras);
+        if let Some(e) = settings_error {
+            app.errors
+                .push(t!("error-read-settings", error = e.to_string()));
+        }
+        #[cfg(target_os = "macos")]
+        match file_menu::NativeMenu::install(ctx) {
+            Ok(menu) => app.native_menu = Some(menu),
+            Err(e) => app
+                .errors
+                .push(t!("error-create-menu-bar", error = e.to_string())),
+        }
+
+        match from_args {
+            Some(Ok(project)) => app.set_project(project),
+            Some(Err(e)) => app
+                .errors
+                .push(t!("error-open-project", error = e.to_string())),
+            None => app.open_last_project(),
+        }
+        app
+    }
+
+    /// The program with `settings` and `cameras`, and no project open.
+    fn with(ctx: &egui::Context, settings: Settings, cameras: Cameras) -> Self {
+        theme::apply(ctx, settings.theme());
+        ui_scale::apply(ctx, settings.ui_scale());
+        keymap::install(ctx, settings.keymap());
+        Self {
+            ctx: ctx.clone(),
+            tab: Tab::Direct,
+            project: None,
+            direct: DirectTab::default(),
+            audio: AudioTab::default(),
+            lighting: LightingTab::default(),
+            cinematography: CinematographyTab::default(),
+            animation: AnimationTab::default(),
+            export: ExportTab::default(),
+            lights: Lights::default(),
+            held_capture: None,
+            media: ShotMedia::default(),
+            cameras,
+            pending: Pending::default(),
+            applied_shot: None,
+            settings,
+            dialog: None,
+            open_picker: None,
+            help: None,
+            project_settings: None,
+            app_settings: None,
+            copy: None,
+            title: String::new(),
+            #[cfg(target_os = "macos")]
+            native_menu: None,
+            errors: Vec::new(),
+            min_window_size: None,
+            keep_awake: KeepAwake::new(t!("keep-awake-reason")),
+        }
+    }
+
+    /// Opens the last opened project, or explains why it could not be opened
+    /// and leaves the project picker showing (R9). A project closed with
+    /// Close Project (F8) is not reopened, and none is when Settings says
+    /// to start at the project picker (F33).
+    fn open_last_project(&mut self) {
+        if self.settings.project_closed() || !self.settings.reopen_last_project() {
+            return;
+        }
+        let Some(last) = self.settings.recent().first().cloned() else {
+            return;
+        };
+        if !last.exists() {
+            self.errors.push(t!(
+                "error-last-project-missing",
+                path = last.path.display().to_string()
+            ));
+            return;
+        }
+        match Project::open(&last.path) {
+            Ok(project) => self.set_project(project),
+            Err(e) => self.errors.push(t!(
+                "error-open-last-project",
+                path = last.path.display().to_string(),
+                error = e.to_string()
+            )),
+        }
+    }
+}
+
+impl eframe::App for BrickApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        theme::apply(&ctx, self.settings.theme());
+        self.update_min_window_size(&ctx);
+        self.update_title(&ctx);
+        self.poll_copy(&ctx);
+        // Nothing may change the open project while it is being copied or
+        // exported, so a project chosen meanwhile waits for that to end.
+        if !self.busy()
+            && let Some(path) = file_dialog::take(&mut self.open_picker)
+        {
+            self.open_project(&path);
+        }
+        self.keep_awake
+            .set(self.project.is_some() && self.settings.keep_awake());
+        if let Some(e) = self.keep_awake.error() {
+            self.errors.push(t!("error-keep-awake", error = e));
+        }
+        let live_tab = matches!(
+            self.tab,
+            Tab::Lighting | Tab::Cinematography | Tab::Animation
+        );
+        self.cameras
+            .set_live_view(self.project.is_some() && live_tab);
+        self.cameras
+            .set_camera_screen(self.settings.camera_screen());
+        self.cameras
+            .set_turn_off_stabilizer(self.settings.turn_off_stabilizer());
+        // Only the Cinematography tab previews the depth of field (CT17).
+        self.cameras.set_depth_of_field_preview(
+            self.project.is_some()
+                && self.tab == Tab::Cinematography
+                && self.cinematography.depth_of_field_preview(),
+        );
+        if self.project.is_some()
+            && self.tab == Tab::Animation
+            && !self.dialog_open()
+            && !self.busy()
+        {
+            self.animation.read_keys(&ctx);
+        } else {
+            self.animation.stop();
+        }
+        if self.project.is_some()
+            && self.tab == Tab::Cinematography
+            && !self.dialog_open()
+            && !self.busy()
+        {
+            self.cinematography.read_keys(&ctx);
+        } else {
+            self.cinematography.cancel_countdown();
+        }
+        if self.project.is_some() && self.tab == Tab::Audio && !self.dialog_open() && !self.busy() {
+            self.audio.read_keys(&ctx);
+        } else {
+            self.audio.stop();
+            // Every sound is heard off the Audio tab (AU15).
+            self.media.set_solo(Vec::new());
+        }
+        if self.project.is_some()
+            && self.tab == Tab::Lighting
+            && !self.dialog_open()
+            && !self.busy()
+        {
+            self.lighting.read_keys(&ctx);
+        } else {
+            self.lighting.stop();
+        }
+        // The Home Assistant server and DMX output picked in Settings (F31).
+        self.lights.configure(self.settings.lighting());
+        if self.project.is_some() && self.tab == Tab::Export && !self.dialog_open() && !self.busy()
+        {
+            self.export.read_keys(&ctx);
+        } else {
+            self.export.stop();
+        }
+        // The capture delay picked in Settings (F26).
+        let delay = self.settings.capture_delay();
+        self.animation.set_capture_delay(delay);
+        self.cinematography.set_capture_delay(delay);
+        // Whether frames are heard while scrubbing audio (F30).
+        self.audio.set_scrub_audio(self.settings.scrub_audio());
+        // The default X-sheet column titles picked in Settings (F29).
+        self.animation
+            .set_xsheet_titles(self.settings.xsheet_titles());
+        let events = self.cameras.poll();
+        self.camera_events(events);
+        self.poll_saved();
+        self.apply_shot_camera();
+        if let Some(project) = &mut self.project {
+            self.media.update(&ctx, project, &mut self.errors);
+        }
+
+        let mut actions = Vec::new();
+        #[cfg(target_os = "macos")]
+        if let Some(menu) = &mut self.native_menu {
+            // A shortcut being recorded in Settings must reach the dialog,
+            // not the menu (K3).
+            let recording = self.app_settings.as_ref().is_some_and(|d| d.recording());
+            let keymap = keymap::current(&ctx);
+            menu.update(
+                self.project.is_some(),
+                self.settings.recent(),
+                self.settings.theme(),
+                self.settings.ui_scale(),
+                self.tab,
+                (!recording).then_some(&*keymap),
+            );
+            actions.extend(menu.poll());
+        }
+        // Tabs can be switched during an export (F19), so the shortcuts are
+        // read then too; file_action ignores the File menu ones.
+        if !self.dialog_open() && self.copy.is_none() {
+            #[cfg(target_os = "macos")]
+            let menu = self.native_menu.as_ref();
+            #[cfg(target_os = "macos")]
+            let in_menu = |command: Command, shortcut: Shortcut| {
+                menu.is_some_and(|m| m.handles(command, shortcut))
+            };
+            #[cfg(not(target_os = "macos"))]
+            let in_menu = |_: Command, _: Shortcut| false;
+            actions.extend(file_menu::shortcuts(&ctx, self.project.is_some(), in_menu));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            egui::Panel::top("menu_bar")
+                .frame(menu_bar_frame())
+                .show(ui, |ui| {
+                    let has_project = self.project.is_some();
+                    actions.extend(file_menu::menu_bar(
+                        ui,
+                        has_project,
+                        self.settings.recent(),
+                        self.settings.theme(),
+                        self.settings.ui_scale(),
+                        self.tab,
+                    ));
+                });
+        }
+
+        if self.project.is_some() {
+            egui::Panel::top("tab_bar")
+                .frame(bar_frame())
+                .show(ui, |ui| self.tab_bar(ui));
+        }
+
+        let film = self.project.as_ref().map(|project| {
+            self.direct.update_script(&ctx, project);
+            self.direct.film_length(project, self.settings.estimate())
+        });
+        // The status bar describes the open project, so the project picker
+        // goes without it.
+        if let (Some(project), Some(film)) = (&self.project, &film) {
+            egui::Panel::bottom("status_bar")
+                .frame(bar_frame())
+                .show(ui, |ui| {
+                    status_bar(ui, project, film, self.cameras.connection());
+                });
+        }
+
+        if !self.errors.is_empty() {
+            egui::Panel::top("errors")
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::error_background())
+                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| self.error_list(ui));
+        }
+
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            if self.project.is_some() {
+                self.tab_content(ui);
+            } else {
+                actions.extend(picker::ui(ui, self.settings.recent()));
+            }
+        });
+        // The shot's audio plays with the animation, unless muted, and on
+        // the Audio tab (AU8, AU12, AU13).
+        let cue = match self.tab {
+            Tab::Animation if !self.settings.animation().muted => self.animation.cue(),
+            Tab::Audio => self.audio.cue(),
+            _ => None,
+        };
+        self.media.follow(cue.filter(|_| self.project.is_some()));
+        // The lights follow the Lighting tab's playhead, and the Animation
+        // tab's capture point, and a capture waits for them (LT8, LT11).
+        self.drive_lights();
+        self.release_capture();
+        for error in self.lights.errors() {
+            if !self.errors.contains(&error) {
+                self.errors.push(error);
+            }
+        }
+
+        self.show_dialog(&ctx);
+        self.show_help(&ctx);
+        self.show_project_settings(&ctx);
+        self.show_app_settings(&ctx);
+        if let Some(copy) = &self.copy {
+            copying(&ctx, &copy.dest);
+        }
+
+        for action in actions {
+            self.file_action(&ctx, action);
+        }
+    }
+
+    fn on_exit(&mut self) {
+        self.export.cancel();
+        self.finish_capture();
+        if let Some(project) = &mut self.project {
+            self.direct.commit_edits(project, &mut self.errors);
+        }
+    }
+}
+
+// The dialogs, the settings and help windows, and the tab shown.
+impl BrickApp {
+    /// Keeps the minimum window size (U4) in step with the UI scale (U10).
+    fn update_min_window_size(&mut self, ctx: &egui::Context) {
+        let monitor = ctx.input(|i| i.viewport().monitor_size);
+        let size =
+            ui_scale::min_window_size(crate::MIN_WINDOW_SIZE, self.settings.ui_scale(), monitor);
+        if self.min_window_size != Some(size) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(size));
+            self.min_window_size = Some(size);
+        }
+    }
+
+    /// Whether a dialog is open, which takes the keyboard from the tabs.
+    fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+            || self.help.is_some()
+            || self.project_settings.is_some()
+            || self.app_settings.is_some()
+            || self.lighting.dialog_open()
+            || self.animation.dialog_open()
+    }
+
+    /// Whether the open project is being copied (F6) or exported (EX9).
+    fn busy(&self) -> bool {
+        self.copy.is_some() || self.export.is_running()
+    }
+
+    /// Runs an entry of the Help menu (F12-F16).
+    fn help_action(&mut self, action: HelpAction) {
+        match action {
+            HelpAction::Shortcuts => self.help = Some(HelpDialog::Shortcuts),
+            HelpAction::About => self.help = Some(HelpDialog::About),
+            HelpAction::ReportBug => {
+                if let Err(e) = help::report_bug() {
+                    self.errors
+                        .push(t!("error-open-bug-report", error = e.to_string()));
+                }
+            }
+            HelpAction::OpenLogFolder => {
+                if let Err(e) = help::open_log_folder() {
+                    self.errors.push(e);
+                }
+            }
+        }
+    }
+
+    /// Shows the Settings dialog (F21) and saves what it asks.
+    fn show_app_settings(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.app_settings.take() else {
+            return;
+        };
+        match dialog.show(ctx) {
+            None => {}
+            Some(AppSettingsAction::Cancel) => return,
+            Some(AppSettingsAction::Save {
+                project_location,
+                frame_rate,
+                keep_awake,
+                scrub_audio,
+                reopen_last_project,
+                capture,
+                estimate,
+                xsheet_titles,
+                lighting,
+                keymap,
+            }) => {
+                let saved = self
+                    .settings
+                    .set_project_location(project_location)
+                    .and_then(|()| self.settings.set_frame_rate(frame_rate))
+                    .and_then(|()| self.settings.set_keep_awake(keep_awake))
+                    .and_then(|()| self.settings.set_scrub_audio(scrub_audio))
+                    .and_then(|()| self.settings.set_reopen_last_project(reopen_last_project))
+                    .and_then(|()| self.settings.set_capture_delay(capture.delay))
+                    .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
+                    .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
+                    .and_then(|()| {
+                        self.settings
+                            .set_turn_off_stabilizer(capture.turn_off_stabilizer)
+                    })
+                    .and_then(|()| {
+                        self.settings
+                            .set_stabilizer_warning(capture.stabilizer_warning)
+                    })
+                    .and_then(|()| self.settings.set_estimate(estimate))
+                    .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
+                    .and_then(|()| self.settings.set_lighting(*lighting))
+                    .and_then(|()| self.settings.set_keymap(&keymap));
+                keymap::install(ctx, self.settings.keymap());
+                match saved {
+                    Ok(()) => return,
+                    Err(e) => {
+                        dialog.set_error(t!("error-save-settings", error = e.to_string()));
+                    }
+                }
+            }
+        }
+        self.app_settings = Some(dialog);
+    }
+
+    /// Shows the Project Settings dialog (F20) and carries out what it asks.
+    fn show_project_settings(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.project_settings.take() else {
+            return;
+        };
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        match dialog.show(ctx) {
+            None => {}
+            Some(SettingsAction::Cancel) => return,
+            Some(SettingsAction::Save { name, frame_rate }) => {
+                let saved = project
+                    .set_name(&name)
+                    .map_err(|e| t!("error-rename-project", error = e.to_string()))
+                    .and_then(|()| {
+                        project
+                            .set_frame_rate(frame_rate)
+                            .map_err(|e| t!("error-save-frame-rate", error = e.to_string()))
+                    });
+                if let Err(e) = self.settings.add_recent(project.root(), project.name()) {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+                match saved {
+                    Ok(()) => return,
+                    Err(e) => dialog.set_error(e),
+                }
+            }
+            Some(SettingsAction::EmptyTrash) => {
+                match project.empty_trash() {
+                    // Frame edits and audio changes whose files were in
+                    // the trash can no longer be undone (AT11, AU14).
+                    Ok(()) => {
+                        self.animation.clear_history();
+                        self.audio.clear_history();
+                    }
+                    Err(e) => dialog.set_error(t!("error-empty-trash", error = e.to_string())),
+                }
+                dialog.measure(project);
+            }
+            Some(SettingsAction::ClearCache) => {
+                if let Err(e) = project.clear_cache() {
+                    dialog.set_error(t!("error-clear-cache", error = e.to_string()));
+                }
+                dialog.measure(project);
+            }
+        }
+        self.project_settings = Some(dialog);
+    }
+
+    fn show_help(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = self.help else {
+            return;
+        };
+        match dialog.show(ctx) {
+            Ok(open) => {
+                if !open {
+                    self.help = None;
+                }
+            }
+            Err(e) => self.errors.push(e),
+        }
+    }
+
+    /// Shows `tab` and remembers it for the next time a project is opened
+    /// (W10).
+    fn show_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        if let Err(e) = self.settings.set_tab(tab) {
+            self.errors
+                .push(t!("error-save-tab", error = e.to_string()));
+        }
+    }
+
+    /// Waits for a running capture and writes it before the project closes
+    /// (F9, P7).
+    fn finish_capture(&mut self) {
+        if self.cameras.is_capturing() {
+            let events = self.cameras.finish_capture(CAPTURE_TIMEOUT);
+            self.camera_events(events);
+        }
+        if self.pending.capture.take().is_some() {
+            self.errors.push(t!("error-capture-unfinished"));
+        }
+        self.held_capture = None;
+        if let Some(project) = &mut self.project {
+            project.finish_saving();
+        }
+        self.poll_saved();
+    }
+
+    fn show_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.dialog.take() else {
+            return;
+        };
+        match dialog.show(ctx) {
+            None => self.dialog = Some(dialog),
+            Some(DialogResult::Cancel) => {}
+            Some(DialogResult::Submit {
+                dest,
+                name,
+                frame_rate,
+            }) => match dialog.kind() {
+                DialogKind::New => match Project::create(&dest, &name, frame_rate) {
+                    Ok(project) => {
+                        self.close_project();
+                        self.set_project(project);
+                    }
+                    Err(e) => {
+                        dialog.set_error(t!("error-create-project", error = e.to_string()));
+                        self.dialog = Some(dialog);
+                    }
+                },
+                DialogKind::SaveAs => self.start_copy(dest, name),
+            },
+        }
+    }
+}
+
+impl BrickApp {
+    fn tab_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for tab in Tab::ALL {
+                let selected = self.tab == tab;
+                let color = if selected {
+                    theme::on_brick()
+                } else {
+                    theme::text()
+                };
+                let text = RichText::new(tab.title()).size(TAB_TEXT).color(color);
+                // Room for the tab's icon before its title, painted once
+                // the button has laid it out.
+                let icon = egui::IdSalt::new(("tab_icon", tab));
+                let atoms = (egui::Atom::custom(icon, egui::Vec2::splat(TAB_ICON)), text);
+                let button = egui::Button::new(atoms)
+                    .gap(TAB_ICON_GAP)
+                    .min_size(egui::vec2(140.0, 32.0))
+                    .fill(if selected {
+                        theme::brick()
+                    } else {
+                        theme::surface()
+                    });
+                let response = button.atom_ui(ui);
+                if let Some(rect) = response.rect(icon) {
+                    tab.icon().paint(ui.painter(), rect, color);
+                }
+                if response.clicked() {
+                    self.show_tab(tab);
+                }
+            }
+            if self.tab == Tab::Animation {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.xsheet_button(ui);
+                    ui.add_space(4.0);
+                    self.drawing_button(ui);
+                    ui.add_space(4.0);
+                    self.reference_button(ui);
+                });
+            }
+        });
+    }
+
+    /// The button at the right of the tab bar that shows and hides the
+    /// Animation tab's X-sheet (AT26).
+    fn xsheet_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.sidebar() == Sidebar::XSheet;
+        let (name, hint) = if shown {
+            (t!("anim-hide-xsheet"), t!("anim-hide-xsheet-hint"))
+        } else {
+            (t!("anim-show-xsheet"), t!("anim-show-xsheet-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::XSheet, hint);
+        let button = ToolButton::icon(Icon::XSheet, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            remembered.toggle_xsheet();
+            self.save_animation(remembered);
+        }
+    }
+
+    /// The button beside the X-sheet's that shows and hides the Animation
+    /// tab's drawing panel (AT28).
+    fn drawing_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.sidebar() == Sidebar::Drawing;
+        let (name, hint) = if shown {
+            (t!("anim-hide-drawing"), t!("anim-hide-drawing-hint"))
+        } else {
+            (t!("anim-show-drawing"), t!("anim-show-drawing-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::Drawing, hint);
+        let button = ToolButton::icon(Icon::Pencil, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            remembered.toggle_drawing();
+            self.save_animation(remembered);
+        }
+    }
+
+    /// The button beside the drawing panel's that shows and hides the
+    /// reference video, with the arrow beside it opening a menu that picks whether it
+    /// shows in the X-sheet's place or in a window of its own (AU10, AU11).
+    fn reference_button(&mut self, ui: &mut egui::Ui) {
+        let mut remembered = self.settings.animation();
+        let shown = remembered.reference_shown;
+        // The right to left layout puts the arrow first.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let pick = ToolButton::icon(Icon::Collapse, t!("anim-reference-pick"))
+            .min_width(PICK_WIDTH)
+            .toggle(shown);
+        let pick = ui.add(pick).on_hover_text(t!("anim-reference-pick"));
+        let (name, hint) = if shown {
+            (t!("anim-hide-reference"), t!("anim-hide-reference-hint"))
+        } else {
+            (t!("anim-show-reference"), t!("anim-show-reference-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), Command::Reference, hint);
+        let toggle = ToolButton::icon(Icon::Film, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        let toggle = ui.add(toggle).on_hover_text(hint);
+        if toggle.clicked() {
+            remembered.toggle_reference();
+        }
+        let button = toggle.rect.union(pick.rect);
+        egui::Popup::menu(&pick)
+            .anchor(button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .align_alternatives(&[egui::RectAlign::TOP_END])
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (window, label, hint) in [
+                    (
+                        false,
+                        t!("anim-reference-beside"),
+                        t!("anim-reference-beside-hint"),
+                    ),
+                    (
+                        true,
+                        t!("anim-reference-window"),
+                        t!("anim-reference-window-hint"),
+                    ),
+                ] {
+                    let item = ToolButton::text(label)
+                        .min_width(200.0)
+                        .toggle(shown && remembered.reference_window == window);
+                    if ui.add(item).on_hover_text(hint).clicked() {
+                        remembered.show_reference_in(window);
+                    }
+                }
+            });
+        self.save_animation(remembered);
+    }
+
+    /// Saves what the Animation tab keeps in the application settings
+    /// (P11).
+    fn save_animation(&mut self, remembered: animation::Remembered) {
+        if let Err(e) = self.settings.set_animation(remembered) {
+            self.errors
+                .push(t!("error-save-animation", error = e.to_string()));
+        }
+    }
+
+    fn error_list(&mut self, ui: &mut egui::Ui) {
+        let mut dismissed = None;
+        for (index, error) in self.errors.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(error);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(t!("dismiss")).clicked() {
+                        dismissed = Some(index);
+                    }
+                });
+            });
+        }
+        if let Some(index) = dismissed {
+            self.errors.remove(index);
+        }
+    }
+
+    fn tab_content(&mut self, ui: &mut egui::Ui) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        match self.tab {
+            Tab::Direct => {
+                let estimate = self.settings.estimate();
+                self.direct.ui(ui, project, estimate, &mut self.errors);
+            }
+            Tab::Audio => {
+                // Its layout, saved with the application settings (P11).
+                let mut remembered = self.settings.audio();
+                self.audio.ui(
+                    ui,
+                    project,
+                    &mut self.media,
+                    &mut self.errors,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_audio(remembered) {
+                    self.errors
+                        .push(t!("error-save-audio-layout", error = e.to_string()));
+                }
+            }
+            Tab::Lighting => {
+                // Its layout and whether the lights follow it, saved with the
+                // application settings (P11).
+                let mut remembered = self.settings.lighting_tab();
+                let server = self.settings.lighting().home_assistant.clone();
+                self.lighting.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &server,
+                    &mut self.errors,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_lighting_tab(remembered) {
+                    self.errors
+                        .push(t!("error-save-lighting-layout", error = e.to_string()));
+                }
+            }
+            Tab::Cinematography => {
+                let mut actions = Vec::new();
+                // The scope shown, whether the scopes are collapsed, and the
+                // controls' width, saved with the application settings (P11).
+                let mut remembered = self.settings.cinematography();
+                self.cinematography.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &mut remembered,
+                    &mut actions,
+                );
+                if let Err(e) = self.settings.set_cinematography(remembered) {
+                    self.errors
+                        .push(t!("error-save-cinematography", error = e.to_string()));
+                }
+                for action in actions {
+                    self.cinematography_action(action);
+                }
+            }
+            Tab::Animation => {
+                let mut actions = Vec::new();
+                // Window layout, saved with the application settings (P11).
+                let mut remembered = self.settings.animation();
+                self.animation.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &mut self.media,
+                    &mut self.errors,
+                    &mut actions,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_animation(remembered) {
+                    self.errors
+                        .push(t!("error-save-animation", error = e.to_string()));
+                }
+                for action in actions {
+                    self.animation_action(action);
+                }
+            }
+            Tab::Export => match self.export.ui(ui, project, &mut self.errors) {
+                // A shot left out of the export, shown on the Direct tab to
+                // choose its take (EX12).
+                Some(export::Action::ShowShot(shot)) => {
+                    self.direct
+                        .show_shot(&self.ctx, project, shot, &mut self.errors);
+                    self.show_tab(Tab::Direct);
+                }
+                // A take chosen on the Export tab (EX14).
+                Some(export::Action::SetChosen(shot, take)) => {
+                    if let Err(e) = project.set_chosen_take(shot, take) {
+                        self.errors.push(e.to_string());
+                    }
+                }
+                None => {}
+            },
+        }
+    }
+}
+
+fn status_bar(ui: &mut egui::Ui, project: &Project, film: &FilmLength, camera: &Connection) {
+    let take = project.active().and_then(|id| {
+        let scene = project.scene(id.scene)?;
+        let shot = project.shot(id.shot_id())?;
+        Some((
+            t!(
+                "status-active-take",
+                scene = scene.name(),
+                shot = shot.name(),
+                take = id.take
+            ),
+            project.take(id)?.frames().len(),
+        ))
+    });
+    ui.horizontal(|ui| {
+        let camera = match camera {
+            Connection::None => t!("status-camera-none"),
+            Connection::Connecting(info) => {
+                t!("status-camera-connecting", name = info.name.as_str())
+            }
+            Connection::Connected(info) => t!("status-camera-connected", name = info.name.as_str()),
+            Connection::Lost(info, _) => t!("status-camera-lost", name = info.name.as_str()),
+        };
+        status_item(ui, &t!("status-camera"), &camera);
+        ui.separator();
+        match &take {
+            Some((label, _)) => status_item(ui, &t!("status-active"), label),
+            None => status_item(ui, &t!("status-active"), &t!("status-no-take")),
+        }
+        // Right-to-left layouts place widgets in reverse, so add them last first.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let frames = take.as_ref().map_or(0, |(_, frames)| *frames);
+            status_item_reversed(ui, &t!("status-frames"), &frames.to_string());
+            ui.separator();
+            let fps = t!("fps", fps = project.frame_rate().fps());
+            status_item_reversed(ui, &t!("status-frame-rate"), &fps);
+            ui.separator();
+            status_item_reversed(
+                ui,
+                &t!("status-film-recorded"),
+                &format_length(film.recorded),
+            )
+            .on_hover_text(t!("status-film-recorded-hint"));
+            ui.separator();
+            let percent = match film.percent() {
+                Some(percent) => t!("status-film-percent", percent = percent),
+                None => t!("status-film-percent-unknown"),
+            };
+            status_item_reversed(ui, &t!("status-film-complete"), &percent)
+                .on_hover_text(t!("status-film-complete-hint"));
+        });
+    });
+}
+
+fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.label(RichText::new(label).color(theme::text_dim()));
+    ui.label(value);
+}
+
+/// A status item in a right-to-left layout. Returns both labels as one, so
+/// a tooltip shows over either.
+fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
+    let value = ui.label(value);
+    value | ui.label(RichText::new(label).color(theme::text_dim()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn menu_bar_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::background())
+        .inner_margin(egui::Margin::symmetric(4, 2))
+}
+
+fn bar_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::surface())
+        .inner_margin(egui::Margin::symmetric(8, 6))
+}
+
+#[cfg(test)]
+mod tests;

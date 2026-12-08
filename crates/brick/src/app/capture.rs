@@ -1,0 +1,441 @@
+//! Cameras, captures, and the lights waiting for a capture (C5-C7, CT5, CT7).
+
+use super::*;
+
+/// Where a capture is saved once the camera delivers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptureTarget {
+    /// A test shot of a shot (CT5).
+    Test(ShotKey),
+    /// A frame inserted into a take at a timeline position (AT13).
+    Frame { shot: ShotKey, take: u32, at: usize },
+}
+
+/// What the camera was asked for and has not answered yet, so each answer
+/// reaches the shot it was asked for, wherever that shot has moved to.
+#[derive(Default)]
+pub(super) struct Pending {
+    /// Where the running capture goes.
+    pub(super) capture: Option<CaptureTarget>,
+    /// Setting changes the user asked for that the camera has not confirmed
+    /// yet, with the shot to save them to (CT7).
+    pub(super) settings: Vec<(ShotKey, Setting, String)>,
+}
+
+/// What to do with something the camera did.
+pub(super) enum Answer {
+    /// Save a setting the camera confirmed to the shot it was asked for
+    /// (CT7).
+    Setting(ShotKey, Setting, String),
+    /// Save a capture where it was asked for (CT5, AT13).
+    Capture {
+        target: CaptureTarget,
+        capture: Capture,
+        settings: Box<CameraSettings>,
+        preview: Option<Vec<u8>>,
+    },
+    /// Warn that a picture was taken with the lens stabilizer on (C16).
+    StabilizerOn,
+    /// Show an error (U5).
+    Error(String),
+}
+
+impl Pending {
+    /// What `event` asks of the program. `capturing` is whether the camera
+    /// is still taking a picture, which an error does not stop.
+    pub(super) fn answer(&mut self, event: CameraEvent, capturing: bool) -> Option<Answer> {
+        match event {
+            // Changes asked of a camera before it opened are never answered.
+            CameraEvent::Connected => {
+                self.settings.clear();
+                None
+            }
+            CameraEvent::SettingChanged(setting, value) => {
+                let index = self
+                    .settings
+                    .iter()
+                    .position(|(_, s, v)| *s == setting && *v == value)?;
+                let (key, _, _) = self.settings.remove(index);
+                Some(Answer::Setting(key, setting, value))
+            }
+            CameraEvent::Captured {
+                capture,
+                settings,
+                preview,
+            } => Some(match self.capture.take() {
+                Some(target) => Answer::Capture {
+                    target,
+                    capture,
+                    settings,
+                    preview,
+                },
+                None => Answer::Error(t!("error-unexpected-capture")),
+            }),
+            CameraEvent::StabilizerOn => Some(Answer::StabilizerOn),
+            CameraEvent::Error(message) => {
+                if !capturing {
+                    self.capture = None;
+                }
+                Some(Answer::Error(message))
+            }
+        }
+    }
+}
+
+/// How long closing a project waits for a running capture to be written (F9).
+pub(super) const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The longest a capture waits for the lights to be set for its frame
+/// (LT11).
+pub(super) const LIGHTS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A frame to capture once the lights are set for it (LT11).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HeldCapture {
+    pub(super) shot: ShotKey,
+    pub(super) take: u32,
+    pub(super) at: usize,
+    pub(super) since: Instant,
+}
+
+impl BrickApp {
+    pub(super) fn cinematography_action(&mut self, action: cinematography::Action) {
+        let active_key = self.active_shot_key();
+        match action {
+            cinematography::Action::Connect(id) => {
+                self.cameras.connect(&id);
+                if let Err(e) = self.settings.set_last_camera(&id) {
+                    self.errors
+                        .push(t!("error-save-last-camera", error = e.to_string()));
+                }
+            }
+            cinematography::Action::Set(setting, value) => {
+                if let Some(key) = active_key {
+                    self.cameras.set(setting, &value);
+                    self.pending.settings.push((key, setting, value));
+                }
+            }
+            cinematography::Action::TestShot => {
+                if let Some(key) = active_key
+                    && self.cameras.capture(false)
+                {
+                    self.pending.capture = Some(CaptureTarget::Test(key));
+                }
+            }
+            cinematography::Action::Focus(drive) => {
+                self.cameras.drive_focus(drive);
+            }
+            cinematography::Action::UseTestSettings(number) => {
+                self.use_test_settings(number);
+            }
+            cinematography::Action::Guides(guides) => {
+                if let Some(project) = &mut self.project
+                    && let Err(e) = project.set_guides(guides)
+                {
+                    self.errors
+                        .push(t!("error-save-guides", error = e.to_string()));
+                }
+            }
+        }
+    }
+
+    pub(super) fn animation_action(&mut self, action: animation::Action) {
+        match action {
+            animation::Action::Capture { at } => {
+                let Some(project) = &self.project else {
+                    return;
+                };
+                let Some(take) = project.active() else {
+                    return;
+                };
+                let Some(shot) = project.shot(take.shot_id()).map(|s| s.key()) else {
+                    return;
+                };
+                // Taken once the lights are set for its frame (LT11).
+                if self.held_capture.is_none() {
+                    self.held_capture = Some(HeldCapture {
+                        shot,
+                        take: take.take,
+                        at,
+                        since: Instant::now(),
+                    });
+                }
+            }
+        }
+    }
+
+    /// Sets the lights to how the active shot keys them: on the Lighting
+    /// tab, at its playhead while they follow it, and on the Animation tab,
+    /// on the frame the next capture takes. On other tabs they are left as
+    /// they are (LT8, LT11).
+    pub(super) fn drive_lights(&mut self) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        if project.lights().is_empty() {
+            return;
+        }
+        let looks = match self.tab {
+            Tab::Lighting => self
+                .lighting
+                .followed()
+                .map(|(frame, keys)| lighting::looks(project, keys, frame)),
+            Tab::Animation => project.active().and_then(|take| {
+                let shot = project.shot(take.shot_id())?;
+                let index = self.animation.capture_index(project)?;
+                let frame = u32::try_from(index + 1).ok()?;
+                Some(lighting::looks(project, shot.lighting(), frame))
+            }),
+            _ => None,
+        };
+        if let Some(looks) = looks {
+            self.lights.show(project.lights(), &looks);
+        }
+    }
+
+    /// Takes the capture held for the lights once they are set for its
+    /// frame, or once they have taken too long (LT11).
+    pub(super) fn release_capture(&mut self) {
+        let Some(held) = self.held_capture else {
+            return;
+        };
+        if !self.lights.settled() && held.since.elapsed() < LIGHTS_TIMEOUT {
+            self.ctx.request_repaint_after(Duration::from_millis(5));
+            return;
+        }
+        self.held_capture = None;
+        if self.cameras.capture(true) {
+            self.pending.capture = Some(CaptureTarget::Frame {
+                shot: held.shot,
+                take: held.take,
+                at: held.at,
+            });
+        }
+    }
+
+    pub(super) fn camera_events(&mut self, events: Vec<CameraEvent>) {
+        for event in events {
+            if matches!(event, CameraEvent::Connected) {
+                self.applied_shot = None;
+            }
+            match self.pending.answer(event, self.cameras.is_capturing()) {
+                None => {}
+                Some(Answer::Setting(key, setting, value)) => {
+                    self.save_shot_setting(key, setting, value);
+                }
+                Some(Answer::Capture {
+                    target: CaptureTarget::Test(key),
+                    capture,
+                    settings,
+                    ..
+                }) => self.save_test_shot(key, capture, *settings),
+                Some(Answer::Capture {
+                    target: CaptureTarget::Frame { shot, take, at },
+                    capture,
+                    preview,
+                    ..
+                }) => self.save_frame(shot, take, at, capture, preview),
+                Some(Answer::StabilizerOn) => {
+                    let warning = t!("warning-stabilizer-on");
+                    if self.settings.stabilizer_warning() && !self.errors.contains(&warning) {
+                        self.errors.push(warning);
+                    }
+                }
+                Some(Answer::Error(message)) => self.errors.push(message),
+            }
+        }
+    }
+
+    /// Starts writing a test shot to its shot's `tests/` folder (CT5). It
+    /// shows once it is written ([`BrickApp::poll_saved`]).
+    pub(super) fn save_test_shot(
+        &mut self,
+        key: ShotKey,
+        capture: Capture,
+        settings: CameraSettings,
+    ) {
+        let target = self
+            .project
+            .as_mut()
+            .and_then(|p| Some((p.find_shot(key)?, p)));
+        let Some((shot, project)) = target else {
+            self.errors.push(t!("error-test-shot-orphaned"));
+            return;
+        };
+        if let Err(e) = project.add_test_shot(shot, capture, settings) {
+            self.errors
+                .push(t!("error-save-test-shot", error = e.to_string()));
+        }
+    }
+
+    /// Starts writing a captured frame into its take at the capture point
+    /// (AT13). It joins the take once it is written (P7,
+    /// [`BrickApp::poll_saved`]).
+    pub(super) fn save_frame(
+        &mut self,
+        shot: ShotKey,
+        take: u32,
+        at: usize,
+        capture: Capture,
+        preview: Option<Vec<u8>>,
+    ) {
+        let target = self.project.as_mut().and_then(|p| {
+            let id = p.find_shot(shot)?.take(take);
+            p.take(id)?;
+            Some((id, p))
+        });
+        let Some((id, project)) = target else {
+            self.errors.push(t!("error-frame-orphaned"));
+            return;
+        };
+        if let Err(e) = project.add_frame(id, at, capture, preview) {
+            self.errors
+                .push(t!("error-save-frame", error = e.to_string()));
+        }
+    }
+
+    /// Shows the captures that finished writing in the background (AT12).
+    /// A frame that could not be saved leaves the take unchanged (C7).
+    pub(super) fn poll_saved(&mut self) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        for saved in project.poll_saved() {
+            match saved {
+                project::Saved::Frame {
+                    shot,
+                    take,
+                    at,
+                    before,
+                    after,
+                } => {
+                    if let Some(id) = project.find_shot(shot).map(|s| s.take(take)) {
+                        self.animation.captured(project, id, at, before, after);
+                    }
+                }
+                project::Saved::FrameFailed(e) => self
+                    .errors
+                    .push(t!("error-save-frame", error = e.to_string())),
+                project::Saved::Test { shot, number } => {
+                    if self.applied_shot == Some(shot) {
+                        self.cinematography.show_test(number);
+                    }
+                }
+                project::Saved::TestFailed(e) => self
+                    .errors
+                    .push(t!("error-save-test-shot", error = e.to_string())),
+            }
+        }
+    }
+
+    /// Makes a test shot's settings the active shot's settings and sets the
+    /// camera to them (CT11).
+    pub(super) fn use_test_settings(&mut self, number: u32) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let Some(id) = project.active().map(|take| take.shot_id()) else {
+            return;
+        };
+        let Some(key) = project.shot(id).map(|shot| shot.key()) else {
+            return;
+        };
+        if let Err(e) = project.use_test_settings(id, number) {
+            self.errors
+                .push(t!("error-use-test-settings", error = e.to_string()));
+            return;
+        }
+        // Changes still on their way to the camera must not overwrite the
+        // new settings when they arrive.
+        self.pending.settings.retain(|(k, _, _)| *k != key);
+        self.applied_shot = None;
+    }
+
+    pub(super) fn active_shot_key(&self) -> Option<ShotKey> {
+        let project = self.project.as_ref()?;
+        Some(project.shot(project.active()?.shot_id())?.key())
+    }
+
+    pub(super) fn save_shot_setting(&mut self, key: ShotKey, setting: Setting, value: String) {
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let Some(shot) = project.find_shot(key) else {
+            return;
+        };
+        let Some(mut camera) = project.shot(shot).map(|s| s.camera().clone()) else {
+            return;
+        };
+        camera.set(setting, Some(value));
+        if let Err(e) = project.set_shot_camera(shot, &camera) {
+            self.errors
+                .push(t!("error-save-camera-settings", error = e.to_string()));
+        }
+    }
+
+    /// Sets the camera to the active shot's saved settings whenever the
+    /// active shot or the camera changes, so every take of a shot uses the
+    /// same exposure (CT7). Settings the shot has not saved yet are taken
+    /// from Settings where it has a default for them (F27), and otherwise
+    /// from the camera, and saved.
+    pub(super) fn apply_shot_camera(&mut self) {
+        if !self.cameras.is_connected() {
+            return;
+        }
+        let Some(project) = &mut self.project else {
+            return;
+        };
+        let Some(id) = project.active().map(|take| take.shot_id()) else {
+            return;
+        };
+        let Some(shot) = project.shot(id) else {
+            return;
+        };
+        if self.applied_shot == Some(shot.key()) {
+            return;
+        }
+        self.applied_shot = Some(shot.key());
+        let saved = shot.camera().clone();
+        let current = self.cameras.settings().clone();
+        let defaults = self.settings.camera_defaults();
+        let (changes, complete) = shot_camera(&saved, &current, &defaults, self.cameras.controls());
+        for (setting, value) in changes {
+            self.cameras.set(setting, &value);
+        }
+        if complete != saved
+            && let Err(e) = project.set_shot_camera(id, &complete)
+        {
+            self.errors
+                .push(t!("error-save-camera-settings", error = e.to_string()));
+        }
+    }
+}
+/// The settings a camera is set to for a shot, and the shot's settings with
+/// every setting the camera offers filled in (CT7). A setting the shot saved
+/// is used; one it did not is taken from `defaults` where the camera offers
+/// that value (F27), and otherwise left as the camera has it.
+pub(super) fn shot_camera(
+    saved: &CameraSettings,
+    current: &CameraSettings,
+    defaults: &CameraSettings,
+    controls: &[Control],
+) -> (Vec<(Setting, String)>, CameraSettings) {
+    let mut changes = Vec::new();
+    let mut complete = saved.clone();
+    for control in controls {
+        let setting = control.setting;
+        let default = defaults
+            .get(setting)
+            .filter(|value| control.choices.iter().any(|c| c == value));
+        match saved.get(setting).or(default) {
+            Some(value) => {
+                if current.get(setting) != Some(value) {
+                    changes.push((setting, value.to_owned()));
+                }
+                complete.set(setting, Some(value.to_owned()));
+            }
+            None => complete.set(setting, current.get(setting).map(str::to_owned)),
+        }
+    }
+    (changes, complete)
+}
