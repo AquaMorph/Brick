@@ -234,6 +234,16 @@ fn open_document_text() {
 }
 
 #[test]
+fn open_document_huge_space_run() {
+    for count in ["99999999999999", "18446744073709551615"] {
+        let content = format!(r#"<text:p>INT. SHED<text:s text:c="{count}"/>- NIGHT</text:p>"#);
+        let odt = zip(&[("content.xml", content.as_str())]);
+        let scenes = parse("odt", &odt).unwrap();
+        assert_eq!(scenes.len(), 1);
+    }
+}
+
+#[test]
 fn rich_text_format() {
     let rtf = br"{\rtf1\ansi\ansicpg1252\uc1{\fonttbl{\f0 Courier;}}{\colortbl;\red0\green0\blue0;}
 {\*\generator Some Writer;}{\info{\title INT. NOT A SCENE}}

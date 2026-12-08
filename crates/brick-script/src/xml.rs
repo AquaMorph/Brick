@@ -293,7 +293,13 @@ pub fn open_document(xml: &str) -> Result<Vec<Paragraph>> {
                         });
                     }
                     "s" if in_paragraph => {
-                        let count = attr(&attrs, "c").and_then(|c| c.parse().ok()).unwrap_or(1);
+                        // The count comes from the file, so a huge one must
+                        // not exhaust memory; no script needs a longer run.
+                        const MOST_SPACES: usize = 1000;
+                        let count = attr(&attrs, "c")
+                            .and_then(|c| c.parse().ok())
+                            .unwrap_or(1)
+                            .min(MOST_SPACES);
                         push(&mut current, &" ".repeat(count));
                     }
                     "tab" if in_paragraph => push(&mut current, "\t"),
