@@ -850,7 +850,12 @@ pub fn get(camera: u64, property: u32) -> Result<u32> {
 }
 
 pub fn set(camera: u64, property: u32, value: u32) -> Result<()> {
-    call(move |state| state.camera(camera)?.set(property, value))
+    call(move |state| {
+        let open = state.camera(camera)?;
+        // A camera holding autofocus is busy until it lets go.
+        open.release_af();
+        open.set(property, value)
+    })
 }
 
 pub fn choices(camera: u64, property: u32) -> Result<Vec<u32>> {
