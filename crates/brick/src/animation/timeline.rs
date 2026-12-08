@@ -12,7 +12,7 @@ use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::dim;
 use crate::keymap::{self, Command};
-use crate::project::{Preview, Project, TakeId};
+use crate::project::{Preview, Project, Tag, TakeId};
 use crate::theme;
 
 use super::edit::run_at;
@@ -20,6 +20,7 @@ use super::frame_cache::{FrameKey, Slot};
 use super::waveform::{
     DEFAULT_WAVE_HEIGHT, WAVE_GAP, WAVE_HEIGHTS, WaveSlot, wave_open, waveform_strip,
 };
+use super::xsheet::paint_tag;
 use super::{AnimationTab, PANEL_MARGIN, Shown, View, full_uv};
 
 /// Size of a frame in the timeline at its widest, the default width.
@@ -117,6 +118,8 @@ struct FrameCard {
     /// Shown in the viewer.
     current: bool,
     selected: bool,
+    /// Its row's tag on the X-sheet (AT43).
+    tag: Option<Tag>,
 }
 
 /// A drag out of the hold handle of a frame's last hold (AT22).
@@ -454,6 +457,10 @@ impl AnimationTab {
             .map_or_else(Vec::new, |t| t.frames().to_vec());
         let fps = project.frame_rate().fps();
         let point = self.capture_point(frames.len());
+        // The X-sheet's tags, shown on the frames at their rows (AT43).
+        let tags: Vec<Option<Tag>> = project.shot(take.shot_id()).map_or_else(Vec::new, |s| {
+            (0..frames.len()).map(|i| s.xsheet().tag(i)).collect()
+        });
         let selected = match self.view {
             View::Frame(i) if self.playback.is_none() => Some(i),
             _ => None,
@@ -665,6 +672,7 @@ impl AnimationTab {
                             second: second_mark(gap, fps),
                             current: current == Some(Card::Frame(gap)),
                             selected: selected == Some(gap),
+                            tag: tags.get(gap).copied().flatten(),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
                         slots.push(wave_slot(response.rect, gap, false));
@@ -1037,6 +1045,10 @@ impl AnimationTab {
                     theme::text_dim(),
                 );
             }
+        }
+        if let Some(tag) = card.tag {
+            let corner = Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(14.0));
+            paint_tag(&painter, corner, tag);
         }
         if card.lifted {
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(160));
