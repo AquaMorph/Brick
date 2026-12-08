@@ -11,6 +11,9 @@
 //!
 //! It also draws the window's icon (U7), so the program does not spend its
 //! start drawing it.
+//!
+//! Development builds also learn the commit they were built from and when
+//! they were built (B16).
 
 use std::env;
 use std::fs;
@@ -26,6 +29,7 @@ mod icon;
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     draw_icon();
+    stamp_build();
     require_hooks();
     println!("cargo::rerun-if-env-changed=DEP_EDSDK_DIR");
     println!("cargo::rerun-if-env-changed=BRICK_EDSDK_RPATH");
@@ -55,6 +59,88 @@ fn draw_icon() {
     if let Err(e) = fs::write(&path, icon::rgba(icon::SIZE)) {
         panic!("could not write {}: {e}", path.display());
     }
+}
+
+/// Sets `BRICK_COMMIT` to the short hash of the commit a development build
+/// is built from, and `BRICK_BUILT` to when it was built, in UTC (B16).
+/// Release builds set both empty, and so does a build outside a git clone
+/// for the commit. `SOURCE_DATE_EPOCH` stands in for the time when it is set.
+fn stamp_build() {
+    println!("cargo::rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let development = env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
+    let (commit, built) = if development {
+        (commit(), built())
+    } else {
+        (String::new(), String::new())
+    };
+    println!("cargo::rustc-env=BRICK_COMMIT={commit}");
+    println!("cargo::rustc-env=BRICK_BUILT={built}");
+}
+
+/// The short hash of the commit checked out, or nothing outside a git clone.
+/// The stamp is taken again when another commit is checked out or made, and
+/// when the program's sources change, so the time is that of the build.
+fn commit() -> String {
+    println!("cargo::rerun-if-changed=src");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    let Some(commit) = git(&["rev-parse", "--short", "HEAD"]) else {
+        return String::new();
+    };
+    // HEAD names the branch, whose ref moves with each commit, loose or
+    // packed. A linked worktree keeps its own HEAD and shares the refs.
+    let mut watched = vec!["HEAD".to_owned(), "packed-refs".to_owned()];
+    watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
+    for path in watched {
+        if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", &path]) {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+    commit
+}
+
+/// When the build is made, as `YYYY-MM-DD HH:MM:SS UTC`.
+fn built() -> String {
+    let seconds = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|epoch| epoch.trim().parse().ok())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs())
+        });
+    utc(seconds)
+}
+
+/// Formats seconds since the Unix epoch as a UTC date and time.
+fn utc(seconds: u64) -> String {
+    let days = (seconds / 86_400) as i64;
+    let time = seconds % 86_400;
+    // Howard Hinnant's days_from_civil, inverted.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+        time / 3_600,
+        time / 60 % 60,
+        time % 60
+    )
 }
 
 /// macOS takes the application menu's title from the bundle name, which for

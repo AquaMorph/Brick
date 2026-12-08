@@ -15,6 +15,26 @@ use crate::{about, theme, title_card};
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The version shown in About Brick and in bug reports (F14, F16).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The short hash of the commit a development build was built from (B16).
+/// Empty in release builds and builds from outside a git clone.
+pub const COMMIT: &str = env!("BRICK_COMMIT");
+/// When a development build was built, in UTC (B16). Empty in release
+/// builds.
+pub const BUILT: &str = env!("BRICK_BUILT");
+
+/// The version with, in a development build, the commit and when it was
+/// built (B16), as bug reports give it (F14).
+pub fn full_version() -> String {
+    let build: Vec<&str> = [COMMIT, BUILT]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if build.is_empty() {
+        VERSION.to_owned()
+    } else {
+        format!("{VERSION} ({})", build.join(", "))
+    }
+}
 
 /// Something picked from the Help menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +156,7 @@ fn bug_report_url(os: &str) -> String {
         t!("bug-report-steps"),
         t!("bug-report-expected"),
         t!("bug-report-system"),
-        t!("bug-report-version", version = VERSION),
+        t!("bug-report-version", version = full_version()),
         t!("bug-report-os", os = os),
     );
     format!("{REPOSITORY}/issues/new?body={}", percent_encode(&body))
@@ -260,6 +280,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn development_builds_name_their_commit_and_time() {
+        let version = full_version();
+        assert!(version.starts_with(VERSION));
+        if cfg!(debug_assertions) {
+            assert!(BUILT.ends_with(" UTC"), "{BUILT}");
+            assert!(version.contains(BUILT), "{version}");
+            assert!(version.contains(COMMIT), "{version}");
+        } else {
+            assert_eq!(version, VERSION);
+        }
+    }
+
+    #[test]
     fn bug_report_fills_in_the_system() {
         let url = bug_report_url("Plan 9 & friends");
         assert!(url.starts_with("https://github.com/AquaMorph/Brick/issues/new?body="));
@@ -267,7 +300,7 @@ mod tests {
         assert!(!body.contains(['&', ' ', '\n', '#']));
         assert!(body.contains(&percent_encode(&t!(
             "bug-report-version",
-            version = VERSION
+            version = full_version()
         ))));
         assert!(body.contains("Plan%209%20%26%20friends"));
     }

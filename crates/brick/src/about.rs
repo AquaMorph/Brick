@@ -4,7 +4,7 @@
 
 use eframe::egui::{self, Align, Color32, Label, Layout, Margin, RichText, Stroke, Vec2};
 
-use crate::help::{self, REPOSITORY, VERSION};
+use crate::help::{self, BUILT, COMMIT, REPOSITORY, VERSION};
 use crate::project_settings::secondary;
 use crate::{theme, title_card};
 
@@ -73,6 +73,10 @@ fn slate(ui: &mut egui::Ui) -> Result<(), String> {
                 let first = SHORT_FIELD_WIDTH + f32::from(MARGIN - FIELD_PADDING);
                 field(ui, first, MARGIN, &t!("about-version"), |ui| {
                     ui.label(RichText::new(VERSION).size(FIELD_SIZE));
+                    // A development build's commit and build time (B16).
+                    for line in [COMMIT, BUILT].into_iter().filter(|s| !s.is_empty()) {
+                        ui.label(RichText::new(line).size(11.0).color(theme::text_dim()));
+                    }
                 });
                 rules.push(ui.cursor().left());
                 field(
