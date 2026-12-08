@@ -1,0 +1,486 @@
+use super::*;
+
+/// A timeline with the playhead on `playhead`.
+fn at(playhead: usize) -> LaneTimeline {
+    let mut timeline = LaneTimeline::new(HEADER_WIDTH);
+    timeline.playhead = playhead;
+    timeline
+}
+use crate::project::{Color, Fixture, Preset};
+
+fn key(frame: u32, intensity: f32) -> Key {
+    Key {
+        frame,
+        look: Look {
+            intensity,
+            color: None,
+        },
+        fade: Fade::Linear,
+    }
+}
+
+fn light(id: u32) -> Light {
+    Light {
+        id,
+        name: "Key".into(),
+        rest: None,
+        output: Output::Dmx(Fixture {
+            channels: Preset::Dimmer.channels(),
+            ..Fixture::default()
+        }),
+    }
+}
+
+fn project_with_lights(count: usize) -> (tempfile::TempDir, Project) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        crate::project::FrameRate::default(),
+    )
+    .unwrap();
+    for _ in 0..count {
+        project.add_light(light(0)).unwrap();
+    }
+    (dir, project)
+}
+
+#[test]
+fn a_key_edited_in_its_details_never_lands_on_another() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(1, 10.0));
+    lighting.set_key(1, key(5, 50.0));
+    let mut tab = LightingTab::default();
+    tab.select_only(1, 1);
+
+    // Typed onto the key on frame 5: the new intensity is kept, on the
+    // frame it was on.
+    tab.edit_key(&lighting, 1, key(1, 10.0), key(5, 20.0));
+    let held: Vec<(u32, Key)> = tab.held.iter().map(|h| (h.from, h.key)).collect();
+    assert_eq!(held, [(1, key(1, 20.0))]);
+    assert_eq!(tab.key, Some(1));
+
+    // Typed onto a free frame, it moves there, still selected.
+    tab.edit_key(&lighting, 1, key(1, 20.0), key(3, 20.0));
+    let held: Vec<(u32, Key)> = tab.held.iter().map(|h| (h.from, h.key)).collect();
+    assert_eq!(held, [(1, key(3, 20.0))]);
+    assert_eq!(tab.key, Some(3));
+    assert!(tab.picked.contains(&(1, 3)) && !tab.picked.contains(&(1, 1)));
+}
+
+#[test]
+fn key_changes_are_undone_and_redone_in_turn() {
+    let (_dir, mut project) = project_with_lights(1);
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let light = project.lights()[0].id;
+    let ctx = egui::Context::default();
+    // No camera: the test must not depend on the hardware it runs on.
+    let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+    let mut remembered = Remembered::default();
+    let mut tab = LightingTab::default();
+    // Draws the tab once with `commands` given, as the shortcuts and the
+    // transport bar's buttons give them.
+    let mut frame = |tab: &mut LightingTab, project: &mut Project, commands: &[Command]| {
+        tab.commands.extend_from_slice(commands);
+        let mut errors = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            tab.ui(
+                ui,
+                project,
+                &mut cameras,
+                &HomeAssistantSettings::default(),
+                &mut errors,
+                &mut remembered,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(errors.is_empty(), "{errors:?}");
+    };
+    frame(&mut tab, &mut project, &[]);
+
+    // A key put on frame 3, then made brighter: two changes.
+    let mut errors = Vec::new();
+    for (from, intensity) in [(None, 40.0), (Some(3), 80.0)] {
+        let saved = project.shot(shot).unwrap().lighting().clone();
+        let change = Change::Key {
+            light,
+            from,
+            key: key(3, intensity),
+        };
+        tab.apply(&mut project, shot, &saved, vec![change], &mut errors);
+    }
+    assert!(errors.is_empty(), "{errors:?}");
+    let on_three = |project: &Project| {
+        let lighting = project.shot(shot).unwrap().lighting();
+        lighting.key(light, 3).map(|key| key.look.intensity)
+    };
+    assert_eq!(on_three(&project), Some(80.0));
+
+    frame(&mut tab, &mut project, &[Command::LightingUndo]);
+    assert_eq!(on_three(&project), Some(40.0));
+    frame(&mut tab, &mut project, &[Command::LightingUndo]);
+    assert_eq!(on_three(&project), None);
+    // Nothing left to undo.
+    frame(&mut tab, &mut project, &[Command::LightingUndo]);
+    assert_eq!(on_three(&project), None);
+    frame(&mut tab, &mut project, &[Command::LightingRedo]);
+    assert_eq!(on_three(&project), Some(40.0));
+    frame(&mut tab, &mut project, &[Command::LightingRedo]);
+    assert_eq!(on_three(&project), Some(80.0));
+    // The key that changed is selected, at the playhead.
+    assert_eq!((tab.selected, tab.key), (Some(light), Some(3)));
+    assert_eq!(tab.timeline.playhead, 2);
+    // And undone again after the redo.
+    frame(&mut tab, &mut project, &[Command::LightingUndo]);
+    assert_eq!(on_three(&project), Some(40.0));
+}
+
+#[test]
+fn a_key_is_never_moved_onto_another() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(1, 10.0));
+    lighting.set_key(1, key(5, 50.0));
+    assert!(!put_key(&mut lighting, 1, Some(1), key(5, 20.0)));
+    assert_eq!(lighting.key(1, 5).unwrap().look.intensity, 50.0);
+    assert!(put_key(&mut lighting, 1, Some(1), key(3, 20.0)));
+    let frames: Vec<u32> = lighting.keys(1).iter().map(|k| k.frame).collect();
+    assert_eq!(frames, [3, 5]);
+}
+
+#[test]
+fn keys_move_together_but_never_onto_others() {
+    let mut lighting = ShotLighting::default();
+    for frame in [2, 3, 6] {
+        lighting.set_key(1, key(frame, 50.0));
+    }
+    lighting.set_key(2, key(4, 50.0));
+    let keys = vec![(1, key(2, 50.0)), (1, key(3, 50.0)), (2, key(4, 50.0))];
+    let dims = |_| true;
+    // Each key moves past where another of the moving keys was.
+    let moved = shifted(&lighting, &keys, 1, 10.0, dims).unwrap();
+    let frames: Vec<KeyId> = moved.iter().map(|(l, k)| (*l, k.frame)).collect();
+    assert_eq!(frames, [(1, 3), (1, 4), (2, 5)]);
+    assert!(moved.iter().all(|(_, k)| k.look.intensity == 60.0));
+    // Frame 3 lands on the key on frame 6.
+    assert!(shifted(&lighting, &keys, 3, 0.0, dims).is_none());
+    // And never before the first frame.
+    assert!(shifted(&lighting, &keys, -2, 0.0, dims).is_none());
+    // A light that does not dim is on or off.
+    let off = shifted(&lighting, &keys, 0, -30.0, |_| false).unwrap();
+    assert!(off.iter().all(|(_, k)| k.look.intensity == 0.0));
+}
+
+#[test]
+fn keys_are_copied_as_text_and_pasted_at_the_playhead() {
+    let keys = vec![
+        (
+            1,
+            Key {
+                fade: Fade::SlowIn,
+                ..key(10, 30.0)
+            },
+        ),
+        (1, key(14, 80.0)),
+        (2, key(12, 50.0)),
+    ];
+    let text = keys_to_text(&keys);
+    assert!(text.starts_with(CLIPBOARD_HEADER), "{text}");
+    let clip = keys_from_text(&text).unwrap();
+    let frames: Vec<u32> = clip.keys(1).iter().map(|k| k.frame).collect();
+    assert_eq!(frames, [1, 5]);
+    assert_eq!(clip.keys(1)[0].fade, Fade::SlowIn);
+    assert_eq!(clip.keys(2)[0].frame, 3);
+    // Other text is never taken for keys.
+    assert!(keys_from_text("[[tracks]]\nlight = 1").is_none());
+    assert!(keys_from_text("hello").is_none());
+
+    let (_dir, project) = project_with_lights(2);
+    let mut tab = LightingTab {
+        timeline: at(19),
+        ..LightingTab::default()
+    };
+    let mut changes = Vec::new();
+    tab.paste(&text, &project, &mut changes);
+    let Change::Keys { put, remove } = &changes[0] else {
+        panic!("keys");
+    };
+    assert!(remove.is_empty());
+    let pasted: Vec<KeyId> = put.iter().map(|(l, k)| (*l, k.frame)).collect();
+    assert_eq!(pasted, [(1, 20), (1, 24), (2, 22)]);
+    assert_eq!(tab.picked.len(), 3);
+
+    // One light's keys go onto the selected light, as it can show them.
+    let one = keys_to_text(&[(
+        1,
+        Key {
+            look: Look {
+                intensity: 40.0,
+                color: Some(Color::Kelvin(3_200)),
+            },
+            ..key(7, 0.0)
+        },
+    )]);
+    tab.selected = Some(2);
+    tab.timeline.playhead = 0;
+    let mut changes = Vec::new();
+    tab.paste(&one, &project, &mut changes);
+    let Change::Keys { put, .. } = &changes[0] else {
+        panic!("keys");
+    };
+    assert_eq!(put[0].0, 2);
+    assert_eq!(put[0].1.frame, 1);
+    assert_eq!(put[0].1.look.color, None, "a dimmer takes no color");
+}
+
+#[test]
+fn new_keys_look_as_the_light_does_there() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(1, 0.0));
+    lighting.set_key(1, key(11, 100.0));
+    let tab = LightingTab {
+        timeline: at(5),
+        ..LightingTab::default()
+    };
+    let Change::Key { key, from, .. } = tab.new_key(&light(1), &lighting) else {
+        panic!("a key");
+    };
+    assert_eq!(from, None);
+    assert_eq!(key.frame, 6);
+    assert!((key.look.intensity - 50.0).abs() < 1e-3);
+    // Without keys, the light's own look.
+    let Change::Key { key, .. } = tab.new_key(&light(2), &ShotLighting::default()) else {
+        panic!("a key");
+    };
+    assert_eq!(key.look.intensity, MAX_INTENSITY);
+}
+
+#[test]
+fn playback_runs_to_the_end_of_the_shot_and_starts_over() {
+    let span = Span {
+        keys: 30,
+        take: 12,
+        planned: 0,
+    };
+    let mut tab = LightingTab {
+        timeline: at(4),
+        ..LightingTab::default()
+    };
+    tab.run(Command::PlayLighting, span);
+    assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(4));
+    assert_eq!(tab.timeline.play_frames, 26);
+    tab.run(Command::PlayLighting, span);
+    assert!(tab.timeline.playing.is_none());
+    tab.run(Command::LightingLast, span);
+    assert_eq!(tab.timeline.playhead, 29);
+    tab.run(Command::PlayLighting, span);
+    assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(0));
+}
+
+#[test]
+fn shortcuts_edit_the_selected_keys() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(4, 60.0));
+    lighting.set_key(1, key(9, 20.0));
+    lighting.set_key(2, key(4, 10.0));
+    let (_dir, project) = project_with_lights(2);
+    let mut tab = LightingTab::default();
+    tab.select_only(1, 4);
+    let mut changes = Vec::new();
+    tab.edit_selected(Command::LightingLater, &project, &lighting, &mut changes);
+    let Change::Keys { remove, put } = &changes[0] else {
+        panic!("keys");
+    };
+    assert_eq!(remove, &[(1, 4)]);
+    assert_eq!(put[0].1.frame, 5);
+    assert_eq!(tab.key, Some(5));
+
+    // Every key, then all of them removed together.
+    tab.edit_selected(
+        Command::LightingSelectAll,
+        &project,
+        &lighting,
+        &mut changes,
+    );
+    assert_eq!(tab.picked.len(), 3);
+    tab.edit_selected(Command::LightingRemove, &project, &lighting, &mut changes);
+    let Change::Keys { remove, put } = &changes[1] else {
+        panic!("keys");
+    };
+    assert_eq!(remove.len(), 3);
+    assert!(put.is_empty());
+
+    tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
+    assert!(tab.picked.is_empty());
+    assert_eq!((tab.selected.is_some(), tab.key), (true, None));
+    tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
+    assert_eq!(tab.selected, None);
+}
+
+#[test]
+fn the_playhead_goes_from_key_to_key() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(4, 60.0));
+    lighting.set_key(1, key(9, 20.0));
+    lighting.set_key(2, key(6, 10.0));
+    let mut tab = LightingTab::default();
+    tab.go_to_key(&lighting, true);
+    assert_eq!(tab.timeline.playhead, 3);
+    tab.go_to_key(&lighting, true);
+    assert_eq!(tab.timeline.playhead, 5, "any light's without one selected");
+    tab.selected = Some(1);
+    tab.go_to_key(&lighting, true);
+    assert_eq!(tab.timeline.playhead, 8);
+    assert_eq!(tab.picked, BTreeSet::from([(1, 9)]));
+    tab.go_to_key(&lighting, true);
+    assert_eq!(tab.timeline.playhead, 8, "no key after the last");
+    tab.go_to_key(&lighting, false);
+    assert_eq!(tab.timeline.playhead, 3);
+}
+
+#[test]
+fn toggling_keeps_a_key_shown() {
+    let mut tab = LightingTab::default();
+    tab.select_only(1, 4);
+    tab.toggle_key(2, 8);
+    assert_eq!((tab.selected, tab.key), (Some(2), Some(8)));
+    tab.toggle_key(2, 8);
+    assert_eq!((tab.selected, tab.key), (Some(1), Some(4)));
+    assert_eq!(tab.picked.len(), 1);
+}
+
+#[test]
+fn a_frame_falls_in_the_fade_from_the_key_on_or_before_it() {
+    let mut lighting = ShotLighting::default();
+    for frame in [5, 10, 20] {
+        lighting.set_key(1, key(frame, 50.0));
+    }
+    let ends = |frame| gap_at(&lighting, 1, frame).map(|gap| (gap.from.frame, gap.to.frame));
+    assert_eq!(ends(4), None);
+    assert_eq!(ends(5), Some((5, 10)));
+    assert_eq!(ends(9), Some((5, 10)));
+    assert_eq!(ends(10), Some((10, 20)));
+    assert_eq!(ends(20), None);
+    // A key's fades: into it from the key before, out of it to the next.
+    let (into, out) = key_gaps(&lighting, 1, 10);
+    assert_eq!(into.map(|gap| gap.from.frame), Some(5));
+    assert_eq!(out.map(|gap| gap.to.frame), Some(20));
+    let (into, out) = key_gaps(&lighting, 1, 5);
+    assert!(into.is_none() && out.is_some());
+}
+
+#[test]
+fn a_key_shows_the_fade_picked_or_the_one_it_has() {
+    assert_eq!(shown_side(Side::In, true, true), Side::In);
+    // The last key shows the fade into it, and the first the one out.
+    assert_eq!(shown_side(Side::Out, true, false), Side::In);
+    assert_eq!(shown_side(Side::In, false, true), Side::Out);
+    assert_eq!(shown_side(Side::Out, false, false), Side::Out);
+}
+
+#[test]
+fn the_fade_menus_set_the_fade_shown() {
+    let mut lighting = ShotLighting::default();
+    for frame in [5, 10, 20] {
+        lighting.set_key(1, key(frame, 50.0));
+    }
+    let mut tab = LightingTab {
+        selected: Some(1),
+        timeline: at(13),
+        ..LightingTab::default()
+    };
+    let froms = |tab: &LightingTab| -> Vec<u32> {
+        tab.fade_targets(&lighting)
+            .iter()
+            .map(|(_, key)| key.frame)
+            .collect()
+    };
+    // With no key selected, the fade the playhead is in.
+    assert_eq!(froms(&tab), [10]);
+    // With a key selected, the fade out of it, or into it once picked,
+    // which is held by the key before.
+    tab.select_only(1, 10);
+    assert_eq!(froms(&tab), [10]);
+    tab.side = Side::In;
+    assert_eq!(froms(&tab), [5]);
+    // The last key, with no fade out of it, shows the one into it.
+    tab.select_only(1, 20);
+    tab.side = Side::Out;
+    assert_eq!(froms(&tab), [10]);
+    // Every selected key's own fade, with several selected.
+    tab.select_keys(BTreeSet::from([(1, 5), (1, 20)]));
+    assert_eq!(froms(&tab), [5, 20]);
+}
+
+#[test]
+fn the_follow_button_turns_following_on_and_off() {
+    use crate::ui_test::{click, named};
+    let (_dir, mut project) = project_with_lights(1);
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    // No camera: the test must not depend on the hardware it runs on.
+    let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+    let mut remembered = Remembered::default();
+    let mut tab = LightingTab::default();
+    let mut time = 0.0;
+    let mut pass = |tab: &mut LightingTab, remembered: &mut Remembered, events| {
+        time += 0.05;
+        let input = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+            events,
+            ..Default::default()
+        };
+        let mut errors = Vec::new();
+        let mut output = ctx.run_ui(input, |ui| {
+            tab.ui(
+                ui,
+                &mut project,
+                &mut cameras,
+                &HomeAssistantSettings::default(),
+                &mut errors,
+                remembered,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(errors.is_empty(), "{errors:?}");
+        output
+    };
+    let follow = t!("lighting-follow");
+    let shown = pass(&mut tab, &mut remembered, Vec::new());
+    assert!(remembered.follow);
+    assert_eq!(named(&ctx, &shown, &follow).on, Some(true));
+
+    for events in click(named(&ctx, &shown, &follow).rect.center()) {
+        pass(&mut tab, &mut remembered, events);
+    }
+    // The lights stay as they are, and the choice is kept (LT8).
+    assert!(!remembered.follow);
+    assert!(tab.followed().is_none());
+    let shown = pass(&mut tab, &mut remembered, Vec::new());
+    assert_eq!(named(&ctx, &shown, &follow).on, Some(false));
+
+    for events in click(named(&ctx, &shown, &follow).rect.center()) {
+        pass(&mut tab, &mut remembered, events);
+    }
+    assert!(remembered.follow);
+    assert!(tab.followed().is_some());
+}
+
+#[test]
+fn the_lights_follow_only_while_asked() {
+    let mut tab = LightingTab {
+        timeline: at(9),
+        shown: Some(ShotLighting::default()),
+        ..LightingTab::default()
+    };
+    assert_eq!(tab.followed().map(|(frame, _)| frame), Some(10));
+    tab.follow = false;
+    assert!(tab.followed().is_none());
+}
