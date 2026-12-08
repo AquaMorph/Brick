@@ -153,6 +153,8 @@ pub struct CinematographyTab {
     capture_delay: u8,
     /// A test shot waiting for its delay to run out (F26).
     countdown: Option<Countdown>,
+    /// Whether live view previews the depth of field (CT17).
+    depth_of_field: bool,
 }
 
 /// An exposure ruler being dragged (CT9, CT10).
@@ -194,6 +196,11 @@ impl CinematographyTab {
     /// shown (F26).
     pub fn cancel_countdown(&mut self) {
         self.countdown = None;
+    }
+
+    /// Whether live view is to preview the depth of field (CT17).
+    pub fn depth_of_field_preview(&self) -> bool {
+        self.depth_of_field
     }
 
     /// Shows a test shot that was just taken.
@@ -252,13 +259,19 @@ impl CinematographyTab {
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
-                self.toolbar(ui, project, actions);
+                self.toolbar(ui, project, cameras, actions);
                 ui.add_space(8.0);
                 self.viewer(ui, project, shot, cameras);
             });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        cameras: &Cameras,
+        actions: &mut Vec<Action>,
+    ) {
         ui.horizontal(|ui| {
             // The same buttons as the guides' toggle, so the bar is one
             // height.
@@ -295,6 +308,19 @@ impl CinematographyTab {
                     self.zoom = level;
                     self.clamp_focus();
                 }
+            }
+
+            ui.separator();
+            // CT17: live view at the aperture the picture is taken at.
+            let usable = cameras.previews_depth_of_field();
+            let preview =
+                ToolButton::text(t!("cine-depth-of-field")).toggle(self.depth_of_field && usable);
+            let preview = ui
+                .add_enabled(usable, preview)
+                .on_hover_text(t!("cine-depth-of-field-hint"))
+                .on_disabled_hover_text(t!("cine-depth-of-field-disabled"));
+            if preview.clicked() {
+                self.depth_of_field = !self.depth_of_field;
             }
 
             ui.separator();

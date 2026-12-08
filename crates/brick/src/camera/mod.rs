@@ -460,6 +460,18 @@ pub trait Camera: Send {
     /// Takes a picture and transfers it to the computer (C3).
     fn capture(&mut self) -> Result<Capture>;
 
+    /// Whether live view can be shown at the aperture a picture is taken
+    /// at (CT17).
+    fn previews_depth_of_field(&self) -> bool {
+        false
+    }
+
+    /// Shows live view at the aperture a picture is taken at, or with the
+    /// lens wide open, as cameras show it, while live view runs (CT17).
+    fn set_depth_of_field_preview(&mut self, _on: bool) -> Result<()> {
+        Err(Error::Failed(t!("camera-depth-of-field-unsupported")))
+    }
+
     /// Whether the lens stabilizer was on for the last picture taken, as
     /// the camera recorded it with the picture, or `None` if it did not
     /// (C16).

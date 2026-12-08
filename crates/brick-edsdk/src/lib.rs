@@ -78,6 +78,9 @@ pub enum Property {
     Iso,
     Av,
     Tv,
+    /// Whether live view is shown at the aperture a picture is taken at, 1,
+    /// or with the lens wide open, 0 (CT17). Only while live view runs.
+    DepthOfFieldPreview,
     /// Whether the lens stabilizer follows the lens's switch, 0, or is
     /// forced off, 1 (C16). Only some cameras have it, with RF lenses.
     LensStabilizer,
@@ -96,6 +99,7 @@ impl Property {
             Property::Iso => 0x0000_0402,
             Property::Av => 0x0000_0405,
             Property::Tv => 0x0000_0406,
+            Property::DepthOfFieldPreview => 0x0000_0504,
             Property::LensStabilizer => 0x0100_04c0,
         }
     }

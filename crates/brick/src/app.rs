@@ -371,6 +371,12 @@ impl eframe::App for BrickApp {
             .set_camera_screen(self.settings.camera_screen());
         self.cameras
             .set_turn_off_stabilizer(self.settings.turn_off_stabilizer());
+        // Only the Cinematography tab previews the depth of field (CT17).
+        self.cameras.set_depth_of_field_preview(
+            self.project.is_some()
+                && self.tab == Tab::Cinematography
+                && self.cinematography.depth_of_field_preview(),
+        );
         if self.project.is_some()
             && self.tab == Tab::Animation
             && !self.dialog_open()

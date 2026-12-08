@@ -109,6 +109,8 @@ struct Dslr {
     last_frame: Instant,
     /// Whether the lens stabilizer was on for the last picture (C16).
     stabilizer: Option<bool>,
+    /// Whether live view previews the depth of field (CT17).
+    depth_of_field: bool,
 }
 
 impl Dslr {
@@ -154,6 +156,7 @@ impl Dslr {
             screen: false,
             last_frame: Instant::now(),
             stabilizer: None,
+            depth_of_field: false,
         };
 
         // C12: nothing the camera works out for itself changes the picture
@@ -279,6 +282,27 @@ impl Camera for Dslr {
     fn set_live_view(&mut self, on: bool) -> Result<()> {
         self.camera.set_live_view(on, self.screen).map_err(error)?;
         self.live_view = on;
+        // The camera forgets the depth of field preview when live view
+        // stops.
+        if on && self.depth_of_field {
+            self.camera
+                .set(Property::DepthOfFieldPreview, 1)
+                .map_err(error)?;
+        }
+        Ok(())
+    }
+
+    fn previews_depth_of_field(&self) -> bool {
+        true
+    }
+
+    fn set_depth_of_field_preview(&mut self, on: bool) -> Result<()> {
+        if self.live_view {
+            self.camera
+                .set(Property::DepthOfFieldPreview, u32::from(on))
+                .map_err(error)?;
+        }
+        self.depth_of_field = on;
         Ok(())
     }
 

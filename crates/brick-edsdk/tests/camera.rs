@@ -137,6 +137,14 @@ fn connected_camera() {
     result.unwrap();
     live_view(10);
 
+    // CT17: live view at the aperture the picture is taken at, which the
+    // capture below is taken with.
+    let previewed = camera.set(Property::DepthOfFieldPreview, 1);
+    let read = camera.get(Property::DepthOfFieldPreview);
+    println!("depth of field preview: {previewed:?}, now {read:x?}");
+    previewed.unwrap();
+    live_view(10);
+
     // The second image of an image quality has format 0 when there is none.
     let quality = camera.get(Property::ImageQuality).unwrap();
     let count = if quality & 0xF0 == 0 { 1 } else { 2 };
@@ -150,5 +158,7 @@ fn connected_camera() {
         }
     }
     assert_eq!(files.len(), count);
+    camera.set(Property::DepthOfFieldPreview, 0).unwrap();
+    live_view(10);
     camera.set_live_view(false, false).unwrap();
 }

@@ -25,6 +25,8 @@ pub enum Command {
     CameraScreen(bool),
     /// Whether the lens stabilizer is turned off (C16).
     TurnOffStabilizer(bool),
+    /// Whether live view previews the depth of field (CT17).
+    DepthOfField(bool),
     /// Takes a picture. With `preview`, the live view frame at the moment of
     /// capture is kept as a low resolution JPEG (P14).
     Capture {
@@ -40,9 +42,14 @@ pub enum Event {
         settings: CameraSettings,
         /// Whether the lens's focus can be driven (C13).
         focus: bool,
+        /// Whether live view can preview the depth of field (CT17).
+        depth_of_field: bool,
     },
     /// The lens's focus was moved, or could not be.
     Focused(Result<()>),
+    /// The depth of field preview was turned on or off, or could not be
+    /// (CT17).
+    DepthOfField(Result<()>),
     Set {
         setting: Setting,
         value: String,
@@ -136,6 +143,7 @@ fn run(
         controls: camera.controls(),
         settings: camera.settings(),
         focus: camera.drives_focus(),
+        depth_of_field: camera.previews_depth_of_field(),
     });
 
     let mut live_view = false;
@@ -188,6 +196,12 @@ fn run(
                     // A camera that cannot keeps it as the user set it.
                     _ => None,
                 }
+            }
+            Some(Command::DepthOfField(on)) => {
+                let result = camera.set_depth_of_field_preview(on);
+                let lost = disconnected(&result);
+                send(Event::DepthOfField(result));
+                lost
             }
             Some(Command::Capture { preview }) => {
                 let settings = camera.settings();

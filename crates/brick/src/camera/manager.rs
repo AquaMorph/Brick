@@ -61,6 +61,11 @@ pub struct Cameras {
     settings: CameraSettings,
     /// Whether the open camera's lens focus can be driven (C13).
     drives_focus: bool,
+    /// Whether the open camera's live view can preview the depth of field
+    /// (CT17).
+    previews_depth_of_field: bool,
+    /// Whether live view previews the depth of field (CT17).
+    depth_of_field: bool,
     /// The camera to connect to when it is available (C5).
     preferred: Option<String>,
     retry_at: Option<Instant>,
@@ -123,6 +128,8 @@ impl Cameras {
             controls: Vec::new(),
             settings: CameraSettings::default(),
             drives_focus: false,
+            previews_depth_of_field: false,
+            depth_of_field: false,
             preferred,
             retry_at: None,
             pending_sets: 0,
@@ -178,6 +185,25 @@ impl Cameras {
     /// (C13).
     pub fn drives_focus(&self) -> bool {
         self.drives_focus && self.is_connected()
+    }
+
+    /// Whether the open camera's live view can preview the depth of field
+    /// (CT17).
+    pub fn previews_depth_of_field(&self) -> bool {
+        self.previews_depth_of_field && self.is_connected()
+    }
+
+    /// Shows live view at the aperture a picture is taken at, or with the
+    /// lens wide open (CT17). A failure arrives as a [`CameraEvent`].
+    pub fn set_depth_of_field_preview(&mut self, on: bool) {
+        if self.depth_of_field != on {
+            self.depth_of_field = on;
+            if self.previews_depth_of_field
+                && let Some(worker) = self.connected_worker()
+            {
+                worker.send(Command::DepthOfField(on));
+            }
+        }
     }
 
     /// Moves the lens's focus. A failure arrives as a [`CameraEvent`].
@@ -326,10 +352,12 @@ impl Cameras {
                 controls,
                 settings,
                 focus,
+                depth_of_field,
             } => {
                 self.controls = controls;
                 self.settings = settings;
                 self.drives_focus = focus;
+                self.previews_depth_of_field = depth_of_field;
                 self.stabilizer_reported = false;
                 if let Connection::Connecting(info) = &self.connection {
                     self.connection = Connection::Connected(info.clone());
@@ -339,6 +367,9 @@ impl Cameras {
                     // never lights up first.
                     worker.send(Command::CameraScreen(self.camera_screen));
                     worker.send(Command::TurnOffStabilizer(self.turn_off_stabilizer));
+                    if depth_of_field && self.depth_of_field {
+                        worker.send(Command::DepthOfField(true));
+                    }
                     if self.live_view {
                         worker.send(Command::LiveView(true));
                     }
@@ -365,6 +396,14 @@ impl Cameras {
                         value = value.as_str(),
                         error = e.to_string()
                     ))),
+                }
+            }
+            Event::DepthOfField(result) => {
+                if let Err(e) = result {
+                    events.push(CameraEvent::Error(t!(
+                        "camera-depth-of-field-failed",
+                        error = e.to_string()
+                    )));
                 }
             }
             Event::Focused(result) => {
