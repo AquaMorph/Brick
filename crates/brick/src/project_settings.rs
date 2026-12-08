@@ -2,21 +2,34 @@
 //! and what the project trash (P8) and cache (P9) take up on disk, with
 //! actions to empty them. It is kept in the File menu with no shortcut,
 //! because changing the frame rate part way through a film changes the
-//! timing of everything already animated.
+//! timing of everything already animated. It opens on the brick red card
+//! the New Project dialog has (P3): the name is typed on it, and Buddy hops
+//! at the frame rate picked.
 
-use eframe::egui::{self, Align, Key, Layout, Margin, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, CornerRadius, Key, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
-use crate::project::{FrameRate, MAX_NAME_LEN, Project, Usage};
-use crate::theme;
+use crate::controls::{Icon, segmented};
+use crate::picker::display_path;
+use crate::project::{FrameRate, Project, Usage};
+use crate::project_dialog::{MARGIN, NOTE_SIZE, SECTION_GAP, WIDTH, caption, name_card};
+use crate::{theme, title_card};
 
-/// Width of the dialog's content.
-const WIDTH: f32 = 460.0;
 /// Width of the label column of a settings row.
 pub(crate) const LABEL_WIDTH: f32 = 110.0;
 /// Height of a settings row.
 const ROW_HEIGHT: f32 = 30.0;
 /// Space inside a card around its rows.
 pub(crate) const CARD_MARGIN: i8 = 12;
+/// Size of the tile holding a storage row's icon.
+const TILE: f32 = 36.0;
+/// Space between a storage row's icon and its text.
+const TILE_GAP: f32 = 12.0;
+/// Space above and below a storage row.
+const STORAGE_PADDING: f32 = 12.0;
+/// Size of an action that empties a folder.
+const STORAGE_BUTTON: Vec2 = Vec2::new(128.0, 30.0);
+/// Size of the folder icon beside the project's location.
+const LOCATION_ICON: f32 = 14.0;
 
 /// What the user asked the dialog to do.
 pub enum SettingsAction {
@@ -55,7 +68,7 @@ impl ProjectSettingsDialog {
             current_rate: project.frame_rate(),
             name: project.name().to_owned(),
             frame_rate: project.frame_rate(),
-            location: project.root().display().to_string(),
+            location: display_path(project.root()),
             trash: Ok(Usage::default()),
             cache: Ok(Usage::default()),
             confirm_empty: false,
@@ -79,86 +92,87 @@ impl ProjectSettingsDialog {
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<SettingsAction> {
         let mut action = None;
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
         let modal = egui::Modal::new(egui::Id::unique("project_settings"))
-            .frame(frame)
+            .frame(title_card::frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 0.0;
-
-                ui.label(
-                    RichText::new(t!("project-settings-title"))
-                        .size(17.0)
-                        .strong(),
+                let id = egui::Id::unique("project_settings_buddy");
+                name_card(
+                    ui,
+                    &t!("project-settings-title"),
+                    &mut self.name,
+                    self.frame_rate,
+                    id,
+                    |_| false,
                 );
-                ui.add_space(2.0);
-                ui.add(
-                    egui::Label::new(RichText::new(&self.location).color(theme::text_dim()))
-                        .truncate(),
-                )
-                .on_hover_text(&self.location);
-                ui.add_space(14.0);
-                ui.separator();
-
-                section(ui, &t!("project-settings-general"));
-                card(ui, |ui| {
-                    row(ui, &t!("project-settings-name"), |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.name)
-                                .char_limit(MAX_NAME_LEN)
-                                .desired_width(f32::INFINITY),
-                        );
-                    });
-                    divider(ui);
-                    row(ui, &t!("dialog-frame-rate"), |ui| {
-                        egui::ComboBox::from_id_salt("project_settings_fps")
-                            .width(120.0)
-                            .selected_text(fps_label(self.frame_rate))
-                            .show_ui(ui, |ui| {
-                                for rate in FrameRate::SUPPORTED
-                                    .into_iter()
-                                    .filter_map(|fps| FrameRate::try_from(fps).ok())
-                                {
-                                    ui.selectable_value(
-                                        &mut self.frame_rate,
-                                        rate,
-                                        fps_label(rate),
-                                    );
-                                }
-                            });
-                    });
-                });
-
-                section(ui, &t!("project-settings-storage"));
-                card(ui, |ui| {
-                    if let Some(picked) = self.trash_row(ui) {
-                        action = Some(picked);
-                    }
-                    divider(ui);
-                    let label = t!("project-settings-clear-cache");
-                    if storage_row(
-                        ui,
-                        &t!("project-settings-cache"),
-                        &self.cache,
-                        &label,
-                        false,
-                    ) {
-                        action = Some(SettingsAction::ClearCache);
-                    }
-                });
-
-                if let Some(error) = &self.error {
-                    ui.add_space(10.0);
-                    ui.label(RichText::new(error).color(theme::brick_hover()));
-                }
-
-                ui.add_space(20.0);
-                if let Some(picked) = self.footer(ui) {
-                    action = Some(picked);
-                }
+                egui::Frame::new()
+                    .inner_margin(Margin::same(MARGIN))
+                    .show(ui, |ui| action = self.body(ui));
             });
         if action.is_none() && modal.should_close() {
             action = Some(SettingsAction::Cancel);
+        }
+        action
+    }
+
+    /// What is below the card: where the project is kept, its frame rate,
+    /// its trash and cache, and the buttons. Returns what the user picked.
+    fn body(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
+        let mut action = None;
+        location(ui, &self.location);
+
+        ui.add_space(SECTION_GAP);
+        caption(ui, &t!("dialog-frame-rate"));
+        let rates: Vec<(FrameRate, String)> = FrameRate::SUPPORTED
+            .into_iter()
+            .filter_map(|fps| FrameRate::try_from(fps).ok())
+            .map(|rate| (rate, fps_label(rate)))
+            .collect();
+        if segmented(ui, ui.available_width(), &mut self.frame_rate, &rates) {
+            // Buddy, painted before this, hops at the new rate next pass.
+            ui.ctx().request_repaint();
+        }
+        if self.frame_rate != self.current_rate {
+            // What a new rate does to the film, as it is meant to be rare.
+            ui.add_space(8.0);
+            let (fps, was) = (self.frame_rate.fps(), self.current_rate.fps());
+            let note = if fps > was {
+                t!("project-settings-frame-rate-faster", fps = fps, was = was)
+            } else {
+                t!("project-settings-frame-rate-slower", fps = fps, was = was)
+            };
+            ui.label(RichText::new(note).size(NOTE_SIZE).color(theme::text_dim()));
+        }
+
+        ui.add_space(SECTION_GAP);
+        caption(ui, &t!("project-settings-storage"));
+        card(ui, |ui| {
+            if let Some(picked) = self.trash_row(ui) {
+                action = Some(picked);
+            }
+            divider(ui);
+            let label = t!("project-settings-clear-cache");
+            if storage_row(
+                ui,
+                Icon::HighRes,
+                &t!("project-settings-cache"),
+                &self.cache,
+                &label,
+                false,
+            ) {
+                action = Some(SettingsAction::ClearCache);
+            }
+        });
+
+        if let Some(error) = &self.error {
+            ui.add_space(14.0);
+            ui.label(RichText::new(error).color(theme::brick_hover()));
+        }
+
+        ui.add_space(24.0);
+        if let Some(picked) = self.footer(ui) {
+            action = Some(picked);
         }
         action
     }
@@ -168,14 +182,15 @@ impl ProjectSettingsDialog {
     fn trash_row(&mut self, ui: &mut egui::Ui) -> Option<SettingsAction> {
         if !self.confirm_empty {
             let label = t!("project-settings-empty-trash");
-            if storage_row(ui, &t!("project-settings-trash"), &self.trash, &label, true) {
+            let trash = t!("project-settings-trash");
+            if storage_row(ui, Icon::Trash, &trash, &self.trash, &label, true) {
                 self.confirm_empty = true;
             }
             return None;
         }
         let files = self.trash.as_ref().map_or(0, |usage| usage.files);
         let mut action = None;
-        ui.add_space(12.0);
+        ui.add_space(STORAGE_PADDING);
         egui::Frame::new()
             .fill(theme::error_background())
             .stroke(Stroke::new(1.0, theme::brick()))
@@ -206,7 +221,7 @@ impl ProjectSettingsDialog {
                     },
                 );
             });
-        ui.add_space(12.0);
+        ui.add_space(STORAGE_PADDING);
         action
     }
 
@@ -283,11 +298,13 @@ pub(crate) fn row(ui: &mut egui::Ui, label: &str, control: impl FnOnce(&mut egui
     );
 }
 
-/// What a folder holds, with the action that empties it at the right.
-/// Returns whether the action was clicked. The action is disabled while the
-/// folder is empty, and shown in the accent color when it deletes for good.
+/// What a folder holds beside its icon, with the action that empties it at
+/// the right. Returns whether the action was clicked. The action is
+/// disabled while the folder is empty, and shown in the accent color when
+/// it deletes for good. The icon dims while there is nothing in the folder.
 fn storage_row(
     ui: &mut egui::Ui,
+    icon: Icon,
     label: &str,
     usage: &Result<Usage, String>,
     button: &str,
@@ -304,28 +321,57 @@ fn storage_row(
         Err(e) => t!("project-settings-usage-unknown", error = e.as_str()),
     };
     let mut clicked = false;
-    ui.add_space(12.0);
-    egui::Sides::new().height(ROW_HEIGHT + 8.0).show(
+    ui.add_space(STORAGE_PADDING);
+    egui::Sides::new().height(TILE).show(
         ui,
         |ui| {
+            ui.spacing_mut().item_spacing.x = TILE_GAP;
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(TILE), Sense::hover());
+            let painter = ui.painter();
+            painter.rect_filled(tile, CornerRadius::same(4), theme::surface());
+            let color = if empty {
+                theme::text_dim()
+            } else {
+                theme::text()
+            };
+            icon.paint(painter, tile.shrink(TILE / 4.0), color);
             ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 ui.label(RichText::new(label).strong());
                 ui.add_space(3.0);
-                ui.label(RichText::new(detail).size(12.0).color(theme::text_dim()));
+                ui.label(
+                    RichText::new(detail)
+                        .size(NOTE_SIZE)
+                        .color(theme::text_dim()),
+                );
             });
         },
         |ui| {
-            let size = Vec2::new(120.0, 30.0);
             clicked = if destructive {
-                theme::destructive_button(ui, button, size, !empty).clicked()
+                theme::destructive_button(ui, button, STORAGE_BUTTON, !empty).clicked()
             } else {
-                ui.add_enabled(!empty, egui::Button::new(button).min_size(size))
+                ui.add_enabled(!empty, egui::Button::new(button).min_size(STORAGE_BUTTON))
                     .clicked()
             };
         },
     );
-    ui.add_space(12.0);
+    ui.add_space(STORAGE_PADDING);
     clicked
+}
+
+/// Where the project is kept, beside a folder, cut short to fit and shown
+/// in full on hover.
+fn location(ui: &mut egui::Ui, path: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(LOCATION_ICON), Sense::hover());
+        Icon::Folder.paint(ui.painter(), rect, theme::text_dim());
+        ui.add(
+            egui::Label::new(RichText::new(path).size(NOTE_SIZE).color(theme::text_dim()))
+                .truncate(),
+        )
+        .on_hover_text(path);
+    });
 }
 
 /// A thin line between the rows of a card, edge to edge.

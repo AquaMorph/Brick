@@ -20,10 +20,10 @@ use crate::project_settings::{fps_label, primary, secondary};
 use crate::{theme, title_card};
 
 /// Width of the dialog.
-const WIDTH: f32 = 520.0;
+pub(crate) const WIDTH: f32 = 520.0;
 /// Space between the dialog's edges and what it holds, as other dialogs
 /// leave.
-const MARGIN: i8 = 22;
+pub(crate) const MARGIN: i8 = 22;
 /// Size of the captions over the name and the fields.
 const CAPTION_SIZE: f32 = 11.0;
 /// Size of the name typed on the card.
@@ -49,9 +49,9 @@ const FIELD_ICON_SIZE: f32 = 16.0;
 /// Width of the Browse button, as Settings gives it (F22).
 const BROWSE_WIDTH: f32 = 90.0;
 /// Size of the text under the fields.
-const NOTE_SIZE: f32 = 12.0;
+pub(crate) const NOTE_SIZE: f32 = 12.0;
 /// Space between the location and the frame rate.
-const SECTION_GAP: f32 = 20.0;
+pub(crate) const SECTION_GAP: f32 = 20.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -157,96 +157,21 @@ impl ProjectDialog {
         result
     }
 
-    /// The brick red card across the top: the dialog's title over the name,
-    /// typed on a line that runs on under Buddy's feet, and Buddy hopping at
-    /// the frame rate.
+    /// The brick red card across the top, with the dialog's title over the
+    /// name and Buddy hopping at the frame rate.
     fn card(&mut self, ui: &mut egui::Ui) {
         let title = match self.kind {
             DialogKind::New => t!("dialog-new-title"),
             DialogKind::SaveAs => t!("dialog-save-as-title"),
         };
-        let row = |ui: &mut egui::Ui, size: f32| {
-            ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size)))
-        };
-        let caption_height = row(ui, CAPTION_SIZE);
-        let name_height = row(ui, NAME_SIZE);
-        let height = CARD_TOP + caption_height + CAPTION_GAP + name_height + LINE_GAP + CARD_BOTTOM;
-        let (card, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-        title_card::paint_band(ui, card);
-
-        let margin = f32::from(MARGIN);
-        let line_y = card.bottom() - CARD_BOTTOM;
-        let buddy = title_card::buddy_size(BUDDY_HEIGHT);
-        let buddy_left = card.right() - margin - buddy.x;
-        let ink = theme::on_brick();
-
-        // The line, across the card from the name to under Buddy.
-        let line = Rect::from_min_max(
-            Pos2::new(card.left() + margin, line_y),
-            Pos2::new(card.right() - margin, line_y + 1.0),
-        );
-        ui.painter()
-            .rect_filled(line, 0.0, ink.gamma_multiply(0.45));
-
-        let text = Rect::from_min_max(
-            Pos2::new(card.left() + margin, card.top() + CARD_TOP),
-            Pos2::new(buddy_left - BUDDY_GAP, line_y - LINE_GAP),
-        );
-        let mut ui_text = ui.new_child(
-            UiBuilder::new()
-                .max_rect(text)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        let ui = &mut ui_text;
-        ui.spacing_mut().item_spacing.y = 0.0;
-        // Light gray on the brick red, as all text on it is (docs/branding.md).
-        let visuals = ui.visuals_mut();
-        visuals.override_text_color = Some(ink);
-        visuals.weak_text_color = Some(ink.gamma_multiply(0.55));
-        visuals.text_cursor.stroke.color = ink;
-        visuals.selection.bg_fill = Color32::from_black_alpha(90);
-        ui.add(
-            egui::Label::new(
-                RichText::new(title.to_uppercase())
-                    .size(CAPTION_SIZE)
-                    .strong()
-                    .color(ink.gamma_multiply(0.8)),
-            )
-            .selectable(false),
-        );
-        ui.add_space(CAPTION_GAP);
-        let name = ui.add(
-            egui::TextEdit::singleline(&mut self.name)
-                .frame(egui::Frame::NONE)
-                .margin(Margin::ZERO)
-                .font(FontId::proportional(NAME_SIZE))
-                .hint_text(RichText::new(t!("dialog-name-hint")).size(NAME_SIZE))
-                .char_limit(MAX_NAME_LEN)
-                .desired_width(f32::INFINITY),
-        );
-        accessible_name(ui, &name, &t!("dialog-name"));
-        if name.changed() {
+        let id = egui::Id::unique("project_dialog_buddy");
+        // Typed in at once, even with the focus on the button that opened
+        // the dialog, and again whenever nothing else has it.
+        let first = !std::mem::replace(&mut self.shown, true);
+        let focus = |ui: &egui::Ui| first || ui.memory(|m| m.focused().is_none());
+        if name_card(ui, &title, &mut self.name, self.frame_rate, id, focus).changed() {
             self.error = None;
         }
-        // Typed in at once, even with the focus on the button that opened
-        // the dialog.
-        if !std::mem::replace(&mut self.shown, true) || ui.memory(|m| m.focused().is_none()) {
-            name.request_focus();
-        }
-        // The line brightens under the name while it is typed in.
-        if name.has_focus() {
-            let under = Rect::from_min_max(
-                Pos2::new(line.left(), line_y - 0.5),
-                Pos2::new(text.right(), line_y + 1.5),
-            );
-            ui.painter().rect_filled(under, 0.0, ink);
-        }
-
-        let feet = Pos2::new(buddy_left, line_y - buddy.y);
-        let id = egui::Id::unique("project_dialog_buddy");
-        let rate = f64::from(self.frame_rate.fps());
-        title_card::buddy(ui, id, feet, BUDDY_HEIGHT, rate);
     }
 
     /// What is below the card: the location, where the project will be
@@ -395,6 +320,98 @@ impl ProjectDialog {
     }
 }
 
+/// The brick red card across the top of a dialog drawn with
+/// [`title_card::frame`]: `caption` over the project's name, typed on a
+/// line that runs on under Buddy's feet, and Buddy hopping at `frame_rate`,
+/// its hop kept under `id`. The name takes the focus when `focus`, asked
+/// once the name is in place, says so.
+/// Returns the name field's response. Project Settings opens on it too
+/// (F20).
+pub(crate) fn name_card(
+    ui: &mut egui::Ui,
+    caption: &str,
+    name: &mut String,
+    frame_rate: FrameRate,
+    id: egui::Id,
+    focus: impl FnOnce(&egui::Ui) -> bool,
+) -> egui::Response {
+    let row = |ui: &mut egui::Ui, size: f32| {
+        ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size)))
+    };
+    let caption_height = row(ui, CAPTION_SIZE);
+    let name_height = row(ui, NAME_SIZE);
+    let height = CARD_TOP + caption_height + CAPTION_GAP + name_height + LINE_GAP + CARD_BOTTOM;
+    let (card, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    title_card::paint_band(ui, card);
+
+    let margin = f32::from(MARGIN);
+    let line_y = card.bottom() - CARD_BOTTOM;
+    let buddy = title_card::buddy_size(BUDDY_HEIGHT);
+    let buddy_left = card.right() - margin - buddy.x;
+    let ink = theme::on_brick();
+
+    // The line, across the card from the name to under Buddy.
+    let line = Rect::from_min_max(
+        Pos2::new(card.left() + margin, line_y),
+        Pos2::new(card.right() - margin, line_y + 1.0),
+    );
+    ui.painter()
+        .rect_filled(line, 0.0, ink.gamma_multiply(0.45));
+
+    let text = Rect::from_min_max(
+        Pos2::new(card.left() + margin, card.top() + CARD_TOP),
+        Pos2::new(buddy_left - BUDDY_GAP, line_y - LINE_GAP),
+    );
+    let mut ui_text = ui.new_child(
+        UiBuilder::new()
+            .max_rect(text)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    let ui = &mut ui_text;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    // Light gray on the brick red, as all text on it is (docs/branding.md).
+    let visuals = ui.visuals_mut();
+    visuals.override_text_color = Some(ink);
+    visuals.weak_text_color = Some(ink.gamma_multiply(0.55));
+    visuals.text_cursor.stroke.color = ink;
+    visuals.selection.bg_fill = Color32::from_black_alpha(90);
+    ui.add(
+        egui::Label::new(
+            RichText::new(caption.to_uppercase())
+                .size(CAPTION_SIZE)
+                .strong()
+                .color(ink.gamma_multiply(0.8)),
+        )
+        .selectable(false),
+    );
+    ui.add_space(CAPTION_GAP);
+    let field = ui.add(
+        egui::TextEdit::singleline(name)
+            .frame(egui::Frame::NONE)
+            .margin(Margin::ZERO)
+            .font(FontId::proportional(NAME_SIZE))
+            .hint_text(RichText::new(t!("dialog-name-hint")).size(NAME_SIZE))
+            .char_limit(MAX_NAME_LEN)
+            .desired_width(f32::INFINITY),
+    );
+    accessible_name(ui, &field, &t!("dialog-name"));
+    if focus(ui) {
+        field.request_focus();
+    }
+    // The line brightens under the name while it is typed in.
+    if field.has_focus() {
+        let under = Rect::from_min_max(
+            Pos2::new(line.left(), line_y - 0.5),
+            Pos2::new(text.right(), line_y + 1.5),
+        );
+        ui.painter().rect_filled(under, 0.0, ink);
+    }
+
+    let feet = Pos2::new(buddy_left, line_y - buddy.y);
+    title_card::buddy(ui, id, feet, BUDDY_HEIGHT, f64::from(frame_rate.fps()));
+    field
+}
+
 /// Tells screen readers the name of a field whose caption is drawn apart
 /// from it.
 fn accessible_name(ui: &egui::Ui, field: &egui::Response, name: &str) {
@@ -403,7 +420,7 @@ fn accessible_name(ui: &egui::Ui, field: &egui::Response, name: &str) {
 }
 
 /// A small caption over a field, as the sections of other dialogs have.
-fn caption(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text.to_uppercase())
             .size(CAPTION_SIZE)
