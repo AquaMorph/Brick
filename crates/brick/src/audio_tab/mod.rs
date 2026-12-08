@@ -1,0 +1,904 @@
+//! The Audio tab: the active shot's audio files placed on a timeline, its
+//! reference video, and the waveform of their mix, with playback to hear
+//! them, a preview of the reference video at the playhead, and undo for
+//! changes to them (W8, AU1-AU7, AU12-AU14).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
+use crate::audio::{self, Peaks};
+use crate::cinematography::fit;
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::direct::{dim, format_duration, panel_frame};
+use crate::file_dialog;
+use crate::keymap::{self, Command, Group};
+use crate::lane_timeline::{
+    self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
+    transport_buttons,
+};
+use crate::media::{Cue, ShotMedia, Slot, SoundKey};
+use crate::project::{
+    Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
+};
+use crate::theme;
+
+mod adding;
+mod details;
+mod lanes;
+
+use adding::*;
+pub(crate) use details::preview_size;
+use details::*;
+use lanes::*;
+
+/// The heights a lane, the reference video's or an audio file's, can
+/// take, room for its header's name and buttons at the least (AU17).
+pub const LANE_HEIGHTS: std::ops::RangeInclusive<u16> = 56..=200;
+
+/// Space between lanes.
+const LANE_GAP: f32 = 6.0;
+
+/// Width of the column at the left of the timeline, with each lane's name,
+/// mute and solo, pinned as the lanes scroll across.
+const HEADER_WIDTH: f32 = 176.0;
+
+/// The widths the details at the right can take (AU17).
+pub const DETAILS_WIDTHS: std::ops::RangeInclusive<u16> = 300..=720;
+
+/// Height of the edge at the bottom of a lane's header that is dragged to
+/// resize the lanes (AU17).
+const RESIZE_EDGE: f32 = 6.0;
+
+/// The Audio tab's layout, saved with the application settings (P11,
+/// AU17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remembered {
+    /// The width of the details, within [`DETAILS_WIDTHS`].
+    pub details_width: u16,
+    /// The height of the lanes, within [`LANE_HEIGHTS`].
+    pub lane_height: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self {
+            details_width: 340,
+            lane_height: 58,
+        }
+    }
+}
+
+/// How long the output stays open after a frame is heard while scrubbing,
+/// so the next one is heard at once (AU13).
+const SCRUB_HOLD: Duration = Duration::from_millis(1500);
+
+/// Something on the timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Item {
+    Reference,
+    Clip(String),
+}
+
+/// One change to a shot's audio, kept so it can be undone (AU14).
+struct Edit {
+    before: ShotAudio,
+    after: ShotAudio,
+    /// Files moved to the trash by the last time this change was done or
+    /// undone, brought back when it is undone or redone.
+    trashed: Vec<TrashedAudio>,
+}
+
+/// The undo and redo history of the shot's audio (AU14).
+#[derive(Default)]
+struct History {
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+}
+
+impl History {
+    fn record(&mut self, edit: Edit) {
+        self.undo.push(edit);
+        self.redo.clear();
+    }
+}
+
+/// What the tab changes in the project, carried out after drawing.
+enum Change {
+    Clip(Clip),
+    Reference(Reference),
+    RemoveClip(String),
+    RemoveReference,
+}
+
+/// A lane's sound, the frame it starts on, and how many frames it runs for
+/// once it is read.
+type Lane = (Item, i32, Option<usize>);
+
+/// How far the shot reaches, in frames from its first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Span {
+    /// The end of the shot's audio, where playback stops (AU12): the
+    /// furthest any sound reaches, muted or not, so muting or soloing
+    /// sounds never shortens it (AU5, AU15).
+    end: usize,
+    /// The frames of the active take.
+    take: usize,
+    /// The X-sheet's planned length (AT23).
+    planned: usize,
+}
+
+impl Span {
+    /// The frames the timeline has to show.
+    fn frames(self) -> usize {
+        self.end.max(self.take).max(self.planned)
+    }
+}
+
+/// The furthest frame from the shot's first that any lane's sound reaches,
+/// once it is read.
+fn sounds_end(lanes: &[Lane]) -> usize {
+    lanes
+        .iter()
+        .filter_map(|(_, frame, len)| {
+            let end = i64::from(*frame) - 1 + i64::try_from((*len)?).ok()?;
+            usize::try_from(end).ok()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+pub struct AudioTab {
+    /// The shot everything below belongs to.
+    shot: Option<ShotKey>,
+    /// The playhead, playback, and how the timeline is zoomed and scrolled
+    /// (AU3, AU12, AU13).
+    timeline: LaneTimeline,
+    /// The frame last heard while scrubbing, and when (AU13).
+    scrub: Option<(usize, Instant)>,
+    /// Whether each frame the playhead is stepped or dragged to is heard,
+    /// as picked in Settings (F30).
+    scrub_audio: bool,
+    /// Whether playback paused while the playhead is held, to go on from
+    /// where it is let go (AU13).
+    resume: bool,
+    selected: Option<Item>,
+    drag: Option<Drag>,
+    commands: Vec<Command>,
+    history: History,
+    /// A sound's settings being changed in its details, from pressing a
+    /// slider or field until it is let go or typing in it ends, shown on
+    /// the timeline meanwhile and saved once then (AU6).
+    held: Option<Selection>,
+    /// The sounds soloed, heard alone while any are, on this tab only and
+    /// never saved (AU15).
+    solo: Vec<Item>,
+    /// The lanes' height as drawn: the one saved, or the one they are
+    /// being dragged to (AU17).
+    lane_height: f32,
+    /// The height the lanes are being dragged to, saved once let go.
+    resizing: Option<f32>,
+    /// The shot's audio as the tab last left it, to notice what changed
+    /// without it, such as an audio file done being added (AU14).
+    known: Option<ShotAudio>,
+    /// The system's dialog for choosing files to add to a shot, while it is
+    /// open.
+    picking: Option<Picking>,
+}
+
+impl Default for AudioTab {
+    fn default() -> Self {
+        Self {
+            shot: None,
+            timeline: LaneTimeline::new(HEADER_WIDTH),
+            scrub: None,
+            scrub_audio: true,
+            resume: false,
+            selected: None,
+            drag: None,
+            commands: Vec::new(),
+            history: History::default(),
+            held: None,
+            solo: Vec::new(),
+            lane_height: f32::from(Remembered::default().lane_height),
+            resizing: None,
+            known: None,
+            picking: None,
+        }
+    }
+}
+
+/// How many frames at `fps` a sound of `frames` at the mixing rate covers,
+/// a part of a frame counting as one.
+fn frames_of(frames: u64, fps: u32) -> usize {
+    let per_frame = audio::frames_at_rate(1, fps).max(1) as u64;
+    frames.div_ceil(per_frame) as usize
+}
+
+impl AudioTab {
+    /// Reads the tab's keyboard shortcuts, as the Animation tab does (K1,
+    /// AU12, AU13). Stepping repeats while its key is held.
+    pub fn read_keys(&mut self, ctx: &egui::Context) {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let keymap = keymap::current(ctx);
+        let found = ctx
+            .input_mut(|input| keymap.consume(input, |command, _| command.group() == Group::Audio));
+        self.commands.extend(
+            found
+                .into_iter()
+                .filter(|(command, repeat)| !repeat || command.repeats())
+                .map(|(c, _)| c),
+        );
+    }
+
+    /// Whether each frame the playhead is stepped or dragged to is heard
+    /// (AU13, F30).
+    pub fn set_scrub_audio(&mut self, on: bool) {
+        self.scrub_audio = on;
+        if !on {
+            self.scrub = None;
+        }
+    }
+
+    /// Forgets the undo and redo history, for example once the trash it
+    /// brings files back from has been emptied (AU14, P8).
+    pub fn clear_history(&mut self) {
+        self.history = History::default();
+    }
+
+    /// Stops playback, for example when another tab is shown.
+    pub fn stop(&mut self) {
+        self.timeline.playing = None;
+        self.scrub = None;
+        self.resume = false;
+        self.commands.clear();
+        self.drag = None;
+    }
+
+    /// What of the shot's audio plays, if anything: playback, or the frame
+    /// last stepped or scrubbed to (AU12, AU13).
+    pub fn cue(&self) -> Option<Cue> {
+        if let Some((from, started)) = self.timeline.playing {
+            return Some(Cue {
+                from,
+                frames: self.timeline.play_frames,
+                looping: false,
+                started,
+            });
+        }
+        let (from, at) = self.scrub.filter(|(_, at)| at.elapsed() < SCRUB_HOLD)?;
+        // A start still to come is heard from its beginning as soon as the
+        // output is ready, so the frame is heard whole however long the
+        // output takes to open.
+        Some(Cue {
+            from,
+            frames: 1,
+            looping: false,
+            started: at + SCRUB_HOLD,
+        })
+    }
+
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        media: &mut ShotMedia,
+        errors: &mut Vec<String>,
+        remembered: &mut Remembered,
+    ) {
+        let active = project
+            .active()
+            .map(|take| take.shot_id())
+            .and_then(|id| Some((id, project.shot(id)?.key())));
+        let tab = ui.max_rect();
+        let dropped = dropped_files(ui.ctx());
+        let Some((id, key)) = active else {
+            self.shot = None;
+            self.stop();
+            if !dropped.is_empty() {
+                errors.push(t!("error-drop-no-take"));
+            }
+            ui.centered_and_justified(|ui| {
+                ui.label(dim(t!("audio-no-take")).size(16.0));
+            });
+            return;
+        };
+        if self.shot != Some(key) {
+            *self = Self {
+                shot: Some(key),
+                timeline: self.timeline.fresh(),
+                scrub_audio: self.scrub_audio,
+                // Files chosen for the shot left go to it all the same.
+                picking: self.picking.take(),
+                ..Self::default()
+            };
+        }
+        self.poll_picking(project, media, key);
+        // Lanes dragged taller or shorter keep their height once let go
+        // (AU17).
+        if !ui.input(|i| i.pointer.any_down())
+            && let Some(height) = self.resizing.take()
+        {
+            remembered.lane_height = lane_height_of(height, LANE_HEIGHTS);
+        }
+        self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
+        self.catch_up(project, id);
+        self.take_drops(dropped, project, media, key, errors);
+        // Undo and redo first, so the tab shows what they leave.
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.retain(|command| match command {
+            Command::AudioUndo => {
+                self.undo(project, id, errors);
+                false
+            }
+            Command::AudioRedo => {
+                self.redo(project, id, errors);
+                false
+            }
+            _ => true,
+        });
+        let fps = project.frame_rate().fps();
+        let saved = project
+            .shot(id)
+            .map(|s| s.audio().clone())
+            .unwrap_or_default();
+        // What the shot has, with the settings held in the details.
+        let audio = self.holding(&saved);
+        // Solo follows the sounds the shot still has (AU15).
+        self.solo.retain(|item| match item {
+            Item::Reference => audio.reference.is_some(),
+            Item::Clip(file) => audio.clip(file).is_some(),
+        });
+        media.set_solo(self.solo.iter().filter_map(|i| i.key(&audio)).collect());
+        let lanes = lanes_of(&audio, media, fps);
+        let span = Span {
+            end: sounds_end(&lanes),
+            take: project
+                .active()
+                .and_then(|take| project.take(take))
+                .map_or(0, |take| take.frames().len()),
+            planned: project
+                .shot(id)
+                .map_or(0, |shot| shot.xsheet().length() as usize),
+        };
+        let mut changes = Vec::new();
+        for command in commands {
+            self.run(command, span);
+            self.edit_selected(command, &audio, &mut changes);
+        }
+        // Playback held by the playhead goes on once it is let go (AU13).
+        if self.resume && !ui.input(|i| i.pointer.any_down()) {
+            self.resume = false;
+            self.play_from(self.timeline.playhead, span.end);
+        }
+        self.advance(ui.ctx(), fps);
+
+        egui::Panel::top("audio_toolbar")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::background())
+                    .inner_margin(egui::Margin::symmetric(14, 10)),
+            )
+            .show(ui, |ui| self.toolbar(ui, media, key, &audio, span));
+        // The transport bar under everything else, as on the Animation tab
+        // (AT14, AU12).
+        egui::Panel::bottom("audio_transport")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(transport_frame())
+            .show(ui, |ui| self.transport_bar(ui, fps, span));
+        // The details are as wide as their left edge is dragged, saved once
+        // let go (AU17).
+        let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
+        let shown = egui::Panel::right("audio_details")
+            .resizable(true)
+            .default_size(f32::from(remembered.details_width))
+            .size_range(widths)
+            .frame(panel_frame())
+            .show(ui, |ui| self.details(ui, media, &audio, fps, &mut changes))
+            .response
+            .rect
+            .width();
+        if !ui.input(|i| i.pointer.any_down()) {
+            // In range, so the cast cannot overflow.
+            remembered.details_width =
+                (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
+        }
+        egui::CentralPanel::no_frame()
+            .frame(panel_frame())
+            .show(ui, |ui| {
+                if audio.is_empty() && media.importing(key) == 0 {
+                    ui.centered_and_justified(|ui| {
+                        ui.label(dim(t!("audio-empty")).size(16.0));
+                    });
+                } else {
+                    self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
+                }
+            });
+        drop_overlay(ui.ctx(), tab, self.timeline.playhead);
+        // Held settings are saved once the slider or field is let go, or
+        // typing in it ends, as one change (AU6, AU14).
+        let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
+        if letting_go && let Some(held) = self.held.take() {
+            changes.insert(
+                0,
+                match held {
+                    Selection::Clip(clip) => Change::Clip(clip),
+                    Selection::Reference(reference) => Change::Reference(reference),
+                },
+            );
+        }
+        let mut trashed = Vec::new();
+        for change in changes {
+            let result = match change {
+                Change::Clip(clip) => project.set_audio_clip(id, clip),
+                Change::Reference(reference) => project.set_reference_settings(id, reference),
+                Change::RemoveClip(file) => {
+                    self.selected = None;
+                    project
+                        .remove_audio_clip(id, &file)
+                        .map(|files| trashed.extend(files))
+                }
+                Change::RemoveReference => {
+                    self.selected = None;
+                    project
+                        .remove_reference(id)
+                        .map(|files| trashed.extend(files))
+                }
+            };
+            if let Err(e) = result {
+                errors.push(t!("error-save-audio", error = e.to_string()));
+            }
+        }
+        let after = project.shot(id).map(|s| s.audio().clone());
+        if let Some(after) = after.filter(|after| *after != saved) {
+            self.history.record(Edit {
+                before: saved,
+                after: after.clone(),
+                trashed,
+            });
+            self.known = Some(after);
+        }
+    }
+
+    /// `saved` with the settings held in the details, while the shot still
+    /// has their sound (AU6).
+    fn holding(&mut self, saved: &ShotAudio) -> ShotAudio {
+        let mut audio = saved.clone();
+        let held = match self.held.take() {
+            Some(Selection::Clip(clip)) => audio
+                .clips
+                .iter_mut()
+                .find(|c| c.file == clip.file)
+                .map(|slot| {
+                    *slot = clip.clone();
+                    Selection::Clip(clip)
+                }),
+            Some(Selection::Reference(reference)) => audio
+                .reference
+                .as_mut()
+                .filter(|r| r.file == reference.file)
+                .map(|slot| {
+                    *slot = reference.clone();
+                    Selection::Reference(reference)
+                }),
+            None => None,
+        };
+        self.held = held;
+        audio
+    }
+
+    /// Records what changed in the shot's audio since the tab last left it,
+    /// such as audio files or a reference video done being added, so it can
+    /// be undone too. A change that took a file away without the tab, as a
+    /// replaced reference video does, can't be undone, and the history
+    /// before it is forgotten (AU14).
+    fn catch_up(&mut self, project: &Project, id: ShotId) {
+        let Some(current) = project.shot(id).map(|s| s.audio().clone()) else {
+            return;
+        };
+        let Some(known) = self.known.replace(current.clone()) else {
+            return;
+        };
+        if known == current {
+            return;
+        }
+        let clips_kept = known
+            .clips
+            .iter()
+            .all(|clip| current.clip(&clip.file).is_some());
+        let reference_kept = known.reference.as_ref().is_none_or(|reference| {
+            current
+                .reference
+                .as_ref()
+                .is_some_and(|r| r.file == reference.file)
+        });
+        if clips_kept && reference_kept {
+            self.history.record(Edit {
+                before: known,
+                after: current,
+                trashed: Vec::new(),
+            });
+        } else {
+            self.history = History::default();
+        }
+    }
+
+    fn undo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        let Some(mut edit) = self.history.undo.pop() else {
+            return;
+        };
+        match self.step(project, id, &mut edit, false) {
+            Ok(()) => self.history.redo.push(edit),
+            Err(e) => {
+                errors.push(t!("error-undo", error = e));
+                self.history.undo.push(edit);
+            }
+        }
+    }
+
+    fn redo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        let Some(mut edit) = self.history.redo.pop() else {
+            return;
+        };
+        match self.step(project, id, &mut edit, true) {
+            Ok(()) => self.history.undo.push(edit),
+            Err(e) => {
+                errors.push(t!("error-redo", error = e));
+                self.history.redo.push(edit);
+            }
+        }
+    }
+
+    /// Undoes or redoes one change: brings back the files it moved to the
+    /// trash, and sets the shot's audio to the other side of it (AU14).
+    fn step(
+        &mut self,
+        project: &mut Project,
+        id: ShotId,
+        edit: &mut Edit,
+        forward: bool,
+    ) -> Result<(), String> {
+        let (from, to) = if forward {
+            (edit.before.clone(), edit.after.clone())
+        } else {
+            (edit.after.clone(), edit.before.clone())
+        };
+        if project.shot(id).map(|s| s.audio()) != Some(&from) {
+            self.history = History::default();
+            return Err(t!("error-audio-history-out-of-date"));
+        }
+        self.drag = None;
+        self.held = None;
+        edit.trashed = project
+            .restore_audio(id, to.clone(), &mut edit.trashed)
+            .map_err(|e| e.to_string())?;
+        // Select what changed, when it is still there.
+        self.selected = changed(&from, &to);
+        self.known = Some(to);
+        Ok(())
+    }
+
+    /// Runs a command from a shortcut or the transport buttons (AU12,
+    /// AU13).
+    fn run(&mut self, command: Command, span: Span) {
+        let to = match command {
+            Command::PlayAudio => return self.play_stop(span.end),
+            // Going to the first frame keeps playing from there.
+            Command::AudioFirst if self.timeline.playing.is_some() => {
+                return self.play_from(0, span.end);
+            }
+            Command::AudioFirst => 0,
+            Command::AudioPrevious => self.timeline.playhead.saturating_sub(1),
+            Command::AudioNext => (self.timeline.playhead + 1)
+                .min(span.frames().saturating_sub(1).max(self.timeline.playhead)),
+            Command::AudioLast => span.end.saturating_sub(1),
+            _ => return,
+        };
+        self.timeline.playing = None;
+        self.resume = false;
+        self.hear(to);
+        self.timeline.reveal = true;
+    }
+
+    /// Runs a shortcut on the selected sound: removing it, moving it a
+    /// frame earlier or later, or deselecting it, which first cancels a
+    /// drag in progress (AU16).
+    fn edit_selected(&mut self, command: Command, audio: &ShotAudio, changes: &mut Vec<Change>) {
+        if command == Command::AudioDeselect {
+            if self.drag.take().is_none() {
+                self.selected = None;
+            }
+            return;
+        }
+        let by = match command {
+            Command::AudioEarlier => -1,
+            Command::AudioLater => 1,
+            Command::AudioRemove => 0,
+            _ => return,
+        };
+        let moved = |frame: i32| (frame + by).clamp(*FRAME_RANGE.start(), *FRAME_RANGE.end());
+        match (&self.selected, command) {
+            (Some(Item::Clip(file)), Command::AudioRemove) if audio.clip(file).is_some() => {
+                changes.push(Change::RemoveClip(file.clone()));
+            }
+            (Some(Item::Reference), Command::AudioRemove) if audio.reference.is_some() => {
+                changes.push(Change::RemoveReference);
+            }
+            (Some(Item::Clip(file)), _) => {
+                if let Some(clip) = audio.clip(file).cloned() {
+                    changes.push(Change::Clip(Clip {
+                        frame: moved(clip.frame),
+                        ..clip
+                    }));
+                }
+            }
+            (Some(Item::Reference), _) => {
+                if let Some(reference) = audio.reference.clone() {
+                    changes.push(Change::Reference(Reference {
+                        frame: moved(reference.frame),
+                        ..reference
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Plays from the playhead to the end of the shot's audio, or stops.
+    /// From the last frame, or past it, it starts over from the first.
+    /// Playback held by the playhead stops too (AU13).
+    fn play_stop(&mut self, end: usize) {
+        if std::mem::take(&mut self.resume) {
+            self.timeline.playing = None;
+            return;
+        }
+        let was_playing = self.timeline.playing.is_some();
+        self.timeline.play_stop(end);
+        if !was_playing && self.timeline.playing.is_some() {
+            self.scrub = None;
+        }
+    }
+
+    /// Plays from timeline position `from` to `end`, if there is anything
+    /// to play there.
+    fn play_from(&mut self, from: usize, end: usize) {
+        if self.timeline.play_from(from, end) {
+            self.scrub = None;
+        }
+    }
+
+    /// Moves the playhead to `index` and plays its frame's sound, unless
+    /// that is turned off in Settings (AU13, F30).
+    fn hear(&mut self, index: usize) {
+        self.timeline.playhead = index;
+        if self.scrub_audio {
+            self.scrub = Some((index, Instant::now()));
+        }
+    }
+
+    /// Moves the playhead with playback, by the clock, and stops on the
+    /// last frame. Lets the output close a while after scrubbing ends.
+    fn advance(&mut self, ctx: &egui::Context, fps: u32) {
+        if let Some((_, at)) = self.scrub {
+            let left = SCRUB_HOLD.saturating_sub(at.elapsed());
+            if left.is_zero() {
+                self.scrub = None;
+            } else {
+                ctx.request_repaint_after(left);
+            }
+        }
+        self.timeline.advance(ctx, fps);
+    }
+
+    /// Adding audio and the reference video, and the zoom (AU2, AU4, AU13).
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        media: &ShotMedia,
+        key: ShotKey,
+        audio: &ShotAudio,
+        span: Span,
+    ) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui
+                .add(ToolButton::icon_text(Icon::Speaker, t!("audio-add")))
+                .on_hover_text(t!("audio-add-hint"))
+                .clicked()
+                && self.picking.is_none()
+            {
+                let picker = rfd::AsyncFileDialog::new()
+                    .set_title(t!("audio-add-title"))
+                    .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS);
+                self.picking = Some(Picking::Sounds {
+                    shot: key,
+                    frame: i32::try_from(self.timeline.playhead + 1).unwrap_or(1),
+                    dialog: file_dialog::pick_files(ui.ctx(), picker),
+                });
+            }
+            let label = if audio.reference.is_some() {
+                t!("audio-replace-reference")
+            } else {
+                t!("audio-set-reference")
+            };
+            if ui
+                .add(ToolButton::icon_text(Icon::Film, label))
+                .on_hover_text(t!("audio-reference-hint"))
+                .clicked()
+                && self.picking.is_none()
+            {
+                let picker = rfd::AsyncFileDialog::new()
+                    .set_title(t!("audio-reference-title"))
+                    .add_filter(t!("audio-videos"), &VIDEO_EXTENSIONS);
+                self.picking = Some(Picking::Reference {
+                    shot: key,
+                    dialog: file_dialog::pick_file(ui.ctx(), picker),
+                });
+            }
+            let importing = media.importing(key);
+            if importing > 0 {
+                ui.add_space(8.0);
+                ui.spinner();
+                ui.label(dim(t!("audio-importing", count = importing)));
+            }
+
+            self.timeline.zoom_controls(ui, span.frames());
+        });
+    }
+
+    /// The bar under the timeline, laid out as the Animation tab's
+    /// transport bar (AT14): the playhead's position as a timecode and as a
+    /// frame of the audio, the transport controls with the play button in
+    /// the center of the window, and undo and redo (AU12, AU13, AU14).
+    fn transport_bar(&mut self, ui: &mut egui::Ui, fps: u32, span: Span) {
+        let playhead = self.timeline.playhead;
+        lane_timeline::transport_bar(
+            ui,
+            self,
+            "audio_transport_layout",
+            fps,
+            playhead,
+            span.end,
+            |tab, ui| {
+                let undo = (Command::AudioUndo, !tab.history.undo.is_empty());
+                let redo = (Command::AudioRedo, !tab.history.redo.is_empty());
+                tab.commands.extend(history_buttons(ui, undo, redo));
+            },
+            |tab, ui| tab.transport(ui, span),
+        );
+    }
+
+    /// The buttons going to the first frame, a frame back, playing, a frame
+    /// on, and to the end, as on the Animation tab (AU12, AU13). Returns
+    /// where the play button's center is.
+    fn transport(&mut self, ui: &mut egui::Ui, span: Span) -> f32 {
+        let playing = self.timeline.playing.is_some() || self.resume;
+        let moves = span.frames() > 0 || self.timeline.playhead > 0;
+        let buttons: [TransportButton; 5] = [
+            (
+                Icon::First,
+                t!("shortcut-audio-first"),
+                t!("audio-first-hint"),
+                Command::AudioFirst,
+                moves,
+            ),
+            (
+                Icon::Previous,
+                t!("shortcut-previous-frame"),
+                t!("audio-previous-hint"),
+                Command::AudioPrevious,
+                moves,
+            ),
+            if playing {
+                (
+                    Icon::Stop,
+                    t!("audio-stop"),
+                    t!("audio-stop-hint"),
+                    Command::PlayAudio,
+                    true,
+                )
+            } else {
+                (
+                    Icon::Play,
+                    t!("audio-play"),
+                    t!("audio-play-hint"),
+                    Command::PlayAudio,
+                    span.end > 0,
+                )
+            },
+            (
+                Icon::Next,
+                t!("shortcut-next-frame"),
+                t!("audio-next-hint"),
+                Command::AudioNext,
+                moves,
+            ),
+            (
+                Icon::Last,
+                t!("shortcut-audio-last"),
+                t!("audio-last-hint"),
+                Command::AudioLast,
+                span.end > 0,
+            ),
+        ];
+        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayAudio);
+        if let Some(command) = clicked {
+            self.run(command, span);
+        }
+        play_center
+    }
+}
+
+/// What is selected, as the shot has it now.
+#[derive(Debug, Clone, PartialEq)]
+enum Selection {
+    Clip(Clip),
+    Reference(Reference),
+}
+
+impl Item {
+    /// Its sound, while the shot has it.
+    fn key(&self, audio: &ShotAudio) -> Option<SoundKey> {
+        match self {
+            Item::Reference => audio
+                .reference
+                .as_ref()
+                .map(|r| SoundKey::Reference(r.file.clone())),
+            Item::Clip(file) => audio.clip(file).map(|c| SoundKey::Clip(c.file.clone())),
+        }
+    }
+
+    /// A name for its widgets' ids.
+    fn name(self) -> String {
+        match self {
+            Item::Reference => String::new(),
+            Item::Clip(file) => file,
+        }
+    }
+}
+
+/// The sound a change from `from` to `to` changed, if `to` still has it:
+/// the reference video, or else the first audio file changed.
+fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
+    if to.reference.is_some() && to.reference != from.reference {
+        return Some(Item::Reference);
+    }
+    to.clips
+        .iter()
+        .find(|clip| from.clip(&clip.file) != Some(clip))
+        .map(|clip| Item::Clip(clip.file.clone()))
+}
+
+/// The lanes of the shot's sounds: the reference video, then each audio
+/// file.
+fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
+    let mut lanes = Vec::new();
+    if let Some(reference) = &audio.reference {
+        let len = match media.video() {
+            Some((Slot::Ready(video), _)) => Some(video.len()),
+            _ => media
+                .sound(&SoundKey::Reference(reference.file.clone()))
+                .and_then(Slot::ready)
+                .filter(|s| s.frames() > 0)
+                .map(|s| frames_of(s.frames() as u64, fps)),
+        };
+        lanes.push((Item::Reference, reference.frame, len));
+    }
+    for clip in &audio.clips {
+        let len = media
+            .sound(&SoundKey::Clip(clip.file.clone()))
+            .and_then(Slot::ready)
+            .map(|s| frames_of(s.frames() as u64, fps));
+        lanes.push((Item::Clip(clip.file.clone()), clip.frame, len));
+    }
+    lanes
+}
+
+#[cfg(test)]
+mod tests;
