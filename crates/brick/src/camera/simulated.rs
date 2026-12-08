@@ -12,7 +12,11 @@
 //! live view (C13), so the DSLR settings can be tested without one. It is
 //! found on auto white balance, the Auto picture style, and continuous
 //! shooting, and switches them off when it is opened as a Canon camera does
-//! (C12). As a webcam it offers the resolutions, exposure time, gain, white
+//! (C12). Its lens's stabilizer switch is on, and the program can turn the
+//! stabilizer off as on a Canon camera that allows it (C16), except on the
+//! neon city, whose lens keeps it as the switch has it. While it is on, the
+//! picture moves a little each time the shutter fires, and each picture
+//! records it. As a webcam it offers the resolutions, exposure time, gain, white
 //! balance, focus, and frames averaged (C11) of a webcam, as the webcam
 //! backends list them, and its picture has sensor noise that grows with
 //! gain, which averaging frames lowers. Either way the settings change its
@@ -21,7 +25,9 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use brick_simulated::{Canvas, Scene, add_noise, apply_style, average_noisy, box_blur, render};
+use brick_simulated::{
+    Canvas, Scene, add_noise, apply_style, average_noisy, box_blur, render, shift,
+};
 
 use super::Setting;
 use super::canon;
@@ -169,6 +175,10 @@ const LENS_FAR: i32 = 1000;
 const LENS_SHARP: i32 = 500;
 /// How far the lens moves for each of the three step sizes (C13).
 const LENS_STEPS: [i32; 3] = [4, 20, 100];
+/// The most a lens stabilizer left on moves the picture each way when the
+/// shutter fires, as a share of the picture's height (C16). More than a real
+/// stabilizer on a tripod, so it shows.
+const STABILIZER_DRIFT: f32 = 0.003;
 /// The webcam's sensor noise at no gain, and how much more it has at full
 /// gain, as the most a channel is moved either way.
 const WEBCAM_NOISE: f32 = 3.0;
@@ -289,6 +299,13 @@ struct SimulatedCamera {
     live_view: bool,
     /// Where the DSLR lens is focused, from 0 to `LENS_FAR` (C13).
     lens: i32,
+    /// Whether the DSLR lens's stabilizer is on (C16).
+    stabilizer: bool,
+    /// How far the stabilizer has moved the picture, across and down, as a
+    /// share of its height.
+    drift: (f32, f32),
+    /// The state of the random numbers that move the stabilizer.
+    drift_random: u32,
 }
 
 impl SimulatedCamera {
@@ -311,6 +328,10 @@ impl SimulatedCamera {
             noise: 0x2545_f491,
             live_view: false,
             lens: LENS_SHARP,
+            // The lens's stabilizer switch is on.
+            stabilizer: body == Body::Dslr,
+            drift: (0.0, 0.0),
+            drift_random: 0x9e37_79b9,
         };
         if body == Body::Dslr {
             // C12, as on a Canon camera.
@@ -432,6 +453,36 @@ impl SimulatedCamera {
             })
     }
 
+    /// Whether the program can turn the lens stabilizer off (C16). The neon
+    /// city's camera cannot, as with an EF lens or an older camera, so both
+    /// can be seen.
+    fn stabilizer_can_be_turned_off(&self) -> bool {
+        self.body == Body::Dslr && self.scene != Scene::NeonCity
+    }
+
+    /// Moves the picture somewhere new, as a stabilizer left on does when
+    /// the shutter fires.
+    fn fire_stabilizer(&mut self) {
+        if !self.stabilizer {
+            return;
+        }
+        let mut next = || {
+            let random = &mut self.drift_random;
+            *random ^= *random << 13;
+            *random ^= *random >> 17;
+            *random ^= *random << 5;
+            (*random as f32 / u32::MAX as f32 * 2.0 - 1.0) * STABILIZER_DRIFT
+        };
+        self.drift = (next(), next());
+    }
+
+    /// How far the stabilizer moves a picture `height` pixels high, in
+    /// pixels across and down.
+    fn drift_pixels(&self, height: u32) -> (i32, i32) {
+        let pixels = |share: f32| (share * height as f32).round() as i32;
+        (pixels(self.drift.0), pixels(self.drift.1))
+    }
+
     fn time(&self) -> f32 {
         self.started.elapsed().as_secs_f32()
     }
@@ -450,6 +501,7 @@ impl SimulatedCamera {
         self.scene.draw_moving(&mut canvas, time);
         apply_style(&mut rgba, self.style());
         box_blur(&mut rgba, width, height, self.blur(height));
+        shift(&mut rgba, width, height, self.drift_pixels(height));
         rgba
     }
 
@@ -647,6 +699,21 @@ impl Camera for SimulatedCamera {
         Ok(())
     }
 
+    fn turn_off_stabilizer(&mut self, off: bool) -> Result<()> {
+        if self.stabilizer_can_be_turned_off() {
+            // Off, or back to the lens's switch, which is on.
+            self.stabilizer = !off;
+            if off {
+                self.drift = (0.0, 0.0);
+            }
+        }
+        Ok(())
+    }
+
+    fn stabilizer(&self) -> Option<bool> {
+        (self.body == Body::Dslr).then_some(self.stabilizer)
+    }
+
     fn live_view(&mut self) -> Result<Frame> {
         let wait = LIVE_INTERVAL.saturating_sub(self.last_frame.elapsed());
         thread::sleep(wait);
@@ -672,6 +739,7 @@ impl Camera for SimulatedCamera {
             Body::Webcam => WEBCAM_CAPTURE_TIME + LIVE_INTERVAL * u32::from(averaging - 1),
         };
         thread::sleep(wait);
+        self.fire_stabilizer();
         let (width, height) = self.size();
         let time = self.time();
         let mut still = self.capture_still.take();
@@ -968,6 +1036,48 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(camera.lens, LENS_FAR);
+    }
+
+    /// C16: the stabilizer is turned off where the lens allows it, so the
+    /// picture holds still between captures, and left on where it does not,
+    /// so the picture moves a little at each capture. Each picture records
+    /// whether it was on.
+    #[test]
+    fn stabilizer_is_off_where_the_lens_allows() {
+        let mut steady = SimulatedCamera::new(Scene::Tabletop);
+        steady.set(Setting::Resolution, "JPEG Small 2").unwrap();
+        steady.turn_off_stabilizer(true).unwrap();
+        for _ in 0..3 {
+            steady.capture().unwrap();
+            assert_eq!(steady.drift_pixels(1280), (0, 0));
+            assert_eq!(steady.stabilizer(), Some(false));
+        }
+        // Left as the lens's switch has it, it moves the picture.
+        steady.turn_off_stabilizer(false).unwrap();
+        steady.capture().unwrap();
+        assert_eq!(steady.stabilizer(), Some(true));
+
+        let mut drifting = SimulatedCamera::new(Scene::NeonCity);
+        drifting.set(Setting::Resolution, "JPEG Small 2").unwrap();
+        drifting.turn_off_stabilizer(true).unwrap();
+        assert_eq!(drifting.drift_pixels(1280), (0, 0));
+        let most = (STABILIZER_DRIFT * 1280.0).round() as i32;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            drifting.capture().unwrap();
+            let (dx, dy) = drifting.drift_pixels(1280);
+            assert!(dx.abs() <= most && dy.abs() <= most, "{dx}, {dy}");
+            seen.push((dx, dy));
+        }
+        assert!(seen.iter().any(|d| *d != (0, 0)), "{seen:?}");
+        assert!(seen.windows(2).any(|w| w[0] != w[1]), "{seen:?}");
+        assert_eq!(drifting.stabilizer(), Some(true));
+        // The webcam has no stabilizer.
+        let mut webcam = SimulatedCamera::new(Scene::MoonBase);
+        webcam.set(Setting::Resolution, "640x360").unwrap();
+        webcam.capture().unwrap();
+        assert_eq!(webcam.drift_pixels(360), (0, 0));
+        assert_eq!(webcam.stabilizer(), None);
     }
 
     #[test]

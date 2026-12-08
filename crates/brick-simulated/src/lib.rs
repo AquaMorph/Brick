@@ -123,6 +123,26 @@ pub fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: usize) {
     }
 }
 
+/// Moves an RGBA image `dx` pixels right and `dy` pixels down, as a lens
+/// stabilizer moves the picture, repeating the pixels at its edges into the
+/// part uncovered.
+pub fn shift(rgba: &mut [u8], width: u32, height: u32, (dx, dy): (i32, i32)) {
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    let (width, height) = (width as i32, height as i32);
+    let row = width as usize * 4;
+    let source = rgba.to_vec();
+    for (y, line) in rgba.chunks_exact_mut(row).enumerate() {
+        let from = (y as i32 - dy).clamp(0, height - 1) as usize;
+        let from = &source[from * row..][..row];
+        for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let sx = (x as i32 - dx).clamp(0, width - 1) as usize;
+            pixel.copy_from_slice(&from[sx * 4..][..4]);
+        }
+    }
+}
+
 /// Moves each color channel of an RGBA image by a random amount up to
 /// `most` either way, as sensor noise does. `state` holds the random
 /// numbers between calls, so no two pictures get the same noise.
@@ -216,6 +236,19 @@ mod tests {
                 assert_eq!(rgba[i..i + 4], expected, "at {x}, {y}");
             }
         }
+    }
+
+    #[test]
+    fn shift_moves_the_picture() {
+        // A 3 by 2 picture whose red channel numbers its pixels.
+        let mut rgba: Vec<u8> = (0..6).flat_map(|i| [i, 0, 0, 255]).collect();
+        shift(&mut rgba, 3, 2, (1, 1));
+        let red: Vec<u8> = rgba.iter().step_by(4).copied().collect();
+        assert_eq!(red, [0, 0, 1, 0, 0, 1]);
+        let mut rgba: Vec<u8> = (0..6).flat_map(|i| [i, 0, 0, 255]).collect();
+        shift(&mut rgba, 3, 2, (-1, 0));
+        let red: Vec<u8> = rgba.iter().step_by(4).copied().collect();
+        assert_eq!(red, [1, 2, 2, 4, 5, 5]);
     }
 
     #[test]
