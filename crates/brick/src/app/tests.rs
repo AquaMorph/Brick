@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 
 fn control(setting: Setting, choices: &[&str]) -> Control {
@@ -208,13 +210,18 @@ impl crate::camera::Camera for Still {
     }
 
     fn capture(&mut self) -> crate::camera::Result<Capture> {
-        let picture = image::RgbImage::from_pixel(96, 64, image::Rgb([128, 128, 128]));
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut jpeg))
-            .encode_image(&picture)
-            .unwrap();
-        Capture::from_jpeg(jpeg)
+        Capture::from_jpeg(gray_jpeg(96, 64))
     }
+}
+
+/// A gray picture as a JPEG.
+fn gray_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_pixel(width, height, image::Rgb([128, 128, 128]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut jpeg))
+        .encode_image(&picture)
+        .unwrap();
+    jpeg
 }
 
 /// Always finds the one camera, [`Still`].
@@ -230,6 +237,60 @@ impl crate::camera::Backend for StillPort {
 
     fn open(&mut self, _: &str) -> crate::camera::Result<Box<dyn crate::camera::Camera>> {
         Ok(Box::new(Still))
+    }
+}
+
+const RAW: &str = "raw";
+
+/// The RAW file [`Raw`] saves: a CR3 file holding a full size JPEG, as a
+/// Canon RAW file does.
+fn raw_file() -> Vec<u8> {
+    crate::raw::cr3(&gray_jpeg(96, 64), b"sensor data")
+}
+
+/// A camera that saves a RAW file with a smaller JPEG beside it, as a Canon
+/// camera does (C4).
+struct Raw;
+
+impl crate::camera::Camera for Raw {
+    fn controls(&self) -> Vec<Control> {
+        Vec::new()
+    }
+
+    fn settings(&self) -> CameraSettings {
+        CameraSettings::default()
+    }
+
+    fn set(&mut self, _: Setting, _: &str) -> crate::camera::Result<()> {
+        Ok(())
+    }
+
+    fn set_live_view(&mut self, _: bool) -> crate::camera::Result<()> {
+        Ok(())
+    }
+
+    fn live_view(&mut self) -> crate::camera::Result<crate::camera::Frame> {
+        Still.live_view()
+    }
+
+    fn capture(&mut self) -> crate::camera::Result<Capture> {
+        Capture::from_raw("CR3", raw_file(), Some(gray_jpeg(48, 32)))
+    }
+}
+
+/// Always finds the one camera, [`Raw`].
+struct RawPort;
+
+impl crate::camera::Backend for RawPort {
+    fn detect(&mut self) -> Vec<crate::camera::CameraInfo> {
+        vec![crate::camera::CameraInfo {
+            id: RAW.into(),
+            name: "Raw".into(),
+        }]
+    }
+
+    fn open(&mut self, _: &str) -> crate::camera::Result<Box<dyn crate::camera::Camera>> {
+        Ok(Box::new(Raw))
     }
 }
 
@@ -366,6 +427,71 @@ fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
     let low = project.frame_path(take, 1, project::Preview::Low);
     assert_ne!(low, project.frame_path(take, 1, project::Preview::High));
     assert!(low.exists());
+}
+
+/// A camera's RAW file is kept as it came, in its take's `full_res` folder
+/// for a frame and its shot's `tests/full_res` folder for a test shot, and
+/// never the JPEG saved beside it in its place (C4, P4, CT5).
+#[test]
+fn raw_captures_are_kept_in_full_res() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        project::FrameRate::default(),
+    )
+    .unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let shot_dir = project.root().join("0001_SCENE/0001_SHOT");
+
+    let ctx = egui::Context::default();
+    let cameras = Cameras::with_backends(&ctx, Some(RAW.into()), vec![Box::new(RawPort)]);
+    let mut app = BrickApp::with(&ctx, Settings::unsaved(), cameras);
+    app.set_project(project);
+    app.tab = Tab::Animation;
+    wait_for(|| {
+        app.cameras.set_live_view(true);
+        let events = app.cameras.poll();
+        app.camera_events(events);
+        app.cameras.is_connected()
+    });
+
+    app.animation_action(animation::Action::Capture { at: 0 });
+    wait_for(|| {
+        app.release_capture();
+        app.pending.capture.is_some()
+    });
+    wait_for(|| {
+        let events = app.cameras.poll();
+        app.camera_events(events);
+        !app.cameras.is_capturing()
+    });
+    app.finish_capture();
+    assert!(app.errors.is_empty(), "{:?}", app.errors);
+    let full = shot_dir.join("0001_TAKE/frames/full_res/000001.cr3");
+    let project = app.project.as_ref().unwrap();
+    assert_eq!(project.full_path(take, 1), Some(full.clone()));
+    assert!(
+        fs::read(&full).unwrap() == raw_file(),
+        "the frame's full_res file is not the camera's RAW file"
+    );
+
+    app.cinematography_action(cinematography::Action::TestShot);
+    assert!(app.pending.capture.is_some());
+    wait_for(|| {
+        let events = app.cameras.poll();
+        app.camera_events(events);
+        !app.cameras.is_capturing()
+    });
+    app.finish_capture();
+    assert!(app.errors.is_empty(), "{:?}", app.errors);
+    assert!(
+        fs::read(shot_dir.join("tests/full_res/000001.cr3")).unwrap() == raw_file(),
+        "the test shot's full_res file is not the camera's RAW file"
+    );
 }
 
 #[test]
