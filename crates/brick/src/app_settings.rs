@@ -1340,11 +1340,19 @@ fn section_with_default(ui: &mut egui::Ui, title: &str, changed: bool, tooltip: 
 }
 
 /// A setting that is on or off, with a switch at the right. A click
-/// anywhere on the row flips it, and the row lights while hovered.
+/// anywhere on the row flips it, and the row lights while hovered. The
+/// switch slides only when it is flipped, not when the page changes.
 fn switch_row(ui: &mut egui::Ui, title: &str, detail: &str, on: &mut bool) {
     let text_width = ui.available_width() - SETTING_SWITCH.x - SETTING_GAP;
     let text = SettingText::new(ui, title, detail, text_width);
-    let (rect, response) = allocate_setting(ui, &text, Sense::click());
+    let (rect, _) = allocate_setting(ui, &text, Sense::hover());
+    // Named after its setting rather than its place, so a switch that takes
+    // another page's switch's place does not slide from that one's state.
+    let response = ui.interact(
+        rect,
+        egui::Id::unique(("setting-switch", title)),
+        Sense::click(),
+    );
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *on, title));
     if response.clicked() {
