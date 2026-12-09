@@ -35,6 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -47,6 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -61,6 +65,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -91,6 +97,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -111,6 +119,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - name: Read rust-version from Cargo.toml
         id: msrv
@@ -129,6 +139,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@nightly
       - uses: dtolnay/rust-toolchain@stable
@@ -168,6 +180,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -231,6 +245,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -274,6 +290,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2

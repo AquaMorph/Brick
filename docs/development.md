@@ -32,6 +32,14 @@ rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-
 
 ## Getting the Code
 
+Brick's sound effects (C17) are kept in [Git LFS](https://git-lfs.com) (B19), so install it before cloning, for example with `brew install git-lfs`, `apt install git-lfs`, or `winget install GitHub.GitLFS`, and turn it on once for your user:
+
+```sh
+git lfs install
+```
+
+A clone made without it holds small pointer files in place of the sounds; `git lfs pull` fetches them.
+
 ```sh
 git clone https://github.com/AquaMorph/Brick.git
 cd Brick
