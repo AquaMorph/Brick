@@ -190,6 +190,11 @@ fn active_shot(project: &Project) -> Option<(ShotId, ShotKey)> {
 }
 
 impl ShotMedia {
+    /// How loud the shot's audio plays, 1 being as mixed (F36).
+    pub fn set_playback_gain(&mut self, gain: f32) {
+        self.player.set_gain(gain);
+    }
+
     /// Keeps up with the active shot's audio and reference video, and
     /// takes in what finished in the background. Called once a frame.
     pub fn update(&mut self, ctx: &egui::Context, project: &mut Project, errors: &mut Vec<String>) {

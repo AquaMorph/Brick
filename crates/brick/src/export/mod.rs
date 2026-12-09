@@ -131,6 +131,11 @@ impl ExportTab {
         self.preview.read_keys(ctx);
     }
 
+    /// How loud the preview's audio plays, 1 being as mixed (F36).
+    pub fn set_playback_gain(&mut self, gain: f32) {
+        self.preview.set_playback_gain(gain);
+    }
+
     /// Stops the preview playing, for example when another tab is shown.
     pub fn stop(&mut self) {
         self.preview.stop();

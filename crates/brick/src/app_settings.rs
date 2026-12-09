@@ -31,7 +31,7 @@ use crate::project_settings::{
     CARD_MARGIN, card, divider, fps_label, primary, row, secondary, section,
 };
 use crate::script::Estimate;
-use crate::settings::default_project_location;
+use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
 use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
 
@@ -171,6 +171,8 @@ pub enum AppSettingsAction {
         lighting: Box<LightingSettings>,
         /// The Sounds page (F35), boxed as it is large.
         sounds: Box<SoundSettings>,
+        /// How loud the project's audio plays, in percent (F36).
+        playback_volume: u8,
         keymap: Keymap,
     },
     /// Play a sound effect with the sound in a file, or Brick's own with
@@ -235,6 +237,10 @@ pub struct AppSettingsDialog {
     current_sounds: SoundSettings,
     /// The sound effects as edited in the dialog (F35).
     sounds: SoundSettings,
+    /// How loud the project's audio plays when the dialog opened.
+    current_playback_volume: u8,
+    /// How loud the project's audio plays as edited in the dialog (F36).
+    playback_volume: u8,
     /// The system's dialog for choosing a sound effect's sound, while it is
     /// open.
     choosing_sound: Option<(Effect, file_dialog::Pending<PathBuf>)>,
@@ -269,6 +275,7 @@ impl AppSettingsDialog {
         xsheet_titles: Titles,
         lighting: LightingSettings,
         sounds: SoundSettings,
+        playback_volume: u8,
         keymap: Keymap,
     ) -> Self {
         Self {
@@ -297,6 +304,8 @@ impl AppSettingsDialog {
             ports: None,
             current_sounds: sounds.clone(),
             sounds,
+            current_playback_volume: playback_volume,
+            playback_volume,
             choosing_sound: None,
             preview: None,
             current_keymap: keymap.clone(),
@@ -666,11 +675,29 @@ impl AppSettingsDialog {
         });
     }
 
-    /// Whether sound effects are heard at all, and for each, whether it is
-    /// heard and its sound, which can be heard, picked from a file, or
-    /// returned to Brick's own (F35). An effect's settings are kept, grayed
-    /// out, while sound effects are off.
+    /// How loud the project's audio plays (F36), then whether sound effects
+    /// are heard at all, and for each, whether it is heard and its sound,
+    /// which can be heard, picked from a file, or returned to Brick's own
+    /// (F35). An effect's settings are kept, grayed out, while sound effects
+    /// are off.
     fn sounds(&mut self, ui: &mut egui::Ui) {
+        section(ui, &t!("app-settings-playback"));
+        card(ui, |ui| {
+            setting_row(
+                ui,
+                &t!("app-settings-playback-volume"),
+                &t!("app-settings-playback-volume-detail"),
+                VOLUME_WIDTH,
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.playback_volume)
+                            .range(0..=MAX_PLAYBACK_VOLUME)
+                            .suffix("%"),
+                    );
+                },
+            );
+        });
+
         section(ui, &t!("app-settings-sound-effects"));
         card(ui, |ui| {
             switch_row(
@@ -1286,6 +1313,7 @@ impl AppSettingsDialog {
             || self.capture != self.current_capture
             || self.lighting != self.current_lighting
             || self.sounds != self.current_sounds
+            || self.playback_volume != self.current_playback_volume
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -1311,6 +1339,7 @@ impl AppSettingsDialog {
                             xsheet_titles: self.xsheet_titles.clone(),
                             lighting: Box::new(self.lighting.clone()),
                             sounds: Box::new(self.sounds.clone()),
+                            playback_volume: self.playback_volume,
                             keymap: self.keymap.clone(),
                         });
                     }
@@ -1666,6 +1695,7 @@ mod tests {
             Titles::default(),
             LightingSettings::default(),
             SoundSettings::default(),
+            MAX_PLAYBACK_VOLUME,
             Keymap::default(),
         );
         // Nothing is taken until a shortcut is asked for.
@@ -1713,6 +1743,7 @@ mod tests {
             Titles::default(),
             LightingSettings::default(),
             SoundSettings::default(),
+            MAX_PLAYBACK_VOLUME,
             Keymap::default(),
         );
         dialog.start_recording(Command::Loop);
@@ -1782,6 +1813,7 @@ mod tests {
             Titles::default(),
             LightingSettings::default(),
             SoundSettings::default(),
+            MAX_PLAYBACK_VOLUME,
             Keymap::default(),
         );
         dialog.page = Page::Sounds;

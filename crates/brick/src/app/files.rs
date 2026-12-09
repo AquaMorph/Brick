@@ -59,6 +59,7 @@ impl BrickApp {
                     self.settings.xsheet_titles(),
                     self.settings.lighting().clone(),
                     self.settings.sounds().clone(),
+                    self.settings.playback_volume(),
                     self.settings.keymap(),
                 ));
             }

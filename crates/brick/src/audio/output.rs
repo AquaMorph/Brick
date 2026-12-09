@@ -48,6 +48,8 @@ impl Segment {
 struct Playing {
     mix: Mix,
     segment: Segment,
+    /// How loud the whole mix plays, 1 being as mixed (F36).
+    gain: f32,
     /// How far into the segment the next frame written is, in frames at
     /// [`RATE`]. Set from the clock when the output first asks for sound,
     /// so sound that starts late still lines up with the frames.
@@ -77,7 +79,7 @@ impl Playing {
             if let Some(position) = segment.position(at.floor() as i64) {
                 self.mix.add_to(position, &mut sample);
             }
-            let [left, right] = sample.map(|s| s.clamp(-1.0, 1.0));
+            let [left, right] = sample.map(|s| (s * self.gain).clamp(-1.0, 1.0));
             match frame {
                 [mono] => *mono = (left + right) / 2.0,
                 [l, r, rest @ ..] => {
@@ -120,6 +122,8 @@ pub struct Player {
     errors: Receiver<String>,
     error_sender: Sender<String>,
     unavailable: Unavailable,
+    /// How loud everything it plays is, 1 being as mixed (F36).
+    gain: f32,
 }
 
 impl Default for Player {
@@ -139,6 +143,22 @@ impl Player {
             errors,
             error_sender,
             unavailable,
+            gain: 1.0,
+        }
+    }
+
+    /// Sets how loud everything it plays is, 1 being as mixed, heard at
+    /// once in what is playing (F36).
+    pub fn set_gain(&mut self, gain: f32) {
+        let gain = gain.max(0.0);
+        if self.gain == gain {
+            return;
+        }
+        self.gain = gain;
+        if let Ok(mut playing) = self.shared.lock()
+            && let Some(playing) = playing.as_mut()
+        {
+            playing.gain = gain;
         }
     }
 
@@ -161,6 +181,7 @@ impl Player {
             *playing = Some(Playing {
                 mix,
                 segment,
+                gain: self.gain,
                 at: Some(0.0),
             });
         }
@@ -185,6 +206,7 @@ impl Player {
             *playing = Some(Playing {
                 mix,
                 segment,
+                gain: self.gain,
                 at: None,
             });
         }
@@ -471,6 +493,7 @@ mod tests {
         let mut playing = Playing {
             mix: mix.clone(),
             segment: segment(0, u64::from(RATE), false, started),
+            gain: 1.0,
             at: None,
         };
         let mut out = [0.0; 8];
@@ -483,6 +506,7 @@ mod tests {
         let mut playing = Playing {
             mix,
             segment: segment(0, u64::from(RATE), false, Instant::now()),
+            gain: 1.0,
             at: Some(4800.0),
         };
         let mut out = [0.0; 2];
@@ -504,6 +528,7 @@ mod tests {
         let mut playing = Playing {
             mix,
             segment: segment(0, 2, false, Instant::now()),
+            gain: 1.0,
             at: Some(0.0),
         };
         assert!(!playing.done());
@@ -532,10 +557,36 @@ mod tests {
         let mut playing = Playing {
             mix,
             segment: segment(0, 100, false, Instant::now() - Duration::from_secs(5)),
+            gain: 1.0,
             at: Some(0.0),
         };
         let mut out = [0.0; 4];
         playing.fill(&mut out, 2, RATE, Duration::from_millis(100));
         assert!(out[0] > 0.4, "{out:?}");
+    }
+
+    #[test]
+    fn the_player_gain_scales_what_plays() {
+        let mix = Mix {
+            sources: vec![Source {
+                sound: Arc::new(Sound::from_stereo(&[0.5; 200])),
+                offset: 0,
+                gain: 1.0,
+                cut: None,
+            }],
+        };
+        let mut playing = Playing {
+            mix,
+            segment: segment(0, 100, false, Instant::now()),
+            gain: 0.5,
+            at: Some(0.0),
+        };
+        let mut out = [0.0; 4];
+        playing.fill(&mut out, 2, RATE, Duration::ZERO);
+        assert!((out[0] - 0.25).abs() < 1e-3, "{out:?}");
+        // Louder than the output allows is held at its most.
+        playing.gain = 4.0;
+        playing.fill(&mut out, 2, RATE, Duration::ZERO);
+        assert_eq!(out[0], 1.0);
     }
 }

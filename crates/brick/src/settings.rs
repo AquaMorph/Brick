@@ -24,6 +24,10 @@ use crate::ui_scale::UiScale;
 /// How many projects Open Recent and the project picker remember (F5, P2).
 const MAX_RECENT: usize = 10;
 
+/// The loudest the project's audio can be set to play, in percent: as it
+/// is mixed (F36).
+pub const MAX_PLAYBACK_VOLUME: u8 = 100;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentProject {
     pub path: PathBuf,
@@ -135,6 +139,10 @@ struct SettingsFile {
     /// dragged to (AU13, F30).
     #[serde(default = "default_scrub_audio")]
     scrub_audio: bool,
+    /// How loud the project's audio plays, in percent of its mix (F36).
+    /// Sound effects keep their own volume (F35).
+    #[serde(default = "default_playback_volume")]
+    playback_volume: u8,
     /// Whether the last project is opened again at launch (R9, F33).
     #[serde(default = "default_reopen_last_project")]
     reopen_last_project: bool,
@@ -214,6 +222,7 @@ impl Default for SettingsFile {
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
             scrub_audio: default_scrub_audio(),
+            playback_volume: default_playback_volume(),
             reopen_last_project: default_reopen_last_project(),
             remember_window: default_remember_window(),
             capture_delay: 0,
@@ -268,6 +277,10 @@ fn default_keep_awake() -> bool {
 
 fn default_scrub_audio() -> bool {
     true
+}
+
+fn default_playback_volume() -> u8 {
+    MAX_PLAYBACK_VOLUME
 }
 
 fn default_remember_window() -> bool {
@@ -655,6 +668,25 @@ impl Settings {
             return Ok(());
         }
         self.file.scrub_audio = on;
+        self.save()
+    }
+
+    /// How loud the project's audio plays, in percent of its mix (F36).
+    pub fn playback_volume(&self) -> u8 {
+        self.file.playback_volume.min(MAX_PLAYBACK_VOLUME)
+    }
+
+    /// How loud the project's audio plays, 1 being as mixed (F36).
+    pub fn playback_gain(&self) -> f32 {
+        f32::from(self.playback_volume()) / 100.0
+    }
+
+    pub fn set_playback_volume(&mut self, volume: u8) -> project::Result<()> {
+        let volume = volume.min(MAX_PLAYBACK_VOLUME);
+        if self.file.playback_volume == volume {
+            return Ok(());
+        }
+        self.file.playback_volume = volume;
         self.save()
     }
 
@@ -1229,6 +1261,31 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.reopen_last_project());
+    }
+
+    #[test]
+    fn playback_volume_is_full_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.playback_volume(), 100);
+        assert!((settings.playback_gain() - 1.0).abs() < 1e-6);
+
+        settings.set_playback_volume(40).unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(reloaded.playback_volume(), 40);
+        assert!((reloaded.playback_gain() - 0.4).abs() < 1e-6);
+
+        // More than the most offered plays at the most.
+        std::fs::write(&path, "playback_volume = 250\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.playback_volume(), 100);
+
+        // Settings saved before it existed play at full volume.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.playback_volume(), 100);
     }
 
     #[test]

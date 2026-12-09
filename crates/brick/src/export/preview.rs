@@ -129,6 +129,11 @@ pub struct Preview {
 }
 
 impl Preview {
+    /// How loud its audio plays, 1 being as mixed (F36).
+    pub fn set_playback_gain(&mut self, gain: f32) {
+        self.audio.player.set_gain(gain);
+    }
+
     /// Reads the preview's shortcuts (EX11).
     pub fn read_keys(&mut self, ctx: &egui::Context) {
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
