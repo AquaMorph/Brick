@@ -31,6 +31,7 @@ use crate::script_view::{FilmLength, format_length};
 use crate::settings::Settings;
 use crate::theme;
 use crate::ui_scale;
+use crate::window;
 
 mod capture;
 mod files;
@@ -148,6 +149,9 @@ pub struct BrickApp {
     errors: Vec<String>,
     /// The minimum window size last sent to the window (U4, U10).
     min_window_size: Option<egui::Vec2>,
+    /// The size the window was last closed at, in points of the UI scale,
+    /// set again on the first frame (U11).
+    restore_window_size: Option<egui::Vec2>,
     /// Keeps the computer awake while a project is open (F25).
     keep_awake: KeepAwake,
 }
@@ -179,6 +183,12 @@ impl BrickApp {
             None => app.open_last_project(),
         }
         app
+    }
+
+    /// Sets the window to `size`, in points of the UI scale, on the first
+    /// frame (U11).
+    pub fn restore_window_size(&mut self, size: Option<egui::Vec2>) {
+        self.restore_window_size = size;
     }
 
     /// The program with `settings` and `cameras`, and no project open.
@@ -214,6 +224,7 @@ impl BrickApp {
             native_menu: None,
             errors: Vec::new(),
             min_window_size: None,
+            restore_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
         }
     }
@@ -252,6 +263,9 @@ impl eframe::App for BrickApp {
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.theme());
         self.update_min_window_size(&ctx);
+        if let Some(size) = self.restore_window_size.take() {
+            window::restore_size(&ctx, size);
+        }
         self.update_title(&ctx);
         self.poll_copy(&ctx);
         // Nothing may change the open project while it is being copied or
@@ -454,6 +468,16 @@ impl eframe::App for BrickApp {
         for action in actions {
             self.file_action(&ctx, action);
         }
+    }
+
+    /// Only the window's place and size are saved by eframe (U11). The
+    /// rest is in the application settings (P11).
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        window::save(&self.ctx, storage);
     }
 
     fn on_exit(&mut self) {

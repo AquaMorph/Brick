@@ -20,6 +20,8 @@ eframe = { version = "0.38", default-features = false, features = [
     "accesskit",
     "clipboard",
     "default_fonts",
+    # The window opens where it was last closed (U11).
+    "persistence",
     "wayland",
     "wgpu",
     "x11",

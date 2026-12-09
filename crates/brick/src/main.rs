@@ -50,6 +50,7 @@ mod theme;
 mod title_card;
 mod track;
 mod ui_scale;
+mod window;
 #[cfg(test)]
 mod ui_test;
 
@@ -114,7 +115,9 @@ fn run(backends: wgpu::Backends) -> eframe::Result {
         options,
         Box::new(|cc| {
             install(&cc.egui_ctx);
-            Ok(Box::new(app::BrickApp::new(&cc.egui_ctx, open_from_args())))
+            let mut app = app::BrickApp::new(&cc.egui_ctx, open_from_args());
+            app.restore_window_size(cc.storage.and_then(window::saved_size));
+            Ok(Box::new(app))
         }),
     )
 }
