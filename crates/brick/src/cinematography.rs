@@ -401,7 +401,11 @@ impl CinematographyTab {
                 }
             };
             if let Some(frame) = shown {
-                self.overlays(ui.painter(), frame, &guides);
+                // While a capture runs live view is pitch black, with no
+                // guides over it (C18).
+                if !(matches!(pane, Pane::Live) && cameras.is_blacked_out()) {
+                    self.overlays(ui.painter(), frame, &guides);
+                }
                 if matches!(pane, Pane::Live) {
                     theme::live_border(ui.painter(), frame);
                     if let Some(countdown) = &self.countdown {

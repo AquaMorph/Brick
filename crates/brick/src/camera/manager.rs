@@ -83,6 +83,11 @@ pub struct Cameras {
     live_sequence: u64,
     live_frame: Option<Arc<Frame>>,
     live_texture: Option<egui::TextureHandle>,
+    /// Whether live view is shown black while a capture runs (C18).
+    black_while_capturing: bool,
+    /// The black shown in live view's place while a capture runs, the size
+    /// of live view (C18).
+    black_texture: Option<egui::TextureHandle>,
 }
 
 impl Cameras {
@@ -141,6 +146,8 @@ impl Cameras {
             live_sequence: 0,
             live_frame: None,
             live_texture: None,
+            black_while_capturing: true,
+            black_texture: None,
         }
     }
 
@@ -270,6 +277,16 @@ impl Cameras {
         }
     }
 
+    /// Shows live view black while a capture runs, or as it is (C18, F37).
+    pub fn set_black_while_capturing(&mut self, on: bool) {
+        self.black_while_capturing = on;
+    }
+
+    /// Whether live view is shown black for the running capture (C18).
+    pub fn is_blacked_out(&self) -> bool {
+        self.black_while_capturing && self.capturing
+    }
+
     /// Starts a capture unless one is already running. Returns whether it
     /// started. With `preview`, a low resolution preview of the capture is
     /// made from live view (P14).
@@ -305,7 +322,9 @@ impl Cameras {
         events
     }
 
-    /// The newest live view frame as a texture.
+    /// The newest live view frame as a texture, or black the same size
+    /// while a capture runs and live view is blacked out (C18). Live view
+    /// keeps arriving meanwhile, so the newest frame shows once it is done.
     pub fn live_texture(&mut self, ctx: &egui::Context) -> Option<&egui::TextureHandle> {
         let worker = self.connected_worker()?;
         if let Some((sequence, frame)) = worker.live_frame(self.live_sequence) {
@@ -321,7 +340,20 @@ impl Cameras {
                 }
             }
         }
-        self.live_texture.as_ref()
+        if !self.is_blacked_out() {
+            return self.live_texture.as_ref();
+        }
+        let size = self.live_texture.as_ref()?.resolution();
+        if self
+            .black_texture
+            .as_ref()
+            .is_none_or(|t| t.resolution() != size)
+        {
+            let image = egui::ColorImage::filled(size, egui::Color32::BLACK);
+            self.black_texture =
+                Some(ctx.load_texture("live_view_black", image, egui::TextureOptions::LINEAR));
+        }
+        self.black_texture.as_ref()
     }
 
     /// The newest live view frame shown by [`Cameras::live_texture`].
@@ -499,6 +531,7 @@ impl Cameras {
         self.live_sequence = 0;
         self.live_frame = None;
         self.live_texture = None;
+        self.black_texture = None;
     }
 }
 
@@ -761,6 +794,39 @@ mod tests {
         let _plug = plug_in(&port);
         cameras.retry_at = Some(Instant::now());
         poll_until(&mut cameras, |c, _| c.is_connected());
+    }
+
+    /// C18: while a capture runs live view is black, the size live view
+    /// is, unless Settings shows it as it is (F37).
+    #[test]
+    fn live_view_is_black_while_capturing() {
+        let ctx = egui::Context::default();
+        let (mut cameras, port) = cameras();
+        let plug = plug_in(&port);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        cameras.set_live_view(true);
+        plug.let_through();
+        let deadline = Instant::now() + WAIT;
+        let live = loop {
+            cameras.poll();
+            if let Some(texture) = cameras.live_texture(&ctx) {
+                break texture.clone();
+            }
+            assert!(Instant::now() < deadline, "timed out");
+            thread::sleep(Duration::from_millis(1));
+        };
+        assert!(!cameras.is_blacked_out());
+
+        assert!(cameras.capture(false));
+        assert!(cameras.is_blacked_out());
+        let black = cameras.live_texture(&ctx).unwrap().clone();
+        assert_ne!(black.id(), live.id());
+        assert_eq!(black.resolution(), live.resolution());
+
+        cameras.set_black_while_capturing(false);
+        assert!(!cameras.is_blacked_out());
+        assert_eq!(cameras.live_texture(&ctx).unwrap().id(), live.id());
+        drop(plug);
     }
 
     /// C16: the stabilizer is turned off as the setting asks when the camera

@@ -160,6 +160,9 @@ struct SettingsFile {
     /// Whether a DSLR shows live view on its own screen too (C15, F28).
     #[serde(default)]
     camera_screen: bool,
+    /// Whether live view is shown black while a capture runs (C18, F37).
+    #[serde(default = "default_black_while_capturing")]
+    black_while_capturing: bool,
     /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
     #[serde(default = "default_turn_off_stabilizer")]
     turn_off_stabilizer: bool,
@@ -228,6 +231,7 @@ impl Default for SettingsFile {
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
+            black_while_capturing: default_black_while_capturing(),
             turn_off_stabilizer: default_turn_off_stabilizer(),
             stabilizer_warning: default_stabilizer_warning(),
             estimate: Estimate::default(),
@@ -281,6 +285,10 @@ fn default_scrub_audio() -> bool {
 
 fn default_playback_volume() -> u8 {
     MAX_PLAYBACK_VOLUME
+}
+
+fn default_black_while_capturing() -> bool {
+    true
 }
 
 fn default_remember_window() -> bool {
@@ -757,6 +765,19 @@ impl Settings {
             return Ok(());
         }
         self.file.camera_screen = on;
+        self.save()
+    }
+
+    /// Whether live view is shown black while a capture runs (C18, F37).
+    pub fn black_while_capturing(&self) -> bool {
+        self.file.black_while_capturing
+    }
+
+    pub fn set_black_while_capturing(&mut self, on: bool) -> project::Result<()> {
+        if self.file.black_while_capturing == on {
+            return Ok(());
+        }
+        self.file.black_while_capturing = on;
         self.save()
     }
 
@@ -1359,6 +1380,23 @@ mod tests {
         settings.set_camera_screen(false).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(!reloaded.camera_screen());
+    }
+
+    #[test]
+    fn black_while_capturing_is_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.black_while_capturing());
+
+        settings.set_black_while_capturing(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.black_while_capturing());
+
+        // Settings saved before it existed keep it on.
+        std::fs::write(&path, "camera_screen = true\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.black_while_capturing());
     }
 
     #[test]

@@ -166,8 +166,11 @@ impl AnimationTab {
         let point = self.capture_point(frames.len());
         let mut parts = Vec::new();
 
+        // While a capture runs live view is pitch black, with nothing over
+        // it that could light the set (C18).
+        let blacked_out = cameras.is_blacked_out();
         let previous = point.checked_sub(1).map(|i| (i, frames[i]));
-        let difference = self.overlay_on && self.overlay == Overlay::Difference;
+        let difference = self.overlay_on && self.overlay == Overlay::Difference && !blacked_out;
         match (difference, previous, cameras.live_frame()) {
             (true, Some((index, number)), Some(live)) => {
                 let path = project.frame_path(take, number, Preview::Low);
@@ -203,7 +206,7 @@ impl AnimationTab {
         }
 
         let painter = ui.painter();
-        if self.overlay_on && self.overlay == Overlay::Onion {
+        if self.overlay_on && self.overlay == Overlay::Onion && !blacked_out {
             // The oldest first, so the newest is drawn on top.
             for (age, number) in self.onion_skins(frames).iter().rev().enumerate().rev() {
                 let key = FrameKey::play(*number, Preview::Low);
@@ -217,7 +220,9 @@ impl AnimationTab {
             }
         }
 
-        self.paint_guides(painter, frame, uv, Some(texture.id()), project);
+        if !blacked_out {
+            self.paint_guides(painter, frame, uv, Some(texture.id()), project);
+        }
         theme::live_border(painter, frame);
         if let Some(countdown) = &self.countdown {
             countdown.paint(painter, frame);

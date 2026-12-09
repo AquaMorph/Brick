@@ -127,13 +127,15 @@ struct Recording {
     down: Vec<Key>,
 }
 
-/// The settings on the Capture page (F26-F28, F32).
+/// The settings on the Capture page (F26-F28, F32, F37).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaptureSettings {
     /// The seconds a capture counts down before it is taken (F26).
     pub delay: u8,
     /// The frames a webcam averages for each capture by default (F27).
     pub frame_averaging: u16,
+    /// Whether live view is shown black while a capture runs (C18, F37).
+    pub black_while_capturing: bool,
     /// Whether a DSLR shows live view on its own screen too (F28).
     pub camera_screen: bool,
     /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
@@ -156,7 +158,7 @@ pub enum AppSettingsAction {
     /// estimate assumptions (F23), the default X-sheet column titles (F29),
     /// whether frames are heard while scrubbing audio (F30), whether the
     /// window opens where it was last closed (F34), and the Capture page
-    /// (F26-F28, F32).
+    /// (F26-F28, F32, F37).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
@@ -607,9 +609,10 @@ impl AppSettingsDialog {
         card(ui, |ui| self.xsheet_title_rows(ui));
     }
 
-    /// The capture delay, the frames a webcam averages for each capture by
-    /// default, whether a DSLR's screen shows live view, and what is done
-    /// about its lens stabilizer (F26-F28, F32). Each setting is a row with
+    /// The capture delay, whether live view is black while capturing, the
+    /// frames a webcam averages for each capture by default, whether a
+    /// DSLR's screen shows live view, and what is done about its lens
+    /// stabilizer (F26-F28, F32, F37). Each setting is a row with
     /// its name and what it does at the left and its control at the right.
     fn capture(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-countdown"));
@@ -629,6 +632,16 @@ impl AppSettingsDialog {
                     )
                     .on_hover_text(t!("app-settings-capture-delay-tooltip"));
                 },
+            );
+        });
+
+        section(ui, &t!("app-settings-live-view"));
+        card(ui, |ui| {
+            switch_row(
+                ui,
+                &t!("app-settings-black-while-capturing"),
+                &t!("app-settings-black-while-capturing-detail"),
+                &mut self.capture.black_while_capturing,
             );
         });
 
@@ -1687,6 +1700,7 @@ mod tests {
             CaptureSettings {
                 delay: 0,
                 frame_averaging: 1,
+                black_while_capturing: true,
                 camera_screen: false,
                 turn_off_stabilizer: true,
                 stabilizer_warning: true,
@@ -1735,6 +1749,7 @@ mod tests {
             CaptureSettings {
                 delay: 0,
                 frame_averaging: 1,
+                black_while_capturing: true,
                 camera_screen: false,
                 turn_off_stabilizer: true,
                 stabilizer_warning: true,
@@ -1805,6 +1820,7 @@ mod tests {
             CaptureSettings {
                 delay: 0,
                 frame_averaging: 1,
+                black_while_capturing: true,
                 camera_screen: false,
                 turn_off_stabilizer: true,
                 stabilizer_warning: true,

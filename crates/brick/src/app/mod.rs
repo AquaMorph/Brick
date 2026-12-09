@@ -293,6 +293,8 @@ impl eframe::App for BrickApp {
         self.cameras
             .set_camera_screen(self.settings.camera_screen());
         self.cameras
+            .set_black_while_capturing(self.settings.black_while_capturing());
+        self.cameras
             .set_turn_off_stabilizer(self.settings.turn_off_stabilizer());
         // Only the Cinematography tab previews the depth of field (CT17).
         self.cameras.set_depth_of_field_preview(
@@ -592,6 +594,10 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_remember_window(remember_window))
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
+                    .and_then(|()| {
+                        self.settings
+                            .set_black_while_capturing(capture.black_while_capturing)
+                    })
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
                     .and_then(|()| {
                         self.settings
