@@ -3,10 +3,7 @@
 
 use super::*;
 
-/// Audio file extensions offered when adding audio (AU2).
-pub(super) const AUDIO_EXTENSIONS: [&str; 12] = [
-    "wav", "wave", "mp3", "flac", "ogg", "oga", "m4a", "aac", "aif", "aiff", "aifc", "caf",
-];
+pub(super) use crate::audio::EXTENSIONS as AUDIO_EXTENSIONS;
 
 /// Video file extensions offered for a reference video (AU4).
 pub(super) const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "mov", "m4v"];

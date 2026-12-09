@@ -4,8 +4,8 @@
 //! whether the window opens where it was last closed (F34),
 //! whether the computer is kept awake (F25), the assumptions
 //! behind script length estimates (F23), the default X-sheet column titles
-//! (F29), the capture page (F26-F28), the lights (F31), and the keyboard
-//! shortcuts (K3).
+//! (F29), the capture page (F26-F28), the sound effects (F35), the lights
+//! (F31), and the keyboard shortcuts (K3).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -17,6 +17,7 @@ use eframe::egui::{
 };
 
 use crate::animation::column_title;
+use crate::audio;
 use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::{SEGMENT_HEIGHT, ToolButton, paint_switch, segmented};
 use crate::countdown::MAX_DELAY;
@@ -31,6 +32,7 @@ use crate::project_settings::{
 };
 use crate::script::Estimate;
 use crate::settings::default_project_location;
+use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
 
 /// Width of the list of pages at the left of the dialog.
@@ -63,6 +65,10 @@ const NUMBER_WIDTH: f32 = 72.0;
 const FRAME_RATE_WIDTH: f32 = 120.0;
 /// Width of an X-sheet column title's field.
 const TITLE_WIDTH: f32 = 200.0;
+/// Width of the sound effects' volume field.
+const VOLUME_WIDTH: f32 = 80.0;
+/// Width of each button beside a sound effect's sound.
+const SOUND_BUTTON_WIDTH: f32 = 80.0;
 /// Width of each number in the frames averaged control.
 const AVERAGING_SEGMENT: f32 = 44.0;
 /// Height of a shortcut chip.
@@ -83,6 +89,8 @@ enum Page {
     /// The capture delay, the frames a webcam averages, and whether a DSLR's
     /// screen shows live view (F26-F28).
     Capture,
+    /// The sound effects (F35).
+    Sounds,
     /// The Home Assistant server and the DMX output (F31).
     Lighting,
     /// The keyboard shortcuts (K3).
@@ -90,9 +98,10 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 4] = [
+    const ALL: [Page; 5] = [
         Page::General,
         Page::Capture,
+        Page::Sounds,
         Page::Lighting,
         Page::Shortcuts,
     ];
@@ -101,6 +110,7 @@ impl Page {
         match self {
             Page::General => t!("app-settings-general"),
             Page::Capture => t!("app-settings-capture"),
+            Page::Sounds => t!("app-settings-sounds"),
             Page::Lighting => t!("app-settings-lighting"),
             Page::Shortcuts => t!("app-settings-shortcuts"),
         }
@@ -159,8 +169,13 @@ pub enum AppSettingsAction {
         xsheet_titles: Titles,
         /// The Lighting page (F31), boxed as it is large.
         lighting: Box<LightingSettings>,
+        /// The Sounds page (F35), boxed as it is large.
+        sounds: Box<SoundSettings>,
         keymap: Keymap,
     },
+    /// Play a sound effect with the sound in a file, or Brick's own with
+    /// `None`, at a gain, to hear it before saving (F35).
+    Preview(Effect, Option<PathBuf>, f32),
     Cancel,
 }
 
@@ -216,6 +231,15 @@ pub struct AppSettingsDialog {
     server_test: Option<ServerTest>,
     /// The serial ports found, once the USB interface is picked (F31).
     ports: Option<Vec<SerialPort>>,
+    /// The sound effects when the dialog opened.
+    current_sounds: SoundSettings,
+    /// The sound effects as edited in the dialog (F35).
+    sounds: SoundSettings,
+    /// The system's dialog for choosing a sound effect's sound, while it is
+    /// open.
+    choosing_sound: Option<(Effect, file_dialog::Pending<PathBuf>)>,
+    /// The sound effect asked to be heard this frame.
+    preview: Option<(Effect, Option<PathBuf>)>,
     /// The keyboard shortcuts when the dialog opened.
     current_keymap: Keymap,
     /// The keyboard shortcuts as edited in the dialog (K3).
@@ -244,6 +268,7 @@ impl AppSettingsDialog {
         estimate: Estimate,
         xsheet_titles: Titles,
         lighting: LightingSettings,
+        sounds: SoundSettings,
         keymap: Keymap,
     ) -> Self {
         Self {
@@ -270,6 +295,10 @@ impl AppSettingsDialog {
             lighting,
             server_test: None,
             ports: None,
+            current_sounds: sounds.clone(),
+            sounds,
+            choosing_sound: None,
+            preview: None,
             current_keymap: keymap.clone(),
             keymap,
             page: Page::General,
@@ -377,6 +406,16 @@ impl AppSettingsDialog {
         if let Some(folder) = file_dialog::take(&mut self.browsing) {
             self.location = folder.display().to_string();
         }
+        if let Some((effect, pending)) = &mut self.choosing_sound
+            && let Some(answer) = pending.poll()
+        {
+            if let Some(file) = answer {
+                self.sounds.effect_mut(*effect).file = Some(file.clone());
+                // Heard as it is picked.
+                self.preview = Some((*effect, Some(file)));
+            }
+            self.choosing_sound = None;
+        }
         self.record(ctx);
         if let Some(ServerTest::Running(answer)) = &self.server_test {
             match answer.try_recv() {
@@ -420,6 +459,7 @@ impl AppSettingsDialog {
                                 match self.page {
                                     Page::General => self.general(ui),
                                     Page::Capture => self.capture(ui),
+                                    Page::Sounds => self.sounds(ui),
                                     Page::Lighting => self.lighting(ui),
                                     Page::Shortcuts => self.shortcuts(ui),
                                 }
@@ -439,6 +479,11 @@ impl AppSettingsDialog {
             });
         if action.is_none() && modal.should_close() {
             action = Some(AppSettingsAction::Cancel);
+        }
+        if action.is_none()
+            && let Some((effect, file)) = self.preview.take()
+        {
+            action = Some(AppSettingsAction::Preview(effect, file, self.sounds.gain()));
         }
         action
     }
@@ -618,6 +663,105 @@ impl AppSettingsDialog {
                 &t!("app-settings-stabilizer-warning-detail"),
                 &mut self.capture.stabilizer_warning,
             );
+        });
+    }
+
+    /// Whether sound effects are heard at all, and for each, whether it is
+    /// heard and its sound, which can be heard, picked from a file, or
+    /// returned to Brick's own (F35). An effect's settings are kept, grayed
+    /// out, while sound effects are off.
+    fn sounds(&mut self, ui: &mut egui::Ui) {
+        section(ui, &t!("app-settings-sound-effects"));
+        card(ui, |ui| {
+            switch_row(
+                ui,
+                &t!("app-settings-sounds-enabled"),
+                &t!("app-settings-sounds-enabled-detail"),
+                &mut self.sounds.enabled,
+            );
+            let enabled = self.sounds.enabled;
+            divider(ui);
+            ui.add_enabled_ui(enabled, |ui| {
+                setting_row(
+                    ui,
+                    &t!("app-settings-sounds-volume"),
+                    &t!("app-settings-sounds-volume-detail"),
+                    VOLUME_WIDTH,
+                    |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut self.sounds.volume)
+                                .range(0..=MAX_VOLUME)
+                                .suffix("%"),
+                        );
+                    },
+                );
+            });
+            for effect in Effect::ALL {
+                divider(ui);
+                ui.add_enabled_ui(enabled, |ui| self.sound_row(ui, effect));
+            }
+        });
+    }
+
+    /// A sound effect in one row: its name, the file picked (nothing for
+    /// Brick's own), actions to hear it, pick another file, and return to
+    /// Brick's own, and a switch for whether it is heard (F35).
+    fn sound_row(&mut self, ui: &mut egui::Ui, effect: Effect) {
+        let file = self.sounds.effect(effect).file.clone();
+        let detail = match &file {
+            // The folder is where Browse opens.
+            Some(file) => file.file_name().map_or_else(
+                || file.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            // Brick's own sound, the default, says nothing.
+            None => String::new(),
+        };
+        let gap = ui.spacing().item_spacing.x;
+        let width = 3.0 * SOUND_BUTTON_WIDTH + 3.0 * gap + SETTING_GAP + SETTING_SWITCH.x;
+        let choosing = self.choosing_sound.is_some();
+        let title = effect.title();
+        setting_row(ui, &title, &detail, width, |ui| {
+            // Laid out from the right.
+            let on = &mut self.sounds.effect_mut(effect).enabled;
+            switch(ui, &title, on).on_hover_text(effect.detail());
+            ui.add_space(SETTING_GAP - gap);
+            let on = *on;
+            ui.add_enabled_ui(on, |ui| {
+                let size = Vec2::new(SOUND_BUTTON_WIDTH, SEGMENT_HEIGHT);
+                let reset = egui::Button::new(t!("app-settings-reset")).min_size(size);
+                if ui
+                    .add_enabled(file.is_some(), reset)
+                    .on_hover_text(t!("app-settings-sound-reset-tooltip"))
+                    .clicked()
+                {
+                    self.sounds.effect_mut(effect).file = None;
+                }
+                let choose = egui::Button::new(t!("dialog-browse")).min_size(size);
+                if ui
+                    .add_enabled(!choosing, choose)
+                    .on_hover_text(t!("app-settings-sound-choose-tooltip"))
+                    .clicked()
+                {
+                    let mut picker = rfd::AsyncFileDialog::new()
+                        .set_title(t!("app-settings-sound-choose", effect = effect.title()))
+                        .add_filter(t!("audio-files"), &audio::EXTENSIONS);
+                    if let Some(folder) = file.as_deref().and_then(Path::parent)
+                        && folder.is_dir()
+                    {
+                        picker = picker.set_directory(folder);
+                    }
+                    self.choosing_sound = Some((effect, file_dialog::pick_file(ui.ctx(), picker)));
+                }
+                let play = egui::Button::new(t!("app-settings-sound-preview")).min_size(size);
+                if ui
+                    .add(play)
+                    .on_hover_text(t!("app-settings-sound-preview-tooltip"))
+                    .clicked()
+                {
+                    self.preview = Some((effect, file.clone()));
+                }
+            });
         });
     }
 
@@ -1141,6 +1285,7 @@ impl AppSettingsDialog {
             || self.remember_window != self.current_remember_window
             || self.capture != self.current_capture
             || self.lighting != self.current_lighting
+            || self.sounds != self.current_sounds
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -1165,6 +1310,7 @@ impl AppSettingsDialog {
                             estimate: self.estimate,
                             xsheet_titles: self.xsheet_titles.clone(),
                             lighting: Box::new(self.lighting.clone()),
+                            sounds: Box::new(self.sounds.clone()),
                             keymap: self.keymap.clone(),
                         });
                     }
@@ -1418,6 +1564,24 @@ fn switch_row(ui: &mut egui::Ui, title: &str, detail: &str, on: &mut bool) {
     response.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
+/// A switch alone, named `title`, for a row with other controls too.
+fn switch(ui: &mut egui::Ui, title: &str, on: &mut bool) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(SETTING_SWITCH, Sense::hover());
+    // Named after its setting, as in `switch_row`.
+    let response = ui.interact(
+        rect,
+        egui::Id::unique(("setting-switch", title)),
+        Sense::click(),
+    );
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *on, title));
+    if response.clicked() {
+        *on = !*on;
+    }
+    paint_switch(ui, rect, response.id, *on, response.hovered());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A note under a group of settings.
 fn explanation(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
@@ -1501,6 +1665,7 @@ mod tests {
             Estimate::default(),
             Titles::default(),
             LightingSettings::default(),
+            SoundSettings::default(),
             Keymap::default(),
         );
         // Nothing is taken until a shortcut is asked for.
@@ -1547,6 +1712,7 @@ mod tests {
             Estimate::default(),
             Titles::default(),
             LightingSettings::default(),
+            SoundSettings::default(),
             Keymap::default(),
         );
         dialog.start_recording(Command::Loop);
@@ -1594,6 +1760,56 @@ mod tests {
             dialog.keymap.get(Command::HighRes),
             [Shortcut::key(Key::H), three]
         );
+    }
+
+    #[test]
+    fn each_sound_effect_has_a_switch_of_its_own() {
+        let mut dialog = AppSettingsDialog::new(
+            None,
+            FrameRate::default(),
+            true,
+            true,
+            true,
+            true,
+            CaptureSettings {
+                delay: 0,
+                frame_averaging: 1,
+                camera_screen: false,
+                turn_off_stabilizer: true,
+                stabilizer_warning: true,
+            },
+            Estimate::default(),
+            Titles::default(),
+            LightingSettings::default(),
+            SoundSettings::default(),
+            Keymap::default(),
+        );
+        dialog.page = Page::Sounds;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 1000.0))),
+            ..Default::default()
+        };
+        // The first pass lays the modal out.
+        let mut first = ctx.run_ui(input(), |ui| {
+            dialog.show(ui.ctx());
+        });
+        first.textures_delta.clear();
+        let mut output = ctx.run_ui(input(), |ui| {
+            dialog.show(ui.ctx());
+        });
+        output.textures_delta.clear();
+        let drawn = crate::ui_test::drawn(&ctx, &output);
+        let switches: Vec<_> = drawn.iter().filter(|d| d.on.is_some()).collect();
+        let names: Vec<&str> = switches.iter().map(|d| d.name.as_str()).collect();
+        for effect in Effect::ALL {
+            assert!(names.contains(&effect.title().as_str()), "{names:?}");
+        }
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), names.len(), "{names:?}");
     }
 
     #[test]

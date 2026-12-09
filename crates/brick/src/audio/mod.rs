@@ -10,8 +10,14 @@ use std::time::Duration;
 
 #[cfg(test)]
 pub(crate) use decode::tests::wav;
-pub use decode::{decode, decode_video};
-pub use output::{Player, Segment};
+pub use decode::{decode, decode_bytes, decode_video};
+pub use output::{Player, Segment, Unavailable};
+
+/// Audio file extensions offered when adding audio (AU2) or picking a sound
+/// effect (F35).
+pub const EXTENSIONS: [&str; 12] = [
+    "wav", "wave", "mp3", "flac", "ogg", "oga", "m4a", "aac", "aif", "aiff", "aifc", "caf",
+];
 
 /// The sample rate every sound is decoded to, mixed at, and played at.
 pub const RATE: u32 = 48_000;

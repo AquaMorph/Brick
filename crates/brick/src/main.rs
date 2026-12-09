@@ -45,6 +45,7 @@ mod scopes;
 mod script;
 mod script_view;
 mod settings;
+mod sound_effects;
 mod take_preview;
 mod theme;
 mod title_card;

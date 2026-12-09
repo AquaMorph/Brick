@@ -58,6 +58,7 @@ impl BrickApp {
                     self.settings.estimate(),
                     self.settings.xsheet_titles(),
                     self.settings.lighting().clone(),
+                    self.settings.sounds().clone(),
                     self.settings.keymap(),
                 ));
             }

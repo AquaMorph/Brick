@@ -120,6 +120,7 @@ impl BrickApp {
                     && self.cameras.capture(false)
                 {
                     self.pending.capture = Some(CaptureTarget::Test(key));
+                    self.sound_effects.play(Effect::CaptureStart);
                 }
             }
             cinematography::Action::Focus(drive) => {
@@ -210,6 +211,7 @@ impl BrickApp {
                 take: held.take,
                 at: held.at,
             });
+            self.sound_effects.play(Effect::CaptureStart);
         }
     }
 
@@ -228,13 +230,19 @@ impl BrickApp {
                     capture,
                     settings,
                     ..
-                }) => self.save_test_shot(key, capture, *settings),
+                }) => {
+                    self.sound_effects.play(Effect::CaptureDone);
+                    self.save_test_shot(key, capture, *settings);
+                }
                 Some(Answer::Capture {
                     target: CaptureTarget::Frame { shot, take, at },
                     capture,
                     preview,
                     ..
-                }) => self.save_frame(shot, take, at, capture, preview),
+                }) => {
+                    self.sound_effects.play(Effect::CaptureDone);
+                    self.save_frame(shot, take, at, capture, preview);
+                }
                 Some(Answer::StabilizerOn) => {
                     let warning = t!("warning-stabilizer-on");
                     if self.settings.stabilizer_warning() && !self.errors.contains(&warning) {

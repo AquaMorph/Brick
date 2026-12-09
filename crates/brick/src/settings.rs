@@ -17,6 +17,7 @@ use crate::lighting::{self, LightingSettings};
 use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::Scope;
 use crate::script::Estimate;
+use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
 
@@ -170,6 +171,10 @@ struct SettingsFile {
     /// through (F31). A TOML table.
     #[serde(default)]
     lighting: LightingSettings,
+    /// Whether the sound effects are heard and the sound each plays (C17,
+    /// F35). A TOML table.
+    #[serde(default)]
+    sounds: SoundSettings,
     /// The keyboard shortcuts of the commands the user changed, by command
     /// (K3). A TOML table.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -219,6 +224,7 @@ impl Default for SettingsFile {
             estimate: Estimate::default(),
             xsheet_titles: Titles::default(),
             lighting: LightingSettings::default(),
+            sounds: SoundSettings::default(),
             shortcuts: BTreeMap::new(),
         }
     }
@@ -571,6 +577,20 @@ impl Settings {
             return Ok(());
         }
         self.file.lighting = lighting;
+        self.save()
+    }
+
+    /// Whether the sound effects are heard and the sound each plays (C17,
+    /// F35).
+    pub fn sounds(&self) -> &SoundSettings {
+        &self.file.sounds
+    }
+
+    pub fn set_sounds(&mut self, sounds: SoundSettings) -> project::Result<()> {
+        if self.file.sounds == sounds {
+            return Ok(());
+        }
+        self.file.sounds = sounds;
         self.save()
     }
 
@@ -1209,6 +1229,29 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.reopen_last_project());
+    }
+
+    #[test]
+    fn sounds_are_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(*settings.sounds(), SoundSettings::default());
+
+        let mut sounds = SoundSettings::default();
+        sounds.capture_start.enabled = false;
+        sounds.capture_done.file = Some(dir.path().join("done.wav"));
+        settings.set_sounds(sounds.clone()).unwrap();
+        // Saved along with the other tables.
+        settings.set_keep_awake(false).unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(*reloaded.sounds(), sounds);
+
+        // Settings saved before they existed hear Brick's own sounds.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(*reloaded.sounds(), SoundSettings::default());
     }
 
     #[test]

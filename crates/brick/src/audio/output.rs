@@ -55,6 +55,11 @@ struct Playing {
 }
 
 impl Playing {
+    /// Whether all of a segment that does not loop has been written out.
+    fn done(&self) -> bool {
+        !self.segment.looping && self.at.is_some_and(|at| at >= self.segment.len as f64)
+    }
+
     /// Fills `out`, `channels` samples a frame at `rate`, with what plays
     /// next, heard `latency` after now.
     fn fill(&mut self, out: &mut [f32], channels: usize, rate: u32, latency: Duration) {
@@ -103,6 +108,10 @@ fn fill(shared: &Shared, out: &mut [f32], channels: usize, rate: u32, latency: D
     }
 }
 
+/// Says why the output cannot play, from the output's own error, ready to
+/// show (U5).
+pub type Unavailable = fn(String) -> String;
+
 /// Plays a shot's audio on the default output (AU8).
 pub struct Player {
     shared: Shared,
@@ -110,21 +119,62 @@ pub struct Player {
     open: Option<Sender<bool>>,
     errors: Receiver<String>,
     error_sender: Sender<String>,
+    unavailable: Unavailable,
 }
 
 impl Default for Player {
     fn default() -> Self {
+        Self::new(|error| t!("audio-output-unavailable", error = error))
+    }
+}
+
+impl Player {
+    /// A player whose errors say what could not be played with
+    /// `unavailable`.
+    pub fn new(unavailable: Unavailable) -> Self {
         let (error_sender, errors) = mpsc::channel();
         Self {
             shared: Arc::default(),
             open: None,
             errors,
             error_sender,
+            unavailable,
         }
     }
-}
 
-impl Player {
+    /// Plays all of `mix` once, from its start as soon as the output is
+    /// open rather than from where a clock is by then, in place of anything
+    /// playing. A sound effect is heard whole however long the output takes
+    /// to open (C17).
+    pub fn play_whole(&mut self, mix: Mix) {
+        let segment = Segment {
+            from: 0,
+            len: mix.end(),
+            looping: false,
+            started: Instant::now(),
+        };
+        if mix.is_empty() {
+            self.stop();
+            return;
+        }
+        if let Ok(mut playing) = self.shared.lock() {
+            *playing = Some(Playing {
+                mix,
+                segment,
+                at: Some(0.0),
+            });
+        }
+        self.ask(true);
+    }
+
+    /// Whether what [`Player::play_whole`] played has been written out
+    /// whole, or nothing plays. Looping playback never finishes.
+    pub fn finished(&self) -> bool {
+        self.shared
+            .lock()
+            .map_or(true, |playing| playing.as_ref().is_none_or(Playing::done))
+    }
+
     /// Plays `segment` of `mix`, in place of anything playing.
     pub fn play(&mut self, mix: Mix, segment: Segment) {
         if mix.is_empty() {
@@ -165,7 +215,8 @@ impl Player {
             let (sender, asked) = mpsc::channel();
             let shared = self.shared.clone();
             let errors = self.error_sender.clone();
-            thread::spawn(move || run(&asked, &shared, &errors));
+            let unavailable = self.unavailable;
+            thread::spawn(move || run(&asked, &shared, &errors, unavailable));
             sender
         });
         // The thread only ends when the player is dropped.
@@ -180,7 +231,7 @@ impl Drop for Player {
 }
 
 /// Opens and closes the output as asked, until the player is dropped.
-fn run(asked: &Receiver<bool>, shared: &Shared, errors: &Sender<String>) {
+fn run(asked: &Receiver<bool>, shared: &Shared, errors: &Sender<String>, unavailable: Unavailable) {
     let mut output = None;
     while let Ok(open) = asked.recv() {
         // Only the latest wish counts.
@@ -188,7 +239,7 @@ fn run(asked: &Receiver<bool>, shared: &Shared, errors: &Sender<String>) {
         if !open {
             output = None;
         } else if output.is_none() {
-            match backend::Output::open(shared.clone(), errors.clone()) {
+            match backend::Output::open(shared.clone(), errors.clone(), unavailable) {
                 Ok(opened) => output = Some(opened),
                 Err(e) => {
                     let _ = errors.send(e);
@@ -208,7 +259,7 @@ mod backend {
     use futures_executor::block_on;
     use pulseaudio::{AsPlaybackSource, protocol};
 
-    use super::{RATE, Shared, fill};
+    use super::{RATE, Shared, Unavailable, fill};
 
     /// How much sound the server is asked to keep ready, which is about how
     /// long it takes to be heard.
@@ -226,9 +277,12 @@ mod backend {
     }
 
     impl Output {
-        pub(super) fn open(shared: Shared, _errors: Sender<String>) -> Result<Self, String> {
-            let unavailable =
-                |e: pulseaudio::ClientError| t!("audio-output-unavailable", error = e.to_string());
+        pub(super) fn open(
+            shared: Shared,
+            _errors: Sender<String>,
+            unavailable: Unavailable,
+        ) -> Result<Self, String> {
+            let unavailable = |e: pulseaudio::ClientError| unavailable(e.to_string());
             let client = pulseaudio::Client::from_env(c"Brick").map_err(unavailable)?;
             let frame_bytes = 2 * std::mem::size_of::<f32>();
             let bytes =
@@ -293,33 +347,40 @@ mod backend {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample};
 
-    use super::{Shared, fill};
+    use super::{Shared, Unavailable, fill};
 
     pub(super) struct Output {
         _stream: cpal::Stream,
     }
 
     impl Output {
-        pub(super) fn open(shared: Shared, errors: Sender<String>) -> Result<Self, String> {
+        pub(super) fn open(
+            shared: Shared,
+            errors: Sender<String>,
+            unavailable: Unavailable,
+        ) -> Result<Self, String> {
             let device = cpal::default_host()
                 .default_output_device()
                 .ok_or_else(|| t!("audio-output-none"))?;
             let config = device
                 .default_output_config()
-                .map_err(|e| t!("audio-output-unavailable", error = e.to_string()))?;
+                .map_err(|e| unavailable(e.to_string()))?;
             let stream = match config.sample_format() {
-                SampleFormat::F32 => build::<f32>(&device, config.config(), shared, errors),
-                SampleFormat::I16 => build::<i16>(&device, config.config(), shared, errors),
-                SampleFormat::U16 => build::<u16>(&device, config.config(), shared, errors),
-                SampleFormat::I32 => build::<i32>(&device, config.config(), shared, errors),
-                format => Err(t!(
-                    "audio-output-unavailable",
-                    error = format!("{format:?}")
-                )),
+                SampleFormat::F32 => {
+                    build::<f32>(&device, config.config(), shared, errors, unavailable)
+                }
+                SampleFormat::I16 => {
+                    build::<i16>(&device, config.config(), shared, errors, unavailable)
+                }
+                SampleFormat::U16 => {
+                    build::<u16>(&device, config.config(), shared, errors, unavailable)
+                }
+                SampleFormat::I32 => {
+                    build::<i32>(&device, config.config(), shared, errors, unavailable)
+                }
+                format => Err(unavailable(format!("{format:?}"))),
             }?;
-            stream
-                .play()
-                .map_err(|e| t!("audio-output-unavailable", error = e.to_string()))?;
+            stream.play().map_err(|e| unavailable(e.to_string()))?;
             Ok(Self { _stream: stream })
         }
     }
@@ -329,6 +390,7 @@ mod backend {
         config: cpal::StreamConfig,
         shared: Shared,
         errors: Sender<String>,
+        unavailable: Unavailable,
     ) -> Result<cpal::Stream, String>
     where
         T: SizedSample + FromSample<f32>,
@@ -349,11 +411,11 @@ mod backend {
                     }
                 },
                 move |e| {
-                    let _ = errors.send(t!("audio-output-unavailable", error = e.to_string()));
+                    let _ = errors.send(unavailable(e.to_string()));
                 },
                 None,
             )
-            .map_err(|e| t!("audio-output-unavailable", error = e.to_string()))
+            .map_err(|e| unavailable(e.to_string()))
     }
 }
 
@@ -444,9 +506,36 @@ mod tests {
             segment: segment(0, 2, false, Instant::now()),
             at: Some(0.0),
         };
+        assert!(!playing.done());
         let mut out = [0.0; 8];
         playing.fill(&mut out, 2, RATE, Duration::ZERO);
         assert!(out[0] > 0.4 && out[2] > 0.4);
         assert_eq!(&out[4..], [0.0; 4]);
+        assert!(playing.done());
+        // A loop is never done.
+        playing.segment.looping = true;
+        assert!(!playing.done());
+    }
+
+    #[test]
+    fn a_whole_sound_starts_at_its_beginning_however_late() {
+        let mix = Mix {
+            sources: vec![Source {
+                sound: Arc::new(Sound::from_stereo(&[0.5; 200])),
+                offset: 0,
+                gain: 1.0,
+                cut: None,
+            }],
+        };
+        // Asked for long after it was started, as when the output is slow to
+        // open, its first frame is still heard first.
+        let mut playing = Playing {
+            mix,
+            segment: segment(0, 100, false, Instant::now() - Duration::from_secs(5)),
+            at: Some(0.0),
+        };
+        let mut out = [0.0; 4];
+        playing.fill(&mut out, 2, RATE, Duration::from_millis(100));
+        assert!(out[0] > 0.4, "{out:?}");
     }
 }

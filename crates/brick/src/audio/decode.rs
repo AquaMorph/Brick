@@ -2,13 +2,14 @@
 //! AU4).
 
 use std::fs::File;
+use std::io::Cursor;
 use std::path::Path;
 
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
 use super::{MAX_LENGTH, RATE, Sound};
@@ -20,6 +21,16 @@ use super::{MAX_LENGTH, RATE, Sound};
 /// to show.
 pub fn decode(path: &Path) -> Result<Sound, String> {
     read(path).map_err(|failure| match failure {
+        Failure::NoTrack => t!("audio-no-track"),
+        Failure::Empty => t!("audio-silent"),
+        Failure::Unreadable(e) => e,
+    })
+}
+
+/// Reads the audio file held in `bytes`, whose kind its `extension` hints
+/// at, as [`decode`] does, such as a sound built into the program (C17).
+pub fn decode_bytes(bytes: &'static [u8], extension: &str) -> Result<Sound, String> {
+    read_from(Box::new(Cursor::new(bytes)), Some(extension)).map_err(|failure| match failure {
         Failure::NoTrack => t!("audio-no-track"),
         Failure::Empty => t!("audio-silent"),
         Failure::Unreadable(e) => e,
@@ -55,9 +66,15 @@ impl From<Error> for Failure {
 fn read(path: &Path) -> Result<Sound, Failure> {
     let file = File::open(path)
         .map_err(|e| Failure::Unreadable(t!("audio-unreadable", error = e.to_string())))?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    read_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
+}
+
+/// Reads the first audio track of `source`, whose kind its `extension`
+/// hints at.
+fn read_from(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Sound, Failure> {
+    let stream = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(extension) = extension {
         hint.with_extension(extension);
     }
     let mut format = symphonia::default::get_probe().probe(

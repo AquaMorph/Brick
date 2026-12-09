@@ -29,6 +29,7 @@ use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
 use crate::script_view::{FilmLength, format_length};
 use crate::settings::Settings;
+use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
 use crate::window;
@@ -154,6 +155,8 @@ pub struct BrickApp {
     restore_window_size: Option<egui::Vec2>,
     /// Keeps the computer awake while a project is open (F25).
     keep_awake: KeepAwake,
+    /// The sounds heard when a capture starts and is done (C17).
+    sound_effects: SoundEffects,
 }
 
 impl BrickApp {
@@ -226,6 +229,7 @@ impl BrickApp {
             min_window_size: None,
             restore_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
+            sound_effects: SoundEffects::new(ctx),
         }
     }
 
@@ -347,6 +351,8 @@ impl eframe::App for BrickApp {
         // The default X-sheet column titles picked in Settings (F29).
         self.animation
             .set_xsheet_titles(self.settings.xsheet_titles());
+        // The sound effects picked in Settings (F35).
+        self.sound_effects.configure(self.settings.sounds());
         let events = self.cameras.poll();
         self.camera_events(events);
         self.poll_saved();
@@ -456,6 +462,11 @@ impl eframe::App for BrickApp {
                 self.errors.push(error);
             }
         }
+        for error in self.sound_effects.poll() {
+            if !self.errors.contains(&error) {
+                self.errors.push(error);
+            }
+        }
 
         self.show_dialog(&ctx);
         self.show_help(&ctx);
@@ -549,6 +560,9 @@ impl BrickApp {
         match dialog.show(ctx) {
             None => {}
             Some(AppSettingsAction::Cancel) => return,
+            Some(AppSettingsAction::Preview(effect, file, gain)) => {
+                self.sound_effects.preview(effect, file.as_deref(), gain);
+            }
             Some(AppSettingsAction::Save {
                 project_location,
                 frame_rate,
@@ -560,6 +574,7 @@ impl BrickApp {
                 estimate,
                 xsheet_titles,
                 lighting,
+                sounds,
                 keymap,
             }) => {
                 let saved = self
@@ -584,6 +599,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_estimate(estimate))
                     .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
                     .and_then(|()| self.settings.set_lighting(*lighting))
+                    .and_then(|()| self.settings.set_sounds(*sounds))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());
                 match saved {
