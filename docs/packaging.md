@@ -32,7 +32,7 @@ The installer is not signed, so Windows SmartScreen asks for confirmation before
 
 ## macOS
 
-The macOS installer is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESIGN_IDENTITY` set to a Developer ID the app is signed ad hoc, so macOS asks for confirmation the first time it is opened on another Mac (right click, Open).
+The macOS installer is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESIGN_IDENTITY` set to a Developer ID the app is signed ad hoc and not notarized, so macOS refuses to open it from a disk image downloaded in a browser. Each release also holds `install.sh` (B18), which downloads the disk image with curl, so it is never quarantined, and installs the app; the README gives users the command.
 
 ## Releasing
 

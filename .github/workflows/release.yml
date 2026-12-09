@@ -98,6 +98,11 @@ jobs:
           pattern: brick-*
           path: dist
           merge-multiple: true
+      # B18: the macOS install script, with this release's version.
+      - name: Write the macOS install script
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: sed "s/@VERSION@/$VERSION/" crates/brick/macos/install.sh > dist/install.sh
       - name: Checksum the packages
         working-directory: dist
         run: |

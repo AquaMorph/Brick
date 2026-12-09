@@ -9,6 +9,18 @@
 
 Brick supports Canon DSLRs through the EDSDK and webcams on Linux, Windows, and macOS.
 
+## Installing
+
+Download the installer for your platform from the [latest release](https://github.com/AquaMorph/Brick/releases/latest).
+
+On macOS, install with this command in Terminal:
+
+```sh
+curl -fsSL https://github.com/AquaMorph/Brick/releases/latest/download/install.sh | sh
+```
+
+Brick is not notarized by Apple, so the disk image downloaded in a browser is blocked when the app is first opened. To use it anyway, open Brick, choose **Done**, then open **System Settings → Privacy & Security** and choose **Open Anyway** beside the message about Brick.
+
 ## Building
 
 Requires Rust 1.95 or newer. See [docs/development.md](docs/development.md) to set up a development environment.
