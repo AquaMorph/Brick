@@ -382,6 +382,144 @@ pub fn rgba(size: u32) -> Vec<u8> {
         .collect()
 }
 
+/// The macOS icon's units: a canvas this many on a side, laid out as
+/// Apple's app icon grid lays one out.
+const MACOS_CANVAS: f32 = 1024.0;
+/// The side of the rounded square on the macOS canvas, centered on it, which
+/// leaves room around it for its shadow as every macOS app icon does.
+const MACOS_SQUARE: f32 = 824.0;
+/// The macOS rounded square's corners, as Apple draws them: as deep as a
+/// circle of radius 185 would round them, but curving from further along
+/// the sides, 1.528 times that, so the sides flow into them without a
+/// visible join. Each is a quarter of a superellipse this far along the
+/// sides, with this exponent.
+const MACOS_CORNER: f32 = 283.0;
+const MACOS_CORNER_EXPONENT: f32 = 3.26;
+/// How wide Buddy is drawn on the macOS canvas: as big as fits with the
+/// margin Apple's grid keeps inside the rounded square.
+const MACOS_BUDDY_WIDTH: f32 = 640.0;
+/// The rounded square's shadow on the macOS canvas: how far down it falls,
+/// how soft it is (a Gaussian's standard deviation), and how dark.
+const MACOS_SHADOW: [f32; 3] = [10.0, 10.0, 0.3];
+/// The size the program's macOS window icon is drawn at, in pixels, so the
+/// dock stays sharp as it magnifies it.
+pub const MACOS_SIZE: u32 = 512;
+
+/// The icon as macOS draws app icons, as `size` by `size` RGBA pixels like
+/// [`rgba`]: Buddy as big as fits on a brick red rounded square with
+/// Apple's smooth corners, casting a soft shadow, on the clear canvas
+/// Apple's app icon grid puts it on. Buddy itself gets no shadow or
+/// gradient (`docs/branding.md`).
+// Drawn by the build script for macOS and `cargo xtask package`, not the
+// program.
+#[allow(dead_code)]
+pub fn macos_rgba(size: u32) -> Vec<u8> {
+    let pixels = size as usize;
+    // Pixels to a unit of the canvas.
+    let scale = size as f32 / MACOS_CANVAS;
+    let square = fill(pixels, pixels, &[macos_square(size as f32, scale)]);
+    let shadow = shadow_of(&square, pixels, MACOS_SHADOW.map(|value| value * scale));
+    // Buddy's bounds centered on the canvas.
+    let [left, top, width, height] = BUDDY_BOUNDS;
+    let buddy_scale = scale * MACOS_BUDDY_WIDTH / width;
+    let margin = [width, height].map(|side| (MACOS_CANVAS * scale - side * buddy_scale) / 2.0);
+    let offset = [
+        margin[0] / buddy_scale - left,
+        margin[1] / buddy_scale - top,
+    ];
+    let buddy = buddy_grid(pixels, pixels, buddy_scale, offset, true);
+    let mut out = Vec::with_capacity(pixels * pixels * 4);
+    for at in 0..pixels * pixels {
+        let color = std::array::from_fn::<f32, 3, _>(|channel| {
+            let [brick, mark] = [BRICK[channel], MARK[channel]].map(|c| f32::from(c) / 255.0);
+            brick + (mark - brick) * buddy[at]
+        });
+        // The rounded square over its shadow, which is black.
+        let alpha = square[at] + shadow[at] * (1.0 - square[at]);
+        let straight = |channel: f32| {
+            if alpha > 0.0 {
+                byte(channel * square[at] / alpha)
+            } else {
+                0
+            }
+        };
+        out.extend(color.map(straight));
+        out.push(byte(alpha));
+    }
+    out
+}
+
+/// The macOS rounded square, centered on a canvas `side` pixels on a side,
+/// at `scale` pixels to a unit of the canvas.
+fn macos_square(side: f32, scale: f32) -> Vec<[f32; 2]> {
+    let start = (side - MACOS_SQUARE * scale) / 2.0;
+    let end = start + MACOS_SQUARE * scale;
+    let reach = MACOS_CORNER * scale;
+    let (near, far) = (start + reach, end - reach);
+    let power = 2.0 / MACOS_CORNER_EXPONENT;
+    let quarter = steps(reach, 1.0) / 4;
+    let corners = [[near, near], [far, near], [far, far], [near, far]];
+    let mut outline = Vec::with_capacity(4 * (quarter + 1));
+    // Each corner from where it starts to curve, going clockwise from the
+    // top left, as `rounded_rect`.
+    for (corner, [x, y]) in corners.into_iter().enumerate() {
+        for step in 0..=quarter {
+            let turns = (corner + 2) as f32 + step as f32 / quarter as f32;
+            let (sin, cos) = (turns * std::f32::consts::FRAC_PI_2).sin_cos();
+            outline.push([
+                x + reach * cos.signum() * cos.abs().powf(power),
+                y + reach * sin.signum() * sin.abs().powf(power),
+            ]);
+        }
+    }
+    turned(outline)
+}
+
+/// How dark the shadow of `coverage`, a `side` by `side` grid, is on each
+/// pixel, from 0 to 1, where `[down, softness, darkness]` is how many pixels
+/// it falls, its blur's standard deviation in pixels, and how dark it is
+/// where it is whole.
+fn shadow_of(coverage: &[f32], side: usize, [down, softness, darkness]: [f32; 3]) -> Vec<f32> {
+    let down = down.round() as usize;
+    let mut shadow = vec![0.0; side * side];
+    shadow[down.min(side) * side..].copy_from_slice(&coverage[..(side - down.min(side)) * side]);
+    // Three box blurs are close to a Gaussian blur, each a box this many
+    // pixels to either side.
+    let reach = (((4.0 * softness * softness + 1.0).sqrt() - 1.0) / 2.0).round() as usize;
+    for _ in 0..3 {
+        box_blur(&mut shadow, side, reach, 1, side);
+        box_blur(&mut shadow, side, reach, side, 1);
+    }
+    shadow.iter_mut().for_each(|value| *value *= darkness);
+    shadow
+}
+
+/// Blurs each line of `values`, a `side` by `side` grid, with a box `reach`
+/// pixels to either side, the lines starting every `across` and their
+/// pixels `along` apart. Beyond the grid is clear.
+fn box_blur(values: &mut [f32], side: usize, reach: usize, along: usize, across: usize) {
+    if reach == 0 {
+        return;
+    }
+    let width = (2 * reach + 1) as f32;
+    let mut line = vec![0.0; side];
+    for start in (0..side).map(|line| line * across) {
+        for (index, value) in line.iter_mut().enumerate() {
+            *value = values[start + index * along];
+        }
+        let mut sum: f32 = line[..reach.min(side)].iter().sum();
+        for index in 0..side {
+            if index + reach < side {
+                sum += line[index + reach];
+            }
+            values[start + index * along] = sum / width;
+            if index >= reach {
+                sum -= line[index - reach];
+            }
+        }
+    }
+}
+
 /// Where Buddy is in its drawing, as `x`, `y`, width, and height: from the
 /// left of the box's front to the right of its side, and from the top of the
 /// handle to the bottom of the feet. The logo files are cropped to it.
@@ -397,10 +535,25 @@ pub fn buddy_coverage(scale: f32, cutouts: bool) -> (usize, usize, Vec<u8>) {
     let [left, top, width, height] = BUDDY_BOUNDS;
     let columns = (width * scale).ceil() as usize;
     let rows = (height * scale).ceil() as usize;
+    let coverage = buddy_grid(columns, rows, scale, [-left, -top], cutouts);
+    (columns, rows, coverage.into_iter().map(byte).collect())
+}
+
+/// How much of each pixel of a `columns` by `rows` grid Buddy covers, from 0
+/// to 1, drawn at `scale` pixels to a unit of its drawing after a move by
+/// `offset` units, as [`placed`] places it, and with or without `cutouts`
+/// as [`buddy_coverage`] draws it.
+fn buddy_grid(
+    columns: usize,
+    rows: usize,
+    scale: f32,
+    offset: [f32; 2],
+    cutouts: bool,
+) -> Vec<f32> {
     let layers = layers(scale)
         .into_iter()
-        .map(|(outlines, paint)| (placed(outlines, [-left, -top], scale), paint));
-    let coverage = if cutouts {
+        .map(|(outlines, paint)| (placed(outlines, offset, scale), paint));
+    if cutouts {
         let mut coverage = vec![0.0; columns * rows];
         for (outlines, paint) in layers {
             let value = match paint {
@@ -418,8 +571,7 @@ pub fn buddy_coverage(scale: f32, cutouts: bool) -> (usize, usize, Vec<u8>) {
             .flat_map(|(outlines, _)| outlines)
             .collect();
         fill(columns, rows, &marks)
-    };
-    (columns, rows, coverage.into_iter().map(byte).collect())
+    }
 }
 
 /// Buddy's shapes in the order they are painted, as outlines in the units

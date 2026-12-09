@@ -8,7 +8,7 @@ Brick's logo is Buddy, a smiling brick shaped like a lunchbox. The lunchbox is a
 
 | Form | File | Use |
 |---|---|---|
-| App icon | [`com.aquamorph.brick.svg`](../crates/brick/linux/com.aquamorph.brick.svg) | Light gray Buddy centered on a brick red rounded square. The program's window icon, the Linux desktop icon, and the Windows installer icon. |
+| App icon | [`com.aquamorph.brick.svg`](../crates/brick/linux/com.aquamorph.brick.svg) | Light gray Buddy centered on a brick red rounded square. The program's window icon, the Linux desktop icon, and the Windows installer icon. On macOS it is drawn on Apple's app icon grid instead: Buddy larger, on a rounded square with Apple's smooth corners and a soft shadow, inside a clear margin. |
 | Two color | [`logo-two-color.svg`](branding/logo-two-color.svg) | Brick red box with an ink handle, feet, and face, on white or other light backgrounds. The preferred logo outside the app icon. |
 | Two color, on dark | [`logo-two-color-on-dark.svg`](branding/logo-two-color-on-dark.svg) | Brick red box with a light gray handle, feet, and face, on black or other dark backgrounds. |
 | One color | [`logo-one-color.svg`](branding/logo-one-color.svg) | Ink only, where color is not available, such as print or embossing. |
@@ -16,7 +16,7 @@ Brick's logo is Buddy, a smiling brick shaped like a lunchbox. The lunchbox is a
 
 The logo files are cropped tight to Buddy and have transparent backgrounds. The screen, buttons, and the gaps between the faces of the box are cut out, so they show whatever is behind the logo.
 
-The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon, which the build script draws (R14), and the Windows `.ico`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2), and for the card of the New Project dialog (P3).
+The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon, which the build script draws (R14), the Windows `.ico`, and the macOS `.icns`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2), and for the card of the New Project dialog (P3).
 
 ### Usage
 

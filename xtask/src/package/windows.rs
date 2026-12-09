@@ -25,13 +25,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{create_dir, output, remove_dir, run_command, target_dir, write};
+use super::{create_dir, icon, output, remove_dir, run_command, target_dir, write};
 use crate::edsdk::workspace_root;
-
-// The program also draws Buddy alone with it, which the installer does not.
-#[allow(dead_code)]
-#[path = "../../../crates/brick/src/icon.rs"]
-mod icon;
 
 const UI_EXTENSION: &str = "WixToolset.UI.wixext";
 const INSTALL_WIX: &str = "dotnet tool install --global wix --version 5.0.2";

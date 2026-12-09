@@ -11,6 +11,7 @@
 //! ├── Frameworks/
 //! │   └── EDSDK.framework    only when built with the EDSDK (R11)
 //! └── Resources/
+//!     ├── Brick.icns         the icon, drawn by `package/icns.rs` (U7)
 //!     ├── LICENSE
 //!     └── EDSDK-readme.txt   Canon's notice, only with the EDSDK
 //! ```
@@ -23,8 +24,16 @@ use std::process::Command;
 
 use crate::edsdk::workspace_root;
 
+mod icns;
 mod linux;
 mod windows;
+
+// The installers draw the icon (U7) with it: the Windows `.ico` and the
+// macOS `.icns`. The program also draws Buddy alone with it, which they do
+// not.
+#[allow(dead_code)]
+#[path = "../../crates/brick/src/icon.rs"]
+mod icon;
 
 /// Oldest macOS the app runs on. The program is built for it and the app
 /// bundle declares it.
@@ -78,6 +87,15 @@ fn macos() -> Result<(), String> {
     write(&contents.join("Info.plist"), plist.as_bytes())?;
     write(&contents.join("PkgInfo"), b"APPL????")?;
     copy(&root.join("LICENSE"), &resources.join("LICENSE"))?;
+    let iconset = staging.join("Brick.iconset");
+    icns::write_iconset(&iconset)?;
+    run_command(
+        Command::new("iconutil")
+            .args(["--convert", "icns", "--output"])
+            .arg(resources.join("Brick.icns"))
+            .arg(&iconset),
+    )?;
+    remove_dir(&iconset)?;
 
     let edsdk = linked_edsdk(&executable)?;
     if let Some(framework) = &edsdk {

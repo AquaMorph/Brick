@@ -50,13 +50,20 @@ fn main() {
     }
 }
 
-/// Writes the window's icon to `OUT_DIR` as `icon::SIZE` by `icon::SIZE`
-/// RGBA pixels, which the program includes.
+/// Writes the window's icon to `OUT_DIR` as RGBA pixels, which the program
+/// includes: `icon::SIZE` on a side, or on macOS, in the form macOS gives
+/// app icons, `icon::MACOS_SIZE`, so the dock shows it as the app bundle's
+/// icon.
 fn draw_icon() {
     println!("cargo::rerun-if-changed=src/icon.rs");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     let path = out_dir.join("icon.rgba");
-    if let Err(e) = fs::write(&path, icon::rgba(icon::SIZE)) {
+    let pixels = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        icon::macos_rgba(icon::MACOS_SIZE)
+    } else {
+        icon::rgba(icon::SIZE)
+    };
+    if let Err(e) = fs::write(&path, pixels) {
         panic!("could not write {}: {e}", path.display());
     }
 }

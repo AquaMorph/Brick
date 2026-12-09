@@ -10,6 +10,8 @@
     <string>com.aquamorph.brick</string>
     <key>CFBundleExecutable</key>
     <string>brick</string>
+    <key>CFBundleIconFile</key>
+    <string>Brick</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>

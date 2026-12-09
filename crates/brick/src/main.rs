@@ -128,9 +128,14 @@ fn install(ctx: &egui::Context) {
 
 /// The window's icon, which the build script draws (`build.rs`).
 fn window_icon() -> egui::IconData {
+    let size = if cfg!(target_os = "macos") {
+        icon::MACOS_SIZE
+    } else {
+        icon::SIZE
+    };
     egui::IconData {
-        width: icon::SIZE,
-        height: icon::SIZE,
+        width: size,
+        height: size,
         rgba: include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec(),
     }
 }
