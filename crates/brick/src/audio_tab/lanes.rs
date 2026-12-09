@@ -45,7 +45,13 @@ impl AudioTab {
         let Some(pointer) = response.interact_pointer_pos() else {
             return;
         };
-        let index = self.timeline.index_at(pointer.x, left);
+        self.scrub_to(ui, self.timeline.index_at(pointer.x, left));
+    }
+
+    /// Moves the playhead to `index` while the pointer is pressed or
+    /// dragged there: pressing pauses playback until it is let go, and
+    /// every frame dragged over is heard (AU13).
+    pub(super) fn scrub_to(&mut self, ui: &egui::Ui, index: usize) {
         if ui.input(|i| i.pointer.any_pressed()) {
             if self.timeline.playing.take().is_some() {
                 self.resume = true;

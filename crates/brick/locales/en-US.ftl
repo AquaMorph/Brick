@@ -1014,15 +1014,18 @@ audio-length = { $length } ({ $frames ->
    *[other] { $frames } frames
 })
 audio-reading = Reading…
+audio-placement = Placement
+audio-level = Level
+audio-overview-hint = Click or drag to move the playhead and hear it
 audio-starts = Starts on frame
 audio-starts-hint = The frame it starts on. Before frame 1 it is already playing when the shot starts
+audio-ends = Ends on frame
+audio-ends-hint = The last frame it is heard on. Move where it starts to change it
 audio-volume = Volume
 audio-volume-hint = How loud it plays, 100% being as recorded. Double click to reset
 audio-header-volume-hint = How loud it plays, 100% being as recorded. Drag, or click to type
 audio-volume-left-out-hint = Left out, so its volume can't be changed until it is heard again
 audio-its-audio = Its audio
-audio-included = Heard
-audio-left-out = Left out
 audio-its-audio-hint = Whether the video's own audio is part of the shot's audio
 audio-heard = In the mix
 audio-heard-hint = Whether it is part of the shot's audio, heard on every tab
