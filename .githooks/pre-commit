@@ -1,8 +1,12 @@
 #!/bin/sh
-# Rejects a commit that spells a word the British way (B13).
+# Rejects a commit that spells a word the British way (B13), is not
+# formatted, or leaves the third party license list out of date.
 # Turn on with `cargo xtask hooks`.
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "pre-commit: cargo is not on PATH, so the spelling cannot be checked" >&2
+    echo "pre-commit: cargo is not on PATH, so the checks cannot run" >&2
     exit 1
 fi
-exec cargo xtask spelling --staged
+set -e
+cargo xtask spelling --staged
+cargo fmt --all --check
+cargo xtask licenses --check
