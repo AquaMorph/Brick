@@ -50,9 +50,9 @@ mod theme;
 mod title_card;
 mod track;
 mod ui_scale;
-mod window;
 #[cfg(test)]
 mod ui_test;
+mod window;
 
 use std::path::PathBuf;
 
