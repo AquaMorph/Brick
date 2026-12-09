@@ -477,7 +477,12 @@ impl eframe::App for BrickApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        window::save(&self.ctx, storage);
+        if self.settings.remember_window() {
+            window::save(&self.ctx, storage);
+        } else {
+            // Nothing is left for eframe to restore at the next launch.
+            window::forget(storage);
+        }
     }
 
     fn on_exit(&mut self) {
@@ -550,6 +555,7 @@ impl BrickApp {
                 keep_awake,
                 scrub_audio,
                 reopen_last_project,
+                remember_window,
                 capture,
                 estimate,
                 xsheet_titles,
@@ -563,6 +569,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
                     .and_then(|()| self.settings.set_scrub_audio(scrub_audio))
                     .and_then(|()| self.settings.set_reopen_last_project(reopen_last_project))
+                    .and_then(|()| self.settings.set_remember_window(remember_window))
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))

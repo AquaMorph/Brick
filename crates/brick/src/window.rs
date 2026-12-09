@@ -85,3 +85,9 @@ pub fn save(ctx: &egui::Context, storage: &mut dyn eframe::Storage) {
     normal.scale_factor = scale_factor;
     eframe::set_value(storage, KEY, &saved);
 }
+
+/// Removes the place eframe saved, so the window opens at its default size
+/// where the system puts it (F34).
+pub fn forget(storage: &mut dyn eframe::Storage) {
+    storage.remove_string(KEY);
+}

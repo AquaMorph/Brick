@@ -137,6 +137,9 @@ struct SettingsFile {
     /// Whether the last project is opened again at launch (R9, F33).
     #[serde(default = "default_reopen_last_project")]
     reopen_last_project: bool,
+    /// Whether the window opens where it was last closed (U11, F34).
+    #[serde(default = "default_remember_window")]
+    remember_window: bool,
     /// The seconds a capture waits, counting down, before it is taken
     /// (F26). A longer delay than allowed gives the longest.
     #[serde(default)]
@@ -207,6 +210,7 @@ impl Default for SettingsFile {
             keep_awake: default_keep_awake(),
             scrub_audio: default_scrub_audio(),
             reopen_last_project: default_reopen_last_project(),
+            remember_window: default_remember_window(),
             capture_delay: 0,
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
@@ -257,6 +261,10 @@ fn default_keep_awake() -> bool {
 }
 
 fn default_scrub_audio() -> bool {
+    true
+}
+
+fn default_remember_window() -> bool {
     true
 }
 
@@ -640,6 +648,19 @@ impl Settings {
             return Ok(());
         }
         self.file.reopen_last_project = on;
+        self.save()
+    }
+
+    /// Whether the window opens where it was last closed (U11, F34).
+    pub fn remember_window(&self) -> bool {
+        self.file.remember_window
+    }
+
+    pub fn set_remember_window(&mut self, on: bool) -> project::Result<()> {
+        if self.file.remember_window == on {
+            return Ok(());
+        }
+        self.file.remember_window = on;
         self.save()
     }
 
@@ -1188,6 +1209,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.reopen_last_project());
+    }
+
+    #[test]
+    fn remember_window_is_on_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert!(settings.remember_window());
+
+        settings.set_remember_window(false).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert!(!reloaded.remember_window());
+
+        // Settings saved before it existed remember the window.
+        std::fs::write(&path, "theme = \"light\"\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert!(reloaded.remember_window());
     }
 
     #[test]

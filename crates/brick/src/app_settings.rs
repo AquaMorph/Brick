@@ -1,6 +1,7 @@
 //! The Settings dialog (F21) for application settings that are not project
 //! data (P11), such as where new projects are saved (F22) and their frame
 //! rate (F24), whether the last project is reopened at launch (F33),
+//! whether the window opens where it was last closed (F34),
 //! whether the computer is kept awake (F25), the assumptions
 //! behind script length estimates (F23), the default X-sheet column titles
 //! (F29), the capture page (F26-F28), the lights (F31), and the keyboard
@@ -143,14 +144,16 @@ pub enum AppSettingsAction {
     /// Save the folder for new projects, or `None` for the default (F22),
     /// their frame rate (F24), whether the computer is kept awake (F25), the
     /// estimate assumptions (F23), the default X-sheet column titles (F29),
-    /// whether frames are heard while scrubbing audio (F30), and the Capture
-    /// page (F26-F28, F32).
+    /// whether frames are heard while scrubbing audio (F30), whether the
+    /// window opens where it was last closed (F34), and the Capture page
+    /// (F26-F28, F32).
     Save {
         project_location: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
         scrub_audio: bool,
         reopen_last_project: bool,
+        remember_window: bool,
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
@@ -187,6 +190,12 @@ pub struct AppSettingsDialog {
     /// Whether the last project is reopened at launch as edited in the
     /// dialog (F33).
     reopen_last_project: bool,
+    /// Whether the window opens where it was last closed when the dialog
+    /// opened.
+    current_remember_window: bool,
+    /// Whether the window opens where it was last closed as edited in the
+    /// dialog (F34).
+    remember_window: bool,
     /// The Capture page when the dialog opened.
     current_capture: CaptureSettings,
     /// The Capture page as edited in the dialog (F26-F28).
@@ -230,6 +239,7 @@ impl AppSettingsDialog {
         keep_awake: bool,
         scrub_audio: bool,
         reopen_last_project: bool,
+        remember_window: bool,
         capture: CaptureSettings,
         estimate: Estimate,
         xsheet_titles: Titles,
@@ -248,6 +258,8 @@ impl AppSettingsDialog {
             scrub_audio,
             current_reopen_last_project: reopen_last_project,
             reopen_last_project,
+            current_remember_window: remember_window,
+            remember_window,
             current_capture: capture,
             capture,
             current_estimate: estimate,
@@ -470,9 +482,10 @@ impl AppSettingsDialog {
         });
     }
 
-    /// Where new projects are saved, their frame rate, keeping the computer
-    /// awake, the script estimates, and the X-sheet column titles (F22-F25,
-    /// F29), each a row laid out as on the Capture page.
+    /// Where new projects are saved, their frame rate, remembering where the
+    /// window was, keeping the computer awake, the script estimates, and the
+    /// X-sheet column titles (F22-F25, F29, F34), each a row laid out as on
+    /// the Capture page.
     fn general(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-projects"));
         card(ui, |ui| {
@@ -485,6 +498,16 @@ impl AppSettingsDialog {
                 &t!("app-settings-reopen-last-project"),
                 &t!("app-settings-reopen-last-project-detail"),
                 &mut self.reopen_last_project,
+            );
+        });
+
+        section(ui, &t!("app-settings-window"));
+        card(ui, |ui| {
+            switch_row(
+                ui,
+                &t!("app-settings-remember-window"),
+                &t!("app-settings-remember-window-detail"),
+                &mut self.remember_window,
             );
         });
 
@@ -1115,6 +1138,7 @@ impl AppSettingsDialog {
             || self.keep_awake != self.current_keep_awake
             || self.scrub_audio != self.current_scrub_audio
             || self.reopen_last_project != self.current_reopen_last_project
+            || self.remember_window != self.current_remember_window
             || self.capture != self.current_capture
             || self.lighting != self.current_lighting
             || self.keymap != self.current_keymap
@@ -1136,6 +1160,7 @@ impl AppSettingsDialog {
                             keep_awake: self.keep_awake,
                             scrub_audio: self.scrub_audio,
                             reopen_last_project: self.reopen_last_project,
+                            remember_window: self.remember_window,
                             capture: self.capture,
                             estimate: self.estimate,
                             xsheet_titles: self.xsheet_titles.clone(),
@@ -1465,6 +1490,7 @@ mod tests {
             true,
             true,
             true,
+            true,
             CaptureSettings {
                 delay: 0,
                 frame_averaging: 1,
@@ -1507,6 +1533,7 @@ mod tests {
         let mut dialog = AppSettingsDialog::new(
             None,
             FrameRate::default(),
+            true,
             true,
             true,
             true,

@@ -47,6 +47,7 @@ impl BrickApp {
                     self.settings.keep_awake(),
                     self.settings.scrub_audio(),
                     self.settings.reopen_last_project(),
+                    self.settings.remember_window(),
                     CaptureSettings {
                         delay: self.settings.capture_delay(),
                         frame_averaging: self.settings.frame_averaging(),
