@@ -13,9 +13,8 @@
 //! found on auto white balance, the Auto picture style, and continuous
 //! shooting, and switches them off when it is opened as a Canon camera does
 //! (C12). Its lens's stabilizer switch is on, and the program can turn the
-//! stabilizer off as on a Canon camera that allows it (C16), except on the
-//! neon city, whose lens keeps it as the switch has it. While it is on, the
-//! picture moves a little each time the shutter fires, and each picture
+//! stabilizer off as on a Canon camera that allows it (C16). While it is on,
+//! the picture moves a little each time the shutter fires, and each picture
 //! records it. Its live view shows the lens wide open, with less depth of
 //! field than a picture at a smaller aperture, unless the depth of field is
 //! previewed (CT17). As a webcam it offers the resolutions, exposure time, gain, white
@@ -473,13 +472,6 @@ impl SimulatedCamera {
             })
     }
 
-    /// Whether the program can turn the lens stabilizer off (C16). The neon
-    /// city's camera cannot, as with an EF lens or an older camera, so both
-    /// can be seen.
-    fn stabilizer_can_be_turned_off(&self) -> bool {
-        self.body == Body::Dslr && self.scene != Scene::NeonCity
-    }
-
     /// Moves the picture somewhere new, as a stabilizer left on does when
     /// the shutter fires.
     fn fire_stabilizer(&mut self) {
@@ -734,7 +726,7 @@ impl Camera for SimulatedCamera {
     }
 
     fn turn_off_stabilizer(&mut self, off: bool) -> Result<()> {
-        if self.stabilizer_can_be_turned_off() {
+        if self.body == Body::Dslr {
             // Off, or back to the lens's switch, which is on.
             self.stabilizer = !off;
             if off {
@@ -1084,40 +1076,34 @@ mod tests {
         assert_eq!(camera.lens, LENS_FAR);
     }
 
-    /// C16: the stabilizer is turned off where the lens allows it, so the
-    /// picture holds still between captures, and left on where it does not,
-    /// so the picture moves a little at each capture. Each picture records
-    /// whether it was on.
+    /// C16: the stabilizer is turned off when asked, so the picture holds
+    /// still between captures, and left on otherwise, so the picture moves a
+    /// little at each capture. Each picture records whether it was on.
     #[test]
-    fn stabilizer_is_off_where_the_lens_allows() {
-        let mut steady = SimulatedCamera::new(Scene::Tabletop);
-        steady.set(Setting::Resolution, "JPEG Small 2").unwrap();
-        steady.turn_off_stabilizer(true).unwrap();
-        for _ in 0..3 {
-            steady.capture().unwrap();
-            assert_eq!(steady.drift_pixels(1280), (0, 0));
-            assert_eq!(steady.stabilizer(), Some(false));
+    fn stabilizer_is_off_when_asked() {
+        for scene in [Scene::Tabletop, Scene::NeonCity] {
+            let mut camera = SimulatedCamera::new(scene);
+            camera.set(Setting::Resolution, "JPEG Small 2").unwrap();
+            camera.turn_off_stabilizer(true).unwrap();
+            for _ in 0..3 {
+                camera.capture().unwrap();
+                assert_eq!(camera.drift_pixels(1280), (0, 0));
+                assert_eq!(camera.stabilizer(), Some(false));
+            }
+            // Left as the lens's switch has it, it moves the picture.
+            camera.turn_off_stabilizer(false).unwrap();
+            let most = (STABILIZER_DRIFT * 1280.0).round() as i32;
+            let mut seen = Vec::new();
+            for _ in 0..3 {
+                camera.capture().unwrap();
+                let (dx, dy) = camera.drift_pixels(1280);
+                assert!(dx.abs() <= most && dy.abs() <= most, "{dx}, {dy}");
+                seen.push((dx, dy));
+            }
+            assert!(seen.iter().any(|d| *d != (0, 0)), "{seen:?}");
+            assert!(seen.windows(2).any(|w| w[0] != w[1]), "{seen:?}");
+            assert_eq!(camera.stabilizer(), Some(true));
         }
-        // Left as the lens's switch has it, it moves the picture.
-        steady.turn_off_stabilizer(false).unwrap();
-        steady.capture().unwrap();
-        assert_eq!(steady.stabilizer(), Some(true));
-
-        let mut drifting = SimulatedCamera::new(Scene::NeonCity);
-        drifting.set(Setting::Resolution, "JPEG Small 2").unwrap();
-        drifting.turn_off_stabilizer(true).unwrap();
-        assert_eq!(drifting.drift_pixels(1280), (0, 0));
-        let most = (STABILIZER_DRIFT * 1280.0).round() as i32;
-        let mut seen = Vec::new();
-        for _ in 0..3 {
-            drifting.capture().unwrap();
-            let (dx, dy) = drifting.drift_pixels(1280);
-            assert!(dx.abs() <= most && dy.abs() <= most, "{dx}, {dy}");
-            seen.push((dx, dy));
-        }
-        assert!(seen.iter().any(|d| *d != (0, 0)), "{seen:?}");
-        assert!(seen.windows(2).any(|w| w[0] != w[1]), "{seen:?}");
-        assert_eq!(drifting.stabilizer(), Some(true));
         // The webcam has no stabilizer.
         let mut webcam = SimulatedCamera::new(Scene::MoonBase);
         webcam.set(Setting::Resolution, "640x360").unwrap();
