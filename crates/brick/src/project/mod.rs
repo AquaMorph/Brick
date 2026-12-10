@@ -724,9 +724,13 @@ impl Project {
                 shade: conf.guides.shade.clamp(0.0, 1.0),
                 ..conf.guides
             },
-            next_light: conf
-                .next_light
-                .max(conf.lights.iter().map(|l| l.id + 1).max().unwrap_or(1)),
+            next_light: conf.next_light.max(
+                conf.lights
+                    .iter()
+                    .map(|l| l.id.saturating_add(1))
+                    .max()
+                    .unwrap_or(1),
+            ),
             lights: tidy_lights(conf.lights),
             scenes,
             active: None,

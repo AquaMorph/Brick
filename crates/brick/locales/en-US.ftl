@@ -1479,6 +1479,7 @@ project-no-parent = { $path } has no parent folder.
 project-no-scene = No such scene.
 project-no-shot = No such shot.
 project-no-light = No such light.
+project-no-light-ids = This project has given out every light ID, so no more lights can be added.
 project-no-take = No such take.
 project-writer-stopped = The capture could not be written because saving stopped.
 project-no-test-shot = No such test shot.

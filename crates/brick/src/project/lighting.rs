@@ -796,15 +796,21 @@ impl Project {
     /// its id.
     pub fn add_light(&mut self, mut light: Light) -> super::Result<u32> {
         light.name = clean_name(&light.name)?;
-        light.id = self.next_light;
+        let id = self.next_light;
+        // A project edited by hand may have given out the last id.
+        let next = id
+            .checked_add(1)
+            .filter(|_| self.lights.iter().all(|l| l.id != id))
+            .ok_or_else(|| Error::Invalid(t!("project-no-light-ids")))?;
+        light.id = id;
         self.lights.push(light);
-        self.next_light += 1;
+        self.next_light = next;
         if let Err(e) = self.save_project_conf() {
             self.lights.pop();
-            self.next_light -= 1;
+            self.next_light = id;
             return Err(e);
         }
-        Ok(self.next_light - 1)
+        Ok(id)
     }
 
     /// Changes a light's name, how it is reached, or how it looks without
