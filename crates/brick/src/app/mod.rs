@@ -22,6 +22,7 @@ use crate::file_menu::{self, FileAction};
 use crate::help::{self, HelpAction, HelpDialog};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
+use crate::logging;
 use crate::media::ShotMedia;
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
@@ -148,6 +149,8 @@ pub struct BrickApp {
     native_menu: Option<file_menu::NativeMenu>,
     /// Errors shown at the top of the window until dismissed (U5).
     errors: Vec<String>,
+    /// The errors as last written to the log (B4), so each is logged once.
+    logged_errors: Vec<String>,
     /// The minimum window size last sent to the window (U4, U10).
     min_window_size: Option<egui::Vec2>,
     /// The size the window was last closed at, in points of the UI scale,
@@ -169,6 +172,13 @@ impl BrickApp {
         if let Some(e) = settings_error {
             app.errors
                 .push(t!("error-read-settings", error = e.to_string()));
+        }
+        if let Some(report) = logging::take_last_crash() {
+            let file = report.file_name().unwrap_or(report.as_os_str());
+            app.errors.push(t!(
+                "error-crashed-last-time",
+                file = file.to_string_lossy().into_owned()
+            ));
         }
         #[cfg(target_os = "macos")]
         match file_menu::NativeMenu::install(ctx) {
@@ -226,6 +236,7 @@ impl BrickApp {
             #[cfg(target_os = "macos")]
             native_menu: None,
             errors: Vec::new(),
+            logged_errors: Vec::new(),
             min_window_size: None,
             restore_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
@@ -474,6 +485,7 @@ impl eframe::App for BrickApp {
             }
         }
 
+        self.log_errors();
         self.show_dialog(&ctx);
         self.show_help(&ctx);
         self.show_project_settings(&ctx);
@@ -508,6 +520,8 @@ impl eframe::App for BrickApp {
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
         }
+        self.log_errors();
+        logging::closed();
     }
 }
 
@@ -891,6 +905,19 @@ impl BrickApp {
             self.errors
                 .push(t!("error-save-animation", error = e.to_string()));
         }
+    }
+
+    /// Writes the errors shown since the last frame to the log (B4).
+    fn log_errors(&mut self) {
+        if self.errors == self.logged_errors {
+            return;
+        }
+        for error in &self.errors {
+            if !self.logged_errors.contains(error) {
+                logging::error(error);
+            }
+        }
+        self.logged_errors.clone_from(&self.errors);
     }
 
     fn error_list(&mut self, ui: &mut egui::Ui) {

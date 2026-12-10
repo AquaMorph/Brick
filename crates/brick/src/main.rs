@@ -33,6 +33,7 @@ mod keymap;
 mod lane_timeline;
 mod lighting;
 mod lockup;
+mod logging;
 mod markdown;
 mod media;
 mod picker;
@@ -53,6 +54,7 @@ mod track;
 mod ui_scale;
 #[cfg(test)]
 mod ui_test;
+mod utc;
 mod window;
 
 use std::path::PathBuf;
@@ -77,13 +79,15 @@ const QUICKEST: wgpu::Backends = wgpu::Backends::GL;
 fn main() -> eframe::Result {
     // A copy of the program started only to develop a RAW file (EX10).
     develop::run_if_asked();
+    logging::start();
     // Only the quickest graphics API to start is tried, and the others only
     // if it cannot draw the window (R14), unless `WGPU_BACKEND` names some.
     if let Some(asked) = wgpu::Backends::from_env() {
         return run(asked);
     }
     match run(QUICKEST) {
-        Err(eframe::Error::Wgpu(_)) => {
+        Err(eframe::Error::Wgpu(e)) => {
+            logging::info(&format!("Falling back from {QUICKEST:?}: {e}"));
             run((wgpu::Backends::PRIMARY | wgpu::Backends::GL).difference(QUICKEST))
         }
         result => result,

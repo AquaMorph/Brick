@@ -176,7 +176,7 @@ fn percent_encode(text: &str) -> String {
 }
 
 /// The operating system's name and version, for bug reports (F14).
-fn os_description() -> String {
+pub(crate) fn os_description() -> String {
     os_version().unwrap_or_else(|| std::env::consts::OS.to_owned())
 }
 

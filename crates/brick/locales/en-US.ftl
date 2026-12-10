@@ -365,6 +365,7 @@ bug-report-version = Brick version: { $version }
 bug-report-os = Operating system: { $os }
 error-no-log-dir = This system has no log directory.
 error-open-log-folder = Could not open the log folder { $path }: { $error }
+error-crashed-last-time = Brick closed unexpectedly last time. To report it, attach its crash report, { $file }, from the log folder (Help menu, Open Log Folder).
 shortcut-capture = Capture frame
 shortcut-capture-test-shot = Capture test shot
 shortcut-play-stop = Play / stop
