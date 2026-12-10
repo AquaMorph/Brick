@@ -1,0 +1,2 @@
+{{- /* The latest release's version, or "the latest release". */ -}}
+{{- with partial "release.html" . }}{{ .tag_name }}{{ else }}the latest release{{ end -}}

@@ -1,0 +1,21 @@
+<footer class="site-footer">
+  <div class="filmstrip" aria-hidden="true"></div>
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      {{ with resources.Get "branding/logo-one-color-on-dark.svg" }}<img src="{{ .RelPermalink }}" alt="" width="44" height="40">{{ end }}
+      <div>
+        <strong>Brick</strong>
+        <span>{{ site.Params.tagline }}</span>
+      </div>
+    </div>
+    <nav class="footer-nav" aria-label="Footer">
+      <a href="{{ "docs/" | relURL }}">Docs</a>
+      <a href="{{ "frame-by-frame/" | relURL }}">{{ site.Params.blogTitle }}</a>
+      <a href="{{ "download/" | relURL }}">Download</a>
+      <a href="{{ site.Params.repo }}">Source</a>
+      <a href="{{ site.Params.repo }}/issues/new">Report a bug</a>
+      <a href="{{ "frame-by-frame/index.xml" | relURL }}">RSS</a>
+    </nav>
+    <p class="footer-clock" aria-live="off"><span data-clock>00:00:00:00</span> on this page, <span data-frames>0 frames</span> at 24 fps.</p>
+  </div>
+</footer>

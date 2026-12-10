@@ -1,0 +1,60 @@
+---
+title: Cinematography tab
+description: Set exposure and focus, read the scopes, and compare test shots against live view.
+weight: 6
+---
+
+The Cinematography tab is for setting up the camera: exposure, white balance, focus, and test shots to try the lighting and settings with. It's the only tab where the camera's settings can be changed, so they're never bumped while animating.
+
+{{< screenshot name="cinematography" alt="The Cinematography tab with a test shot, the histogram, the exposure rulers, and the camera's other settings" >}}
+
+## Live view
+
+Live view fills as much of the tab as it can, always showing the camera's newest frame, framed in brick red so it's never mistaken for a captured frame. Magnify it to **2×**, **5×**, or **10×** to check focus.
+
+**Depth of field** shows live view at the aperture the picture will be taken at, rather than wide open as cameras normally show it, so you can see how much will be in focus. It works with DSLRs that can preview it.
+
+### Composition guides
+
+The **Guides** toggle and its menu draw a rule of thirds grid, a center mark, the broadcast safe areas, and an aspect ratio guide for 4:3, 16:9, 1.85:1, or 2.39:1, with a slider for how dark the bars outside it are. With opaque bars, the picture is cropped to the ratio. The guides are saved with the project and shared with the Animation tab.
+
+## Camera settings
+
+The settings depend on the camera:
+
+| Camera | Settings |
+|---|---|
+| Canon DSLR | Resolution, shutter speed, aperture, ISO, white balance, picture style, and drive mode |
+| Webcam | Resolution, exposure time, gain, white balance, focus, and frames averaged |
+
+Camera settings are saved **per shot**. When a take becomes active, its shot's settings are applied to the camera, so every take of a shot has the same exposure.
+
+### The exposure rulers
+
+Shutter speed, aperture, and ISO are shown as rulers on one scale of stops, sliding under a center line that marks the current values. Drag a ruler, or click a value on it, to change it. Above them, the current exposure is shown in EV compared with the shot's starting exposure; click it to make the current exposure 0 EV.
+
+Lock one of the three with its lock button, and moving either of the others moves the third the opposite way, so the exposure stays the same. Dragging the gap between two rulers trades those two against each other the same way.
+
+### White balance
+
+White balance is picked from the camera's presets, or **Color temperature** with a slider in kelvin. The slider's rail shows what each value does to the picture, from blue through white to amber.
+
+### Lens focus
+
+With a DSLR, focus is driven from here, so you never touch the camera: buttons move focus nearer or farther in three step sizes, and **AF** focuses once on the middle of the magnified area. Captures never autofocus, so the lens can be left on AF.
+
+## Scopes
+
+The scopes measure live view, or the test shot shown full size:
+
+- **Histogram**: how many pixels have each brightness, with the red, green, and blue channels drawn over it.
+- **Waveform**: how bright each part of the picture is from its left edge to its right.
+- **Parade**: the waveforms of the red, green, and blue channels side by side, so a color cast from mixed lights stands out.
+
+Below them, the share of the picture with crushed shadows and blown highlights is highlighted when it reaches 0.1%. The scopes can be collapsed when you don't need them, and the panel they're in can be made wider by dragging its edge.
+
+## Test shots
+
+**Capture Test Shot**, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
+
+Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use these settings** makes them the shot's settings and sets the camera to them. **Compare** shows the test shot side by side with live view.

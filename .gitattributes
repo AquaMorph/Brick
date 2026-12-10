@@ -13,3 +13,16 @@ crates/brick-script/fuzz/seeds/** binary
 
 # Sound effects are embedded in the program (C17) and kept in Git LFS (B19).
 crates/brick/sounds/*.wav filter=lfs diff=lfs merge=lfs -text
+
+# The website's images and fonts are kept in Git LFS (B21), the screenshots
+# among them, which `cargo xtask screenshots` draws again (B22).
+website/**/*.png filter=lfs diff=lfs merge=lfs -text
+website/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+website/**/*.jpeg filter=lfs diff=lfs merge=lfs -text
+website/**/*.gif filter=lfs diff=lfs merge=lfs -text
+website/**/*.webp filter=lfs diff=lfs merge=lfs -text
+website/**/*.avif filter=lfs diff=lfs merge=lfs -text
+website/**/*.ico filter=lfs diff=lfs merge=lfs -text
+website/**/*.svg filter=lfs diff=lfs merge=lfs -text
+website/**/*.ttf filter=lfs diff=lfs merge=lfs -text
+website/**/*.woff2 filter=lfs diff=lfs merge=lfs -text

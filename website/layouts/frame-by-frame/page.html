@@ -1,0 +1,20 @@
+{{ define "main" }}
+<div class="wrap">
+  <article class="post">
+    <header class="page-head">
+      <h1>{{ .Title }}</h1>
+      {{ with .Description }}<p class="lede">{{ . }}</p>{{ end }}
+      <div class="post-meta" style="margin-top:16px">
+        <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "January 2, 2006" }}</time>
+        {{ with .Params.author }}<span>by {{ . }}</span>{{ end }}
+        <span>{{ .ReadingTime }} min read</span>
+      </div>
+    </header>
+    <div class="prose">{{ .Content }}</div>
+    <footer class="post-footer">
+      {{ with .GetTerms "topics" }}<ul class="topics">{{ range . }}<li><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></li>{{ end }}</ul>{{ else }}<span></span>{{ end }}
+      <a href="{{ .Parent.RelPermalink }}">← All posts</a>
+    </footer>
+  </article>
+</div>
+{{ end }}

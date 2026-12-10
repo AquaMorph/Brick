@@ -1,0 +1,21 @@
+{{ define "main" }}
+<div class="wrap docs">
+  {{ partial "docs-nav.html" . }}
+  <div class="docs-main">
+    <header class="page-head">
+      <h1>{{ .Title }}</h1>
+      {{ with .Description }}<p class="lede">{{ . }}</p>{{ end }}
+    </header>
+    <article class="prose">{{ .Content }}</article>
+    <div class="docs-cards">
+      {{ range $i, $p := .Pages.ByWeight }}
+      <a class="docs-card" href="{{ .RelPermalink }}">
+        <span class="frame">Frame {{ printf "%02d" (add $i 1) }}</span>
+        <strong>{{ .LinkTitle }}</strong>
+        <span>{{ .Description }}</span>
+      </a>
+      {{ end }}
+    </div>
+  </div>
+</div>
+{{ end }}

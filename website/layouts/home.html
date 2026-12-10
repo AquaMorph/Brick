@@ -1,0 +1,61 @@
+{{ define "main" }}
+<section class="hero">
+  <div class="wrap hero-text">
+    <h1>{{ .Params.headline }}<br><em>{{ .Params.headlineAccent }}</em></h1>
+    <p class="lede">{{ .Params.lede | markdownify }}</p>
+    <div class="hero-actions">
+      <a class="button button-primary" href="{{ "download/" | relURL }}">Download Brick</a>
+      <a class="button button-plain" href="{{ "docs/" | relURL }}">Read the docs</a>
+      <a class="button button-plain" href="{{ site.Params.repo }}">{{ partial "github.html" . }}View the source</a>
+    </div>
+    <p class="hero-meta">{{ .Params.meta }}</p>
+  </div>
+  {{- /* The screenshots' own tab bar picks the tab: each button lies over
+         its tab, placed in fractions of the 2880x1800 screenshots, whose
+         tabs sit at these left edges and widths. */}}
+  {{- $bar := slice (slice 16 280) (slice 300 280) (slice 584 280) (slice 868 301) (slice 1173 267) (slice 1444 280) }}
+  {{- $first := .Params.tabsFirst | default 0 }}
+  <div class="hero-shot" data-tabs>
+    <div class="hero-buddy">{{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 120) }}</div>
+    <div class="app-stage">
+      {{ range $i, $t := .Params.tabs }}
+      <div class="tab-panel" role="tabpanel" id="panel-{{ $t.key }}" aria-labelledby="tab-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}>
+        {{ partial "screenshot.html" (dict "name" $t.screenshot "alt" $t.alt "eager" (eq $i $first) "zoom" false) }}
+      </div>
+      {{ end }}
+      <div class="app-tabs" role="tablist" aria-label="Brick's tabs">
+        {{ range $i, $t := .Params.tabs }}{{ $at := index $bar $i }}
+        <button class="app-tab" role="tab" id="tab-{{ $t.key }}" aria-controls="panel-{{ $t.key }}" aria-selected="{{ eq $i $first }}" tabindex="{{ cond (eq $i $first) 0 -1 }}" title="{{ $t.name }}" style="left: {{ div (index $at 0) 28.8 }}%; width: {{ div (index $at 1) 28.8 }}%"><span class="visually-hidden">{{ $t.name }}</span></button>
+        {{ end }}
+      </div>
+    </div>
+    <div class="tab-captions">
+      <button class="tab-step" type="button" data-step="-1" aria-label="Previous tab">{{ partial "icon.html" "previous" }}</button>
+      <div>
+        {{ range $i, $t := .Params.tabs }}
+        <p class="tab-caption" data-caption="panel-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}><strong>{{ $t.title }}</strong>{{ $t.text }} <a href="{{ printf "docs/%s-tab/" $t.key | relURL }}">More about the {{ $t.name }} tab</a></p>
+        {{ end }}
+      </div>
+      <button class="tab-step" type="button" data-step="1" aria-label="Next tab">{{ partial "icon.html" "next" }}</button>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top: clamp(72px, 9vw, 120px)">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>{{ .Params.featuresTitle }}</h2>
+    </div>
+    <div class="features">
+      {{ range $i, $f := .Params.features }}
+      <div class="feature">
+        <span class="frame-no">{{ printf "%03d" (add $i 1) }}</span>
+        <div class="feature-icon">{{ partial "icon.html" $f.icon }}</div>
+        <h3>{{ $f.title }}</h3>
+        <p>{{ $f.text }}</p>
+      </div>
+      {{ end }}
+    </div>
+  </div>
+</section>
+{{ end }}

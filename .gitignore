@@ -27,3 +27,8 @@ EDSDK*.zip
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# The website's build output and Hugo's cache (B21)
+/website/public/
+/website/resources/
+/website/.hugo_build.lock

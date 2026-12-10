@@ -1,0 +1,4 @@
+{{- /* {{< kbd "Ctrl+Shift+Z" >}}: each key of a shortcut in its own cap. */ -}}
+{{- $keys := split (.Get 0) "+" -}}
+<span class="keys">{{ range $i, $k := $keys }}{{ if $i }}<span class="plus">+</span>{{ end }}<kbd>{{ $k }}</kbd>{{ end }}</span>
+{{- /* trim */ -}}

@@ -37,6 +37,10 @@ Brick builds without the EDSDK; DSLR support is compiled out and only webcams ar
 
 See [docs/packaging.md](docs/packaging.md) to build the installers.
 
+## Website
+
+The website, with the documentation and the blog, Frame by Frame, is built with Hugo from `website/`. See [docs/website.md](docs/website.md) to preview it, write a post, or draw its screenshots again with `cargo xtask screenshots`.
+
 ## Contributing
 
 Brick is under active development and is not accepting community contributions right now. Pull requests will be closed without review. Bug reports are welcome through [GitHub issues](https://github.com/AquaMorph/Brick/issues). See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,0 +1,92 @@
+# Website
+
+Brick's website (B21) is a [Hugo](https://gohugo.io) site in `website/`. It has a home page, a download page, the documentation, and the blog, Frame by Frame.
+
+## Setting Up
+
+Install Hugo 0.163 or newer, the extended edition, which encodes the WebP images the site is served with, for example with `brew install hugo`, or from [Hugo's releases](https://github.com/gohugoio/hugo/releases). The website's images and font are kept in [Git LFS](https://git-lfs.com), like the program's sound effects, so fetch them:
+
+```sh
+git lfs install
+git lfs pull
+```
+
+A clone without them holds pointer files, and the build stops and says so.
+
+## Previewing
+
+```sh
+cd website
+hugo server
+```
+
+Then open the address it prints. The page reloads as files change. `hugo` alone builds the site into `website/public/`.
+
+The download page reads the latest release from GitHub's API as the site is built, and links the releases page when there is no release yet or GitHub cannot be reached. Set `HUGO_GITHUB_TOKEN` to a GitHub token if the API's limit for anonymous requests is reached. Hugo keeps the answer for an hour.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `hugo.toml` | The site's settings, menus, and the folders it mounts: `docs/branding/` for Buddy and the wordmark, and the app icon, so the site never keeps copies of them. |
+| `content/_index.md` | The home page's words, in its front matter: the headline, the six tabs, and the features. |
+| `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
+| `content/docs/` | The documentation, a page for each area, ordered by `weight`. |
+| `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
+| `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
+| `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
+| `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
+| `assets/icons/` | The program's icons as SVG files, drawn by the same task from the program's own code. |
+| `static/fonts/` | Fredoka, the headline typeface, with its license. |
+
+## Writing a Post
+
+```sh
+cd website
+hugo new content frame-by-frame/onion-skins-explained.md
+```
+
+The post starts as a draft, which `hugo server -D` shows and the published site leaves out. Fill in its front matter:
+
+```yaml
+title: Onion Skins, Explained
+date: 2026-12-10
+description: One sentence for the post's card and for search engines.
+cover: animation-onion-skin   # a screenshot's name, for the card
+topics: [animation]           # listed on the blog, each with a page of its posts
+draft: false                  # publishes it
+```
+
+Write in American English (B13); the spelling check reads the website too.
+
+## Shortcodes
+
+| Shortcode | What it shows |
+|---|---|
+| `{{< screenshot name="audio" alt="…" caption="…" >}}` | A screenshot from `assets/screenshots/`, by its name, resized for every screen, opening full size when clicked. `alt` describes it for screen readers. |
+| `{{< kbd "Ctrl+Shift+Z" >}}` | A keyboard shortcut, each key in its own cap. |
+| `{{< note >}}…{{< /note >}}` | A note. `{{< note tip >}}` and `{{< note warning >}}` are a tip and a warning. |
+| `{{< copy >}}` a code block `{{< /copy >}}` | A code block with a button that copies it. |
+| `{{< release >}}` | The latest release's version. |
+
+## Screenshots
+
+Every screenshot of the program is drawn by one command, so they can all be drawn again whenever the program changes (B22):
+
+```sh
+cargo xtask screenshots
+```
+
+It builds the program's `screenshots` example, which stages a short film, The Clockwork Moon, with the simulated camera of development builds (C9) in `/tmp/Films` (in the temporary folder on Windows), capturing its frames as an animator does. It then shows the program on each tab and dialog and draws each one off screen with the graphics card, as the window draws it, into `website/assets/screenshots/`. It takes a minute or two, and needs a graphics card, so it runs on a desktop rather than in CI.
+
+It also draws every one of the program's icons into `website/assets/icons/` as an SVG file, with the same code that draws them in the program (`Icon::paint`), so the website's icons are exactly the program's and change when they do. Use one in a template with `{{ partial "icon.html" "film-light" }}`; it takes the color of the text around it. The website uses no other icons, apart from GitHub's mark for links to the repository; where the program has no icon for something, the website shows none.
+
+The screenshots are PNG files at 2880x1800 pixels, a 1440x900 window at two pixels to the point. Hugo makes the WebP sizes the site serves. Commit the new files, which Git LFS takes.
+
+### Adding a Screenshot
+
+The screenshots are taken in `crates/brick/src/app/screenshots.rs`. Each method of `Session` sets the program up the way a user would, mostly with keys (`press`, `press_with`) and clicks on controls by the names screen readers are told (`click`), lets it settle, and draws it with `shoot("name")`, which writes `name.png`. The film itself is staged in `stage` and `dress`. Add a step there, run the task, and use the new name in a `screenshot` shortcode.
+
+## Publishing
+
+The website workflow (`.github/workflows/website.yml`) builds the site and publishes it to GitHub Pages when the website or the branding changes on the default branch, and the release workflow runs it once a release is published, so the download page links the new installers. It can also be run by hand from the Actions tab. To turn it on, choose **GitHub Actions** as the source under the repository's **Settings → Pages**. The workflow sets the site's address from what Pages reports, so a custom domain needs no change to `hugo.toml`.

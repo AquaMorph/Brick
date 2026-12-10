@@ -1,0 +1,73 @@
+# The website (B21). Build it with `hugo` in this folder, or preview it with
+# `hugo server`. See docs/website.md. Needs Hugo 0.163 or newer, extended.
+
+baseURL = "https://aquamorph.github.io/Brick/"
+locale = "en-US"
+title = "Brick"
+enableRobotsTXT = true
+enableGitInfo = false
+
+[params]
+  description = "An opinionated stop motion program for Canon DSLRs and webcams, on Linux, macOS, and Windows."
+  tagline = "An opinionated stop motion program"
+  repo = "https://github.com/AquaMorph/Brick"
+  releases = "https://github.com/AquaMorph/Brick/releases"
+  # Read at build time for the download page, which falls back to linking
+  # the releases page when it cannot be reached.
+  latestRelease = "https://api.github.com/repos/AquaMorph/Brick/releases/latest"
+  blogTitle = "Frame by Frame"
+
+[menus]
+  [[menus.main]]
+    name = "Docs"
+    pageRef = "/docs"
+    weight = 10
+  [[menus.main]]
+    name = "Frame by Frame"
+    pageRef = "/frame-by-frame"
+    weight = 20
+  [[menus.main]]
+    name = "Download"
+    pageRef = "/download"
+    weight = 30
+
+[taxonomies]
+  topic = "topics"
+
+[markup]
+  [markup.highlight]
+    noClasses = false
+  [markup.goldmark.renderer]
+    unsafe = false
+  [markup.tableOfContents]
+    startLevel = 2
+    endLevel = 3
+
+[outputs]
+  home = ["html", "rss"]
+  section = ["html", "rss"]
+
+[imaging]
+  resampleFilter = "lanczos"
+  [imaging.webp]
+    quality = 82
+
+# The latest release is asked of GitHub at most once an hour.
+[caches]
+  [caches.getresource]
+    dir = ":cacheDir/:project"
+    maxAge = "1h"
+
+# The branding lives with the program (docs/branding.md), so the website uses
+# the same files rather than copies.
+[module]
+  [[module.mounts]]
+    source = "assets"
+    target = "assets"
+  [[module.mounts]]
+    source = "../docs/branding"
+    target = "assets/branding"
+  [[module.mounts]]
+    source = "../crates/brick/linux"
+    target = "assets/app-icon"
+    files = ["**.svg"]

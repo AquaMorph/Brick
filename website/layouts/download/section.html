@@ -1,0 +1,67 @@
+{{ define "main" }}
+{{- $release := partial "release.html" . -}}
+{{- /* Each platform's files, by the end of their names (R1, B5-B7). */ -}}
+{{- $platforms := slice
+  (dict "key" "macos" "name" "macOS" "about" "macOS 11 Big Sur or newer, on Apple silicon." "kinds" (slice
+    (dict "suffix" ".dmg" "label" "Disk image")))
+  (dict "key" "windows" "name" "Windows" "about" "64 bit Windows 10 or 11." "kinds" (slice
+    (dict "suffix" ".msi" "label" "Installer")))
+  (dict "key" "linux" "name" "Linux" "about" "64 bit, on Ubuntu 22.04 or a distribution as new, X11 or Wayland." "kinds" (slice
+    (dict "suffix" ".deb" "label" "Debian and Ubuntu")
+    (dict "suffix" ".rpm" "label" "Fedora and openSUSE")
+    (dict "suffix" ".flatpak" "label" "Flatpak")
+    (dict "suffix" ".AppImage" "label" "AppImage")))
+-}}
+<div class="wrap">
+  <header class="page-head">
+    <h1>{{ .Title }}</h1>
+    <p class="lede">{{ .Description }}</p>
+    <div class="release-line">
+      {{ with $release }}
+        <span class="version">{{ .tag_name }}</span>
+        <span>Released {{ (time .published_at).Format "January 2, 2006" }}</span>
+        <a href="{{ .html_url }}">Release notes</a>
+        <a href="{{ site.Params.releases }}">Earlier versions</a>
+      {{ else }}
+        <span>Every version is on GitHub, with its release notes.</span>
+      {{ end }}
+    </div>
+  </header>
+
+  <div class="downloads">
+    {{ range $platforms }}
+    {{ $platform := . }}
+    <section class="platform" data-platform="{{ .key }}">
+      <h2>{{ .name }}</h2>
+      <p>{{ .about }}</p>
+      <ul class="files">
+        {{ $found := false }}
+        {{ with $release }}
+          {{ range $platform.kinds }}
+            {{ $kind := . }}
+            {{ range $release.assets }}
+              {{ if strings.HasSuffix .name $kind.suffix }}
+                {{ $found = true }}
+                {{ $arch := cond (or (in .name "arm64") (in .name "aarch64")) "ARM" (cond (or (in .name "x86_64") (in .name "amd64") (in .name "x64")) "x86-64" "") }}
+                <li><a href="{{ .browser_download_url }}" download>
+                  <span><span class="kind">{{ $kind.label }}</span>{{ with $arch }} <small>{{ . }}</small>{{ end }}</span>
+                  <small>{{ lang.FormatNumber 1 (div (float .size) 1048576) }} MB</small>
+                </a></li>
+              {{ end }}
+            {{ end }}
+          {{ end }}
+        {{ end }}
+        {{ if not $found }}
+          <li><a href="{{ site.Params.releases }}/latest">
+            <span class="kind">Latest release on GitHub</span><span aria-hidden="true">→</span>
+          </a></li>
+        {{ end }}
+      </ul>
+      <a href="#{{ .key }}">How to install on {{ .name }}</a>
+    </section>
+    {{ end }}
+  </div>
+
+  <article class="prose">{{ .Content }}</article>
+</div>
+{{ end }}

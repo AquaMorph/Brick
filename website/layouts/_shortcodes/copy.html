@@ -1,0 +1,3 @@
+{{- /* {{< copy >}} a code block {{< /copy >}}: the block, with a button
+       that copies it. */ -}}
+<div class="copy">{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>

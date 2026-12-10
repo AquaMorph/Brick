@@ -1,0 +1,18 @@
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{ "" | relURL }}" aria-label="Brick home">
+      {{ partial "logo.html" (dict "height" 34) }}
+    </a>
+    <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Menu">
+    <label for="nav-toggle" class="nav-burger" aria-hidden="true"><span></span><span></span><span></span></label>
+    <nav class="site-nav" aria-label="Main">
+      {{- $current := . }}
+      {{- range site.Menus.main }}
+      {{- $active := or ($current.IsMenuCurrent "main" .) ($current.HasMenuCurrent "main" .) }}
+      {{- with .Page }}{{ if or (eq $current .) ($current.IsDescendant .) }}{{ $active = true }}{{ end }}{{ end }}
+      <a href="{{ .URL }}"{{ if $active }} class="active" aria-current="page"{{ end }}>{{ .Name }}</a>
+      {{- end }}
+      <a class="nav-github" href="{{ site.Params.repo }}" aria-label="Brick on GitHub">{{ partial "github.html" . }}<span>GitHub</span></a>
+    </nav>
+  </div>
+</header>

@@ -1,0 +1,14 @@
+<a class="post-card" href="{{ .RelPermalink }}">
+  <div class="cover{{ if not .Params.cover }} cover-blank{{ end }}">
+    {{- with .Params.cover }}
+      {{- with resources.Get (printf "screenshots/%s.png" .) }}{{ $c := .Fill "960x540 webp Top" }}<img src="{{ $c.RelPermalink }}" alt="" loading="lazy" width="960" height="540">{{ end }}
+    {{- else }}
+      {{- with resources.Get "branding/lockup-horizontal-one-color-on-dark.svg" }}<img src="{{ .RelPermalink }}" alt="Brick">{{ end }}
+    {{- end }}
+  </div>
+  <div class="body">
+    <div class="post-meta"><span class="frame">{{ .Date.Format "Jan 2, 2006" }}</span><span>{{ .ReadingTime }} min read</span></div>
+    <h2>{{ .Title }}</h2>
+    <p>{{ with .Description }}{{ . }}{{ else }}{{ .Summary | plainify | truncate 140 }}{{ end }}</p>
+  </div>
+</a>

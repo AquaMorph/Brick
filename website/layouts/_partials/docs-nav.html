@@ -1,0 +1,9 @@
+{{- $docs := site.GetPage "/docs" -}}
+<nav class="docs-nav" aria-label="Documentation">
+  <h2><a class="docs-home" href="{{ $docs.RelPermalink }}">Documentation</a></h2>
+  <ol>
+    {{- range $docs.Pages.ByWeight }}
+    <li><a href="{{ .RelPermalink }}"{{ if eq . $ }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+    {{- end }}
+  </ol>
+</nav>

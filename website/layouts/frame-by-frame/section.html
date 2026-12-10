@@ -1,0 +1,16 @@
+{{ define "main" }}
+<div class="wrap">
+  <header class="blog-head">
+    <h1 class="blog-title"><span>Frame</span> <span>by</span> <span>Frame</span></h1>
+    <p>{{ .Description }}</p>
+  </header>
+  {{ with site.Taxonomies.topics }}
+  <ul class="topics" aria-label="Topics">{{ range .Alphabetical }}<li><a href="{{ .Page.RelPermalink }}">{{ .Page.Title }} · {{ .Count }}</a></li>{{ end }}</ul>
+  {{ end }}
+  {{ with .Pages.ByDate.Reverse }}
+  <div class="posts">{{ range . }}{{ partial "post-card.html" . }}{{ end }}</div>
+  {{ else }}
+  <p class="empty">No posts yet. The first frame is on its way.</p>
+  {{ end }}
+</div>
+{{ end }}

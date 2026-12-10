@@ -1,0 +1,3 @@
+{{- /* The latest release, as GitHub's API describes it, or nothing when
+       there is none yet or GitHub cannot be reached. Cached per build. */ -}}
+{{- return partialCached "release-fetch.html" "latest" -}}

@@ -1,0 +1,26 @@
+{{- /* A screenshot drawn by `cargo xtask screenshots` (B22), as WebP in
+       sizes for every screen, opening full size when clicked.
+       Context: dict "name", "alt", optional "caption", "eager", "class",
+       and "zoom" (false keeps it from opening full size). */ -}}
+{{- $path := printf "screenshots/%s.png" .name -}}
+{{- with resources.Get $path -}}
+  {{- if hasPrefix .Content "version https://git-lfs" -}}
+    {{- errorf "%s is a Git LFS pointer: run `git lfs pull` to fetch the screenshots" $path -}}
+  {{- end -}}
+  {{- $small := .Resize "800x webp" -}}
+  {{- $medium := .Resize "1440x webp" -}}
+  {{- $large := .Resize "2400x webp" -}}
+  <figure class="shot {{ $.class }}">
+    {{- $zoom := ne $.zoom false }}
+    {{- if $zoom }}<a class="shot-frame" href="{{ $large.RelPermalink }}" data-zoom>{{ else }}<div class="shot-frame">{{ end }}
+      <img src="{{ $medium.RelPermalink }}"
+        srcset="{{ $small.RelPermalink }} 800w, {{ $medium.RelPermalink }} 1440w, {{ $large.RelPermalink }} 2400w"
+        sizes="(min-width: 1200px) 1100px, 100vw"
+        width="{{ $medium.Width }}" height="{{ $medium.Height }}"
+        alt="{{ $.alt }}" {{ if $.eager }}fetchpriority="high"{{ else }}loading="lazy"{{ end }} decoding="async">
+    {{ if $zoom }}</a>{{ else }}</div>{{ end }}
+    {{- with $.caption }}<figcaption>{{ . | markdownify }}</figcaption>{{ end }}
+  </figure>
+{{- else -}}
+  {{- errorf "no screenshot %s: run `cargo xtask screenshots`" $path -}}
+{{- end -}}

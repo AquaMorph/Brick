@@ -1,0 +1,8 @@
+{{- /* The horizontal lockup, two color, in the form for the color scheme
+       (docs/branding.md). Context: dict "height" and optional "class". */ -}}
+{{- $light := resources.Get "branding/lockup-horizontal-two-color.svg" -}}
+{{- $dark := resources.Get "branding/lockup-horizontal-two-color-on-dark.svg" -}}
+<picture class="{{ .class }}">
+  <source media="(prefers-color-scheme: dark)" srcset="{{ $dark.RelPermalink }}">
+  <img src="{{ $light.RelPermalink }}" alt="Brick" height="{{ .height }}" width="{{ math.Round (mul .height 3.64) }}">
+</picture>

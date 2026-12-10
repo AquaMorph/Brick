@@ -1,0 +1,22 @@
+{{ define "main" }}
+<div class="wrap docs">
+  {{ partial "docs-nav.html" . }}
+  <div class="docs-main">
+    {{- $pages := .Parent.Pages.ByWeight }}
+    {{- $index := 0 }}{{ range $i, $p := $pages }}{{ if eq $p $ }}{{ $index = $i }}{{ end }}{{ end }}
+    <header class="page-head">
+      <h1>{{ .Title }}</h1>
+      {{ with .Description }}<p class="lede">{{ . }}</p>{{ end }}
+    </header>
+    <article class="prose">{{ .Content }}</article>
+    <nav class="pager" aria-label="Pages">
+      {{ with .PrevInSection }}{{ end }}
+      {{ if gt $index 0 }}{{ with index $pages (sub $index 1) }}<a class="prev" href="{{ .RelPermalink }}"><small>← Previous</small><strong>{{ .LinkTitle }}</strong></a>{{ end }}{{ end }}
+      {{ if lt (add $index 1) (len $pages) }}{{ with index $pages (add $index 1) }}<a class="next" href="{{ .RelPermalink }}"><small>Next →</small><strong>{{ .LinkTitle }}</strong></a>{{ end }}{{ end }}
+    </nav>
+  </div>
+  {{ if gt (len .TableOfContents) 40 }}
+  <aside class="toc"><h2>On this page</h2>{{ .TableOfContents }}</aside>
+  {{ end }}
+</div>
+{{ end }}

@@ -1,0 +1,16 @@
+{{- /* Buddy, ready to hop at 12 drawings a second with the two drawings
+       before as onion skins, as on About Brick. Context: dict "src" (a
+       branding file), optional "dark" (the file for dark backgrounds, used
+       when the system is dark), and "size". */ -}}
+{{- with resources.Get (printf "branding/%s" .src) }}
+{{- $light := . }}
+{{- $dark := "" }}{{ with $.dark }}{{ with resources.Get (printf "branding/%s" .) }}{{ $dark = . }}{{ end }}{{ end }}
+<button class="buddy" type="button" aria-label="Make Buddy hop" data-buddy style="--buddy: {{ $.size }}px">
+  {{- range $layer := slice "buddy-skin buddy-skin-2" "buddy-skin buddy-skin-1" "buddy-now" }}
+  <picture>
+    {{- with $dark }}<source media="(prefers-color-scheme: dark)" srcset="{{ .RelPermalink }}">{{ end }}
+    <img class="{{ $layer }}" src="{{ $light.RelPermalink }}" {{ if eq $layer "buddy-now" }}alt="Buddy, Brick's logo"{{ else }}alt="" aria-hidden="true"{{ end }}>
+  </picture>
+  {{- end }}
+</button>
+{{- end }}

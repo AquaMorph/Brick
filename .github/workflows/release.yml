@@ -119,3 +119,13 @@ jobs:
             --verify-tag \
             --title "Brick $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+  # B21: the website's download page links the new installers.
+  website:
+    name: Website
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/website.yml

@@ -1,0 +1,15 @@
+{{- $release := dict -}}
+{{- $opts := dict "headers" (dict "Accept" "application/vnd.github+json") -}}
+{{- with getenv "HUGO_GITHUB_TOKEN" -}}
+  {{- $opts = dict "headers" (dict "Accept" "application/vnd.github+json" "Authorization" (printf "Bearer %s" .)) -}}
+{{- end -}}
+{{- with try (resources.GetRemote site.Params.latestRelease $opts) -}}
+  {{- with .Err -}}
+    {{- warnf "cannot read the latest release, so the download page links the releases page: %s" . -}}
+  {{- else with .Value -}}
+    {{- $release = .Content | transform.Unmarshal -}}
+  {{- else -}}
+    {{- warnf "there is no release yet, so the download page links the releases page" -}}
+  {{- end -}}
+{{- end -}}
+{{- return (cond (isset $release "tag_name") $release dict) -}}

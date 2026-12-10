@@ -1,0 +1,3 @@
+{{- /* Headings in docs and posts carry a link to their section, which a
+       click on the heading copies (assets/js/main.js). */ -}}
+<h{{ .Level }} id="{{ .Anchor }}"{{ with .Attributes.class }} class="{{ . }}"{{ end }}>{{ .Text }}<a class="anchor" href="#{{ .Anchor }}" aria-label="Copy a link to this section">#</a></h{{ .Level }}>

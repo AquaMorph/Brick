@@ -1,0 +1,12 @@
+{{- /* One of the program's own icons, by name, drawn in the current color.
+       The files are drawn from the program's code by `cargo xtask
+       screenshots` (B22), so they are exactly the program's icons. */ -}}
+{{- $path := printf "icons/%s.svg" . -}}
+{{- with resources.Get $path -}}
+  {{- if hasPrefix .Content "version https://git-lfs" -}}
+    {{- errorf "%s is a Git LFS pointer: run `git lfs pull` to fetch the icons" $path -}}
+  {{- end -}}
+  {{- replace .Content "<svg " `<svg class="icon" aria-hidden="true" focusable="false" ` | safeHTML -}}
+{{- else -}}
+  {{- errorf "no icon %s: run `cargo xtask screenshots`" $path -}}
+{{- end -}}

@@ -15,6 +15,7 @@ fn exempt(path: &str) -> bool {
     path == SELF
         || (path.starts_with("crates/brick/locales/") && path.ends_with(".ftl"))
         || path.starts_with("crates/brick/fonts/")
+        || path.starts_with("website/static/fonts/")
         || path == "crates/brick/third_party_licenses.tsv"
         || path == "Cargo.lock"
 }

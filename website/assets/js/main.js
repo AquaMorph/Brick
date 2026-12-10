@@ -1,0 +1,334 @@
+// The website's small delights (B21): Buddy hops as on About Brick, the
+// tabs of the home page's screenshot switch it, screenshots open full size,
+// the download page finds the visitor's computer, and the footer counts
+// the frames spent on the page.
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// Buddy hops a drawing at a time at 12 drawings a second, with the two
+// drawings before as onion skins (F16). Now and then it does a surprise
+// instead: two little hops and a full one, a hop to each side, or a
+// shiver. It is never stretched, rotated, or redrawn (docs/branding.md),
+// only moved.
+const DRAWING = 1000 / 12;
+
+/** A hop as [x, y] places in fractions of Buddy's size, one a drawing. */
+function hop(height = 0.32, drawings = 8, side = 0) {
+  const path = [];
+  for (let i = 0; i <= drawings; i++) {
+    const t = i / drawings;
+    path.push([side * Math.sin(Math.PI * t) * 0.5, -height * 4 * t * (1 - t)]);
+  }
+  return path;
+}
+
+const SURPRISES = [
+  () => [...hop(0.12, 4), ...hop(0.12, 4), ...hop(0.4, 10)],
+  () => [...hop(0.22, 6, 0.3), ...hop(0.22, 6, -0.3)],
+  () => [0.02, -0.02, 0.02, -0.02, 0.015, -0.015, 0.01, -0.01, 0].map((x) => [x, 0]),
+];
+
+function animate(buddy, path) {
+  if (buddy.dataset.busy) return;
+  buddy.dataset.busy = "1";
+  buddy.classList.add("hopping");
+  const layers = [
+    buddy.querySelector(".buddy-now"),
+    buddy.querySelector(".buddy-skin-1"),
+    buddy.querySelector(".buddy-skin-2"),
+  ];
+  const size = buddy.offsetWidth;
+  let frame = 0;
+  const place = (layer, [x, y]) => {
+    layer.style.setProperty("--x", `${(x * size).toFixed(1)}px`);
+    layer.style.setProperty("--y", `${(y * size).toFixed(1)}px`);
+  };
+  const timer = setInterval(() => {
+    // The onion skins trail behind, and every layer rests on the last
+    // drawing once it is reached.
+    const at = (back) => path[Math.min(path.length - 1, Math.max(0, frame - back))];
+    layers.forEach((layer, back) => place(layer, at(back)));
+    frame++;
+    if (frame >= path.length + 2) {
+      clearInterval(timer);
+      layers.forEach((layer) => place(layer, [0, 0]));
+      buddy.classList.remove("hopping");
+      delete buddy.dataset.busy;
+    }
+  }, DRAWING);
+}
+
+function startBuddies() {
+  document.querySelectorAll("[data-buddy]").forEach((buddy) => {
+    let clicks = 0;
+    let last = 0;
+    buddy.addEventListener("click", () => {
+      const now = Date.now();
+      clicks = now - last < 1600 ? clicks + 1 : 1;
+      last = now;
+      // Every fourth click in a row is a surprise.
+      const surprise = clicks % 4 === 0;
+      animate(buddy, surprise ? SURPRISES[Math.floor(Math.random() * SURPRISES.length)]() : hop());
+    });
+    if (reducedMotion.matches) return;
+    // Hops when it comes into view, and does a surprise after standing
+    // still a while.
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setTimeout(() => animate(buddy, hop()), 350);
+        seen.disconnect();
+      }
+    });
+    seen.observe(buddy);
+    const idle = () => {
+      setTimeout(() => {
+        if (!document.hidden) {
+          animate(buddy, SURPRISES[Math.floor(Math.random() * SURPRISES.length)]());
+        }
+        idle();
+      }, 25000 + Math.random() * 35000);
+    };
+    idle();
+  });
+}
+
+// The home page's tabs, picked as the program's tab bar picks them.
+function startTabs() {
+  document.querySelectorAll("[data-tabs]").forEach((root) => {
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const pick = (tab, focus, from = 0) => {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute("aria-selected", on);
+        t.tabIndex = on ? 0 : -1;
+        const panel = t.getAttribute("aria-controls");
+        const shown = document.getElementById(panel);
+        shown.hidden = !on;
+        // The new tab slides in from the side it was stepped to.
+        if (on && from && !reducedMotion.matches) {
+          shown.style.setProperty("--from", `${from * 28}px`);
+          shown.classList.remove("sliding");
+          void shown.offsetWidth;
+          shown.classList.add("sliding");
+        }
+        const caption = root.querySelector(`[data-caption="${panel}"]`);
+        if (caption) caption.hidden = !on;
+      });
+      if (focus) tab.focus();
+    };
+    const current = () => tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+    const step = (by) => {
+      root.classList.add("picked");
+      pick(tabs[(current() + by + tabs.length) % tabs.length], false, by);
+    };
+    root.querySelectorAll("[data-step]").forEach((button) =>
+      button.addEventListener("click", () => step(Number(button.dataset.step))),
+    );
+    // Sliding the screenshot sideways, by touch or by dragging, steps a tab.
+    const stage = root.querySelector(".app-stage");
+    if (stage) {
+      let start = null;
+      let slid = false;
+      stage.addEventListener("pointerdown", (e) => {
+        if (e.button) return;
+        start = { x: e.clientX, y: e.clientY };
+        slid = false;
+      });
+      stage.addEventListener("pointermove", (e) => {
+        if (!start || slid) return;
+        const dx = e.clientX - start.x;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.clientY - start.y) * 1.5) {
+          slid = true;
+          step(dx < 0 ? 1 : -1);
+        }
+      });
+      const end = () => (start = null);
+      stage.addEventListener("pointerup", end);
+      stage.addEventListener("pointercancel", end);
+      stage.addEventListener("pointerleave", end);
+      // A slide that ends on a tab is not a click on it.
+      stage.addEventListener(
+        "click",
+        (e) => {
+          if (slid) {
+            e.stopPropagation();
+            e.preventDefault();
+            slid = false;
+          }
+        },
+        true,
+      );
+    }
+    tabs.forEach((tab, i) => {
+      tab.addEventListener("click", () => {
+        root.classList.add("picked");
+        pick(tab);
+      });
+      tab.addEventListener("pointerenter", () => root.classList.add("picked"));
+      tab.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) {
+          e.preventDefault();
+          pick(tabs[(i + step + tabs.length) % tabs.length], true, step);
+        }
+      });
+    });
+  });
+}
+
+// Until a tab of the screenshot is picked, a highlight steps across the
+// tab bar now and then, two drawings a tab at 12 drawings a second, and
+// Buddy hops when it reaches the end, to show the tabs can be clicked.
+function startTabHints() {
+  if (reducedMotion.matches) return;
+  document.querySelectorAll(".hero-shot[data-tabs]").forEach((root) => {
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const buddy = root.querySelector("[data-buddy]");
+    let tours = 0;
+    const tour = () => {
+      if (root.classList.contains("picked") || document.hidden) return;
+      let step = 0;
+      const timer = setInterval(() => {
+        const at = Math.floor(step / 2);
+        tabs.forEach((t, i) => t.classList.toggle("stepped", i === at && !root.classList.contains("picked")));
+        step++;
+        if (at >= tabs.length) {
+          clearInterval(timer);
+          if (buddy && !root.classList.contains("picked")) animate(buddy, hop(0.2, 6));
+        }
+      }, DRAWING);
+    };
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      setTimeout(tour, 1600);
+      const again = setInterval(() => {
+        if (++tours >= 3 || root.classList.contains("picked")) clearInterval(again);
+        else tour();
+      }, 9000);
+    });
+    seen.observe(root);
+  });
+}
+
+// Screenshots open full size.
+function startLightbox() {
+  const dialog = document.querySelector(".lightbox");
+  if (!dialog || !dialog.showModal) return;
+  const image = dialog.querySelector("img");
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-zoom]");
+    if (!link) return;
+    e.preventDefault();
+    const shown = link.querySelector("img");
+    image.src = link.href;
+    image.alt = shown ? shown.alt : "";
+    dialog.showModal();
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog || e.target === image) dialog.close();
+  });
+}
+
+// The download page marks the visitor's computer.
+function startDownloads() {
+  const platforms = document.querySelectorAll("[data-platform]");
+  if (!platforms.length) return;
+  const ua = navigator.userAgent;
+  const os = /Mac/.test(ua) ? "macos" : /Win/.test(ua) ? "windows" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "linux" : "";
+  platforms.forEach((p) => {
+    if (p.dataset.platform === os) {
+      p.classList.add("yours");
+      p.parentElement.prepend(p);
+    }
+  });
+}
+
+// Copy buttons for commands.
+function startCopy() {
+  document.querySelectorAll(".copy").forEach((block) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(block.querySelector("code").innerText.trim());
+        button.textContent = "Copied!";
+      } catch {
+        button.textContent = "Select it";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 1600);
+    });
+    block.append(button);
+  });
+}
+
+// A click on a heading copies a link to its section.
+function startAnchors() {
+  document.querySelectorAll(".prose :is(h1, h2, h3)[id]").forEach((heading) => {
+    const anchor = heading.querySelector(".anchor");
+    if (!anchor) return;
+    heading.addEventListener("click", async (event) => {
+      if (event.target.closest("a") && event.target !== anchor) return;
+      if (String(window.getSelection())) return;
+      event.preventDefault();
+      const url = new URL(`#${heading.id}`, location.href).href;
+      history.replaceState(null, "", url);
+      try {
+        await navigator.clipboard.writeText(url);
+        anchor.dataset.copied = "Link copied";
+      } catch {
+        anchor.dataset.copied = "Link in address bar";
+      }
+      clearTimeout(anchor.copiedTimer);
+      anchor.copiedTimer = setTimeout(() => delete anchor.dataset.copied, 1600);
+    });
+  });
+}
+
+// The footer's timecode of the time spent on the page, at 24 fps.
+const CLOCK_FPS = 24;
+function startClock() {
+  const clock = document.querySelector("[data-clock]");
+  const frames = document.querySelector("[data-frames]");
+  if (!clock) return;
+  const started = performance.now();
+  const pad = (n) => String(n).padStart(2, "0");
+  const tick = () => {
+    const total = Math.floor(((performance.now() - started) / 1000) * CLOCK_FPS);
+    const s = Math.floor(total / CLOCK_FPS);
+    clock.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(total % CLOCK_FPS)}`;
+    frames.textContent = `${total.toLocaleString("en-US")} frame${total === 1 ? "" : "s"}`;
+  };
+  tick();
+  setInterval(tick, reducedMotion.matches ? 1000 : 1000 / CLOCK_FPS);
+}
+
+// The table of contents marks the section being read.
+function startToc() {
+  const links = [...document.querySelectorAll(".toc a")];
+  if (!links.length) return;
+  const byId = new Map(links.map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+  const seen = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          links.forEach((a) => a.classList.remove("current"));
+          byId.get(e.target.id)?.classList.add("current");
+        }
+      });
+    },
+    { rootMargin: "-80px 0px -70% 0px" },
+  );
+  document.querySelectorAll(".prose h2[id], .prose h3[id]").forEach((h) => seen.observe(h));
+}
+
+startBuddies();
+startTabs();
+startTabHints();
+startLightbox();
+startDownloads();
+startCopy();
+startAnchors();
+startClock();
+startToc();

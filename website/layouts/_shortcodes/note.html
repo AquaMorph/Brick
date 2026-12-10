@@ -1,0 +1,6 @@
+{{- /* {{< note >}}Markdown{{< /note >}}, or {{< note tip >}} */ -}}
+{{- $kind := .Get 0 | default "note" -}}
+<aside class="callout callout-{{ $kind }}">
+  <span class="callout-label">{{ if eq $kind "tip" }}Tip{{ else if eq $kind "warning" }}Careful{{ else }}Note{{ end }}</span>
+  <div>{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>
+</aside>

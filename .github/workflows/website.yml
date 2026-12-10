@@ -1,0 +1,65 @@
+name: Website
+
+# B21: builds the website and publishes it to GitHub Pages.
+on:
+  push:
+    branches: [rust]
+    paths:
+      - website/**
+      - docs/branding/**
+      - crates/brick/linux/com.aquamorph.brick.svg
+      - .github/workflows/website.yml
+  # The release workflow runs this once a release is published, so the
+  # download page links its installers.
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+env:
+  HUGO_VERSION: 0.172.0
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The website's images and font are in Git LFS.
+          lfs: true
+      - name: Install Hugo
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/hugo.deb" \
+            "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          sudo dpkg -i "$RUNNER_TEMP/hugo.deb"
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build
+        working-directory: website
+        env:
+          # The latest release is read from GitHub's API (B21).
+          HUGO_GITHUB_TOKEN: ${{ github.token }}
+          HUGO_ENVIRONMENT: production
+        run: hugo --minify --baseURL "${{ steps.pages.outputs.base_url }}/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/public
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
