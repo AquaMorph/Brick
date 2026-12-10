@@ -108,13 +108,8 @@ impl AnimationTab {
         }
 
         if let Some(playback) = &self.playback {
-            // Decoding before playback starts (AT6).
-            let done = playback
-                .frames
-                .iter()
-                .filter(|n| self.frames.is_done(&FrameKey::play(**n, playback.preview)))
-                .count();
-            let total = playback.frames.len();
+            // Decoding the first frames before playback starts (AT6).
+            let (done, total) = playback.waiting_for(&self.frames, self.looping);
             let rect = Rect::from_center_size(area.center(), Vec2::new(320.0, 60.0));
             ui.painter().rect_filled(rect, 0.0, theme::background());
             ui.put(

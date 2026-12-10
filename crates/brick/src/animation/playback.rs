@@ -1,7 +1,8 @@
-//! Playback: which frames play, decoding them first, and timing them by the
-//! clock (AT1, AT3-AT7, AT19).
+//! Playback: which frames play, decoding them as they play, and timing them
+//! by the clock (AT1, AT3-AT7, AT19).
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -9,28 +10,134 @@ use eframe::egui;
 use crate::camera::Cameras;
 use crate::project::{Preview, Project, TakeId};
 
-use super::frame_cache::FrameKey;
+use super::frame_cache::{FrameCache, FrameKey};
 use super::{AnimationTab, Shown, View};
+
+/// How far ahead of the frame playing frames are decoded, so a frame that
+/// takes longer to decode does not hold playback up (AT6).
+const AHEAD: Duration = Duration::from_secs(2);
+
+/// The fewest and most frames decoded ahead, whatever the frame rate. The
+/// most keeps the memory they take in check at high frame rates.
+const FEWEST_AHEAD: usize = 8;
+const MOST_AHEAD: usize = 60;
+
+/// How many frames ahead of the one playing are decoded at `fps`.
+fn frames_ahead(fps: u32) -> usize {
+    ((AHEAD.as_secs_f64() * f64::from(fps)).ceil() as usize).clamp(FEWEST_AHEAD, MOST_AHEAD)
+}
 
 /// Frames playing back, or being decoded so they can (AT6).
 pub(super) struct Playback {
     /// Image numbers in playback order, holds included.
     pub(super) frames: Vec<u32>,
+    /// Where each of `frames` is read from.
+    paths: Vec<PathBuf>,
     /// Timeline position of the first frame.
     pub(super) first: usize,
     pub(super) preview: Preview,
     /// What plays after the captured frames.
     pub(super) end: End,
-    /// When the first frame was shown. `None` while frames are decoding.
+    /// When the first frame was shown, or would have been had playback not
+    /// waited since for frames to decode. `None` while it waits.
     pub(super) started: Option<Instant>,
+    /// The playback position playback starts, or goes on, from once the
+    /// frames ahead of it are decoded.
+    at: usize,
+    /// The playback position last shown, kept in the viewer while playback
+    /// waits part way.
+    shown: Option<usize>,
+    /// How many frames ahead of the one playing are decoded.
+    ahead: usize,
+    /// The playback position the frames decoded were last chosen for.
+    decoding_for: Option<usize>,
 }
 
 impl Playback {
+    fn new(
+        frames: Vec<u32>,
+        paths: Vec<PathBuf>,
+        first: usize,
+        preview: Preview,
+        end: End,
+        fps: u32,
+    ) -> Self {
+        Self {
+            frames,
+            paths,
+            first,
+            preview,
+            end,
+            started: None,
+            at: 0,
+            shown: None,
+            ahead: frames_ahead(fps),
+            decoding_for: None,
+        }
+    }
+
     /// How many frames play, the live view or black frame after the
     /// captured ones included.
     pub(super) fn len(&self) -> usize {
         self.frames.len() + usize::from(self.end != End::Nothing)
     }
+
+    fn key(&self, index: usize) -> FrameKey {
+        FrameKey::play(self.frames[index], self.preview)
+    }
+
+    /// The playback positions of captured frames decoded while the one at
+    /// `at` plays: it and those after it, the most urgent first, from the
+    /// start again when `looping`.
+    fn window(&self, at: usize, looping: bool) -> Vec<usize> {
+        let len = self.len();
+        (at..at + self.ahead.min(len))
+            .map_while(|i| match looping {
+                true => Some(i % len),
+                false => (i < len).then_some(i),
+            })
+            .filter(|i| *i < self.frames.len())
+            .collect()
+    }
+
+    /// The frames playback waits for before it starts, or goes on, as how
+    /// many of them are decoded and how many there are.
+    pub(super) fn waiting_for(&self, cache: &FrameCache, looping: bool) -> (usize, usize) {
+        let window = self.window(self.at, looping);
+        let done = window
+            .iter()
+            .filter(|i| cache.is_done(&self.key(**i)))
+            .count();
+        (done, window.len())
+    }
+
+    /// Decodes the frames ahead of the position `at`, nearest first, and
+    /// frees the others, keeping the frame last shown.
+    fn decode_ahead(&mut self, cache: &mut FrameCache, at: usize, looping: bool) {
+        if self.decoding_for == Some(at) {
+            return;
+        }
+        self.decoding_for = Some(at);
+        let window = self.window(at, looping);
+        let keep: HashSet<FrameKey> = window
+            .iter()
+            .chain(self.shown.iter().filter(|i| **i < self.frames.len()))
+            .map(|i| self.key(*i))
+            .collect();
+        cache.retain_playback(&keep);
+        cache.request_all(
+            window
+                .into_iter()
+                .map(|i| (self.key(i), self.paths[i].clone())),
+        );
+    }
+}
+
+/// Moves a clock on so it reads `position` frames at `fps` now, rounding
+/// up so the frame at `position` is the one shown.
+fn started_at(now: Instant, position: usize, fps: u32) -> Instant {
+    let nanos = (position as u128 * 1_000_000_000).div_ceil(u128::from(fps.max(1)));
+    now - Duration::from_nanos(nanos as u64)
 }
 
 /// What plays after the captured frames.
@@ -117,8 +224,9 @@ pub(crate) fn until_next(elapsed: Duration, fps: u32) -> Duration {
 }
 
 impl AnimationTab {
-    /// Starts decoding the frames to play. Playback starts once all of them
-    /// are in memory (AT6).
+    /// Starts decoding the frames to play. Playback starts once the frames
+    /// of its first seconds are decoded, and the rest are decoded as it
+    /// plays (AT6).
     pub(super) fn play(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
         let Some(all) = project.take(take).map(|t| t.frames()) else {
             return;
@@ -143,44 +251,49 @@ impl AnimationTab {
         if frames.is_empty() && end == End::Nothing {
             return;
         }
-        let wanted: HashSet<FrameKey> =
-            frames.iter().map(|n| FrameKey::play(*n, preview)).collect();
-        self.frames.retain_playback(&wanted);
+        let paths = frames
+            .iter()
+            .map(|n| project.frame_path(take, *n, preview))
+            .collect();
+        let fps = project.frame_rate().fps();
         self.decoded_around = None;
-        // In the order they play.
-        self.frames.request_all(frames.iter().map(|number| {
-            let path = project.frame_path(take, *number, preview);
-            (FrameKey::play(*number, preview), path)
-        }));
-        self.playback = Some(Playback {
-            frames,
-            first,
-            preview,
-            end,
-            started: None,
-        });
+        let mut playback = Playback::new(frames, paths, first, preview, end, fps);
+        playback.decode_ahead(&mut self.frames, 0, self.looping);
+        self.playback = Some(playback);
         // The view is left as it is, so playback returns to the selected
         // frame, or to live view, when it ends (AT19).
     }
 
     /// Advances playback by the clock and returns what to show: the playback
-    /// position, or `None` when nothing is playing.
+    /// position, or `None` when nothing is playing. Should a frame not be
+    /// decoded by the time it is due, playback waits on the frame shown
+    /// until the frames ahead are decoded, never skipping one (AT6).
     pub(super) fn advance(&mut self, ctx: &egui::Context, fps: u32) -> Option<usize> {
+        let looping = self.looping;
         let playback = self.playback.as_mut()?;
         let Some(started) = playback.started else {
-            let ready = playback
-                .frames
-                .iter()
-                .all(|n| self.frames.is_done(&FrameKey::play(*n, playback.preview)));
-            if ready {
-                playback.started = Some(Instant::now());
+            playback.decode_ahead(&mut self.frames, playback.at, looping);
+            let (done, total) = playback.waiting_for(&self.frames, looping);
+            if done == total {
+                playback.started = Some(started_at(Instant::now(), playback.at, fps));
                 ctx.request_repaint();
             }
-            return None;
+            return playback.shown;
         };
         let elapsed = started.elapsed();
-        match position(elapsed, fps, playback.len(), self.looping) {
+        match position(elapsed, fps, playback.len(), looping) {
+            Some(index)
+                if index < playback.frames.len() && !self.frames.is_done(&playback.key(index)) =>
+            {
+                // Decoding fell behind: wait on the frame shown.
+                playback.started = None;
+                playback.at = index;
+                playback.decode_ahead(&mut self.frames, index, looping);
+                playback.shown
+            }
             Some(index) => {
+                playback.shown = Some(index);
+                playback.decode_ahead(&mut self.frames, index, looping);
                 ctx.request_repaint_after(until_next(elapsed, fps));
                 Some(index)
             }
@@ -228,6 +341,15 @@ impl AnimationTab {
 mod tests {
     use super::*;
 
+    /// Playback of `frames` from the timeline position `first`, started at
+    /// `started`.
+    fn playing(frames: Vec<u32>, first: usize, end: End, started: Option<Instant>) -> Playback {
+        let paths = frames.iter().map(|_| PathBuf::new()).collect();
+        let mut playback = Playback::new(frames, paths, first, Preview::Low, end, 12);
+        playback.started = started;
+        playback
+    }
+
     #[test]
     fn playback_ends_on_live_view_or_black() {
         // Live view after the frames, when the camera has a frame (AT4).
@@ -243,13 +365,7 @@ mod tests {
         assert_eq!(play_end(false, false, Preview::Low, true), End::Nothing);
 
         let tab = AnimationTab {
-            playback: Some(Playback {
-                frames: vec![1, 2],
-                first: 0,
-                preview: Preview::Low,
-                end: End::Black,
-                started: Some(Instant::now()),
-            }),
+            playback: Some(playing(vec![1, 2], 0, End::Black, Some(Instant::now()))),
             ..Default::default()
         };
         // The black frame takes one frame after the captured ones.
@@ -297,13 +413,12 @@ mod tests {
         let ctx = egui::Context::default();
         let mut tab = AnimationTab {
             view: View::Frame(2),
-            playback: Some(Playback {
-                frames: vec![3, 4],
-                first: 2,
-                preview: Preview::Low,
-                end: End::Nothing,
-                started: Some(Instant::now() - Duration::from_secs(1)),
-            }),
+            playback: Some(playing(
+                vec![3, 4],
+                2,
+                End::Nothing,
+                Some(Instant::now() - Duration::from_secs(1)),
+            )),
             ..Default::default()
         };
         assert_eq!(tab.advance(&ctx, 12), None);
@@ -316,13 +431,12 @@ mod tests {
         let ctx = egui::Context::default();
         let mut tab = AnimationTab {
             view: View::Frame(2),
-            playback: Some(Playback {
-                frames: vec![3, 4],
-                first: 2,
-                preview: Preview::Low,
-                end: End::Black,
-                started: Some(Instant::now() - Duration::from_secs(1)),
-            }),
+            playback: Some(playing(
+                vec![3, 4],
+                2,
+                End::Black,
+                Some(Instant::now() - Duration::from_secs(1)),
+            )),
             ..Default::default()
         };
         assert_eq!(tab.advance(&ctx, 12), None);
@@ -368,13 +482,7 @@ mod tests {
 
         // Playing the last three frames before the capture point, then the
         // live view frame (AT4, AT7).
-        tab.playback = Some(Playback {
-            frames: vec![2, 3, 4],
-            first: 1,
-            preview: Preview::Low,
-            end: End::Live,
-            started: Some(Instant::now()),
-        });
+        tab.playback = Some(playing(vec![2, 3, 4], 1, End::Live, Some(Instant::now())));
         // Live view takes one frame after the captured ones.
         assert_eq!(tab.playback.as_ref().map(Playback::len), Some(4));
         assert_eq!(tab.shown(Some(0), 10), Shown::Frame(1));
@@ -382,5 +490,53 @@ mod tests {
         assert_eq!(tab.shown(Some(3), 10), Shown::Live(4));
         // Decoding before playback starts shows the view.
         assert_eq!(tab.shown(None, 10), Shown::Frame(2));
+    }
+
+    #[test]
+    fn decodes_the_frames_ahead_of_the_one_playing() {
+        let mut playback = playing((0..100).collect(), 0, End::Live, None);
+        playback.ahead = 4;
+        assert_eq!(playback.window(0, false), [0, 1, 2, 3]);
+        // Near the end, up to the live view frame, which needs no decoding.
+        assert_eq!(playback.window(98, false), [98, 99]);
+        // Looping, the start is decoded before playback gets back to it.
+        assert_eq!(playback.window(98, true), [98, 99, 0]);
+        // A playback shorter than the frames ahead is decoded whole, once.
+        let mut short = playing(vec![7, 8], 0, End::Nothing, None);
+        short.ahead = 4;
+        assert_eq!(short.window(1, true), [1, 0]);
+        // At least a few frames, and not too many, at any frame rate.
+        assert_eq!(frames_ahead(1), FEWEST_AHEAD);
+        assert_eq!(frames_ahead(12), 24);
+        assert_eq!(frames_ahead(120), MOST_AHEAD);
+    }
+
+    #[test]
+    fn playback_goes_on_from_where_it_waited() {
+        let now = Instant::now();
+        for (position, fps) in [(0, 12), (1, 12), (7, 24), (1001, 30), (3, 7)] {
+            let elapsed = now - started_at(now, position, fps);
+            assert_eq!(super::position(elapsed, fps, 2000, false), Some(position));
+        }
+    }
+
+    #[test]
+    fn playback_waits_for_a_frame_not_decoded_in_time() {
+        let ctx = egui::Context::default();
+        let mut playback = playing(vec![1, 2, 3], 0, End::Nothing, None);
+        // The first frame was shown, and the second is due but not decoded.
+        playback.started = Some(Instant::now() - Duration::from_millis(100));
+        playback.shown = Some(0);
+        let mut tab = AnimationTab {
+            playback: Some(playback),
+            ..Default::default()
+        };
+        // The first frame stays, and playback waits to go on from the second.
+        assert_eq!(tab.advance(&ctx, 12), Some(0));
+        let playback = tab.playback.as_ref().unwrap();
+        assert_eq!(playback.started, None);
+        assert_eq!(playback.at, 1);
+        // The sound waits with it (AU8).
+        assert!(tab.cue().is_none());
     }
 }
