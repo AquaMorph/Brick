@@ -41,7 +41,15 @@ pub fn run() -> Result<(), String> {
         Step {
             name: "clippy",
             toolchain: None,
-            args: vec!["clippy", "--workspace", "--all-targets", "--locked"],
+            // With the screenshots' feature, so they keep building (B22).
+            args: vec![
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--features",
+                "brick/screenshots",
+                "--locked",
+            ],
         },
         Step {
             name: "tests",

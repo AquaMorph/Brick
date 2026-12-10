@@ -520,6 +520,12 @@ pub fn backends() -> Vec<Box<dyn Backend>> {
     backends
 }
 
+/// The simulated camera's backend alone (C9), for the screenshots (B22).
+#[cfg(all(feature = "screenshots", debug_assertions))]
+pub fn simulated_backend() -> Box<dyn Backend> {
+    Box::new(simulated::SimulatedBackend)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

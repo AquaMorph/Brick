@@ -9,6 +9,7 @@ mod fuzz;
 mod licenses;
 mod package;
 mod release;
+mod screenshots;
 mod specs;
 mod spelling;
 
@@ -62,6 +63,12 @@ tasks:
                        today's date and this month's version tags, commit
                        it, and tag the commit. Pushing the tag publishes the
                        release (B9).
+  screenshots          Draw the website's screenshots (B22) into
+                       website/assets/screenshots: a film is staged with the
+                       simulated camera and the program is shown on each tab
+                       and dialog, drawn off screen. Needs a graphics card.
+                       The program's icons are drawn into website/assets/icons
+                       as SVG files too.
   specs                Check that every spec is defined once, in the file of
                        its prefix, and that every spec number cited resolves
                        (B14).
@@ -87,6 +94,7 @@ fn main() -> ExitCode {
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
         ["release"] => release::run(),
+        ["screenshots"] => screenshots::run(),
         ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),
         ["spelling", "--staged"] => spelling::run(true),

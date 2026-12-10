@@ -13,7 +13,7 @@ use eframe::egui::{
 use crate::theme;
 
 /// Side of the square an icon is drawn in.
-const ICON_SIZE: f32 = 16.0;
+pub const ICON_SIZE: f32 = 16.0;
 /// Height of a tool button.
 pub const BUTTON_HEIGHT: f32 = 28.0;
 /// Width of the arrow beside a toggle that opens its menu.

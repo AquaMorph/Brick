@@ -375,6 +375,14 @@ impl LightingTab {
         }
     }
 
+    /// Selects the light `id`, as clicking the header of its lane does
+    /// (LT5), for the screenshots (B22).
+    #[cfg(all(feature = "screenshots", debug_assertions))]
+    pub fn select_light(&mut self, id: u32) {
+        self.selected = Some(id);
+        self.deselect_keys();
+    }
+
     /// Deselects every key, leaving the light selected.
     fn deselect_keys(&mut self) {
         self.key = None;

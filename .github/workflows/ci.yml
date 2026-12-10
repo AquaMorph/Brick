@@ -110,7 +110,8 @@ jobs:
         if: matrix.edsdk
         with:
           token: ${{ secrets.EDSDK_TOKEN }}
-      - run: cargo clippy --workspace --all-targets --locked
+      # B22: with the screenshots' feature, so they keep building.
+      - run: cargo clippy --workspace --all-targets --features brick/screenshots --locked
       - run: cargo test --workspace --locked
 
   msrv:

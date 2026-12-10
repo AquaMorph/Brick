@@ -37,6 +37,10 @@ use crate::window;
 
 mod capture;
 mod files;
+#[cfg(all(feature = "screenshots", debug_assertions))]
+pub mod icons;
+#[cfg(all(feature = "screenshots", debug_assertions))]
+pub mod screenshots;
 
 use capture::*;
 use files::*;

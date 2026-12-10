@@ -49,13 +49,22 @@ mod theme;
 mod title_card;
 mod track;
 mod ui_scale;
-#[cfg(test)]
+#[cfg(any(test, feature = "screenshots"))]
+// The screenshots (B22) click only by name.
+#[cfg_attr(not(test), allow(dead_code))]
 mod ui_test;
 mod utc;
 mod window;
 
 #[cfg(feature = "fuzzing")]
 pub mod fuzz;
+
+// The screenshots of the website (B22), drawn with the simulated camera,
+// which only development builds have (C9).
+#[cfg(all(feature = "screenshots", debug_assertions))]
+pub use app::{icons, screenshots};
+#[cfg(all(feature = "screenshots", not(debug_assertions)))]
+compile_error!("the screenshots need the simulated camera of development builds (C9)");
 
 use std::path::PathBuf;
 

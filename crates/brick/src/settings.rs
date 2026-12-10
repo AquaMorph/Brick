@@ -881,7 +881,7 @@ impl Settings {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "screenshots"))]
 impl Settings {
     /// The default settings, which are never saved.
     pub fn unsaved() -> Self {

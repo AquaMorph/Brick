@@ -74,6 +74,13 @@ ureq = { version = "3.5.2", default-features = false, features = [
 [features]
 # The fuzz targets' entry points (B12), in `src/fuzz.rs`.
 fuzzing = []
+# The website's screenshots (B22), in `src/app/screenshots.rs`, drawn by
+# `cargo xtask screenshots`.
+screenshots = []
+
+[[example]]
+name = "screenshots"
+required-features = ["screenshots"]
 
 [lints]
 workspace = true
