@@ -131,10 +131,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
 
-  # B12: fuzz each script importer briefly, so a change that lets a script
-  # panic, hang, or run out of memory fails CI.
+  # B12: fuzz each script importer and the program's own readers briefly,
+  # so a change that lets a file panic, hang, or run out of memory fails CI.
   fuzz:
-    name: Fuzz script importers
+    name: Fuzz
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -152,12 +152,15 @@ jobs:
           workspaces: |
             .
             crates/brick-script/fuzz
+            crates/brick/fuzz
       # Each run starts from every input the runs before it found, not only
       # the seeds, so the fuzzing reaches further over time. A run saves what
       # it found under a key of its own; the next restores the newest.
       - uses: actions/cache@v6
         with:
-          path: crates/brick-script/fuzz/corpus
+          path: |
+            crates/brick-script/fuzz/corpus
+            crates/brick/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
       - run: cargo xtask fuzz --seconds 30
@@ -168,6 +171,8 @@ jobs:
           path: |
             crates/brick-script/fuzz/artifacts
             crates/brick-script/fuzz/logs
+            crates/brick/fuzz/artifacts
+            crates/brick/fuzz/logs
 
   # B6: build the Linux packages, on the oldest supported Ubuntu so they run
   # on distributions with an older C library.

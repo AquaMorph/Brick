@@ -22,6 +22,8 @@ use std::time::Duration;
 
 use image::{RgbImage, RgbaImage};
 
+#[cfg(feature = "fuzzing")]
+pub(crate) use cache::fuzz as fuzz_cache;
 pub use view::ReferenceView;
 
 /// The longest part of a video that is read (AU4).

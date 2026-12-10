@@ -848,6 +848,106 @@ impl Project {
     }
 }
 
+/// Reads the X-sheet up to the first NUL byte of `data`, as `shot.conf`
+/// holds it, then makes the edits the bytes after it say, checking after
+/// each that the sheet is still in order and reads back as it saves (B12).
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let (file, edits) = match data.iter().position(|&b| b == 0) {
+        Some(at) => (&data[..at], &data[at + 1..]),
+        None => (data, &[][..]),
+    };
+    let mut sheet: XSheet = std::str::from_utf8(file)
+        .ok()
+        .and_then(|text| toml::from_str(text).ok())
+        .unwrap_or_default();
+    sheet.tidy();
+    sheet.check();
+    let mut bytes = crate::fuzz::Bytes(edits);
+    while !bytes.is_empty() {
+        let columns = sheet.columns();
+        let column = columns[usize::from(bytes.u8()) % columns.len()];
+        match bytes.u8() % 12 {
+            0 => sheet.set_cell(bytes.index(), column, &bytes.text()),
+            1 => sheet.set_lasts(bytes.index(), column, bytes.u32()),
+            2 => {
+                if let Some(block) = Block::from_text(&bytes.text()) {
+                    sheet.put(bytes.index(), usize::from(bytes.u8()), &block);
+                }
+            }
+            3 => {
+                let (rows, columns, whole) = fuzz_area(&mut bytes);
+                let (to_row, to_column) = (bytes.index(), usize::from(bytes.u8()));
+                sheet.move_block(rows, columns, whole, to_row, to_column, bytes.bool());
+            }
+            4 => {
+                let (rows, columns, whole) = fuzz_area(&mut bytes);
+                let block = sheet.block(rows, columns, whole);
+                sheet.put(bytes.index(), usize::from(bytes.u8()), &block);
+            }
+            5 => sheet.insert_rows(bytes.index(), usize::from(bytes.u16())),
+            6 => sheet.delete_rows(fuzz_area(&mut bytes).0),
+            7 => {
+                let (rows, columns, whole) = fuzz_area(&mut bytes);
+                sheet.clear(rows, columns, whole);
+            }
+            8 => {
+                let tag = Tag::ALL.get(usize::from(bytes.u8() % 4)).copied();
+                sheet.set_tag(bytes.index(), tag);
+            }
+            9 => {
+                if bytes.bool() {
+                    sheet.add_column();
+                } else {
+                    sheet.remove_column(column);
+                }
+            }
+            10 => {
+                let restored = Column::ALL[usize::from(bytes.u8()) % Column::ALL.len()];
+                sheet.restore_column(restored);
+                sheet.set_title(column, &bytes.text());
+            }
+            _ => sheet.set_length(bytes.u32()),
+        }
+        sheet.check();
+    }
+}
+
+/// Rows, columns, and whether they are whole rows, as a selection covers
+/// them: at most 256 rows.
+#[cfg(feature = "fuzzing")]
+fn fuzz_area(bytes: &mut crate::fuzz::Bytes<'_>) -> (Range<usize>, Range<usize>, bool) {
+    let row = bytes.index();
+    let rows = row..row.saturating_add(usize::from(bytes.u8()));
+    let column = usize::from(bytes.u8() % 8);
+    let columns = column..column + usize::from(bytes.u8() % 8);
+    (rows, columns, bytes.bool())
+}
+
+#[cfg(feature = "fuzzing")]
+impl XSheet {
+    /// Panics unless the sheet is as its edits keep it: at least one column,
+    /// its rows in frame order with none empty, its duration lines stopping
+    /// before the next cell in their column, and saved as it reads back.
+    fn check(&self) {
+        assert!(!self.columns().is_empty(), "no columns: {self:?}");
+        for pair in self.rows.windows(2) {
+            assert!(pair[0].frame < pair[1].frame, "rows out of order: {self:?}");
+        }
+        for row in &self.rows {
+            assert!(row.frame > 0 && !row.is_empty(), "bad row: {self:?}");
+            for note in row.notes.values() {
+                assert!(note.lasts <= MAX_LASTS, "line too long: {self:?}");
+                assert_eq!(note.text, note.text.trim(), "untrimmed: {self:?}");
+            }
+        }
+        let text = toml::to_string(self).expect("writing an X-sheet");
+        let read: XSheet =
+            toml::from_str(&text).unwrap_or_else(|e| panic!("reading back {text:?}: {e}"));
+        assert_eq!(&read, self, "read back differently from {text:?}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

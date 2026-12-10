@@ -40,6 +40,8 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use writer::Waker;
+#[cfg(feature = "fuzzing")]
+pub(crate) use xsheet::fuzz as fuzz_xsheet;
 pub use xsheet::{Block, COLUMN_WIDTHS, Column, ColumnId, Tag, Titles, XSheet};
 
 use writer::{Step, Writer};

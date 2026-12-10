@@ -1,0 +1,51 @@
+# Fuzz targets for the program's own readers and the X-sheet (B12): project
+# files, which a crash or a hand edit may leave in any state (R13), Canon RAW
+# files, which come from anywhere, the reference video cache, and the
+# X-sheet's edits. Run them with `cargo xtask fuzz`, which needs a nightly
+# toolchain and `cargo install cargo-fuzz`.
+
+[package]
+name = "brick-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+brick = { path = "..", features = ["fuzzing"] }
+libfuzzer-sys = "0.4.13"
+
+# Not part of the Brick workspace: it builds only on nightly with the
+# fuzzer's instrumentation.
+[workspace]
+
+[[bin]]
+name = "project"
+path = "fuzz_targets/project.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw"
+path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xsheet"
+path = "fuzz_targets/xsheet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reference-cache"
+path = "fuzz_targets/reference_cache.rs"
+test = false
+doc = false
+bench = false

@@ -813,7 +813,7 @@ Dynamic section at offset 0x2b1e0d8 contains 32 entries:
         assert!(entry.contains(&format!("\nStartupWMClass={ID}\n")));
         assert!(entry.contains("\nExec=brick "));
         assert!(assets.join(format!("{ID}.svg")).exists());
-        let main = fs::read_to_string(workspace_root().join("crates/brick/src/main.rs")).unwrap();
+        let main = fs::read_to_string(workspace_root().join("crates/brick/src/lib.rs")).unwrap();
         assert!(main.contains(&format!(".with_app_id(\"{ID}\")")));
     }
 }

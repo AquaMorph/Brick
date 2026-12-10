@@ -39,8 +39,10 @@ tasks:
                        the workspace root is used. See docs/edsdk.md.
   fuzz [--seconds N] [TARGET...]
                        Fuzz the script importers (DT10), one target for each
-                       format, side by side for N seconds each (60 by
-                       default). Needs a nightly toolchain and cargo-fuzz:
+                       format, and the program's project, RAW, and reference
+                       cache readers and X-sheet edits (B12), side by side
+                       for N seconds each (60 by default). Needs a nightly
+                       toolchain and cargo-fuzz:
                        rustup toolchain install nightly
                        cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so

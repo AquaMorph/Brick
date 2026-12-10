@@ -71,6 +71,10 @@ ureq = { version = "3.5.2", default-features = false, features = [
     "rustls-no-provider",
 ] }
 
+[features]
+# The fuzz targets' entry points (B12), in `src/fuzz.rs`.
+fuzzing = []
+
 [lints]
 workspace = true
 

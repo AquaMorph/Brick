@@ -143,6 +143,23 @@ fn decode(bytes: &[u8], key: &Key) -> Option<Video> {
     (input.0.is_empty() && !frames.is_empty()).then_some(Video { frames })
 }
 
+/// Reads `data` as what follows the key in a cache file, for the key the
+/// file was written for (B12).
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz(data: &[u8]) {
+    let key = Key {
+        path: "reference.mp4".to_owned(),
+        size: 1,
+        modified: 2,
+        fps: 24,
+    };
+    let mut file = encode(&key, &Video { frames: Vec::new() });
+    // The empty video's picture and frame counts.
+    file.truncate(file.len() - 8);
+    file.extend_from_slice(data);
+    let _ = decode(&file, &key);
+}
+
 /// What is left to read of a cache file.
 struct Input<'a>(&'a [u8]);
 

@@ -77,16 +77,17 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 ## Fuzzing
 
-The script importers (DT10) read files made by other programs, so a malformed file must only fail the import, never panic (B12). Each format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, which needs a nightly toolchain:
+The script importers (DT10) read files made by other programs, and the program reads its project files, which a crash or a hand edit may leave in any state, Canon RAW files, and its reference video cache, so a malformed file must only fail to read, never panic (B12). Each script format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, and the program's readers and the X-sheet's edits have theirs in `crates/brick/fuzz/`, which reach the program through its `fuzzing` feature (`crates/brick/src/fuzz.rs`). They need a nightly toolchain:
 
 ```sh
 rustup toolchain install nightly
 cargo install cargo-fuzz
 cargo xtask fuzz                         # every target, a minute each
 cargo xtask fuzz --seconds 600 pdf docx  # longer, on some targets
+cargo xtask fuzz project xsheet          # the program's own
 ```
 
-An input a target fails on is saved in `crates/brick-script/fuzz/artifacts/<target>/`; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, fix it, and add it as a test in `crates/brick-script/src/tests.rs`.
+An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `BRICK_EDSDK_DIR=none cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
 
 ## Logs and Settings
 
