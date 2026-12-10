@@ -655,16 +655,18 @@ impl XSheet {
     }
 
     /// Inserts `count` empty rows before the row at `index`, pushing the
-    /// rows from it down. Inserted inside the planned length, they make it
-    /// longer, and a duration line running across them grows with them
-    /// (AT40).
+    /// rows from it down, and off the end past the last frame number.
+    /// Inserted inside the planned length, they make it longer, and a
+    /// duration line running across them grows with them (AT40).
     pub fn insert_rows(&mut self, index: usize, count: usize) {
         let (Some(frame), Ok(count)) = (frame_of(index), u32::try_from(count)) else {
             return;
         };
+        self.rows
+            .retain(|row| row.frame < frame || row.frame.checked_add(count).is_some());
         for row in &mut self.rows {
             if row.frame >= frame {
-                row.frame = row.frame.saturating_add(count);
+                row.frame += count;
             } else {
                 for note in row.notes.values_mut() {
                     if row.frame.saturating_add(note.lasts) >= frame {
@@ -1164,6 +1166,22 @@ mod tests {
         sheet.delete_rows(1..2);
         assert!(sheet.rows.is_empty());
         assert_eq!(sheet.length(), 3);
+    }
+
+    #[test]
+    fn rows_pushed_past_the_last_frame_fall_off() {
+        // Found by fuzzing (B12): the rows were all left on the last frame.
+        let last = u32::MAX as usize - 1;
+        let mut sheet = XSheet::default();
+        sheet.set_tag(last - 2, Some(Tag::Key));
+        sheet.set_tag(last - 1, Some(Tag::Breakdown));
+        sheet.set_tag(last, Some(Tag::Inbetween));
+        sheet.insert_rows(last - 2, 1);
+        assert_eq!(sheet.tag(last - 1), Some(Tag::Key));
+        assert_eq!(sheet.tag(last), Some(Tag::Breakdown));
+        assert_eq!(sheet.rows.len(), 2);
+        sheet.insert_rows(0, usize::from(u16::MAX));
+        assert!(sheet.rows.is_empty());
     }
 
     #[test]
