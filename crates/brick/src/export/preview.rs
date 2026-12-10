@@ -350,10 +350,11 @@ impl Preview {
         }));
         let wanted: HashSet<Key> = keys.iter().cloned().collect();
         self.frames.retain(|key| wanted.contains(key));
-        for key in keys {
+        // The frames shown and played first, then the filmstrip's.
+        self.frames.request_all(keys.into_iter().map(|key| {
             let path = key.path.clone();
-            self.frames.request(key, path);
-        }
+            (key, path)
+        }));
     }
 
     // The viewer

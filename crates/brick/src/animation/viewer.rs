@@ -182,12 +182,12 @@ impl AnimationTab {
         preview: Preview,
     ) {
         let wanted: Vec<u32> = around(index, frames.len()).map(|i| frames[i]).collect();
-        for number in &wanted {
-            self.frames.request(
+        self.frames.request_all(wanted.iter().map(|number| {
+            (
                 FrameKey::play(*number, preview),
                 project.frame_path(take, *number, preview),
-            );
-        }
+            )
+        }));
         if self.decoded_around == Some((index, preview)) {
             return;
         }

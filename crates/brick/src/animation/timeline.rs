@@ -16,7 +16,7 @@ use crate::project::{Preview, Project, Tag, TakeId};
 use crate::theme;
 
 use super::edit::run_at;
-use super::frame_cache::{FrameKey, Slot};
+use super::frame_cache::{FrameKey, Slot, THUMB_PRIORITY};
 use super::waveform::{
     DEFAULT_WAVE_HEIGHT, WAVE_GAP, WAVE_HEIGHTS, WaveSlot, wave_open, waveform_strip,
 };
@@ -1018,8 +1018,11 @@ impl AnimationTab {
             };
             hold_arrow(&painter, from, to, rect.center().y, card.handle);
         } else {
-            self.frames
-                .request(key, project.frame_path(take, card.number, Preview::Low));
+            self.frames.request(
+                key,
+                project.frame_path(take, card.number, Preview::Low),
+                THUMB_PRIORITY,
+            );
         }
         match self.frames.slot(&key) {
             _ if card.held => {}

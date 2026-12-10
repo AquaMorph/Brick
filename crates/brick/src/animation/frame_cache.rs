@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::frame_cache::{self, CacheKey};
+use crate::frame_cache::{self, CacheKey, Priority};
 use crate::project::Preview;
 
 pub(super) use crate::frame_cache::Slot;
@@ -16,6 +16,10 @@ const THUMB_SIDE: u32 = 256;
 /// must keep the project frame rate, so it never uses full resolution frames
 /// (AT5).
 const PLAY_SIDE: u32 = 1280;
+
+/// How soon a timeline thumbnail is decoded: after the frames the viewer
+/// shows, plays, and onion skins, which are wanted more urgently.
+pub(super) const THUMB_PRIORITY: Priority = 1000;
 
 /// How large a decoded frame is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

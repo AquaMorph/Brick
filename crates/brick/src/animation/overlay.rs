@@ -210,8 +210,12 @@ impl AnimationTab {
             // The oldest first, so the newest is drawn on top.
             for (age, number) in self.onion_skins(frames).iter().rev().enumerate().rev() {
                 let key = FrameKey::play(*number, Preview::Low);
-                self.frames
-                    .request(key, project.frame_path(take, *number, Preview::Low));
+                // The newest first.
+                self.frames.request(
+                    key,
+                    project.frame_path(take, *number, Preview::Low),
+                    age as u32,
+                );
                 if let Some(skin) = self.frames.ready(&key) {
                     let alpha = self.onion_opacity * ONION_FALLOFF.powi(age as i32);
                     let tint = Color32::from_white_alpha((alpha * 255.0).round() as u8);

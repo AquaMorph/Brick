@@ -147,10 +147,11 @@ impl AnimationTab {
             frames.iter().map(|n| FrameKey::play(*n, preview)).collect();
         self.frames.retain_playback(&wanted);
         self.decoded_around = None;
-        for number in &frames {
+        // In the order they play.
+        self.frames.request_all(frames.iter().map(|number| {
             let path = project.frame_path(take, *number, preview);
-            self.frames.request(FrameKey::play(*number, preview), path);
-        }
+            (FrameKey::play(*number, preview), path)
+        }));
         self.playback = Some(Playback {
             frames,
             first,
