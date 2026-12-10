@@ -11,7 +11,7 @@ use crate::project::{Preview, Project, TakeId};
 use crate::theme;
 
 use super::frame_cache::{FrameKey, Slot};
-use super::playback::End;
+use super::playback::{End, frames_to_start, play_range};
 use super::{AnimationTab, PANEL_MARGIN, View};
 
 /// How many frames on each side of the one in the viewer are decoded ahead,
@@ -31,6 +31,16 @@ fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
         })
         .flatten()
         .filter(move |i| *i < len)
+}
+
+/// What the frames kept decoded while nothing plays were last chosen for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DecodedFor {
+    /// The frame at this timeline position and those around it (AT9).
+    Around(usize),
+    /// The frames playback starts with from live view, from this timeline
+    /// position (AT6).
+    Start(usize),
 }
 
 /// The viewer, framed on every side but the bottom, where the transport bar
@@ -124,7 +134,10 @@ impl AnimationTab {
         }
 
         match self.view {
-            View::Live => self.live(ui, area, project, take, frames, cameras),
+            View::Live => {
+                self.decode_start(project, take, frames);
+                self.live(ui, area, project, take, frames, cameras);
+            }
             View::Frame(index) => {
                 let Some(&number) = frames.get(index) else {
                     return;
@@ -177,16 +190,55 @@ impl AnimationTab {
         preview: Preview,
     ) {
         let wanted: Vec<u32> = around(index, frames.len()).map(|i| frames[i]).collect();
+        self.decode_kept(
+            project,
+            take,
+            frames,
+            &wanted,
+            (DecodedFor::Around(index), preview),
+        );
+    }
+
+    /// Decodes the first frames playback would play from live view, so it
+    /// starts at once when asked to (AT6).
+    fn decode_start(&mut self, project: &Project, take: TakeId, frames: &[u32]) {
+        let limit = self.limit.then_some(self.limit_frames);
+        let (first, end, _) =
+            play_range(frames.len(), self.capture_point(frames.len()), None, limit);
+        let count = frames_to_start(project.frame_rate().fps());
+        let wanted: Vec<u32> = frames[first..end].iter().take(count).copied().collect();
+        let preview = self.preview();
+        self.decode_kept(
+            project,
+            take,
+            frames,
+            &wanted,
+            (DecodedFor::Start(first), preview),
+        );
+    }
+
+    /// Decodes the frames `wanted`, the most urgent first, and once they
+    /// are chosen for something new, `decoded_for`, frees the others but the
+    /// onion skins and the frames the viewer still shows.
+    fn decode_kept(
+        &mut self,
+        project: &Project,
+        take: TakeId,
+        frames: &[u32],
+        wanted: &[u32],
+        decoded_for: (DecodedFor, Preview),
+    ) {
+        let preview = decoded_for.1;
         self.frames.request_all(wanted.iter().map(|number| {
             (
                 FrameKey::play(*number, preview),
                 project.frame_path(take, *number, preview),
             )
         }));
-        if self.decoded_around == Some((index, preview)) {
+        if self.decoded_for == Some(decoded_for) {
             return;
         }
-        self.decoded_around = Some((index, preview));
+        self.decoded_for = Some(decoded_for);
         let keep: HashSet<FrameKey> = wanted
             .iter()
             .map(|n| FrameKey::play(*n, preview))
@@ -268,5 +320,49 @@ mod tests {
         // Clipped to the take.
         assert_eq!(around(0, 3).collect::<Vec<_>>(), vec![0, 1, 2]);
         assert_eq!(around(2, 3).collect::<Vec<_>>(), vec![2, 1, 0]);
+    }
+
+    #[test]
+    fn live_view_decodes_the_frames_playback_starts_with() {
+        use crate::camera::{Capture, Original};
+        use crate::project::FrameRate;
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        let capture = Capture {
+            full: Original {
+                extension: "cr3".into(),
+                data: vec![1; 8],
+            },
+            high_res: vec![1; 4],
+        };
+        for at in 0..20 {
+            project.add_frame_now(take, at, &capture, None).unwrap();
+        }
+        let frames = project.take(take).unwrap().frames().to_vec();
+        let ctx = egui::Context::default();
+        let mut tab = AnimationTab::default();
+        tab.frames.receive(&ctx);
+        let count = frames_to_start(project.frame_rate().fps());
+        let asked = |tab: &AnimationTab, i: usize| {
+            tab.frames
+                .slot(&FrameKey::play(frames[i], Preview::Low))
+                .is_some()
+        };
+
+        // From the start of the take.
+        tab.decode_start(&project, take, &frames);
+        assert!((0..count).all(|i| asked(&tab, i)));
+        assert!(!asked(&tab, count));
+
+        // From its last frames, the earlier ones freed (AT7).
+        tab.limit = true;
+        tab.limit_frames = 6;
+        tab.decode_start(&project, take, &frames);
+        assert!((14..14 + count).all(|i| asked(&tab, i)));
+        assert!(!asked(&tab, 0));
     }
 }

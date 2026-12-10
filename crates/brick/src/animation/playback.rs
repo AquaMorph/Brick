@@ -27,6 +27,16 @@ fn frames_ahead(fps: u32) -> usize {
     ((AHEAD.as_secs_f64() * f64::from(fps)).ceil() as usize).clamp(FEWEST_AHEAD, MOST_AHEAD)
 }
 
+/// How much of the playback is decoded before it starts: frames decode many
+/// times faster than they play, so the rest are decoded long before they
+/// are due, and playback starts at once (AT6).
+const START: Duration = Duration::from_millis(250);
+
+/// How many frames are decoded before playback starts at `fps`.
+pub(super) fn frames_to_start(fps: u32) -> usize {
+    ((START.as_secs_f64() * f64::from(fps)).ceil() as usize).max(2)
+}
+
 /// Frames playing back, or being decoded so they can (AT6).
 pub(super) struct Playback {
     /// Image numbers in playback order, holds included.
@@ -49,6 +59,8 @@ pub(super) struct Playback {
     shown: Option<usize>,
     /// How many frames ahead of the one playing are decoded.
     ahead: usize,
+    /// How many frames are decoded before playback starts.
+    start: usize,
     /// The playback position the frames decoded were last chosen for.
     decoding_for: Option<usize>,
 }
@@ -72,6 +84,7 @@ impl Playback {
             at: 0,
             shown: None,
             ahead: frames_ahead(fps),
+            start: frames_to_start(fps),
             decoding_for: None,
         }
     }
@@ -101,9 +114,14 @@ impl Playback {
     }
 
     /// The frames playback waits for before it starts, or goes on, as how
-    /// many of them are decoded and how many there are.
+    /// many of them are decoded and how many there are: its first frames
+    /// to start, and every frame ahead to go on after waiting part way, so
+    /// it does not have to wait again straight away.
     pub(super) fn waiting_for(&self, cache: &FrameCache, looping: bool) -> (usize, usize) {
-        let window = self.window(self.at, looping);
+        let mut window = self.window(self.at, looping);
+        if self.shown.is_none() {
+            window.truncate(self.start);
+        }
         let done = window
             .iter()
             .filter(|i| cache.is_done(&self.key(**i)))
@@ -256,7 +274,7 @@ impl AnimationTab {
             .map(|n| project.frame_path(take, *n, preview))
             .collect();
         let fps = project.frame_rate().fps();
-        self.decoded_around = None;
+        self.decoded_for = None;
         let mut playback = Playback::new(frames, paths, first, preview, end, fps);
         playback.decode_ahead(&mut self.frames, 0, self.looping);
         self.playback = Some(playback);
@@ -509,6 +527,10 @@ mod tests {
         assert_eq!(frames_ahead(1), FEWEST_AHEAD);
         assert_eq!(frames_ahead(12), 24);
         assert_eq!(frames_ahead(120), MOST_AHEAD);
+        // Playback starts once its first quarter second is decoded.
+        assert_eq!(frames_to_start(12), 3);
+        assert_eq!(frames_to_start(24), 6);
+        assert_eq!(frames_to_start(1), 2);
     }
 
     #[test]
@@ -538,5 +560,16 @@ mod tests {
         assert_eq!(playback.at, 1);
         // The sound waits with it (AU8).
         assert!(tab.cue().is_none());
+        // To go on, it waits for every frame ahead, not just the first.
+        let playback = tab.playback.as_ref().unwrap();
+        assert_eq!(playback.waiting_for(&tab.frames, false), (0, 2));
+    }
+
+    #[test]
+    fn playback_starts_once_its_first_frames_are_decoded() {
+        let playback = playing((0..100).collect(), 0, End::Nothing, None);
+        let cache = FrameCache::default();
+        // At 12 fps, a quarter second.
+        assert_eq!(playback.waiting_for(&cache, false), (0, 3));
     }
 }
