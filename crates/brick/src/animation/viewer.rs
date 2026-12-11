@@ -87,9 +87,9 @@ impl AnimationTab {
             && let Some(playback) = &self.playback
         {
             let texture = match (playback.frames.get(index), playback.end) {
-                (Some(number), _) => self
+                (Some(_), _) => self
                     .frames
-                    .ready(&FrameKey::play(*number, playback.preview))
+                    .ready(&playback.shown_key(&self.frames, index))
                     .cloned(),
                 (None, End::Black) => {
                     let last = playback

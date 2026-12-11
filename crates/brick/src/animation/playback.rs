@@ -46,6 +46,10 @@ pub(super) struct Playback {
     /// Timeline position of the first frame.
     pub(super) first: usize,
     pub(super) preview: Preview,
+    /// The preview played before high resolution playback was toggled
+    /// while playing, whose frames already decoded stand in for those of
+    /// `preview` until they are decoded, so playback goes on (AT5).
+    fallback: Option<Preview>,
     /// What plays after the captured frames.
     pub(super) end: End,
     /// When the first frame was shown, or would have been had playback not
@@ -79,6 +83,7 @@ impl Playback {
             paths,
             first,
             preview,
+            fallback: None,
             end,
             started: None,
             at: 0,
@@ -97,6 +102,32 @@ impl Playback {
 
     fn key(&self, index: usize) -> FrameKey {
         FrameKey::play(self.frames[index], self.preview)
+    }
+
+    /// The frame at `index` to show: in `preview` once it is decoded,
+    /// otherwise in the preview played before, when that one is (AT5).
+    pub(super) fn shown_key(&self, cache: &FrameCache, index: usize) -> FrameKey {
+        let key = self.key(index);
+        if cache.is_done(&key) {
+            return key;
+        }
+        self.fallback
+            .map(|preview| FrameKey::play(self.frames[index], preview))
+            .filter(|old| cache.ready(old).is_some())
+            .unwrap_or(key)
+    }
+
+    /// Plays on from the frame playing with the frames of `preview`, read
+    /// from `paths`, the frames already decoded standing in for them until
+    /// they are decoded (AT5).
+    pub(super) fn switch_preview(&mut self, preview: Preview, paths: Vec<PathBuf>) {
+        if preview == self.preview {
+            return;
+        }
+        self.fallback = Some(self.preview);
+        self.preview = preview;
+        self.paths = paths;
+        self.decoding_for = None;
     }
 
     /// The playback positions of captured frames decoded while the one at
@@ -124,7 +155,7 @@ impl Playback {
         }
         let done = window
             .iter()
-            .filter(|i| cache.is_done(&self.key(**i)))
+            .filter(|i| cache.is_done(&self.shown_key(cache, **i)))
             .count();
         (done, window.len())
     }
@@ -137,10 +168,20 @@ impl Playback {
         }
         self.decoding_for = Some(at);
         let window = self.window(at, looping);
+        // The frames of the preview played before are let go once those
+        // ahead are decoded in the new one.
+        if window.iter().all(|i| cache.is_done(&self.key(*i))) {
+            self.fallback = None;
+        }
         let keep: HashSet<FrameKey> = window
             .iter()
             .chain(self.shown.iter().filter(|i| **i < self.frames.len()))
-            .map(|i| self.key(*i))
+            .flat_map(|i| {
+                let number = self.frames[*i];
+                std::iter::once(self.preview)
+                    .chain(self.fallback)
+                    .map(move |preview| FrameKey::play(number, preview))
+            })
             .collect();
         cache.retain_playback(&keep);
         cache.request_all(
@@ -301,7 +342,10 @@ impl AnimationTab {
         let elapsed = started.elapsed();
         match position(elapsed, fps, playback.len(), looping) {
             Some(index)
-                if index < playback.frames.len() && !self.frames.is_done(&playback.key(index)) =>
+                if index < playback.frames.len()
+                    && !self
+                        .frames
+                        .is_done(&playback.shown_key(&self.frames, index)) =>
             {
                 // Decoding fell behind: wait on the frame shown.
                 playback.started = None;
@@ -389,6 +433,53 @@ mod tests {
         // The black frame takes one frame after the captured ones.
         assert_eq!(tab.playback.as_ref().map(Playback::len), Some(3));
         assert_eq!(tab.shown(Some(2), 2), Shown::Black(2));
+    }
+
+    #[test]
+    fn toggling_high_resolution_plays_on_in_the_other_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frame.png");
+        image::RgbImage::new(8, 8).save(&path).unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = FrameCache::default();
+        cache.receive(&ctx);
+        let wait = |cache: &mut FrameCache, key: &FrameKey| {
+            let start = Instant::now();
+            while !cache.is_done(key) {
+                assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+                std::thread::sleep(Duration::from_millis(5));
+                cache.receive(&ctx);
+            }
+        };
+        let (low, high) = (
+            FrameKey::play(1, Preview::Low),
+            FrameKey::play(1, Preview::High),
+        );
+        let mut playback = Playback::new(
+            vec![1],
+            vec![path.clone()],
+            0,
+            Preview::Low,
+            End::Nothing,
+            12,
+        );
+        playback.decode_ahead(&mut cache, 0, false);
+        wait(&mut cache, &low);
+        assert_eq!(playback.shown_key(&cache, 0), low);
+
+        playback.switch_preview(Preview::High, vec![path]);
+        assert_eq!(playback.preview, Preview::High);
+        // The low resolution frame stands in while the other is decoded.
+        playback.decode_ahead(&mut cache, 0, false);
+        assert!(cache.is_done(&low));
+        assert_eq!(playback.shown_key(&cache, 0), low);
+        wait(&mut cache, &high);
+        assert_eq!(playback.shown_key(&cache, 0), high);
+        // And is let go once it is.
+        playback.decoding_for = None;
+        playback.decode_ahead(&mut cache, 0, false);
+        assert!(playback.fallback.is_none());
+        assert!(cache.slot(&low).is_none());
     }
 
     fn ms(ms: u64) -> Duration {

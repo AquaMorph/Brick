@@ -862,9 +862,20 @@ impl AnimationTab {
                 }
             }
             Command::Loop => self.looping = !self.looping,
+            // Playback goes on in the other preview (AT5).
             Command::HighRes => {
                 self.high_res = !self.high_res;
-                self.halt();
+                let preview = self.preview();
+                if let Some(playback) = &mut self.playback {
+                    let paths = playback
+                        .frames
+                        .iter()
+                        .map(|n| project.frame_path(take, *n, preview))
+                        .collect();
+                    playback.switch_preview(preview, paths);
+                } else {
+                    self.halt();
+                }
             }
             Command::Undo => self.undo(project, take, errors),
             Command::Redo => self.redo(project, take, errors),
