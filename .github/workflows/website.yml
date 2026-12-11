@@ -3,7 +3,7 @@ name: Website
 # B21: builds the website and publishes it to GitHub Pages.
 on:
   push:
-    branches: [rust]
+    branches: [main]
     paths:
       - website/**
       - docs/branding/**
