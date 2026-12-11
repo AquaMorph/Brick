@@ -3,8 +3,7 @@ title: Brick
 description: An opinionated stop motion program for Canon DSLRs and webcams, on Linux, macOS, and Windows.
 headline: Stop motion,
 headlineAccent: with opinions.
-lede: "**Brick** makes stop motion one way, and makes it fast. Plan, light, shoot, and play back with Canon DSLRs and webcams on Linux, macOS, and Windows."
-meta: Free and open source under the MIT license.
+lede: "Plan your shots, light the set, and capture each frame with a Canon DSLR or webcam. Brick runs on Linux, macOS, and Windows."
 
 tabsFirst: 4 # Animation
 tabs:

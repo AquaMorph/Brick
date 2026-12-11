@@ -406,104 +406,106 @@ kbd {
 
 .hero {
   position: relative;
-  padding: clamp(36px, 5.5vw, 72px) 0 0;
+  padding-top: clamp(36px, 5vw, 72px);
   overflow: hidden;
   isolation: isolate;
 }
 
-/* A red glow behind the screenshot, as live view's red frame lights a set. */
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 28% -10% 4%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--brick) 32%, transparent), transparent);
-  filter: blur(40px);
-  z-index: -1;
-}
-
 .hero-text {
-  text-align: center;
-  max-width: 880px;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: end;
+  gap: 5%;
 }
 
 .hero-text h1 {
   margin: 0;
-  font-size: clamp(44px, 7.4vw, 92px);
-  line-height: 0.98;
-  letter-spacing: -0.02em;
+  font-size: clamp(44px, 7.1vw, 90px);
+  line-height: .98;
+  letter-spacing: -.025em;
 }
 
 .hero-text h1 em {
   font-style: normal;
-  color: var(--brick);
-}
-
-@media (prefers-color-scheme: dark) {
-  .hero-text h1 em {
-    color: var(--link);
-  }
+  color: var(--link);
 }
 
 .hero-text .lede {
-  font-size: clamp(18px, 2vw, 21px);
+  font-size: clamp(17px, 1.5vw, 20px);
+  line-height: 1.55;
   color: var(--muted);
-  margin: clamp(18px, 2.4vw, 26px) auto clamp(26px, 3vw, 34px);
-  max-width: 36em;
-}
-
-.hero-text .lede strong {
-  color: var(--text);
-  font-weight: 600;
+  margin: 0 0 24px;
+  max-width: 32em;
 }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  padding-bottom: 5px;
 }
 
-.hero-text .hero-actions {
-  justify-content: center;
-}
-
-.hero-meta {
-  margin: 18px 0 0;
-  font-size: 14px;
-  color: var(--muted);
+.hero-actions .button {
+  border-radius: 8px;
 }
 
 .hero-shot {
   position: relative;
-  margin: clamp(40px, 5vw, 56px) auto 0;
-  width: min(100%, 1180px);
+  margin: clamp(88px, 9vw, 120px) auto 0;
+  width: min(100%, var(--wrap));
   padding: 0 var(--gutter);
-  z-index: 1;
 }
 
-/* Buddy perches on the top edge of the screenshot. */
+/* A dotted drawing surface behind the preview. */
+.hero-shot::before {
+  content: "";
+  position: absolute;
+  inset: -90px -15% auto;
+  height: calc(58vw + 90px);
+  max-height: 850px;
+  background: radial-gradient(var(--muted) 1px, transparent 1.2px) center / 18px 18px;
+  opacity: .28;
+  mask-image: radial-gradient(ellipse, black 50%, transparent 74%);
+  z-index: -1;
+}
+
 .hero-buddy {
   position: absolute;
-  right: calc(var(--gutter) + clamp(16px, 5vw, 64px));
+  right: calc(var(--gutter) + 4%);
   bottom: 100%;
-  margin-bottom: -6px;
+  margin-bottom: -4px;
   z-index: 2;
+  display: flex;
+  align-items: end;
+}
+
+.hop-trail {
+  width: min(20vw, 220px);
+  margin: 0 10px 5px 0;
+  color: var(--link);
 }
 
 .hero-buddy .buddy {
-  --buddy: clamp(64px, 9vw, 120px) !important;
+  --buddy: clamp(62px, 7vw, 92px) !important;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .hero-text {
-    text-align: left;
+    grid-template-columns: 1fr;
+    gap: 20px;
   }
 
-  .hero-text .lede {
-    margin-left: 0;
+  .hero-text h1 {
+    font-size: clamp(42px, 12vw, 78px);
   }
 
-  .hero-text .hero-actions {
-    justify-content: flex-start;
+  .hero-actions .button {
+    padding: 13px 14px;
+    font-size: 16px;
+  }
+
+  .hop-trail {
+    width: 34vw;
   }
 }
 
@@ -714,8 +716,9 @@ kbd {
 }
 
 .hero-shot .shot-frame {
-  border: 3px solid var(--brick);
-  border-radius: 0;
+  border: 3px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
   box-shadow: 0 30px 80px -30px rgb(0 0 0 / 60%);
 }
 

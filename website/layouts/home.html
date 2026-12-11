@@ -2,13 +2,13 @@
 <section class="hero">
   <div class="wrap hero-text">
     <h1>{{ .Params.headline }}<br><em>{{ .Params.headlineAccent }}</em></h1>
-    <p class="lede">{{ .Params.lede | markdownify }}</p>
-    <div class="hero-actions">
-      <a class="button button-primary" href="{{ "download/" | relURL }}">Download Brick</a>
-      <a class="button button-plain" href="{{ "docs/" | relURL }}">Read the docs</a>
-      <a class="button button-plain" href="{{ site.Params.repo }}">{{ partial "github.html" . }}View the source</a>
+    <div class="hero-copy">
+      <p class="lede">{{ .Params.lede | markdownify }}</p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="{{ "download/" | relURL }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download Brick</a>
+        <a class="button button-plain" href="{{ "docs/" | relURL }}">Read the docs</a>
+      </div>
     </div>
-    <p class="hero-meta">{{ .Params.meta }}</p>
   </div>
   {{- /* The screenshots' own tab bar picks the tab: each button lies over
          its tab, placed in fractions of the 2880x1800 screenshots, whose
@@ -16,7 +16,12 @@
   {{- $bar := slice (slice 16 280) (slice 300 280) (slice 584 280) (slice 868 301) (slice 1173 267) (slice 1444 280) }}
   {{- $first := .Params.tabsFirst | default 0 }}
   <div class="hero-shot" data-tabs>
-    <div class="hero-buddy">{{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 120) }}</div>
+    <div class="hero-buddy">
+      <svg class="hop-trail" viewBox="0 0 230 70" aria-hidden="true">
+        <path d="M3 67 Q26 26 49 67 Q86 -11 123 67 Q168 -46 227 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 7"/>
+      </svg>
+      {{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 120) }}
+    </div>
     <div class="app-stage">
       {{ range $i, $t := .Params.tabs }}
       <div class="tab-panel" role="tabpanel" id="panel-{{ $t.key }}" aria-labelledby="tab-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}>
