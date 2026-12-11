@@ -402,6 +402,29 @@ kbd {
   opacity: 0.14;
 }
 
+/* The end credits and the missing frame. Reserve room for the longest
+   take so the controls stay put when the line changes. */
+.takes {
+  display: grid;
+  align-items: center;
+}
+
+.takes > span {
+  grid-area: 1 / 1;
+}
+
+.takes > span:not(:first-child) {
+  visibility: hidden;
+}
+
+.hop-trail,
+.footer-buddy {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
 /* Home */
 
 .hero {
@@ -483,6 +506,34 @@ kbd {
   width: min(20vw, 220px);
   margin: 0 10px 5px 0;
   color: var(--link);
+}
+
+.hop-trail svg {
+  display: block;
+  width: 100%;
+}
+
+.hop-trail:hover {
+  color: var(--link-hover);
+}
+
+.hop-trail:not(.playing) .moon-base,
+.hop-trail.playing svg:first-child {
+  display: none;
+}
+
+/* One two-second pass at 12 drawings a second. The ship's resting
+   position makes a still frame for reduced motion. */
+.playing .ship {
+  animation: flyby 2s steps(6);
+}
+
+@keyframes flyby {
+  0% { transform: translate(-150px, 23px); }
+  25% { transform: translate(-74px, 6px); }
+  50% { transform: translate(0, 0); }
+  75% { transform: translate(74px, 17px); }
+  100% { transform: translate(154px, 22px); }
 }
 
 .hero-buddy .buddy {
@@ -848,6 +899,14 @@ kbd {
   align-items: center;
 }
 
+.footer-buddy {
+  flex: none;
+}
+
+.footer-buddy img {
+  display: block;
+}
+
 .footer-brand strong {
   display: block;
   font-family: var(--display);
@@ -901,7 +960,8 @@ kbd {
   color: #fff;
 }
 
-.footer-fps:focus-visible {
+.footer-fps:focus-visible,
+.footer-buddy:focus-visible {
   outline: 2px solid #ff7a66;
   outline-offset: 2px;
 }
@@ -1663,7 +1723,7 @@ kbd {
 
 .lost {
   text-align: center;
-  padding: clamp(48px, 10vw, 120px) 0;
+  padding-block: clamp(48px, 10vw, 120px);
 }
 
 .lost h1 {

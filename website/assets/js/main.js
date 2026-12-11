@@ -63,6 +63,8 @@ function startBuddies() {
     let clicks = 0;
     let last = 0;
     buddy.addEventListener("click", () => {
+      // On the 404 page, looking for the missing frame works without a hop.
+      if (reducedMotion.matches && buddy.closest("[data-outtakes]")) return;
       const now = Date.now();
       clicks = now - last < 1600 ? clicks + 1 : 1;
       last = now;
@@ -89,6 +91,24 @@ function startBuddies() {
       }, 25000 + Math.random() * 35000);
     };
     idle();
+  });
+}
+
+// A click on the dotted trail cuts to the simulated camera's Moon Base.
+// The footer and 404 Buddies advance their lines one click at a time.
+function startOuttakes() {
+  const trail = document.querySelector(".hop-trail");
+  trail?.addEventListener("click", () => {
+    if (trail.classList.contains("playing")) return;
+    trail.classList.add("playing");
+    setTimeout(() => trail.classList.remove("playing"), 2000);
+  });
+
+  document.querySelectorAll("[data-outtakes]").forEach((root) => {
+    const takes = root.querySelector(".takes");
+    root.querySelector("button").addEventListener("click", () => {
+      takes.append(takes.firstElementChild);
+    });
   });
 }
 
@@ -337,6 +357,7 @@ function startToc() {
 }
 
 startBuddies();
+startOuttakes();
 startTabs();
 startTabHints();
 startLightbox();

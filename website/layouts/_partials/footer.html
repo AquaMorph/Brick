@@ -1,11 +1,22 @@
 <footer class="site-footer">
   <div class="filmstrip" aria-hidden="true"></div>
   <div class="wrap footer-inner">
-    <div class="footer-brand">
-      {{ with resources.Get "branding/logo-one-color-on-dark.svg" }}<img src="{{ .RelPermalink }}" alt="" width="44" height="40">{{ end }}
+    <div class="footer-brand" data-outtakes>
+      {{ with resources.Get "branding/logo-one-color-on-dark.svg" }}
+      <button type="button" class="footer-buddy" aria-label="Show the next end credit">
+        <img src="{{ .RelPermalink }}" alt="" width="44" height="40">
+      </button>
+      {{ end }}
       <div>
         <strong>Brick</strong>
-        <span>{{ site.Params.tagline }}</span>
+        <span class="takes" aria-live="polite" aria-atomic="true">
+          <span>{{ site.Params.tagline }}</span>
+          <span>Starring Buddy as Buddy</span>
+          <span>Stunts by Buddy’s onion skins</span>
+          <span>Lighting by a desk lamp</span>
+          <span>Foley by a box of loose bricks</span>
+          <span>No bricks were glued together.</span>
+        </span>
       </div>
     </div>
     <nav class="footer-nav" aria-label="Footer">

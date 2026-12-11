@@ -17,9 +17,12 @@
   {{- $first := .Params.tabsFirst | default 0 }}
   <div class="hero-shot" data-tabs>
     <div class="hero-buddy">
-      <svg class="hop-trail" viewBox="0 0 230 70" aria-hidden="true">
-        <path d="M3 67 Q26 26 49 67 Q86 -11 123 67 Q168 -46 227 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 7"/>
-      </svg>
+      <button class="hop-trail" type="button" aria-label="Play a shot from Moon Base">
+        <svg viewBox="0 0 230 70" aria-hidden="true">
+          <path d="M3 67 Q26 26 49 67 Q86 -11 123 67 Q168 -46 227 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 7"/>
+        </svg>
+        {{ partial "moon-base.html" . }}
+      </button>
       {{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 120) }}
     </div>
     <div class="app-stage">

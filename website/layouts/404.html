@@ -1,8 +1,13 @@
 {{ define "main" }}
-<div class="wrap lost">
-  {{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 140) }}
+<div class="wrap lost" data-outtakes>
+  {{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 140 "label" "Help Buddy look for the missing frame") }}
   <h1>This frame was never captured.</h1>
-  <p>The page you're after isn't in the take. Buddy looked everywhere, even the trash.</p>
+  <p class="takes" aria-live="polite" aria-atomic="true">
+    <span>The page you're after isn't in the take. Buddy looked everywhere, even the trash.</span>
+    <span>Buddy found frame 403. Just one frame forward…</span>
+    <span>Frame 405. One frame back…</span>
+    <span>403 again. Who turned on loop playback?</span>
+  </p>
   <p><a class="button button-primary" href="{{ "" | relURL }}">Back to the first frame</a></p>
 </div>
 {{ end }}
