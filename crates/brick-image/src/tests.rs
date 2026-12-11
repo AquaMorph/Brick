@@ -152,6 +152,32 @@ fn shrinks_as_the_decoder_brick_used_before() {
 }
 
 #[test]
+fn decodes_shrunk_as_the_decoder_brick_used_before() {
+    let (width, height) = (1203, 803);
+    let rgb = picture(width, height, 5);
+    let jpeg = image_jpeg(width, height, &rgb, 92);
+    let ours = decode_shrunk(&jpeg, 256).unwrap();
+    assert_eq!((ours.width, ours.height), (256, 171));
+    assert!(ours.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+    let theirs = image::imageops::resize(
+        &image_decode(&jpeg),
+        256,
+        171,
+        image::imageops::FilterType::Triangle,
+    );
+    assert_shrunk_like(&rgb_of(&ours), theirs.as_raw());
+}
+
+#[test]
+fn pictures_that_fit_are_decoded_at_their_size() {
+    let (width, height) = (301, 157);
+    let jpeg = image_jpeg(width, height, &picture(width, height, 7), 90);
+    let ours = decode_shrunk(&jpeg, 1280).unwrap();
+    assert_eq!((ours.width, ours.height), (width, height));
+    assert_eq!(ours.pixels, decode(&jpeg).unwrap().pixels);
+}
+
+#[test]
 fn shrinking_turns_the_picture_upright() {
     let (width, height) = (240, 160);
     let rgb = picture(width, height, 9);

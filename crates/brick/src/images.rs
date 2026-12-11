@@ -126,8 +126,17 @@ fn image(slot: Option<&Slot>) -> Image<'_> {
 }
 
 /// Decodes an image, scaled down so neither side is longer than `max_side`.
+///
+/// A baseline JPEG, as cameras and Brick make, is shrunk as it is decoded,
+/// so a large capture is never decoded whole for a small texture. Anything
+/// else is decoded whole and then shrunk.
 pub fn load(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
-    let mut image = image::open(path).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if let Some(rgba) = brick_image::decode_shrunk(&bytes, max_side) {
+        let size = [rgba.width as usize, rgba.height as usize];
+        return Ok(egui::ColorImage::from_rgba_unmultiplied(size, &rgba.pixels));
+    }
+    let mut image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
     if image.width() > max_side || image.height() > max_side {
         image = image.thumbnail(max_side, max_side);
     }

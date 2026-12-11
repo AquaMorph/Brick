@@ -67,19 +67,23 @@ pub fn shrink(jpeg: &[u8], edge: u32, quality: u8) -> Option<Vec<u8>> {
     let (width, height) = header::size(jpeg)?;
     let (out_width, out_height) = shrunk_size(width as u32, height as u32, edge);
     let size = (out_width as usize, out_height as usize);
-    // The most the picture can be shrunk while decoding it, keeping it at
-    // least as large as it ends up.
-    let n = [1, 2, 4, 8]
-        .into_iter()
-        .find(|&n| width * n / 8 >= size.0 && height * n / 8 >= size.1)
-        .unwrap_or(8);
-    let decoded = decode::decode(jpeg, n)?;
+    let decoded = decode::decode(jpeg, scale((width, height), size))?;
     let extent = (decoded.width as f64, decoded.height as f64);
     let planes: Vec<&Plane> = decoded.planes.iter().collect();
     let planes = shrink_planes(&planes, size, extent);
     let orientation = decoded.orientation;
     decoded.recycle();
     encode_upright(planes, size, orientation, quality)
+}
+
+/// How many eighths of its size a picture of `width` by `height` is decoded
+/// at: the most it can be shrunk while decoding it, keeping it at least as
+/// large as `size`, which it ends up.
+fn scale((width, height): (usize, usize), size: (usize, usize)) -> usize {
+    [1, 2, 4, 8]
+        .into_iter()
+        .find(|&n| width * n / 8 >= size.0 && height * n / 8 >= size.1)
+        .unwrap_or(8)
 }
 
 /// Luma alone, or luma and two chroma planes, shrunk to `size` with the
@@ -169,12 +173,14 @@ fn encode_upright(
 }
 
 /// Calls `sink` with each row of a picture of `width` by `height`, whose
-/// components are `planes`, as RGBA pixels, and the row of `out` it goes
-/// to, `per_row` values long, each band of rows on whichever core is free.
+/// components are `planes` spanning `extent` pixels, as RGBA pixels, and
+/// the row of `out` it goes to, `per_row` values long, each band of rows on
+/// whichever core is free.
 /// Each chroma row is grown to the picture's width as it is needed, so no
 /// plane of the picture's full size is made.
 fn rgba_rows<T: Send>(
     (width, height): (usize, usize),
+    extent: (f64, f64),
     planes: &[&Plane],
     out: &mut [T],
     per_row: usize,
@@ -183,7 +189,7 @@ fn rgba_rows<T: Send>(
     let target = Target {
         width,
         height,
-        extent: (width as f64, height as f64),
+        extent,
     };
     let resamplers: Vec<Resampler> = planes
         .iter()
@@ -230,12 +236,36 @@ fn rgba_rows<T: Send>(
 /// A baseline JPEG's pixels, as they are stored: its Exif orientation, if
 /// any, is not applied. `None` if it is not a baseline JPEG or is damaged.
 pub fn decode(jpeg: &[u8]) -> Option<Rgba> {
-    let decoded = decode::decode(jpeg, 8)?;
-    let (width, height) = (decoded.width, decoded.height);
+    decode_rgba(jpeg, |size| size)
+}
+
+/// A baseline JPEG's pixels shrunk so neither side is longer than `edge`,
+/// keeping its shape, and left as they are if they already fit. Like
+/// [`decode`], its Exif orientation is not applied. It is decoded at a
+/// half, a quarter, or an eighth of its size where that is still at least
+/// as large, so a large JPEG is never decoded whole. `None` if it is not a
+/// baseline JPEG or is damaged.
+pub fn decode_shrunk(jpeg: &[u8], edge: u32) -> Option<Rgba> {
+    decode_rgba(jpeg, |(width, height)| {
+        if width.max(height) <= edge as usize {
+            return (width, height);
+        }
+        let (width, height) = shrunk_size(width as u32, height as u32, edge);
+        (width as usize, height as usize)
+    })
+}
+
+/// A baseline JPEG's pixels scaled to the size `fit` gives for its own.
+fn decode_rgba(jpeg: &[u8], fit: impl FnOnce((usize, usize)) -> (usize, usize)) -> Option<Rgba> {
+    let full = header::size(jpeg)?;
+    let (width, height) = fit(full);
+    let decoded = decode::decode(jpeg, scale(full, (width, height)))?;
+    let extent = (decoded.width as f64, decoded.height as f64);
     let mut pixels = vec![0u8; width * height * 4];
     let planes: Vec<&Plane> = decoded.planes.iter().collect();
     rgba_rows(
         (width, height),
+        extent,
         &planes,
         &mut pixels,
         width * 4,
@@ -612,6 +642,7 @@ impl Sum {
         let mut pixels = vec![0u8; width * height * 4];
         rgba_rows(
             (width, height),
+            (width as f64, height as f64),
             &planes,
             &mut pixels,
             width * 4,
