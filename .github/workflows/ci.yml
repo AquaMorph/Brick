@@ -8,7 +8,7 @@ on:
   # The release workflow (B9) runs every check and builds the packages here.
   workflow_call:
     inputs:
-      ref:
+      tag:
         description: The tag to check and package, when it is not the commit that started the run (B17).
         type: string
         default: ""
@@ -37,7 +37,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -51,7 +51,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask licenses --check
@@ -99,7 +99,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -122,7 +122,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - name: Read rust-version from Cargo.toml
         id: msrv
         run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
@@ -142,7 +142,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@nightly
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
@@ -188,7 +188,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.
@@ -253,7 +253,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.
@@ -298,7 +298,7 @@ jobs:
         with:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.

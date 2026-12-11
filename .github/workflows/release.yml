@@ -70,7 +70,7 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.version.outputs.tag }}
+      tag: ${{ needs.version.outputs.tag }}
     # The packages bundle the Canon EDSDK from its private repository (B9).
     secrets:
       EDSDK_TOKEN: ${{ secrets.EDSDK_TOKEN }}
