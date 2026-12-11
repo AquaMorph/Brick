@@ -361,11 +361,19 @@ kbd {
   color: var(--text);
   border-color: var(--line);
   background: var(--surface);
+  box-shadow: 0 4px 0 var(--line);
 }
 
 .button-plain:hover {
   color: var(--text);
   border-color: var(--muted);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--muted);
+}
+
+.button-plain:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--muted);
 }
 
 /* Buddy, hopping a drawing at a time with onion skins (see main.js). */
@@ -466,10 +474,6 @@ kbd {
   flex-wrap: wrap;
   gap: 12px;
   padding-bottom: 5px;
-}
-
-.hero-actions .button {
-  border-radius: 8px;
 }
 
 .hero-shot {
