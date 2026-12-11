@@ -884,6 +884,19 @@ impl AnimationTab {
         }
     }
 
+    /// Scrolls the timeline to the card in the viewer, laid out as
+    /// `response`, if it is out of sight. While playing, the timeline moves
+    /// at once instead of gliding, so the playing frame stays put at the
+    /// edge it reached and the frames slide under it one at a time, rather
+    /// than each glide being cut short by the next frame.
+    fn scroll_to(&self, response: &egui::Response) {
+        if self.playback.as_ref().is_some_and(|p| p.started.is_some()) {
+            response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+        } else {
+            response.scroll_to_me(None);
+        }
+    }
+
     /// The live view card at the capture point (AT13).
     fn live_card(
         &mut self,
@@ -895,7 +908,7 @@ impl AnimationTab {
         let (cell, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         response.dnd_set_drag_payload(LiveDrag);
         if self.follow && current {
-            response.scroll_to_me(None);
+            self.scroll_to(&response);
         }
         if !ui.is_rect_visible(cell) {
             return response;
@@ -948,7 +961,7 @@ impl AnimationTab {
         let (cell, response) =
             ui.allocate_exact_size(Vec2::new(width, CARD_HEIGHT), Sense::click_and_drag());
         if self.follow && card.current {
-            response.scroll_to_me(None);
+            self.scroll_to(&response);
         }
         if !ui.is_rect_visible(cell) {
             return response;
