@@ -5,7 +5,7 @@
 
 use eframe::egui::{self, Rect, Sense, Stroke, Vec2};
 
-use crate::audio::Peaks;
+use crate::audio::{Peaks, first_column};
 use crate::theme;
 
 /// The heights the waveform under the timeline's cards can be set to
@@ -95,7 +95,7 @@ pub(super) fn waveform_strip(
             return;
         }
         let half_height = area.height() / 2.0 - 1.0;
-        let mut x = area.left().max(clip.left() - COLUMN);
+        let mut x = first_column(area.left(), clip.left(), COLUMN);
         let right = area.right().min(clip.right() + COLUMN);
         while x < right {
             // The last column of a part may be narrower, so it ends where

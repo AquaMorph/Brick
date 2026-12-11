@@ -654,7 +654,7 @@ pub(super) fn draw_waveform(
 ) {
     const COLUMN: f32 = 2.0;
     let half_height = area.height() / 2.0;
-    let mut x = area.left().max(clip.left() - COLUMN);
+    let mut x = crate::audio::first_column(area.left(), clip.left(), COLUMN);
     let right = area.right().min(clip.right() + COLUMN);
     while x < right {
         let half = (peak(x, x + COLUMN).min(1.0) * half_height).max(0.5);

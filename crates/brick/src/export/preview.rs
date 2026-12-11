@@ -887,7 +887,7 @@ fn draw_waveform(painter: &egui::Painter, strip: &Strip, peaks: &Peaks, fps: u32
             continue;
         }
         let per_frame = (span.right - span.left) / len as f32;
-        let mut x = span.left.max(painter.clip_rect().left());
+        let mut x = crate::audio::first_column(span.left, painter.clip_rect().left(), WAVE_COLUMN);
         let right = span.right.min(painter.clip_rect().right());
         while x < right {
             let along = f64::from((x - span.left) / per_frame);

@@ -195,6 +195,16 @@ impl Mix {
     }
 }
 
+/// Where to start drawing a waveform in columns `column` wide, from `left`,
+/// with the view's left edge at `edge`: on a column of its own just left
+/// of the view, so the columns of a waveform scrolled partly out of view
+/// stay where they are on the sound, and do not shift with every pixel
+/// scrolled.
+pub fn first_column(left: f32, edge: f32, column: f32) -> f32 {
+    let skipped = ((edge - column - left) / column).floor().max(0.0);
+    left + skipped * column
+}
+
 /// How many frames at [`RATE`] a shot's frames at `fps` run for.
 pub fn frames_at_rate(frames: i64, fps: u32) -> i64 {
     frames * i64::from(RATE) / i64::from(fps.max(1))
@@ -203,6 +213,19 @@ pub fn frames_at_rate(frames: i64, fps: u32) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waveform_columns_stay_on_the_sound_as_it_scrolls_out_of_view() {
+        // A waveform fully in view starts at its left.
+        assert_eq!(first_column(10.0, 0.0, 2.0), 10.0);
+        // Partly scrolled out, it starts on one of its own columns just
+        // left of the view, however far it has been scrolled.
+        for edge in [20.0, 20.3, 20.7, 21.1, 21.9] {
+            let x = first_column(10.0, edge, 2.0);
+            assert_eq!((x - 10.0) % 2.0, 0.0, "{edge}");
+            assert!(x <= edge && x > edge - 4.0, "{edge} {x}");
+        }
+    }
 
     /// A sound of `frames` stereo frames, each `level` loud.
     fn tone(frames: usize, level: f32) -> Arc<Sound> {
