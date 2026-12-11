@@ -286,22 +286,35 @@ function startAnchors() {
   });
 }
 
-// The footer's timecode of the time spent on the page, at 24 fps.
-const CLOCK_FPS = 24;
+// The footer's timecode of the time spent on the page, at 24 fps until the
+// frame rate is clicked, which steps through the rates Brick supports.
+const CLOCK_RATES = [8, 12, 15, 24, 30];
 function startClock() {
   const clock = document.querySelector("[data-clock]");
   const frames = document.querySelector("[data-frames]");
+  const rate = document.querySelector("[data-fps]");
   if (!clock) return;
   const started = performance.now();
   const pad = (n) => String(n).padStart(2, "0");
+  let fps = 24;
+  let timer;
   const tick = () => {
-    const total = Math.floor(((performance.now() - started) / 1000) * CLOCK_FPS);
-    const s = Math.floor(total / CLOCK_FPS);
-    clock.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(total % CLOCK_FPS)}`;
+    const total = Math.floor(((performance.now() - started) / 1000) * fps);
+    const s = Math.floor(total / fps);
+    clock.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(total % fps)}`;
     frames.textContent = `${total.toLocaleString("en-US")} frame${total === 1 ? "" : "s"}`;
   };
-  tick();
-  setInterval(tick, reducedMotion.matches ? 1000 : 1000 / CLOCK_FPS);
+  const run = () => {
+    clearInterval(timer);
+    tick();
+    timer = setInterval(tick, reducedMotion.matches ? 1000 : 1000 / fps);
+  };
+  rate?.addEventListener("click", () => {
+    fps = CLOCK_RATES[(CLOCK_RATES.indexOf(fps) + 1) % CLOCK_RATES.length];
+    rate.textContent = `${fps} fps`;
+    run();
+  });
+  run();
 }
 
 // The table of contents marks the section being read.

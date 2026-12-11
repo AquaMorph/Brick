@@ -883,6 +883,26 @@ kbd {
   color: #ff7a66;
 }
 
+.footer-fps {
+  font: inherit;
+  color: #ff7a66;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.footer-fps:hover {
+  color: #fff;
+}
+
+.footer-fps:focus-visible {
+  outline: 2px solid #ff7a66;
+  outline-offset: 2px;
+}
+
 @media (max-width: 720px) {
   .footer-inner {
     grid-template-columns: 1fr;
