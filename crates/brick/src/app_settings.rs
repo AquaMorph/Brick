@@ -2,7 +2,8 @@
 //! data (P11), such as where new projects are saved (F22) and their frame
 //! rate (F24), whether the last project is reopened at launch (F33),
 //! whether the window opens where it was last closed (F34),
-//! whether the computer is kept awake (F25), the assumptions
+//! whether the computer is kept awake (F25), the playback resolution
+//! (F38), the assumptions
 //! behind script length estimates (F23), the default X-sheet column titles
 //! (F29), the capture page (F26-F28), the sound effects (F35), the lights
 //! (F31), and the keyboard shortcuts (K3).
@@ -22,6 +23,7 @@ use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::{SEGMENT_HEIGHT, ToolButton, paint_switch, segmented};
 use crate::countdown::MAX_DELAY;
 use crate::file_dialog;
+use crate::frame_cache::{PLAY_SIDES, play_side_label};
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
 use crate::lighting::LightingSettings;
 use crate::lighting::dmx::{self, Protocol, SerialPort};
@@ -71,6 +73,8 @@ const VOLUME_WIDTH: f32 = 80.0;
 const SOUND_BUTTON_WIDTH: f32 = 80.0;
 /// Width of each number in the frames averaged control.
 const AVERAGING_SEGMENT: f32 = 44.0;
+/// Width of each playback resolution in its segmented control (F38).
+const PLAY_SIDE_SEGMENT: f32 = 60.0;
 /// Height of a shortcut chip.
 const CHIP_HEIGHT: f32 = 24.0;
 /// Height of a page, which scrolls when it is taller, so the dialog keeps
@@ -175,6 +179,8 @@ pub enum AppSettingsAction {
         sounds: Box<SoundSettings>,
         /// How loud the project's audio plays, in percent (F36).
         playback_volume: u8,
+        /// The longest side of a frame decoded for playback (F38).
+        play_side: u32,
         keymap: Keymap,
     },
     /// Play a sound effect with the sound in a file, or Brick's own with
@@ -243,6 +249,10 @@ pub struct AppSettingsDialog {
     current_playback_volume: u8,
     /// How loud the project's audio plays as edited in the dialog (F36).
     playback_volume: u8,
+    /// The playback resolution when the dialog opened.
+    current_play_side: u32,
+    /// The playback resolution as edited in the dialog (F38).
+    play_side: u32,
     /// The system's dialog for choosing a sound effect's sound, while it is
     /// open.
     choosing_sound: Option<(Effect, file_dialog::Pending<PathBuf>)>,
@@ -278,6 +288,7 @@ impl AppSettingsDialog {
         lighting: LightingSettings,
         sounds: SoundSettings,
         playback_volume: u8,
+        play_side: u32,
         keymap: Keymap,
     ) -> Self {
         Self {
@@ -308,6 +319,8 @@ impl AppSettingsDialog {
             sounds,
             current_playback_volume: playback_volume,
             playback_volume,
+            current_play_side: play_side,
+            play_side,
             choosing_sound: None,
             preview: None,
             current_keymap: keymap.clone(),
@@ -539,9 +552,9 @@ impl AppSettingsDialog {
     }
 
     /// Where new projects are saved, their frame rate, remembering where the
-    /// window was, keeping the computer awake, the script estimates, and the
-    /// X-sheet column titles (F22-F25, F29, F34), each a row laid out as on
-    /// the Capture page.
+    /// window was, keeping the computer awake, the playback resolution, the
+    /// script estimates, and the X-sheet column titles (F22-F25, F29, F34,
+    /// F38), each a row laid out as on the Capture page.
     fn general(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("app-settings-projects"));
         card(ui, |ui| {
@@ -574,6 +587,24 @@ impl AppSettingsDialog {
                 &t!("app-settings-keep-awake"),
                 &t!("app-settings-keep-awake-detail"),
                 &mut self.keep_awake,
+            );
+        });
+
+        section(ui, &t!("app-settings-playback"));
+        card(ui, |ui| {
+            let width = PLAY_SIDE_SEGMENT * PLAY_SIDES.len() as f32;
+            setting_row(
+                ui,
+                &t!("app-settings-play-side"),
+                &t!("app-settings-play-side-detail"),
+                width,
+                |ui| {
+                    let options: Vec<(u32, String)> = PLAY_SIDES
+                        .into_iter()
+                        .map(|side| (side, play_side_label(side)))
+                        .collect();
+                    segmented(ui, width, &mut self.play_side, &options);
+                },
             );
         });
 
@@ -1327,6 +1358,7 @@ impl AppSettingsDialog {
             || self.lighting != self.current_lighting
             || self.sounds != self.current_sounds
             || self.playback_volume != self.current_playback_volume
+            || self.play_side != self.current_play_side
             || self.keymap != self.current_keymap
             || match &location {
                 Ok(location) => *location != self.current,
@@ -1353,6 +1385,7 @@ impl AppSettingsDialog {
                             lighting: Box::new(self.lighting.clone()),
                             sounds: Box::new(self.sounds.clone()),
                             playback_volume: self.playback_volume,
+                            play_side: self.play_side,
                             keymap: self.keymap.clone(),
                         });
                     }
@@ -1652,6 +1685,7 @@ fn parse_location(text: &str) -> Result<Option<PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame_cache::DEFAULT_PLAY_SIDE;
 
     /// Runs the dialog's recording on one frame of input and returns how
     /// many events it left for the rest of the program.
@@ -1710,6 +1744,7 @@ mod tests {
             LightingSettings::default(),
             SoundSettings::default(),
             MAX_PLAYBACK_VOLUME,
+            DEFAULT_PLAY_SIDE,
             Keymap::default(),
         );
         // Nothing is taken until a shortcut is asked for.
@@ -1759,6 +1794,7 @@ mod tests {
             LightingSettings::default(),
             SoundSettings::default(),
             MAX_PLAYBACK_VOLUME,
+            DEFAULT_PLAY_SIDE,
             Keymap::default(),
         );
         dialog.start_recording(Command::Loop);
@@ -1830,6 +1866,7 @@ mod tests {
             LightingSettings::default(),
             SoundSettings::default(),
             MAX_PLAYBACK_VOLUME,
+            DEFAULT_PLAY_SIDE,
             Keymap::default(),
         );
         dialog.page = Page::Sounds;

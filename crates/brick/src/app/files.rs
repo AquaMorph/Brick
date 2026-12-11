@@ -61,6 +61,7 @@ impl BrickApp {
                     self.settings.lighting().clone(),
                     self.settings.sounds().clone(),
                     self.settings.playback_volume(),
+                    self.settings.play_side(),
                     self.settings.keymap(),
                 ));
             }

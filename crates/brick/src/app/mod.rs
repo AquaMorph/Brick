@@ -374,6 +374,10 @@ impl eframe::App for BrickApp {
         let gain = self.settings.playback_gain();
         self.media.set_playback_gain(gain);
         self.export.set_playback_gain(gain);
+        // The playback resolution picked in Settings (F38).
+        let side = self.settings.play_side();
+        self.animation.set_play_side(side);
+        self.export.set_play_side(side);
         let events = self.cameras.poll();
         self.camera_events(events);
         self.poll_saved();
@@ -600,6 +604,7 @@ impl BrickApp {
                 lighting,
                 sounds,
                 playback_volume,
+                play_side,
                 keymap,
             }) => {
                 let saved = self
@@ -630,6 +635,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_lighting(*lighting))
                     .and_then(|()| self.settings.set_sounds(*sounds))
                     .and_then(|()| self.settings.set_playback_volume(playback_volume))
+                    .and_then(|()| self.settings.set_play_side(play_side))
                     .and_then(|()| self.settings.set_keymap(&keymap));
                 keymap::install(ctx, self.settings.keymap());
                 match saved {

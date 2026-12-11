@@ -17,10 +17,32 @@ use eframe::egui;
 
 use crate::images;
 
+/// The longest side of a frame decoded for playback unless Settings picks
+/// another (F38). Playback must keep the project frame rate, so it never
+/// uses full resolution frames (AT5).
+pub(crate) const DEFAULT_PLAY_SIDE: u32 = 1280;
+
+/// The longest sides Settings offers for frames decoded for playback
+/// (F38), the last being 4K.
+pub(crate) const PLAY_SIDES: [u32; 5] = [960, DEFAULT_PLAY_SIDE, 1920, 2560, UHD_SIDE];
+
+/// The longest side of a 4K frame, offered as 4K rather than in pixels.
+pub(crate) const UHD_SIDE: u32 = 3840;
+
+/// How a playback resolution is named in Settings (F38).
+pub(crate) fn play_side_label(side: u32) -> String {
+    if side == UHD_SIDE {
+        "4K".to_owned()
+    } else {
+        side.to_string()
+    }
+}
+
 /// What a decoded frame is kept under: which image it is and how large.
 pub(crate) trait CacheKey: Clone + Eq + Hash + Debug + Send + 'static {
-    /// The longest side, in pixels, the image is decoded at.
-    fn max_side(&self) -> u32;
+    /// The longest side, in pixels, the image is decoded at, when frames
+    /// for playback are decoded with no side longer than `play_side`.
+    fn max_side(&self, play_side: u32) -> u32;
 }
 
 /// How soon a frame is wanted: the lowest is decoded first, and frames of
@@ -33,11 +55,14 @@ pub(crate) enum Slot {
     Failed(String),
 }
 
-type Decoded<K> = (K, Result<egui::ColorImage, String>);
+/// A decoded frame, the longest side it was decoded at, and its pixels.
+type Decoded<K> = (K, u32, Result<egui::ColorImage, String>);
 
 /// A frame waiting for a decoding thread.
 struct Job {
     path: PathBuf,
+    /// The longest side it is decoded at.
+    side: u32,
     priority: Priority,
     /// When it was asked for, so frames of a priority are decoded in turn.
     order: u64,
@@ -53,14 +78,14 @@ struct Queue<K> {
 
 impl<K: CacheKey> Queue<K> {
     /// Takes the most urgent frame waiting.
-    fn take(&mut self) -> Option<(K, PathBuf)> {
+    fn take(&mut self) -> Option<(K, Job)> {
         let key = self
             .jobs
             .iter()
             .min_by_key(|(_, job)| (job.priority, job.order))
             .map(|(key, _)| key.clone())?;
         let job = self.jobs.remove(&key)?;
-        Some((key, job.path))
+        Some((key, job))
     }
 }
 
@@ -73,6 +98,8 @@ struct Shared<K> {
 /// Frames decoded on a few background threads and kept as textures.
 pub(crate) struct FrameCache<K: CacheKey> {
     slots: HashMap<K, Slot>,
+    /// The longest side of a frame decoded for playback (F38).
+    play_side: u32,
     /// Frames asked for and not decoded yet. A frame no longer wanted is
     /// taken out, so the threads skip it, which keeps them on the frames
     /// wanted now when the user moves on quickly.
@@ -86,9 +113,18 @@ pub(crate) struct FrameCache<K: CacheKey> {
 
 impl<K: CacheKey> Default for FrameCache<K> {
     fn default() -> Self {
+        Self::new(DEFAULT_PLAY_SIDE)
+    }
+}
+
+impl<K: CacheKey> FrameCache<K> {
+    /// An empty cache decoding frames for playback with no side longer
+    /// than `play_side` (F38).
+    pub(crate) fn new(play_side: u32) -> Self {
         let (sender, receiver) = mpsc::channel();
         Self {
             slots: HashMap::new(),
+            play_side,
             shared: Arc::new(Shared {
                 queue: Mutex::new(Queue {
                     jobs: HashMap::new(),
@@ -116,11 +152,32 @@ impl<K: CacheKey> Drop for FrameCache<K> {
 }
 
 impl<K: CacheKey> FrameCache<K> {
+    /// The longest side of a frame decoded for playback (F38).
+    pub(crate) fn play_side(&self) -> u32 {
+        self.play_side
+    }
+
+    /// Decodes frames for playback with no side longer than `side` from
+    /// now on (F38). Frames whose size it changes are freed, so they are
+    /// decoded again at their new size when next asked for.
+    pub(crate) fn set_play_side(&mut self, side: u32) {
+        let old = self.play_side;
+        if old == side {
+            return;
+        }
+        self.play_side = side;
+        self.retain(|key| key.max_side(old) == key.max_side(side));
+    }
+
     /// Turns decoded frames into textures. Called once per UI frame.
     pub(crate) fn receive(&mut self, ctx: &egui::Context) {
         self.ctx = Some(ctx.clone());
-        for (key, result) in self.receiver.try_iter() {
-            // A frame that is no longer wanted is dropped.
+        for (key, side, result) in self.receiver.try_iter() {
+            // A frame that is no longer wanted, or was decoded at a size
+            // no longer wanted, is dropped.
+            if side != key.max_side(self.play_side) {
+                continue;
+            }
             let Some(slot) = self.slots.get_mut(&key) else {
                 continue;
             };
@@ -162,6 +219,7 @@ impl<K: CacheKey> FrameCache<K> {
             key.clone(),
             Job {
                 path,
+                side: key.max_side(self.play_side),
                 priority,
                 order,
             },
@@ -222,9 +280,9 @@ impl<K: CacheKey> FrameCache<K> {
             let sender = self.sender.clone();
             let ctx = ctx.clone();
             thread::spawn(move || {
-                while let Some((key, path)) = next_job(&shared) {
-                    let result = images::load(&path, key.max_side());
-                    if sender.send((key, result)).is_err() {
+                while let Some((key, job)) = next_job(&shared) {
+                    let result = images::load(&job.path, job.side);
+                    if sender.send((key, job.side, result)).is_err() {
                         return;
                     }
                     ctx.request_repaint();
@@ -238,7 +296,7 @@ impl<K: CacheKey> FrameCache<K> {
 
 /// Waits for the most urgent frame to decode. `None` once the cache is
 /// dropped.
-fn next_job<K: CacheKey>(shared: &Shared<K>) -> Option<(K, PathBuf)> {
+fn next_job<K: CacheKey>(shared: &Shared<K>) -> Option<(K, Job)> {
     let mut queue = shared.queue.lock().ok()?;
     loop {
         if queue.closed {
@@ -257,13 +315,52 @@ mod tests {
 
     use super::*;
 
+    /// A frame, decoded for playback from [`PLAYED`] on, and otherwise as a
+    /// thumbnail.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     struct Key(u32);
 
+    const PLAYED: u32 = 100;
+
     impl CacheKey for Key {
-        fn max_side(&self) -> u32 {
-            16
+        fn max_side(&self, play_side: u32) -> u32 {
+            if self.0 >= PLAYED { play_side } else { 16 }
         }
+    }
+
+    /// Receives decoded frames until `key` is done.
+    fn wait(cache: &mut FrameCache<Key>, ctx: &egui::Context, key: &Key) {
+        let start = Instant::now();
+        while !cache.is_done(key) {
+            assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+            std::thread::sleep(Duration::from_millis(5));
+            cache.receive(ctx);
+        }
+    }
+
+    #[test]
+    fn frames_are_decoded_again_when_the_play_side_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frame.png");
+        image::RgbImage::new(64, 32).save(&path).unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = FrameCache::<Key>::new(32);
+        cache.receive(&ctx);
+        let (thumb, played) = (Key(1), Key(PLAYED));
+        cache.request(thumb.clone(), path.clone(), 0);
+        cache.request(played.clone(), path.clone(), 0);
+        wait(&mut cache, &ctx, &thumb);
+        wait(&mut cache, &ctx, &played);
+        assert_eq!(cache.ready(&played).unwrap().resolution(), [32, 16]);
+
+        cache.set_play_side(48);
+        assert_eq!(cache.play_side(), 48);
+        // The thumbnail keeps its size, so it is kept.
+        assert!(cache.is_done(&thumb));
+        assert!(cache.slot(&played).is_none());
+        cache.request(played.clone(), path, 0);
+        wait(&mut cache, &ctx, &played);
+        assert_eq!(cache.ready(&played).unwrap().resolution(), [48, 24]);
     }
 
     #[test]
@@ -301,6 +398,7 @@ mod tests {
             queue.asked += 1;
             let job = Job {
                 path: PathBuf::new(),
+                side: 16,
                 priority,
                 order: queue.asked,
             };

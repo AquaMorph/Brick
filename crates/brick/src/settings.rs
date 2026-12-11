@@ -12,6 +12,7 @@ use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
+use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
 use crate::project::{self, FrameRate, Titles, disk};
@@ -143,6 +144,10 @@ struct SettingsFile {
     /// Sound effects keep their own volume (F35).
     #[serde(default = "default_playback_volume")]
     playback_volume: u8,
+    /// The longest side, in pixels, of a frame decoded for playback (F38).
+    /// A side not offered gives the default.
+    #[serde(default = "default_play_side")]
+    play_side: u32,
     /// Whether the last project is opened again at launch (R9, F33).
     #[serde(default = "default_reopen_last_project")]
     reopen_last_project: bool,
@@ -226,6 +231,7 @@ impl Default for SettingsFile {
             keep_awake: default_keep_awake(),
             scrub_audio: default_scrub_audio(),
             playback_volume: default_playback_volume(),
+            play_side: default_play_side(),
             reopen_last_project: default_reopen_last_project(),
             remember_window: default_remember_window(),
             capture_delay: 0,
@@ -285,6 +291,10 @@ fn default_scrub_audio() -> bool {
 
 fn default_playback_volume() -> u8 {
     MAX_PLAYBACK_VOLUME
+}
+
+fn default_play_side() -> u32 {
+    DEFAULT_PLAY_SIDE
 }
 
 fn default_black_while_capturing() -> bool {
@@ -695,6 +705,28 @@ impl Settings {
             return Ok(());
         }
         self.file.playback_volume = volume;
+        self.save()
+    }
+
+    /// The longest side, in pixels, of a frame decoded for playback (F38).
+    pub fn play_side(&self) -> u32 {
+        if PLAY_SIDES.contains(&self.file.play_side) {
+            self.file.play_side
+        } else {
+            DEFAULT_PLAY_SIDE
+        }
+    }
+
+    pub fn set_play_side(&mut self, side: u32) -> project::Result<()> {
+        let side = if PLAY_SIDES.contains(&side) {
+            side
+        } else {
+            DEFAULT_PLAY_SIDE
+        };
+        if self.file.play_side == side {
+            return Ok(());
+        }
+        self.file.play_side = side;
         self.save()
     }
 
@@ -1282,6 +1314,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.reopen_last_project());
+    }
+
+    #[test]
+    fn play_side_is_1280_by_default_and_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.play_side(), 1280);
+
+        settings.set_play_side(1920).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.play_side(), 1920);
+
+        // A side not offered gives the default.
+        std::fs::write(&path, "play_side = 1000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.play_side(), 1280);
     }
 
     #[test]

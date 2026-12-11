@@ -422,6 +422,12 @@ impl AnimationTab {
         self.capture_delay = seconds;
     }
 
+    /// The longest side of a frame decoded for playback, viewing a captured
+    /// frame, and onion skinning, picked in Settings (F38).
+    pub fn set_play_side(&mut self, side: u32) {
+        self.frames.set_play_side(side);
+    }
+
     /// The default X-sheet column titles, picked in Settings (F29).
     pub fn set_xsheet_titles(&mut self, titles: Titles) {
         self.xsheet_titles = titles;
@@ -732,7 +738,7 @@ impl AnimationTab {
         self.history = History::default();
         self.xsheet_before = None;
         self.halt();
-        self.frames = FrameCache::default();
+        self.frames = FrameCache::new(self.frames.play_side());
         self.viewed = None;
         self.decoded_for = None;
         self.reset_xsheet();

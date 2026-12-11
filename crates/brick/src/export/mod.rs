@@ -136,6 +136,12 @@ impl ExportTab {
         self.preview.set_playback_gain(gain);
     }
 
+    /// The longest side of a frame in the preview's viewer, picked in
+    /// Settings (F38).
+    pub fn set_play_side(&mut self, side: u32) {
+        self.preview.set_play_side(side);
+    }
+
     /// Stops the preview playing, for example when another tab is shown.
     pub fn stop(&mut self) {
         self.preview.stop();

@@ -29,10 +29,9 @@ use crate::theme;
 use super::Action;
 use super::sequence::{Part, Plan, Scope};
 
-/// Longest side of a filmstrip thumbnail, in pixels.
+/// Longest side of a filmstrip thumbnail, in pixels. A frame in the viewer
+/// takes the side picked in Settings (F38).
 const THUMB_SIDE: u32 = 256;
-/// Longest side of a frame in the viewer.
-const PLAY_SIDE: u32 = 1280;
 /// How far ahead of the frame playing frames are decoded.
 const AHEAD: Duration = Duration::from_millis(1500);
 /// The longest playback waits for its first frames before it starts, so a
@@ -69,10 +68,10 @@ struct Key {
 }
 
 impl CacheKey for Key {
-    fn max_side(&self) -> u32 {
+    fn max_side(&self, play_side: u32) -> u32 {
         match self.size {
             Size::Thumb => THUMB_SIDE,
-            Size::Play => PLAY_SIDE,
+            Size::Play => play_side,
         }
     }
 }
@@ -132,6 +131,11 @@ impl Preview {
     /// How loud its audio plays, 1 being as mixed (F36).
     pub fn set_playback_gain(&mut self, gain: f32) {
         self.audio.player.set_gain(gain);
+    }
+
+    /// The longest side of a frame in the viewer (F38).
+    pub fn set_play_side(&mut self, side: u32) {
+        self.frames.set_play_side(side);
     }
 
     /// Reads the preview's shortcuts (EX11).

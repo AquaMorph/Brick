@@ -8,14 +8,10 @@ use crate::project::Preview;
 
 pub(super) use crate::frame_cache::Slot;
 
-/// Longest side of a timeline thumbnail, in pixels.
+/// Longest side of a timeline thumbnail, in pixels. Frames decoded for
+/// playback, viewing a captured frame, and onion skinning take the side
+/// picked in Settings (F38).
 const THUMB_SIDE: u32 = 256;
-
-/// Longest side of a frame decoded for playback, viewing a captured frame,
-/// and onion skinning. Playback
-/// must keep the project frame rate, so it never uses full resolution frames
-/// (AT5).
-const PLAY_SIDE: u32 = 1280;
 
 /// How soon a timeline thumbnail is decoded: after the frames the viewer
 /// shows, plays, and onion skins, which are wanted more urgently.
@@ -54,10 +50,10 @@ impl FrameKey {
 }
 
 impl CacheKey for FrameKey {
-    fn max_side(&self) -> u32 {
+    fn max_side(&self, play_side: u32) -> u32 {
         match self.size {
             Size::Thumb => THUMB_SIDE,
-            Size::Play => PLAY_SIDE,
+            Size::Play => play_side,
         }
     }
 }
