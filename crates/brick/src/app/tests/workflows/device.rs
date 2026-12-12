@@ -276,9 +276,13 @@ fn a_late_camera_reply_cannot_replace_a_new_cameras_capture() {
     t.app
         .cinematography_action(cinematography::Action::Connect("Second".into()));
     reply.send(Ok(gray_jpeg(80, 60))).unwrap();
-    t.until("replacement camera", |a| {
+    let take = t.take;
+    // The late frame is written in the background; capture's frame count
+    // must not start before it lands.
+    t.until("replacement camera and late frame", |a| {
         matches!(a.cameras.connection(),Connection::Connected(i) if i.id=="Second")
             && a.cameras.live_frame().is_some()
+            && a.project.as_ref().unwrap().take(take).unwrap().frames() == [1]
     });
     t.capture();
     t.ok();
