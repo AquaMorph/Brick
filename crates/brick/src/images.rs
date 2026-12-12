@@ -1,10 +1,12 @@
 //! Captured images decoded on background threads and kept as textures, so
 //! large DSLR JPEGs never stall drawing.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 use eframe::egui;
 
@@ -13,22 +15,44 @@ use eframe::egui;
 // No wait during exposure, transfer from the camera, or disk writes.
 static CAPTURES: Mutex<usize> = Mutex::new(0);
 static IDLE: Condvar = Condvar::new();
+/// Captures back to back, as in a time-lapse, must not starve the
+/// decodes that are waiting. Each waits at most this long.
+#[cfg(not(test))]
+const CAPTURE_YIELD: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const CAPTURE_YIELD: Duration = Duration::from_millis(200);
+
+thread_local! {
+    /// Captures this thread is processing. It must never wait for itself.
+    static HELD: Cell<usize> = const { Cell::new(0) };
+}
 
 pub(crate) struct ProcessingCapture;
 
 pub(crate) fn processing_capture() -> ProcessingCapture {
-    *CAPTURES.lock().unwrap() += 1;
+    *CAPTURES.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    HELD.set(HELD.get() + 1);
     ProcessingCapture
 }
 
 impl Drop for ProcessingCapture {
     fn drop(&mut self) {
-        let mut busy = CAPTURES.lock().unwrap();
+        HELD.set(HELD.get() - 1);
+        let mut busy = CAPTURES.lock().unwrap_or_else(|e| e.into_inner());
         *busy -= 1;
         if *busy == 0 {
             IDLE.notify_all();
         }
     }
+}
+
+/// Lets a capture being processed have the cores first, for a while.
+fn yield_to_captures() {
+    if HELD.get() > 0 {
+        return;
+    }
+    let busy = CAPTURES.lock().unwrap_or_else(|e| e.into_inner());
+    drop(IDLE.wait_timeout_while(busy, CAPTURE_YIELD, |busy| *busy > 0));
 }
 
 /// Longest side of a thumbnail, in pixels.
@@ -171,10 +195,7 @@ fn image(slot: Option<&Slot>) -> Image<'_> {
 /// else is decoded whole and then shrunk.
 pub fn load(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    drop(
-        IDLE.wait_while(CAPTURES.lock().unwrap(), |busy| *busy > 0)
-            .unwrap(),
-    );
+    yield_to_captures();
     if let Some(rgba) = brick_image::decode_shrunk(&bytes, max_side) {
         let size = [rgba.width as usize, rgba.height as usize];
         return Ok(egui::ColorImage::from_rgba_unmultiplied(size, &rgba.pixels));
@@ -186,4 +207,45 @@ pub fn load(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
     let rgba = image.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
     Ok(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn frame(dir: &Path) -> PathBuf {
+        let path = dir.join("frame.png");
+        image::RgbImage::new(8, 8).save(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_capture_can_load_images_while_it_holds_the_cores() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = frame(dir.path());
+        let _priority = processing_capture();
+        let start = Instant::now();
+        assert!(load(&path, THUMBNAIL_SIDE).is_ok());
+        assert!(start.elapsed() < CAPTURE_YIELD);
+    }
+
+    #[test]
+    fn back_to_back_captures_delay_a_decode_only_for_a_while() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = frame(dir.path());
+        let (hold, release) = mpsc::channel::<()>();
+        let (held, wait) = mpsc::channel();
+        let capture = std::thread::spawn(move || {
+            let _priority = processing_capture();
+            held.send(()).unwrap();
+            let _ = release.recv();
+        });
+        wait.recv().unwrap();
+        let start = Instant::now();
+        assert!(load(&path, THUMBNAIL_SIDE).is_ok());
+        assert!(start.elapsed() >= CAPTURE_YIELD);
+        drop(hold);
+        capture.join().unwrap();
+    }
 }
