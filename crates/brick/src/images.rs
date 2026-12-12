@@ -138,7 +138,7 @@ impl Images {
         let request = READERS
             .get_or_init(|| crate::background::Pool::new(2))
             .request(move || {
-                let result = load(&path, max_side);
+                let result = crate::background::guarded(|| load(&path, max_side), Err);
                 let _ = sender.send((path, size, result));
                 ctx.request_repaint();
             });

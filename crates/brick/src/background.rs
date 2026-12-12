@@ -18,6 +18,19 @@ impl std::fmt::Debug for Request {
 
 pub struct Pool(mpsc::Sender<Task>);
 
+/// The result of `job`, or of `failed` if it panics. A job that reports
+/// back must do so even then, or what waits for it waits forever.
+pub fn guarded<R>(job: impl FnOnce() -> R, failed: impl FnOnce(String) -> R) -> R {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|panic| {
+        let reason = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        failed(t!("error-background-failed", error = reason))
+    })
+}
+
 impl Pool {
     pub fn new(limit: usize) -> Self {
         let count = thread::available_parallelism().map_or(1, |n| n.get().min(limit));
@@ -96,4 +109,12 @@ fn dropping_a_preview_releases_its_buffers_and_skips_the_queued_job() {
         results.recv_timeout(std::time::Duration::from_secs(5)),
         Ok(7)
     );
+}
+
+#[cfg(test)]
+#[test]
+fn a_panicking_job_still_reports_a_failure() {
+    let result: Result<u8, String> = guarded(|| panic!("bad file"), Err);
+    assert!(result.unwrap_err().contains("bad file"));
+    assert_eq!(guarded(|| 3, |_| 0), 3);
 }

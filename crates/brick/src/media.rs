@@ -355,10 +355,13 @@ impl ShotMedia {
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
             let slot = Slot::reading(move || {
-                let result = match &sound {
-                    SoundKey::Clip(_) => audio::decode(&path),
-                    SoundKey::Reference(_) => audio::decode_video(&path),
-                };
+                let result = crate::background::guarded(
+                    || match &sound {
+                        SoundKey::Clip(_) => audio::decode(&path),
+                        SoundKey::Reference(_) => audio::decode_video(&path),
+                    },
+                    Err,
+                );
                 let result = result.map(Arc::new);
                 let _ = sender.send(Done::Sound {
                     revision,
@@ -473,7 +476,9 @@ impl ShotMedia {
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
         self.making = Some(audio::workers().request(move || {
-            let peaks = Arc::new(mix.peaks());
+            // An empty waveform still ends the job, so the next one can start.
+            let peaks = crate::background::guarded(|| mix.peaks(), |_| Default::default());
+            let peaks = Arc::new(peaks);
             let _ = sender.send(Done::Waveform { generation, peaks });
             if let Some(ctx) = ctx {
                 ctx.request_repaint();
@@ -618,10 +623,18 @@ impl ShotMedia {
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
         audio::workers().submit(move || {
-            let result = stage(&source, &staged).and_then(|()| match kind {
-                ImportKind::Audio { .. } => audio::decode(&staged).map(|s| Some(Arc::new(s))),
-                ImportKind::Video => reference::check(&staged).map(|()| None),
-            });
+            // A panic must still end the import, or the shot stays busy.
+            let result = crate::background::guarded(
+                || {
+                    stage(&source, &staged).and_then(|()| match kind {
+                        ImportKind::Audio { .. } => {
+                            audio::decode(&staged).map(|s| Some(Arc::new(s)))
+                        }
+                        ImportKind::Video => reference::check(&staged).map(|()| None),
+                    })
+                },
+                Err,
+            );
             let _ = sender.send(Done::Import(Import {
                 shot,
                 kind,

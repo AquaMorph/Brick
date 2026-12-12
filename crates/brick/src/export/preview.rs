@@ -1188,11 +1188,16 @@ impl FilmAudio {
             let sender = self.sender.clone();
             let ctx = ctx.clone();
             let slot = media::Slot::reading(move || {
-                let result = if video {
-                    audio::decode_video(&path)
-                } else {
-                    audio::decode(&path)
-                };
+                let result = crate::background::guarded(
+                    || {
+                        if video {
+                            audio::decode_video(&path)
+                        } else {
+                            audio::decode(&path)
+                        }
+                    },
+                    Err,
+                );
                 let result = result.map(Arc::new);
                 let _ = sender.send(Done::Sound(path, revision, result));
                 ctx.request_repaint();
@@ -1234,8 +1239,9 @@ impl FilmAudio {
         let sender = self.sender.clone();
         let ctx = ctx.clone();
         self.making = Some(audio::workers().request(move || {
-            let peaks = Arc::new(mix.peaks());
-            let _ = sender.send(Done::Waveform(version, peaks));
+            // An empty waveform still ends the job, so the next mix can start.
+            let peaks = crate::background::guarded(|| mix.peaks(), |_| Default::default());
+            let _ = sender.send(Done::Waveform(version, Arc::new(peaks)));
             ctx.request_repaint();
         }));
     }
