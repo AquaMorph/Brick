@@ -128,6 +128,7 @@ impl Project {
         if order.iter().enumerate().all(|(to, &from)| to == from) {
             return Ok(());
         }
+        let previous = self.active;
         let mut old: Vec<Option<Scene>> = self.scenes.drain(..).map(Some).collect();
         self.scenes = order.iter().filter_map(|&i| old[i].take()).collect();
         if let Some(active) = &mut self.active {
@@ -136,8 +137,22 @@ impl Project {
                 .position(|&i| i == active.scene)
                 .unwrap_or(active.scene);
         }
-        self.sync_scene_dirs()?;
-        self.save_project_conf()
+        if let Err(error) = self
+            .sync_scene_dirs()
+            .and_then(|()| self.save_project_conf())
+        {
+            // Keep each scene's actual path, even if a rename failed
+            // halfway through staging. Reverse the permutation in memory
+            // before restoring its numbered directories.
+            for (&from, scene) in order.iter().zip(self.scenes.drain(..)) {
+                old[from] = Some(scene);
+            }
+            self.scenes = old.into_iter().flatten().collect();
+            self.active = previous;
+            self.sync_scene_dirs()?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Moves the scene at `from` so it ends up at position `to`.
@@ -145,13 +160,10 @@ impl Project {
         if from >= self.scenes.len() || to >= self.scenes.len() {
             return Err(Error::Invalid(t!("project-no-scene")));
         }
-        let scene = self.scenes.remove(from);
-        self.scenes.insert(to, scene);
-        if let Some(active) = &mut self.active {
-            active.scene = moved_index(active.scene, from, to);
-        }
-        self.sync_scene_dirs()?;
-        self.save_project_conf()
+        let mut order: Vec<_> = (0..self.scenes.len()).collect();
+        order.remove(from);
+        order.insert(to, from);
+        self.reorder_scenes(&order)
     }
 
     /// Moves a scene with all its shots and takes to the trash (P8).
@@ -257,6 +269,7 @@ impl Project {
 
     /// Moves a shot within its scene so it ends up at position `to`.
     pub fn move_shot(&mut self, id: ShotId, to: usize) -> Result<()> {
+        let previous = self.active;
         let scene = self.scene_mut(id.scene)?;
         if id.shot >= scene.shots.len() || to >= scene.shots.len() {
             return Err(Error::Invalid(t!("project-no-shot")));
@@ -268,8 +281,18 @@ impl Project {
         {
             active.shot = moved_index(active.shot, id.shot, to);
         }
-        self.sync_shot_dirs(id.scene)?;
-        self.save_project_conf()
+        if let Err(error) = self
+            .sync_shot_dirs(id.scene)
+            .and_then(|()| self.save_project_conf())
+        {
+            let shots = &mut self.scenes[id.scene].shots;
+            let shot = shots.remove(to);
+            shots.insert(id.shot, shot);
+            self.active = previous;
+            self.sync_shot_dirs(id.scene)?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Moves a shot with its takes and test shots into another scene, where
@@ -295,6 +318,7 @@ impl Project {
             return Ok(ShotId { scene, shot: to });
         }
         let position = position.min(target_len);
+        let previous = self.active;
 
         // The directory lands at the end of the target scene under the name
         // that position gives it, so after a crash at any point the shot is
@@ -316,9 +340,27 @@ impl Project {
             }
             active
         });
-        self.sync_shot_dirs(scene)?;
-        self.sync_shot_dirs(id.scene)?;
-        self.save_project_conf()?;
+        if let Err(error) = self
+            .sync_shot_dirs(scene)
+            .and_then(|()| self.sync_shot_dirs(id.scene))
+            .and_then(|()| self.save_project_conf())
+        {
+            // A same-named neighbor may have taken the old slot. Return
+            // through a recoverable staging name before renumbering.
+            let source = self.scene_path(id.scene);
+            let dir = disk::staging_name(&source, id.shot + 1);
+            let current = self
+                .scene_path(scene)
+                .join(&self.scenes[scene].shots[position].dir);
+            disk::rename(&current, &source.join(&dir))?;
+            let mut shot = self.scenes[scene].shots.remove(position);
+            shot.dir = dir;
+            self.scenes[id.scene].shots.insert(id.shot, shot);
+            self.active = previous;
+            self.sync_shot_dirs(id.scene)?;
+            self.sync_shot_dirs(scene)?;
+            return Err(error);
+        }
         self.undo_incomplete(scene)?;
         self.undo_incomplete(id.scene)?;
         Ok(ShotId {

@@ -2049,3 +2049,68 @@ fn long_unicode_directory_names_leave_room_for_staging() {
     assert_eq!(p.scenes()[0].shots()[1].name(), long);
     assert!(leftovers(&root).is_empty());
 }
+
+#[test]
+fn blocked_reorders_keep_the_active_take_and_the_disk_order() {
+    let (_dir, mut project, take) = new_take();
+    let first = take.shot_id();
+    project.add_shot(first.scene, "Close").unwrap();
+    let second = project.add_scene("Other").unwrap();
+    project.add_shot(second, "Insert").unwrap();
+    project.set_active(Some(take)).unwrap();
+    let root = project.root().to_owned();
+    let blockers = [
+        "0001_OTHER",
+        "0001_SCENE/0001_CLOSE",
+        "0002_OTHER/0001_SHOT",
+    ];
+    for path in blockers {
+        fs::write(root.join(path), b"keep").unwrap();
+    }
+
+    assert!(project.move_scene(0, 1).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert_eq!(project.scenes()[0].name(), "Scene");
+    assert!(project.move_shot(first, 1).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert_eq!(project.shot(first).unwrap().name(), "Shot");
+    assert!(project.move_shot_to(first, second, 0).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert!(project.take_path(take).join(TAKE_CONF).is_file());
+    drop(project);
+
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.active(), Some(take));
+    assert_eq!(reopened.shot(first).unwrap().name(), "Shot");
+    assert_eq!(reopened.scenes()[second].shots().len(), 1);
+    assert!(leftovers(&root).is_empty());
+    for path in blockers {
+        assert_eq!(fs::read(root.join(path)).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn reorders_roll_back_when_the_active_position_cannot_be_saved() {
+    let (_dir, mut project, take) = new_take();
+    let first = take.shot_id();
+    project.add_shot(first.scene, "Shot").unwrap();
+    let other = project.add_scene("Other").unwrap();
+    project.set_active(Some(take)).unwrap();
+    let root = project.root().to_owned();
+    let original = project.take_path(take);
+    let blocker = block_writes(&root.join(PROJECT_CONF));
+    assert!(project.reorder_scenes(&[1, 0]).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert!(project.move_shot(first, 1).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert!(project.move_shot_to(first, other, 0).is_err());
+    assert_eq!(project.active(), Some(take));
+    assert_eq!(project.take_path(take), original);
+    assert!(original.join(TAKE_CONF).is_file());
+    fs::remove_dir(blocker).unwrap();
+    assert!(leftovers(&root).is_empty());
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.active(), Some(take));
+    assert!(reopened.take(take).is_some());
+}

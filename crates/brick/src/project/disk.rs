@@ -327,6 +327,18 @@ pub fn level_dirs(parent: &Path, config: &str) -> Result<Vec<String>, Error> {
     Ok(dirs)
 }
 
+/// A short, numbered name recoverable after an interrupted reorder. A
+/// previous move can still occupy the first choice, even for another slot.
+pub fn staging_name(parent: &Path, position: usize) -> String {
+    let mut temp = format!("{position:04}_{MOVING_SUFFIX}");
+    let mut attempt = 0;
+    while parent.join(&temp).symlink_metadata().is_ok() {
+        attempt += 1;
+        temp = format!("{position:04}_{attempt}{MOVING_SUFFIX}");
+    }
+    temp
+}
+
 /// Renames the directories in `parent` so each `current` name becomes its
 /// `wanted` name. Renames go through a temporary name first so two
 /// directories can swap names. After a crash part way through, every
@@ -354,14 +366,7 @@ pub fn sync_dir_names(
             // A directory left in transit is already clear of all final
             // names. Recovery can go straight to its second rename.
             if !name.ends_with(MOVING_SUFFIX) {
-                let mut temp = format!("{:04}_{MOVING_SUFFIX}", index + 1);
-                // After a partial reorder another directory may still
-                // occupy this temporary name, even for a different slot.
-                let mut attempt = 0;
-                while parent.join(&temp).symlink_metadata().is_ok() {
-                    attempt += 1;
-                    temp = format!("{:04}_{attempt}{MOVING_SUFFIX}", index + 1);
-                }
+                let temp = staging_name(parent, index + 1);
                 move_level(parent, name, temp)?;
             }
             moving.push(index);
