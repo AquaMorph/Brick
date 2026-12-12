@@ -255,7 +255,7 @@ impl BrickApp {
                     || !self.pending.settings.is_empty()
                 {
                     if since.elapsed() >= CAPTURE_TIMEOUT {
-                        self.errors.push(t!("error-capture-unfinished"));
+                        self.errors.push(t!("camera-reply-timeout"));
                         self.copy = None;
                         return;
                     }

@@ -203,8 +203,14 @@ impl ShotMedia {
     }
 
     /// Keeps up with the active shot's audio and reference video, and
-    /// takes in what finished in the background. Called once a frame.
-    pub fn update(&mut self, ctx: &egui::Context, project: &mut Project, errors: &mut Vec<String>) {
+    /// takes in what finished in the background. Returns whether an import
+    /// failed, so Save As can keep the original project open.
+    pub fn update(
+        &mut self,
+        ctx: &egui::Context,
+        project: &mut Project,
+        errors: &mut Vec<String>,
+    ) -> bool {
         self.ctx = Some(ctx.clone());
         errors.extend(self.player.errors());
         let fps = project.frame_rate().fps();
@@ -213,14 +219,16 @@ impl ShotMedia {
         if key != self.shot {
             self.reset(key);
         }
+        let before = errors.len();
         while let Ok(done) = self.receiver.try_recv() {
             self.receive(done, project, errors);
         }
+        let import_failed = errors.len() != before;
         let Some((id, key)) = active else {
-            return;
+            return import_failed;
         };
         let Some(audio) = project.shot(id).map(|s| s.audio().clone()) else {
-            return;
+            return import_failed;
         };
         self.fps = fps;
         self.load(project, id, key, &audio);
@@ -235,6 +243,7 @@ impl ShotMedia {
         {
             ctx.request_repaint_after(PROGRESS_REDRAW);
         }
+        import_failed
     }
 
     /// Forgets everything about the shot before.

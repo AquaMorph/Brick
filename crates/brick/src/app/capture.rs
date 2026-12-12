@@ -210,14 +210,32 @@ impl BrickApp {
                 at: held.at,
             });
             self.sound_effects.play(Effect::CaptureStart);
+        } else if !self.cameras.is_connected() {
+            self.errors.push(t!("camera-not-connected"));
+            // A copy waiting for the lights must not omit this capture.
+            self.copy = None;
         }
     }
 
-    pub(super) fn camera_events(&mut self, events: Vec<CameraEvent>) {
+    /// Reports failures of pending project changes separately from camera
+    /// warnings, which must not cancel a copy.
+    pub(super) fn camera_events(&mut self, events: Vec<CameraEvent>) -> bool {
+        let errors = self.errors.len();
         // A write may have finished during a rename or other project edit.
         // Advance the pending target before handing it to the writer.
         self.poll_saved();
+        let mut failed = self.errors.len() != errors;
         for event in events {
+            let pending_change = match &event {
+                CameraEvent::SettingRejected(request, ..) => {
+                    self.pending.settings.iter().any(|(_, id)| id == request)
+                }
+                CameraEvent::SettingChanged(..)
+                | CameraEvent::Captured { .. }
+                | CameraEvent::CaptureFailed(..) => true,
+                _ => false,
+            };
+            let errors = self.errors.len();
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
             }
@@ -252,7 +270,9 @@ impl BrickApp {
                 }
                 Some(Answer::Error(message)) => self.errors.push(message),
             }
+            failed |= pending_change && self.errors.len() != errors;
         }
+        failed
     }
 
     /// Starts writing a test shot to its shot's `tests/` folder (CT5). It

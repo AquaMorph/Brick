@@ -170,3 +170,45 @@ fn startup_only_creates_missing_projects_for_explicit_arguments() {
     t.ok();
     assert_eq!(t.project().root(), missing);
 }
+
+#[test]
+fn save_as_includes_pending_audio_or_reports_the_failed_import() {
+    for success in [true, false] {
+        let mut t = TestApp::new();
+        let source = t.project().root().to_owned();
+        let dest = t.dir.path().join("Copy");
+        let sound = t.dir.path().join("Line.wav");
+        let data = crate::audio::wav(48_000, 1, &[42; 400]);
+        if success {
+            fs::write(&sound, &data).unwrap();
+        }
+        let key = t.app.active_shot_key().unwrap();
+        t.app
+            .media
+            .import_audio(t.app.project.as_ref().unwrap(), key, vec![sound], 1);
+        t.app.start_copy(dest.clone(), "Copy".into());
+        t.until("copy and import", |app| app.copy.is_none());
+        if success {
+            t.ok();
+            assert_eq!(t.project().root(), dest);
+            let shot = t.take.shot_id();
+            let file = &t.project().shot(shot).unwrap().audio().clips[0].file;
+            assert_eq!(fs::read(t.project().audio_path(shot, file)).unwrap(), data);
+        } else {
+            assert!(!t.app.errors.is_empty());
+            assert_eq!(t.project().root(), source);
+            assert!(!dest.exists());
+        }
+    }
+}
+
+#[test]
+fn a_camera_warning_does_not_cancel_save_as() {
+    let mut t = TestApp::new();
+    let dest = t.dir.path().join("Copy");
+    t.app.start_copy(dest.clone(), "Copy".into());
+    let failed = t.app.camera_events(vec![CameraEvent::StabilizerOn]);
+    t.app.poll_copy(&t.app.ctx.clone(), failed);
+    t.until("copy with warning", |app| app.copy.is_none());
+    assert_eq!(t.project().root(), dest);
+}

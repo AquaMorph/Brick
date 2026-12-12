@@ -439,17 +439,16 @@ impl eframe::App for BrickApp {
         let side = self.settings.play_side();
         self.animation.set_play_side(side);
         self.export.set_play_side(side);
-        let errors_before_pending = self.errors.len();
         let events = self.cameras.poll();
-        self.camera_events(events);
+        let mut failed = self.camera_events(events);
         if self.copy.is_none() {
             self.apply_shot_camera();
         }
         if let Some(project) = &mut self.project {
-            self.media.update(&ctx, project, &mut self.errors);
+            failed |= self.media.update(&ctx, project, &mut self.errors);
         }
 
-        self.poll_copy(&ctx, self.errors.len() > errors_before_pending);
+        self.poll_copy(&ctx, failed);
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.native_menu {
