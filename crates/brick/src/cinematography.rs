@@ -529,12 +529,17 @@ impl CinematographyTab {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    let mut visible = std::collections::HashSet::new();
                     for test in tests {
                         let number = test.number();
                         let (rect, response) = ui.allocate_exact_size(THUMB_SIZE, Sense::click());
+                        if !ui.is_rect_visible(rect) {
+                            continue;
+                        }
                         let painter = ui.painter_at(rect);
                         painter.rect_filled(rect, 0.0, theme::background());
                         let path = project.test_shot_path(shot, number);
+                        visible.insert(path.clone());
                         match self.images.thumbnail(&ctx, &path) {
                             Image::Ready(texture) => {
                                 let frame = fit(rect, texture.aspect_ratio());
@@ -592,6 +597,7 @@ impl CinematographyTab {
                             };
                         }
                     }
+                    self.images.retain_thumbnails(&visible);
                 });
             });
     }

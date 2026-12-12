@@ -11,6 +11,9 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+rayon = "1.12"
+
 [dev-dependencies]
 # The decoder Brick used before, to check this one against.
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

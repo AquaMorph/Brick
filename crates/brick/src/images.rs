@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
 
 use eframe::egui;
 
@@ -55,6 +55,11 @@ impl Default for Images {
 }
 
 impl Images {
+    /// Discard obsolete test shots as soon as they leave the strip.
+    pub fn retain_thumbnails(&mut self, keep: &std::collections::HashSet<PathBuf>) {
+        self.thumbnails.retain(|path, _| keep.contains(path));
+    }
+
     pub fn thumbnail(&mut self, ctx: &egui::Context, path: &Path) -> Image<'_> {
         self.receive(ctx);
         if !self.thumbnails.contains_key(path) {
@@ -81,15 +86,24 @@ impl Images {
         let sender = self.sender.clone();
         let ctx = ctx.clone();
         let path = path.to_owned();
-        thread::spawn(move || {
-            let result = load(&path, max_side);
-            let _ = sender.send((path, size, result));
-            ctx.request_repaint();
-        });
+        static READERS: OnceLock<crate::background::Pool> = OnceLock::new();
+        READERS
+            .get_or_init(|| crate::background::Pool::new(2))
+            .submit(move || {
+                let result = load(&path, max_side);
+                let _ = sender.send((path, size, result));
+                ctx.request_repaint();
+            });
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
         for (path, size, result) in self.receiver.try_iter() {
+            if match size {
+                Size::Thumbnail => !self.thumbnails.contains_key(&path),
+                Size::Full => self.full.as_ref().is_none_or(|(p, _)| *p != path),
+            } {
+                continue;
+            }
             let slot = match result {
                 Ok(image) => Slot::Ready(ctx.load_texture(
                     path.display().to_string(),
