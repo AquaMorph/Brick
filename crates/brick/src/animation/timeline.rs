@@ -724,142 +724,154 @@ impl AnimationTab {
                         slots.push(wave_slot(strip.rect(origin, first), 0, point == 0));
                     }
                     ui.add_space(strip.gap(range.start));
-                    ui.skip_ahead_auto_ids(range.start * 2);
                     for gap in range.clone() {
-                        if gap == point {
-                            let response = self.live_card(ui, cameras, current == Some(Card::Live));
-                            slots.push(wave_slot(response.rect, point, true));
-                            if let Some(from) = dropped::<usize>(&response) {
-                                moved = Some((*from, gap));
+                        // Ids named by position, so the cards before the
+                        // viewport need not be laid out to keep them.
+                        ui.push_id(gap, |ui| {
+                            if gap == point {
+                                let response =
+                                    self.live_card(ui, cameras, current == Some(Card::Live));
+                                slots.push(wave_slot(response.rect, point, true));
+                                if let Some(from) = dropped::<usize>(&response) {
+                                    moved = Some((*from, gap));
+                                }
+                                if response.clicked() {
+                                    clicked = Some(Card::Live);
+                                }
+                            } else {
+                                // Between a frame and its holds the gap is drawn
+                                // linking them (AT22).
+                                let linked =
+                                    gap > 0 && gap < frames.len() && frames[gap - 1] == frames[gap];
+                                let arrow = linked && gap >= 2 && frames[gap - 2] == frames[gap];
+                                let response = gap_slot(ui, linked, arrow);
+                                if let Some(from) = dropped::<usize>(&response) {
+                                    moved = Some((*from, gap));
+                                }
+                                if dropped::<LiveDrag>(&response).is_some() {
+                                    capture_moved = Some(gap);
+                                }
+                                if response.clicked()
+                                    && let Some(pointer) = response.interact_pointer_pos()
+                                    && let Some(frame) = frame_beside_gap(
+                                        gap,
+                                        frames.len(),
+                                        response.rect,
+                                        pointer.x,
+                                    )
+                                {
+                                    clicked = Some(Card::Frame(frame));
+                                }
                             }
-                            if response.clicked() {
-                                clicked = Some(Card::Live);
+                            let Some(&number) = frames.get(gap) else {
+                                return;
+                            };
+                            let run = self.runs.at(gap, point);
+                            if run.start == gap {
+                                thumbs.insert(FrameKey::thumb(number));
                             }
-                        } else {
-                            // Between a frame and its holds the gap is drawn
-                            // linking them (AT22).
-                            let linked =
-                                gap > 0 && gap < frames.len() && frames[gap - 1] == frames[gap];
-                            let arrow = linked && gap >= 2 && frames[gap - 2] == frames[gap];
-                            let response = gap_slot(ui, linked, arrow);
+                            let card = FrameCard {
+                                index: gap,
+                                number,
+                                held: gap > run.start,
+                                in_run: run.len() > 1,
+                                first_hold: gap == run.start + 1,
+                                joined_right: gap + 1 < run.end,
+                                handle: gap + 1 == run.end,
+                                resizing: self
+                                    .hold_drag
+                                    .is_some_and(|d| gap + 1 == run.end && d.start == run.start),
+                                lifted: dragged.as_ref().is_some_and(|run| run.contains(&gap)),
+                                second: second_mark(gap, fps),
+                                current: current == Some(Card::Frame(gap)),
+                                selected: selected == Some(gap),
+                                tag: tags.and_then(|sheet| sheet.tag(gap)),
+                            };
+                            let response = self.thumbnail(ui, &ctx, project, take, card, width);
+                            slots.push(wave_slot(response.rect, gap, false));
+                            if card.first_hold || (gap == range.start && card.held) {
+                                let (_, image) =
+                                    split_ruler(strip.rect(origin, Card::Frame(run.start + 1)));
+                                hold_labels.push((image, run.len() - 1));
+                            }
+                            // A drag from the hold handle of a frame's last hold
+                            // makes it longer or shorter instead of moving it
+                            // (AT22).
+                            let last = gap + 1 == run.end;
+                            let on_handle = |x: f32| last && on_hold_handle(response.rect, x);
+                            if response.drag_started()
+                                && let Some(origin) = ctx
+                                    .input(|i| i.pointer.press_origin())
+                                    .filter(|p| on_handle(p.x))
+                            {
+                                self.hold_drag = Some(HoldDrag {
+                                    start: run.start,
+                                    len: run.len(),
+                                    origin: origin.x,
+                                    to: run.len(),
+                                });
+                            }
+                            let holding =
+                                self.hold_drag.is_some_and(|d| last && d.start == run.start);
+                            if holding {
+                                if let Some(pointer) = ctx.pointer_latest_pos()
+                                    && let Some(drag) = &mut self.hold_drag
+                                {
+                                    drag.to = run_length_dragged(
+                                        drag.len,
+                                        pointer.x - drag.origin,
+                                        width,
+                                    );
+                                    hold_drag_preview(
+                                        &ctx,
+                                        ui.clip_rect(),
+                                        response.rect,
+                                        *drag,
+                                        width,
+                                    );
+                                }
+                                ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+                                if response.drag_stopped() {
+                                    held = self.hold_drag.take();
+                                }
+                            } else {
+                                response.dnd_set_drag_payload(gap);
+                                if response.hovered()
+                                    && egui::DragAndDrop::payload::<usize>(&ctx).is_none()
+                                    && ctx.pointer_latest_pos().is_some_and(|p| on_handle(p.x))
+                                {
+                                    ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
+                                }
+                            }
+                            // Dropped on a frame: before or after it and its
+                            // holds, whichever half the pointer is over.
+                            let after = || {
+                                response
+                                    .interact_pointer_pos()
+                                    .or(ctx.pointer_latest_pos())
+                                    .is_some_and(|p| p.x > response.rect.center().x)
+                            };
                             if let Some(from) = dropped::<usize>(&response) {
-                                moved = Some((*from, gap));
+                                moved = Some((*from, if after() { run.end } else { run.start }));
                             }
                             if dropped::<LiveDrag>(&response).is_some() {
-                                capture_moved = Some(gap);
+                                capture_moved = Some(if after() { run.end } else { run.start });
                             }
-                            if response.clicked()
-                                && let Some(pointer) = response.interact_pointer_pos()
-                                && let Some(frame) =
-                                    frame_beside_gap(gap, frames.len(), response.rect, pointer.x)
-                            {
-                                clicked = Some(Card::Frame(frame));
+                            if response.clicked() {
+                                clicked = Some(Card::Frame(gap));
                             }
-                        }
-                        let Some(&number) = frames.get(gap) else {
-                            continue;
-                        };
-                        let run = self.runs.at(gap, point);
-                        if run.start == gap {
-                            thumbs.insert(FrameKey::thumb(number));
-                        }
-                        let card = FrameCard {
-                            index: gap,
-                            number,
-                            held: gap > run.start,
-                            in_run: run.len() > 1,
-                            first_hold: gap == run.start + 1,
-                            joined_right: gap + 1 < run.end,
-                            handle: gap + 1 == run.end,
-                            resizing: self
-                                .hold_drag
-                                .is_some_and(|d| gap + 1 == run.end && d.start == run.start),
-                            lifted: dragged.as_ref().is_some_and(|run| run.contains(&gap)),
-                            second: second_mark(gap, fps),
-                            current: current == Some(Card::Frame(gap)),
-                            selected: selected == Some(gap),
-                            tag: tags.and_then(|sheet| sheet.tag(gap)),
-                        };
-                        let response = self.thumbnail(ui, &ctx, project, take, card, width);
-                        slots.push(wave_slot(response.rect, gap, false));
-                        if card.first_hold || (gap == range.start && card.held) {
-                            let (_, image) =
-                                split_ruler(strip.rect(origin, Card::Frame(run.start + 1)));
-                            hold_labels.push((image, run.len() - 1));
-                        }
-                        // A drag from the hold handle of a frame's last hold
-                        // makes it longer or shorter instead of moving it
-                        // (AT22).
-                        let last = gap + 1 == run.end;
-                        let on_handle = |x: f32| last && on_hold_handle(response.rect, x);
-                        if response.drag_started()
-                            && let Some(origin) = ctx
-                                .input(|i| i.pointer.press_origin())
-                                .filter(|p| on_handle(p.x))
-                        {
-                            self.hold_drag = Some(HoldDrag {
-                                start: run.start,
-                                len: run.len(),
-                                origin: origin.x,
-                                to: run.len(),
+                            response.context_menu(|ui| {
+                                if ui.button(t!("anim-hold-frame")).clicked() {
+                                    menu = Some(MenuChoice::Hold(gap));
+                                }
+                                if ui.button(t!("anim-capture-after")).clicked() {
+                                    menu = Some(MenuChoice::CaptureAfter(gap));
+                                }
+                                ui.separator();
+                                if ui.button(t!("anim-remove-frame")).clicked() {
+                                    menu = Some(MenuChoice::Remove(gap));
+                                }
                             });
-                        }
-                        let holding = self.hold_drag.is_some_and(|d| last && d.start == run.start);
-                        if holding {
-                            if let Some(pointer) = ctx.pointer_latest_pos()
-                                && let Some(drag) = &mut self.hold_drag
-                            {
-                                drag.to =
-                                    run_length_dragged(drag.len, pointer.x - drag.origin, width);
-                                hold_drag_preview(
-                                    &ctx,
-                                    ui.clip_rect(),
-                                    response.rect,
-                                    *drag,
-                                    width,
-                                );
-                            }
-                            ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
-                            if response.drag_stopped() {
-                                held = self.hold_drag.take();
-                            }
-                        } else {
-                            response.dnd_set_drag_payload(gap);
-                            if response.hovered()
-                                && egui::DragAndDrop::payload::<usize>(&ctx).is_none()
-                                && ctx.pointer_latest_pos().is_some_and(|p| on_handle(p.x))
-                            {
-                                ctx.set_cursor_icon(egui::CursorIcon::ResizeColumn);
-                            }
-                        }
-                        // Dropped on a frame: before or after it and its
-                        // holds, whichever half the pointer is over.
-                        let after = || {
-                            response
-                                .interact_pointer_pos()
-                                .or(ctx.pointer_latest_pos())
-                                .is_some_and(|p| p.x > response.rect.center().x)
-                        };
-                        if let Some(from) = dropped::<usize>(&response) {
-                            moved = Some((*from, if after() { run.end } else { run.start }));
-                        }
-                        if dropped::<LiveDrag>(&response).is_some() {
-                            capture_moved = Some(if after() { run.end } else { run.start });
-                        }
-                        if response.clicked() {
-                            clicked = Some(Card::Frame(gap));
-                        }
-                        response.context_menu(|ui| {
-                            if ui.button(t!("anim-hold-frame")).clicked() {
-                                menu = Some(MenuChoice::Hold(gap));
-                            }
-                            if ui.button(t!("anim-capture-after")).clicked() {
-                                menu = Some(MenuChoice::CaptureAfter(gap));
-                            }
-                            ui.separator();
-                            if ui.button(t!("anim-remove-frame")).clicked() {
-                                menu = Some(MenuChoice::Remove(gap));
-                            }
                         });
                     }
                     self.frames.retain_thumbnails(&thumbs);
