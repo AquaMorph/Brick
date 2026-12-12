@@ -7,6 +7,7 @@ use crate::ui_test;
 use egui::{Event, Key, Modifiers};
 
 mod device;
+mod export;
 mod files;
 mod keys;
 mod tabs;

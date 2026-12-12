@@ -704,3 +704,55 @@ fn job_runs_in_the_background() {
     // The finished export is not empty, so a second one is refused there.
     assert!(Job::start(&project, plan, dest, Options::default(), || {}).is_err());
 }
+
+#[test]
+fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, false);
+    // One image with holds is one worker group. Pause after the first
+    // write, so even the fastest disk cannot race the cancel request.
+    project.set_frames(take, vec![1; 4]).unwrap();
+    let plan = Arc::new(Plan::new(&project, Scope::Take(take)));
+    let dest = dir.path().join("out");
+    let (started, first) = mpsc::channel();
+    let (resume, wait) = mpsc::channel();
+    let wait = Mutex::new(Some(wait));
+    let job = Job::start(
+        &project,
+        plan,
+        dest.clone(),
+        Options::default(),
+        move || {
+            if let Some(wait) = wait.lock().unwrap().take() {
+                started.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        },
+    )
+    .unwrap();
+    let mut tab = ExportTab {
+        job: Some(job),
+        ..Default::default()
+    };
+    first.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(dest.join("frame_00001.jpg").exists());
+    tab.cancel();
+    resume.send(()).unwrap();
+    let ctx = eframe::egui::Context::default();
+    let mut errors = vec![];
+    let start = Instant::now();
+    while tab.is_running() {
+        tab.poll(&ctx, &mut errors);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(matches!(
+        tab.finished,
+        Some(crate::export::Finished::Canceled)
+    ));
+    assert!(!dest.exists());
+    assert_eq!(project.take(take).unwrap().frames(), [1; 4]);
+}

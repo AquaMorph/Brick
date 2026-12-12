@@ -305,4 +305,48 @@ mod tests {
         assert_eq!(format_bytes(12_345_678), "12.3 MB");
         assert_eq!(format_bytes(1_400_000_000), "1.4 GB");
     }
+
+    #[test]
+    fn only_an_exact_shortfall_disables_export() {
+        use crate::{
+            export::ExportTab,
+            project::{FrameRate, Project},
+            ui_test,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let dest = dir.path().join("Frames");
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let plan = Arc::new(Plan {
+            frames: vec![source("frame.jpg")],
+            ..Default::default()
+        });
+        // Supply the cached estimates directly. No disk needs filling.
+        for (size, disabled) in [
+            (Size::Exact(101), true),
+            (Size::Exact(100), false),
+            (Size::About(101), false),
+        ] {
+            let mut tab = ExportTab {
+                dest: dest.display().to_string(),
+                ..Default::default()
+            };
+            tab.estimate.key = Some((plan.clone(), tab.options));
+            tab.estimate.size = Some(size);
+            tab.estimate.free = Some((dest.clone(), Instant::now(), Some(100)));
+            let mut errors = vec![];
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                tab.export_button(ui, &project, &plan, &mut errors);
+            });
+            output.textures_delta.clear();
+            assert_eq!(
+                ui_test::named(&ctx, &output, &t!("export-start")).disabled,
+                disabled,
+                "{size:?}"
+            );
+            assert!(errors.is_empty());
+        }
+    }
 }
