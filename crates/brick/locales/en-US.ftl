@@ -781,6 +781,7 @@ camera-error = { $error }.
 camera-error-context = { $context }: { $error }
 camera-set-failed = Could not set { $setting } to { $value }: { $error }
 camera-capture-failed = The capture failed: { $error }
+camera-reply-timeout = The camera did not respond in time.
 camera-backend-stopped = The camera backend stopped.
 camera-not-connected = The camera is not connected.
 camera-disconnected = The camera was disconnected.

@@ -94,7 +94,15 @@ impl Worker {
         let (event_tx, events) = mpsc::channel();
         let live = Arc::new(Mutex::new(LiveFrame::default()));
         let shared = Arc::clone(&live);
-        thread::spawn(move || run(open, &command_rx, &event_tx, &shared, &wake));
+        thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(open, &command_rx, &event_tx, &shared, &wake);
+            }));
+            if result.is_err() {
+                let _ = event_tx.send(Event::Lost(Error::Failed(t!("camera-backend-stopped"))));
+                wake();
+            }
+        });
         Self {
             commands,
             events,

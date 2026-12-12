@@ -15,6 +15,9 @@ use super::{Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, F
 const DETECT_INTERVAL: Duration = Duration::from_secs(2);
 /// How long to wait before opening a camera again after it failed to open.
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
+/// Bound a requested switch without putting a deadline on long exposures
+/// when the photographer stays on the same camera.
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The state of the camera connection, shown in the status bar (U3, C6).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +77,8 @@ pub struct Cameras {
     retry_at: Option<Instant>,
     next_request: u64,
     /// Settings changes sent to the camera that it has not answered yet.
-    pending_sets: usize,
+    pending_sets: Vec<u64>,
+    switching_since: Option<Instant>,
     capturing: bool,
     live_view: bool,
     /// Whether live view shows on the camera's own screen too (C15).
@@ -142,7 +146,8 @@ impl Cameras {
             preferred,
             retry_at: None,
             next_request: 0,
-            pending_sets: 0,
+            pending_sets: Vec::new(),
+            switching_since: None,
             capturing: false,
             live_view: false,
             camera_screen: false,
@@ -165,6 +170,13 @@ impl Cameras {
         }
         while let Some(event) = self.worker.as_ref().and_then(Worker::try_event) {
             self.handle(event, &mut events);
+        }
+        if self
+            .switching_since
+            .is_some_and(|start| start.elapsed() >= SWITCH_TIMEOUT)
+            && (self.capturing || !self.pending_sets.is_empty())
+        {
+            self.timed_out(&mut events);
         }
         self.switch_if_ready();
         self.reconnect();
@@ -244,7 +256,12 @@ impl Cameras {
 
     // The current worker owns the only copy of a capture until it replies.
     fn switch_if_ready(&mut self) {
-        if self.capturing || self.current().map(|info| &info.id) == self.preferred.as_ref() {
+        if self.current().map(|info| &info.id) == self.preferred.as_ref() {
+            self.switching_since = None;
+            return;
+        }
+        if self.capturing || !self.pending_sets.is_empty() {
+            self.switching_since.get_or_insert_with(Instant::now);
             return;
         }
         self.close(Connection::None);
@@ -259,7 +276,7 @@ impl Cameras {
         self.connected_worker()?
             .send(Command::Set(request, setting, value.to_owned()));
         self.next_request += 1;
-        self.pending_sets += 1;
+        self.pending_sets.push(request);
         self.settings.set(setting, Some(value.to_owned()));
         Some(request)
     }
@@ -334,6 +351,7 @@ impl Cameras {
         while self.capturing {
             let left = deadline.saturating_duration_since(Instant::now());
             let Some(event) = self.worker.as_ref().and_then(|w| w.event_timeout(left)) else {
+                self.timed_out(&mut events);
                 break;
             };
             self.handle(event, &mut events);
@@ -397,6 +415,15 @@ impl Cameras {
         }
     }
 
+    fn timed_out(&mut self, events: &mut Vec<CameraEvent>) {
+        // Retire this worker along with its pending requests. A late reply
+        // must never be attributed to the next camera or project.
+        self.handle(
+            Event::Lost(super::Error::Failed(t!("camera-reply-timeout"))),
+            events,
+        );
+    }
+
     fn handle(&mut self, event: Event, events: &mut Vec<CameraEvent>) {
         match event {
             Event::Opened {
@@ -436,8 +463,8 @@ impl Cameras {
             } => {
                 // Until every change is answered, the camera's settings lack
                 // the later ones.
-                self.pending_sets = self.pending_sets.saturating_sub(1);
-                if self.pending_sets == 0 {
+                self.pending_sets.retain(|&id| id != request);
+                if self.pending_sets.is_empty() {
                     self.settings = settings;
                 }
                 match result {
@@ -497,6 +524,9 @@ impl Cameras {
                 }
             }
             Event::Lost(error) => {
+                for request in self.pending_sets.drain(..) {
+                    events.push(CameraEvent::SettingRejected(request, error.to_string()));
+                }
                 if self.capturing {
                     events.push(CameraEvent::CaptureFailed(t!(
                         "camera-capture-failed",
@@ -549,7 +579,8 @@ impl Cameras {
         self.controls.clear();
         self.settings = CameraSettings::default();
         self.drives_focus = false;
-        self.pending_sets = 0;
+        self.pending_sets.clear();
+        self.switching_since = None;
         self.capturing = false;
         self.live_sequence = 0;
         self.live_frame = None;
@@ -771,6 +802,42 @@ mod tests {
         plug.let_through();
         poll_until(&mut cameras, answered);
         assert_eq!(iso(&cameras), Some("400"));
+    }
+
+    #[test]
+    fn a_stalled_switch_retires_each_request_once() {
+        let (mut cameras, port) = cameras();
+        let plug = plug_in(&port);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        let id = cameras.set(Setting::Iso, "200").unwrap();
+        plug.waiting.recv_timeout(WAIT).unwrap();
+        assert!(cameras.capture(true));
+        cameras.connect("second");
+        assert!(cameras.poll().is_empty());
+        cameras.switching_since = Some(Instant::now() - SWITCH_TIMEOUT);
+        assert!(matches!(cameras.poll().as_slice(), [
+            CameraEvent::SettingRejected(request, _), CameraEvent::CaptureFailed(_)
+        ] if *request == id));
+        assert!(!cameras.is_capturing());
+        drop(plug);
+        assert!(cameras.poll().is_empty());
+    }
+
+    #[test]
+    fn closing_after_a_timeout_detaches_the_late_capture() {
+        let (mut cameras, port) = cameras();
+        let plug = plug_in(&port);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        cameras.set_live_view(true);
+        plug.waiting.recv_timeout(WAIT).unwrap();
+        assert!(cameras.capture(true));
+        assert!(matches!(
+            cameras.finish_capture(Duration::ZERO).as_slice(),
+            [CameraEvent::CaptureFailed(_)]
+        ));
+        assert!(!cameras.is_capturing());
+        drop(plug);
+        assert!(cameras.poll().is_empty());
     }
 
     #[test]
