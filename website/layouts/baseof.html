@@ -29,6 +29,16 @@
     {{ block "main" . }}{{ end }}
   </main>
   {{ partial "footer.html" . }}
+  {{ if eq .Section "docs" }}
+    <dialog class="docs-search" aria-label="Search documentation" data-index="{{ (site.GetPage "/docs").RelPermalink }}index.json">
+      <form method="dialog">
+        <input type="search" aria-label="Search docs" placeholder="Search docs" autocomplete="off" autofocus>
+        <button aria-label="Close search" type="submit">×</button>
+      </form>
+      <p role="status"></p>
+      <div class="search-results"></div>
+    </dialog>
+  {{ end }}
   <dialog class="lightbox" aria-label="Screenshot">
     <form method="dialog"><button class="lightbox-close" aria-label="Close">×</button></form>
     <img alt="">

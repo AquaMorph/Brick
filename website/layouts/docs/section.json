@@ -1,0 +1,22 @@
+{{- /* Keep the heading IDs Hugo rendered, including custom anchors. */ -}}
+{{- $entries := slice -}}
+{{- range .Pages.ByWeight -}}
+  {{- $page := . -}}
+  {{- $html := replaceRE `<h[23] id="([^"]+)"[^>]*>(.*?)<a class="anchor".*?</h[23]>` "|||$1|||$2|||" .Content -}}
+  {{- $parts := split $html "|||" -}}
+  {{- range $i, $part := $parts -}}
+    {{- if eq (mod $i 3) 0 -}}
+      {{- $url := $page.RelPermalink -}}
+      {{- $heading := "" -}}
+      {{- if $i -}}
+        {{- $url = printf "%s#%s" $url (index $parts (sub $i 2)) -}}
+        {{- $heading = index $parts (sub $i 1) | plainify | htmlUnescape -}}
+      {{- else -}}
+        {{- $part = printf "%s %s" $page.Description $part -}}
+      {{- end -}}
+      {{- $body := $part | plainify | htmlUnescape | replaceRE `\s+` " " | strings.TrimSpace -}}
+      {{- $entries = $entries | append (dict "page" $page.Title "heading" $heading "url" $url "body" $body) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $entries | jsonify -}}

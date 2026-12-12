@@ -366,3 +366,92 @@ startCopy();
 startAnchors();
 startClock();
 startToc();
+
+// Fetch only when opened. Keep the index in memory for repeat searches.
+function startDocsSearch() {
+  const dialog = document.querySelector(".docs-search");
+  if (!dialog) return;
+  const button = document.querySelector(".search-open");
+  const input = dialog.querySelector("input");
+  const status = dialog.querySelector('[role="status"]');
+  const results = dialog.querySelector(".search-results");
+  let index;
+  const normalize = (s) => s.toLowerCase().replace(/[-–\s]+/g, " ").trim();
+
+  function search() {
+    if (!index) return;
+    const query = normalize(input.value);
+    const terms = query.split(" ");
+    const matches = [];
+    for (const entry of index) {
+      if (!query && entry.heading) continue;
+      const title = normalize(entry.heading || entry.page);
+      const text = normalize(entry.page + " " + entry.heading + " " + entry.body);
+      if (!terms.every((term) => text.includes(term))) continue;
+      const score = title === query ? 4 : title.includes(query) ? 3 :
+        terms.every((term) => title.includes(term)) ? 2 : text.includes(query) ? 1 : 0;
+      matches.push({ entry, score });
+    }
+    matches.sort((a, b) => b.score - a.score);
+    results.replaceChildren();
+    status.textContent = !query ? "Browse documentation" : matches.length ?
+      `${matches.length} result${matches.length === 1 ? "" : "s"}` : "No results. Try another term.";
+    for (const { entry } of matches) {
+      const link = document.createElement("a");
+      link.href = entry.url;
+      const title = document.createElement("strong");
+      title.textContent = entry.heading ? entry.page + " › " + entry.heading : entry.page;
+      const start = Math.max(0, normalize(entry.body).indexOf(terms[0]) - 36);
+      const snippet = entry.body.slice(start, start + 145);
+      link.append(title, (start ? "…" : "") + snippet + (start + snippet.length < entry.body.length ? "…" : ""));
+      results.append(link);
+    }
+    results.scrollTop = 0;
+  }
+
+  async function open() {
+    dialog.showModal();
+    input.select();
+    if (!index) {
+      status.textContent = "Loading documentation…";
+      try {
+        const response = await fetch(dialog.dataset.index);
+        if (!response.ok) throw new Error();
+        index = await response.json();
+      } catch {
+        status.textContent = "Couldn’t load the docs. Close and reopen search to retry.";
+        return;
+      }
+    }
+    search();
+  }
+
+  button.hidden = false;
+  button.title = /Mac/.test(navigator.platform) ? "Search docs (⌘ K)" : "Search docs (Ctrl K)";
+  button.addEventListener("click", open);
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (dialog.open) input.select();
+      else open();
+    }
+  });
+  input.addEventListener("input", search);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      results.firstElementChild?.click();
+    }
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const down = event.key === "ArrowDown";
+    const next = event.target === input ? (down ? results.firstElementChild : results.lastElementChild)
+      : (down ? event.target.nextElementSibling : event.target.previousElementSibling);
+    (next || input).focus();
+  });
+  results.addEventListener("click", () => dialog.close());
+}
+
+startDocsSearch();

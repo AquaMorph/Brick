@@ -206,7 +206,7 @@ kbd {
 .header-inner {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 4px;
   height: 68px;
 }
 
@@ -228,7 +228,15 @@ kbd {
   gap: 4px;
 }
 
-.site-nav a {
+.search-open {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  line-height: inherit;
+}
+
+.site-nav a,
+.search-open:not([hidden]) {
   font-family: var(--display);
   font-weight: 500;
   font-size: 17px;
@@ -242,7 +250,8 @@ kbd {
   transition: background 0.15s, color 0.15s;
 }
 
-.site-nav a:hover {
+.site-nav a:hover,
+.search-open:hover {
   background: var(--surface-2);
 }
 
@@ -1756,4 +1765,59 @@ kbd {
 .docs-home {
   color: inherit;
   text-decoration: none;
+}
+
+/* Documentation search */
+.docs-search {
+  width: min(640px, 94vw);
+  max-height: 80dvh;
+  padding: 0;
+  box-shadow: var(--shadow);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.docs-search::backdrop { background: rgb(0 0 0 / 50%); }
+.docs-search form { display: flex; }
+.docs-search input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  font: 16px var(--body);
+  outline-offset: -3px;
+}
+.docs-search button {
+  border: none;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 24px;
+  width: 48px;
+  cursor: pointer;
+}
+.docs-search p {
+  margin: 10px 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.search-results {
+  overflow: auto;
+  max-height: 55dvh;
+  overscroll-behavior: contain;
+}
+.search-results a {
+  display: block;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 15px;
+  outline-offset: -3px;
+}
+.search-results strong { display: block; color: var(--link); }
+.search-results a:hover, .search-results a:focus-visible {
+  background: var(--surface-2);
 }

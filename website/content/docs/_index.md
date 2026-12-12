@@ -1,4 +1,5 @@
 ---
+outputs: [html, rss, json]
 title: Documentation
 description: Everything Brick does, tab by tab, from the first scene to the last exported frame.
 ---

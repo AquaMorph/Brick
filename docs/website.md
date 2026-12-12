@@ -32,6 +32,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/_index.md` | The home page's words, in its front matter: the headline, the six tabs, and the features. |
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
 | `content/docs/` | The documentation, a page for each area, ordered by `weight`. |
+| `layouts/docs/section.json` | The search index, generated from the documentation and its heading links. |
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
