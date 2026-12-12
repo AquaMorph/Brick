@@ -1455,6 +1455,54 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_export_selection_finishes_only_the_current_mix() {
+        let dir = tempfile::tempdir().unwrap();
+        let rate = crate::project::FrameRate::try_from(12).unwrap();
+        let mut project = Project::create(&dir.path().join("Film"), "Film", rate).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        for index in 0..4 {
+            let id = project.add_shot(scene, &format!("Shot {index}")).unwrap();
+            let staged = dir.path().join("line.wav");
+            let mut samples = vec![8192; 96_000];
+            // The prefix before the cut should never be heard.
+            samples[..4000].fill(0);
+            std::fs::write(&staged, audio::wav(audio::RATE, 1, &samples)).unwrap();
+            project.add_audio_clip(id, &staged, "line.wav", 0).unwrap();
+        }
+        let all = Plan {
+            parts: (0..4).map(|i| take(i, 12 * i, 12)).collect(),
+            ..Plan::default()
+        };
+        let last = Plan {
+            parts: vec![take(3, 12, 12)],
+            ..Plan::default()
+        };
+        let mut film = FilmAudio::default();
+        let mut errors = Vec::new();
+        let ctx = egui::Context::default();
+        for _ in 0..16 {
+            film.update(&ctx, &project, &all, &mut errors);
+            film.update(&ctx, &project, &last, &mut errors);
+        }
+        let start = std::time::Instant::now();
+        while film.waveform().is_none() {
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "mix stalled"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            film.update(&ctx, &project, &last, &mut errors);
+        }
+        assert_eq!(film.sounds.len(), 1);
+        assert_eq!(film.mix.sources.len(), 1);
+        let mut out = [0.0; 4];
+        film.mix.add_to(i64::from(audio::RATE) - 1, &mut out);
+        assert_eq!(&out[..2], &[0., 0.]);
+        assert!((out[2] - 0.25).abs() < 0.001);
+    }
+
+    #[test]
     fn each_shots_audio_starts_with_its_take_and_stops_at_its_end() {
         use crate::project::{Clip, FrameRate};
 

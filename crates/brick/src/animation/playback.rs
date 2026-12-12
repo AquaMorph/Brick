@@ -567,9 +567,14 @@ mod tests {
 
     #[test]
     fn switching_loop_while_buffering_schedules_the_wrapped_frames() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frame.png");
+        image::RgbImage::new(32, 16).save(&path).unwrap();
         let mut cache = FrameCache::default();
-        cache.receive(&egui::Context::default());
+        cache.receive(&ctx);
         let mut playback = playing((1..=36).collect(), 0, End::Nothing, None);
+        playback.paths.fill(path);
         playback.at = 34;
         playback.shown = Some(33);
         for looping in [false, true, false, true] {
@@ -583,6 +588,28 @@ mod tests {
             );
             assert_eq!(cache.slot(&playback.key(0)).is_some(), looping);
         }
+
+        // Deliver the successful reads only after every switch. Playback
+        // must leave buffering with the wrapped frames ready.
+        let wrapped = playback.key(0);
+        let mut tab = AnimationTab {
+            playback: Some(playback),
+            frames: cache,
+            looping: true,
+            ..Default::default()
+        };
+        assert_eq!(tab.advance(&ctx, 12), Some(33));
+        let start = Instant::now();
+        while tab.playback.as_ref().unwrap().started.is_none() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "playback stalled"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            tab.frames.receive(&ctx);
+            tab.advance(&ctx, 12);
+        }
+        assert!(tab.frames.ready(&wrapped).is_some());
     }
 
     #[test]

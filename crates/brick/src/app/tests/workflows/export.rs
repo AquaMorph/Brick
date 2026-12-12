@@ -143,16 +143,48 @@ fn completed_exports_release_the_project_on_another_tab() {
     let mut t = TestApp::new();
     t.capture();
     let dest = t.destination();
+    start_and_leave(&mut t);
+    t.until("off-tab completion", |a| !a.busy());
+    assert_eq!(t.app.tab, Tab::Direct);
+    assert!(dest.join("sequence.txt").exists());
+    t.file(FileAction::Close);
+    assert!(t.app.project.is_none());
+    t.ok();
+}
+
+fn start_and_leave(t: &mut TestApp) {
+    // Leave as soon as the button is released, before the next poll.
     let point = t.button(&t!("export-start")).rect.center();
     for events in ui_test::click(point) {
         t.step(events);
     }
     assert!(t.app.export.is_running());
     t.file(FileAction::Tab(Tab::Direct));
-    t.until("off-tab completion", |a| !a.busy());
     assert_eq!(t.app.tab, Tab::Direct);
-    assert!(dest.join("sequence.txt").exists());
-    t.file(FileAction::Close);
-    assert!(t.app.project.is_none());
+}
+
+#[test]
+fn a_failed_export_reports_the_error_on_another_tab() {
+    let mut t = TestApp::new();
+    t.capture();
+    fs::remove_file(t.project().full_path(t.take, 1).unwrap()).unwrap();
+    let dest = t.destination();
+    start_and_leave(&mut t);
+    t.until("failed export", |a| !a.busy());
+    assert!(!t.app.errors.is_empty());
+    assert!(!dest.join("frame_00001.jpg").exists());
+}
+
+#[test]
+fn a_canceled_export_cleans_up_on_another_tab() {
+    let mut t = TestApp::new();
+    t.capture();
+    let take = t.take;
+    t.edit().set_frames(take, vec![1; 2000]).unwrap();
+    let dest = t.destination();
+    start_and_leave(&mut t);
+    t.app.export.cancel();
+    t.until("canceled export", |a| !a.busy());
+    assert!(!dest.exists() || fs::read_dir(dest).unwrap().next().is_none());
     t.ok();
 }
