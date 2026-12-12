@@ -222,18 +222,28 @@ impl Project {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(Error::io(&dir, e)),
         };
-        if !earlier.is_empty() {
-            disk::move_all_to_trash(&self.root, &earlier)?;
-        }
         disk::create_dir(&dir)?;
-        disk::rename(staged, &dir.join(&name))?;
+        let path = dir.join(&name);
+        let trashed = self.trash_audio_files(earlier)?;
+        if let Err(e) = disk::rename(staged, &path) {
+            self.untrash_audio_files(&trashed);
+            return Err(e);
+        }
         audio.reference = Some(Reference {
             file: name,
             frame: 1,
             audio: true,
             volume: DEFAULT_VOLUME,
         });
-        self.set_audio(id, audio)
+        if let Err(e) = self.set_audio(id, audio) {
+            // Return the new copy to the importer first. The previous
+            // reference may have exactly the same file name (P16).
+            let returned = disk::rename(&path, staged);
+            self.untrash_audio_files(&trashed);
+            returned?;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Changes where a shot's reference video starts, whether its audio is

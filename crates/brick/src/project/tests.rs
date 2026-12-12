@@ -1638,6 +1638,48 @@ fn audio_clips_are_kept_in_the_shot_and_round_trip_through_disk() {
 }
 
 #[test]
+fn a_failed_reference_replacement_keeps_the_previous_files_and_settings() {
+    let (_dir, mut project, take) = new_take();
+    let shot = take.shot_id();
+    let staged = stage(&project, "walk.mp4", b"original");
+    project.set_reference(shot, &staged, "walk.mp4").unwrap();
+    let mut reference = project.shot_audio(shot).unwrap().reference.unwrap();
+    reference.frame = 9;
+    project
+        .set_reference_settings(shot, reference.clone())
+        .unwrap();
+    let original = project.reference_path(shot, "walk.mp4");
+    let notes = project.reference_path(shot, "notes");
+    fs::write(&notes, "keep").unwrap();
+
+    // Even a missing staged file must leave the previous import intact.
+    assert!(project.set_reference(shot, &staged, "missing.mov").is_err());
+    assert_eq!(fs::read(&original).unwrap(), b"original");
+    let root = project.root().to_owned();
+    let blocker = block_writes(&root.join(project.shot_relative(shot)).join(SHOT_CONF));
+    for name in ["run.mov", "walk.mp4"] {
+        let staged = stage(&project, name, b"replacement");
+        assert!(project.set_reference(shot, &staged, name).is_err());
+        assert_eq!(fs::read(staged).unwrap(), b"replacement");
+        assert_eq!(fs::read(&original).unwrap(), b"original");
+        assert_eq!(fs::read(&notes).unwrap(), b"keep");
+        assert!(!project.reference_path(shot, "run.mov").exists());
+        assert!(trashed(&project).is_empty());
+        assert_eq!(
+            project.shot_audio(shot).unwrap().reference.as_ref(),
+            Some(&reference)
+        );
+    }
+    fs::remove_dir(blocker).unwrap();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(
+        reopened.shot_audio(shot).unwrap().reference,
+        Some(reference)
+    );
+}
+
+#[test]
 fn reference_video_is_replaced_and_removed_through_the_trash() {
     let (_dir, mut project) = new_project();
     let scene = project.add_scene("Scene").unwrap();
