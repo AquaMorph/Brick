@@ -215,6 +215,17 @@ pub fn size(jpeg: &[u8]) -> Option<(usize, usize)> {
     size.filter(|&(w, h)| w > 0 && h > 0)
 }
 
+/// Look beyond the first scan header. EXIF may contain a complete
+/// thumbnail, including its own end marker, before the main image.
+pub fn has_scan_end(jpeg: &[u8]) -> bool {
+    walk(jpeg, |_, _| Some(())).is_some_and(|data| {
+        jpeg[data..]
+            .windows(2)
+            .rev()
+            .any(|pair| pair == [0xff, 0xd9])
+    })
+}
+
 /// Calls `segment` with each marker before the picture data and its
 /// segment, until it returns `None` or the scan header (SOS), which it is
 /// given last. Returns where the picture data starts, if `segment` saw the

@@ -3,10 +3,33 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 use eframe::egui;
+
+// Share the JPEG workers with the camera. Let running reads finish, but
+// hold back new background decodes while a capture uses the cores (R15).
+// No wait during exposure, transfer from the camera, or disk writes.
+static CAPTURES: Mutex<usize> = Mutex::new(0);
+static IDLE: Condvar = Condvar::new();
+
+pub(crate) struct ProcessingCapture;
+
+pub(crate) fn processing_capture() -> ProcessingCapture {
+    *CAPTURES.lock().unwrap() += 1;
+    ProcessingCapture
+}
+
+impl Drop for ProcessingCapture {
+    fn drop(&mut self) {
+        let mut busy = CAPTURES.lock().unwrap();
+        *busy -= 1;
+        if *busy == 0 {
+            IDLE.notify_all();
+        }
+    }
+}
 
 /// Longest side of a thumbnail, in pixels.
 const THUMBNAIL_SIDE: u32 = 256;
@@ -146,6 +169,10 @@ fn image(slot: Option<&Slot>) -> Image<'_> {
 /// else is decoded whole and then shrunk.
 pub fn load(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    drop(
+        IDLE.wait_while(CAPTURES.lock().unwrap(), |busy| *busy > 0)
+            .unwrap(),
+    );
     if let Some(rgba) = brick_image::decode_shrunk(&bytes, max_side) {
         let size = [rgba.width as usize, rgba.height as usize];
         return Ok(egui::ColorImage::from_rgba_unmultiplied(size, &rgba.pixels));

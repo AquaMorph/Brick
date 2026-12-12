@@ -311,6 +311,7 @@ impl Capture {
     /// rather than from that JPEG, which would have to be decoded again
     /// (R15).
     pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
+        let _priority = crate::images::processing_capture();
         let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
         let jpeg =
             brick_image::encode(width, height, &rgba, 4, WEBCAM_QUALITY).ok_or_else(unreadable)?;
@@ -334,6 +335,7 @@ impl Capture {
     /// and its preview is shrunk from the average rather than from that
     /// JPEG, which would have to be decoded again (R15).
     pub fn from_sum(mut sum: brick_image::Sum) -> Result<Self> {
+        let _priority = crate::images::processing_capture();
         let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
         let (width, height) = sum
             .size()
@@ -362,6 +364,10 @@ impl Capture {
 /// the time decoding it whole would take (R15). Other scan formats go
 /// through a full decode even when no resizing is needed.
 fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
+    let _priority = crate::images::processing_capture();
+    if !brick_image::has_scan_end(jpeg) {
+        return Err(Error::Failed(t!("camera-incomplete-jpeg")));
+    }
     if let Some((width, height)) = brick_image::size(jpeg) {
         if width.max(height) <= HIGH_RES_LIMIT {
             if brick_image::readable(jpeg) {
@@ -373,7 +379,7 @@ fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
     }
     // A tolerant decoder may fill missing scan data with blank pixels.
     // Only give it formats the fast decoder does not support.
-    if brick_image::is_baseline(jpeg) || !jpeg.windows(2).rev().any(|pair| pair == [0xff, 0xd9]) {
+    if brick_image::is_baseline(jpeg) {
         return Err(Error::Failed(t!("camera-incomplete-jpeg")));
     }
     decoded_high_res(jpeg)
@@ -597,6 +603,29 @@ mod tests {
         assert_eq!(size(&capture.high_res), (2048, 1365));
 
         assert!(Capture::from_raw("cr3", b"sensor data".to_vec(), None).is_err());
+    }
+
+    #[test]
+    fn progressive_jpeg_captures_preserve_the_original() {
+        // An 8 by 8 gray ramp encoded by libjpeg with jpeg_simple_progression.
+        let jpeg = include_bytes!("../../testdata/progressive.jpg");
+        let capture = Capture::from_jpeg(jpeg.to_vec()).unwrap();
+        assert_eq!(capture.full.data, jpeg);
+        assert_eq!(capture.high_res, jpeg);
+        assert_eq!(size(&capture.high_res), (8, 8));
+        assert!(Capture::from_jpeg(jpeg[..jpeg.len() - 2].to_vec()).is_err());
+    }
+
+    #[test]
+    fn an_embedded_thumbnail_cannot_finish_a_truncated_capture() {
+        let mut data = jpeg(16, 16);
+        data.truncate(data.len() - 2);
+        let thumb = jpeg(8, 8);
+        let mut app = vec![0xff, 0xe1];
+        app.extend(((thumb.len() + 2) as u16).to_be_bytes());
+        app.extend(thumb);
+        data.splice(2..2, app);
+        assert!(Capture::from_jpeg(data).is_err());
     }
 
     #[test]

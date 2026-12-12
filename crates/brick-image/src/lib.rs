@@ -23,6 +23,7 @@ mod resample;
 use decode::Plane;
 use encode::Pixels;
 pub use encode::{Options, Sampling};
+pub use header::has_scan_end;
 use resample::{Resampler, Target};
 
 /// A picture of 8 bit RGBA pixels, row by row.
