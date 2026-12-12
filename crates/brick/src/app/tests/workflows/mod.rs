@@ -6,6 +6,7 @@ use crate::sound_effects::SoundSettings;
 use crate::ui_test;
 use egui::{Event, Key, Modifiers};
 
+mod device;
 mod files;
 mod keys;
 mod tabs;
