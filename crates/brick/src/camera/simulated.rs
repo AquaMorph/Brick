@@ -27,7 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use brick_simulated::{
-    Canvas, Scene, add_noise, apply_style, average_noisy, box_blur, render, shift,
+    Canvas, Defocus, Plane, Scene, add_noise, apply_style, average_noisy, box_blur, shift,
 };
 
 use super::Setting;
@@ -170,10 +170,19 @@ const DSLR_FOUND: [(Setting, &str); 3] = [
     (Setting::PictureStyle, "Auto"),
     (Setting::DriveMode, "Continuous shooting"),
 ];
-/// The DSLR lens's focus runs from 0, nearest, to `LENS_FAR`, and the scene
-/// is in focus at `LENS_SHARP`.
+/// The lens scale increases with distance. The subject starts in focus.
 const LENS_FAR: i32 = 1000;
 const LENS_SHARP: i32 = 500;
+
+fn focus_position(plane: Plane) -> i32 {
+    // The stage, the scenery just behind it and the painted backdrop.
+    match plane {
+        Plane::Subject => LENS_SHARP,
+        Plane::Scenery => LENS_SHARP + 36,
+        Plane::Backdrop => LENS_SHARP + 100,
+    }
+}
+
 /// The aperture at which a lens out of focus blurs the picture as much as
 /// `MOST_BLUR` says. Wider apertures blur it more, and smaller less.
 const BLUR_APERTURE: &str = "f/5.6";
@@ -294,7 +303,7 @@ struct SimulatedCamera {
     last_frame: Instant,
     /// The still part of the scene as last drawn for live view, a capture,
     /// and the JPEG saved beside a RAW file, so each picture only draws
-    /// what moves until the exposure or size changes.
+    /// the foreground until the exposure, focus or size changes.
     live_still: Option<Still>,
     capture_still: Option<Still>,
     preview_still: Option<Still>,
@@ -436,29 +445,32 @@ impl SimulatedCamera {
         ]
     }
 
-    /// How far out of focus the picture is, as a blur radius in pixels for a
-    /// picture `height` pixels high. A DSLR's lens blurs more the wider its
-    /// aperture: the one set for a picture, and in `live` view the widest,
-    /// as cameras show it, unless the depth of field is previewed (CT17).
-    fn blur(&self, height: u32, live: bool) -> usize {
-        let off = match (self.body, self.values(Setting::Focus)) {
-            (Body::Dslr, _) => {
-                let off = (self.lens - LENS_SHARP).abs() as f32 / LENS_SHARP as f32;
-                let aperture = if live && !self.depth_of_field {
-                    self.values(Setting::Aperture)
-                        .and_then(|v| v.choices.first())
-                        .map_or("", |(label, _)| label.as_str())
-                } else {
-                    self.value(Setting::Aperture)
-                };
-                off * f_number(BLUR_APERTURE) / f_number(aperture)
-            }
-            (Body::Webcam, Some(focus)) => {
-                (focus.number() - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32
-            }
-            (Body::Webcam, None) => return 0,
+    /// Live view holds the DSLR lens wide open until the animator asks
+    /// for a depth of field preview. Captures always use the chosen stop.
+    fn defocus(&self, height: u32, live: bool) -> Defocus {
+        let Some(values) = self.values(Setting::Aperture) else {
+            return Defocus::default();
         };
-        (off * MOST_BLUR * height as f32).round() as usize
+        let aperture = if live && !self.depth_of_field {
+            values.choices[0].0.as_str()
+        } else {
+            values.get()
+        };
+        let scale = MOST_BLUR * height as f32 * f_number(BLUR_APERTURE) / f_number(aperture);
+        let radius = |plane| {
+            let distance = (self.lens - focus_position(plane)).abs() as f32 / LENS_SHARP as f32;
+            distance * scale
+        };
+        Defocus {
+            backdrop: radius(Plane::Backdrop),
+            scenery: radius(Plane::Scenery),
+            subject: radius(Plane::Subject),
+        }
+    }
+
+    fn webcam_blur(&self, height: u32) -> f32 {
+        let off = (self.number(Setting::Focus) - SHARP_FOCUS).abs() as f32 / SHARP_FOCUS as f32;
+        off * MOST_BLUR * height as f32
     }
 
     /// The contrast and saturation of the DSLR's picture style.
@@ -510,16 +522,20 @@ impl SimulatedCamera {
         live: bool,
     ) -> Vec<u8> {
         let gain = self.gain();
-        let mut rgba = Still::of(still, self.scene, gain, (width, height)).to_vec();
+        let blur = self.defocus(height, live);
+        let mut rgba = Still::of(still, self.scene, gain, (width, height), blur).to_vec();
         let mut canvas = Canvas {
             rgba: &mut rgba,
             width,
             height,
             gain,
         };
-        self.scene.draw_moving(&mut canvas, time);
+        self.scene
+            .draw_subject(&mut canvas, Some(time), blur.subject);
         apply_style(&mut rgba, self.style());
-        box_blur(&mut rgba, width, height, self.blur(height, live));
+        if self.body == Body::Webcam {
+            box_blur(&mut rgba, width, height, self.webcam_blur(height));
+        }
         shift(&mut rgba, width, height, self.drift_pixels(height));
         rgba
     }
@@ -549,23 +565,44 @@ impl SimulatedCamera {
 /// offers in the order it lists them.
 type Offered = (Vec<(u32, u32)>, Vec<(Setting, Values)>);
 
-/// The still part of a scene as drawn at an exposure gain and pixel size.
+/// The backdrop and scenery, cached after applying exposure and lens blur.
 struct Still {
+    blur: Defocus,
     gain: [f32; 3],
     size: (u32, u32),
     rgba: Vec<u8>,
 }
 
 impl Still {
-    /// The still scene at `gain` and `size`, from `cache` if it was drawn
-    /// that way last time.
-    fn of(cache: &mut Option<Still>, scene: Scene, gain: [f32; 3], size: (u32, u32)) -> &[u8] {
+    // At equal gain, e.g. with Auto ISO, the aperture can still change.
+    fn of(
+        cache: &mut Option<Still>,
+        scene: Scene,
+        gain: [f32; 3],
+        size: (u32, u32),
+        blur: Defocus,
+    ) -> &[u8] {
         if cache
             .as_ref()
-            .is_none_or(|still| still.gain != gain || still.size != size)
+            .is_none_or(|still| still.gain != gain || still.size != size || still.blur != blur)
         {
-            let rgba = render(scene, size.0, size.1, gain, None);
-            *cache = Some(Still { gain, size, rgba });
+            let (width, height) = size;
+            let mut rgba = vec![0; width as usize * height as usize * 4];
+            scene.draw_set(
+                &mut Canvas {
+                    rgba: &mut rgba,
+                    width,
+                    height,
+                    gain,
+                },
+                blur,
+            );
+            *cache = Some(Still {
+                gain,
+                size,
+                rgba,
+                blur,
+            });
         }
         cache
             .as_ref()
@@ -828,8 +865,7 @@ impl Camera for SimulatedCamera {
         self.lens = match drive {
             FocusDrive::Near(s) => self.lens - step(s),
             FocusDrive::Far(s) => self.lens + step(s),
-            // Every part of the scene is the same distance away.
-            FocusDrive::Auto(..) => LENS_SHARP,
+            FocusDrive::Auto(x, y) => focus_position(self.scene.focus_at(x, y, self.time())),
         }
         .clamp(0, LENS_FAR);
         Ok(())
@@ -1053,20 +1089,20 @@ mod tests {
         let mut camera = SimulatedCamera::new(Scene::Tabletop);
         assert!(camera.drives_focus());
         assert!(!SimulatedCamera::new(Scene::MoonBase).drives_focus());
-        assert_eq!(camera.blur(640, false), 0);
+        assert_eq!(camera.defocus(640, false).subject, 0.);
         let near = FocusDrive::Near(FocusStep::Large);
         assert!(camera.drive_focus(near).is_err());
         camera.set_live_view(true).unwrap();
         camera.drive_focus(near).unwrap();
         camera.drive_focus(near).unwrap();
-        let blurred = camera.blur(640, false);
-        assert!(blurred > 0);
+        let blurred = camera.defocus(640, false).subject;
+        assert!(blurred > 0.);
         camera
             .drive_focus(FocusDrive::Far(FocusStep::Small))
             .unwrap();
-        assert!(camera.blur(640, false) <= blurred);
+        assert!(camera.defocus(640, false).subject <= blurred);
         camera.drive_focus(FocusDrive::Auto(0.5, 0.5)).unwrap();
-        assert_eq!(camera.blur(640, false), 0);
+        assert_eq!(camera.defocus(640, false).subject, 0.);
         // The lens stops at the ends of its travel.
         for _ in 0..20 {
             camera
@@ -1112,6 +1148,64 @@ mod tests {
         assert_eq!(webcam.stabilizer(), None);
     }
 
+    // Squared horizontal contrast in a patch of the live image. A soft
+    // edge distributes the same contrast over several pixels.
+    fn detail(rgba: &[u8], (x, y): (usize, usize)) -> u64 {
+        let width = DSLR_LIVE_SIZE.0 as usize;
+        let mut contrast = 0;
+        for row in y - 20..y + 20 {
+            let start = (row * width + x - 20) * 4;
+            let strip = &rgba[start..start + 40 * 4];
+            for (a, b) in strip.iter().zip(&strip[4..]) {
+                contrast += u64::from(a.abs_diff(*b)).pow(2);
+            }
+        }
+        contrast
+    }
+
+    #[test]
+    fn aperture_changes_depth_at_constant_exposure() {
+        // The sharp target and a distant tower, then the car and the skyline.
+        for (scene, subject, distant, focus) in [
+            (Scene::Tabletop, (480, 169), (358, 345), (0.39, 0.52)),
+            (Scene::NeonCity, (480, 389), (418, 208), (0.5, 0.16)),
+        ] {
+            let mut camera = SimulatedCamera::new(scene);
+            camera.set_live_view(true).unwrap();
+            camera.set(Setting::Iso, "Auto").unwrap();
+            camera.set(Setting::ShutterSpeed, "1/250").unwrap();
+            camera.set(Setting::Aperture, "f/1.4").unwrap();
+            let gain = camera.gain();
+            let mut still = None;
+            let wide = camera.draw(&mut still, DSLR_LIVE_SIZE, 0., true);
+            camera.set(Setting::Aperture, "f/22").unwrap();
+            assert_eq!(gain, camera.gain());
+            assert!(wide == camera.draw(&mut still, DSLR_LIVE_SIZE, 0., true));
+            let narrow = camera.draw(&mut still, DSLR_LIVE_SIZE, 0., false);
+            assert_eq!(
+                detail(&wide, subject),
+                detail(&narrow, subject),
+                "{scene:?}"
+            );
+            assert!(
+                detail(&narrow, distant) > detail(&wide, distant),
+                "{scene:?}"
+            );
+            camera.set_depth_of_field_preview(true).unwrap();
+            assert!(narrow == camera.draw(&mut still, DSLR_LIVE_SIZE, 0., true));
+
+            // At the same wide aperture, focus on the backdrop instead.
+            camera.set(Setting::Aperture, "f/1.4").unwrap();
+            camera
+                .drive_focus(FocusDrive::Auto(focus.0, focus.1))
+                .unwrap();
+            assert_eq!(camera.lens, focus_position(Plane::Backdrop), "{scene:?}");
+            let far = camera.draw(&mut still, DSLR_LIVE_SIZE, 0., true);
+            assert!(detail(&far, subject) < detail(&wide, subject), "{scene:?}");
+            assert!(detail(&far, distant) > detail(&wide, distant), "{scene:?}");
+        }
+    }
+
     /// CT17: live view shows the lens wide open, blurring more than the
     /// picture at a smaller aperture, unless the depth of field is
     /// previewed.
@@ -1126,18 +1220,21 @@ mod tests {
             .drive_focus(FocusDrive::Near(FocusStep::Large))
             .unwrap();
         camera.set(Setting::Aperture, "f/11").unwrap();
-        let picture = camera.blur(640, false);
-        let wide_open = camera.blur(640, true);
+        let picture = camera.defocus(640, false).subject;
+        let wide_open = camera.defocus(640, true).subject;
         assert!(
-            picture > 0 && wide_open > 4 * picture,
+            picture > 0. && wide_open > 4. * picture,
             "{wide_open} {picture}"
         );
         camera.set_depth_of_field_preview(true).unwrap();
-        assert_eq!(camera.blur(640, true), picture);
+        assert_eq!(camera.defocus(640, true).subject, picture);
         // At the widest aperture the preview changes nothing.
         camera.set(Setting::Aperture, "f/1.4").unwrap();
         camera.set_depth_of_field_preview(false).unwrap();
-        assert_eq!(camera.blur(640, true), camera.blur(640, false));
+        assert_eq!(
+            camera.defocus(640, true).subject,
+            camera.defocus(640, false).subject
+        );
 
         let mut webcam = SimulatedCamera::new(Scene::MoonBase);
         assert!(!webcam.previews_depth_of_field());
@@ -1200,7 +1297,7 @@ mod tests {
         }
         assert!((camera.exposure() - 1.0).abs() < 0.01);
         assert_eq!(camera.gain()[0], camera.gain()[2]);
-        assert_eq!(camera.blur(1080, false), 0);
+        assert_eq!(camera.webcam_blur(1080), 0.);
     }
 
     #[test]
@@ -1221,7 +1318,7 @@ mod tests {
         assert!(red < blue);
 
         camera.set(Setting::Focus, "0").unwrap();
-        assert!(camera.blur(540, false) > 3);
+        assert!(camera.webcam_blur(540) > 3.);
     }
 
     /// How much neighboring pixels differ, which noise raises.

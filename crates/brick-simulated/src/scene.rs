@@ -24,6 +24,22 @@ pub enum Scene {
     MoonBase,
 }
 
+/// The DSLR sets are painted from back to front. Radii are in pixels of
+/// the requested frame, so the same lens works at any capture size.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Defocus {
+    pub backdrop: f32,
+    pub scenery: f32,
+    pub subject: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plane {
+    Backdrop,
+    Scenery,
+    Subject,
+}
+
 impl Scene {
     pub const ALL: [Scene; 3] = [Scene::Tabletop, Scene::NeonCity, Scene::MoonBase];
 
@@ -40,33 +56,90 @@ impl Scene {
         Scene::ALL.into_iter().find(|scene| scene.id() == id)
     }
 
-    /// Draw the part of the scene that stays still between frames.
-    pub(crate) fn draw_set(self, canvas: &mut Canvas) {
+    /// The cached part of a frame. The webcam uses its own focus control.
+    pub fn draw_set(self, canvas: &mut Canvas, blur: Defocus) {
         match self {
-            Scene::Tabletop => canvas.draw(640., |p| {
-                tabletop::backdrop(p);
-                tabletop::scenery(p);
-                tabletop::stage(p);
-            }),
-            Scene::NeonCity => canvas.draw(640., |p| {
-                city::backdrop(p);
-                city::scenery(p);
-                city::stage(p);
-            }),
-            Scene::MoonBase => canvas.draw(540., space::set),
+            Scene::Tabletop => canvas.draw(640., tabletop::backdrop),
+            Scene::NeonCity => canvas.draw(640., city::backdrop),
+            Scene::MoonBase => return canvas.draw(540., space::set),
+        }
+        crate::box_blur(canvas.rgba, canvas.width, canvas.height, blur.backdrop);
+        canvas.plane(blur.scenery, |p| self.scenery(p));
+    }
+
+    fn scenery(self, p: &mut Drawing) {
+        match self {
+            Scene::Tabletop => tabletop::scenery(p),
+            Scene::NeonCity => city::scenery(p),
+            Scene::MoonBase => (),
         }
     }
 
-    /// Draws what moves in the scene at `time` seconds over the exposed
-    /// still scene.
-    pub fn draw_moving(self, canvas: &mut Canvas, time: f32) {
+    fn stage(self, p: &mut Drawing, time: Option<f32>) {
         match self {
-            Scene::Tabletop => canvas.draw(640., |p| tabletop::animate(p, time)),
-            Scene::NeonCity => {
-                canvas.draw(640., |p| city::animate(p, time));
-                city::lights(canvas, time);
+            Scene::Tabletop => {
+                tabletop::stage(p);
+                if let Some(t) = time {
+                    tabletop::animate(p, t);
+                }
             }
-            Scene::MoonBase => space::animate(canvas, time),
+            Scene::NeonCity => {
+                city::stage(p);
+                if let Some(t) = time {
+                    city::animate(p, t);
+                }
+            }
+            Scene::MoonBase => (),
+        }
+    }
+
+    /// Keep the moving props and the objects they touch in one focal plane.
+    pub fn draw_subject(self, canvas: &mut Canvas, time: Option<f32>, radius: f32) {
+        if self != Scene::MoonBase {
+            canvas.plane(radius, |p| self.stage(p, time));
+        }
+        if let Some(t) = time {
+            match self {
+                Scene::Tabletop => (),
+                Scene::NeonCity => city::lights(canvas, t),
+                Scene::MoonBase => space::animate(canvas, t),
+            }
+        }
+    }
+
+    /// Find the closest object under the autofocus area, including the
+    /// moving actors. Use the artwork's coverage so the hit test follows
+    /// silhouettes and cutouts without a second set of shapes.
+    pub fn focus_at(self, x: f32, y: f32, time: f32) -> Plane {
+        // Use a square focus area one fifth of the frame height.
+        const W: usize = 240;
+        const H: usize = 160;
+        const HALF: usize = H / 10;
+        let mut rgba = vec![0; W * H * 4];
+        let mut canvas = Canvas {
+            rgba: &mut rgba,
+            width: W as u32,
+            height: H as u32,
+            gain: [1.; 3],
+        };
+        let cx = (x.clamp(0., 1.) * W as f32) as usize;
+        let cy = (y.clamp(0., 1.) * H as f32) as usize;
+        let covered = |pixels: &[u8]| {
+            (cy.saturating_sub(HALF)..(cy + HALF).min(H)).any(|row| {
+                (cx.saturating_sub(HALF)..(cx + HALF).min(W))
+                    .any(|col| pixels[(row * W + col) * 4 + 3] >= 128)
+            })
+        };
+        canvas.draw(640., |p| self.stage(p, Some(time)));
+        if covered(canvas.rgba) {
+            return Plane::Subject;
+        }
+        canvas.rgba.fill(0);
+        canvas.draw(640., |p| self.scenery(p));
+        if covered(canvas.rgba) {
+            Plane::Scenery
+        } else {
+            Plane::Backdrop
         }
     }
 }
@@ -88,6 +161,41 @@ fn linear(value: u8) -> f32 {
 }
 
 impl Canvas<'_> {
+    /// Blur premultiplied color and coverage together before compositing.
+    /// A defocused foreground edge can then spread over a sharp background
+    /// without blurring it or picking up a dark outline.
+    fn plane(&mut self, radius: f32, draw: impl FnOnce(&mut Drawing)) {
+        if radius <= 0. {
+            return self.draw(640., draw);
+        }
+        let mut layer = vec![0; self.rgba.len()];
+        Canvas {
+            rgba: &mut layer,
+            ..*self
+        }
+        .draw(640., draw);
+        crate::box_blur(&mut layer, self.width, self.height, radius);
+        for (dst, src) in self
+            .rgba
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(layer.as_chunks::<4>().0)
+        {
+            match src[3] {
+                0 => continue,
+                255 => *dst = *src,
+                alpha => {
+                    let through = u16::from(255 - alpha);
+                    for c in 0..3 {
+                        dst[c] = src[c]
+                            .saturating_add(((u16::from(dst[c]) * through + 127) / 255) as u8);
+                    }
+                }
+            }
+        }
+    }
+
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         let inside = (0..self.width as i32).contains(&x) && (0..self.height as i32).contains(&y);
         inside.then(|| ((y as u32 * self.width + x as u32) * 4) as usize)
@@ -249,6 +357,15 @@ mod tests {
         let first = render(Scene::Tabletop, 0.);
         assert!(render(Scene::Tabletop, 1. / 24.) == first);
         assert!(render(Scene::Tabletop, 2. / 24.) != first);
+    }
+
+    #[test]
+    fn autofocus_follows_the_moving_car_and_sees_the_set_behind_it() {
+        let city = Scene::NeonCity;
+        assert_eq!(city.focus_at(0.5, 0.6, 0.), Plane::Subject);
+        assert_ne!(city.focus_at(0.5, 0.6, 2.), Plane::Subject);
+        // Aim at an unoccupied patch of checkerboard.
+        assert_eq!(Scene::Tabletop.focus_at(0.9, 0.94, 0.), Plane::Scenery);
     }
 
     #[test]

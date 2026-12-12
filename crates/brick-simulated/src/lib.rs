@@ -12,7 +12,7 @@ use std::io::Cursor;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageResult, RgbImage};
 
-pub use scene::{Canvas, Scene};
+pub use scene::{Canvas, Defocus, Plane, Scene};
 
 /// Renders the scene, with what moves in it at time `moving` if given.
 pub fn render(
@@ -29,10 +29,8 @@ pub fn render(
         height,
         gain,
     };
-    scene.draw_set(&mut canvas);
-    if let Some(time) = moving {
-        scene.draw_moving(&mut canvas, time);
-    }
+    scene.draw_set(&mut canvas, Defocus::default());
+    scene.draw_subject(&mut canvas, moving, 0.);
     rgba
 }
 
@@ -61,12 +59,17 @@ pub fn apply_style(rgba: &mut [u8], (contrast, saturation): (f32, f32)) {
 }
 
 /// Blurs an RGBA image by averaging each pixel with those up to `radius`
-/// pixels away across and then down, as an out of focus lens softens it.
-pub fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: usize) {
-    if radius == 0 {
+/// pixels away across and then down. Weight the two outer samples by the
+/// fractional part so even a small turn of the focus ring changes the image.
+/// Filter all four channels together to preserve premultiplied alpha.
+pub fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: f32) {
+    if radius <= 0. {
         return;
     }
     let (width, height) = (width as usize, height as usize);
+    let r = radius as isize;
+    let edge = (radius.fract() * 256.).round() as u32;
+    let weight = (2 * r + 1) as u32 * 256 + 2 * edge;
     let mut line = Vec::new();
     // Across each row, then down each column.
     for (lines, length, stride, step) in
@@ -77,25 +80,25 @@ pub fn box_blur(rgba: &mut [u8], width: u32, height: u32, radius: usize) {
             line.clear();
             line.extend((0..length).map(|i| {
                 let p = start + i * step;
-                [rgba[p], rgba[p + 1], rgba[p + 2]]
+                [rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]]
             }));
-            let mut sums = [0u32; 3];
+            let mut sums = [0u32; 4];
             let at = |i: isize| line[i.clamp(0, length as isize - 1) as usize];
-            let r = radius as isize;
             for i in -r..=r {
                 for (sum, c) in sums.iter_mut().zip(at(i)) {
                     *sum += u32::from(c);
                 }
             }
-            let count = (2 * radius + 1) as u32;
             for i in 0..length {
                 let p = start + i * step;
-                for c in 0..3 {
-                    rgba[p + c] = (sums[c] / count) as u8;
-                }
-                let (out, inn) = (at(i as isize - r), at(i as isize + r + 1));
-                for c in 0..3 {
-                    sums[c] = sums[c] + u32::from(inn[c]) - u32::from(out[c]);
+                let left = at(i as isize - r - 1);
+                let right = at(i as isize + r + 1);
+                let out = at(i as isize - r);
+                for c in 0..4 {
+                    let ends = u32::from(left[c]) + u32::from(right[c]);
+                    let value = sums[c] * 256 + ends * edge;
+                    rgba[p + c] = ((value + weight / 2) / weight) as u8;
+                    sums[c] = sums[c] + u32::from(right[c]) - u32::from(out[c]);
                 }
             }
         }
@@ -193,9 +196,16 @@ mod tests {
         for y in 0..height {
             rgba[(y * width + 4) * 4..][..3].copy_from_slice(&[255; 3]);
         }
-        box_blur(&mut rgba, width as u32, height as u32, 1);
+        box_blur(&mut rgba, width as u32, height as u32, 1.);
         let red = |x: usize| rgba[(width + x) * 4];
         assert_eq!((red(2), red(3), red(4), red(5), red(6)), (0, 85, 85, 85, 0));
+    }
+
+    #[test]
+    fn blur_filters_color_and_coverage_with_the_same_weights() {
+        let mut pixels = [0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0];
+        box_blur(&mut pixels, 3, 1, 0.5);
+        assert_eq!(pixels, [64, 0, 0, 64, 128, 0, 0, 128, 64, 0, 0, 64]);
     }
 
     /// Drawing the moving layer onto a cached exposure, as live view
@@ -205,14 +215,15 @@ mod tests {
         for scene in Scene::ALL {
             let (width, height) = (237, 153);
             let gain = [0.8, 1.0, 1.2];
-            let mut rgba = render(scene, width, height, gain, None);
+            let mut rgba = vec![0; width as usize * height as usize * 4];
             let mut canvas = Canvas {
                 rgba: &mut rgba,
                 width,
                 height,
                 gain,
             };
-            scene.draw_moving(&mut canvas, 0.7);
+            scene.draw_set(&mut canvas, Defocus::default());
+            scene.draw_subject(&mut canvas, Some(0.7), 0.);
             assert!(
                 rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
                 "{scene:?}"
