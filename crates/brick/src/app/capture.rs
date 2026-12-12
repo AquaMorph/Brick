@@ -315,8 +315,9 @@ impl BrickApp {
                     shot,
                     take,
                     at,
-                    before,
-                    after,
+                    number,
+                    previous,
+                    version,
                 } => {
                     // The writer advances later frames already in its queue.
                     // A frame still waiting for lights or the camera was
@@ -334,7 +335,8 @@ impl BrickApp {
                         advance(*shot, *take, at);
                     }
                     if let Some(id) = project.find_shot(shot).map(|s| s.take(take)) {
-                        self.animation.captured(project, id, at, before, after);
+                        self.animation
+                            .captured(project, id, at, number, previous, version);
                     }
                 }
                 project::Saved::FrameFailed(e) => self

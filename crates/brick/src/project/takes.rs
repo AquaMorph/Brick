@@ -90,6 +90,7 @@ impl Project {
         // hand it out twice.
         self.update_shot(id, |shot| shot.next_take = number + 1)?;
         let take = Take {
+            order_version: next_sequence_version(),
             number,
             notes: String::new(),
             frames: Vec::new(),
@@ -224,7 +225,7 @@ impl Project {
                 at,
                 stored,
             } => match result.and_then(|()| self.insert_frame(shot, take, number, at, stored)) {
-                Ok((at, before, after)) => {
+                Ok((at, previous, version)) => {
                     // Captures after this one in the same take were placed
                     // where the capture point was then, which has moved on
                     // past this frame (AT13).
@@ -246,8 +247,9 @@ impl Project {
                         shot,
                         take,
                         at,
-                        before,
-                        after,
+                        number,
+                        previous,
+                        version,
                     }
                 }
                 Err(e) => Saved::FrameFailed(e),
@@ -265,7 +267,7 @@ impl Project {
     }
 
     /// Adds a written frame to its take at `at`, returning where it went and
-    /// the take's frames before and after.
+    /// the order versions on either side of the insertion.
     pub(super) fn insert_frame(
         &mut self,
         shot: ShotKey,
@@ -273,20 +275,20 @@ impl Project {
         number: u32,
         at: usize,
         stored: StoredImage,
-    ) -> Result<(usize, Vec<u32>, Vec<u32>)> {
+    ) -> Result<(usize, u64, u64)> {
         let id = self
             .find_shot(shot)
             .map(|s| s.take(take))
             .filter(|id| self.take(*id).is_some())
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
-        let before = self.take(id).map_or_else(Vec::new, |t| t.frames.clone());
-        let at = at.min(before.len());
+        let current = self.take(id).unwrap();
+        let previous = current.order_version;
+        let at = at.min(current.frames.len());
         self.update_take(id, |take| {
             take.images.insert(number, stored);
             take.frames.insert(at, number);
         })?;
-        let after = self.take(id).map_or_else(Vec::new, |t| t.frames.clone());
-        Ok((at, before, after))
+        Ok((at, previous, self.take(id).unwrap().order_version))
     }
 
     /// Adds a written test shot to its shot. Its number needs no saving:

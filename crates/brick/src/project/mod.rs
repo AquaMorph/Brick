@@ -517,6 +517,7 @@ impl TestShot {
 }
 
 pub struct Take {
+    order_version: u64,
     number: u32,
     notes: String,
     frames: Vec<u32>,
@@ -598,14 +599,14 @@ enum Pending {
 /// [`Project::poll_saved`].
 #[derive(Debug)]
 pub enum Saved {
-    /// A frame joined its take at `at`, changing its frames from `before` to
-    /// `after`.
+    /// One inserted image and the version of its take before insertion.
     Frame {
         shot: ShotKey,
         take: u32,
         at: usize,
-        before: Vec<u32>,
-        after: Vec<u32>,
+        number: u32,
+        previous: u64,
+        version: u64,
     },
     /// A frame could not be saved. Its take is unchanged (C7).
     FrameFailed(Error),
@@ -616,6 +617,12 @@ pub enum Saved {
 }
 
 impl Take {
+    /// Changes only when the frame order changes, including external
+    /// edits that invalidate the animation tab's undo history.
+    pub fn order_version(&self) -> u64 {
+        self.order_version
+    }
+
     pub fn number(&self) -> u32 {
         self.number
     }
@@ -1036,7 +1043,8 @@ impl Project {
             return Err(e);
         }
         if take.frames != old.2 {
-            self.sequence_version = next_sequence_version();
+            take.order_version = next_sequence_version();
+            self.sequence_version = take.order_version;
         }
         Ok(())
     }
@@ -1199,6 +1207,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         // Include holes in the order as well as incomplete files on disk (P5).
         let highest = take.frames.iter().copied().max().unwrap_or(0).max(reserved);
         takes.push(Take {
+            order_version: next_sequence_version(),
             number,
             notes: take.notes,
             frames: take.frames,

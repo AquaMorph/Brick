@@ -1192,18 +1192,14 @@ fn captures_join_the_take_once_written() {
         .add_frame(take, 0, capture(1), Some(vec![9]))
         .unwrap();
     let saved = saved(&mut project);
-    let [
-        Saved::Frame {
-            at, before, after, ..
-        },
-    ] = saved.as_slice()
-    else {
-        panic!("unexpected {saved:?}");
-    };
-    assert_eq!(
-        (*at, before.as_slice(), after.as_slice()),
-        (0, &[][..], &[1][..])
-    );
+    assert!(matches!(
+        saved.as_slice(),
+        [Saved::Frame {
+            at: 0,
+            number: 1,
+            ..
+        }]
+    ));
     assert_eq!(frames(&project, take), [1]);
     assert!(project.poll_saved().is_empty());
 }

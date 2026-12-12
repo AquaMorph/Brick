@@ -12,6 +12,8 @@ use super::{AnimationTab, View, frame_count, frames_of, take_key};
 pub(super) enum Edit {
     /// A change to a take's frame order.
     Frames {
+        /// Only the changed span is retained, even for a long take.
+        at: usize,
         before: Vec<u32>,
         after: Vec<u32>,
         /// Where the capture point (AT13) was before and after the change,
@@ -36,11 +38,19 @@ pub(super) enum Edit {
 /// to its shot's drawings made meanwhile (AT36).
 #[derive(Default)]
 pub(super) struct History {
+    order_version: Option<u64>,
     pub(super) undo: Vec<Edit>,
     pub(super) redo: Vec<Edit>,
 }
 
 impl History {
+    fn order_changed(&mut self, previous: u64, version: u64) {
+        if self.order_version.is_some_and(|v| v != previous) {
+            *self = Self::default();
+        }
+        self.order_version = Some(version);
+    }
+
     pub(super) fn push(&mut self, edit: Edit) {
         self.undo.push(edit);
         self.redo.clear();
@@ -146,17 +156,20 @@ impl AnimationTab {
         project: &Project,
         take: TakeId,
         at: usize,
-        before: Vec<u32>,
-        after: Vec<u32>,
+        number: u32,
+        previous: u64,
+        version: u64,
     ) {
         if self.take != take_key(project, take) {
             return;
         }
         // The frame went in at the capture point, which moves after it.
         let capture_after = self.capture_at.map(|_| at + 1);
+        self.history.order_changed(previous, version);
         self.history.push(Edit::Frames {
-            before,
-            after,
+            at,
+            before: Vec::new(),
+            after: vec![number],
             capture_before: self.capture_at.map(|_| at),
             capture_after,
             trashed: Vec::new(),
@@ -176,20 +189,38 @@ impl AnimationTab {
         errors: &mut Vec<String>,
         change: impl FnOnce(&mut Vec<u32>),
     ) -> bool {
-        let Some(before) = project.take(take).map(|t| t.frames().to_vec()) else {
+        let Some(current) = project.take(take) else {
             return false;
         };
-        let mut after = before.clone();
+        let previous = current.order_version();
+        let before = current.frames();
+        let mut after = before.to_vec();
         change(&mut after);
         if after == before {
             return false;
         }
+        let at = before
+            .iter()
+            .zip(&after)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let tail = before[at..]
+            .iter()
+            .rev()
+            .zip(after[at..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let removed = before[at..before.len() - tail].to_vec();
+        let inserted = after[at..after.len() - tail].to_vec();
         self.halt();
-        match project.set_frames(take, after.clone()) {
+        match project.set_frames(take, after) {
             Ok(trashed) => {
+                self.history
+                    .order_changed(previous, project.take(take).unwrap().order_version());
                 self.history.push(Edit::Frames {
-                    before,
-                    after,
+                    at,
+                    before: removed,
+                    after: inserted,
                     capture_before: self.capture_at,
                     capture_after: capture_at,
                     trashed,
@@ -340,14 +371,15 @@ impl AnimationTab {
         forward: bool,
     ) -> Result<(), Failed> {
         let saving = |e: crate::project::Error| Failed::Saving(e.to_string());
-        let (before, after, capture_before, capture_after, trashed) = match edit {
+        let (at, before, after, capture_before, capture_after, trashed) = match edit {
             Edit::Frames {
+                at,
                 before,
                 after,
                 capture_before,
                 capture_after,
                 trashed,
-            } => (before, after, *capture_before, *capture_after, trashed),
+            } => (*at, before, after, *capture_before, *capture_after, trashed),
             Edit::Drawings { before, after } => {
                 let (from, to) = if forward {
                     (&*before, &*after)
@@ -384,21 +416,25 @@ impl AnimationTab {
         } else {
             (&*after, &*before, capture_before)
         };
-        if project.take(take).map(|t| t.frames()) != Some(from.as_slice()) {
+        let Some(current) = project.take(take).filter(|t| {
+            Some(t.order_version()) == self.history.order_version
+                && t.frames().get(at..at + from.len()) == Some(from.as_slice())
+        }) else {
             self.history = History::default();
             return Err(Failed::OutOfDate);
-        }
+        };
+        let mut frames = current.frames().to_vec();
+        frames.splice(at..at + from.len(), to.iter().copied());
+        let len = frames.len();
         self.halt();
         project.restore_images(take, trashed).map_err(saving)?;
-        *trashed = project.set_frames(take, to.clone()).map_err(saving)?;
+        *trashed = project.set_frames(take, frames).map_err(saving)?;
+        self.history.order_version = project.take(take).map(|t| t.order_version());
         self.capture_at = capture_at;
-        // Show where the change happened.
-        let changed = from.iter().zip(to).position(|(a, b)| a != b);
-        let index = changed.unwrap_or(from.len().min(to.len()));
-        self.view = if to.is_empty() {
+        self.view = if len == 0 {
             View::Live
         } else {
-            View::Frame(index.min(to.len() - 1))
+            View::Frame(at.min(len - 1))
         };
         self.follow = true;
         Ok(())
@@ -478,7 +514,14 @@ mod tests {
             ..AnimationTab::default()
         };
         // The capture of frame 3, as the app records it once it is saved.
-        tab.captured(&project, take, 2, vec![1, 2], vec![1, 2, 3]);
+        tab.captured(
+            &project,
+            take,
+            2,
+            3,
+            0,
+            project.take(take).unwrap().order_version(),
+        );
         let image = project.frame_path(take, 3, Preview::High);
         let mut errors = Vec::new();
 
@@ -489,6 +532,24 @@ mod tests {
         assert_eq!(frames_of(&project, take), [1, 2, 3]);
         assert!(image.exists());
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn capture_history_stores_one_image_number_per_capture() {
+        let (_dir, project, take) = take_of(1);
+        let mut tab = AnimationTab {
+            take: take_key(&project, take),
+            ..Default::default()
+        };
+        for i in 0..10_000 {
+            tab.captured(&project, take, i, (i + 1) as u32, i as u64, i as u64 + 1);
+        }
+        assert_eq!(tab.history.undo.len(), 10_000);
+        for edit in &tab.history.undo {
+            assert!(
+                matches!(edit,Edit::Frames{before,after,..} if before.is_empty() && after.len()==1)
+            );
+        }
     }
 
     #[test]
@@ -564,13 +625,15 @@ mod tests {
 
         // A capture there undone leaves the capture point where the frame
         // went in: [1 2 3 6 | 4 5], then [1 2 3 | 4 5]
-        project.add_frame_now(take, 3, &capture(), None).unwrap();
+        let previous = project.take(take).unwrap().order_version();
+        let number = project.add_frame_now(take, 3, &capture(), None).unwrap();
         tab.captured(
             &project,
             take,
             3,
-            vec![1, 2, 3, 4, 5],
-            frames_of(&project, take),
+            number,
+            previous,
+            project.take(take).unwrap().order_version(),
         );
         assert_eq!(point(&tab, &project), 4);
         tab.undo(&mut project, take, &mut errors);
@@ -748,13 +811,15 @@ mod tests {
                     }
                     _ => {
                         let at = pick(len + 1);
-                        project.add_frame_now(take, at, &capture(), None).unwrap();
+                        let previous = project.take(take).unwrap().order_version();
+                        let number = project.add_frame_now(take, at, &capture(), None).unwrap();
                         tab.captured(
                             &project,
                             take,
                             at,
-                            before.clone(),
-                            frames_of(&project, take),
+                            number,
+                            previous,
+                            project.take(take).unwrap().order_version(),
                         );
                     }
                 }
