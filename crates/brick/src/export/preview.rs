@@ -1100,7 +1100,9 @@ struct FilmAudio {
     /// Counts the mixes, so the waveform and what plays follow the latest.
     version: u64,
     waveform: Option<(u64, Arc<Peaks>)>,
-    making: Option<crate::background::Request>,
+    /// The waveform job for the mix of this version. Replaced when the
+    /// mix changes, which skips the old job if it has not started yet.
+    making: Option<(u64, crate::background::Request)>,
     player: Player,
     cue: Option<media::Cue>,
     played: u64,
@@ -1170,7 +1172,9 @@ impl FilmAudio {
                     self.sounds.insert(path, slot);
                 }
                 Done::Waveform(version, peaks) => {
-                    self.making = None;
+                    if self.making.as_ref().is_some_and(|(v, _)| *v == version) {
+                        self.making = None;
+                    }
                     if version == self.version {
                         self.waveform = Some((version, peaks));
                     }
@@ -1228,9 +1232,9 @@ impl FilmAudio {
             self.mix = Mix { sources };
             self.version += 1;
             self.waveform = None;
+            self.making = None;
         }
-        // Keep one waveform job at a time. When a mix changes while
-        // busy, the next completion schedules only the latest mix.
+        // Keep one waveform job queued at a time, for the latest mix.
         if self.making.is_some() || self.loading || self.waveform.is_some() || self.mix.is_empty() {
             return;
         }
@@ -1238,12 +1242,13 @@ impl FilmAudio {
         let mix = self.mix.clone();
         let sender = self.sender.clone();
         let ctx = ctx.clone();
-        self.making = Some(audio::workers().request(move || {
+        let request = audio::workers().request(move || {
             // An empty waveform still ends the job, so the next mix can start.
             let peaks = crate::background::guarded(|| mix.peaks(), |_| Default::default());
             let _ = sender.send(Done::Waveform(version, Arc::new(peaks)));
             ctx.request_repaint();
-        }));
+        });
+        self.making = Some((version, request));
     }
 
     /// Whether there is anything to hear.
@@ -1502,6 +1507,7 @@ mod tests {
         }
         assert_eq!(film.sounds.len(), 1);
         assert_eq!(film.mix.sources.len(), 1);
+        assert!(film.making.is_none());
         let mut out = [0.0; 4];
         film.mix.add_to(i64::from(audio::RATE) - 1, &mut out);
         assert_eq!(&out[..2], &[0., 0.]);
