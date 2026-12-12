@@ -1191,7 +1191,7 @@ impl FilmAudio {
             let revision = sound.revision;
             let sender = self.sender.clone();
             let ctx = ctx.clone();
-            let slot = media::Slot::reading(move || {
+            let request = audio::workers().request(move || {
                 let result = crate::background::guarded(
                     || {
                         if video {
@@ -1206,7 +1206,8 @@ impl FilmAudio {
                 let _ = sender.send(Done::Sound(path, revision, result));
                 ctx.request_repaint();
             });
-            self.sounds.insert(sound.path.clone(), slot);
+            self.sounds
+                .insert(sound.path.clone(), media::Slot::loading(request));
         }
         self.loading = placed
             .iter()

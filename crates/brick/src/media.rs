@@ -41,9 +41,10 @@ pub enum Slot<T> {
 }
 
 impl<T> Slot<T> {
-    pub fn reading(task: impl FnOnce() + Send + 'static) -> Self {
+    /// Loading for as long as the slot keeps `request` queued.
+    pub fn loading(request: crate::background::Request) -> Self {
         Self::Loading {
-            _request: Some(audio::workers().request(task)),
+            _request: Some(request),
         }
     }
 
@@ -354,7 +355,7 @@ impl ShotMedia {
             let name = sound.clone();
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
-            let slot = Slot::reading(move || {
+            let request = audio::workers().request(move || {
                 let result = crate::background::guarded(
                     || match &sound {
                         SoundKey::Clip(_) => audio::decode(&path),
@@ -373,7 +374,7 @@ impl ShotMedia {
                     ctx.request_repaint();
                 }
             });
-            self.sounds.insert(name, (revision, slot));
+            self.sounds.insert(name, (revision, Slot::loading(request)));
         }
 
         let fps = self.fps;
