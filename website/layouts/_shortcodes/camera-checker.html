@@ -1,0 +1,21 @@
+<div id="camera-checker">
+  <label hidden>Find a Canon camera
+    <input type="search" placeholder="Try Rebel T7 or 2000D" autocomplete="off">
+  </label>
+  <p role="status"></p>
+  <details open>
+    <summary>Canon models</summary>
+    <ul>
+      {{ range hugo.Data.cameras }}
+      <li>
+        <strong>{{ .name }}</strong>
+        {{ if eq .remote false }}
+          <span class="limited">No remote capture</span>
+        {{ else }}
+          <span>Remote capture listed{{ with .firmware }} · Requires firmware {{ . }} or newer{{ end }}</span>
+        {{ end }}
+      </li>
+      {{ end }}
+    </ul>
+  </details>
+</div>

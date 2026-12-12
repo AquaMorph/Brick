@@ -1767,7 +1767,7 @@ kbd {
   text-decoration: none;
 }
 
-/* Documentation search */
+/* Documentation search and camera lookup */
 .docs-search {
   width: min(640px, 94vw);
   max-height: 80dvh;
@@ -1779,7 +1779,7 @@ kbd {
 }
 .docs-search::backdrop { background: rgb(0 0 0 / 50%); }
 .docs-search form { display: flex; }
-.docs-search input {
+.docs-search input, #camera-checker input {
   display: block;
   width: 100%;
   min-width: 0;
@@ -1803,7 +1803,7 @@ kbd {
   color: var(--muted);
   font-size: 14px;
 }
-.search-results {
+.search-results, #camera-checker ul {
   overflow: auto;
   max-height: 55dvh;
   overscroll-behavior: contain;
@@ -1821,3 +1821,18 @@ kbd {
 .search-results a:hover, .search-results a:focus-visible {
   background: var(--surface-2);
 }
+#camera-checker label, #camera-checker summary { font-weight: 600; }
+#camera-checker input { margin-top: 6px; }
+#camera-checker summary { cursor: pointer; color: var(--link); }
+#camera-checker ul { padding: 0; margin: 8px 0; }
+#camera-checker li:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 15px;
+}
+#camera-checker .limited { color: var(--link); font-weight: 600; }
+#camera-checker [role="status"] { margin: 8px 0; color: var(--muted); font-size: 15px; }

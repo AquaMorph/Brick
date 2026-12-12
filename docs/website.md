@@ -33,6 +33,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
 | `content/docs/` | The documentation, a page for each area, ordered by `weight`. |
 | `layouts/docs/section.json` | The search index, generated from the documentation and its heading links. |
+| `data/cameras.json` | Canon model aliases and exceptions from section 1.3 of the EDSDK API Programming Reference. Check this list and the version in `content/docs/camera-compatibility.md` when updating the SDK. |
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |

@@ -454,4 +454,37 @@ function startDocsSearch() {
   results.addEventListener("click", () => dialog.close());
 }
 
+function startCameraChecker() {
+  const checker = document.querySelector("#camera-checker");
+  if (!checker) return;
+  const input = checker.querySelector("input");
+  const list = checker.querySelector("details");
+  const models = list.querySelector("ul");
+  const status = checker.querySelector('[role="status"]');
+  const model = (name) => name.toLowerCase().replace(/canon|eos|[^a-z0-9]/g, "").replace("mk", "mark");
+  const rows = [...models.children].map((row) => ({
+    row,
+    names: row.querySelector("strong").textContent.split(" / ").map(model),
+  }));
+  checker.querySelector("label").hidden = false;
+  list.open = false;
+  input.addEventListener("input", () => {
+    const query = model(input.value);
+    let count = 0;
+    // Keep exact matches ahead of similarly named models with different limits.
+    for (const { row, names } of rows) {
+      row.hidden = !names.some((name) => name.includes(query));
+      if (names.includes(query)) models.prepend(row);
+      else models.append(row);
+      if (!row.hidden) count++;
+    }
+    models.scrollTop = 0;
+    list.hidden = count === 0;
+    list.open = input.value.trim() !== "";
+    status.textContent = !list.open ? "" : count ? `${count} matching model${count === 1 ? "" : "s"}` :
+      "No Canon match. Check the model number or a regional name. Support is unknown.";
+  });
+}
+
 startDocsSearch();
+startCameraChecker();

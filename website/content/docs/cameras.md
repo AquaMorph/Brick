@@ -6,6 +6,8 @@ weight: 9
 
 Brick captures from Canon DSLRs and from webcams on Linux, macOS, and Windows. Only one camera is active at a time: pick it from the list of cameras Brick finds. Brick reconnects to the camera you last used whenever it's there, and notices cameras being plugged in and unplugged without losing a frame.
 
+[Check your camera model](../camera-compatibility/) for remote capture support and firmware requirements.
+
 ## Canon DSLRs
 
 Canon DSLRs are controlled through Canon's EDSDK, which every download of Brick includes. Pictures go straight to the computer, not to the camera's memory card.

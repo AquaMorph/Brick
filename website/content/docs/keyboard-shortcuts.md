@@ -1,7 +1,7 @@
 ---
 title: Keyboard shortcuts
 description: Every default shortcut, by where it works. All of them can be changed.
-weight: 11
+weight: 12
 ---
 
 These are the defaults. Every one can be changed on the Keyboard Shortcuts page of [Settings](../settings/#keyboard-shortcuts), and **Help → Keyboard Shortcuts** lists them as you've set them. On macOS, use {{< kbd "Cmd" >}} wherever {{< kbd "Ctrl" >}} is listed.
