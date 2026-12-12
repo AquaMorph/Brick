@@ -162,6 +162,8 @@ impl BrickApp {
     /// Makes `project` the open project and remembers it as the most recent
     /// one (R9, P11).
     pub(super) fn set_project(&mut self, mut project: Project) {
+        self.errors
+            .extend(project.recovery_errors().map(|e| e.to_string()));
         logging::info(&format!("Opened project {}", project.root().display()));
         let ctx = self.ctx.clone();
         project.set_waker(Arc::new(move || ctx.request_repaint()));

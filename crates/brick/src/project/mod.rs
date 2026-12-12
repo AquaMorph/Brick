@@ -648,6 +648,7 @@ pub struct Project {
     /// that, when the project is dropped, its writes finish before the lock
     /// is released (P10).
     writer: Writer,
+    recovery_errors: Vec<Error>,
     /// Captures handed to the writer, oldest first.
     pending: VecDeque<Pending>,
     /// Captures done since [`Project::poll_saved`] last reported them.
@@ -688,6 +689,7 @@ impl Project {
         disk::create_dir(root)?;
         let project = Project {
             writer: Writer::default(),
+            recovery_errors: Vec::new(),
             pending: VecDeque::new(),
             saved: Vec::new(),
             wake: None,
@@ -724,6 +726,7 @@ impl Project {
         }
         let mut project = Project {
             writer: Writer::default(),
+            recovery_errors: Vec::new(),
             pending: VecDeque::new(),
             saved: Vec::new(),
             wake: None,
@@ -762,11 +765,21 @@ impl Project {
             project.take(id).map(|_| id)
         });
         disk::finish_discards(root);
-        project.sync_scene_dirs()?;
+        // Configs have loaded. If a repair is blocked, the exact on-disk
+        // paths are still known and the project can be used (R13).
+        if let Err(e) = project.sync_scene_dirs() {
+            project.recovery_errors.push(e);
+        }
         for scene in 0..project.scenes.len() {
-            project.sync_shot_dirs(scene)?;
+            if let Err(e) = project.sync_shot_dirs(scene) {
+                project.recovery_errors.push(e);
+            }
         }
         Ok(project)
+    }
+
+    pub fn recovery_errors(&mut self) -> impl Iterator<Item = Error> + '_ {
+        self.recovery_errors.drain(..)
     }
 
     pub fn root(&self) -> &Path {

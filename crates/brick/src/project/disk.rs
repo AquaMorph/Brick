@@ -216,16 +216,55 @@ pub fn create_dir(path: &Path) -> Result<(), Error> {
     sync_parent(path).map_err(|e| Error::io(path, e))
 }
 
+fn check_free(path: &Path) -> Result<(), Error> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(Error::io(
+            path,
+            io::Error::new(io::ErrorKind::AlreadyExists, t!("project-already-exists")),
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Error::io(path, e)),
+    }
+}
+
 /// Renames a directory and flushes the change to disk.
 pub fn rename(from: &Path, to: &Path) -> Result<(), Error> {
-    if to.exists() {
-        return Err(Error::io(
-            to,
-            io::Error::new(io::ErrorKind::AlreadyExists, t!("project-already-exists")),
-        ));
-    }
+    check_free(to)?;
     fs::rename(from, to).map_err(|e| Error::io(from, e))?;
     sync_parent(to).map_err(|e| Error::io(to, e))
+}
+
+// Record the actual path even if flushing the directory entry fails.
+fn move_level(parent: &Path, current: &mut String, wanted: String) -> Result<(), Error> {
+    let from = parent.join(&*current);
+    let to = parent.join(&wanted);
+    check_free(&to)?;
+    fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
+    *current = wanted;
+    sync_parent(&to).map_err(|e| Error::io(&to, e))
+}
+
+/// A single rename needs no swap space. Move first so a collision or a
+/// filesystem name limit cannot commit an unusable name to the config.
+/// After a crash the old config still identifies the directory (R13).
+pub fn rename_level(
+    parent: &Path,
+    current: &mut String,
+    wanted: String,
+    config: &str,
+    value: &impl Serialize,
+) -> Result<(), Error> {
+    let old = current.clone();
+    let result = (|| {
+        if old != wanted {
+            move_level(parent, current, wanted)?;
+        }
+        write_config(&parent.join(&*current).join(config), value)
+    })();
+    if result.is_err() && *current != old {
+        move_level(parent, current, old)?;
+    }
+    result
 }
 
 /// Flushes the directory entry of `path` so a rename or create survives power
@@ -302,29 +341,34 @@ pub fn sync_dir_names(
     wanted: &[String],
 ) -> Result<(), Error> {
     debug_assert_eq!(current.len(), wanted.len());
+    // Check for unrelated destinations before moving anything out of place.
+    let owned: std::collections::HashSet<_> = current.iter().map(|s| s.as_str()).collect();
+    for want in wanted {
+        if !owned.contains(want.as_str()) {
+            check_free(&parent.join(want))?;
+        }
+    }
     let mut moving = Vec::new();
     for (index, (name, want)) in current.iter_mut().zip(wanted).enumerate() {
         if **name != *want {
             // A directory left in transit is already clear of all final
             // names. Recovery can go straight to its second rename.
             if !name.ends_with(MOVING_SUFFIX) {
-                let mut temp = format!("{want}{MOVING_SUFFIX}");
+                let mut temp = format!("{:04}_{MOVING_SUFFIX}", index + 1);
                 // After a partial reorder another directory may still
                 // occupy this temporary name, even for a different slot.
                 let mut attempt = 0;
-                while parent.join(&temp).exists() {
+                while parent.join(&temp).symlink_metadata().is_ok() {
                     attempt += 1;
-                    temp = format!("{want}.{attempt}{MOVING_SUFFIX}");
+                    temp = format!("{:04}_{attempt}{MOVING_SUFFIX}", index + 1);
                 }
-                rename(&parent.join(&**name), &parent.join(&temp))?;
-                **name = temp;
+                move_level(parent, name, temp)?;
             }
             moving.push(index);
         }
     }
     for index in moving {
-        rename(&parent.join(&*current[index]), &parent.join(&wanted[index]))?;
-        *current[index] = wanted[index].clone();
+        move_level(parent, current[index], wanted[index].clone())?;
     }
     Ok(())
 }

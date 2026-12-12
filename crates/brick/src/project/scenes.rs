@@ -46,13 +46,21 @@ impl Project {
 
     pub fn rename_scene(&mut self, scene: usize, name: &str) -> Result<()> {
         let name = clean_name(name)?;
-        let path = self.scene_path(scene);
+        self.finish_saving();
+        self.sequence_version = next_sequence_version();
+        let root = self.root.clone();
         let entry = self.scene_mut(scene)?;
         let mut conf = entry.conf();
         conf.name = name.clone();
-        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        disk::rename_level(
+            &root,
+            &mut entry.dir,
+            disk::level_dir_name(scene + 1, &name),
+            SCENE_CONF,
+            &conf,
+        )?;
         entry.name = name;
-        self.sync_scene_dirs()
+        Ok(())
     }
 
     pub fn set_scene_notes(&mut self, scene: usize, notes: &str) -> Result<()> {
@@ -194,8 +202,25 @@ impl Project {
 
     pub fn rename_shot(&mut self, id: ShotId, name: &str) -> Result<()> {
         let name = clean_name(name)?;
-        self.update_shot(id, |shot| shot.name = name)?;
-        self.sync_shot_dirs(id.scene)
+        self.finish_saving();
+        self.sequence_version = next_sequence_version();
+        let parent = self.scene_path(id.scene);
+        let entry = self
+            .scene_mut(id.scene)?
+            .shots
+            .get_mut(id.shot)
+            .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
+        let mut conf = entry.conf();
+        conf.name = name.clone();
+        disk::rename_level(
+            &parent,
+            &mut entry.dir,
+            disk::level_dir_name(id.shot + 1, &name),
+            SHOT_CONF,
+            &conf,
+        )?;
+        entry.name = name;
+        Ok(())
     }
 
     pub fn set_shot_notes(&mut self, id: ShotId, notes: &str) -> Result<()> {

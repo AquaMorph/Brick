@@ -1943,3 +1943,48 @@ fn keys_of_lights_the_project_lacks_are_left_out() {
     assert_eq!(lighting.keys(key).len(), 1);
     assert!(lighting.keys(9).is_empty());
 }
+
+#[test]
+fn conflicting_names_do_not_block_reopening_or_overwrite_files() {
+    let (_dir, mut p, take) = new_take();
+    let root = p.root().to_owned();
+    for path in ["0001_OTHER", "0001_SCENE/0001_WIDE"] {
+        fs::create_dir(root.join(path)).unwrap();
+    }
+    assert!(p.rename_scene(0, "Other").is_err());
+    assert!(p.rename_shot(take.shot_id(), "Wide").is_err());
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    assert_eq!(p.shot(take.shot_id()).unwrap().name(), "Shot");
+    assert!(p.recovery_errors().next().is_none());
+    // A previous version already wrote the config before the rename failed.
+    p.update_shot(take.shot_id(), |shot| shot.name = "Wide".into())
+        .unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    assert_eq!(p.recovery_errors().count(), 1);
+    assert!(p.take_path(take).join(TAKE_CONF).is_file());
+    assert!(
+        fs::read_dir(root.join("0001_SCENE/0001_WIDE"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    p.rename_shot(take.shot_id(), "Close").unwrap();
+    drop(p);
+    assert!(Project::open(&root).unwrap().take(take).is_some());
+}
+
+#[test]
+fn long_unicode_directory_names_leave_room_for_staging() {
+    let (_dir, mut p, take) = new_take();
+    let root = p.root().to_owned();
+    let long = "𐐀".repeat(62);
+    p.rename_shot(take.shot_id(), &long).unwrap();
+    p.add_shot(0, "Other").unwrap();
+    p.move_shot(take.shot_id(), 1).unwrap();
+    drop(p);
+    let p = Project::open(&root).unwrap();
+    assert_eq!(p.scenes()[0].shots()[1].name(), long);
+    assert!(leftovers(&root).is_empty());
+}
