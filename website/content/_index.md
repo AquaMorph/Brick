@@ -3,7 +3,7 @@ title: Brick
 description: An opinionated stop motion program for Canon DSLRs and webcams, on Linux, macOS, and Windows.
 headline: Stop motion,
 headlineAccent: with opinions.
-lede: "Plan your shots, light the set, and capture each frame with a Canon DSLR or webcam. Brick runs on Linux, macOS, and Windows."
+lede: "A fast open source cross platform stop motion program with support for webcams and DSLRs."
 
 tabsFirst: 4 # Animation
 tabs:
@@ -11,69 +11,69 @@ tabs:
     name: Direct
     icon: clapperboard
     screenshot: direct-script
-    title: Break the film down.
-    text: Import your script and Brick builds the scenes for you, estimates how long each runs, and shows how much of the film you've shot.
+    title: Break the film down
+    text: Import your script and Brick divides the scenes, estimates scene length, and shows a completion percentage.
     alt: The Direct tab showing a film's scenes, its length bar, and the selected scene's part of the script
   - key: audio
     name: Audio
     icon: speaker
     screenshot: audio
-    title: Animate to sound.
-    text: Lay dialogue and music on a timeline, scrub it frame by frame for lip sync, and add a reference video to match.
+    title: Animate to sound
+    text: Add a video reference as well as any additional sound effects or audio references.
     alt: The Audio tab with a music file's waveform on the shot's timeline
   - key: lighting
     name: Lighting
     icon: film-light
     screenshot: lighting
-    title: Key the lights.
-    text: Fade, flicker, and set the sun with DMX fixtures and Home Assistant lights that follow every frame you capture.
+    title: Light the scene
+    text: Control DMX lights and smart home lights through Home Assistant with keyframes.
     alt: The Lighting tab with three lights keyed across the shot
   - key: cinematography
     name: Cinematography
     icon: camera
     screenshot: cinematography
-    title: Dial in the camera.
-    text: Exposure rulers, scopes, focus, and test shots that remember the settings they were taken with.
+    title: Dial in camera settings
+    text: Control all relevant camera settings to dial in the look of the shot..
     alt: The Cinematography tab with a test shot, a histogram, and the camera's exposure rulers
   - key: animation
     name: Animation
     icon: bouncing-ball
     screenshot: animation-onion-skin
-    title: Animate.
-    text: Onion skins, a difference view, an X-sheet, spacing charts drawn over the picture, and playback that never drops a frame.
-    alt: "The Animation tab: live view of a tabletop set with onion skins, the X-sheet, and the timeline of captured frames"
+    title: Animate
+    text: Onion skinning, a difference view, X sheet, on screen draw references, and instant playback that never drops a frame.
+    alt: "The Animation tab with live view of a tabletop set with onion skins, the X-sheet, and the timeline of captured frames"
   - key: export
     name: Export
     icon: export
     screenshot: export
-    title: Send it out.
-    text: Preview the whole film with its sound, then write the frames as the camera made them or as JPEG or PNG.
+    title: Send the film to your editor
+    text: Preview the whole film with its sound, then write the frames as the camera captured them.
     alt: The Export tab previewing the whole film with its filmstrip and the export settings
 
-featuresTitle: Opinionated, so you can focus on the film.
+featuresTitle: Your solution from script to editor.
 features:
   - icon: camera
-    title: Canon DSLRs and webcams
-    text: Control a Canon DSLR's exposure, focus, and RAW files over USB, or plug in any webcam. Live view is always framed in red, so you never mistake it for a frame.
+    title: Canon DSLRs and Webcams
+    text: Full control of usb class compliant webcams and supported Canon DSRLs.
   - icon: play
-    title: Fast, all the way down
-    text: Brick opens in under a tenth of a second and has each capture ready in under another, even for a 50 megapixel RAW file.
-  - icon: onion
-    title: Onion skins and difference
-    text: See the last five frames through the next, or only what moved since the last one.
+    title: Unbelievably Fast
+    text: Brick takes performance and resource usage seriously to deliver more time spent animating.
   - icon: folder
-    title: Never loses your work
+    title: Never Loses Your Work
     text: Everything saves as you go. Removed frames go to the project's trash, and nothing is deleted until you say so.
-  - icon: film
-    title: Standard frame rates
-    text: Shoot at 24 frames a second, or at 8, 12, 15, or 30. Only the rates films are made at, so your editor never has to guess.
-  - icon: film-light
-    title: Lights that animate
-    text: Key DMX fixtures and Home Assistant lights frame by frame, so a fade, a flicker, or a sunset plays out as you capture.
-  - icon: x-sheet
-    title: A real X-sheet
-    text: Plan the action, dialogue, and camera moves frame by frame, right beside the picture.
   - icon: pencil
-    title: Free and open source
-    text: MIT licensed and written in safe Rust. Your projects are plain folders of images and readable text files.
+    title: Free and Open Source
+    text: MIT licensed and written in safe Rust. Yours forever with no licensing, subscriptions, or accounts.
+  - icon: onion
+    title: Onion Skinning and Drawing
+    text: See previously shot frames all at once. 
+  - icon: x-sheet
+    title: Plan like a Pro
+    text: Draw references on screen and have them track movement. Dial in exact timing with X Sheets.
+  - icon: film-light
+    title: Advanced Lighting Controls
+    text: Control industry standard DMX lights or use smart lights controls via Home Assistant.
+  - icon: film
+    title: Execute from your Script
+    text: Import standard script formats to have scenes and length estimates created automatically.
 ---
