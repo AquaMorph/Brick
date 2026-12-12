@@ -24,37 +24,42 @@ pub fn render(
     gain: [f32; 3],
     moving: Option<f32>,
 ) -> Vec<u8> {
+    let mut rgba = vec![0; width as usize * height as usize * 4];
+    let mut canvas = Canvas {
+        rgba: &mut rgba,
+        width,
+        height,
+        gain,
+    };
+    scene.draw_set(&mut canvas);
+    if let Some(time) = moving {
+        scene.draw_moving(&mut canvas, time);
+    }
+    rgba
+}
+
+fn draw_pixels(canvas: &mut Canvas, color: fn(f32, f32, f32) -> [f32; 3]) {
+    let (width, height, gain) = (canvas.width, canvas.height, canvas.gain);
     let aspect = width as f32 / height as f32;
     let row = width as usize * 4;
-    let mut rgba = vec![0; row * height as usize];
     // Each pixel of the still scene is worked out on its own, so the rows
     // are shared out between threads.
     let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
     let rows = (height as usize).div_ceil(threads).max(1);
     thread::scope(|scope| {
-        for (chunk, pixels) in rgba.chunks_mut(rows * row).enumerate() {
+        for (chunk, pixels) in canvas.rgba.chunks_mut(rows * row).enumerate() {
             scope.spawn(move || {
                 for (i, line) in pixels.chunks_exact_mut(row).enumerate() {
                     let y = chunk * rows + i;
                     let v = (y as f32 + 0.5) / height as f32;
                     for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         let u = (x as f32 + 0.5) / width as f32;
-                        *pixel = expose(scene.still(u, v, aspect), gain);
+                        *pixel = expose(color(u, v, aspect), gain);
                     }
                 }
             });
         }
     });
-    if let Some(time) = moving {
-        let mut canvas = Canvas {
-            rgba: &mut rgba,
-            width,
-            height,
-            gain,
-        };
-        scene.draw_moving(&mut canvas, time);
-    }
-    rgba
 }
 
 /// Applies the exposure gain and the display gamma to a linear color.
@@ -219,22 +224,26 @@ mod tests {
         assert_eq!((red(2), red(3), red(4), red(5), red(6)), (0, 85, 85, 85, 0));
     }
 
-    /// Rendering on many threads draws the same picture as on one.
+    /// Drawing the moving layer onto a cached exposure, as live view
+    /// does, produces the same picture as a one-shot render.
     #[test]
-    fn render_matches_pixel_by_pixel() {
-        let (width, height) = (37, 23);
-        let rgba = render(Scene::NeonCity, width, height, [1.0; 3], None);
-        let aspect = width as f32 / height as f32;
-        for y in 0..height {
-            for x in 0..width {
-                let (u, v) = (
-                    (x as f32 + 0.5) / width as f32,
-                    (y as f32 + 0.5) / height as f32,
-                );
-                let i = ((y * width + x) * 4) as usize;
-                let expected = expose(Scene::NeonCity.still(u, v, aspect), [1.0; 3]);
-                assert_eq!(rgba[i..i + 4], expected, "at {x}, {y}");
-            }
+    fn cached_set_matches_capture() {
+        for scene in Scene::ALL {
+            let (width, height) = (237, 153);
+            let gain = [0.8, 1.0, 1.2];
+            let mut rgba = render(scene, width, height, gain, None);
+            let mut canvas = Canvas {
+                rgba: &mut rgba,
+                width,
+                height,
+                gain,
+            };
+            scene.draw_moving(&mut canvas, 0.7);
+            assert!(
+                rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+                "{scene:?}"
+            );
+            assert_eq!(rgba, render(scene, width, height, gain, Some(0.7)));
         }
     }
 

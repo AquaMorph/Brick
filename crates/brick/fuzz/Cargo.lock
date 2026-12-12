@@ -618,6 +618,7 @@ name = "brick-simulated"
 version = "2026.11.0"
 dependencies = [
  "image",
+ "vello_cpu",
 ]
 
 [[package]]

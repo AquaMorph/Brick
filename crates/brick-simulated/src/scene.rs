@@ -1,16 +1,17 @@
-//! The scenes the simulated camera draws (C9), in a surrealist style, and
-//! art deco apart from the neon city. Each scene is a still background,
-//! drawn once for each exposure, and something that moves over it, drawn
-//! every frame, so animating and onion skinning can be tried out.
+//! Miniature sets for the simulated camera (C9). The camera caches a still
+//! for each exposure, then draws the props and their light on every frame.
 
-use std::f32::consts::TAU;
+mod drawing;
+mod tabletop;
+
+use drawing::Drawing;
 
 /// A scene the simulated camera shows. Each one is listed as its own camera,
 /// so the camera list switches between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
-    /// Stepped towers, a melting clock, and a floating focus target on an
-    /// endless checkerboard at sunset, with a ball rolling across it.
+    /// Buddy hops on a melting clock as a ball rolls across the checkerboard
+    /// under a sun-shaped focus target.
     Tabletop,
     /// A rainy city at night under a huge moon, lit by neon signs, with men
     /// in bowler hats hanging in the air and a hover car flying through it.
@@ -37,13 +38,16 @@ impl Scene {
         Scene::ALL.into_iter().find(|scene| scene.id() == id)
     }
 
-    /// The still scene's linear color at `u`, `v` (0 to 1 across and down)
-    /// in a picture `aspect` times as wide as it is high.
-    pub fn still(self, u: f32, v: f32, aspect: f32) -> [f32; 3] {
+    /// Draw the part of the scene that stays still between frames.
+    pub(crate) fn draw_set(self, canvas: &mut Canvas) {
         match self {
-            Scene::Tabletop => tabletop(u, v, aspect),
-            Scene::NeonCity => neon_city(u, v, aspect),
-            Scene::MoonBase => moon_base(u, v, aspect),
+            Scene::Tabletop => canvas.draw(640., |p| {
+                tabletop::backdrop(p);
+                tabletop::scenery(p);
+                tabletop::stage(p);
+            }),
+            Scene::NeonCity => crate::draw_pixels(canvas, neon_city),
+            Scene::MoonBase => crate::draw_pixels(canvas, moon_base),
         }
     }
 
@@ -51,7 +55,7 @@ impl Scene {
     /// still scene.
     pub fn draw_moving(self, canvas: &mut Canvas, time: f32) {
         match self {
-            Scene::Tabletop => draw_ball(canvas, time),
+            Scene::Tabletop => canvas.draw(640., |p| tabletop::animate(p, time)),
             Scene::NeonCity => {
                 draw_hover_car(canvas, time);
                 draw_rain(canvas, time);
@@ -80,8 +84,6 @@ enum Paint {
     Solid([f32; 3]),
     /// Adds linear light to the pixel, for glows, beams, and rain.
     Light([f32; 3]),
-    /// Darkens the pixel by a factor, for shadows.
-    Shade(f32),
 }
 
 impl Canvas<'_> {
@@ -100,12 +102,6 @@ impl Canvas<'_> {
             Paint::Light(light) => {
                 for ((channel, add), gain) in pixel.iter_mut().zip(light).zip(self.gain) {
                     let linear = (*channel as f32 / 255.0).powf(2.2) + add * gain;
-                    *channel = (linear.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
-                }
-            }
-            Paint::Shade(by) => {
-                for channel in &mut pixel[..3] {
-                    let linear = (*channel as f32 / 255.0).powf(2.2) * by;
                     *channel = (linear.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
                 }
             }
@@ -164,12 +160,6 @@ fn scale(color: [f32; 3], by: f32) -> [f32; 3] {
 
 fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + b[i])
-}
-
-/// Eases from 0 at `from` to 1 at `to`.
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Where something swinging from side to side is at `time`, and which way it
@@ -231,183 +221,6 @@ fn deco_tower(dx: f32, above: f32, half: f32, rise: f32, color: [f32; 3]) -> Opt
     }
     let groove = (dx / (0.14 * half) + 0.5).rem_euclid(1.0) < 0.2;
     Some(scale(color, lit * if groove { 0.55 } else { 1.0 }))
-}
-
-// Tabletop
-
-/// Where the checkerboard meets the sky.
-const BOARD: f32 = 0.62;
-const TARGET: (f32, f32) = (0.5, 0.30);
-/// The towers on the board: middle across (a share of the width), base,
-/// half width, height, and color.
-const TOWERS: [(f32, f32, f32, f32, [f32; 3]); 3] = [
-    (0.20, 0.80, 0.085, 0.36, [0.42, 0.08, 0.05]),
-    (0.38, 0.72, 0.045, 0.17, [0.62, 0.45, 0.08]),
-    (0.78, 0.76, 0.075, 0.30, [0.06, 0.14, 0.40]),
-];
-
-/// A floating focus target over an endless checkerboard at dusk, with
-/// stepped towers casting long shadows toward the camera and a clock
-/// melting over a ledge.
-fn tabletop(u: f32, v: f32, aspect: f32) -> [f32; 3] {
-    let x = u * aspect;
-    // Focus target: a star of alternating wedges, fine at the center, in a
-    // gold ring.
-    let (dx, dy) = (x - TARGET.0 * aspect, v - TARGET.1);
-    let r = (dx * dx + dy * dy).sqrt();
-    if r < 0.13 {
-        let wedge = ((dy.atan2(dx) / TAU + 0.5) * 48.0) as u32;
-        return if wedge.is_multiple_of(2) {
-            [0.03; 3]
-        } else {
-            [0.8; 3]
-        };
-    }
-    if r < 0.135 {
-        return [0.03; 3];
-    }
-    if r < 0.15 {
-        return scale(GOLD, 0.9 - 2.0 * (dx + dy) / r * 0.2);
-    }
-
-    // The clock hangs off the red tower's first ledge.
-    let (center, base, half, rise, _) = TOWERS[0];
-    let ledge = (center * aspect + half, base - TIERS[0] * rise);
-    if let Some(color) = melting_clock(x - ledge.0, v - ledge.1) {
-        return color;
-    }
-    for (center, base, half, rise, color) in TOWERS {
-        if let Some(color) = deco_tower(x - center * aspect, base - v, half, rise, color) {
-            return color;
-        }
-    }
-    let sun = 0.5 * aspect;
-    if v < BOARD {
-        return dusk_sky(x, v, sun);
-    }
-    board(x, v, aspect, sun)
-}
-
-/// A dusk sky with a gold sun setting on the horizon, its rays fanning out
-/// across the sky, and a few clouds.
-fn dusk_sky(x: f32, v: f32, sun: f32) -> [f32; 3] {
-    let clouds = [(0.18, 0.16, 1.0), (1.28, 0.09, 0.8), (0.95, 0.50, 0.6)];
-    for (cx, cy, size) in clouds {
-        if let Some(color) = cloud((x - cx) / size, (v - cy) / size) {
-            return color;
-        }
-    }
-    let (dx, dy) = (x - sun, BOARD - v);
-    let r = (dx * dx + dy * dy).sqrt();
-    if r < 0.09 {
-        return mix([1.0, 0.85, 0.55], GOLD, r / 0.09);
-    }
-    let t = (v / BOARD).clamp(0.0, 1.0);
-    let mut sky = mix([0.01, 0.03, 0.05], [0.55, 0.30, 0.16], t * t);
-    let ray = ((dy.atan2(dx) / std::f32::consts::PI * 24.0) as i32).rem_euclid(2) == 0;
-    if ray {
-        sky = add(sky, scale(GOLD, 0.12 * (-r * 2.0).exp()));
-    }
-    add(sky, scale(GOLD, 0.2 * (-r * 7.0).exp()))
-}
-
-/// A puffy cloud lit pink from below by the sun, `dx`, `dy` from its middle.
-fn cloud(dx: f32, dy: f32) -> Option<[f32; 3]> {
-    let puffs = [
-        (-0.05, 0.0, 0.032),
-        (0.0, -0.016, 0.044),
-        (0.05, -0.002, 0.03),
-    ];
-    let inside = dy < 0.018
-        && puffs
-            .iter()
-            .any(|(px, py, r)| (dx - px).powi(2) + (dy - py).powi(2) < r * r);
-    inside.then(|| mix([0.30, 0.26, 0.30], [0.70, 0.45, 0.35], (dy + 0.06) / 0.08))
-}
-
-/// The endless checkerboard, fading into the haze at the horizon, with the
-/// towers' shadows stretching toward the camera from the low sun.
-fn board(x: f32, v: f32, aspect: f32, sun: f32) -> [f32; 3] {
-    let away = 1.0 / (v - BOARD).max(1e-4);
-    let across = (x - 0.5 * aspect) * away;
-    let check = ((across * 2.0).floor() as i32 + (away * 2.0).floor() as i32).rem_euclid(2) == 0;
-    let square = if check {
-        [0.015, 0.015, 0.02]
-    } else {
-        [0.55, 0.48, 0.36]
-    };
-    // Squares too small to draw blur into gray, then into the haze.
-    let near = mix(square, [0.28, 0.25, 0.19], smoothstep(6.0, 16.0, away));
-    let glow = scale(GOLD, 0.5 * (-(x - sun).abs() * 5.0).exp());
-    let haze = add([0.50, 0.30, 0.17], glow);
-    let mut color = mix(near, haze, smoothstep(3.0, 40.0, away));
-
-    for (center, base, half, rise, _) in TOWERS {
-        if v <= base || v - base > 0.8 * rise {
-            continue;
-        }
-        let along = (base - BOARD) / (v - BOARD);
-        let at_base = sun + (x - sun) * along;
-        if (at_base - center * aspect).abs() < half {
-            color = scale(color, 0.2);
-        }
-    }
-    color
-}
-
-/// A clock face melting over a ledge, `dx`, `dy` from where it rests on the
-/// corner.
-fn melting_clock(dx: f32, dy: f32) -> Option<[f32; 3]> {
-    let r = 0.042;
-    let (x, y) = (dx / r, dy / r);
-    // It sags down past the corner and lies flatter on the ledge.
-    let droop = 1.0 + 2.2 * smoothstep(-0.1, 1.0, x);
-    let y = if y > 0.0 { y / droop } else { y * 1.6 };
-    let d = (x * x + y * y).sqrt();
-    if d >= 1.0 {
-        return None;
-    }
-    if d > 0.86 {
-        return Some(scale(GOLD, 0.9 - 0.3 * y));
-    }
-    let hand = |angle: f32, length: f32, width: f32| {
-        let (sin, cos) = angle.sin_cos();
-        let along = x * cos + y * sin;
-        (0.0..length).contains(&along) && (x * sin - y * cos).abs() < width
-    };
-    if hand(-2.0, 0.75, 0.05) || hand(0.6, 0.5, 0.08) {
-        return Some([0.02, 0.02, 0.025]);
-    }
-    let tick = ((y.atan2(x) / TAU * 12.0).rem_euclid(1.0) - 0.5).abs() > 0.42;
-    if d > 0.66 && tick {
-        return Some([0.05, 0.04, 0.03]);
-    }
-    Some(scale([0.78, 0.70, 0.52], 1.0 - 0.15 * y.max(0.0)))
-}
-
-/// A ball with gold and red rays rolling along the board, turning as it
-/// rolls, over its shadow.
-fn draw_ball(canvas: &mut Canvas, time: f32) {
-    let aspect = canvas.width as f32 / canvas.height as f32;
-    let radius = 0.06;
-    let across = 0.5 + 0.32 * (time * 0.8).sin();
-    let turn = across * aspect / radius;
-    canvas.sprite((across, 0.86), radius, 1.0, (1.2, 1.3), |x, y| {
-        let d = x * x + y * y;
-        if d > 1.0 {
-            let shadow = (x / 1.1).powi(2) + ((y - 0.95) / 0.2).powi(2);
-            return (shadow < 1.0).then_some(Paint::Shade(0.3 + 0.5 * shadow));
-        }
-        let z = (1.0 - d).sqrt();
-        let light = (-0.5 * x - 0.6 * y + 0.62 * z).max(0.0);
-        let ray = ((y.atan2(x) - turn) / TAU * 10.0).rem_euclid(1.0) < 0.5;
-        let color = if ray { GOLD } else { [0.45, 0.05, 0.04] };
-        let shine = light.powi(24) * 0.8;
-        Some(Paint::Solid(add(
-            scale(color, 0.15 + 0.85 * light),
-            [shine; 3],
-        )))
-    });
 }
 
 // Neon city
@@ -1045,21 +858,61 @@ fn draw_spaceship(canvas: &mut Canvas, time: f32) {
     });
 }
 
+const INK: u32 = 0x201c2c;
+const CREAM: u32 = 0xfff1cf;
+const BRICK: u32 = 0x962a1e;
+
+/// The actor on the set is a puppet of Buddy, with the same handle,
+/// buttons and curved smile as the logo, and a few extra expressions.
+#[derive(Clone, Copy)]
+enum Buddy {
+    Happy,
+    Jump,
+}
+
+impl Buddy {
+    fn draw(self, p: &mut Drawing) {
+        let (edge, front, top, side, screen, face, button) =
+            (INK, 0xda4332, 0xff8052, BRICK, CREAM, INK, 0xffc654);
+        p.stroke(edge, 13., "M-29 -48 Q-32 -86 1 -86 Q32 -86 31 -48");
+        let feet = if matches!(self, Buddy::Jump) {
+            "M-56 67 l-11 14 M22 67 l13 13"
+        } else {
+            "M-56 67 v14 M22 67 v14"
+        };
+        p.stroke(edge, 23., feet);
+        let lid = "M-94 -33 L-57 -59 H94 L58 -33Z";
+        let flank = "M58 -33 L94 -59 V42 L58 68Z";
+        for (outline, color) in [(lid, top), (flank, side)] {
+            p.stroke(edge, 10., outline);
+            p.path(color, outline);
+        }
+        p.rect(edge, -99., -38., 162., 111., 9.);
+        p.rect(front, -91., -30., 146., 95., 4.);
+        p.rect(edge, -84., -23., 111., 80., 17.);
+        p.rect(screen, -79., -18., 101., 70., 13.);
+        p.dot(edge, 41., 5., 11.);
+        p.dot(button, 41., 5., 7.5);
+        p.dot(edge, 41., 34., 7.);
+        p.stroke(edge, 4., "M72 -25 l11 -8 M72 -15 l11 -8");
+        p.stroke(face, 7., "M-60 13 Q-50 -1 -40 13 M-18 13 Q-8 -1 2 13");
+        p.oval(0xff8b8b, -62., 28., 7., 4.);
+        p.oval(0xff8b8b, 5., 28., 7., 4.);
+        if matches!(self, Buddy::Jump) {
+            p.path(face, "M-46 24 H-12 Q-14 43 -29 43 Q-44 43 -46 24Z");
+            p.oval(0xff8172, -29., 37., 8., 4.);
+        } else {
+            p.stroke(face, 6., "M-41 28 Q-29 41 -17 28");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn render(scene: Scene, time: f32) -> Vec<u8> {
-        let (width, height) = (240, 160);
-        let mut rgba = crate::render(scene, width, height, [1.0; 3], None);
-        let mut canvas = Canvas {
-            rgba: &mut rgba,
-            width,
-            height,
-            gain: [1.0; 3],
-        };
-        scene.draw_moving(&mut canvas, time);
-        rgba
+        crate::render(scene, 240, 160, [1.; 3], Some(time))
     }
 
     #[test]
@@ -1068,6 +921,27 @@ mod tests {
             assert_eq!(Scene::from_id(scene.id()), Some(scene));
         }
         assert_eq!(Scene::from_id("simulated-elsewhere"), None);
+    }
+
+    #[test]
+    fn tabletop_holds_each_pose_for_two_frames_at_24_fps() {
+        let first = render(Scene::Tabletop, 0.);
+        assert!(render(Scene::Tabletop, 1. / 24.) == first);
+        assert!(render(Scene::Tabletop, 2. / 24.) != first);
+    }
+
+    #[test]
+    fn gain_applies_to_the_set_props_and_lights() {
+        for scene in Scene::ALL {
+            let rgba = crate::render(scene, 240, 160, [0.0, 1.0, 0.0], Some(0.0));
+            assert!(
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|&[r, _, b, a]| (r, b, a) == (0, 0, 255)),
+                "{scene:?}"
+            );
+        }
     }
 
     /// Every scene has detail to look at and something that moves.

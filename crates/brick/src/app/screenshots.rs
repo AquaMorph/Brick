@@ -50,7 +50,7 @@ EXT. CHECKERBOARD PLAIN - SUNSET
 
 Stepped towers throw long shadows. A clock droops over a ledge, melting in the heat.
 
-A red and gold BALL rolls in from nowhere, wobbling as it goes.
+BUDDY hops. A red and gold BALL rolls in and hops in reply.
 
 BALL
 (to itself)
