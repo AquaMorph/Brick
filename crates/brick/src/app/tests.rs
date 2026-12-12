@@ -82,8 +82,8 @@ fn two_shots() -> (tempfile::TempDir, ShotKey, ShotKey) {
     (dir, keys.0, keys.1)
 }
 
-fn changed(value: &str) -> CameraEvent {
-    CameraEvent::SettingChanged(Setting::Iso, value.to_owned())
+fn changed(request: u64, value: &str) -> CameraEvent {
+    CameraEvent::SettingChanged(request, Setting::Iso, value.to_owned())
 }
 
 fn captured() -> CameraEvent {
@@ -118,17 +118,17 @@ fn captured_for(answer: Option<Answer>) -> Option<CaptureTarget> {
 fn a_confirmed_setting_is_saved_to_the_shot_it_was_asked_for() {
     let (_dir, wide, close) = two_shots();
     let mut pending = Pending::default();
-    pending.settings.push((wide, Setting::Iso, "200".into()));
-    pending.settings.push((close, Setting::Iso, "400".into()));
+    pending.settings.push((wide, 1));
+    pending.settings.push((close, 2));
 
     assert_eq!(
-        saved_to(pending.answer(changed("400"))),
+        saved_to(pending.answer(changed(2, "400"))),
         Some((close, "400".into()))
     );
     // A change the user did not ask for is not saved to any shot.
-    assert!(pending.answer(changed("800")).is_none());
+    assert!(pending.answer(changed(3, "800")).is_none());
     assert_eq!(
-        saved_to(pending.answer(changed("200"))),
+        saved_to(pending.answer(changed(1, "200"))),
         Some((wide, "200".into()))
     );
     assert!(pending.settings.is_empty());
@@ -613,9 +613,9 @@ fn settings_open_neither_behind_a_dialog_nor_during_a_copy() {
 fn changes_asked_of_a_camera_before_it_opened_are_forgotten() {
     let (_dir, wide, _) = two_shots();
     let mut pending = Pending::default();
-    pending.settings.push((wide, Setting::Iso, "200".into()));
+    pending.settings.push((wide, 1));
     assert!(pending.answer(CameraEvent::Connected).is_none());
-    assert!(pending.answer(changed("200")).is_none());
+    assert!(pending.answer(changed(1, "200")).is_none());
 }
 
 /// The program must launch in under 100 ms (R14), most of which goes to
@@ -679,3 +679,17 @@ fn launch(scale: f32) -> Duration {
 }
 
 mod workflows;
+
+#[test]
+fn rejected_setting_cannot_claim_another_shots_reply() {
+    let (_dir, wide, close) = two_shots();
+    let mut pending = Pending::default();
+    pending.settings.extend([(wide, 1), (close, 2)]);
+    pending.answer(CameraEvent::SettingRejected(1, "busy".into()));
+    assert!(pending.answer(changed(3, "400")).is_none());
+    assert_eq!(
+        saved_to(pending.answer(changed(2, "400"))),
+        Some((close, "400".into()))
+    );
+    assert!(pending.settings.is_empty());
+}

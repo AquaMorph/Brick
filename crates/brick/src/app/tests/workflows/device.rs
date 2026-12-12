@@ -189,6 +189,7 @@ fn a_rejected_iso_change_reverts_the_display_and_preserves_the_shot() {
         .cinematography_action(cinematography::Action::Set(Setting::Iso, "400".into()));
     assert_eq!(t.app.cameras.settings().get(Setting::Iso), Some("400"));
     t.until("setting refused", |a| !a.errors.is_empty());
+    assert!(t.app.pending.settings.is_empty());
     assert!(t.app.errors[0].contains("busy"));
     assert_eq!(t.app.cameras.settings().get(Setting::Iso), Some("100"));
     assert_eq!(
@@ -274,12 +275,50 @@ fn a_late_camera_reply_cannot_replace_a_new_cameras_capture() {
     wait_for(|| port.next.lock().unwrap().is_none());
     t.app
         .cinematography_action(cinematography::Action::Connect("Second".into()));
-    t.until("replacement camera", |a| a.cameras.live_frame().is_some());
-    t.key(Key::Enter, Modifiers::NONE, true);
     reply.send(Ok(gray_jpeg(80, 60))).unwrap();
-    t.app.finish_capture();
-    t.step(vec![]);
+    t.until("replacement camera", |a| {
+        matches!(a.cameras.connection(),Connection::Connected(i) if i.id=="Second")
+            && a.cameras.live_frame().is_some()
+    });
+    t.capture();
     t.ok();
-    assert_eq!(t.frames(), [1]);
-    assert_eq!(t.original(1), gray_jpeg(96, 64));
+    assert_eq!(t.frames(), [1, 2]);
+    assert_eq!(t.original(1), gray_jpeg(80, 60));
+    assert_eq!(t.original(2), gray_jpeg(96, 64));
+}
+
+#[test]
+fn camera_switch_waits_for_the_capture_reply() {
+    for success in [true, false] {
+        let (mut t, port) = connected();
+        let reply = port.hold();
+        t.press(Key::Enter);
+        assert!(t.app.cameras.is_capturing());
+        t.tab(Tab::Cinematography);
+        t.app
+            .cinematography_action(cinematography::Action::Connect("Second".into()));
+        assert!(t.app.cameras.is_capturing());
+        assert_eq!(t.app.cameras.selected().unwrap().id, "Second");
+        reply
+            .send(if success {
+                Ok(gray_jpeg(80, 60))
+            } else {
+                Err(Error::Failed("busy".into()))
+            })
+            .unwrap();
+        t.until(
+            "switched",
+            |a| matches!(a.cameras.connection(), Connection::Connected(i) if i.id=="Second"),
+        );
+        t.app.finish_capture();
+        assert!(t.app.pending.capture.is_none());
+        if success {
+            t.ok();
+            assert_eq!(t.frames(), [1]);
+            assert_eq!(t.original(1), gray_jpeg(80, 60));
+        } else {
+            assert!(t.frames().is_empty());
+            assert!(t.app.errors[0].contains("busy"));
+        }
+    }
 }

@@ -19,7 +19,7 @@ pub(super) struct Pending {
     pub(super) capture: Option<CaptureTarget>,
     /// Setting changes the user asked for that the camera has not confirmed
     /// yet, with the shot to save them to (CT7).
-    pub(super) settings: Vec<(ShotKey, Setting, String)>,
+    pub(super) settings: Vec<(ShotKey, u64)>,
 }
 
 /// What to do with something the camera did.
@@ -50,12 +50,13 @@ impl Pending {
                 self.settings.clear();
                 None
             }
-            CameraEvent::SettingChanged(setting, value) => {
-                let index = self
-                    .settings
-                    .iter()
-                    .position(|(_, s, v)| *s == setting && *v == value)?;
-                let (key, _, _) = self.settings.remove(index);
+            CameraEvent::SettingRejected(request, message) => {
+                self.settings.retain(|(_, id)| *id != request);
+                Some(Answer::Error(message))
+            }
+            CameraEvent::SettingChanged(request, setting, value) => {
+                let index = self.settings.iter().position(|(_, id)| *id == request)?;
+                let (key, _) = self.settings.swap_remove(index);
                 Some(Answer::Setting(key, setting, value))
             }
             CameraEvent::Captured {
@@ -109,9 +110,10 @@ impl BrickApp {
                 }
             }
             cinematography::Action::Set(setting, value) => {
-                if let Some(key) = active_key {
-                    self.cameras.set(setting, &value);
-                    self.pending.settings.push((key, setting, value));
+                if let Some(key) = active_key
+                    && let Some(request) = self.cameras.set(setting, &value)
+                {
+                    self.pending.settings.push((key, request));
                 }
             }
             cinematography::Action::TestShot => {
@@ -369,7 +371,7 @@ impl BrickApp {
         }
         // Changes still on their way to the camera must not overwrite the
         // new settings when they arrive.
-        self.pending.settings.retain(|(k, _, _)| *k != key);
+        self.pending.settings.retain(|(k, _)| *k != key);
         self.applied_shot = None;
     }
 

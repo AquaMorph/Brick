@@ -19,7 +19,7 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub type Opener = Box<dyn FnOnce() -> Result<Box<dyn Camera>> + Send>;
 
 pub enum Command {
-    Set(Setting, String),
+    Set(u64, Setting, String),
     LiveView(bool),
     /// Whether live view shows on the camera's own screen too (C15).
     CameraScreen(bool),
@@ -51,6 +51,7 @@ pub enum Event {
     /// (CT17).
     DepthOfField(Result<()>),
     Set {
+        request: u64,
         setting: Setting,
         value: String,
         result: Result<()>,
@@ -163,10 +164,11 @@ fn run(
         };
 
         let lost = match command {
-            Some(Command::Set(setting, value)) => {
+            Some(Command::Set(request, setting, value)) => {
                 let result = camera.set(setting, &value);
                 let lost = disconnected(&result);
                 send(Event::Set {
+                    request,
                     setting,
                     value,
                     result,
@@ -343,7 +345,7 @@ mod tests {
                 ..
             }
         ));
-        worker.send(Command::Set(Setting::Iso, "100".into()));
+        worker.send(Command::Set(0, Setting::Iso, "100".into()));
         assert!(matches!(next(&worker), Event::Set { result: Err(_), .. }));
 
         worker.send(Command::LiveView(true));
@@ -405,7 +407,7 @@ mod tests {
         assert!(matches!(next(&worker), Event::Opened { .. }));
         worker.send(Command::CameraScreen(true));
         // A setting is answered after the screen was switched.
-        worker.send(Command::Set(Setting::Iso, "100".into()));
+        worker.send(Command::Set(0, Setting::Iso, "100".into()));
         assert!(matches!(next(&worker), Event::Set { result: Ok(()), .. }));
         assert_eq!(*screen.lock().unwrap(), [true]);
 

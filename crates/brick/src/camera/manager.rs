@@ -32,7 +32,8 @@ pub enum CameraEvent {
     /// (CT7).
     Connected,
     /// The camera accepted a new value for a setting.
-    SettingChanged(Setting, String),
+    SettingChanged(u64, Setting, String),
+    SettingRejected(u64, String),
     /// A picture was taken, with the camera's settings at the time.
     Captured {
         capture: Capture,
@@ -71,6 +72,7 @@ pub struct Cameras {
     /// The camera to connect to when it is available (C5).
     preferred: Option<String>,
     retry_at: Option<Instant>,
+    next_request: u64,
     /// Settings changes sent to the camera that it has not answered yet.
     pending_sets: usize,
     capturing: bool,
@@ -139,6 +141,7 @@ impl Cameras {
             depth_of_field: false,
             preferred,
             retry_at: None,
+            next_request: 0,
             pending_sets: 0,
             capturing: false,
             live_view: false,
@@ -163,6 +166,7 @@ impl Cameras {
         while let Some(event) = self.worker.as_ref().and_then(Worker::try_event) {
             self.handle(event, &mut events);
         }
+        self.switch_if_ready();
         self.reconnect();
         events
     }
@@ -228,23 +232,36 @@ impl Cameras {
     /// the camera to reconnect to (C5).
     pub fn connect(&mut self, id: &str) {
         self.preferred = Some(id.to_owned());
-        if self.current().is_some_and(|info| info.id == id) && self.worker.is_some() {
+        self.switch_if_ready();
+        self.reconnect();
+    }
+
+    pub fn selected(&self) -> Option<&CameraInfo> {
+        self.available()
+            .find(|info| Some(&info.id) == self.preferred.as_ref())
+            .or_else(|| self.current())
+    }
+
+    // The current worker owns the only copy of a capture until it replies.
+    fn switch_if_ready(&mut self) {
+        if self.capturing || self.current().map(|info| &info.id) == self.preferred.as_ref() {
             return;
         }
         self.close(Connection::None);
         self.retry_at = None;
-        self.reconnect();
     }
 
     /// Asks the camera to change a setting. The result arrives as a
     /// [`CameraEvent`]. [`Cameras::settings`] shows the new value right away,
     /// so several changes in a row each start from the one before (CT10).
-    pub fn set(&mut self, setting: Setting, value: &str) {
-        if let Some(worker) = self.connected_worker() {
-            worker.send(Command::Set(setting, value.to_owned()));
-            self.pending_sets += 1;
-            self.settings.set(setting, Some(value.to_owned()));
-        }
+    pub fn set(&mut self, setting: Setting, value: &str) -> Option<u64> {
+        let request = self.next_request;
+        self.connected_worker()?
+            .send(Command::Set(request, setting, value.to_owned()));
+        self.next_request += 1;
+        self.pending_sets += 1;
+        self.settings.set(setting, Some(value.to_owned()));
+        Some(request)
     }
 
     /// Turns live view on while a tab shows it, and off otherwise.
@@ -411,6 +428,7 @@ impl Cameras {
                 events.push(CameraEvent::Connected);
             }
             Event::Set {
+                request,
                 setting,
                 value,
                 result,
@@ -423,13 +441,16 @@ impl Cameras {
                     self.settings = settings;
                 }
                 match result {
-                    Ok(()) => events.push(CameraEvent::SettingChanged(setting, value)),
-                    Err(e) => events.push(CameraEvent::Error(t!(
-                        "camera-set-failed",
-                        setting = setting.in_sentence(),
-                        value = value.as_str(),
-                        error = e.to_string()
-                    ))),
+                    Ok(()) => events.push(CameraEvent::SettingChanged(request, setting, value)),
+                    Err(e) => events.push(CameraEvent::SettingRejected(
+                        request,
+                        t!(
+                            "camera-set-failed",
+                            setting = setting.in_sentence(),
+                            value = value.as_str(),
+                            error = e.to_string()
+                        ),
+                    )),
                 }
             }
             Event::DepthOfField(result) => {

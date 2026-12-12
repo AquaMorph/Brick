@@ -1012,7 +1012,7 @@ enum Pane {
 fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>) {
     ui.label(section_title(&t!("cine-camera")));
     ui.add_space(4.0);
-    let current = connected_info(cameras.connection());
+    let current = cameras.selected();
     let selected = current.map_or_else(|| t!("cine-no-camera"), |info| info.name.clone());
     egui::ComboBox::from_id_salt("cinematography_camera")
         .selected_text(selected)
