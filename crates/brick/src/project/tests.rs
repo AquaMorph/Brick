@@ -1205,6 +1205,68 @@ fn captures_join_the_take_once_written() {
 }
 
 #[test]
+fn writer_publishes_the_order_before_waking_the_ui() {
+    let (_dir, mut project, take) = new_take();
+    let (send, recv) = std::sync::mpsc::channel();
+    project.set_waker(std::sync::Arc::new(move || send.send(()).unwrap()));
+    project.add_frame(take, 0, capture(1), None).unwrap();
+    recv.recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    let conf: TakeConf = disk::read_config(&project.take_path(take).join(TAKE_CONF)).unwrap();
+    assert_eq!(conf.frames, [1]);
+    assert!(frames(&project, take).is_empty());
+    assert!(matches!(
+        project.poll_saved().as_slice(),
+        [Saved::Frame { number: 1, .. }]
+    ));
+    assert_eq!(frames(&project, take), [1]);
+}
+
+#[test]
+fn a_failed_frame_is_not_published_by_the_next_capture() {
+    let (_dir, mut project, take) = new_take();
+    let high = project.take_path(take).join(HIGH_RES_DIR);
+    fs::create_dir_all(&high).unwrap();
+    fs::write(high.join(image_name(1, "jpg")), [0]).unwrap();
+    project.add_frame(take, 0, capture(1), None).unwrap();
+    project.add_frame(take, 0, capture(2), None).unwrap();
+    assert!(matches!(
+        saved(&mut project).as_slice(),
+        [
+            Saved::FrameFailed(_),
+            Saved::Frame {
+                number: 2,
+                at: 0,
+                ..
+            }
+        ]
+    ));
+    let root = project.root().to_owned();
+    drop(project);
+    assert_eq!(frames(&Project::open(&root).unwrap(), take), [2]);
+}
+
+#[test]
+fn editing_during_a_capture_cannot_overwrite_the_new_order() {
+    let (_dir, mut project, take) = new_take();
+    let other = project.add_take(take.shot_id()).unwrap();
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
+    project.add_frame_now(other, 0, &capture(3), None).unwrap();
+    project.add_frame(take, 1, capture(2), None).unwrap();
+    project.set_frames(other, vec![1, 1]).unwrap();
+    assert!(project.set_frames(take, vec![]).is_err());
+    project.set_take_notes(take, "Keep").unwrap();
+    assert_eq!(frames(&project, take), [1, 2]);
+    project.set_frames(take, vec![2, 1]).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.take(take).unwrap().notes(), "Keep");
+    assert_eq!(frames(&reopened, take), [2, 1]);
+    assert_eq!(frames(&reopened, other), [1, 1]);
+}
+
+#[test]
 fn captures_queued_together_keep_their_order() {
     // Each capture is placed at the capture point as it was when it was
     // taken, before the ones ahead of it were written (AT13).
@@ -1247,8 +1309,11 @@ fn captures_finish_before_their_shot_moves() {
 fn closing_a_project_finishes_its_captures() {
     let (_dir, mut project, take) = new_take();
     project.add_frame(take, 0, capture(1), None).unwrap();
+    project.add_frame(take, 0, capture(2), None).unwrap();
     let root = project.root().to_owned();
     drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(frames(&reopened, take), [1, 2]);
     assert!(
         root.join("0001_SCENE/0001_SHOT/0001_TAKE/frames/preview/high_res/000001.jpg")
             .is_file()

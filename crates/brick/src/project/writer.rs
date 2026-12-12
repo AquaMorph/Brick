@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
-use super::{Result, disk};
+use super::{Error, Result, TakeConf, disk};
 
 /// Called from the writer's thread when a job is done, so the UI can pick up
 /// the result without waiting for its next frame.
@@ -20,6 +20,8 @@ pub(super) enum Step {
     Image(PathBuf, Vec<u8>),
     /// Writes a file atomically, replacing any file with its name.
     File(PathBuf, Vec<u8>),
+    /// Publish the new order only after every image is durable.
+    Take(PathBuf, TakeConf),
 }
 
 struct Job {
@@ -67,12 +69,19 @@ impl Writer {
 
     /// The result of the oldest job not yet reported, if it is done.
     pub fn try_result(&self) -> Option<Result<()>> {
-        self.done.as_ref()?.try_recv().ok()
+        match self.done.as_ref()?.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(stopped())),
+        }
     }
 
     /// The result of the oldest job not yet reported, waiting for it.
-    pub fn result(&self) -> Option<Result<()>> {
-        self.done.as_ref()?.recv().ok()
+    pub fn result(&self) -> Result<()> {
+        self.done
+            .as_ref()
+            .and_then(|rx| rx.recv().ok())
+            .unwrap_or_else(|| Err(stopped()))
     }
 }
 
@@ -87,10 +96,15 @@ impl Drop for Writer {
     }
 }
 
+fn stopped() -> Error {
+    Error::Invalid(t!("project-writer-stopped"))
+}
+
 fn run(step: Step) -> Result<()> {
     match step {
         Step::Dir(path) => disk::create_dir(&path),
         Step::Image(path, data) => disk::write_image(&path, &data),
         Step::File(path, data) => disk::write_file(&path, &data),
+        Step::Take(path, conf) => disk::write_config(&path, &conf),
     }
 }

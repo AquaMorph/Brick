@@ -1497,6 +1497,7 @@ project-no-shot = No such shot.
 project-no-light = No such light.
 project-no-light-ids = This project has given out every light ID, so no more lights can be added.
 project-no-take = No such take.
+project-frame-saving = A capture is being saved to this take. Try the frame edit again when it appears.
 project-writer-stopped = The capture could not be written because saving stopped.
 project-no-test-shot = No such test shot.
 project-image-not-in-take = Image { $image } is not in this take.

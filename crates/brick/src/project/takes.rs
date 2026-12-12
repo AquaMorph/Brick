@@ -52,12 +52,14 @@ impl Project {
             // The JPEG goes last: a test shot is listed once its JPEG exists.
             Step::Image(dir.join(image_name(number, "jpg")), capture.high_res),
         ];
-        self.writer.send(steps, self.wake.clone());
-        self.pending.push_back(Pending::Test {
-            shot: key,
-            number,
-            camera,
-        });
+        self.enqueue(
+            Pending::Test {
+                shot: key,
+                number,
+                camera,
+            },
+            steps,
+        );
         Ok(())
     }
 
@@ -107,7 +109,19 @@ impl Project {
     }
 
     pub fn set_take_notes(&mut self, id: TakeId, notes: &str) -> Result<()> {
-        self.update_take(id, |take| take.notes = notes.to_owned())
+        // A capture already writing this take has the old notes in its
+        // snapshot. Serialize this explicit save with that write.
+        if self.writing_take(id) {
+            self.finish_saving();
+        }
+        let take = self
+            .take(id)
+            .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
+        let mut conf = take.conf();
+        conf.notes = notes.to_owned();
+        disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf)?;
+        self.take_mut(id).unwrap().notes = conf.notes;
+        Ok(())
     }
 
     /// Writes a captured frame into a take and inserts it at position `at`
@@ -159,14 +173,73 @@ impl Project {
             dir.join(image_name(number, "jpg")),
             capture.high_res,
         ));
-        self.writer.send(steps, self.wake.clone());
-        self.pending.push_back(Pending::Frame {
-            shot: key,
-            take: id.take,
-            number,
-            at,
-            stored,
-        });
+        self.enqueue(
+            Pending::Frame {
+                shot: key,
+                take: id.take,
+                number,
+                at,
+                stored,
+            },
+            steps,
+        );
+        Ok(())
+    }
+
+    fn enqueue(&mut self, capture: Pending, steps: Vec<Step>) {
+        self.pending.push_back((capture, steps));
+        if self.writing.is_none() {
+            self.start_next();
+        }
+    }
+
+    /// A failed capture must never appear in a later job's take.conf.
+    /// Build one snapshot at a time, after applying the previous result.
+    fn start_next(&mut self) {
+        while let Some((capture, mut steps)) = self.pending.pop_front() {
+            if let Pending::Frame {
+                shot,
+                take,
+                at,
+                number,
+                ..
+            } = &capture
+            {
+                let id = self.find_shot(*shot).map(|s| s.take(*take));
+                let Some((id, take)) = id.and_then(|id| self.take(id).map(|t| (id, t))) else {
+                    self.saved
+                        .push(Saved::FrameFailed(Error::Invalid(t!("project-no-take"))));
+                    continue;
+                };
+                let at = (*at).min(take.frames.len());
+                let mut frames = Vec::with_capacity(take.frames.len() + 1);
+                frames.extend_from_slice(&take.frames[..at]);
+                frames.push(*number);
+                frames.extend_from_slice(&take.frames[at..]);
+                let conf = TakeConf {
+                    notes: take.notes.clone(),
+                    next_frame: take.next_frame,
+                    frames,
+                };
+                steps.push(Step::Take(self.take_path(id).join(TAKE_CONF), conf));
+            }
+            self.writing = Some(capture);
+            self.writer.send(steps, self.wake.clone());
+            break;
+        }
+    }
+
+    fn writing_take(&self, id: TakeId) -> bool {
+        matches!(&self.writing, Some(Pending::Frame {shot, take, ..})
+            if *take == id.take && self.find_shot(*shot) == Some(id.shot_id()))
+    }
+
+    /// An edit made against the old order cannot replace a capture that
+    /// is committing on the writer. Check before moving any files.
+    fn check_frame_edit(&self, id: TakeId) -> Result<()> {
+        if self.writing_take(id) {
+            return Err(Error::Invalid(t!("project-frame-saving")));
+        }
         Ok(())
     }
 
@@ -177,13 +250,13 @@ impl Project {
     }
 
     pub fn is_saving(&self) -> bool {
-        !self.pending.is_empty() || !self.saved.is_empty()
+        self.writing.is_some() || !self.saved.is_empty()
     }
 
     /// Adds the captures that are written to the project, without waiting,
     /// and reports them with any that [`Project::finish_saving`] added.
     pub fn poll_saved(&mut self) -> Vec<Saved> {
-        while !self.pending.is_empty() {
+        while self.writing.is_some() {
             let Some(result) = self.writer.try_result() else {
                 break;
             };
@@ -195,18 +268,8 @@ impl Project {
     /// Waits for every capture being written and adds it to the project.
     /// [`Project::poll_saved`] reports them.
     pub fn finish_saving(&mut self) {
-        while !self.pending.is_empty() {
-            let Some(result) = self.writer.result() else {
-                // The writer is gone, so none of the captures can finish.
-                for pending in std::mem::take(&mut self.pending) {
-                    let e = Error::Invalid(t!("project-writer-stopped"));
-                    self.saved.push(match pending {
-                        Pending::Frame { .. } => Saved::FrameFailed(e),
-                        Pending::Test { .. } => Saved::TestFailed(e),
-                    });
-                }
-                return;
-            };
+        while self.writing.is_some() {
+            let result = self.writer.result();
             self.saved(result);
         }
     }
@@ -214,7 +277,7 @@ impl Project {
     /// Adds the oldest pending capture to the project now that the writer
     /// has `result` for it.
     pub(super) fn saved(&mut self, result: Result<()>) {
-        let Some(pending) = self.pending.pop_front() else {
+        let Some(pending) = self.writing.take() else {
             return;
         };
         let saved = match pending {
@@ -229,7 +292,7 @@ impl Project {
                     // Captures after this one in the same take were placed
                     // where the capture point was then, which has moved on
                     // past this frame (AT13).
-                    for later in &mut self.pending {
+                    for (later, _) in &mut self.pending {
                         if let Pending::Frame {
                             shot: s,
                             take: t,
@@ -264,6 +327,7 @@ impl Project {
             },
         };
         self.saved.push(saved);
+        self.start_next();
     }
 
     /// Adds a written frame to its take at `at`, returning where it went and
@@ -276,19 +340,18 @@ impl Project {
         at: usize,
         stored: StoredImage,
     ) -> Result<(usize, u64, u64)> {
-        let id = self
+        let take = self
             .find_shot(shot)
-            .map(|s| s.take(take))
-            .filter(|id| self.take(*id).is_some())
+            .and_then(|id| self.take_mut(id.take(take)))
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
-        let current = self.take(id).unwrap();
-        let previous = current.order_version;
-        let at = at.min(current.frames.len());
-        self.update_take(id, |take| {
-            take.images.insert(number, stored);
-            take.frames.insert(at, number);
-        })?;
-        Ok((at, previous, self.take(id).unwrap().order_version))
+        let previous = take.order_version;
+        let at = at.min(take.frames.len());
+        take.images.insert(number, stored);
+        take.frames.insert(at, number);
+        let version = next_sequence_version();
+        take.order_version = version;
+        self.sequence_version = version;
+        Ok((at, previous, version))
     }
 
     /// Adds a written test shot to its shot. Its number needs no saving:
@@ -320,6 +383,7 @@ impl Project {
         if take.frames == frames {
             return Ok(Vec::new());
         }
+        self.check_frame_edit(id)?;
         // Frames whose image went missing outside Brick may stay, but no
         // other image can be added this way.
         if let Some(n) = frames
@@ -367,16 +431,23 @@ impl Project {
                 }
             })
             .collect();
-        let gone: Vec<u32> = trashed.iter().map(|t| t.number).collect();
-        let result = self.update_take(id, |take| {
-            take.frames = frames;
-            take.images.retain(|n, _| !gone.contains(n));
-        });
-        if let Err(e) = result {
+        let conf = TakeConf {
+            notes: take.notes.clone(),
+            next_frame: take.next_frame,
+            frames,
+        };
+        if let Err(e) = disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf) {
             let mut trashed = trashed;
             let _ = self.restore_images(id, &mut trashed);
             return Err(e);
         }
+        let take = self.take_mut(id).unwrap();
+        for image in &trashed {
+            take.images.remove(&image.number);
+        }
+        take.frames = conf.frames;
+        take.order_version = next_sequence_version();
+        self.sequence_version = take.order_version;
         Ok(trashed)
     }
 
@@ -388,6 +459,7 @@ impl Project {
         if self.take(id).is_none() {
             return Err(Error::Invalid(t!("project-no-take")));
         }
+        self.check_frame_edit(id)?;
         let path = self.take_path(id);
         if !trashed.is_empty() {
             self.sequence_version = next_sequence_version();
@@ -445,5 +517,12 @@ impl Project {
             self.save_project_conf()?;
         }
         self.undo_incomplete(id.scene)
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        // Drain queued jobs before releasing the project lock.
+        self.finish_saving();
     }
 }

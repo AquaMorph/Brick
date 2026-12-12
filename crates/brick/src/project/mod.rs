@@ -2,9 +2,9 @@
 //!
 //! Every change made through [`Project`] is written to disk before the call
 //! returns (P6), so the in-memory model always matches the project directory.
-//! Captures are the exception: their images are written in the background so
-//! capturing never blocks the UI (AT12), and a capture joins the project once
-//! its images are on disk (P7), when [`Project::poll_saved`] reports it.
+//! Captures are the exception: the writer saves the images and the frame
+//! order in the background (AT12). A capture joins the project only after
+//! those writes succeed (P7), when [`Project::poll_saved`] reports it.
 
 mod audio;
 mod copy;
@@ -578,7 +578,7 @@ pub struct TrashedAudio {
     trashed: PathBuf,
 }
 
-/// A capture whose images the writer is writing.
+/// A capture awaiting its turn or being written.
 enum Pending {
     Frame {
         shot: ShotKey,
@@ -663,8 +663,9 @@ pub struct Project {
     /// is released (P10).
     writer: Writer,
     recovery_errors: Vec<Error>,
-    /// Captures handed to the writer, oldest first.
-    pending: VecDeque<Pending>,
+    /// Only one job at a time may snapshot the committed frame order.
+    writing: Option<Pending>,
+    pending: VecDeque<(Pending, Vec<Step>)>,
     /// Captures done since [`Project::poll_saved`] last reported them.
     saved: Vec<Saved>,
     /// Called when the writer finishes a capture.
@@ -704,6 +705,7 @@ impl Project {
         let project = Project {
             writer: Writer::default(),
             recovery_errors: Vec::new(),
+            writing: None,
             pending: VecDeque::new(),
             saved: Vec::new(),
             wake: None,
@@ -741,6 +743,7 @@ impl Project {
         let mut project = Project {
             writer: Writer::default(),
             recovery_errors: Vec::new(),
+            writing: None,
             pending: VecDeque::new(),
             saved: Vec::new(),
             wake: None,
@@ -1023,30 +1026,6 @@ impl Project {
             .takes
             .iter_mut()
             .find(|t| t.number == id.take)
-    }
-
-    /// Applies `change` to a take after writing it to `take.conf`.
-    fn update_take(&mut self, id: TakeId, change: impl FnOnce(&mut Take)) -> Result<()> {
-        if self.take(id).is_none() {
-            return Err(Error::Invalid(t!("project-no-take")));
-        }
-        let path = self.take_path(id).join(TAKE_CONF);
-        let Some(take) = self.take_mut(id) else {
-            return Err(Error::Invalid(t!("project-no-take")));
-        };
-        let old = (take.notes.clone(), take.next_frame, take.frames.clone());
-        let images = take.images.clone();
-        change(take);
-        if let Err(e) = disk::write_config(&path, &take.conf()) {
-            (take.notes, take.next_frame, take.frames) = old;
-            take.images = images;
-            return Err(e);
-        }
-        if take.frames != old.2 {
-            take.order_version = next_sequence_version();
-            self.sequence_version = take.order_version;
-        }
-        Ok(())
     }
 
     fn scene_path(&self, scene: usize) -> PathBuf {
