@@ -122,13 +122,13 @@ fn a_confirmed_setting_is_saved_to_the_shot_it_was_asked_for() {
     pending.settings.push((close, Setting::Iso, "400".into()));
 
     assert_eq!(
-        saved_to(pending.answer(changed("400"), false)),
+        saved_to(pending.answer(changed("400"))),
         Some((close, "400".into()))
     );
     // A change the user did not ask for is not saved to any shot.
-    assert!(pending.answer(changed("800"), false).is_none());
+    assert!(pending.answer(changed("800")).is_none());
     assert_eq!(
-        saved_to(pending.answer(changed("200"), false)),
+        saved_to(pending.answer(changed("200"))),
         Some((wide, "200".into()))
     );
     assert!(pending.settings.is_empty());
@@ -144,15 +144,9 @@ fn a_capture_is_saved_where_it_was_asked_for_once() {
         at: 3,
     };
     pending.capture = Some(target);
-    assert_eq!(
-        captured_for(pending.answer(captured(), false)),
-        Some(target)
-    );
+    assert_eq!(captured_for(pending.answer(captured())), Some(target));
     // A picture nobody asked for is not saved anywhere.
-    assert!(matches!(
-        pending.answer(captured(), false),
-        Some(Answer::Error(_))
-    ));
+    assert!(matches!(pending.answer(captured()), Some(Answer::Error(_))));
 }
 
 #[test]
@@ -163,18 +157,55 @@ fn an_error_while_the_camera_still_captures_leaves_the_capture_its_place() {
     pending.capture = Some(target);
     // A settings change failed while the camera takes the picture.
     assert!(matches!(
-        pending.answer(CameraEvent::Error("busy".into()), true),
+        pending.answer(CameraEvent::Error("busy".into())),
         Some(Answer::Error(_))
     ));
-    assert_eq!(
-        captured_for(pending.answer(captured(), false)),
-        Some(target)
-    );
+    assert_eq!(captured_for(pending.answer(captured())), Some(target));
 
-    // Once the camera has stopped, an error means the capture failed.
+    // A failed capture releases its target.
     pending.capture = Some(target);
-    pending.answer(CameraEvent::Error("unplugged".into()), false);
+    pending.answer(CameraEvent::CaptureFailed("unplugged".into()));
     assert_eq!(pending.capture, None);
+}
+
+/// A project with a single active take for tests that supply camera events.
+fn app_with_take() -> (tempfile::TempDir, BrickApp, project::TakeId) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        project::FrameRate::default(),
+    )
+    .unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let id = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(id).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    let cameras = Cameras::with_backends(&ctx, None, Vec::new());
+    let mut app = BrickApp::with(&ctx, Settings::unsaved(), cameras);
+    app.set_project(project);
+    (dir, app, take)
+}
+
+#[test]
+fn a_setting_error_and_a_capture_can_arrive_in_the_same_poll() {
+    let (_dir, mut app, take) = app_with_take();
+    app.pending.capture = Some(CaptureTarget::Frame {
+        shot: app.active_shot_key().unwrap(),
+        take: take.take,
+        at: 0,
+    });
+    app.camera_events(vec![
+        CameraEvent::Error("setting refused".into()),
+        captured(),
+    ]);
+    app.finish_capture();
+    assert_eq!(
+        app.project.as_ref().unwrap().take(take).unwrap().frames(),
+        [1]
+    );
+    assert_eq!(app.errors, ["setting refused"]);
 }
 
 const STILL: &str = "still";
@@ -522,8 +553,8 @@ fn changes_asked_of_a_camera_before_it_opened_are_forgotten() {
     let (_dir, wide, _) = two_shots();
     let mut pending = Pending::default();
     pending.settings.push((wide, Setting::Iso, "200".into()));
-    assert!(pending.answer(CameraEvent::Connected, false).is_none());
-    assert!(pending.answer(changed("200"), false).is_none());
+    assert!(pending.answer(CameraEvent::Connected).is_none());
+    assert!(pending.answer(changed("200")).is_none());
 }
 
 /// The program must launch in under 100 ms (R14), most of which goes to

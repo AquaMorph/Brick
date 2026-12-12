@@ -41,9 +41,9 @@ pub(super) enum Answer {
 }
 
 impl Pending {
-    /// What `event` asks of the program. `capturing` is whether the camera
-    /// is still taking a picture, which an error does not stop.
-    pub(super) fn answer(&mut self, event: CameraEvent, capturing: bool) -> Option<Answer> {
+    /// Only the capture's own result consumes its target. A single poll
+    /// can deliver an unrelated error followed by a successful capture.
+    pub(super) fn answer(&mut self, event: CameraEvent) -> Option<Answer> {
         match event {
             // Changes asked of a camera before it opened are never answered.
             CameraEvent::Connected => {
@@ -72,12 +72,11 @@ impl Pending {
                 None => Answer::Error(t!("error-unexpected-capture")),
             }),
             CameraEvent::StabilizerOn => Some(Answer::StabilizerOn),
-            CameraEvent::Error(message) => {
-                if !capturing {
-                    self.capture = None;
-                }
+            CameraEvent::CaptureFailed(message) => {
+                self.capture = None;
                 Some(Answer::Error(message))
             }
+            CameraEvent::Error(message) => Some(Answer::Error(message)),
         }
     }
 }
@@ -220,7 +219,7 @@ impl BrickApp {
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
             }
-            match self.pending.answer(event, self.cameras.is_capturing()) {
+            match self.pending.answer(event) {
                 None => {}
                 Some(Answer::Setting(key, setting, value)) => {
                     self.save_shot_setting(key, setting, value);

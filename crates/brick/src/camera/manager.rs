@@ -43,7 +43,9 @@ pub enum CameraEvent {
     /// A picture was taken with the lens stabilizer on, the first since the
     /// camera was opened or since one was taken with it off (C16).
     StabilizerOn,
-    /// Something failed. The message is shown to the user (U5).
+    /// The pending picture could not be taken or the camera was lost (C7).
+    CaptureFailed(String),
+    /// A camera operation other than capture failed (U5).
     Error(String),
 }
 
@@ -467,7 +469,7 @@ impl Cameras {
                         settings: Box::new(settings),
                         preview,
                     }),
-                    Err(e) => events.push(CameraEvent::Error(t!(
+                    Err(e) => events.push(CameraEvent::CaptureFailed(t!(
                         "camera-capture-failed",
                         error = e.to_string()
                     ))),
@@ -475,7 +477,7 @@ impl Cameras {
             }
             Event::Lost(error) => {
                 if self.capturing {
-                    events.push(CameraEvent::Error(t!(
+                    events.push(CameraEvent::CaptureFailed(t!(
                         "camera-capture-failed",
                         error = error.to_string()
                     )));
@@ -766,7 +768,9 @@ mod tests {
             matches!(c.connection(), Connection::Lost(..))
         });
         assert!(
-            events.iter().any(|e| matches!(e, CameraEvent::Error(_))),
+            events
+                .iter()
+                .any(|e| matches!(e, CameraEvent::CaptureFailed(_))),
             "the lost capture was not reported"
         );
         assert!(!cameras.is_capturing());
