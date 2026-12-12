@@ -118,6 +118,9 @@ fn explicitly_closed_projects_stay_closed_at_launch() {
     t.file(FileAction::OpenRecent(t.dir.path().join("Film")));
     t.app.close_project();
     t.app.open_last_project();
+    t.step(vec![]);
+    assert!(t.app.project.is_none());
+    t.until("recent project", |a| a.startup.is_none());
     t.ok();
     assert_eq!(t.frames(), [1]);
 }
@@ -151,4 +154,19 @@ fn a_writer_failure_aborts_save_as() {
     assert!(!dest.exists());
     assert!(!t.app.errors.is_empty());
     assert_eq!(t.frames(), [1]);
+}
+
+#[test]
+fn startup_only_creates_missing_projects_for_explicit_arguments() {
+    let mut t = TestApp::new();
+    t.app.close_project();
+    let missing = t.dir.path().join("Missing");
+    t.app.startup = Some(Startup::Queued(LaunchProject::Recent(missing.clone())));
+    t.until("missing project", |a| a.startup.is_none());
+    assert!(t.app.project.is_none() && !t.app.errors.is_empty() && !missing.exists());
+    t.app.errors.clear();
+    t.app.startup = Some(Startup::Queued(LaunchProject::Argument(missing.clone())));
+    t.until("create project", |a| a.startup.is_none());
+    t.ok();
+    assert_eq!(t.project().root(), missing);
 }

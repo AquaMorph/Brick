@@ -70,8 +70,6 @@ use std::path::PathBuf;
 
 use eframe::{egui, egui_wgpu, wgpu};
 
-use project::{FrameRate, Project};
-
 /// Minimum supported window size (U4).
 pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 720.0);
 
@@ -130,7 +128,7 @@ fn run(backends: wgpu::Backends) -> eframe::Result {
         options,
         Box::new(|cc| {
             install(&cc.egui_ctx);
-            let mut app = app::BrickApp::new(&cc.egui_ctx, open_from_args());
+            let mut app = app::BrickApp::new(&cc.egui_ctx, project_argument());
             app.restore_window_size(cc.storage.and_then(window::saved_size));
             Ok(Box::new(app))
         }),
@@ -158,20 +156,10 @@ fn window_icon() -> egui::IconData {
     }
 }
 
-/// Opens the project folder given on the command line, creating a new
-/// project there if it does not hold one yet.
-fn open_from_args() -> Option<project::Result<Project>> {
-    // Older macOS versions pass `-psn_<id>` to apps opened from the Finder.
-    let root = std::env::args_os()
+/// Defer all filesystem access until the window has opened.
+fn project_argument() -> Option<PathBuf> {
+    std::env::args_os()
         .nth(1)
         .filter(|arg| !arg.to_string_lossy().starts_with("-psn_"))
-        .map(PathBuf::from)?;
-    if Project::exists(&root) {
-        return Some(Project::open(&root));
-    }
-    let name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| t!("untitled-project"));
-    Some(Project::create(&root, &name, FrameRate::default()))
+        .map(PathBuf::from)
 }

@@ -147,6 +147,7 @@ pub struct BrickApp {
     /// The open Settings dialog (F21).
     app_settings: Option<AppSettingsDialog>,
     copy: Option<CopyJob>,
+    startup: Option<Startup>,
     /// The window title last sent to the window.
     title: String,
     #[cfg(target_os = "macos")]
@@ -169,7 +170,7 @@ pub struct BrickApp {
 impl BrickApp {
     /// `from_args` is the project given on the command line. Without one the
     /// last opened project is opened (R9).
-    pub fn new(ctx: &egui::Context, from_args: Option<project::Result<Project>>) -> Self {
+    pub fn new(ctx: &egui::Context, from_args: Option<PathBuf>) -> Self {
         let (settings, settings_error) = Settings::load();
         let cameras = Cameras::new(ctx, settings.last_camera().map(str::to_owned));
         let mut app = Self::with(ctx, settings, cameras);
@@ -192,12 +193,10 @@ impl BrickApp {
                 .push(t!("error-create-menu-bar", error = e.to_string())),
         }
 
-        match from_args {
-            Some(Ok(project)) => app.set_project(project),
-            Some(Err(e)) => app
-                .errors
-                .push(t!("error-open-project", error = e.to_string())),
-            None => app.open_last_project(),
+        if let Some(path) = from_args {
+            app.startup = Some(Startup::Queued(LaunchProject::Argument(path)));
+        } else {
+            app.open_last_project();
         }
         app
     }
@@ -236,6 +235,7 @@ impl BrickApp {
             project_settings: None,
             app_settings: None,
             copy: None,
+            startup: None,
             title: String::new(),
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -256,23 +256,75 @@ impl BrickApp {
         if self.settings.project_closed() || !self.settings.reopen_last_project() {
             return;
         }
-        let Some(last) = self.settings.recent().first().cloned() else {
-            return;
-        };
-        if !last.exists() {
-            self.errors.push(t!(
-                "error-last-project-missing",
-                path = last.path.display().to_string()
-            ));
-            return;
+        if let Some(last) = self.settings.recent().first() {
+            self.startup = Some(Startup::Queued(LaunchProject::Recent(last.path.clone())));
         }
-        match Project::open(&last.path) {
-            Ok(project) => self.set_project(project),
-            Err(e) => self.errors.push(t!(
-                "error-open-last-project",
-                path = last.path.display().to_string(),
-                error = e.to_string()
+    }
+
+    fn poll_startup(&mut self, ctx: &egui::Context) {
+        match self.startup.take() {
+            None => {}
+            // Let the first window paint before starting filesystem work.
+            Some(Startup::Queued(request)) => {
+                self.startup = Some(Startup::Ready(request));
+                ctx.request_repaint();
+            }
+            Some(Startup::Ready(request)) => {
+                let (send, recv) = mpsc::channel();
+                self.startup = Some(Startup::Opening(recv));
+                let ctx = ctx.clone();
+                thread::spawn(move || {
+                    let _ = send.send(request.open());
+                    ctx.request_repaint();
+                });
+            }
+            Some(Startup::Opening(recv)) => match recv.try_recv() {
+                Ok(Ok(project)) => self.set_project(project),
+                Ok(Err(e)) => self.errors.push(e),
+                Err(mpsc::TryRecvError::Empty) => self.startup = Some(Startup::Opening(recv)),
+                Err(mpsc::TryRecvError::Disconnected) => self.errors.push(t!("error-open-stopped")),
+            },
+        }
+    }
+}
+
+enum Startup {
+    Queued(LaunchProject),
+    Ready(LaunchProject),
+    Opening(mpsc::Receiver<Result<Project, String>>),
+}
+
+enum LaunchProject {
+    Recent(PathBuf),
+    Argument(PathBuf),
+}
+
+impl LaunchProject {
+    fn open(self) -> Result<Project, String> {
+        match self {
+            Self::Recent(path) if !Project::exists(&path) => Err(t!(
+                "error-last-project-missing",
+                path = path.display().to_string()
             )),
+            Self::Recent(path) => Project::open(&path).map_err(|e| {
+                t!(
+                    "error-open-last-project",
+                    path = path.display().to_string(),
+                    error = e.to_string()
+                )
+            }),
+            Self::Argument(path) => {
+                let result = if Project::exists(&path) {
+                    Project::open(&path)
+                } else {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| t!("untitled-project"));
+                    Project::create(&path, &name, Default::default())
+                };
+                result.map_err(|e| t!("error-open-project", error = e.to_string()))
+            }
         }
     }
 }
@@ -284,6 +336,15 @@ impl eframe::App for BrickApp {
         self.update_min_window_size(&ctx);
         if let Some(size) = self.restore_window_size.take() {
             window::restore_size(&ctx, size);
+        }
+        if self.startup.is_some() {
+            self.poll_startup(&ctx);
+            if self.startup.is_some() {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    ui.centered_and_justified(|ui| ui.spinner());
+                });
+                return;
+            }
         }
         self.update_title(&ctx);
         self.export.poll(&ctx, &mut self.errors);

@@ -1188,16 +1188,9 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         }
         let take_path = path.join(&take_dir);
         let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
-        let images = load_images(&take_path)?;
-        // A capture cut off part way through still holds its number (P5).
-        let highest = images
-            .keys()
-            .chain(&take.frames)
-            .copied()
-            .chain(numbers_in(&take_path.join(FULL_RES_DIR))?)
-            .chain(numbers_in(&take_path.join(LOW_RES_DIR))?)
-            .max()
-            .unwrap_or(0);
+        let (images, reserved) = load_images(&take_path)?;
+        // Include holes in the order as well as incomplete files on disk (P5).
+        let highest = take.frames.iter().copied().max().unwrap_or(0).max(reserved);
         takes.push(Take {
             number,
             notes: take.notes,
@@ -1212,7 +1205,12 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         .filter(|n| takes.iter().any(|t| t.number == *n));
     let tests_dir = path.join(TESTS_DIR);
     let mut tests = Vec::new();
-    for number in disk::image_numbers(&tests_dir, "jpg")? {
+    let test_files = disk::image_files(&tests_dir)?;
+    let mut highest_test = test_files.last().map_or(0, |p| p.0);
+    for (number, extension) in test_files {
+        if extension != "jpg" {
+            continue;
+        }
         let conf = tests_dir.join(image_name(number, TEST_CONF_EXTENSION));
         // A test shot without its config file, or with one that cannot be
         // read, still shows; it just has no settings to offer. Nothing saves
@@ -1223,10 +1221,9 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         tests.push(TestShot { number, camera });
     }
     // A test shot cut off part way through still holds its number (P5).
-    let highest_test = numbers_in(&tests_dir)?
-        .chain(numbers_in(&tests_dir.join(TEST_FULL_RES_DIR))?)
-        .max()
-        .unwrap_or(0);
+    if let Some((last, _)) = disk::image_files(&tests_dir.join(TEST_FULL_RES_DIR))?.last() {
+        highest_test = highest_test.max(*last);
+    }
     Ok(Shot {
         key: ShotKey::new(),
         dir,
@@ -1247,7 +1244,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
 
 /// The captured images in a take's folders (P14). An image counts as captured
 /// once its high resolution preview exists.
-fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
+fn load_images(take: &Path) -> Result<(BTreeMap<u32, StoredImage>, u32)> {
     let mut images: BTreeMap<u32, StoredImage> =
         disk::image_numbers(&take.join(HIGH_RES_DIR), "jpg")?
             .into_iter()
@@ -1259,17 +1256,22 @@ fn load_images(take: &Path) -> Result<BTreeMap<u32, StoredImage>> {
                 (n, stored)
             })
             .collect();
-    for n in disk::image_numbers(&take.join(LOW_RES_DIR), "jpg")? {
-        if let Some(image) = images.get_mut(&n) {
+    let mut reserved = images.keys().next_back().copied().unwrap_or(0);
+    for (n, ext) in disk::image_files(&take.join(LOW_RES_DIR))? {
+        reserved = reserved.max(n);
+        if ext == "jpg"
+            && let Some(image) = images.get_mut(&n)
+        {
             image.low_res = true;
         }
     }
     for (n, extension) in disk::image_files(&take.join(FULL_RES_DIR))? {
+        reserved = reserved.max(n);
         if let Some(image) = images.get_mut(&n) {
             image.full = Some(extension);
         }
     }
-    Ok(images)
+    Ok((images, reserved))
 }
 
 #[cfg(test)]
@@ -1334,14 +1336,6 @@ fn kept_name(name: &str) -> Result<String> {
         .filter(|n| !n.starts_with('.'))
         .map(str::to_owned)
         .ok_or_else(|| Error::Invalid(t!("project-bad-file-name", name = name)))
-}
-
-/// The numbers of the captured images and their config files in `dir`
-/// (P5).
-fn numbers_in(dir: &Path) -> Result<impl Iterator<Item = u32>> {
-    Ok(disk::image_files(dir)?
-        .into_iter()
-        .map(|(number, _)| number))
 }
 
 /// The file name of a captured image: a six digit number (P5).

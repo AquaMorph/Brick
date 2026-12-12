@@ -78,6 +78,7 @@ error-save-audio-layout = Could not save the Audio tab layout: { $error }
 error-save-lighting-layout = Could not save the Lighting tab layout: { $error }
 error-save-guides = Could not save the project's composition guides: { $error }
 error-create-menu-bar = Could not create the menu bar: { $error }
+error-open-stopped = Opening the project stopped unexpectedly.
 error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
 error-open-last-project = Could not open the last project, { $path }: { $error }
