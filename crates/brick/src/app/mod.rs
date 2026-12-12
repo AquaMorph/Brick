@@ -286,6 +286,7 @@ impl eframe::App for BrickApp {
             window::restore_size(&ctx, size);
         }
         self.update_title(&ctx);
+        self.export.poll(&ctx, &mut self.errors);
         // Nothing may change the open project while it is being copied or
         // exported, so a project chosen meanwhile waits for that to end.
         if !self.busy()
@@ -527,7 +528,7 @@ impl eframe::App for BrickApp {
     }
 
     fn on_exit(&mut self) {
-        self.export.cancel();
+        self.export.cancel_and_wait(&mut self.errors);
         self.finish_capture();
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);

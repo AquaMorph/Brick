@@ -330,6 +330,10 @@ impl Job {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    pub(super) fn wait(&self) -> Result<Outcome, String> {
+        self.done.recv().map_err(|_| t!("export-error-stopped"))?
+    }
+
     /// The export's result once it has ended.
     pub fn poll(&self) -> Option<Result<Outcome, String>> {
         match self.done.try_recv() {

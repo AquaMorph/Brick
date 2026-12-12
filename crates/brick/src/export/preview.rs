@@ -1029,8 +1029,8 @@ struct Placed {
     offset: i64,
     /// In percent of how it was recorded (AU6).
     volume: u16,
-    /// Where its shot's take ends, in frames at [`audio::RATE`].
-    cut: i64,
+    /// The interval covered by this take, in frames at [`audio::RATE`].
+    cut: std::ops::Range<i64>,
     /// Whether it is a reference video, which may have no sound.
     video: bool,
 }
@@ -1051,13 +1051,13 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
             continue;
         };
         let at = |frame: i32| audio::frames_at_rate(start as i64 + i64::from(frame) - 1, fps);
-        let cut = audio::frames_at_rate((start + len) as i64, fps);
+        let cut = at(1)..audio::frames_at_rate((start + len) as i64, fps);
         for clip in audio.clips.iter().filter(|c| c.heard) {
             placed.push(Placed {
                 path: project.audio_path(shot, &clip.file),
                 offset: at(clip.frame),
                 volume: clip.volume,
-                cut,
+                cut: cut.clone(),
                 video: false,
             });
         }
@@ -1194,7 +1194,7 @@ impl FilmAudio {
                     sound,
                     offset: p.offset,
                     gain: f32::from(p.volume) / 100.0,
-                    cut: Some(p.cut),
+                    cut: Some(p.cut.clone()),
                 })
             })
             .collect();
@@ -1478,7 +1478,7 @@ mod tests {
                 // Frame 3 of the second shot, which starts two seconds in.
                 offset: second_at(24 + 2),
                 volume: 50,
-                cut: second_at(36),
+                cut: second_at(24)..second_at(36),
                 video: false,
             }]
         );

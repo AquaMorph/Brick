@@ -95,7 +95,6 @@ impl ExportTab {
         if !self.scope.exists(project) {
             self.scope = Scope::Film;
         }
-        self.poll(ui.ctx(), errors);
         if let Some(path) = file_dialog::take(&mut self.browsing) {
             self.dest = path.display().to_string();
             self.finished = None;
@@ -177,7 +176,17 @@ impl ExportTab {
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context, errors: &mut Vec<String>) {
+    /// Normal shutdown must leave the worker time to remove partial files.
+    pub fn cancel_and_wait(&mut self, errors: &mut Vec<String>) {
+        self.cancel();
+        if let Some(job) = self.job.take()
+            && let Err(e) = job.wait()
+        {
+            errors.push(t!("export-error-failed", error = e));
+        }
+    }
+
+    pub fn poll(&mut self, ctx: &egui::Context, errors: &mut Vec<String>) {
         let Some(job) = &self.job else {
             return;
         };

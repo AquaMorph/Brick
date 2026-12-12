@@ -137,3 +137,22 @@ fn export_can_be_retried_after_replacing_a_missing_original() {
     t.export();
     assert_eq!(fs::read(dest.join("frame_00001.jpg")).unwrap(), bytes);
 }
+
+#[test]
+fn completed_exports_release_the_project_on_another_tab() {
+    let mut t = TestApp::new();
+    t.capture();
+    let dest = t.destination();
+    let point = t.button(&t!("export-start")).rect.center();
+    for events in ui_test::click(point) {
+        t.step(events);
+    }
+    assert!(t.app.export.is_running());
+    t.file(FileAction::Tab(Tab::Direct));
+    t.until("off-tab completion", |a| !a.busy());
+    assert_eq!(t.app.tab, Tab::Direct);
+    assert!(dest.join("sequence.txt").exists());
+    t.file(FileAction::Close);
+    assert!(t.app.project.is_none());
+    t.ok();
+}

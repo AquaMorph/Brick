@@ -126,10 +126,8 @@ pub struct Source {
     pub offset: i64,
     /// How loud it is, 1 being as it was recorded (AU6).
     pub gain: f32,
-    /// Where it is cut off, in frames at [`RATE`] from the start of the
-    /// shot's first frame, or `None` to play to its end. Shots played one
-    /// after another are each cut at their last frame (EX11).
-    pub cut: Option<i64>,
+    /// Audible interval in the film, independent of the clip's offset (EX11).
+    pub cut: Option<std::ops::Range<i64>>,
 }
 
 impl Source {
@@ -137,7 +135,13 @@ impl Source {
     /// the shot's first frame.
     fn end(&self) -> i64 {
         let end = self.offset + self.sound.frames() as i64;
-        self.cut.map_or(end, |cut| end.min(cut))
+        self.cut.as_ref().map_or(end, |cut| {
+            if end <= cut.start || self.offset >= cut.end {
+                0
+            } else {
+                end.min(cut.end)
+            }
+        })
     }
 }
 
@@ -168,7 +172,11 @@ impl Mix {
         let frames = (out.len() / 2) as i64;
         for source in &self.sources {
             // The part of `out` the source plays in.
-            let start = (source.offset - at).clamp(0, frames);
+            let audible = source
+                .cut
+                .as_ref()
+                .map_or(source.offset, |cut| source.offset.max(cut.start));
+            let start = (audible - at).clamp(0, frames);
             let end = (source.end() - at).clamp(0, frames);
             for index in start..end {
                 let [left, right] = source.sound.frame((at + index - source.offset) as usize);
@@ -290,7 +298,7 @@ mod tests {
                 sound: tone(8, 0.5),
                 offset: 1,
                 gain: 1.0,
-                cut: Some(4),
+                cut: Some(0..4),
             }],
         };
         assert_eq!(mix.end(), 4);
@@ -301,6 +309,25 @@ mod tests {
             .map(|f| (f[0] * 10.0).round() / 10.0)
             .collect();
         assert_eq!(left, [0.0, 0.5, 0.5, 0.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_clip_before_a_cut_skips_its_hidden_samples() {
+        let mix = Mix {
+            sources: vec![Source {
+                sound: Arc::new(Sound::from_stereo(&[
+                    0.1, 0.1, 0.2, 0.2, 0.3, 0.3, 0.4, 0.4,
+                ])),
+                offset: 1,
+                gain: 1.,
+                cut: Some(3..4),
+            }],
+        };
+        let mut out = [0.; 6];
+        mix.add_to(2, &mut out);
+        assert_eq!(&out[..2], &[0., 0.]);
+        assert!((out[2] - 0.3).abs() < 0.001);
+        assert_eq!(&out[4..], &[0., 0.]);
     }
 
     #[test]
