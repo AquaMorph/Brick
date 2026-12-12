@@ -15,7 +15,75 @@ use crate::keymap::{self, Command};
 use crate::project::{Preview, Project, Tag, TakeId};
 use crate::theme;
 
-use super::edit::run_at;
+use std::ops::Range;
+
+/// Sorted starts of image runs, split at the live card on lookup.
+#[derive(Default)]
+pub(super) struct Runs {
+    version: Option<(u64, TakeId)>,
+    starts: Vec<usize>,
+}
+
+impl Runs {
+    fn refresh(&mut self, project: &Project, take: TakeId) {
+        let key = Some((project.sequence_version(), take));
+        if self.version == key {
+            return;
+        }
+        self.version = key;
+        let frames = project.take(take).map_or(&[][..], |t| t.frames());
+        self.starts.clear();
+        self.starts.push(0);
+        self.starts.extend(
+            frames
+                .windows(2)
+                .enumerate()
+                .filter_map(|(i, p)| (p[0] != p[1]).then_some(i + 1)),
+        );
+        self.starts.push(frames.len());
+    }
+    fn at(&self, index: usize, point: usize) -> Range<usize> {
+        let end = self.starts.partition_point(|&i| i <= index);
+        if end == self.starts.len() {
+            return index..index;
+        }
+        let run = self.starts[end - 1]..self.starts[end];
+        if index < point {
+            run.start..run.end.min(point)
+        } else {
+            run.start.max(point)..run.end
+        }
+    }
+}
+
+/// The live card replaces one gap and has a fixed width at every zoom.
+struct Strip {
+    pitch: f32,
+    point: usize,
+    len: usize,
+}
+const LIVE_EXTRA: f32 = THUMB_SIZE.x + GAP_WIDTH;
+impl Strip {
+    fn gap(&self, i: usize) -> f32 {
+        i as f32 * self.pitch + if i > self.point { LIVE_EXTRA } else { 0.0 }
+    }
+    fn rect(&self, origin: Pos2, card: Card) -> Rect {
+        let (left, width) = match card {
+            Card::Live => (self.gap(self.point), LIVE_EXTRA + GAP_WIDTH),
+            Card::Frame(i) => (
+                self.gap(i + 1) - self.pitch + GAP_WIDTH,
+                self.pitch - GAP_WIDTH,
+            ),
+        };
+        Rect::from_min_size(origin + Vec2::new(left, 0.), Vec2::new(width, CARD_HEIGHT))
+    }
+    fn visible(&self, left: f32, right: f32) -> Range<usize> {
+        let first = (((left - LIVE_EXTRA) / self.pitch) as usize).saturating_sub(1);
+        let end = (right / self.pitch) as usize + 3;
+        first.min(self.len)..end.min(self.len + 1)
+    }
+}
+
 use super::frame_cache::{FrameKey, Slot, THUMB_PRIORITY};
 use super::waveform::{
     DEFAULT_WAVE_HEIGHT, WAVE_GAP, WAVE_HEIGHTS, WaveSlot, wave_open, waveform_strip,
@@ -452,15 +520,10 @@ impl AnimationTab {
         wave_shown: &mut bool,
         wave_height: &mut u16,
     ) {
-        let frames = project
-            .take(take)
-            .map_or_else(Vec::new, |t| t.frames().to_vec());
+        self.runs.refresh(project, take);
+        let len = super::frame_count(project, take);
+        let point = self.capture_point(len);
         let fps = project.frame_rate().fps();
-        let point = self.capture_point(frames.len());
-        // The X-sheet's tags, shown on the frames at their rows (AT43).
-        let tags: Vec<Option<Tag>> = project.shot(take.shot_id()).map_or_else(Vec::new, |s| {
-            (0..frames.len()).map(|i| s.xsheet().tag(i)).collect()
-        });
         let selected = match self.view {
             View::Frame(i) if self.playback.is_none() => Some(i),
             _ => None,
@@ -498,24 +561,21 @@ impl AnimationTab {
                 }
                 // A frame moves with its holds, past the frame and holds
                 // beside it (AT22).
-                let run = run_at(&frames, index, point);
+                let run = self.runs.at(index, point);
                 if ui
                     .add_enabled(run.start > 0, ToolButton::text(t!("anim-move-left")))
                     .on_hover_text(t!("anim-move-left-hint"))
                     .clicked()
                 {
-                    let gap = run_at(&frames, run.start - 1, point).start;
+                    let gap = self.runs.at(run.start - 1, point).start;
                     self.move_frame(project, take, index, gap, errors);
                 }
                 if ui
-                    .add_enabled(
-                        run.end < frames.len(),
-                        ToolButton::text(t!("anim-move-right")),
-                    )
+                    .add_enabled(run.end < len, ToolButton::text(t!("anim-move-right")))
                     .on_hover_text(t!("anim-move-right-hint"))
                     .clicked()
                 {
-                    let gap = run_at(&frames, run.end, point).end;
+                    let gap = self.runs.at(run.end, point).end;
                     self.move_frame(project, take, index, gap, errors);
                 }
                 if ui
@@ -579,7 +639,18 @@ impl AnimationTab {
         });
         ui.add_space(6.0);
 
+        // Toolbar edits may have changed the order.
+        self.runs.refresh(project, take);
+        let frames = project.take(take).map_or(&[][..], |t| t.frames());
+        let len = frames.len();
+        let point = self.capture_point(len);
+        let tags = project.shot(take.shot_id()).map(|shot| shot.xsheet());
         let width = f32::from(self.frame_width_drag.unwrap_or(*frame_width));
+        let strip = Strip {
+            pitch: width + GAP_WIDTH,
+            point,
+            len,
+        };
         let ctx = ui.ctx().clone();
         // The black frame playback ends on is no card's (AT7).
         let current = match shown {
@@ -621,7 +692,40 @@ impl AnimationTab {
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    for gap in 0..=frames.len() {
+                    let origin = ui.cursor().min;
+                    let clip = ui.clip_rect();
+                    let range = strip.visible(clip.left() - origin.x, clip.right() - origin.x);
+                    ui.set_min_size(Vec2::new(strip.gap(len + 1) - width, CARD_HEIGHT));
+                    if self.follow
+                        && let Some(card) = current
+                    {
+                        let target = strip.rect(origin, card);
+                        if self.playback.as_ref().is_some_and(|p| p.started.is_some()) {
+                            ui.scroll_to_rect_animation(
+                                target,
+                                None,
+                                egui::style::ScrollAnimation::none(),
+                            );
+                        } else {
+                            ui.scroll_to_rect(target, None);
+                        }
+                    }
+                    let dragged =
+                        egui::DragAndDrop::payload::<usize>(&ctx).map(|p| self.runs.at(*p, point));
+                    let mut thumbs = std::collections::HashSet::new();
+                    // Preserve the waveform's actual start and end even
+                    // when the first or last card is outside the viewport.
+                    if range.start > 0 {
+                        let first = if point == 0 {
+                            Card::Live
+                        } else {
+                            Card::Frame(0)
+                        };
+                        slots.push(wave_slot(strip.rect(origin, first), 0, point == 0));
+                    }
+                    ui.add_space(strip.gap(range.start));
+                    ui.skip_ahead_auto_ids(range.start * 2);
+                    for gap in range.clone() {
                         if gap == point {
                             let response = self.live_card(ui, cameras, current == Some(Card::Live));
                             slots.push(wave_slot(response.rect, point, true));
@@ -655,7 +759,10 @@ impl AnimationTab {
                         let Some(&number) = frames.get(gap) else {
                             continue;
                         };
-                        let run = run_at(&frames, gap, point);
+                        let run = self.runs.at(gap, point);
+                        if run.start == gap {
+                            thumbs.insert(FrameKey::thumb(number));
+                        }
                         let card = FrameCard {
                             index: gap,
                             number,
@@ -667,17 +774,17 @@ impl AnimationTab {
                             resizing: self
                                 .hold_drag
                                 .is_some_and(|d| gap + 1 == run.end && d.start == run.start),
-                            lifted: egui::DragAndDrop::payload::<usize>(&ctx)
-                                .is_some_and(|p| run_at(&frames, *p, point).contains(&gap)),
+                            lifted: dragged.as_ref().is_some_and(|run| run.contains(&gap)),
                             second: second_mark(gap, fps),
                             current: current == Some(Card::Frame(gap)),
                             selected: selected == Some(gap),
-                            tag: tags.get(gap).copied().flatten(),
+                            tag: tags.and_then(|sheet| sheet.tag(gap)),
                         };
                         let response = self.thumbnail(ui, &ctx, project, take, card, width);
                         slots.push(wave_slot(response.rect, gap, false));
-                        if card.first_hold {
-                            let (_, image) = split_ruler(response.rect);
+                        if card.first_hold || (gap == range.start && card.held) {
+                            let (_, image) =
+                                split_ruler(strip.rect(origin, Card::Frame(run.start + 1)));
                             hold_labels.push((image, run.len() - 1));
                         }
                         // A drag from the hold handle of a frame's last hold
@@ -755,6 +862,19 @@ impl AnimationTab {
                             }
                         });
                     }
+                    self.frames.retain_thumbnails(&thumbs);
+                    if range.end < len || (point == len && range.end == len) {
+                        let last = if point == len {
+                            Card::Live
+                        } else {
+                            Card::Frame(len - 1)
+                        };
+                        slots.push(wave_slot(
+                            strip.rect(origin, last),
+                            if point == len { len } else { len - 1 },
+                            point == len,
+                        ));
+                    }
                     // Labeled last, so the label of a frame's holds runs over
                     // all of them (AT22).
                     for (first, holds) in hold_labels.drain(..) {
@@ -811,7 +931,7 @@ impl AnimationTab {
             self.move_frame(project, take, from, gap, errors);
         }
         if let Some(gap) = capture_moved {
-            self.capture_at = (gap < frames.len()).then_some(gap);
+            self.capture_at = (gap < len).then_some(gap);
             self.view = View::Live;
             self.halt();
         }
@@ -834,7 +954,7 @@ impl AnimationTab {
             Some(MenuChoice::Hold(i)) => self.hold(project, take, i, errors),
             Some(MenuChoice::Remove(i)) => self.remove(project, take, i, errors),
             Some(MenuChoice::CaptureAfter(i)) => {
-                self.capture_at = (i + 1 < frames.len()).then_some(i + 1);
+                self.capture_at = (i + 1 < len).then_some(i + 1);
                 self.view = View::Live;
                 self.halt();
             }
@@ -884,19 +1004,6 @@ impl AnimationTab {
         }
     }
 
-    /// Scrolls the timeline to the card in the viewer, laid out as
-    /// `response`, if it is out of sight. While playing, the timeline moves
-    /// at once instead of gliding, so the playing frame stays put at the
-    /// edge it reached and the frames slide under it one at a time, rather
-    /// than each glide being cut short by the next frame.
-    fn scroll_to(&self, response: &egui::Response) {
-        if self.playback.as_ref().is_some_and(|p| p.started.is_some()) {
-            response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-        } else {
-            response.scroll_to_me(None);
-        }
-    }
-
     /// The live view card at the capture point (AT13).
     fn live_card(
         &mut self,
@@ -907,9 +1014,6 @@ impl AnimationTab {
         let size = Vec2::new(THUMB_SIZE.x + GAP_WIDTH * 2.0, CARD_HEIGHT);
         let (cell, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         response.dnd_set_drag_payload(LiveDrag);
-        if self.follow && current {
-            self.scroll_to(&response);
-        }
         if !ui.is_rect_visible(cell) {
             return response;
         }
@@ -960,9 +1064,6 @@ impl AnimationTab {
     ) -> egui::Response {
         let (cell, response) =
             ui.allocate_exact_size(Vec2::new(width, CARD_HEIGHT), Sense::click_and_drag());
-        if self.follow && card.current {
-            self.scroll_to(&response);
-        }
         if !ui.is_rect_visible(cell) {
             return response;
         }
@@ -1130,6 +1231,54 @@ mod tests {
     use eframe::egui::Modifiers;
 
     use super::*;
+
+    #[test]
+    fn viewport_work_is_bounded_and_the_live_card_replaces_one_gap() {
+        for point in [0, 1234, 100_000] {
+            let strip = Strip {
+                pitch: 44.,
+                point,
+                len: 100_000,
+            };
+            let live = strip.rect(Pos2::ZERO, Card::Live);
+            for x in [0., live.left(), 200_000., strip.gap(strip.len) - 800.] {
+                let range = strip.visible(x, x + 800.);
+                assert!(range.len() < 28);
+                if live.right() > x && live.left() < x + 800. {
+                    assert!(range.contains(&point));
+                }
+            }
+            if point > 0 {
+                assert_eq!(
+                    strip.rect(Pos2::ZERO, Card::Frame(point - 1)).right(),
+                    live.left()
+                );
+            }
+            if point < strip.len {
+                assert_eq!(
+                    strip.rect(Pos2::ZERO, Card::Frame(point)).left(),
+                    live.right()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_holds_are_split_at_the_capture_point() {
+        let frames = [1, 1, 2, 2, 2, 2, 3];
+        let runs = Runs {
+            version: None,
+            starts: vec![0, 2, 6, 7],
+        };
+        for point in 0..=frames.len() {
+            for i in 0..=frames.len() {
+                assert_eq!(
+                    runs.at(i, point),
+                    super::super::edit::run_at(&frames, i, point)
+                );
+            }
+        }
+    }
 
     #[test]
     fn waveform_is_taller_when_its_top_is_dragged_up() {

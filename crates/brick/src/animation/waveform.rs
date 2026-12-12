@@ -128,7 +128,9 @@ pub(super) fn waveform_strip(
         }
     }
     // What is still to come, fainter, so the animator sees it coming.
-    for index in 0..after {
+    let first = ((clip.left() - start) / pitch).floor() as usize;
+    let end = ((clip.right() - start) / pitch).ceil() as usize;
+    for index in first..after.min(end) {
         let l = start + index as f32 * pitch;
         draw(
             cell(l, l + pitch),

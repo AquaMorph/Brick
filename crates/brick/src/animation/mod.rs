@@ -233,6 +233,7 @@ pub struct AnimationTab {
     wave_height_drag: Option<u16>,
     /// A drag out of a frame's hold handle, adding holds (AT22).
     hold_drag: Option<HoldDrag>,
+    runs: timeline::Runs,
     /// The seconds a capture waits, picked in Settings (F26).
     capture_delay: u8,
     /// A capture waiting for its delay to run out (F26).
@@ -289,6 +290,7 @@ impl Default for AnimationTab {
             frame_width_drag: None,
             wave_height_drag: None,
             hold_drag: None,
+            runs: Default::default(),
             capture_delay: 0,
             countdown: None,
             xsheet_view: XSheetView::default(),
@@ -735,6 +737,7 @@ impl AnimationTab {
         self.capture_at = None;
         self.countdown = None;
         self.history = History::default();
+        self.runs = Default::default();
         self.xsheet_before = None;
         self.halt();
         self.frames = FrameCache::new(self.frames.play_side());
