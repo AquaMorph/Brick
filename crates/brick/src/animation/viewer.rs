@@ -33,16 +33,6 @@ fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
         .filter(move |i| *i < len)
 }
 
-/// What the frames kept decoded while nothing plays were last chosen for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DecodedFor {
-    /// The frame at this timeline position and those around it (AT9).
-    Around(usize),
-    /// The frames playback starts with from live view, from this timeline
-    /// position (AT6).
-    Start(usize),
-}
-
 /// The viewer, framed on every side but the bottom, where the transport bar
 /// sits against it.
 pub(super) fn viewer_frame() -> egui::Frame {
@@ -190,13 +180,7 @@ impl AnimationTab {
         preview: Preview,
     ) {
         let wanted: Vec<u32> = around(index, frames.len()).map(|i| frames[i]).collect();
-        self.decode_kept(
-            project,
-            take,
-            frames,
-            &wanted,
-            (DecodedFor::Around(index), preview),
-        );
+        self.decode_kept(project, take, frames, &wanted, preview);
     }
 
     /// Decodes the first frames playback would play from live view, so it
@@ -208,49 +192,41 @@ impl AnimationTab {
         let count = frames_to_start(project.frame_rate().fps());
         let wanted: Vec<u32> = frames[first..end].iter().take(count).copied().collect();
         let preview = self.preview();
-        self.decode_kept(
-            project,
-            take,
-            frames,
-            &wanted,
-            (DecodedFor::Start(first), preview),
-        );
+        self.decode_kept(project, take, frames, &wanted, preview);
     }
 
-    /// Decodes the frames `wanted`, the most urgent first, and once they
-    /// are chosen for something new, `decoded_for`, frees the others but the
-    /// onion skins and the frames the viewer still shows.
+    /// Compare the actual keys. A new capture can change the onion skins
+    /// without changing where playback starts.
     fn decode_kept(
         &mut self,
         project: &Project,
         take: TakeId,
         frames: &[u32],
         wanted: &[u32],
-        decoded_for: (DecodedFor, Preview),
+        preview: Preview,
     ) {
-        let preview = decoded_for.1;
         self.frames.request_all(wanted.iter().map(|number| {
             (
                 FrameKey::play(*number, preview),
                 project.frame_path(take, *number, preview),
             )
         }));
-        if self.decoded_for == Some(decoded_for) {
-            return;
-        }
-        self.decoded_for = Some(decoded_for);
         let keep: HashSet<FrameKey> = wanted
             .iter()
             .map(|n| FrameKey::play(*n, preview))
             .chain(
                 self.onion_skins(frames)
                     .iter()
+                    .filter(|_| self.overlay_on && self.overlay == super::Overlay::Onion)
                     .map(|n| FrameKey::play(*n, Preview::Low)),
             )
             .chain(self.viewed)
             .chain(self.black.and_then(|b| b.last))
             .collect();
-        self.frames.retain_playback(&keep);
+        if self.kept != keep {
+            self.frames.retain_playback(&keep);
+            self.kept = keep;
+        }
     }
 
     /// Draws a frame in `area` with the guides over it.
@@ -365,4 +341,42 @@ mod tests {
         assert!((14..14 + count).all(|i| asked(&tab, i)));
         assert!(!asked(&tab, 0));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn live_onion_skin_cache_tracks_the_capture_point() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project =
+        Project::create(&dir.path().join("Film"), "Film", Default::default()).unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    let mut tab = AnimationTab {
+        overlay_on: true,
+        overlay: super::Overlay::Onion,
+        onion_frames: 2,
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    tab.frames.receive(&ctx);
+    let frames: Vec<_> = (1..=200).collect();
+    let key = |n| FrameKey::play(n, Preview::Low);
+    for end in 1..=frames.len() {
+        tab.decode_start(&project, take, &frames[..end]);
+        tab.frames
+            .request(key(end as u32), std::path::PathBuf::new(), 0);
+        assert!(tab.kept.len() <= 8);
+        if end > 8 {
+            assert!(tab.frames.slot(&key(end as u32 - 2)).is_none());
+        }
+    }
+    tab.capture_at = Some(50);
+    tab.onion_frames = 1;
+    tab.decode_start(&project, take, &frames);
+    assert!(tab.frames.slot(&key(200)).is_none());
+    assert!(tab.kept.contains(&key(50)));
+    tab.overlay_on = false;
+    tab.decode_start(&project, take, &frames);
+    assert!(!tab.kept.contains(&key(50)));
 }

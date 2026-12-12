@@ -66,7 +66,7 @@ pub(super) struct Playback {
     /// How many frames are decoded before playback starts.
     start: usize,
     /// The playback position the frames decoded were last chosen for.
-    decoding_for: Option<usize>,
+    decoding_for: Option<(usize, bool)>,
 }
 
 impl Playback {
@@ -163,10 +163,10 @@ impl Playback {
     /// Decodes the frames ahead of the position `at`, nearest first, and
     /// frees the others, keeping the frame last shown.
     fn decode_ahead(&mut self, cache: &mut FrameCache, at: usize, looping: bool) {
-        if self.decoding_for == Some(at) {
+        if self.decoding_for == Some((at, looping)) {
             return;
         }
-        self.decoding_for = Some(at);
+        self.decoding_for = Some((at, looping));
         let window = self.window(at, looping);
         // The frames of the preview played before are let go once those
         // ahead are decoded in the new one.
@@ -315,7 +315,7 @@ impl AnimationTab {
             .map(|n| project.frame_path(take, *n, preview))
             .collect();
         let fps = project.frame_rate().fps();
-        self.decoded_for = None;
+        self.kept.clear();
         let mut playback = Playback::new(frames, paths, first, preview, end, fps);
         playback.decode_ahead(&mut self.frames, 0, self.looping);
         self.playback = Some(playback);
@@ -563,6 +563,26 @@ mod tests {
         // Until the user does something else.
         tab.halt();
         assert_eq!(tab.shown(None, 6), Shown::Frame(2));
+    }
+
+    #[test]
+    fn switching_loop_while_buffering_schedules_the_wrapped_frames() {
+        let mut cache = FrameCache::default();
+        cache.receive(&egui::Context::default());
+        let mut playback = playing((1..=36).collect(), 0, End::Nothing, None);
+        playback.at = 34;
+        playback.shown = Some(33);
+        for looping in [false, true, false, true] {
+            playback.decode_ahead(&mut cache, 34, looping);
+            let window = playback.window(34, looping);
+            assert_eq!(window.len(), if looping { 24 } else { 2 });
+            assert!(
+                window
+                    .iter()
+                    .all(|i| cache.slot(&playback.key(*i)).is_some())
+            );
+            assert_eq!(cache.slot(&playback.key(0)).is_some(), looping);
+        }
     }
 
     #[test]

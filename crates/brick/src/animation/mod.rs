@@ -42,7 +42,6 @@ use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
-use viewer::DecodedFor;
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
 use waveform::{WAVE_GAP, wave_open};
@@ -220,7 +219,7 @@ pub struct AnimationTab {
     viewed: Option<FrameKey>,
     /// What the frames kept decoded while nothing plays were last chosen
     /// for, and from which preview (AT6, AT9).
-    decoded_for: Option<(DecodedFor, Preview)>,
+    kept: std::collections::HashSet<FrameKey>,
     commands: Vec<Command>,
     /// When the shortcut that removes the previous frame was last pressed,
     /// in egui's input time, waiting for the second press (AT39).
@@ -283,7 +282,7 @@ impl Default for AnimationTab {
             playback: None,
             frames: FrameCache::default(),
             viewed: None,
-            decoded_for: None,
+            kept: Default::default(),
             commands: Vec::new(),
             remove_tap: None,
             follow: false,
@@ -740,7 +739,7 @@ impl AnimationTab {
         self.halt();
         self.frames = FrameCache::new(self.frames.play_side());
         self.viewed = None;
-        self.decoded_for = None;
+        self.kept.clear();
         self.reset_xsheet();
         self.drawing.reset();
         // Open on the capture point, where animating carries on.
