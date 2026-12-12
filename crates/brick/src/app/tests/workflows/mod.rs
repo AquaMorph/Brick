@@ -1,0 +1,296 @@
+//! Drive real window passes, without a display, audio output or user settings.
+use super::*;
+use crate::camera::{self, Camera};
+use crate::project::TakeId;
+use crate::sound_effects::SoundSettings;
+use crate::ui_test;
+use egui::{Event, Key, Modifiers};
+
+mod tabs;
+
+struct TestApp {
+    app: BrickApp,
+    frame: eframe::Frame,
+    drawn: Vec<ui_test::Drawn>,
+    inputs: Vec<(egui::accesskit::Role, egui::Pos2)>,
+    take: TakeId,
+    // Dropped after the project and its workers.
+    dir: tempfile::TempDir,
+}
+
+impl TestApp {
+    fn new() -> Self {
+        Self::with_camera(STILL, Box::new(StillPort))
+    }
+
+    fn with_camera(id: &str, backend: Box<dyn camera::Backend>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::create(
+            &dir.path().join("Film"),
+            "Film",
+            project::FrameRate::default(),
+        )
+        .unwrap();
+        let scene = project.add_scene("Opening").unwrap();
+        let shot = project.add_shot(scene, "Wide").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        project.set_chosen_take(shot, Some(take.take)).unwrap();
+        let ctx = egui::Context::default();
+        crate::install(&ctx);
+        ctx.enable_accesskit();
+        let mut settings = Settings::unsaved();
+        settings
+            .set_sounds(SoundSettings {
+                enabled: false,
+                ..Default::default()
+            })
+            .unwrap();
+        settings.set_keep_awake(false).unwrap();
+        settings.set_scrub_audio(false).unwrap();
+        let cameras = Cameras::with_backends(&ctx, Some(id.into()), vec![backend]);
+        let mut app = BrickApp::with(&ctx, settings, cameras);
+        app.set_project(project);
+        let mut this = Self {
+            app,
+            frame: eframe::Frame::_new_kittest(),
+            drawn: vec![],
+            inputs: vec![],
+            take,
+            dir,
+        };
+        this.tab(Tab::Animation);
+        this.until("live view", |a| a.cameras.live_frame().is_some());
+        this
+    }
+
+    fn project(&self) -> &Project {
+        self.app.project.as_ref().unwrap()
+    }
+
+    fn edit(&mut self) -> &mut Project {
+        self.app.project.as_mut().unwrap()
+    }
+
+    fn frames(&self) -> &[u32] {
+        self.project().take(self.take).unwrap().frames()
+    }
+
+    fn original(&self, n: u32) -> Vec<u8> {
+        fs::read(self.project().full_path(self.take, n).unwrap()).unwrap()
+    }
+
+    fn step(&mut self, events: Vec<Event>) {
+        let ctx = self.app.ctx.clone();
+        let viewport = egui::ViewportInfo {
+            native_pixels_per_point: Some(1.0),
+            focused: Some(true),
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 1300.0),
+            )),
+            viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            eframe::App::ui(&mut self.app, ui, &mut self.frame)
+        });
+        self.drawn = ui_test::drawn(&ctx, &output);
+        output.textures_delta.clear();
+        self.inputs.clear();
+        use egui::accesskit::Role;
+        for (_, node) in &output.platform_output.accesskit_update.unwrap().nodes {
+            if matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
+                && let Some(rect) = node.bounds()
+            {
+                self.inputs.push((
+                    node.role(),
+                    egui::pos2(
+                        (rect.x0 + rect.x1) as f32 * 0.5,
+                        (rect.y0 + rect.y1) as f32 * 0.5,
+                    ) / ctx.pixels_per_point(),
+                ));
+            }
+        }
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&BrickApp) -> bool) {
+        let start = Instant::now();
+        while !done(&self.app) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waiting for {what}, errors: {:?}",
+                self.app.errors
+            );
+            self.step(vec![]);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn ok(&self) {
+        assert!(self.app.errors.is_empty(), "{:?}", self.app.errors);
+    }
+
+    fn file(&mut self, action: FileAction) {
+        self.app.file_action(&self.app.ctx.clone(), action);
+    }
+
+    fn tab(&mut self, tab: Tab) {
+        self.file(FileAction::Tab(tab));
+        assert_eq!(self.app.tab, tab);
+        self.step(vec![]);
+        self.step(vec![]);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers, pressed: bool) {
+        self.step(vec![Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        }]);
+    }
+
+    fn press(&mut self, key: Key) {
+        self.shortcut(key, Modifiers::NONE);
+    }
+
+    fn shortcut(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.key(key, modifiers, pressed);
+        }
+    }
+
+    fn button(&self, name: &str) -> &ui_test::Drawn {
+        // The Export tab and its start button share their label.
+        self.drawn
+            .iter()
+            .filter(|w| w.name == name)
+            .max_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {name:?} among {:?}",
+                    self.drawn.iter().map(|w| &w.name).collect::<Vec<_>>()
+                )
+            })
+    }
+
+    fn row(&mut self, label: &str) {
+        let row = self
+            .drawn
+            .iter()
+            .find(|w| w.name.trim_start().starts_with(label))
+            .unwrap_or_else(|| panic!("missing {label:?}"));
+        self.click_at(row.rect.center());
+    }
+
+    fn visible(&self, name: &str) -> bool {
+        self.drawn.iter().any(|w| w.name == name)
+    }
+
+    fn click(&mut self, name: &str) {
+        self.step(vec![]);
+        let widget = self.button(name);
+        self.click_at(widget.rect.center());
+    }
+
+    fn type_in(&mut self, role: egui::accesskit::Role, text: String) {
+        let fields: Vec<_> = self.inputs.iter().filter(|(r, _)| *r == role).collect();
+        assert_eq!(fields.len(), 1, "expected one {role:?}: {:?}", self.inputs);
+        self.click_at(fields[0].1);
+        assert!(self.app.ctx.text_edit_focused());
+        self.shortcut(Key::A, Modifiers::COMMAND);
+        self.step(vec![Event::Text(text)]);
+    }
+
+    fn click_at(&mut self, point: egui::Pos2) {
+        for events in ui_test::click(point) {
+            self.step(events);
+        }
+        self.step(vec![Event::PointerGone]);
+    }
+
+    fn capture(&mut self) {
+        let take = self.project().active().unwrap();
+        let count = self.project().take(take).unwrap().frames().len();
+        self.press(Key::Enter);
+        self.until("frame saved", |a| {
+            a.project
+                .as_ref()
+                .unwrap()
+                .take(take)
+                .unwrap()
+                .frames()
+                .len()
+                > count
+        });
+        self.ok();
+        assert_eq!(self.project().take(take).unwrap().frames().len(), count + 1);
+    }
+
+    fn reopen(&mut self) {
+        let path = self.project().root().to_owned();
+        self.file(FileAction::Close);
+        assert!(self.app.project.is_none());
+        self.file(FileAction::OpenRecent(path));
+        self.ok();
+        assert!(self.app.project.is_some());
+    }
+}
+
+#[test]
+fn switching_takes_keeps_captures_separate() {
+    let mut t = TestApp::new();
+    t.capture();
+    let shot = t.take.shot_id();
+    let second = t.edit().add_take(shot).unwrap();
+    t.edit().set_active(Some(second)).unwrap();
+    t.step(vec![]);
+    t.capture();
+    t.capture();
+    t.reopen();
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(t.project().take(second).unwrap().frames(), [1, 2]);
+}
+
+#[test]
+fn undo_and_redo_survive_a_round_trip_to_disk() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    let original = t.original(2);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1]);
+    t.shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    t.reopen();
+    assert_eq!(t.frames(), [1, 2]);
+    assert_eq!(t.original(2), original);
+}
+
+#[test]
+fn a_new_project_does_not_inherit_undo_history() {
+    let mut t = TestApp::new();
+    t.capture();
+    let other = t.dir.path().join("Other");
+    let mut project = Project::create(&other, "Other", project::FrameRate::default()).unwrap();
+    let scene = project.add_scene("Opening").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    project
+        .add_frame_now(take, 0, &Still.capture().unwrap(), None)
+        .unwrap();
+    drop(project);
+    t.file(FileAction::OpenRecent(other.clone()));
+    assert_eq!(t.project().root(), other);
+    t.tab(Tab::Animation);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    t.ok();
+    assert_eq!(t.project().take(take).unwrap().frames(), [1]);
+}

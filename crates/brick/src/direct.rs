@@ -1541,6 +1541,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reviewing_a_script_keeps_footage_on_cancel_and_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Film");
+        let mut project =
+            Project::create(&root, "Film", crate::project::FrameRate::default()).unwrap();
+        let scene = project.add_scene("Opening").unwrap();
+        let shot = project.add_shot(scene, "Wide").unwrap();
+        let take = project.add_take(shot).unwrap();
+        project.set_active(Some(take)).unwrap();
+        let capture = crate::camera::Capture::from_rgba(16, 16, vec![128; 16 * 16 * 4]).unwrap();
+        project.add_frame_now(take, 0, &capture, None).unwrap();
+        let path = dir.path().join("film.fountain");
+        let script = b"EXT. GARDEN - DAY\n\nA bird lands.\n";
+        std::fs::write(&path, script).unwrap();
+        let ctx = egui::Context::default();
+        let mut tab = DirectTab::default();
+        let mut errors = vec![];
+        for confirm in [false, true] {
+            tab.read_script(path.clone());
+            let start = std::time::Instant::now();
+            while matches!(tab.import, Some(Import::Reading { .. })) {
+                tab.poll_import(&ctx, &project, &mut errors);
+                assert!(start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(
+                matches!(tab.import, Some(Import::Review { .. })),
+                "{errors:?}"
+            );
+            let action = if confirm {
+                Action::ApplyImport
+            } else {
+                Action::CancelImport
+            };
+            tab.apply(&ctx, action, &mut project, &mut errors);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(tab.import.is_none());
+            assert_eq!(project.scenes().len(), if confirm { 2 } else { 1 });
+            assert_eq!(project.has_script("film.fountain", script), confirm);
+            let active = project.active().unwrap();
+            assert_eq!(project.shot(active.shot_id()).unwrap().name(), "Wide");
+            assert_eq!(
+                std::fs::read(project.full_path(active, 1).unwrap()).unwrap(),
+                capture.full.data
+            );
+        }
+    }
+
+    #[test]
     fn edits_are_saved_to_what_is_selected() {
         let dir = tempfile::tempdir().unwrap();
         let mut project = Project::create(

@@ -10,6 +10,8 @@ pub struct Drawn {
     pub rect: Rect,
     /// Whether it is on, for a toggle or one of a set of choices.
     pub on: Option<bool>,
+    #[cfg(test)]
+    pub disabled: bool,
 }
 
 /// Every named widget `output` drew. `ctx` must have had AccessKit turned on
@@ -29,6 +31,8 @@ pub fn drawn(ctx: &egui::Context, output: &egui::FullOutput) -> Vec<Drawn> {
                 name: node.label()?.to_owned(),
                 rect: Rect::from_min_max(point(bounds.x0, bounds.y0), point(bounds.x1, bounds.y1)),
                 on: node.toggled().map(|on| on == accesskit::Toggled::True),
+                #[cfg(test)]
+                disabled: node.is_disabled(),
             })
         })
         .collect()
