@@ -26,6 +26,18 @@ Brick sends DMX by Art-Net, sACN, or an ENTTEC DMX USB Pro or compatible interfa
 
 Pick a light from the list Brick reads from your server, with a search for servers with many lights, or type its entity ID, such as `light.key_light`. Brick reads whether it dims and which colors it takes from the server. A color temperature the light can't show is mixed from red, green, and blue where it can.
 
+## Solo, mute, and lock
+
+Each light has three buttons below its name. Click a button again to turn it off.
+
+- **Mute** (eye) turns the light off in the preview, even if it's soloed. A crossed-out eye means the light is muted.
+- **Solo** (film light) shows just that light on the set. Solo several lights to see them together.
+- **Lock** (padlock) protects the light and its keys from edits. You can still scrub through the shot to inspect the light. Bulk selections and paste skip locked lanes. If Undo or Redo would change a locked lane, unlock it first.
+
+Solo and Mute work while **Lights follow** is on. They leave the keys intact, and Animation uses the shot's full lighting for capture. A light set to be left alone needs a key or a default look before you can solo or mute it.
+
+All three buttons reset when you load another shot in Lighting or reopen the project.
+
 ## Keys
 
 A **key** sets how a light looks from its frame on: its intensity, and its color or white. Between two keys, the light fades from one to the next.

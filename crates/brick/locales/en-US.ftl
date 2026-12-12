@@ -1067,6 +1067,17 @@ lighting-ruler-hint = Click or drag to move the playhead
 lighting-lane-hint = Click to select the light and move the playhead here. Double click to add a key here. Drag to select the keys in a box, with Shift or Ctrl held to add them to the selection. Right click for more
 lighting-lane-rest = No keys: as the light is without keys
 lighting-lane-left = No keys: left as it is
+lighting-mute = Mute
+lighting-solo = Solo
+lighting-lock = Lock
+lighting-unmute-hint = Unmute this light in the preview
+lighting-unlock-hint = Unlock this light and its keys for editing
+lighting-solo-hint = Solo — preview only soloed lights while Lights follow is on
+lighting-mute-hint = Mute — turn this light off in the preview, even when soloed
+lighting-lock-hint = Lock — protect this light and its keys from edits in this shot
+lighting-locked = This light is locked. Click the padlock in its header to unlock it.
+lighting-uncontrolled = Add a key or set a default look to preview this light
+lighting-preview-off = Off in preview
 lighting-header-hint = Click to select the light. Double click to select all its keys
 lighting-key-tooltip = Frame { $frame }: { $look } · { $fade }
     Click to select it, with Shift or Ctrl held to add it to the selection. Drag to move the selected keys along their lanes or up and down to change their intensity, with Shift held to do only one. Right click for its fade and more

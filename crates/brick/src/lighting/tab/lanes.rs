@@ -252,19 +252,21 @@ impl LightingTab {
             );
         }
 
+        let locked = self.locked.contains(&light.id);
         let modifiers = ui.input(|i| i.modifiers);
         let adding = modifiers.shift || modifiers.command;
         if background.clicked()
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.selected = Some(light.id);
-            if !adding {
+            if !adding || locked {
                 self.deselect_keys();
             }
             self.timeline.playing = None;
             self.timeline.playhead = index_at(pointer.x);
         }
-        if background.double_clicked()
+        if !locked
+            && background.double_clicked()
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.timeline.playhead = index_at(pointer.x);
@@ -282,17 +284,24 @@ impl LightingTab {
                 },
             });
         }
-        if background.secondary_clicked()
+        if !locked
+            && background.secondary_clicked()
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.selected = Some(light.id);
             self.timeline.playing = None;
             self.timeline.playhead = index_at(pointer.x);
         }
-        background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
+        if !locked {
+            background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
+        }
         background
             .on_hover_cursor(egui::CursorIcon::Default)
-            .on_hover_text(t!("lighting-lane-hint"));
+            .on_hover_text(if locked {
+                t!("lighting-locked")
+            } else {
+                t!("lighting-lane-hint")
+            });
 
         // The keys in view, over the band.
         let reach = KEY_SIZE * 2.0;
@@ -304,6 +313,10 @@ impl LightingTab {
         for key in keys {
             let center = Pos2::new(key_x(key.frame), y(key.look.intensity));
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
+                continue;
+            }
+            if locked {
+                paint_key(&painter, center, key.fade, theme::text_dim(), false);
                 continue;
             }
             let key_id = (light.id, key.frame);
@@ -689,35 +702,48 @@ impl LightingTab {
             }
             // Its look at the playhead.
             let look = lighting.look(light.id, frame).or(light.rest);
-            let swatch_center = Pos2::new(row.right() - 22.0, row.center().y);
-            paint_swatch(painter, swatch_center, 9.0, look.as_ref());
-            let text_right = swatch_center.x - 16.0;
-            let name_left = row.left() + 12.0;
-            let summary = look
-                .as_ref()
-                .map_or_else(|| output_short(light), look_summary);
-            for (text, y, size, color) in [
-                (
-                    light.name.clone(),
-                    row.center().y - 10.0,
-                    12.5,
-                    theme::text(),
-                ),
-                (summary, row.center().y + 10.0, 11.0, theme::text_dim()),
-            ] {
+            let name_y = row.top() + lane_timeline::HEADER_NAME_Y;
+            let swatch = Pos2::new(row.right() - 16.0, name_y);
+            paint_swatch(painter, swatch, 7.0, look.as_ref());
+            let off = self.follow && look.is_some() && self.silenced(light.id);
+            let name_color = if off {
+                theme::text_dim()
+            } else {
+                theme::text()
+            };
+            let summary = if off {
+                t!("lighting-preview-off")
+            } else {
+                look.as_ref()
+                    .map_or_else(|| output_short(light), look_summary)
+            };
+            let lock = lane_timeline::header_button(row, 2);
+            let label = |text, size, color, width| {
                 let mut job = egui::text::LayoutJob::simple_singleline(
                     text,
                     FontId::proportional(size),
                     color,
                 );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(text_right - name_left);
-                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                painter.galley(
-                    Pos2::new(name_left, y - galley.size().y / 2.0),
-                    galley,
-                    color,
-                );
-            }
+                job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
+            };
+            let left = row.left() + 12.0;
+            let name = label(light.name.clone(), 12.5, name_color, swatch.x - 14.0 - left);
+            painter.galley(
+                Pos2::new(left, name_y - name.size().y / 2.0),
+                name,
+                name_color,
+            );
+            let right = row.right() - 8.0;
+            let value = label(summary, 11.0, theme::text_dim(), right - lock.right() - 4.0);
+            painter.galley(
+                Pos2::new(
+                    right - value.size().x,
+                    lock.center().y - value.size().y / 2.0,
+                ),
+                value,
+                theme::text_dim(),
+            );
             response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
@@ -725,6 +751,16 @@ impl LightingTab {
                     output_summary(light),
                     t!("lighting-header-hint")
                 ));
+            let mut controls = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("lighting_controls", light.id))
+                    .max_rect(row),
+            );
+            controls.shrink_clip_rect(Rect::from_min_max(
+                Pos2::new(row.left(), ruler.bottom()),
+                row.max,
+            ));
+            self.lane_controls(&mut controls, light, look.is_some());
             // Its bottom edge resizes every lane, back to the default on a
             // double click (LT8).
             let edge = Rect::from_x_y_ranges(
@@ -776,6 +812,49 @@ impl LightingTab {
             ruler.top()..=top,
             Stroke::new(1.0, theme::border()),
         );
+    }
+
+    fn lane_controls(&mut self, ui: &mut egui::Ui, light: &Light, controlled: bool) {
+        let id = light.id;
+        let row = ui.max_rect();
+        let button = |ui: &mut egui::Ui, index, icon, active, name: String, hint: String| {
+            let tool = ToolButton::icon(icon, format!("{} · {name}", light.name)).toggle(active);
+            ui.place(lane_timeline::header_button(row, index), tool)
+                .on_hover_text(hint)
+                .on_disabled_hover_text(t!("lighting-uncontrolled"))
+                .clicked()
+        };
+        ui.add_enabled_ui(controlled, |ui| {
+            let muted = self.muted.contains(&id);
+            let (icon, hint) = if muted {
+                (Icon::EyeClosed, t!("lighting-unmute-hint"))
+            } else {
+                (Icon::Eye, t!("lighting-mute-hint"))
+            };
+            if button(ui, 0, icon, muted, t!("lighting-mute"), hint) && !self.muted.remove(&id) {
+                self.muted.insert(id);
+            }
+            if button(
+                ui,
+                1,
+                Icon::FilmLight,
+                self.solo.contains(&id),
+                t!("lighting-solo"),
+                t!("lighting-solo-hint"),
+            ) && !self.solo.remove(&id)
+            {
+                self.solo.insert(id);
+            }
+        });
+        let locked = self.locked.contains(&id);
+        let (icon, hint) = if locked {
+            (Icon::Locked, t!("lighting-unlock-hint"))
+        } else {
+            (Icon::Unlocked, t!("lighting-lock-hint"))
+        };
+        if button(ui, 2, icon, locked, t!("lighting-lock"), hint) {
+            self.toggle_lock(id);
+        }
     }
 }
 /// A key's mark on its lane, its shape saying how it fades to the next, as

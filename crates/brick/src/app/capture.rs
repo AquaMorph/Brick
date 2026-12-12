@@ -176,10 +176,7 @@ impl BrickApp {
             return;
         }
         let looks = match self.tab {
-            Tab::Lighting => self
-                .lighting
-                .followed()
-                .map(|(frame, keys)| lighting::looks(project, keys, frame)),
+            Tab::Lighting => self.lighting.preview_looks(project),
             Tab::Animation => project.active().and_then(|take| {
                 let shot = project.shot(take.shot_id())?;
                 let index = self.animation.capture_index(project)?;

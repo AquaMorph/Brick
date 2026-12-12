@@ -22,6 +22,20 @@ use crate::theme;
 /// frames and the playhead's frame in its lower half.
 pub const RULER_HEIGHT: f32 = 34.0;
 
+/// The lane's name sits above a row of icon buttons and the current
+/// volume or light setting, even when the lane is stretched taller.
+pub const HEADER_NAME_Y: f32 = 14.0;
+
+pub fn header_button(row: Rect, index: usize) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(
+            row.left() + 8.0 + index as f32 * (BUTTON_HEIGHT + 2.0),
+            row.top() + 26.0,
+        ),
+        Vec2::splat(BUTTON_HEIGHT),
+    )
+}
+
 /// The points a frame can take on the timeline, and the default.
 pub const ZOOMS: RangeInclusive<f32> = 2.0..=48.0;
 pub const DEFAULT_ZOOM: f32 = 12.0;

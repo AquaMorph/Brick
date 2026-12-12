@@ -99,6 +99,9 @@ pub enum Icon {
     Eye,
     /// An eye struck through, for what is hidden.
     EyeClosed,
+    /// The padlock on a light's lane (LT16).
+    Locked,
+    Unlocked,
     /// A target, for a point of the picture a drawing follows (AT35).
     Target,
     /// A cross, to remove something.
@@ -543,6 +546,22 @@ impl Icon {
                 if self == Icon::EyeClosed {
                     painter.line_segment([p(-0.38, 0.38), p(0.38, -0.38)], stroke);
                 }
+            }
+            Icon::Locked | Icon::Unlocked => {
+                let body = Rect::from_min_max(p(-0.32, -0.06), p(0.32, 0.42));
+                painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Middle);
+                painter.circle_filled(p(0.0, 0.18), side * 0.07, color);
+                // The open shackle swings out to the right.
+                let x = if self == Icon::Locked { 0.0 } else { 0.27 };
+                let mut shackle = vec![p(x - 0.18, -0.06)];
+                for i in 0..=12 {
+                    let angle = PI * i as f32 / 12.0;
+                    shackle.push(p(x - angle.cos() * 0.18, -0.24 - angle.sin() * 0.18));
+                }
+                if self == Icon::Locked {
+                    shackle.push(p(0.18, -0.06));
+                }
+                painter.add(Shape::line(shackle, stroke));
             }
             Icon::Target => {
                 let thin = Stroke::new(stroke.width * 0.8, color);

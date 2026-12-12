@@ -131,7 +131,9 @@ impl LightingTab {
             Command::LightingPreviousKey => return self.go_to_key(lighting, false),
             Command::LightingNextKey => return self.go_to_key(lighting, true),
             Command::LightingAddKey => {
-                if let Some(light) = self.selected.and_then(|id| project.light(id)) {
+                if let Some(light) = self.selected.and_then(|id| project.light(id))
+                    && !self.locked.contains(&light.id)
+                {
                     changes.push(self.new_key(light, lighting));
                 }
                 return;
@@ -176,6 +178,7 @@ impl LightingTab {
         };
         self.timeline.go_to(to as usize - 1);
         if let Some(light) = self.selected
+            && !self.locked.contains(&light)
             && lighting.key(light, to).is_some()
         {
             self.select_only(light, to);
@@ -250,6 +253,9 @@ impl LightingTab {
             let Some(light) = onto.or_else(|| project.light(track.light)) else {
                 continue;
             };
+            if self.locked.contains(&light.id) {
+                continue;
+            }
             let abilities = light.abilities();
             for key in &track.keys {
                 let Some(frame) = key

@@ -47,8 +47,8 @@ use super::look::{
 };
 
 /// The heights a light's lane can take, room for its header's name and
-/// look at the least (LT8).
-pub const LANE_HEIGHTS: RangeInclusive<u16> = 48..=200;
+/// buttons at the least (LT8, LT16).
+pub const LANE_HEIGHTS: RangeInclusive<u16> = 56..=200;
 
 /// Height of the edge at the bottom of a light's header that is dragged to
 /// resize the lanes (LT8).
@@ -59,7 +59,7 @@ const LANE_GAP: f32 = 6.0;
 
 /// Width of the column at the left of the timeline, with each light's name
 /// and look at the playhead, pinned as the lanes scroll across.
-const HEADER_WIDTH: f32 = 196.0;
+const HEADER_WIDTH: f32 = 204.0;
 
 /// The widths the details at the right can take (LT8).
 pub const DETAILS_WIDTHS: RangeInclusive<u16> = 300..=720;
@@ -82,7 +82,7 @@ impl Default for Remembered {
     fn default() -> Self {
         Self {
             details_width: 340,
-            lane_height: 64,
+            lane_height: 58,
             follow: true,
             presets_shown: true,
         }
@@ -233,6 +233,10 @@ pub struct LightingTab {
     key: Option<u32>,
     /// Every key selected, of any light (LT13).
     picked: BTreeSet<KeyId>,
+    /// Temporary lane controls for the current shot (LT16).
+    solo: BTreeSet<u32>,
+    muted: BTreeSet<u32>,
+    locked: BTreeSet<u32>,
     /// The height of the lanes, as remembered or being dragged to.
     lane_height: f32,
     /// The height the lanes are being dragged to, until let go (LT8).
@@ -272,6 +276,9 @@ impl Default for LightingTab {
             selected: None,
             key: None,
             picked: BTreeSet::new(),
+            solo: BTreeSet::new(),
+            muted: BTreeSet::new(),
+            locked: BTreeSet::new(),
             lane_height: f32::from(Remembered::default().lane_height),
             resizing: None,
             drag: None,
@@ -342,12 +349,40 @@ impl LightingTab {
 
     /// The frame, one based, and the keys the lights follow, while they
     /// follow the playhead (LT8).
-    pub fn followed(&self) -> Option<(u32, &ShotLighting)> {
+    fn followed(&self) -> Option<(u32, &ShotLighting)> {
         if !self.follow {
             return None;
         }
         let frame = u32::try_from(self.timeline.playhead + 1).unwrap_or(u32::MAX);
         Some((frame, self.shown.as_ref()?))
+    }
+
+    /// Only the Lighting preview is isolated. Animation uses the shot's
+    /// original looks, and lights left alone still receive no command.
+    pub fn preview_looks(&self, project: &Project) -> Option<Vec<(u32, Option<Look>)>> {
+        let (frame, lighting) = self.followed()?;
+        let mut looks = super::looks(project, lighting, frame);
+        for (id, look) in &mut looks {
+            if self.silenced(*id)
+                && let Some(look) = look
+            {
+                look.intensity = 0.0;
+            }
+        }
+        Some(looks)
+    }
+
+    fn silenced(&self, id: u32) -> bool {
+        self.muted.contains(&id) || (!self.solo.is_empty() && !self.solo.contains(&id))
+    }
+
+    fn toggle_lock(&mut self, id: u32) {
+        if !self.locked.remove(&id) {
+            self.locked.insert(id);
+            self.held.retain(|held| held.light != id);
+            let picked = std::mem::take(&mut self.picked);
+            self.select_keys(picked);
+        }
     }
 
     /// Selects one key alone, and its light.
@@ -392,7 +427,10 @@ impl LightingTab {
     /// Selects `picked`, the key whose details show kept where it is one
     /// of them, or else the first of them.
     fn select_keys(&mut self, picked: BTreeSet<KeyId>) {
-        self.picked = picked;
+        self.picked = picked
+            .into_iter()
+            .filter(|(id, _)| !self.locked.contains(id))
+            .collect();
         let shown = self.selected.zip(self.key);
         if shown.is_none_or(|shown| !self.picked.contains(&shown)) {
             self.key = None;
@@ -458,6 +496,7 @@ impl LightingTab {
             return self.picked_keys(lighting);
         }
         self.shown_gap(lighting)
+            .filter(|gap| !self.locked.contains(&gap.light))
             .map(|gap| (gap.light, gap.from))
             .into_iter()
             .collect()
@@ -632,6 +671,16 @@ impl LightingTab {
             .shot(id)
             .map(|s| s.lighting().clone())
             .unwrap_or_default();
+        // Removing a soloed light or its last look must not black out
+        // the rest of the set.
+        let controlled = |id: &u32| {
+            project
+                .light(*id)
+                .is_some_and(|light| light.rest.is_some() || !current.keys(*id).is_empty())
+        };
+        self.solo.retain(controlled);
+        self.muted.retain(controlled);
+        self.locked.retain(|id| project.light(*id).is_some());
         self.shown = Some(self.holding(&current));
     }
 
@@ -650,16 +699,21 @@ impl LightingTab {
         for change in changes {
             match change {
                 Change::Key { light, from, key } => {
-                    if put_key(&mut lighting, light, from, key) {
+                    if !self.locked.contains(&light) && put_key(&mut lighting, light, from, key) {
                         self.select_only(light, key.frame);
                         keyed = true;
                     }
                 }
                 Change::Keys { remove, put } => {
                     for (light, frame) in remove {
-                        keyed |= lighting.remove_key(light, frame).is_some();
+                        if !self.locked.contains(&light) {
+                            keyed |= lighting.remove_key(light, frame).is_some();
+                        }
                     }
                     for (light, key) in put {
+                        if self.locked.contains(&light) {
+                            continue;
+                        }
                         lighting.set_key(light, key);
                         keyed = true;
                     }
@@ -752,8 +806,25 @@ impl LightingTab {
         }
     }
 
+    /// Keep a multi-light edit atomic until every affected lane is unlocked.
+    fn can_step(&self, forward: bool) -> bool {
+        let stack = if forward {
+            &self.history.redo
+        } else {
+            &self.history.undo
+        };
+        stack.last().is_some_and(|edit| {
+            self.locked
+                .iter()
+                .all(|&id| edit.before.keys(id) == edit.after.keys(id))
+        })
+    }
+
     /// Undoes, or redoes when `forward`, one change to the keys (LT10).
     fn step(&mut self, project: &mut Project, id: ShotId, forward: bool, errors: &mut Vec<String>) {
+        if !self.can_step(forward) {
+            return;
+        }
         let edit = if forward {
             self.history.redo.pop()
         } else {
@@ -854,11 +925,15 @@ impl LightingTab {
             );
             if ui
                 .add_enabled(
-                    light.is_some(),
+                    light.is_some_and(|l| !self.locked.contains(&l.id)),
                     ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key")),
                 )
                 .on_hover_text(hint)
-                .on_disabled_hover_text(t!("lighting-add-key-disabled"))
+                .on_disabled_hover_text(if light.is_some() {
+                    t!("lighting-locked")
+                } else {
+                    t!("lighting-add-key-disabled")
+                })
                 .clicked()
                 && let Some(light) = light
             {
@@ -903,8 +978,8 @@ impl LightingTab {
             playhead,
             span.end(),
             |tab, ui| {
-                let undo = (Command::LightingUndo, !tab.history.undo.is_empty());
-                let redo = (Command::LightingRedo, !tab.history.redo.is_empty());
+                let undo = (Command::LightingUndo, tab.can_step(false));
+                let redo = (Command::LightingRedo, tab.can_step(true));
                 tab.commands.extend(history_buttons(ui, undo, redo));
                 ui.add_space(12.0);
                 let hint = if remembered.follow {

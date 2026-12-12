@@ -437,7 +437,7 @@ impl AudioTab {
         };
         // Its kind and name on the upper row, cut short to fit.
         // The reference video is marked as one; an audio file needs no mark.
-        let name_y = row.top() + 14.0;
+        let name_y = row.top() + lane_timeline::HEADER_NAME_Y;
         let mut name_left = row.left() + 12.0;
         if let Some(icon) = icon {
             let icon_rect =
@@ -456,8 +456,8 @@ impl AudioTab {
         );
         // Its volume, beside the buttons, which stay under its name however
         // tall the lane is.
-        let buttons_top = row.top() + 26.0;
-        let lower = buttons_top + BUTTON_HEIGHT / 2.0;
+        let mute_rect = lane_timeline::header_button(row, 0);
+        let lower = mute_rect.center().y;
         if !buttons {
             painter.text(
                 Pos2::new(row.right() - 10.0, lower),
@@ -502,19 +502,13 @@ impl AudioTab {
         if !buttons {
             return;
         }
-        let at = |n: f32| {
-            Rect::from_min_size(
-                Pos2::new(row.left() + 8.0 + n * (BUTTON_HEIGHT + 2.0), buttons_top),
-                Vec2::splat(BUTTON_HEIGHT),
-            )
-        };
         let (mute_icon, mute_hint) = if heard {
             (Icon::Speaker, t!("audio-mute-hint"))
         } else {
             (Icon::Muted, t!("audio-unmute-hint"))
         };
         let mute = ToolButton::icon(mute_icon, t!("audio-mute")).toggle(!heard);
-        if ui.put(at(0.0), mute).on_hover_text(mute_hint).clicked() {
+        if ui.put(mute_rect, mute).on_hover_text(mute_hint).clicked() {
             match item {
                 Item::Reference => {
                     if let Some(reference) = audio.reference.clone() {
@@ -575,7 +569,7 @@ impl AudioTab {
         }
         let solo = ToolButton::icon(Icon::Headphones, t!("audio-solo")).toggle(soloed);
         if ui
-            .put(at(1.0), solo)
+            .put(lane_timeline::header_button(row, 1), solo)
             .on_hover_text(t!("audio-solo-hint"))
             .clicked()
         {

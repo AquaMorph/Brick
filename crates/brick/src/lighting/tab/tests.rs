@@ -484,3 +484,148 @@ fn the_lights_follow_only_while_asked() {
     tab.follow = false;
     assert!(tab.followed().is_none());
 }
+
+#[test]
+fn lane_buttons_toggle_independently_at_minimum_height() {
+    use crate::ui_test::{click, named};
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut tab = LightingTab {
+        lane_height: f32::from(*LANE_HEIGHTS.start()),
+        ..Default::default()
+    };
+    let mut keys = ShotLighting::default();
+    keys.set_key(1, key(1, 80.0));
+    let pass = |tab: &mut LightingTab, events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let ruler = Rect::from_min_size(ui.clip_rect().min, Vec2::new(600.0, RULER_HEIGHT));
+                tab.headers(ui, &[light(1)], &keys, ruler.bottom() + LANE_GAP, ruler);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    for (index, name) in [
+        t!("lighting-mute"),
+        t!("lighting-solo"),
+        t!("lighting-lock"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output = pass(&mut tab, vec![]);
+        let label = format!("Key · {name}");
+        let button = named(&ctx, &output, &label);
+        assert_eq!(button.on, Some(false));
+        let row = Rect::from_min_size(
+            Pos2::new(0.0, RULER_HEIGHT + LANE_GAP),
+            Vec2::new(HEADER_WIDTH, tab.lane_height),
+        );
+        assert_eq!(
+            button.rect.center(),
+            lane_timeline::header_button(row, index).center()
+        );
+        for events in click(button.rect.center()) {
+            pass(&mut tab, events);
+        }
+        assert_eq!(named(&ctx, &pass(&mut tab, vec![]), &label).on, Some(true));
+    }
+    assert!(tab.solo.contains(&1));
+    assert!(tab.muted.contains(&1));
+    assert!(tab.locked.contains(&1));
+    assert_eq!(tab.selected, None);
+}
+
+#[test]
+fn solo_and_mute_only_change_preview_output() {
+    let (_dir, mut project) = project_with_lights(3);
+    let a = project.lights()[0].id;
+    let mut b = project.lights()[1].clone();
+    b.rest = Some(key(1, 45.0).look);
+    project.set_light(b.clone()).unwrap();
+    let mut keys = ShotLighting::default();
+    keys.set_key(a, key(1, 70.0));
+    keys.set_key(a, key(3, 90.0));
+    let mut tab = LightingTab {
+        timeline: at(1),
+        shown: Some(keys.clone()),
+        ..Default::default()
+    };
+    let intensities = |tab: &LightingTab| {
+        tab.preview_looks(&project)
+            .unwrap()
+            .into_iter()
+            .map(|(_, look)| look.map(|l| l.intensity))
+            .collect::<Vec<_>>()
+    };
+    tab.solo.insert(a);
+    assert_eq!(intensities(&tab), [Some(80.0), Some(0.0), None]);
+    tab.solo.insert(b.id);
+    assert_eq!(intensities(&tab), [Some(80.0), Some(45.0), None]);
+    tab.muted.insert(a);
+    assert_eq!(intensities(&tab), [Some(0.0), Some(45.0), None]);
+    assert_eq!(
+        super::super::looks(&project, &keys, 2)[0]
+            .1
+            .unwrap()
+            .intensity,
+        80.0
+    );
+    tab.follow = false;
+    assert!(tab.preview_looks(&project).is_none());
+    assert_eq!(tab.shown, Some(keys));
+}
+
+#[test]
+fn lock_excludes_keys_from_edits_and_preserves_history() {
+    let (_dir, mut project) = project_with_lights(2);
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let a = project.lights()[0].id;
+    let b = project.lights()[1].id;
+    let mut tab = LightingTab::default();
+    let mut errors = vec![];
+    let original = vec![(a, key(1, 70.0)), (b, key(1, 25.0))];
+    tab.apply(
+        &mut project,
+        shot,
+        &ShotLighting::default(),
+        vec![Change::Keys {
+            remove: vec![],
+            put: original.clone(),
+        }],
+        &mut errors,
+    );
+    let saved = project.shot(shot).unwrap().lighting().clone();
+    tab.select_only(a, 1);
+    tab.toggle_lock(a);
+    assert!(tab.picked.is_empty());
+    assert!(!tab.can_step(false));
+    tab.step(&mut project, shot, false, &mut errors);
+    assert_eq!(project.shot(shot).unwrap().lighting(), &saved);
+    let mut changes = vec![];
+    tab.timeline = at(2);
+    tab.edit_selected(Command::LightingAddKey, &project, &saved, &mut changes);
+    assert!(changes.is_empty());
+    tab.edit_selected(Command::LightingSelectAll, &project, &saved, &mut changes);
+    assert_eq!(tab.picked, BTreeSet::from([(b, 1)]));
+    tab.paste(&keys_to_text(&original), &project, &mut changes);
+    assert_eq!(tab.picked, BTreeSet::from([(b, 3)]));
+    tab.apply(&mut project, shot, &saved, changes, &mut errors);
+    let after = project.shot(shot).unwrap().lighting();
+    assert_eq!(after.keys(a), saved.keys(a));
+    assert_eq!(after.keys(b).len(), 2);
+    tab.step(&mut project, shot, false, &mut errors);
+    assert_eq!(project.shot(shot).unwrap().lighting(), &saved);
+    tab.toggle_lock(a);
+    tab.step(&mut project, shot, false, &mut errors);
+    assert!(project.shot(shot).unwrap().lighting().tracks.is_empty());
+    tab.toggle_lock(b);
+    assert!(!tab.can_step(true));
+    assert!(errors.is_empty());
+}

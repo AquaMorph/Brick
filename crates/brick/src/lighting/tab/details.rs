@@ -55,6 +55,10 @@ impl LightingTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                if self.locked.contains(&light.id) {
+                    ui.label(dim(t!("lighting-locked")));
+                    ui.disable();
+                }
                 self.light_details(ui, &light, lighting, server, changes);
                 ui.add_space(18.0);
                 if self.picked.len() > 1 {
