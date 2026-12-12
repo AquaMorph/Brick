@@ -176,6 +176,7 @@ impl Project {
         let entry = self.scene_mut(scene)?;
         let index = entry.shots.len();
         let shot = Shot {
+            media_versions: Default::default(),
             key: ShotKey::new(),
             dir: disk::level_dir_name(index + 1, &name),
             name,

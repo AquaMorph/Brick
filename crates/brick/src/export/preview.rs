@@ -1024,6 +1024,7 @@ impl Strip {
 #[derive(Debug, Clone, PartialEq)]
 struct Placed {
     path: PathBuf,
+    revision: (crate::project::ShotKey, u64),
     /// Where it starts, in frames at [`audio::RATE`] from the first frame
     /// exported.
     offset: i64,
@@ -1047,14 +1048,16 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
             continue;
         };
         let shot = take.shot_id();
-        let Some(audio) = project.shot(shot).map(|s| s.audio()) else {
+        let Some(entry) = project.shot(shot) else {
             continue;
         };
+        let audio = entry.audio();
         let at = |frame: i32| audio::frames_at_rate(start as i64 + i64::from(frame) - 1, fps);
         let cut = at(1)..audio::frames_at_rate((start + len) as i64, fps);
         for clip in audio.clips.iter().filter(|c| c.heard) {
             placed.push(Placed {
                 path: project.audio_path(shot, &clip.file),
+                revision: (entry.key(), entry.media_version(&clip.file)),
                 offset: at(clip.frame),
                 volume: clip.volume,
                 cut: cut.clone(),
@@ -1064,6 +1067,7 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
         if let Some(reference) = audio.reference.as_ref().filter(|r| r.audio) {
             placed.push(Placed {
                 path: project.reference_path(shot, &reference.file),
+                revision: (entry.key(), entry.media_version(&reference.file)),
                 offset: at(reference.frame),
                 volume: reference.volume,
                 cut,
@@ -1075,15 +1079,19 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
 }
 
 enum Done {
-    Sound(PathBuf, Result<Arc<Sound>, String>),
+    Sound(
+        PathBuf,
+        (crate::project::ShotKey, u64),
+        Result<Arc<Sound>, String>,
+    ),
     Waveform(u64, Arc<Peaks>),
 }
 
 /// The sound of what is exported, read in the background, mixed, and
 /// played with the preview (EX11).
 struct FilmAudio {
-    /// Every sound read while the tab is open, so picking something else
-    /// and back does not read them again.
+    /// Only the current selection owns decoded sounds.
+    revisions: HashMap<PathBuf, (crate::project::ShotKey, u64)>,
     sounds: HashMap<PathBuf, media::Slot<Arc<Sound>>>,
     /// The sounds placed, as mixed.
     mixed: Vec<Placed>,
@@ -1105,6 +1113,7 @@ impl Default for FilmAudio {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel();
         Self {
+            revisions: HashMap::new(),
             sounds: HashMap::new(),
             mixed: Vec::new(),
             loading: false,
@@ -1131,9 +1140,21 @@ impl FilmAudio {
     ) {
         errors.extend(self.player.errors());
         self.fps = project.frame_rate().fps();
+        let placed = arrange(project, plan);
+        let wanted: HashMap<_, _> = placed
+            .iter()
+            .map(|p| (p.path.clone(), p.revision))
+            .collect();
+        self.sounds.retain(|path, _| {
+            wanted.contains_key(path) && wanted.get(path) == self.revisions.get(path)
+        });
+        self.revisions = wanted;
         while let Ok(done) = self.receiver.try_recv() {
             match done {
-                Done::Sound(path, result) => {
+                Done::Sound(path, revision, result) => {
+                    if self.revisions.get(&path) != Some(&revision) {
+                        continue;
+                    }
                     let slot = match result {
                         Ok(sound) => media::Slot::Ready(sound),
                         Err(e) => {
@@ -1155,7 +1176,6 @@ impl FilmAudio {
             }
         }
 
-        let placed = arrange(project, plan);
         for sound in &placed {
             if self.sounds.contains_key(&sound.path) {
                 continue;
@@ -1163,6 +1183,7 @@ impl FilmAudio {
             self.sounds.insert(sound.path.clone(), media::Slot::Loading);
             let path = sound.path.clone();
             let video = sound.video;
+            let revision = sound.revision;
             let sender = self.sender.clone();
             let ctx = ctx.clone();
             thread::spawn(move || {
@@ -1172,7 +1193,7 @@ impl FilmAudio {
                     audio::decode(&path)
                 };
                 let result = result.map(Arc::new);
-                let _ = sender.send(Done::Sound(path, result));
+                let _ = sender.send(Done::Sound(path, revision, result));
                 ctx.request_repaint();
             });
         }
@@ -1475,6 +1496,10 @@ mod tests {
             arrange(&project, &plan),
             [Placed {
                 path: project.audio_path(second, &file),
+                revision: (
+                    project.shot(second).unwrap().key(),
+                    project.shot(second).unwrap().media_version(&file)
+                ),
                 // Frame 3 of the second shot, which starts two seconds in.
                 offset: second_at(24 + 2),
                 volume: 50,

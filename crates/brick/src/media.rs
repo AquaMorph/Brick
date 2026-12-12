@@ -61,6 +61,7 @@ pub struct Cue {
 
 /// The reference video being read, or read.
 struct VideoJob {
+    revision: u64,
     file: String,
     fps: u32,
     progress: Arc<Progress>,
@@ -90,11 +91,13 @@ enum ImportKind {
 /// Results from the background.
 enum Done {
     Sound {
+        revision: u64,
         shot: ShotKey,
         key: SoundKey,
         result: Result<Arc<Sound>, String>,
     },
     Video {
+        revision: u64,
         shot: ShotKey,
         file: String,
         fps: u32,
@@ -109,14 +112,14 @@ enum Done {
 
 /// How the sounds were placed when a waveform was made, to know when it
 /// needs making again.
-type Arrangement = Vec<(SoundKey, i64, u32)>;
+type Arrangement = Vec<(SoundKey, u64, i64, u32)>;
 
 pub struct ShotMedia {
     shot: Option<ShotKey>,
     /// The shot's audio as last seen, and the frame rate.
     audio: ShotAudio,
     fps: u32,
-    sounds: HashMap<SoundKey, Slot<Arc<Sound>>>,
+    sounds: HashMap<SoundKey, (u64, Slot<Arc<Sound>>)>,
     video: Option<VideoJob>,
     mix: Mix,
     /// The sounds soloed on the Audio tab, heard alone while any are
@@ -256,16 +259,24 @@ impl ShotMedia {
 
     fn receive(&mut self, done: Done, project: &mut Project, errors: &mut Vec<String>) {
         match done {
-            Done::Sound { shot, key, result } => {
-                if Some(shot) == self.shot && self.sounds.contains_key(&key) {
+            Done::Sound {
+                shot,
+                key,
+                revision,
+                result,
+            } => {
+                if Some(shot) == self.shot
+                    && self.sounds.get(&key).is_some_and(|(v, _)| *v == revision)
+                {
                     let slot = match result {
                         Ok(sound) => Slot::Ready(sound),
                         Err(e) => Slot::Failed(e),
                     };
-                    self.sounds.insert(key, slot);
+                    self.sounds.insert(key, (revision, slot));
                 }
             }
             Done::Video {
+                revision,
                 shot,
                 file,
                 fps,
@@ -273,6 +284,7 @@ impl ShotMedia {
             } => {
                 if let Some(job) = &mut self.video
                     && Some(shot) == self.shot
+                    && job.revision == revision
                     && job.file == file
                     && job.fps == fps
                 {
@@ -285,7 +297,9 @@ impl ShotMedia {
             Done::Waveform { generation, peaks } => {
                 if generation == self.generation {
                     self.making = false;
-                    self.waveform = (!peaks.is_empty()).then_some(peaks);
+                    if !self.remake {
+                        self.waveform = (!peaks.is_empty()).then_some(peaks);
+                    }
                 }
             }
             Done::Import(import) => self.imported(import, project, errors),
@@ -309,11 +323,18 @@ impl ShotMedia {
         }
         self.sounds
             .retain(|k, _| wanted.iter().any(|(wanted, _)| wanted == k));
+        let Some(shot) = project.shot(id) else {
+            return;
+        };
         for (sound, path) in wanted {
-            if self.sounds.contains_key(&sound) {
+            let file = match &sound {
+                SoundKey::Clip(file) | SoundKey::Reference(file) => file,
+            };
+            let revision = shot.media_version(file);
+            if self.sounds.get(&sound).is_some_and(|(v, _)| *v == revision) {
                 continue;
             }
-            self.sounds.insert(sound.clone(), Slot::Loading);
+            self.sounds.insert(sound.clone(), (revision, Slot::Loading));
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
             thread::spawn(move || {
@@ -323,6 +344,7 @@ impl ShotMedia {
                 };
                 let result = result.map(Arc::new);
                 let _ = sender.send(Done::Sound {
+                    revision,
                     shot: key,
                     key: sound,
                     result,
@@ -335,14 +357,19 @@ impl ShotMedia {
 
         let fps = self.fps;
         let wanted = audio.reference.as_ref().map(|r| r.file.clone());
-        let current = self.video.as_ref().map(|job| (job.file.clone(), job.fps));
-        if wanted.as_ref().map(|file| (file.clone(), fps)) == current {
+        let revision = wanted.as_ref().map_or(0, |file| shot.media_version(file));
+        let current = self
+            .video
+            .as_ref()
+            .map(|job| (&job.file, job.fps, job.revision));
+        if wanted.as_ref().map(|file| (file, fps, revision)) == current {
             return;
         }
         if let Some(job) = &self.video {
             job.progress.cancel();
         }
         self.video = None;
+        self.view = ReferenceView::default();
         let Some(file) = wanted else {
             return;
         };
@@ -350,6 +377,7 @@ impl ShotMedia {
         let cache_dir = project.reference_cache_dir();
         let progress = Arc::new(Progress::default());
         self.video = Some(VideoJob {
+            revision,
             file: file.clone(),
             fps,
             progress: progress.clone(),
@@ -360,6 +388,7 @@ impl ShotMedia {
         thread::spawn(move || {
             let result = reference::read_cached(&path, &cache_dir, fps, &progress).map(Arc::new);
             let _ = sender.send(Done::Video {
+                revision,
                 shot: key,
                 file,
                 fps,
@@ -394,11 +423,11 @@ impl ShotMedia {
         let mut arrangement = Vec::new();
         let mut sources = Vec::new();
         for (key, frame, volume) in placed {
-            let Some(Slot::Ready(sound)) = self.sounds.get(&key) else {
+            let Some((revision, Slot::Ready(sound))) = self.sounds.get(&key) else {
                 continue;
             };
             let offset = audio::frames_at_rate(i64::from(frame) - 1, fps);
-            arrangement.push((key, offset, u32::from(volume)));
+            arrangement.push((key, *revision, offset, u32::from(volume)));
             sources.push(Source {
                 sound: sound.clone(),
                 offset,
@@ -408,6 +437,7 @@ impl ShotMedia {
         }
         if arrangement != self.arrangement {
             self.arrangement = arrangement;
+            self.waveform = None;
             self.mix = Mix { sources };
             self.version += 1;
             self.remake = true;
@@ -457,7 +487,7 @@ impl ShotMedia {
 
     /// A sound of the shot, as read so far.
     pub fn sound(&self, key: &SoundKey) -> Option<&Slot<Arc<Sound>>> {
-        self.sounds.get(key)
+        self.sounds.get(key).map(|(_, s)| s)
     }
 
     /// The shot's reference video, as read so far, and how far reading it
@@ -607,7 +637,9 @@ impl ShotMedia {
                     if Some(import.shot) == self.shot
                         && let Some(sound) = sound
                     {
-                        self.sounds.insert(SoundKey::Clip(file), Slot::Ready(sound));
+                        let revision = project.shot(id).unwrap().media_version(&file);
+                        self.sounds
+                            .insert(SoundKey::Clip(file), (revision, Slot::Ready(sound)));
                     }
                 }
                 ImportKind::Video => project
@@ -806,6 +838,63 @@ mod tests {
 
     // The video is decoded by OpenH264 on Linux, and by the operating
     // system elsewhere, which a build machine may not have.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replacing_a_reference_rejects_the_old_picture_and_audio() {
+        let (dir, mut project, shot) = project();
+        let key = project.shot(shot).unwrap().key();
+        let mut media = ShotMedia::default();
+        let file = "take.mp4";
+        let source = dir.path().join(file);
+        let test = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
+        fs::copy(test.join("count.mp4"), &source).unwrap();
+        media.import_video(&project, key, source.clone());
+        assert!(
+            until(&mut media, &mut project, |m, _| m.waveform().is_some()
+                && matches!(m.video(), Some((Slot::Ready(_), _))))
+            .is_empty()
+        );
+        let old = media.video().unwrap().0.ready().unwrap().clone();
+        let revision = project.shot(shot).unwrap().media_version(file);
+        fs::copy(test.join("silent.mp4"), &source).unwrap();
+        media.import_video(&project, key, source);
+        let sound = SoundKey::Reference(file.into());
+        assert!(
+            until(&mut media, &mut project, |m, _| m.importing(key) == 0
+                && matches!(m.video(), Some((Slot::Ready(_), _)))
+                && matches!(m.sound(&sound), Some(Slot::Ready(_))))
+            .is_empty()
+        );
+        media.receive(
+            Done::Video {
+                revision,
+                shot: key,
+                file: file.into(),
+                fps: media.fps,
+                result: Ok(old.clone()),
+            },
+            &mut project,
+            &mut vec![],
+        );
+        media.receive(
+            Done::Sound {
+                revision,
+                shot: key,
+                key: sound.clone(),
+                result: Err("late".into()),
+            },
+            &mut project,
+            &mut vec![],
+        );
+        assert!(!Arc::ptr_eq(
+            &old,
+            media.video().unwrap().0.ready().unwrap()
+        ));
+        assert_eq!(media.sound(&sound).unwrap().ready().unwrap().frames(), 0);
+        assert!(media.mix().is_empty());
+        assert!(media.waveform().is_none());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_reference_video_is_read_for_the_frame_rate() {

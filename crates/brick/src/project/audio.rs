@@ -170,7 +170,14 @@ impl Project {
             let _ = std::fs::remove_file(&path);
             return Err(e);
         }
+        self.mark_media(id, &file);
         Ok(file)
+    }
+
+    fn mark_media(&mut self, id: ShotId, file: &str) {
+        self.scenes[id.scene].shots[id.shot]
+            .media_versions
+            .insert(file.to_owned(), next_sequence_version());
     }
 
     /// Changes where an audio clip of a shot starts and how loud it plays
@@ -230,7 +237,7 @@ impl Project {
             return Err(e);
         }
         audio.reference = Some(Reference {
-            file: name,
+            file: name.clone(),
             frame: 1,
             audio: true,
             volume: DEFAULT_VOLUME,
@@ -243,6 +250,7 @@ impl Project {
             returned?;
             return Err(e);
         }
+        self.mark_media(id, &name);
         Ok(())
     }
 
@@ -322,6 +330,9 @@ impl Project {
         let current = self.shot_audio(id)?;
         while let Some(file) = trashed.last() {
             disk::restore_from_trash(&file.trashed, &self.root.join(&file.relative))?;
+            if let Some(name) = file.relative.file_name().and_then(|s| s.to_str()) {
+                self.mark_media(id, name);
+            }
             trashed.pop();
         }
         let kept = self.audio_files(id, &audio);

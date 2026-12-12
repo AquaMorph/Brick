@@ -397,6 +397,9 @@ impl Scene {
 
 pub struct Shot {
     key: ShotKey,
+    // A replacement can reuse both the filename and all its settings.
+    // Versions distinguish the bytes throughout this session.
+    media_versions: BTreeMap<String, u64>,
     dir: String,
     name: String,
     notes: String,
@@ -418,6 +421,10 @@ pub struct Shot {
 }
 
 impl Shot {
+    pub fn media_version(&self, file: &str) -> u64 {
+        self.media_versions.get(file).copied().unwrap_or(0)
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -1225,6 +1232,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         highest_test = highest_test.max(*last);
     }
     Ok(Shot {
+        media_versions: Default::default(),
         key: ShotKey::new(),
         dir,
         name: conf.name,
