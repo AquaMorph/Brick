@@ -708,4 +708,74 @@ mod tests {
         // Moves on one side of it leave it alone.
         assert_eq!(point_after_move(4, 0..1, 3), 4);
     }
+
+    /// Generate reproducible edit histories. Keep a snapshot of every change
+    /// and check both directions, including files restored from the trash.
+    #[test]
+    fn mixed_edits_are_reversible_and_survive_reopening() {
+        for seed in 1..=16u32 {
+            let (_dir, mut project, take) = take_of(4);
+            let other = project.add_take(take.shot_id()).unwrap();
+            project.add_frame_now(other, 0, &capture(), None).unwrap();
+            let mut tab = AnimationTab {
+                take: take_key(&project, take),
+                ..Default::default()
+            };
+            let mut errors = Vec::new();
+            let mut states = vec![frames_of(&project, take)];
+            let mut state = seed;
+            let mut pick = |len: usize| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state >> 16) as usize % len
+            };
+            let check = |p: &Project, expected: &[u32]| {
+                assert_eq!(frames_of(p, take), expected, "seed {seed}");
+                assert_eq!(frames_of(p, other), [1]);
+                for &n in expected {
+                    assert!(p.frame_path(take, n, Preview::High).is_file());
+                    assert!(p.full_path(take, n).unwrap().is_file());
+                }
+            };
+            for _ in 0..16 {
+                let before = frames_of(&project, take);
+                let len = before.len();
+                let index = pick(len.max(1));
+                match pick(4) {
+                    0 if len > 0 => tab.remove(&mut project, take, index, &mut errors),
+                    1 if len > 0 => tab.hold(&mut project, take, index, &mut errors),
+                    2 if len > 0 => {
+                        tab.move_frame(&mut project, take, index, pick(len + 1), &mut errors)
+                    }
+                    _ => {
+                        let at = pick(len + 1);
+                        project.add_frame_now(take, at, &capture(), None).unwrap();
+                        tab.captured(
+                            &project,
+                            take,
+                            at,
+                            before.clone(),
+                            frames_of(&project, take),
+                        );
+                    }
+                }
+                let after = frames_of(&project, take);
+                check(&project, &after);
+                if after != before {
+                    states.push(after);
+                }
+            }
+            for expected in states.iter().rev().skip(1) {
+                tab.undo(&mut project, take, &mut errors);
+                check(&project, expected);
+            }
+            for expected in states.iter().skip(1) {
+                tab.redo(&mut project, take, &mut errors);
+                check(&project, expected);
+            }
+            assert!(errors.is_empty(), "seed {seed}: {errors:?}");
+            let root = project.root().to_owned();
+            drop(project);
+            check(&Project::open(&root).unwrap(), states.last().unwrap());
+        }
+    }
 }
