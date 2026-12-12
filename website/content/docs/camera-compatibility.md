@@ -8,8 +8,6 @@ weight: 10
 
 {{< camera-checker >}}
 
-Brick uses Canon’s EOS Digital SDK to capture frames over USB. The list comes from section 1.3 of Canon’s EDSDK 13.20.21 reference (May 2026). It reflects Canon’s published support. Individual features may vary in Brick.
-
 See [Canon camera controls](../cameras/#canon-dslrs) for focus, exposure, and live view settings.
 
 ## Webcams

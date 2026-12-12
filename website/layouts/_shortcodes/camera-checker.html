@@ -6,16 +6,17 @@
   <details open>
     <summary>Canon models</summary>
     <ul>
-      {{ range hugo.Data.cameras }}
+      {{ range hugo.Data.cameras.models }}
       <li>
         <strong>{{ .name }}</strong>
         {{ if eq .remote false }}
           <span class="limited">No remote capture</span>
         {{ else }}
-          <span>Remote capture listed{{ with .firmware }} · Requires firmware {{ . }} or newer{{ end }}</span>
+          <span>Supported{{ with .firmware }} · Requires firmware {{ . }} or newer{{ end }}</span>
         {{ end }}
       </li>
       {{ end }}
     </ul>
   </details>
 </div>
+<p>Brick uses Canon’s EOS Digital SDK to capture frames over USB. The list comes from section 1.3 of Canon’s EDSDK {{ hugo.Data.cameras.version }} reference ({{ hugo.Data.cameras.date }}). It reflects Canon’s published support. Individual features may vary in Brick.</p>

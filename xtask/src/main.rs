@@ -1,5 +1,6 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
+mod cameras;
 mod changelog;
 mod check;
 mod commit_msg;
@@ -19,6 +20,9 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
 tasks:
+  cameras [ZIP]        Generate the website camera list from a Canon EDSDK
+                       download (defaults to EDSDK*.zip in the workspace
+                       root). Requires pdftotext.
   changelog            Print the release notes (B10): the features, fixes, and
                        performance changes since the previous version tag,
                        read from the conventional commit messages.
@@ -82,6 +86,8 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let result = match args.as_slice() {
+        ["cameras"] => cameras::run(None),
+        ["cameras", path] => cameras::run(Some(path)),
         ["changelog"] => changelog::run(),
         ["check"] => check::run(),
         ["commit-msg", "--range", range] => commit_msg::run_range(range),

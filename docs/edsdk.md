@@ -38,6 +38,16 @@ Unpacking the macOS SDK needs `hdiutil` on macOS, or [7-Zip](https://www.7-zip.o
 
 Both `edsdk/` and the `EDSDK*.zip` downloads are ignored by git (B2). Never commit them.
 
+## Updating the website
+
+After upgrading, install Poppler for its `pdftotext` command (for example, `brew install poppler` or `sudo apt install poppler-utils`). With the downloads in the repository root, run:
+
+```sh
+cargo xtask cameras
+```
+
+The task reads section 1.3 of `EDSDK_API_EN.pdf` directly from the downloads. If the references differ or the archive is elsewhere, select one with `cargo xtask cameras ~/Downloads/EDSDK_v13.20.21_Linux.zip`. Review and commit `website/data/cameras.json`, which includes the reference version, date, model aliases, remote capture exceptions, and firmware requirements. Building the website from that file requires neither Poppler nor the SDK.
+
 ## Layout
 
 Directory names match Cargo's `target_os` and `target_arch` values, so a build script finds the SDK for the target it builds at `edsdk/<target_os>/`, with libraries under `<target_arch>/`:

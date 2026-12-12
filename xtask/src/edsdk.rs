@@ -142,7 +142,7 @@ pub fn workspace_root() -> PathBuf {
         .to_owned()
 }
 
-fn find_archives(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn find_archives(root: &Path) -> Result<Vec<PathBuf>, String> {
     let entries =
         fs::read_dir(root).map_err(|e| format!("failed to read {}: {e}", root.display()))?;
     let mut archives: Vec<PathBuf> = entries
