@@ -322,3 +322,22 @@ fn camera_switch_waits_for_the_capture_reply() {
         }
     }
 }
+
+#[test]
+fn incomplete_jpeg_never_reaches_the_take() {
+    let (mut t, port) = connected();
+    let jpeg = gray_jpeg(1920, 1080);
+    let scan = jpeg.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
+    for end in [scan, (scan + jpeg.len()) / 2] {
+        let mut partial = jpeg[..end].to_vec();
+        partial.extend([0xff, 0xd9]);
+        port.hold().send(Ok(partial)).unwrap();
+        t.press(Key::Enter);
+        t.app.finish_capture();
+        assert!(t.frames().is_empty());
+        assert!(!t.app.errors.is_empty());
+        t.app.errors.clear();
+    }
+    t.capture();
+    assert_eq!(t.frames(), [1]);
+}

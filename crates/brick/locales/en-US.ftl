@@ -794,6 +794,7 @@ camera-unreadable-live-view = Unreadable live view frame: { $error }
 camera-no-final-quality = The camera is set to save neither RAW nor JPEG. Pick a resolution on the Cinematography tab.
 camera-no-image = The camera sent no RAW file or JPEG.
 camera-raw-without-jpeg = The camera's RAW file holds no JPEG to preview it with.
+camera-incomplete-jpeg = The camera sent an incomplete JPEG.
 camera-unreadable-capture = The captured image could not be read: { $error }
 camera-encode-failed = Could not encode the image: { $error }
 camera-webcam-not-connected = The webcam is not connected.

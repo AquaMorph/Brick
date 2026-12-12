@@ -457,12 +457,6 @@ fn add(sum: &mut brick_image::Sum, format: PixFormat, data: &[u8]) -> Result<()>
 /// other frame is encoded.
 pub(super) fn single(format: PixFormat, data: Vec<u8>) -> Result<Capture> {
     if format.fourcc == FourCc::MJPG && has_huffman_tables(&data) {
-        // A frame damaged on the way is never kept (C7). The decoder that
-        // reads every kind of JPEG has the last word on one that cannot be
-        // read whole, and says why.
-        if !brick_image::readable(&data) {
-            decode(format, &data)?;
-        }
         return Capture::from_jpeg(data);
     }
     let frame = decode_capture(format, &data)?;

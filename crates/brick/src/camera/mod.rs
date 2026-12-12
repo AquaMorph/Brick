@@ -290,13 +290,12 @@ impl Capture {
     /// saved beside it, if any (C4). Without one the preview is made from
     /// the full size JPEG the RAW file holds.
     pub fn from_raw(extension: &str, raw: Vec<u8>, jpeg: Option<Vec<u8>>) -> Result<Self> {
-        let high_res = match &jpeg {
-            Some(jpeg) => high_res(jpeg)?,
-            None => high_res(
-                crate::raw::embedded_jpeg(&raw)
-                    .ok_or_else(|| Error::Failed(t!("camera-raw-without-jpeg")))?,
-            )?,
-        };
+        let high_res = jpeg
+            .as_deref()
+            .map(high_res)
+            .transpose()
+            .and_then(|preview| preview.ok_or_else(|| Error::Failed(t!("camera-raw-without-jpeg"))))
+            .or_else(|error| high_res(crate::raw::embedded_jpeg(&raw).ok_or(error)?))?;
         Ok(Self {
             full: Original {
                 extension: extension.to_ascii_lowercase(),
@@ -360,16 +359,22 @@ impl Capture {
 /// about 2K or smaller, and otherwise the JPEG turned upright and scaled
 /// down to [`HIGH_RES_EDGE`] on its long edge. A camera's baseline JPEG is
 /// shrunk as it is decoded, on every core, so it is ready in a fraction of
-/// the time decoding it whole would take (R15); any other JPEG, or a
-/// damaged one, is left to a decoder that reads every kind.
+/// the time decoding it whole would take (R15). Other scan formats go
+/// through a full decode even when no resizing is needed.
 fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
     if let Some((width, height)) = brick_image::size(jpeg) {
         if width.max(height) <= HIGH_RES_LIMIT {
-            return Ok(jpeg.to_vec());
-        }
-        if let Some(preview) = brick_image::shrink(jpeg, HIGH_RES_EDGE, HIGH_RES_QUALITY) {
+            if brick_image::readable(jpeg) {
+                return Ok(jpeg.to_vec());
+            }
+        } else if let Some(preview) = brick_image::shrink(jpeg, HIGH_RES_EDGE, HIGH_RES_QUALITY) {
             return Ok(preview);
         }
+    }
+    // A tolerant decoder may fill missing scan data with blank pixels.
+    // Only give it formats the fast decoder does not support.
+    if brick_image::is_baseline(jpeg) || !jpeg.windows(2).rev().any(|pair| pair == [0xff, 0xd9]) {
+        return Err(Error::Failed(t!("camera-incomplete-jpeg")));
     }
     decoded_high_res(jpeg)
 }
@@ -384,6 +389,7 @@ fn decoded_high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
     let mut decoder = reader.into_decoder().map_err(|e| unreadable(&e))?;
     let (width, height) = decoder.dimensions();
     if width.max(height) <= HIGH_RES_LIMIT {
+        image::DynamicImage::from_decoder(decoder).map_err(|e| unreadable(&e))?;
         return Ok(jpeg.to_vec());
     }
     let orientation = decoder
@@ -584,6 +590,9 @@ mod tests {
         assert_eq!(capture.full.data, raw);
         assert_eq!(capture.high_res, beside);
 
+        let recovered =
+            Capture::from_raw("cr3", raw.clone(), Some(beside[..200].to_vec())).unwrap();
+        assert_eq!(size(&recovered.high_res), (2048, 1365));
         let capture = Capture::from_raw("cr3", raw, None).unwrap();
         assert_eq!(size(&capture.high_res), (2048, 1365));
 

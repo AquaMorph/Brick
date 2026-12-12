@@ -38,6 +38,12 @@ pub fn size(jpeg: &[u8]) -> Option<(u32, u32)> {
     Some((width as u32, height as u32))
 }
 
+/// Whether the scan format is handled by this decoder, even if the
+/// compressed block data is damaged or incomplete.
+pub fn is_baseline(jpeg: &[u8]) -> bool {
+    header::parse(jpeg).is_some()
+}
+
 /// Whether a JPEG is a baseline JPEG with all of its picture data: every
 /// block of it can be read. Much faster than decoding it.
 pub fn readable(jpeg: &[u8]) -> bool {
