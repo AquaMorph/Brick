@@ -470,12 +470,16 @@ kbd {
   color: var(--link);
 }
 
-.hero-text .lede {
+.hero-copy {
+  max-width: 32em;
   font-size: clamp(17px, 1.5vw, 20px);
+}
+
+.hero-text .lede {
+  text-wrap: balance;
   line-height: 1.55;
   color: var(--muted);
   margin: 0 0 24px;
-  max-width: 32em;
 }
 
 .hero-actions {
@@ -483,6 +487,12 @@ kbd {
   flex-wrap: wrap;
   gap: 12px;
   padding-bottom: 5px;
+}
+
+.hero-actions .button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .hero-shot {
@@ -557,15 +567,27 @@ kbd {
   .hero-text {
     grid-template-columns: 1fr;
     gap: 20px;
+    text-align: center;
   }
 
   .hero-text h1 {
     font-size: clamp(42px, 12vw, 78px);
   }
 
+  .hero-copy {
+    max-width: 26em;
+    margin-inline: auto;
+    width: 100%;
+  }
+
   .hero-actions .button {
-    padding: 13px 14px;
+    padding: 13px 10px;
     font-size: 16px;
+  }
+
+  .hero-shot {
+    /* Leave room for the jump above the screenshot. */
+    margin-top: max(88px, 10.5vw + 32px);
   }
 
   .hop-trail {
