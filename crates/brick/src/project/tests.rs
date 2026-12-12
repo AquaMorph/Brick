@@ -386,6 +386,35 @@ fn copy_includes_trash_but_not_cache() {
 }
 
 #[test]
+fn copy_refuses_destinations_inside_the_source_before_creating_anything() {
+    let (dir, project) = new_project();
+    let root = project.root();
+    for dest in [root.join("Copy"), root.join("Backups/Copy")] {
+        assert!(matches!(
+            copy_project(root, &dest, "Copy"),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert!(dirs(root).is_empty());
+    let dest = dir.path().join("Film backups/Copy");
+    copy_project(root, &dest, "Copy").unwrap();
+    assert!(Project::exists(&dest));
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_checks_where_a_link_points() {
+    let (dir, project) = new_project();
+    let alias = dir.path().join("Alias");
+    std::os::unix::fs::symlink(project.root(), &alias).unwrap();
+    assert!(matches!(
+        copy_project(project.root(), &alias.join("Copy"), "Copy"),
+        Err(Error::Invalid(_))
+    ));
+    assert!(dirs(project.root()).is_empty());
+}
+
+#[test]
 fn copy_refuses_existing_destination() {
     let (dir, project) = new_project();
     let dest = dir.path().join("Taken");

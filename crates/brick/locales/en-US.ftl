@@ -1478,6 +1478,7 @@ project-exists = { $path } already contains a project
 project-already-open = { $path } is already open in Brick.
 project-already-exists = already exists
 project-no-parent = { $path } has no parent folder.
+project-copy-inside = { $path } is inside the project. Save the copy outside it.
 project-no-scene = No such scene.
 project-no-shot = No such shot.
 project-no-light = No such light.

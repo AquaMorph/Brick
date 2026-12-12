@@ -23,7 +23,31 @@ pub fn copy_project(source: &Path, dest: &Path, name: &str) -> Result<()> {
     let parent = dest.parent().ok_or_else(|| {
         Error::Invalid(t!("project-no-parent", path = dest.display().to_string()))
     })?;
-    disk::create_dir(parent)?;
+    // The temporary copy is a sibling of dest. If its parent is inside
+    // the source, walking the source would copy the copy into itself.
+    let root = source.canonicalize().map_err(|e| Error::io(source, e))?;
+    let check_parent = |path: &Path| {
+        if path
+            .canonicalize()
+            .map_err(|e| Error::io(path, e))?
+            .starts_with(&root)
+        {
+            return Err(Error::Invalid(t!(
+                "project-copy-inside",
+                path = dest.display().to_string()
+            )));
+        }
+        Ok(())
+    };
+    if !parent.exists() {
+        // Avoid creating even an empty folder in the source. Check again
+        // once the full path, including any links or "..", can be resolved.
+        if let Some(existing) = parent.ancestors().find(|p| p.exists()) {
+            check_parent(existing)?;
+        }
+        disk::create_dir(parent)?;
+    }
+    check_parent(parent)?;
     let temp = temp_dir(dest);
 
     let result = copy_dir(source, &temp, true).and_then(|()| {
