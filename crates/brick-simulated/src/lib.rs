@@ -8,8 +8,6 @@
 mod scene;
 
 use std::io::Cursor;
-use std::num::NonZeroUsize;
-use std::thread;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageResult, RgbImage};
@@ -36,30 +34,6 @@ pub fn render(
         scene.draw_moving(&mut canvas, time);
     }
     rgba
-}
-
-fn draw_pixels(canvas: &mut Canvas, color: fn(f32, f32, f32) -> [f32; 3]) {
-    let (width, height, gain) = (canvas.width, canvas.height, canvas.gain);
-    let aspect = width as f32 / height as f32;
-    let row = width as usize * 4;
-    // Each pixel of the still scene is worked out on its own, so the rows
-    // are shared out between threads.
-    let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let rows = (height as usize).div_ceil(threads).max(1);
-    thread::scope(|scope| {
-        for (chunk, pixels) in canvas.rgba.chunks_mut(rows * row).enumerate() {
-            scope.spawn(move || {
-                for (i, line) in pixels.chunks_exact_mut(row).enumerate() {
-                    let y = chunk * rows + i;
-                    let v = (y as f32 + 0.5) / height as f32;
-                    for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                        let u = (x as f32 + 0.5) / width as f32;
-                        *pixel = expose(color(u, v, aspect), gain);
-                    }
-                }
-            });
-        }
-    });
 }
 
 /// Applies the exposure gain and the display gamma to a linear color.

@@ -58,9 +58,9 @@ Right on time.
 
 EXT. NEON CITY - NIGHT
 
-Rain over a city of neon. Men in bowler hats hang in the air like ornaments.
+Rain on the neon signs. A pink hologram of Buddy winks above the diner.
 
-A hover car slides between them and is gone.
+A hover car glides by. Its lights ripple in the puddles.
 
 EXT. MOON BASE - NIGHT
 
