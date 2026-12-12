@@ -145,17 +145,14 @@ pub struct Source {
 }
 
 impl Source {
-    /// Where it stops being heard, in frames at [`RATE`] from the start of
-    /// the shot's first frame.
-    fn end(&self) -> i64 {
-        let end = self.offset + self.sound.frames() as i64;
-        self.cut.as_ref().map_or(end, |cut| {
-            if end <= cut.start || self.offset >= cut.end {
-                0
-            } else {
-                end.min(cut.end)
-            }
-        })
+    /// When it is heard, in frames at [`RATE`] from the start of the
+    /// shot's first frame, or `None` if the cut leaves none of it.
+    fn heard(&self) -> Option<std::ops::Range<i64>> {
+        let mut heard = self.offset..self.offset + self.sound.frames() as i64;
+        if let Some(cut) = &self.cut {
+            heard = heard.start.max(cut.start)..heard.end.min(cut.end);
+        }
+        (!heard.is_empty()).then_some(heard)
     }
 }
 
@@ -175,7 +172,7 @@ impl Mix {
     pub fn end(&self) -> u64 {
         self.sources
             .iter()
-            .map(Source::end)
+            .filter_map(|source| source.heard().map(|heard| heard.end))
             .max()
             .map_or(0, |end| end.max(0) as u64)
     }
@@ -186,12 +183,11 @@ impl Mix {
         let frames = (out.len() / 2) as i64;
         for source in &self.sources {
             // The part of `out` the source plays in.
-            let audible = source
-                .cut
-                .as_ref()
-                .map_or(source.offset, |cut| source.offset.max(cut.start));
-            let start = (audible - at).clamp(0, frames);
-            let end = (source.end() - at).clamp(0, frames);
+            let Some(heard) = source.heard() else {
+                continue;
+            };
+            let start = (heard.start - at).clamp(0, frames);
+            let end = (heard.end - at).clamp(0, frames);
             for index in start..end {
                 let [left, right] = source.sound.frame((at + index - source.offset) as usize);
                 let index = index as usize * 2;
@@ -342,6 +338,24 @@ mod tests {
         assert_eq!(&out[..2], &[0., 0.]);
         assert!((out[2] - 0.3).abs() < 0.001);
         assert_eq!(&out[4..], &[0., 0.]);
+    }
+
+    #[test]
+    fn a_sound_outside_its_cut_is_never_heard() {
+        for offset in [-20, 10] {
+            let mix = Mix {
+                sources: vec![Source {
+                    sound: tone(4, 0.5),
+                    offset,
+                    gain: 1.0,
+                    cut: Some(2..6),
+                }],
+            };
+            assert!(mix.is_empty());
+            let mut out = [0.0; 16];
+            mix.add_to(0, &mut out);
+            assert!(out.iter().all(|s| *s == 0.0));
+        }
     }
 
     #[test]
