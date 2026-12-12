@@ -17,10 +17,8 @@ pub const TRASH_DIR: &str = ".trash";
 /// Suffix of a directory caught halfway through a rename by [`sync_dir_names`].
 const MOVING_SUFFIX: &str = ".moving";
 
-/// Marks a root directory that is being permanently deleted by [`discard`].
-/// Anything named with it is already gone as far as the project is
-/// concerned.
-pub const DISCARD_MARK: &str = ".discard-";
+/// Separates a discarded directory's name from its timestamp.
+const DISCARD_MARK: &str = ".discard-";
 
 /// How much a directory holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -81,6 +79,19 @@ pub fn discard(root: &Path, name: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Only the two kinds of directory renamed by [`discard`] belong to cleanup.
+/// A project may hold other files or folders with the marker in their names.
+pub fn is_discard(entry: &fs::DirEntry) -> bool {
+    let name = entry.file_name();
+    let Some((dir, stamp)) = name.to_str().and_then(|s| s.split_once(DISCARD_MARK)) else {
+        return false;
+    };
+    matches!(dir, TRASH_DIR | super::CACHE_DIR)
+        && !stamp.is_empty()
+        && stamp.bytes().all(|b| b.is_ascii_digit())
+        && entry.file_type().is_ok_and(|kind| kind.is_dir())
+}
+
 /// Deletes the directories an earlier [`discard`] did not finish deleting.
 pub fn finish_discards(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
@@ -88,12 +99,7 @@ pub fn finish_discards(root: &Path) {
     };
     let leftovers: Vec<PathBuf> = entries
         .flatten()
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.contains(DISCARD_MARK))
-        })
+        .filter(is_discard)
         .map(|entry| entry.path())
         .collect();
     if leftovers.is_empty() {

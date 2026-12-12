@@ -29,12 +29,10 @@ fn leftovers(root: &Path) -> Vec<PathBuf> {
     let mut stack = vec![root.to_owned()];
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
+            let entry = entry.unwrap();
+            let path = entry.path();
             let name = path.file_name().unwrap().to_string_lossy();
-            if name.ends_with(".tmp")
-                || name.ends_with(".moving")
-                || name.contains(disk::DISCARD_MARK)
-            {
+            if name.ends_with(".tmp") || name.ends_with(".moving") || disk::is_discard(&entry) {
                 found.push(path.clone());
             }
             if path.is_dir() {
@@ -771,12 +769,10 @@ fn rename_is_saved_and_keeps_the_directory() {
 /// Waits for the background deletion of a discarded directory (P8, P9).
 fn wait_until_gone(root: &Path) {
     let gone = || {
-        fs::read_dir(root).unwrap().flatten().all(|entry| {
-            !entry
-                .file_name()
-                .to_string_lossy()
-                .contains(disk::DISCARD_MARK)
-        })
+        !fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .any(|entry| disk::is_discard(&entry))
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !gone() {
@@ -829,7 +825,7 @@ fn clearing_the_cache_deletes_only_the_cache() {
 fn an_unfinished_discard_is_deleted_on_open_and_never_copied() {
     let (dir, project) = new_project();
     let root = project.root().to_owned();
-    let leftover = root.join(format!("{}{}1", disk::TRASH_DIR, disk::DISCARD_MARK));
+    let leftover = root.join(".trash.discard-1");
     fs::create_dir_all(leftover.join("batch")).unwrap();
     fs::write(leftover.join("batch/000001.jpg"), "x").unwrap();
 
@@ -840,6 +836,36 @@ fn an_unfinished_discard_is_deleted_on_open_and_never_copied() {
     drop(project);
     let _reopened = Project::open(&root).unwrap();
     wait_until_gone(&root);
+}
+
+#[test]
+fn cleanup_and_copy_preserve_other_names_with_the_discard_marker() {
+    let (dir, project) = new_project();
+    let root = project.root().to_owned();
+    let keep = [
+        "footage.discard-1",
+        ".trash.discard-",
+        ".cache.discard-later",
+        ".trash.discard-1.old",
+    ];
+    for name in keep {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(root.join(name).join("notes"), "keep").unwrap();
+    }
+    fs::write(root.join(".trash.discard-7"), "file").unwrap();
+    fs::create_dir(root.join(".cache.discard-2")).unwrap();
+    let dest = dir.path().join("Copy");
+    copy_project(&root, &dest, "Copy").unwrap();
+    drop(project);
+    let _reopened = Project::open(&root).unwrap();
+    wait_until_gone(&root);
+    for base in [&root, &dest] {
+        assert!(!base.join(".cache.discard-2").exists());
+        assert!(base.join(".trash.discard-7").is_file());
+        for name in keep {
+            assert!(base.join(name).join("notes").is_file(), "{name}");
+        }
+    }
 }
 
 #[test]
