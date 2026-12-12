@@ -2,6 +2,7 @@
 //! for each exposure, then draws the props and their light on every frame.
 
 mod drawing;
+mod space;
 mod tabletop;
 
 use drawing::Drawing;
@@ -16,9 +17,7 @@ pub enum Scene {
     /// A rainy city at night under a huge moon, lit by neon signs, with men
     /// in bowler hats hanging in the air and a hover car flying through it.
     NeonCity,
-    /// A gray studded moon base under a starry sky, with a floating rock, a
-    /// monorail running through it, and a blue and gray spaceship flying
-    /// over it.
+    /// Buddy pilots a blue and gray ship above a lunar monorail.
     MoonBase,
 }
 
@@ -47,7 +46,7 @@ impl Scene {
                 tabletop::stage(p);
             }),
             Scene::NeonCity => crate::draw_pixels(canvas, neon_city),
-            Scene::MoonBase => crate::draw_pixels(canvas, moon_base),
+            Scene::MoonBase => canvas.draw(540., space::set),
         }
     }
 
@@ -60,11 +59,7 @@ impl Scene {
                 draw_hover_car(canvas, time);
                 draw_rain(canvas, time);
             }
-            Scene::MoonBase => {
-                draw_beacon(canvas, time);
-                draw_monorail(canvas, time);
-                draw_spaceship(canvas, time);
-            }
+            Scene::MoonBase => space::animate(canvas, time),
         }
     }
 }
@@ -106,6 +101,16 @@ impl Canvas<'_> {
                 }
             }
         }
+    }
+
+    /// Light blooming around a lamp.
+    fn lamp(&mut self, center: (f32, f32), radius: f32, color: [f32; 3]) {
+        self.sprite(center, radius, 1.0, (1.0, 1.0), |x, y| {
+            let d = x * x + y * y;
+            (d < 1.0)
+                .then(|| scale(color, (1.0 - d).powi(2) / (1.0 + 45.0 * d)))
+                .map(Paint::Light)
+        });
     }
 
     /// Draws a sprite centered on `cx`, `cy` (0 to 1 across and down).
@@ -162,6 +167,12 @@ fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + b[i])
 }
 
+/// Eases from 0 at `from` to 1 at `to`.
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Where something swinging from side to side is at `time`, and which way it
 /// faces.
 fn swing(time: f32, center: f32, reach: f32, speed: f32) -> (f32, f32) {
@@ -172,55 +183,6 @@ fn swing(time: f32, center: f32, reach: f32, speed: f32) -> (f32, f32) {
         -1.0
     };
     (x, facing)
-}
-
-// Art deco
-
-/// The gold of the art deco trim on every scene.
-const GOLD: [f32; 3] = [0.80, 0.56, 0.16];
-
-/// The half width of a stepped art deco tower `above` its base, with the
-/// tier it is in (0 at the base), or `None` above its top. The tower is
-/// `rise` high and `half` wide each side at its base, and sets back twice on
-/// the way up.
-fn setback(above: f32, rise: f32, half: f32) -> Option<(usize, f32)> {
-    let t = above / rise;
-    if !(0.0..=1.0).contains(&t) {
-        return None;
-    }
-    let tier = TIERS.iter().position(|&top| t <= top).unwrap_or(2);
-    Some((tier, half * [1.0, 0.72, 0.45][tier]))
-}
-
-/// Where each tier of a stepped tower ends, as a share of its height.
-const TIERS: [f32; 3] = [0.55, 0.8, 1.0];
-
-/// A stepped art deco tower in `color`, `dx` across from its middle and
-/// `above` its base: fluted walls lit from the left, a gold ledge at each
-/// setback, gold chevrons around its top tier, and a gold spire.
-fn deco_tower(dx: f32, above: f32, half: f32, rise: f32, color: [f32; 3]) -> Option<[f32; 3]> {
-    let spire = 0.18 * rise;
-    if (rise..rise + spire).contains(&above) {
-        let width = 0.08 * half * (1.0 - (above - rise) / spire);
-        return (dx.abs() < width).then(|| scale(GOLD, if dx < 0.0 { 1.0 } else { 0.6 }));
-    }
-    let (tier, width) = setback(above, rise, half)?;
-    if dx.abs() >= width {
-        return None;
-    }
-    let lit = 1.0 - 0.3 * dx / width;
-    let to_ledge = TIERS[tier] * rise - above;
-    if to_ledge < 0.05 * half {
-        return Some(scale(GOLD, lit));
-    }
-    if tier == 2 {
-        let chevron = ((dx.abs() + to_ledge) / (0.25 * half)).fract();
-        if chevron < 0.3 {
-            return Some(scale(GOLD, 0.8 * lit));
-        }
-    }
-    let groove = (dx / (0.14 * half) + 0.5).rem_euclid(1.0) < 0.2;
-    Some(scale(color, lit * if groove { 0.55 } else { 1.0 }))
 }
 
 // Neon city
@@ -458,406 +420,6 @@ fn draw_rain(canvas: &mut Canvas, time: f32) {
     }
 }
 
-// Moon base
-
-const HORIZON: f32 = 0.60;
-/// Where the ground would vanish to if it went on for ever.
-const VANISH: f32 = 0.55;
-const STUD: f32 = 0.02;
-/// Craters in the ground: across, away, and radius in ground units.
-const CRATERS: [(f32, f32, f32); 4] = [
-    (-0.08, 0.40, 0.05),
-    (0.11, 0.70, 0.09),
-    (-0.32, 1.30, 0.15),
-    (0.40, 1.60, 0.22),
-];
-/// The top of the monorail's beam.
-const TRACK: f32 = 0.43;
-const TRACK_DEPTH: f32 = 0.03;
-/// Where the monorail's pylons stand on the ground.
-const PYLON_FOOT: f32 = 0.68;
-/// The pylons, across as a share of the width.
-const PYLONS: [f32; 3] = [0.10, 0.56, 0.94];
-const BASE_BLUE: [f32; 3] = [0.03, 0.08, 0.38];
-const BASE_GRAY: [f32; 3] = [0.28, 0.28, 0.30];
-/// The yellow see-through canopies and doors of the base.
-const CANOPY: [f32; 3] = [0.70, 0.48, 0.04];
-
-fn moon_base(u: f32, v: f32, aspect: f32) -> [f32; 3] {
-    let x = u * aspect;
-    if let Some(color) = base_buildings(x, v, aspect) {
-        return color;
-    }
-    if let Some(color) = monorail_track(x, v, aspect) {
-        return color;
-    }
-    if v >= HORIZON {
-        return ground(x - aspect / 2.0, v);
-    }
-    // Far hills along the horizon.
-    let hill = HORIZON - 0.015 - 0.02 * (0.5 + 0.5 * (x * 9.0).sin() * (x * 3.7).cos());
-    if v >= hill {
-        return [0.07, 0.07, 0.075];
-    }
-    if let Some(color) = floating_rock(x - 0.16 * aspect, v - 0.20) {
-        return color;
-    }
-    if let Some(color) = ringed_planet(x - 0.8 * aspect, v - 0.18) {
-        return color;
-    }
-    stars(x, v)
-}
-
-/// The ground, a gray studded plate seen at a low angle, with raised
-/// craters.
-fn ground(x: f32, v: f32) -> [f32; 3] {
-    let away = 0.1 / (v - VANISH);
-    let across = x * away;
-    let distance_light = 1.0 / (1.0 + away * 0.4);
-    let plate = scale([0.17, 0.17, 0.18], distance_light);
-    for (cx, cz, radius) in CRATERS {
-        let d = ((across - cx).powi(2) + (away - cz).powi(2)).sqrt() / radius;
-        if d < 1.0 {
-            let rim = if d > 0.8 { 1.35 } else { 0.7 + 0.2 * d };
-            return scale(plate, rim);
-        }
-    }
-    // Studs fade out with distance before they get too small to draw.
-    let fade = ((0.9 - away) / 0.3).clamp(0.0, 1.0);
-    if fade == 0.0 {
-        return plate;
-    }
-    let (fx, fz) = (
-        (across / STUD).rem_euclid(1.0) - 0.5,
-        (away / STUD).rem_euclid(1.0) - 0.5,
-    );
-    let r = (fx * fx + fz * fz).sqrt();
-    let stud = if r < 0.3 {
-        // The top of a stud, catching the light on its near left side.
-        if fx - fz < 0.0 { 1.3 } else { 1.1 }
-    } else if r < 0.36 && fz < 0.0 {
-        0.75
-    } else {
-        1.0
-    };
-    scale(plate, 1.0 + (stud - 1.0) * fade)
-}
-
-/// The dome, antenna, and radar dish of the base, in front of the ground.
-fn base_buildings(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
-    // The dome, ribbed like a sunburst, with gold trim on its blue band.
-    let (dx, dy) = (x - 0.3 * aspect, v - 0.74);
-    let radius = 0.13;
-    if dy <= 0.0 && dx * dx + dy * dy < radius * radius {
-        let shade = 0.65 - 0.35 * dx / radius;
-        let height = -dy / radius;
-        if dx.abs() < 0.25 * radius && height < 0.32 {
-            // A yellow see-through door.
-            return Some(scale(CANOPY, 0.8));
-        }
-        if (0.36..0.38).contains(&height) || (0.52..0.54).contains(&height) {
-            return Some(scale(GOLD, shade + 0.2));
-        }
-        if (0.38..0.52).contains(&height) {
-            return Some(scale(BASE_BLUE, shade));
-        }
-        let across = dx / (radius * radius - dy * dy).sqrt();
-        let rib = (across.asin() / std::f32::consts::PI * 14.0).rem_euclid(1.0) < 0.12;
-        return Some(scale(
-            [0.34, 0.34, 0.36],
-            shade * if rib { 0.7 } else { 1.0 },
-        ));
-    }
-    if (0.0..0.015).contains(&dy) && dx.abs() < radius {
-        return Some([0.08, 0.08, 0.09]);
-    }
-    // The antenna on top of the dome, stepped at its foot.
-    let above = -dy - radius;
-    let width = if above < 0.012 {
-        0.014
-    } else if above < 0.022 {
-        0.008
-    } else {
-        0.0035
-    };
-    if dx.abs() < width && (0.0..0.08).contains(&above) {
-        return Some(if above < 0.022 {
-            scale(GOLD, 0.7)
-        } else {
-            [0.30, 0.30, 0.32]
-        });
-    }
-
-    // The radar dish, a bowl turned up to the sky on a pole.
-    let (dx, dy) = (x - 0.82 * aspect, v - 0.58);
-    if dx.abs() < 0.004 && (0.02..0.13).contains(&dy) {
-        return Some([0.28, 0.28, 0.30]);
-    }
-    let ex = dx / 0.055;
-    if ex * ex + (dy / 0.01).powi(2) < 1.0 {
-        return Some([0.40, 0.40, 0.42]);
-    }
-    if dy >= 0.0 && ex * ex + (dy / 0.035).powi(2) < 1.0 {
-        return Some(scale([0.30, 0.30, 0.32], 1.0 - 0.4 * ex));
-    }
-    None
-}
-
-/// The monorail's raised gray beam, running across the base on fluted
-/// pylons that flare out to carry it.
-fn monorail_track(x: f32, v: f32, aspect: f32) -> Option<[f32; 3]> {
-    let beam_bottom = TRACK + TRACK_DEPTH;
-    if (TRACK..beam_bottom).contains(&v) {
-        let t = (v - TRACK) / TRACK_DEPTH;
-        let color = if t < 0.15 {
-            [0.45, 0.45, 0.47]
-        } else if (0.45..0.6).contains(&t) {
-            [0.10, 0.10, 0.11]
-        } else if t > 0.85 {
-            [0.14, 0.14, 0.15]
-        } else {
-            BASE_GRAY
-        };
-        // The joins between the beam's sections.
-        let join = (x / 0.16).rem_euclid(1.0) < 0.015;
-        return Some(scale(color, if join { 0.5 } else { 1.0 }));
-    }
-    let below = v - beam_bottom;
-    if !(0.0..PYLON_FOOT - beam_bottom).contains(&below) {
-        return None;
-    }
-    for pylon in PYLONS {
-        let dx = x - pylon * aspect;
-        let flare = (1.0 - below / 0.03).max(0.0);
-        let foot = v > PYLON_FOOT - 0.012;
-        let half = if foot {
-            0.02
-        } else {
-            0.008 + below * 0.02 + 0.022 * flare * flare
-        };
-        if dx.abs() < half {
-            if foot || flare > 0.9 {
-                return Some(scale(GOLD, 0.6 - 0.2 * dx / half));
-            }
-            let groove = (dx / half * 2.0 + 0.5).rem_euclid(1.0) < 0.2;
-            let lit = 1.0 + 0.4 * dx / half;
-            return Some(scale(BASE_GRAY, lit * if groove { 0.6 } else { 1.0 }));
-        }
-    }
-    None
-}
-
-/// A boulder floating in the sky with a little stepped tower on it.
-fn floating_rock(dx: f32, dy: f32) -> Option<[f32; 3]> {
-    if let Some(color) = deco_tower(dx - 0.012, -0.028 - dy, 0.02, 0.07, BASE_BLUE) {
-        return Some(color);
-    }
-    if dy < -0.028 {
-        return None;
-    }
-    let ex = dx / 0.075;
-    let ey = dy / if dy > 0.0 { 0.10 } else { 0.05 };
-    let angle = ey.atan2(ex);
-    let rough = 1.0 + 0.08 * (7.0 * angle).sin() + 0.05 * (17.0 * angle + 1.0).sin();
-    if ex * ex + ey * ey >= rough * rough {
-        return None;
-    }
-    // Lit by the ringed planet to its right, with cracks running down it.
-    let crack = ((ex * 3.0 + ey * 1.5).sin() * 2.0 + ey * 6.0).sin().abs() < 0.06;
-    let lit = (0.45 + 0.45 * ex - 0.25 * ey).clamp(0.08, 1.0);
-    Some(scale(
-        [0.34, 0.30, 0.26],
-        lit * if crack { 0.5 } else { 1.0 },
-    ))
-}
-
-fn ringed_planet(dx: f32, dy: f32) -> Option<[f32; 3]> {
-    let radius = 0.08;
-    let (ex, ey) = (dx / 0.17, dy / 0.035);
-    let q = ex * ex + ey * ey;
-    let ring = (0.55..1.0).contains(&q);
-    // Rings in bands of gold and cream.
-    let ring_color = if ((q * 9.0) as i32).rem_euclid(2) == 0 {
-        scale(GOLD, 0.4)
-    } else {
-        [0.24, 0.21, 0.16]
-    };
-    if ring && dy > 0.0 {
-        return Some(ring_color);
-    }
-    let r = (dx * dx + dy * dy).sqrt();
-    if r < radius {
-        // Bands across the planet, lit from the left.
-        let band = ((dy / radius * 4.0).floor() as i32).rem_euclid(2) == 0;
-        let color = if band {
-            [0.40, 0.22, 0.10]
-        } else {
-            [0.50, 0.36, 0.22]
-        };
-        let lit = (0.25 - 0.75 * dx / radius - 0.3 * dy / radius).clamp(0.05, 1.0);
-        return Some(scale(color, lit));
-    }
-    ring.then_some(ring_color)
-}
-
-fn stars(x: f32, v: f32) -> [f32; 3] {
-    let sky = [0.002, 0.002, 0.006];
-    let cell = 0.012;
-    let (cx, cy) = ((x / cell).floor() as i32, (v / cell).floor() as i32);
-    if hash(cx, cy) < 0.8 {
-        return sky;
-    }
-    let radius = 0.12 + 0.12 * hash(cy, cx);
-    let sx = 0.25 + 0.5 * hash(cx + 101, cy);
-    let sy = 0.25 + 0.5 * hash(cx, cy + 101);
-    let (dx, dy) = ((x / cell).fract() - sx, (v / cell).fract() - sy);
-    let d = (dx * dx + dy * dy).sqrt() / radius;
-    if d >= 1.0 {
-        return sky;
-    }
-    let brightness = (0.2 + 0.8 * hash(cx + 7, cy + 3)) * (1.0 - d);
-    add(sky, [brightness, brightness, brightness * 1.05])
-}
-
-/// The red beacon on the base's antenna, blinking.
-fn draw_beacon(canvas: &mut Canvas, time: f32) {
-    // On top of the antenna, above the dome (`base_buildings`).
-    let (u, v) = (0.3, 0.74 - 0.13 - 0.08);
-    let on = (time * 1.5).fract() < 0.3;
-    canvas.sprite((u, v), 0.006, 1.0, (4.0, 4.0), |x, y| {
-        let r = (x * x + y * y).sqrt();
-        if r < 1.0 {
-            Some(Paint::Solid(if on {
-                [1.0, 0.08, 0.05]
-            } else {
-                [0.15, 0.02, 0.02]
-            }))
-        } else if on && r < 4.0 {
-            Some(Paint::Light(scale([0.25, 0.02, 0.01], (4.0 - r) / 3.0)))
-        } else {
-            None
-        }
-    });
-}
-
-/// A two car blue and gray monorail with yellow see-through windows,
-/// running back and forth along its beam, riding on top of it with its
-/// bogies wrapped around it.
-fn draw_monorail(canvas: &mut Canvas, time: f32) {
-    let (x, facing) = swing(time, 0.5, 0.55, 0.22);
-    // The beam is 0.8 sprite units deep.
-    canvas.sprite((x, TRACK), TRACK_DEPTH / 0.8, facing, (4.8, 1.8), |x, y| {
-        let end = x.abs();
-        // The headlight's glow ahead of the front car.
-        if x > 4.0 {
-            let d = ((x - 4.0) / 0.8).powi(2) + ((y + 0.35) / 0.3).powi(2);
-            return (d < 1.0).then(|| Paint::Light(scale([0.5, 0.45, 0.3], 1.0 - d)));
-        }
-        if end >= 4.0 {
-            return None;
-        }
-        // The bogies wrapped around the beam under each car.
-        if y >= 0.0 {
-            let bogie = (0.5..1.6).contains(&end) || (2.5..3.6).contains(&end);
-            return (bogie && y < 0.6).then_some(Paint::Solid([0.16, 0.16, 0.17]));
-        }
-        if end < 0.1 {
-            return ((-0.9..-0.3).contains(&y)).then_some(Paint::Solid([0.08, 0.08, 0.09]));
-        }
-        // Each car's outer end slopes down to its windscreen.
-        let top = -1.6 + (end - 2.9).max(0.0) / 1.1 * 1.0;
-        if y < top {
-            return None;
-        }
-        if end > 3.85 && (-0.45..-0.25).contains(&y) {
-            let lamp = if x > 0.0 {
-                [1.0, 0.95, 0.80]
-            } else {
-                [1.0, 0.06, 0.04]
-            };
-            return Some(Paint::Solid(lamp));
-        }
-        if end > 2.9 && y < top + 0.9 {
-            let glint = (y - top - 0.3).abs() < 0.06;
-            return Some(Paint::Solid(if glint {
-                [0.95, 0.85, 0.40]
-            } else {
-                CANOPY
-            }));
-        }
-        if y < -1.35 {
-            return Some(Paint::Solid([0.40, 0.40, 0.42]));
-        }
-        let window = ((end - 0.3) / 0.7).fract() < 0.6 && end < 2.7 && end > 0.3;
-        if (-1.25..-0.85).contains(&y) && window {
-            return Some(Paint::Solid(CANOPY));
-        }
-        if y > -0.25 {
-            return Some(Paint::Solid(BASE_GRAY));
-        }
-        if (-0.75..-0.68).contains(&y) {
-            return Some(Paint::Solid(scale(GOLD, 0.8)));
-        }
-        Some(Paint::Solid(BASE_BLUE))
-    });
-}
-
-/// A blue and gray spaceship with a yellow see-through canopy, flying back
-/// and forth over the base.
-fn draw_spaceship(canvas: &mut Canvas, time: f32) {
-    let (x, facing) = swing(time, 0.5, 0.36, 0.4);
-    let y = 0.24 + 0.07 * (time * 0.8).sin();
-    let flame = 0.75 + 0.25 * (time * 37.0).sin();
-    let blink = (time * 2.5).fract() < 0.4;
-    let (blue, gray) = (BASE_BLUE, BASE_GRAY);
-    canvas.sprite((x, y), 0.06, facing, (2.8, 0.8), |x, y| {
-        // The canopy over the front of the hull.
-        let (cx, cy) = ((x - 0.5) / 0.45, (y + 0.25) / 0.28);
-        if y < -0.25 && cx * cx + cy * cy < 1.0 {
-            let glint = (cx + cy).abs() < 0.15 && cx < 0.0;
-            return Some(Paint::Solid(if glint {
-                [0.95, 0.85, 0.40]
-            } else {
-                CANOPY
-            }));
-        }
-        if (-1.4..1.0).contains(&x) && (-0.25..0.25).contains(&y) {
-            return Some(Paint::Solid(if (-0.05..0.05).contains(&y) {
-                gray
-            } else {
-                blue
-            }));
-        }
-        // The nose.
-        if (1.0..1.7).contains(&x) && y.abs() < 0.25 * (1.7 - x) / 0.7 {
-            return Some(Paint::Solid(gray));
-        }
-        // The wing below the hull, with a light at its tip.
-        if (-1.05..0.3).contains(&x) && (0.25..0.1 + (0.3 - x) / 1.3 * 0.55).contains(&y) {
-            let tip = x < -0.85 && y > 0.5;
-            return Some(Paint::Solid(match (tip, blink) {
-                (true, true) => [1.0, 0.1, 0.05],
-                (true, false) => [0.2, 0.03, 0.02],
-                _ => gray,
-            }));
-        }
-        // The tail fin.
-        if (-1.4..-0.8).contains(&x) && y < -0.25 && y > -0.25 - 0.4 * (-0.8 - x) / 0.6 {
-            return Some(Paint::Solid(blue));
-        }
-        // The engine and its flame.
-        if (-1.6..-1.4).contains(&x) && y.abs() < 0.16 {
-            return Some(Paint::Solid([0.10, 0.10, 0.11]));
-        }
-        let length = 1.0 * flame;
-        if x < -1.6 && x > -1.6 - length && y.abs() < 0.13 * (x + 1.6 + length) / length {
-            let heat = (x + 1.6 + length) / length;
-            return Some(Paint::Light(scale([0.9, 0.45, 0.08], heat)));
-        }
-        None
-    });
-}
-
 const INK: u32 = 0x201c2c;
 const CREAM: u32 = 0xfff1cf;
 const BRICK: u32 = 0x962a1e;
@@ -868,12 +430,15 @@ const BRICK: u32 = 0x962a1e;
 enum Buddy {
     Happy,
     Jump,
+    Pilot,
 }
 
 impl Buddy {
     fn draw(self, p: &mut Drawing) {
-        let (edge, front, top, side, screen, face, button) =
-            (INK, 0xda4332, 0xff8052, BRICK, CREAM, INK, 0xffc654);
+        let (edge, front, top, side, screen, face, button) = match self {
+            Buddy::Pilot => (INK, 0xf05939, 0xff9060, BRICK, CREAM, INK, 0xffeb89),
+            _ => (INK, 0xda4332, 0xff8052, BRICK, CREAM, INK, 0xffc654),
+        };
         p.stroke(edge, 13., "M-29 -48 Q-32 -86 1 -86 Q32 -86 31 -48");
         let feet = if matches!(self, Buddy::Jump) {
             "M-56 67 l-11 14 M22 67 l13 13"
@@ -895,7 +460,13 @@ impl Buddy {
         p.dot(button, 41., 5., 7.5);
         p.dot(edge, 41., 34., 7.);
         p.stroke(edge, 4., "M72 -25 l11 -8 M72 -15 l11 -8");
-        p.stroke(face, 7., "M-60 13 Q-50 -1 -40 13 M-18 13 Q-8 -1 2 13");
+        match self {
+            Buddy::Pilot => {
+                p.oval(face, -46., 10., 5., 8.);
+                p.oval(face, -4., 10., 5., 8.);
+            }
+            _ => p.stroke(face, 7., "M-60 13 Q-50 -1 -40 13 M-18 13 Q-8 -1 2 13"),
+        }
         p.oval(0xff8b8b, -62., 28., 7., 4.);
         p.oval(0xff8b8b, 5., 28., 7., 4.);
         if matches!(self, Buddy::Jump) {

@@ -1239,6 +1239,9 @@ mod tests {
     fn averaging_frames_lowers_the_noise() {
         let mut camera = SimulatedCamera::new(Scene::MoonBase);
         camera.set(Setting::Resolution, "640x360").unwrap();
+        // Defocus the set so sharp edges on the bricks don't dominate
+        // the differences between neighboring pixels.
+        camera.set(Setting::Focus, "0").unwrap();
         // Two stops of gain make up for two stops less exposure time, so the
         // noise is high and the picture is not blown out.
         camera.set(Setting::ShutterSpeed, "1/250").unwrap();

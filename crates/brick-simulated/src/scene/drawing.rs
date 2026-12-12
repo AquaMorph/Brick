@@ -67,6 +67,10 @@ impl Drawing {
         self.transformed(Affine::translate((x, y)) * Affine::scale(scale), paint);
     }
 
+    pub fn mirror(&mut self, paint: impl FnOnce(&mut Self)) {
+        self.transformed(Affine::FLIP_X, paint);
+    }
+
     pub fn rotate(&mut self, angle: f64, paint: impl FnOnce(&mut Self)) {
         self.transformed(Affine::rotate(angle), paint);
     }

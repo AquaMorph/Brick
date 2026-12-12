@@ -64,7 +64,7 @@ A hover car slides between them and is gone.
 
 EXT. MOON BASE - NIGHT
 
-A monorail hums past a floating rock. A beacon blinks.
+A monorail climbs the hill. Buddy flies overhead in a blue spaceship.
 
 INT. CLOCK TOWER - DAWN
 
