@@ -305,9 +305,20 @@ pub fn sync_dir_names(
     let mut moving = Vec::new();
     for (index, (name, want)) in current.iter_mut().zip(wanted).enumerate() {
         if **name != *want {
-            let temp = format!("{want}{MOVING_SUFFIX}");
-            rename(&parent.join(&**name), &parent.join(&temp))?;
-            **name = temp;
+            // A directory left in transit is already clear of all final
+            // names. Recovery can go straight to its second rename.
+            if !name.ends_with(MOVING_SUFFIX) {
+                let mut temp = format!("{want}{MOVING_SUFFIX}");
+                // After a partial reorder another directory may still
+                // occupy this temporary name, even for a different slot.
+                let mut attempt = 0;
+                while parent.join(&temp).exists() {
+                    attempt += 1;
+                    temp = format!("{want}.{attempt}{MOVING_SUFFIX}");
+                }
+                rename(&parent.join(&**name), &parent.join(&temp))?;
+                **name = temp;
+            }
             moving.push(index);
         }
     }

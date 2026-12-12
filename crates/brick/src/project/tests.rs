@@ -269,6 +269,39 @@ fn open_repairs_interrupted_rename() {
 }
 
 #[test]
+fn open_finishes_staged_scene_and_shot_renames() {
+    let (_dir, project, take) = new_take();
+    let root = project.root().to_owned();
+    drop(project);
+    let scene = root.join("0001_SCENE");
+    fs::rename(scene.join("0001_SHOT"), scene.join("0001_SHOT.moving")).unwrap();
+    fs::rename(&scene, root.join("0001_SCENE.moving")).unwrap();
+
+    let reopened = Project::open(&root).unwrap();
+    assert!(reopened.take(take).is_some());
+    assert!(scene.join("0001_SHOT/0001_TAKE/take.conf").is_file());
+    assert!(leftovers(&root).is_empty());
+}
+
+#[test]
+fn recovery_preserves_both_scenes_when_a_temporary_name_is_taken() {
+    let (_dir, mut project) = new_project();
+    for name in ["B", "C", "A", "B"] {
+        let index = project.add_scene(name).unwrap();
+        project.set_scene_notes(index, &index.to_string()).unwrap();
+    }
+    let root = project.root().to_owned();
+    drop(project);
+    // The first two steps of moving A and the second B to the front.
+    fs::rename(root.join("0003_A"), root.join("0001_A.moving")).unwrap();
+    fs::rename(root.join("0004_B"), root.join("0002_B.moving")).unwrap();
+    let reopened = Project::open(&root).unwrap();
+    let notes: Vec<_> = reopened.scenes().iter().map(Scene::notes).collect();
+    assert_eq!(notes, ["2", "0", "3", "1"]);
+    assert!(leftovers(&root).is_empty());
+}
+
+#[test]
 fn a_take_deleted_by_hand_is_no_longer_chosen_or_active() {
     let (_dir, mut project, take) = new_take();
     project
