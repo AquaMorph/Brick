@@ -63,7 +63,7 @@ impl CacheKey for FrameKey {
 pub(super) type FrameCache = frame_cache::FrameCache<FrameKey>;
 
 impl FrameCache {
-    /// Only the visible strip and a few neighboring cards need thumbnails.
+    /// Only the visible strip and its neighbors keep thumbnails.
     pub(super) fn retain_thumbnails(&mut self, wanted: &HashSet<FrameKey>) {
         self.retain(|key| key.size != Size::Thumb || wanted.contains(key));
     }

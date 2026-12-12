@@ -874,6 +874,11 @@ impl AnimationTab {
                             });
                         });
                     }
+                    // Keep a viewport's width of decoded neighbors on either
+                    // side, so scrolling back does not read them again.
+                    let margin = range.len();
+                    let near = range.start.saturating_sub(margin)..(range.end + margin).min(len);
+                    thumbs.extend(frames[near].iter().map(|&n| FrameKey::thumb(n)));
                     self.frames.retain_thumbnails(&thumbs);
                     if range.end < len || (point == len && range.end == len) {
                         let last = if point == len {

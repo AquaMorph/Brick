@@ -529,17 +529,17 @@ impl CinematographyTab {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let mut visible = std::collections::HashSet::new();
-                    for test in tests {
+                    let mut visible: Option<std::ops::RangeInclusive<usize>> = None;
+                    for (index, test) in tests.iter().enumerate() {
                         let number = test.number();
                         let (rect, response) = ui.allocate_exact_size(THUMB_SIZE, Sense::click());
                         if !ui.is_rect_visible(rect) {
                             continue;
                         }
+                        visible = Some(visible.map_or(index..=index, |v| *v.start()..=index));
                         let painter = ui.painter_at(rect);
                         painter.rect_filled(rect, 0.0, theme::background());
                         let path = project.test_shot_path(shot, number);
-                        visible.insert(path.clone());
                         match self.images.thumbnail(&ctx, &path) {
                             Image::Ready(texture) => {
                                 let frame = fit(rect, texture.aspect_ratio());
@@ -597,7 +597,17 @@ impl CinematographyTab {
                             };
                         }
                     }
-                    self.images.retain_thumbnails(&visible);
+                    // Keep a strip's width of decoded neighbors on either
+                    // side, so scrolling back does not read them again.
+                    let keep = visible.map_or(0..0, |v| {
+                        let margin = v.end() - v.start() + 1;
+                        v.start().saturating_sub(margin)..(v.end() + margin + 1).min(tests.len())
+                    });
+                    let keep = tests[keep]
+                        .iter()
+                        .map(|test| project.test_shot_path(shot, test.number()))
+                        .collect();
+                    self.images.retain_thumbnails(&keep);
                 });
             });
     }

@@ -104,7 +104,7 @@ impl Default for Images {
 }
 
 impl Images {
-    /// Discard obsolete test shots as soon as they leave the strip.
+    /// Frees the thumbnails not in `keep`, such as test shots far off the strip.
     pub fn retain_thumbnails(&mut self, keep: &std::collections::HashSet<PathBuf>) {
         self.thumbnails.retain(|path, _| keep.contains(path));
     }
