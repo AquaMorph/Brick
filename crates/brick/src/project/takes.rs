@@ -101,6 +101,7 @@ impl Project {
         disk::create_dir(&path)?;
         disk::write_config(&path.join(TAKE_CONF), &take.conf())?;
         self.scenes[id.scene].shots[id.shot].takes.push(take);
+        self.sequence_version = next_sequence_version();
         Ok(take_id)
     }
 
@@ -382,6 +383,9 @@ impl Project {
             return Err(Error::Invalid(t!("project-no-take")));
         }
         let path = self.take_path(id);
+        if !trashed.is_empty() {
+            self.sequence_version = next_sequence_version();
+        }
         while let Some(image) = trashed.last_mut() {
             while let Some((relative, from)) = image.files.last() {
                 disk::restore_from_trash(from, &path.join(relative))?;
@@ -429,6 +433,7 @@ impl Project {
         self.scenes[id.scene].shots[id.shot]
             .takes
             .retain(|t| t.number != id.take);
+        self.sequence_version = next_sequence_version();
         if self.active == Some(id) {
             self.active = None;
             self.save_project_conf()?;

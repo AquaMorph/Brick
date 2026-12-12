@@ -11,6 +11,7 @@ mod preview;
 mod sequence;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
@@ -51,6 +52,8 @@ enum Finished {
 #[derive(Default)]
 pub struct ExportTab {
     scope: Scope,
+    /// The scope and sequence version used to build the current plan.
+    cached_plan: Option<(Scope, u64, Arc<Plan>)>,
     options: Options,
     /// The destination folder as typed or picked (EX1).
     dest: String,
@@ -65,6 +68,21 @@ pub struct ExportTab {
 }
 
 impl ExportTab {
+    /// Reuse the same paths throughout playback and share them with the
+    /// background workers, even when the tab later switches to another plan.
+    fn plan(&mut self, project: &Project) -> Arc<Plan> {
+        let version = project.sequence_version();
+        if let Some((scope, cached, plan)) = &self.cached_plan
+            && *scope == self.scope
+            && *cached == version
+        {
+            return Arc::clone(plan);
+        }
+        let plan = Arc::new(Plan::new(project, self.scope));
+        self.cached_plan = Some((self.scope, version, Arc::clone(&plan)));
+        plan
+    }
+
     /// The tab: what can be exported at the left, the preview in the
     /// middle, and how and where it is written at the right. Returns what
     /// the preview asks of the rest of the program.
@@ -93,7 +111,7 @@ impl ExportTab {
                 action = self.tree(ui, project);
             });
 
-        let plan = Plan::new(project, self.scope);
+        let plan = self.plan(project);
         egui::Panel::right("export_settings")
             .resizable(true)
             .default_size(360.0)
@@ -276,7 +294,7 @@ impl ExportTab {
     }
 
     /// What is exported and how long it plays (EX7, EX13).
-    fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
+    fn summary(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Arc<Plan>) {
         ui.label(section_title(&t!("export-title")));
         ui.add_space(2.0);
         let title = match self.scope {
@@ -308,7 +326,7 @@ impl ExportTab {
         if !matches!(self.scope, Scope::Take(_)) {
             stats.push((t!("direct-takes"), plan.takes.len().to_string()));
         }
-        let size = self.estimate.size(ui.ctx(), &plan.frames, self.options);
+        let size = self.estimate.size(ui.ctx(), plan, self.options);
         let size = match size {
             Some(Size::Exact(bytes)) => format_bytes(bytes),
             Some(Size::About(bytes)) => t!("export-size-about", size = format_bytes(bytes)),
@@ -378,7 +396,7 @@ impl ExportTab {
 
     // How and where frames are written (EX1, EX4, EX10)
 
-    fn settings(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) {
+    fn settings(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Arc<Plan>) {
         ui.label(section_title(&t!("export-format")));
         ui.add_space(6.0);
         segmented(
@@ -451,7 +469,7 @@ impl ExportTab {
             ui.add_space(10.0);
             let needed = self
                 .estimate
-                .size(ui.ctx(), &plan.frames, self.options)
+                .size(ui.ctx(), plan, self.options)
                 .map(Size::bytes);
             room_bar(ui, needed, free);
             ui.add_space(4.0);
@@ -480,14 +498,14 @@ impl ExportTab {
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
-        plan: &Plan,
+        plan: &Arc<Plan>,
         errors: &mut Vec<String>,
     ) {
         let dest = PathBuf::from(self.dest.trim());
         // Room is checked only once the destination is fine, so its
         // problems are told first.
         let mut room = || {
-            let needed = self.estimate.size(ui.ctx(), &plan.frames, self.options)?;
+            let needed = self.estimate.size(ui.ctx(), plan, self.options)?;
             let free = self.estimate.free_space(&dest)?;
             (needed.bytes() > free).then_some((needed, free))
         };
@@ -540,8 +558,7 @@ impl ExportTab {
         }
         if response.clicked() {
             let ctx = ui.ctx().clone();
-            let frames = plan.frames.clone();
-            match Job::start(project, frames, dest, self.options, move || {
+            match Job::start(project, Arc::clone(plan), dest, self.options, move || {
                 ctx.request_repaint();
             }) {
                 Ok(job) => {

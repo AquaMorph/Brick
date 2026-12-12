@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use super::sequence::{self, Format, Options, Source};
+use super::sequence::{self, Format, Options, Plan, Source};
 
 /// How many frames are written as JPEG or PNG to measure how large the
 /// others come out.
@@ -38,7 +38,7 @@ impl Size {
     }
 }
 
-type Key = (Vec<Source>, Options);
+type Key = (Arc<Plan>, Options);
 
 /// The size of the export last asked for, worked out in the background.
 #[derive(Default)]
@@ -52,12 +52,12 @@ pub struct Estimate {
 }
 
 impl Estimate {
-    /// The size of writing `frames` with `options`, once it is known.
+    /// The size of writing `plan` with `options`, once it is known.
     /// Asking for another export starts working it out again.
     pub fn size(
         &mut self,
         ctx: &egui::Context,
-        frames: &[Source],
+        plan: &Arc<Plan>,
         options: Options,
     ) -> Option<Size> {
         // The height only changes JPEG and PNG frames.
@@ -71,19 +71,19 @@ impl Estimate {
         let same = self
             .key
             .as_ref()
-            .is_some_and(|(f, o)| *o == options && f.as_slice() == frames);
+            .is_some_and(|(cached, o)| *o == options && Arc::ptr_eq(cached, plan));
         if !same {
             self.cancel.store(true, Ordering::Relaxed);
             let cancel = Arc::new(AtomicBool::new(false));
             self.cancel = Arc::clone(&cancel);
-            self.key = Some((frames.to_vec(), options));
+            self.key = Some((Arc::clone(plan), options));
             self.size = None;
             let (sender, receiver) = mpsc::channel();
             self.working = Some(receiver);
-            let frames = frames.to_vec();
+            let plan = Arc::clone(plan);
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let size = measure(&frames, options, &cancel);
+                let size = measure(&plan.frames, options, &cancel);
                 if !cancel.load(Ordering::Relaxed) {
                     let _ = sender.send(size);
                     ctx.request_repaint();

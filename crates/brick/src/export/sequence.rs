@@ -267,23 +267,23 @@ pub struct Job {
 }
 
 impl Job {
-    /// Checks the destination and starts writing `frames` to it. `on_progress`
+    /// Checks the destination and starts writing `plan` to it. `on_progress`
     /// is called from the background threads whenever a frame is written.
     pub fn start(
         project: &Project,
-        frames: Vec<Source>,
+        plan: Arc<Plan>,
         dest: PathBuf,
         options: Options,
         on_progress: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
         check_destination(project.root(), &dest)?;
-        if frames.is_empty() {
+        if plan.frames.is_empty() {
             return Err(t!("export-error-nothing"));
         }
         let info = SequenceInfo {
             project: project.name().to_owned(),
             frame_rate: project.frame_rate().fps(),
-            frame_count: frames.len(),
+            frame_count: plan.frames.len(),
             pattern: String::new(),
         };
         let written = Arc::new(AtomicUsize::new(0));
@@ -291,7 +291,7 @@ impl Job {
         let (sender, done) = mpsc::channel();
         let job = Job {
             dest: dest.clone(),
-            total: frames.len(),
+            total: plan.frames.len(),
             written: Arc::clone(&written),
             cancel: Arc::clone(&cancel),
             done,
@@ -302,7 +302,7 @@ impl Job {
                 cancel: &cancel,
                 notify: &on_progress,
             };
-            let result = write(&frames, &dest, options, info, &progress);
+            let result = write(&plan.frames, &dest, options, info, &progress);
             let _ = sender.send(result);
             on_progress();
         });

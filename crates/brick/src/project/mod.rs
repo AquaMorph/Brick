@@ -636,6 +636,13 @@ impl Take {
     }
 }
 
+/// Distinguishes frame sequences even across projects opened in the same
+/// session. Only the current value needs to match, never its ordering.
+fn next_sequence_version() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 pub struct Project {
     /// Writes captured images in the background (AT12). Declared first so
     /// that, when the project is dropped, its writes finish before the lock
@@ -661,6 +668,8 @@ pub struct Project {
     /// The id the next light added gets (LT2).
     next_light: u32,
     scenes: Vec<Scene>,
+    /// Changes with the hierarchy, chosen takes, image paths and frame order.
+    sequence_version: u64,
     active: Option<TakeId>,
 }
 
@@ -691,6 +700,7 @@ impl Project {
             lights: Vec::new(),
             next_light: 1,
             scenes: Vec::new(),
+            sequence_version: next_sequence_version(),
             active: None,
         };
         project.save_project_conf()?;
@@ -735,6 +745,7 @@ impl Project {
             ),
             lights: tidy_lights(conf.lights),
             scenes,
+            sequence_version: next_sequence_version(),
             active: None,
         };
         // Keys of lights the project no longer has are left out (LT2).
@@ -900,6 +911,12 @@ impl Project {
         disk::discard(&self.root, CACHE_DIR)
     }
 
+    /// Identifies the inputs to the export plan (EX2, EX3, EX14). Playback
+    /// settings, audio and notes do not affect which files it lists.
+    pub fn sequence_version(&self) -> u64 {
+        self.sequence_version
+    }
+
     pub fn scenes(&self) -> &[Scene] {
         &self.scenes
     }
@@ -998,6 +1015,9 @@ impl Project {
             take.images = images;
             return Err(e);
         }
+        if take.frames != old.2 {
+            self.sequence_version = next_sequence_version();
+        }
         Ok(())
     }
 
@@ -1039,6 +1059,9 @@ impl Project {
             shot.audio = old.audio;
             return Err(e);
         }
+        if shot.chosen_take != old.chosen_take {
+            self.sequence_version = next_sequence_version();
+        }
         Ok(())
     }
 
@@ -1060,6 +1083,8 @@ impl Project {
     }
 
     fn sync_scene_dirs(&mut self) -> Result<()> {
+        // Even a partial rename can change the paths of captured frames.
+        self.sequence_version = next_sequence_version();
         // Captures are written to the directories as they are now.
         self.finish_saving();
         let wanted: Vec<String> = self
@@ -1073,6 +1098,7 @@ impl Project {
     }
 
     fn sync_shot_dirs(&mut self, scene: usize) -> Result<()> {
+        self.sequence_version = next_sequence_version();
         // Captures are written to the directories as they are now.
         self.finish_saving();
         let path = self.scene_path(scene);

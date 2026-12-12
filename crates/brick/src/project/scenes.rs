@@ -40,6 +40,7 @@ impl Project {
         disk::create_dir(&path)?;
         disk::write_config(&path.join(SCENE_CONF), &scene.conf())?;
         self.scenes.push(scene);
+        self.sequence_version = next_sequence_version();
         Ok(index)
     }
 
@@ -186,6 +187,7 @@ impl Project {
         disk::create_dir(&path)?;
         disk::write_config(&path.join(SHOT_CONF), &shot.conf())?;
         entry.shots.push(shot);
+        self.sequence_version = next_sequence_version();
         self.undo_incomplete(scene)?;
         Ok(ShotId { scene, shot: index })
     }

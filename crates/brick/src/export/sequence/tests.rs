@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::camera::{Capture, Original};
+use crate::export::ExportTab;
 use crate::project::FrameRate;
 
 fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
@@ -141,6 +142,65 @@ fn names(dir: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+#[test]
+fn redraws_reuse_the_plan_until_the_scope_or_sequence_changes() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let first = take_with_frames(&mut project, shot, 2, false);
+    let second = take_with_frames(&mut project, shot, 1, true);
+    project.set_chosen_take(shot, Some(first.take)).unwrap();
+    let mut tab = ExportTab::default();
+    let film = tab.plan(&project);
+    assert!(Arc::ptr_eq(&film, &tab.plan(&project)));
+    project.set_take_notes(first, "Good").unwrap();
+    project.set_shot_notes(shot, "Opening").unwrap();
+    tab.options.format = Format::Png;
+    assert!(Arc::ptr_eq(&film, &tab.plan(&project)));
+
+    // A new frame order of the same length must still invalidate the plan.
+    project.set_frames(first, vec![2, 2, 1]).unwrap();
+    let reordered = tab.plan(&project);
+    assert_eq!(reordered.frames[0], film.frames[1]);
+    assert_eq!(reordered.frames[2], film.frames[0]);
+    assert!(Arc::ptr_eq(&reordered, &tab.plan(&project)));
+    project.set_chosen_take(shot, Some(second.take)).unwrap();
+    assert_eq!(tab.plan(&project).takes, [second]);
+    tab.select(Scope::Take(first));
+    assert_eq!(tab.plan(&project).takes, [first]);
+    project
+        .add_frame_now(first, 0, &capture(60, false), None)
+        .unwrap();
+    assert_eq!(tab.plan(&project).frames.len(), 4);
+    // A background job holding the previous plan keeps its snapshot.
+    assert_eq!(film.frames.len(), 3);
+    assert!(film.frames[0].high_res.ends_with("000001.jpg"));
+}
+
+#[test]
+fn cached_plan_follows_paths_and_hierarchy_edits() {
+    let (_dir, mut project) = new_project();
+    let mut tab = ExportTab::default();
+    let scene = project.add_scene("One").unwrap();
+    assert!(tab.plan(&project).parts.is_empty());
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    assert_eq!(tab.plan(&project).skipped, [shot]);
+    let take = take_with_frames(&mut project, shot, 1, false);
+    project.set_chosen_take(shot, Some(take.take)).unwrap();
+    assert_eq!(tab.plan(&project).takes, [take]);
+    project.rename_scene(scene, "Two").unwrap();
+    assert!(tab.plan(&project).frames[0].high_res.is_file());
+    project.rename_shot(shot, "Close").unwrap();
+    assert!(tab.plan(&project).frames[0].high_res.is_file());
+    let other = project.add_scene("Other").unwrap();
+    let moved = project.move_shot_to(shot, other, 0).unwrap();
+    assert_eq!(tab.plan(&project).takes, [moved.take(take.take)]);
+    project.remove_take(moved.take(take.take)).unwrap();
+    assert_eq!(tab.plan(&project).skipped, [moved]);
+    project.remove_scene(other).unwrap();
+    assert!(tab.plan(&project).parts.is_empty());
 }
 
 #[test]
@@ -612,12 +672,12 @@ fn job_runs_in_the_background() {
     let scene = project.add_scene("One").unwrap();
     let shot = project.add_shot(scene, "Wide").unwrap();
     let take = take_with_frames(&mut project, shot, 3, false);
-    let plan = Plan::new(&project, Scope::Take(take));
+    let plan = Arc::new(Plan::new(&project, Scope::Take(take)));
 
     let dest = dir.path().join("out");
     let job = Job::start(
         &project,
-        plan.frames,
+        Arc::clone(&plan),
         dest.clone(),
         Options::default(),
         || {},
@@ -642,6 +702,5 @@ fn job_runs_in_the_background() {
     assert_eq!(info["frame_count"].as_integer(), Some(4));
 
     // The finished export is not empty, so a second one is refused there.
-    let plan = Plan::new(&project, Scope::Take(take));
-    assert!(Job::start(&project, plan.frames, dest, Options::default(), || {}).is_err());
+    assert!(Job::start(&project, plan, dest, Options::default(), || {}).is_err());
 }
