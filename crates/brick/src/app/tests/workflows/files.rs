@@ -135,3 +135,20 @@ fn a_missing_image_does_not_hide_the_rest_of_the_take() {
     assert_eq!(t.frames(), [1, 2]);
     assert_eq!(t.original(2), gray_jpeg(96, 64));
 }
+
+#[test]
+fn a_writer_failure_aborts_save_as() {
+    let mut t = TestApp::new();
+    let dest = t.dir.path().join("Copy");
+    t.capture();
+    let path = t.project().frame_path(t.take, 2, project::Preview::High);
+    fs::write(&path, b"mine").unwrap();
+    let shot = t.app.active_shot_key().unwrap();
+    t.app
+        .save_frame(shot, t.take.take, 1, Still.capture().unwrap(), None);
+    t.app.start_copy(dest.clone(), "Copy".into());
+    t.until("copy aborted", |a| a.copy.is_none());
+    assert!(!dest.exists());
+    assert!(!t.app.errors.is_empty());
+    assert_eq!(t.frames(), [1]);
+}

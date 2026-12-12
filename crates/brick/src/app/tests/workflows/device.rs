@@ -341,3 +341,46 @@ fn incomplete_jpeg_never_reaches_the_take() {
     t.capture();
     assert_eq!(t.frames(), [1]);
 }
+
+#[test]
+fn save_as_settles_pending_camera_work_before_copying() {
+    for success in [true, false] {
+        let (mut t, port) = connected();
+        let source = t.project().root().to_owned();
+        let dest = t.dir.path().join("Copy");
+        let reply = port.hold();
+        t.press(Key::Enter);
+        t.app.start_copy(dest.clone(), "Copy".into());
+        t.step(vec![]);
+        assert!(matches!(
+            t.app.copy.as_ref().unwrap().state,
+            CopyState::Preparing { .. }
+        ));
+        reply
+            .send(if success {
+                Ok(gray_jpeg(80, 60))
+            } else {
+                Err(Error::Failed("busy".into()))
+            })
+            .unwrap();
+        t.until("camera and copy", |a| a.copy.is_none());
+        if success {
+            t.ok();
+            assert_eq!(t.project().root(), dest);
+            assert_eq!(t.frames(), [1]);
+            assert_eq!(t.original(1), gray_jpeg(80, 60));
+            assert_eq!(
+                Project::open(&source)
+                    .unwrap()
+                    .take(t.take)
+                    .unwrap()
+                    .frames(),
+                [1]
+            );
+        } else {
+            assert!(!t.app.errors.is_empty());
+            assert!(!dest.exists());
+            assert_eq!(t.project().root(), source);
+        }
+    }
+}

@@ -5,7 +5,12 @@ use super::*;
 /// A Save Project As copy running on a background thread (F6).
 pub(super) struct CopyJob {
     pub(super) dest: PathBuf,
-    pub(super) done: mpsc::Receiver<project::Result<()>>,
+    pub(super) state: CopyState,
+}
+
+pub(super) enum CopyState {
+    Preparing { name: String, since: Instant },
+    Writing(mpsc::Receiver<project::Result<()>>),
 }
 
 impl BrickApp {
@@ -215,27 +220,61 @@ impl BrickApp {
         let Some(project) = &mut self.project else {
             return;
         };
+        let errors = self.errors.len();
         self.direct.commit_edits(project, &mut self.errors);
-        // The copy holds every capture already taken.
-        project.finish_saving();
-        self.poll_saved();
-        let Some(project) = &self.project else {
-            return;
-        };
-        let source = project.root().to_owned();
-        let (sender, done) = mpsc::channel();
-        let job_dest = dest.clone();
-        thread::spawn(move || {
-            let _ = sender.send(project::copy_project(&source, &job_dest, &name));
-        });
-        self.copy = Some(CopyJob { dest, done });
+        if self.errors.len() == errors {
+            self.copy = Some(CopyJob {
+                dest,
+                state: CopyState::Preparing {
+                    name,
+                    since: Instant::now(),
+                },
+            });
+            self.ctx.request_repaint();
+        }
     }
 
-    pub(super) fn poll_copy(&mut self, ctx: &egui::Context) {
-        let Some(copy) = &self.copy else {
+    // Poll after delivering camera replies, writer results and imports. No
+    // new edits can begin between this barrier and opening the copy.
+    pub(super) fn poll_copy(&mut self, ctx: &egui::Context, failed: bool) {
+        let Some(copy) = &mut self.copy else {
             return;
         };
-        let result = match copy.done.try_recv() {
+        let result = match &copy.state {
+            CopyState::Preparing { name, since } => {
+                if failed {
+                    self.copy = None;
+                    return;
+                }
+                let Some(project) = &self.project else {
+                    self.copy = None;
+                    return;
+                };
+                if self.held_capture.is_some()
+                    || self.cameras.is_capturing()
+                    || !self.pending.settings.is_empty()
+                {
+                    if since.elapsed() >= CAPTURE_TIMEOUT {
+                        self.errors.push(t!("error-capture-unfinished"));
+                        self.copy = None;
+                        return;
+                    }
+                } else if !project.is_saving() && !self.media.is_importing() {
+                    let source = project.root().to_owned();
+                    let dest = copy.dest.clone();
+                    let name = name.clone();
+                    let (sender, done) = mpsc::channel();
+                    copy.state = CopyState::Writing(done);
+                    thread::spawn(move || {
+                        let _ = sender.send(project::copy_project(&source, &dest, &name));
+                    });
+                }
+                ctx.request_repaint_after(Duration::from_millis(50));
+                return;
+            }
+            CopyState::Writing(done) => done.try_recv(),
+        };
+        let result = match result {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));

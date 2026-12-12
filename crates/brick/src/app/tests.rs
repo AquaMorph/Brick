@@ -600,7 +600,7 @@ fn settings_open_neither_behind_a_dialog_nor_during_a_copy() {
     let (_copied, done) = mpsc::channel();
     app.copy = Some(CopyJob {
         dest: PathBuf::new(),
-        done,
+        state: CopyState::Writing(done),
     });
     app.file_action(&ctx, FileAction::Settings);
     assert!(app.app_settings.is_none());

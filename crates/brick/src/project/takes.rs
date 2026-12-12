@@ -175,6 +175,10 @@ impl Project {
         self.wake = Some(wake);
     }
 
+    pub fn is_saving(&self) -> bool {
+        !self.pending.is_empty() || !self.saved.is_empty()
+    }
+
     /// Adds the captures that are written to the project, without waiting,
     /// and reports them with any that [`Project::finish_saving`] added.
     pub fn poll_saved(&mut self) -> Vec<Saved> {

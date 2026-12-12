@@ -190,6 +190,10 @@ fn active_shot(project: &Project) -> Option<(ShotId, ShotKey)> {
 }
 
 impl ShotMedia {
+    pub fn is_importing(&self) -> bool {
+        !self.importing.is_empty()
+    }
+
     /// How loud the shot's audio plays, 1 being as mixed (F36).
     pub fn set_playback_gain(&mut self, gain: f32) {
         self.player.set_gain(gain);

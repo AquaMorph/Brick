@@ -286,7 +286,6 @@ impl eframe::App for BrickApp {
             window::restore_size(&ctx, size);
         }
         self.update_title(&ctx);
-        self.poll_copy(&ctx);
         // Nothing may change the open project while it is being copied or
         // exported, so a project chosen meanwhile waits for that to end.
         if !self.busy()
@@ -378,13 +377,17 @@ impl eframe::App for BrickApp {
         let side = self.settings.play_side();
         self.animation.set_play_side(side);
         self.export.set_play_side(side);
+        let errors_before_pending = self.errors.len();
         let events = self.cameras.poll();
         self.camera_events(events);
-        self.apply_shot_camera();
+        if self.copy.is_none() {
+            self.apply_shot_camera();
+        }
         if let Some(project) = &mut self.project {
             self.media.update(&ctx, project, &mut self.errors);
         }
 
+        self.poll_copy(&ctx, self.errors.len() > errors_before_pending);
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.native_menu {
@@ -464,7 +467,9 @@ impl eframe::App for BrickApp {
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.project.is_some() {
-                self.tab_content(ui);
+                if self.copy.is_none() {
+                    self.tab_content(ui);
+                }
             } else {
                 actions.extend(picker::ui(ui, self.settings.recent()));
             }
