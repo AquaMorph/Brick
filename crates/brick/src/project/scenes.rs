@@ -149,8 +149,8 @@ impl Project {
             }
             self.scenes = old.into_iter().flatten().collect();
             self.active = previous;
-            self.sync_scene_dirs()?;
-            return Err(error);
+            let restored = self.sync_scene_dirs();
+            return Err(rolled_back(error, restored));
         }
         Ok(())
     }
@@ -289,8 +289,8 @@ impl Project {
             let shot = shots.remove(to);
             shots.insert(id.shot, shot);
             self.active = previous;
-            self.sync_shot_dirs(id.scene)?;
-            return Err(error);
+            let restored = self.sync_shot_dirs(id.scene);
+            return Err(rolled_back(error, restored));
         }
         Ok(())
     }
@@ -345,21 +345,8 @@ impl Project {
             .and_then(|()| self.sync_shot_dirs(id.scene))
             .and_then(|()| self.save_project_conf())
         {
-            // A same-named neighbor may have taken the old slot. Return
-            // through a recoverable staging name before renumbering.
-            let source = self.scene_path(id.scene);
-            let dir = disk::staging_name(&source, id.shot + 1);
-            let current = self
-                .scene_path(scene)
-                .join(&self.scenes[scene].shots[position].dir);
-            disk::rename(&current, &source.join(&dir))?;
-            let mut shot = self.scenes[scene].shots.remove(position);
-            shot.dir = dir;
-            self.scenes[id.scene].shots.insert(id.shot, shot);
-            self.active = previous;
-            self.sync_shot_dirs(id.scene)?;
-            self.sync_shot_dirs(scene)?;
-            return Err(error);
+            let restored = self.return_shot(id, scene, position, previous);
+            return Err(rolled_back(error, restored));
         }
         self.undo_incomplete(scene)?;
         self.undo_incomplete(id.scene)?;
@@ -367,6 +354,32 @@ impl Project {
             scene,
             shot: position,
         })
+    }
+
+    /// Undoes the cross-scene part of [`Project::move_shot_to`]. Until the
+    /// directory is back, the model keeps the shot where it is on disk.
+    fn return_shot(
+        &mut self,
+        id: ShotId,
+        scene: usize,
+        position: usize,
+        previous: Option<TakeId>,
+    ) -> Result<()> {
+        // A same-named neighbor may have taken the old slot. Return
+        // through a recoverable staging name before renumbering.
+        let source = self.scene_path(id.scene);
+        let dir = disk::staging_name(&source, id.shot + 1);
+        let current = self
+            .scene_path(scene)
+            .join(&self.scenes[scene].shots[position].dir);
+        disk::rename(&current, &source.join(&dir))?;
+        let mut shot = self.scenes[scene].shots.remove(position);
+        shot.dir = dir;
+        self.scenes[id.scene].shots.insert(id.shot, shot);
+        self.active = previous;
+        let source = self.sync_shot_dirs(id.scene);
+        let target = self.sync_shot_dirs(scene);
+        source.and(target)
     }
 
     /// Moves a shot with all its takes to the trash (P8).
@@ -387,4 +400,26 @@ impl Project {
         self.save_project_conf()?;
         self.undo_incomplete(id.scene)
     }
+}
+
+/// The error that stopped a change, naming any failure to undo it as well.
+/// The first error explains why the change failed and must not be lost.
+fn rolled_back(error: Error, restored: Result<()>) -> Error {
+    match restored {
+        Ok(()) => error,
+        Err(cleanup) => Error::Invalid(t!(
+            "project-rollback-failed",
+            error = error.to_string(),
+            cleanup = cleanup.to_string()
+        )),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_rollback_keeps_the_original_error() {
+    let original = || Error::Invalid("first".into());
+    assert_eq!(rolled_back(original(), Ok(())).to_string(), "first");
+    let both = rolled_back(original(), Err(Error::Invalid("second".into()))).to_string();
+    assert!(both.contains("first") && both.contains("second"), "{both}");
 }
