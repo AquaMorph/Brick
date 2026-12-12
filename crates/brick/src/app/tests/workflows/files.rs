@@ -1,0 +1,137 @@
+use super::*;
+
+#[test]
+fn close_waits_for_the_camera_and_writer() {
+    let mut t = TestApp::new();
+    t.key(Key::Enter, Modifiers::NONE, true);
+    assert!(t.app.cameras.is_capturing());
+    t.reopen();
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(t.original(1), gray_jpeg(96, 64));
+}
+
+#[test]
+fn save_as_includes_a_capture_waiting_for_the_writer() {
+    let mut t = TestApp::new();
+    let dest = t.dir.path().join("Copy");
+    let source = t.project().root().to_owned();
+    let shot = t.app.active_shot_key().unwrap();
+    t.app
+        .save_frame(shot, t.take.take, 0, Still.capture().unwrap(), None);
+    t.app.start_copy(dest.clone(), "Copy".into());
+    t.until("opening copied project", |a| a.copy.is_none());
+    t.ok();
+    assert_eq!(t.project().root(), dest);
+    assert_eq!(t.frames(), [1]);
+    let image = t.original(1);
+    t.app.open_project(&source);
+    t.ok();
+    assert_eq!(t.project().root(), source);
+    assert_eq!(t.original(1), image);
+}
+
+#[test]
+fn a_failed_copy_keeps_both_the_open_project_and_the_destination() {
+    let mut t = TestApp::new();
+    t.capture();
+    let source = t.project().root().to_owned();
+    let dest = t.dir.path().join("Copy");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("mine"), b"keep").unwrap();
+    t.app.start_copy(dest.clone(), "Copy".into());
+    t.until("copy failure", |a| a.copy.is_none());
+    assert_eq!(t.app.errors.len(), 1);
+    assert_eq!(t.project().root(), source);
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(fs::read(dest.join("mine")).unwrap(), b"keep");
+}
+
+#[test]
+fn close_during_copy_is_ignored_until_the_copy_finishes() {
+    let mut t = TestApp::new();
+    let dest = t.dir.path().join("Copy");
+    let source = t.project().root().to_owned();
+    t.app.start_copy(dest.clone(), "Copy".into());
+    t.file(FileAction::Close);
+    assert_eq!(t.project().root(), source);
+    t.until("copy", |a| a.copy.is_none());
+    t.ok();
+    assert_eq!(t.project().root(), dest);
+    t.file(FileAction::Close);
+    assert!(t.app.project.is_none());
+}
+
+#[test]
+fn opening_a_corrupt_project_keeps_the_current_project_editable() {
+    let mut t = TestApp::new();
+    let source = t.project().root().to_owned();
+    let bad = t.dir.path().join("Bad");
+    drop(Project::create(&bad, "Bad", project::FrameRate::default()).unwrap());
+    fs::write(bad.join("project.conf"), b"[").unwrap();
+    assert!(Project::exists(&bad));
+    t.file(FileAction::OpenRecent(bad));
+    assert_eq!(t.app.errors.len(), 1);
+    assert_eq!(t.project().root(), source);
+    t.app.errors.clear();
+    t.capture();
+}
+
+#[test]
+fn a_write_collision_preserves_the_previous_frame_and_the_conflicting_file() {
+    let mut t = TestApp::new();
+    t.capture();
+    let first = t.original(1);
+    let path = t.project().frame_path(t.take, 2, project::Preview::High);
+    fs::write(&path, b"mine").unwrap();
+    t.press(Key::Enter);
+    t.app.finish_capture();
+    assert_eq!(t.app.errors.len(), 1);
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(t.original(1), first);
+    assert_eq!(fs::read(path).unwrap(), b"mine");
+}
+
+#[test]
+fn a_capture_in_flight_follows_its_shot_when_the_active_shot_changes() {
+    let mut t = TestApp::new();
+    let shot = t.edit().add_shot(0, "Close").unwrap();
+    let other = t.edit().add_take(shot).unwrap();
+    t.key(Key::Enter, Modifiers::NONE, true);
+    assert!(t.app.cameras.is_capturing());
+    t.edit().set_active(Some(other)).unwrap();
+    t.app.finish_capture();
+    t.reopen();
+    assert_eq!(t.project().active(), Some(other));
+    assert_eq!(t.frames(), [1]);
+    assert!(t.project().take(other).unwrap().frames().is_empty());
+}
+
+#[test]
+fn explicitly_closed_projects_stay_closed_at_launch() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.file(FileAction::Close);
+    t.app.open_last_project();
+    assert!(t.app.project.is_none());
+    t.ok();
+    // Closing the window instead leaves the most recent project eligible.
+    t.file(FileAction::OpenRecent(t.dir.path().join("Film")));
+    t.app.close_project();
+    t.app.open_last_project();
+    t.ok();
+    assert_eq!(t.frames(), [1]);
+}
+
+#[test]
+fn a_missing_image_does_not_hide_the_rest_of_the_take() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    let missing = t.project().frame_path(t.take, 1, project::Preview::High);
+    t.file(FileAction::Close);
+    fs::remove_file(missing).unwrap();
+    t.file(FileAction::OpenRecent(t.dir.path().join("Film")));
+    t.ok();
+    assert_eq!(t.frames(), [1, 2]);
+    assert_eq!(t.original(2), gray_jpeg(96, 64));
+}

@@ -6,6 +6,7 @@ use crate::sound_effects::SoundSettings;
 use crate::ui_test;
 use egui::{Event, Key, Modifiers};
 
+mod files;
 mod tabs;
 
 struct TestApp {
