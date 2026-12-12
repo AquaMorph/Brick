@@ -215,6 +215,9 @@ impl BrickApp {
     }
 
     pub(super) fn camera_events(&mut self, events: Vec<CameraEvent>) {
+        // A write may have finished during a rename or other project edit.
+        // Advance the pending target before handing it to the writer.
+        self.poll_saved();
         for event in events {
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
@@ -316,6 +319,21 @@ impl BrickApp {
                     before,
                     after,
                 } => {
+                    // The writer advances later frames already in its queue.
+                    // A frame still waiting for lights or the camera was
+                    // requested against the same earlier timeline (AT13).
+                    let advance = |s, t, pos: &mut usize| {
+                        if s == shot && t == take && *pos >= at {
+                            *pos += 1;
+                        }
+                    };
+                    if let Some(held) = &mut self.held_capture {
+                        advance(held.shot, held.take, &mut held.at);
+                    }
+                    if let Some(CaptureTarget::Frame { shot, take, at }) = &mut self.pending.capture
+                    {
+                        advance(*shot, *take, at);
+                    }
                     if let Some(id) = project.find_shot(shot).map(|s| s.take(take)) {
                         self.animation.captured(project, id, at, before, after);
                     }

@@ -208,6 +208,67 @@ fn a_setting_error_and_a_capture_can_arrive_in_the_same_poll() {
     assert_eq!(app.errors, ["setting refused"]);
 }
 
+#[test]
+fn captures_keep_their_order_while_the_first_is_saving() {
+    for poll_before_answer in [true, false] {
+        let (_dir, mut app, take) = app_with_take();
+        let target = CaptureTarget::Frame {
+            shot: app.active_shot_key().unwrap(),
+            take: take.take,
+            at: 0,
+        };
+        app.pending.capture = Some(target);
+        app.camera_events(vec![captured()]);
+        // The second capture was requested before the first was visible.
+        app.pending.capture = Some(target);
+        app.project.as_mut().unwrap().finish_saving();
+        if poll_before_answer {
+            app.poll_saved();
+        }
+        app.camera_events(vec![captured()]);
+        app.finish_capture();
+        assert!(app.errors.is_empty(), "{:?}", app.errors);
+        assert_eq!(
+            app.project.as_ref().unwrap().take(take).unwrap().frames(),
+            [1, 2]
+        );
+    }
+}
+
+#[test]
+fn a_capture_waiting_for_lights_follows_only_its_own_take() {
+    let (_dir, mut app, take) = app_with_take();
+    let shot = app.active_shot_key().unwrap();
+    let other = app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_take(take.shot_id())
+        .unwrap();
+    app.pending.capture = Some(CaptureTarget::Frame {
+        shot,
+        take: other.take,
+        at: 0,
+    });
+    app.camera_events(vec![captured()]);
+    app.animation_action(animation::Action::Capture { at: 0 });
+    app.project.as_mut().unwrap().finish_saving();
+    app.poll_saved();
+    assert_eq!(app.held_capture.unwrap().at, 0);
+
+    app.held_capture = None;
+    app.pending.capture = Some(CaptureTarget::Frame {
+        shot,
+        take: take.take,
+        at: 0,
+    });
+    app.camera_events(vec![captured()]);
+    app.animation_action(animation::Action::Capture { at: 0 });
+    app.project.as_mut().unwrap().finish_saving();
+    app.poll_saved();
+    assert_eq!(app.held_capture.unwrap().at, 1);
+}
+
 const STILL: &str = "still";
 
 /// A camera whose live view and captures are small gray pictures.

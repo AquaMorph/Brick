@@ -380,7 +380,6 @@ impl eframe::App for BrickApp {
         self.export.set_play_side(side);
         let events = self.cameras.poll();
         self.camera_events(events);
-        self.poll_saved();
         self.apply_shot_camera();
         if let Some(project) = &mut self.project {
             self.media.update(&ctx, project, &mut self.errors);
