@@ -1100,7 +1100,7 @@ struct FilmAudio {
     /// Counts the mixes, so the waveform and what plays follow the latest.
     version: u64,
     waveform: Option<(u64, Arc<Peaks>)>,
-    making: bool,
+    making: Option<crate::background::Request>,
     player: Player,
     cue: Option<media::Cue>,
     played: u64,
@@ -1120,7 +1120,7 @@ impl Default for FilmAudio {
             mix: Mix::default(),
             version: 0,
             waveform: None,
-            making: false,
+            making: None,
             player: Player::default(),
             cue: None,
             played: 0,
@@ -1170,7 +1170,7 @@ impl FilmAudio {
                     self.sounds.insert(path, slot);
                 }
                 Done::Waveform(version, peaks) => {
-                    self.making = false;
+                    self.making = None;
                     if version == self.version {
                         self.waveform = Some((version, peaks));
                     }
@@ -1182,13 +1182,12 @@ impl FilmAudio {
             if self.sounds.contains_key(&sound.path) {
                 continue;
             }
-            self.sounds.insert(sound.path.clone(), media::Slot::Loading);
             let path = sound.path.clone();
             let video = sound.video;
             let revision = sound.revision;
             let sender = self.sender.clone();
             let ctx = ctx.clone();
-            audio::background(move || {
+            let slot = media::Slot::reading(move || {
                 let result = if video {
                     audio::decode_video(&path)
                 } else {
@@ -1198,10 +1197,11 @@ impl FilmAudio {
                 let _ = sender.send(Done::Sound(path, revision, result));
                 ctx.request_repaint();
             });
+            self.sounds.insert(sound.path.clone(), slot);
         }
         self.loading = placed
             .iter()
-            .any(|p| matches!(self.sounds.get(&p.path), Some(media::Slot::Loading)));
+            .any(|p| matches!(self.sounds.get(&p.path), Some(media::Slot::Loading { .. })));
         let ready: Vec<Placed> = placed
             .into_iter()
             .filter(|p| matches!(self.sounds.get(&p.path), Some(media::Slot::Ready(_))))
@@ -1226,19 +1226,18 @@ impl FilmAudio {
         }
         // Keep one waveform job at a time. When a mix changes while
         // busy, the next completion schedules only the latest mix.
-        if self.making || self.loading || self.waveform.is_some() || self.mix.is_empty() {
+        if self.making.is_some() || self.loading || self.waveform.is_some() || self.mix.is_empty() {
             return;
         }
-        self.making = true;
         let version = self.version;
         let mix = self.mix.clone();
         let sender = self.sender.clone();
         let ctx = ctx.clone();
-        audio::background(move || {
+        self.making = Some(audio::workers().request(move || {
             let peaks = Arc::new(mix.peaks());
             let _ = sender.send(Done::Waveform(version, peaks));
             ctx.request_repaint();
-        });
+        }));
     }
 
     /// Whether there is anything to hear.

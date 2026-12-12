@@ -33,12 +33,20 @@ pub enum SoundKey {
 /// Something read in the background.
 #[derive(Debug, Clone)]
 pub enum Slot<T> {
-    Loading,
+    Loading {
+        _request: Option<crate::background::Request>,
+    },
     Ready(T),
     Failed(String),
 }
 
 impl<T> Slot<T> {
+    pub fn reading(task: impl FnOnce() + Send + 'static) -> Self {
+        Self::Loading {
+            _request: Some(audio::workers().request(task)),
+        }
+    }
+
     pub fn ready(&self) -> Option<&T> {
         match self {
             Slot::Ready(value) => Some(value),
@@ -134,7 +142,7 @@ pub struct ShotMedia {
     generation: u64,
     /// A waveform is being made. Only one is made at a time, so dragging a
     /// volume does not start one for every step.
-    making: bool,
+    making: Option<crate::background::Request>,
     /// The arrangement changed since the waveform being made was asked for.
     remake: bool,
     /// Imports still copying, by shot.
@@ -164,7 +172,7 @@ impl Default for ShotMedia {
             version: 0,
             waveform: None,
             generation: 0,
-            making: false,
+            making: None,
             remake: false,
             importing: Vec::new(),
             player: Player::default(),
@@ -239,7 +247,7 @@ impl ShotMedia {
         if self
             .video
             .as_ref()
-            .is_some_and(|job| matches!(job.slot, Slot::Loading))
+            .is_some_and(|job| matches!(job.slot, Slot::Loading { .. }))
         {
             ctx.request_repaint_after(PROGRESS_REDRAW);
         }
@@ -261,7 +269,7 @@ impl ShotMedia {
         self.arrangement.clear();
         self.waveform = None;
         self.generation += 1;
-        self.making = false;
+        self.making = None;
         self.remake = false;
         self.view = ReferenceView::default();
     }
@@ -305,7 +313,7 @@ impl ShotMedia {
             }
             Done::Waveform { generation, peaks } => {
                 if generation == self.generation {
-                    self.making = false;
+                    self.making = None;
                     if !self.remake && !self.mix.is_empty() {
                         self.waveform = (!peaks.is_empty()).then_some(peaks);
                     }
@@ -343,10 +351,10 @@ impl ShotMedia {
             if self.sounds.get(&sound).is_some_and(|(v, _)| *v == revision) {
                 continue;
             }
-            self.sounds.insert(sound.clone(), (revision, Slot::Loading));
+            let name = sound.clone();
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
-            audio::background(move || {
+            let slot = Slot::reading(move || {
                 let result = match &sound {
                     SoundKey::Clip(_) => audio::decode(&path),
                     SoundKey::Reference(_) => audio::decode_video(&path),
@@ -362,6 +370,7 @@ impl ShotMedia {
                     ctx.request_repaint();
                 }
             });
+            self.sounds.insert(name, (revision, slot));
         }
 
         let fps = self.fps;
@@ -390,7 +399,7 @@ impl ShotMedia {
             file: file.clone(),
             fps,
             progress: progress.clone(),
-            slot: Slot::Loading,
+            slot: Slot::Loading { _request: None },
         });
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
@@ -455,22 +464,21 @@ impl ShotMedia {
             self.waveform = None;
             self.remake = false;
         }
-        if !self.remake || self.making {
+        if !self.remake || self.making.is_some() {
             return;
         }
         self.remake = false;
-        self.making = true;
         let generation = self.generation;
         let mix = self.mix.clone();
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
-        audio::background(move || {
+        self.making = Some(audio::workers().request(move || {
             let peaks = Arc::new(mix.peaks());
             let _ = sender.send(Done::Waveform { generation, peaks });
             if let Some(ctx) = ctx {
                 ctx.request_repaint();
             }
-        });
+        }));
     }
 
     /// Mixes only the sounds `solo` names, or every sound when it is
@@ -609,7 +617,7 @@ impl ShotMedia {
         self.importing.push(shot);
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
-        audio::background(move || {
+        audio::workers().submit(move || {
             let result = stage(&source, &staged).and_then(|()| match kind {
                 ImportKind::Audio { .. } => audio::decode(&staged).map(|s| Some(Arc::new(s))),
                 ImportKind::Video => reference::check(&staged).map(|()| None),
@@ -836,7 +844,7 @@ mod tests {
         };
         let errors = until(&mut media, &mut project, |media, project| {
             matches!(media.video(), Some((Slot::Ready(_), _)))
-                && !matches!(sound(media, project), None | Some(Slot::Loading))
+                && !matches!(sound(media, project), None | Some(Slot::Loading { .. }))
         });
         assert!(errors.is_empty(), "{errors:?}");
         match sound(&media, &project) {

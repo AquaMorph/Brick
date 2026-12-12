@@ -44,7 +44,9 @@ enum Size {
 }
 
 enum Slot {
-    Loading,
+    Loading {
+        _request: crate::background::Request,
+    },
     Ready(egui::TextureHandle),
     Failed(String),
 }
@@ -86,8 +88,8 @@ impl Images {
     pub fn thumbnail(&mut self, ctx: &egui::Context, path: &Path) -> Image<'_> {
         self.receive(ctx);
         if !self.thumbnails.contains_key(path) {
-            self.decode(ctx, path, Size::Thumbnail);
-            self.thumbnails.insert(path.to_owned(), Slot::Loading);
+            let slot = self.decode(ctx, path, Size::Thumbnail);
+            self.thumbnails.insert(path.to_owned(), slot);
         }
         image(self.thumbnails.get(path))
     }
@@ -95,13 +97,12 @@ impl Images {
     pub fn full(&mut self, ctx: &egui::Context, path: &Path) -> Image<'_> {
         self.receive(ctx);
         if self.full.as_ref().is_none_or(|(p, _)| p != path) {
-            self.decode(ctx, path, Size::Full);
-            self.full = Some((path.to_owned(), Slot::Loading));
+            self.full = Some((path.to_owned(), self.decode(ctx, path, Size::Full)));
         }
         image(self.full.as_ref().map(|(_, slot)| slot))
     }
 
-    fn decode(&self, ctx: &egui::Context, path: &Path, size: Size) {
+    fn decode(&self, ctx: &egui::Context, path: &Path, size: Size) -> Slot {
         let max_side = match size {
             Size::Thumbnail => THUMBNAIL_SIDE,
             Size::Full => FULL_SIDE.min(ctx.input(|i| i.max_texture_side) as u32),
@@ -110,13 +111,14 @@ impl Images {
         let ctx = ctx.clone();
         let path = path.to_owned();
         static READERS: OnceLock<crate::background::Pool> = OnceLock::new();
-        READERS
+        let request = READERS
             .get_or_init(|| crate::background::Pool::new(2))
-            .submit(move || {
+            .request(move || {
                 let result = load(&path, max_side);
                 let _ = sender.send((path, size, result));
                 ctx.request_repaint();
             });
+        Slot::Loading { _request: request }
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
@@ -156,7 +158,7 @@ impl Images {
 
 fn image(slot: Option<&Slot>) -> Image<'_> {
     match slot {
-        None | Some(Slot::Loading) => Image::Loading,
+        None | Some(Slot::Loading { .. }) => Image::Loading,
         Some(Slot::Ready(texture)) => Image::Ready(texture),
         Some(Slot::Failed(e)) => Image::Failed(e),
     }

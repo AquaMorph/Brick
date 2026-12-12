@@ -28,11 +28,11 @@ impl AudioTab {
             // How far reading it has got, while it is read.
             let reading = match media.video() {
                 None => Some(0.0),
-                Some((Slot::Loading, progress)) => Some(progress),
+                Some((Slot::Loading { .. }, progress)) => Some(progress),
                 _ => None,
             };
             let status = match media.video() {
-                None | Some((Slot::Loading, _)) => Some(t!("reference-reading")),
+                None | Some((Slot::Loading { .. }, _)) => Some(t!("reference-reading")),
                 Some((Slot::Failed(e), _)) => Some(e.clone()),
                 Some((Slot::Ready(_), _)) => None,
             };
@@ -201,7 +201,7 @@ impl AudioTab {
             }
             Some(Slot::Ready(sound)) => (Some(sound.peaks()), None),
             Some(Slot::Failed(e)) => (None, Some(t!("audio-reference-silent", error = e.clone()))),
-            Some(Slot::Loading) | None => (None, Some(t!("audio-reading"))),
+            Some(Slot::Loading { .. }) | None => (None, Some(t!("audio-reading"))),
         };
         let audible =
             edited.audio && (self.solo.is_empty() || self.solo.contains(&Item::Reference));

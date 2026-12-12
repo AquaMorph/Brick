@@ -81,7 +81,7 @@ fn reference_view(ui: &mut egui::Ui, project: &Project, media: &mut ShotMedia, i
     });
     ui.add_space(6.0);
     let state = media.video().map(|(slot, progress)| match slot {
-        Slot::Loading => Err(Some(progress)),
+        Slot::Loading { .. } => Err(Some(progress)),
         Slot::Failed(e) => Ok(Err(e.clone())),
         Slot::Ready(_) => Ok(Ok(())),
     });
