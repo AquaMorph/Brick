@@ -6,10 +6,10 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
 use image::codecs::jpeg::JpegEncoder;
@@ -354,6 +354,65 @@ struct Progress<'a> {
     notify: &'a (dyn Fn() + Sync),
 }
 
+/// An output name is only ours after exclusive creation. Other programs
+/// can put files in the destination after we checked it (EX8, EX9).
+struct Output {
+    path: PathBuf,
+    created: OnceLock<FileStamp>,
+}
+
+/// Check for a replacement at the same path before deleting it. Some Unix
+/// filesystems lack creation times, so use the device and inode there too.
+#[derive(PartialEq, Eq)]
+struct FileStamp {
+    created: Option<std::time::SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    inode: (u64, u64),
+}
+
+impl FileStamp {
+    fn of(metadata: fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            created: metadata.created().ok(),
+            len: metadata.len(),
+            #[cfg(unix)]
+            inode: (metadata.dev(), metadata.ino()),
+        }
+    }
+}
+
+impl Output {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            created: OnceLock::new(),
+        }
+    }
+
+    fn write(&self, fill: impl FnOnce(&mut File) -> io::Result<()>) -> Result<(), String> {
+        let failed = |e: io::Error| write_error(&self.path, &e);
+        let mut file = File::create_new(&self.path).map_err(failed)?;
+        let result = fill(&mut file);
+        // Include partial files if writing later fails.
+        let metadata = file.metadata().map_err(failed)?;
+        let _ = self.created.set(FileStamp::of(metadata));
+        result.map_err(failed)
+    }
+
+    fn cleanup(self) {
+        if let Some(created) = self.created.into_inner()
+            && let Ok(current) = self.path.symlink_metadata()
+            && current.is_file()
+            && FileStamp::of(current) == created
+        {
+            let _ = fs::remove_file(self.path);
+        }
+    }
+}
+
 /// Writes `frames` to `dest` as a numbered sequence with its text file
 /// (EX1, EX3, EX6). A canceled or failed export removes the files it wrote
 /// (EX9).
@@ -374,30 +433,33 @@ fn write(
         .filter(|first| extensions.iter().all(|e| e == *first))
         .map_or("*", String::as_str);
     info.pattern = format!("frame_%0{digits}d.{shared}");
-    let outputs: Vec<PathBuf> = extensions
+    let outputs: Vec<Output> = extensions
         .iter()
         .enumerate()
-        .map(|(i, extension)| dest.join(format!("frame_{:0digits$}.{extension}", i + 1)))
+        .map(|(i, extension)| {
+            Output::new(dest.join(format!("frame_{:0digits$}.{extension}", i + 1)))
+        })
         .collect();
-
-    let created = !dest.exists();
-    let result = fs::create_dir_all(dest)
-        .map_err(|e| write_error(dest, &e))
-        .and_then(|()| write_frames(frames, &outputs, options, progress))
-        .and_then(|outcome| {
-            if outcome == Outcome::Finished {
-                write_info(&dest.join(SEQUENCE_FILE), &info)?;
-            }
-            Ok(outcome)
-        });
+    let sequence = Output::new(dest.join(SEQUENCE_FILE));
+    let created = !dest.is_dir();
+    if created {
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| write_error(parent, &e))?;
+        }
+        fs::create_dir(dest).map_err(|e| write_error(dest, &e))?;
+    }
+    let result = write_frames(frames, &outputs, options, progress).and_then(|outcome| {
+        if outcome == Outcome::Finished {
+            write_info(&sequence, &info)?;
+        }
+        Ok(outcome)
+    });
 
     if result != Ok(Outcome::Finished) {
-        // Only files this export wrote are removed. The destination held
-        // none of these names before (EX8).
-        for path in &outputs {
-            let _ = fs::remove_file(path);
+        for output in outputs {
+            output.cleanup();
         }
-        let _ = fs::remove_file(dest.join(SEQUENCE_FILE));
+        sequence.cleanup();
         if created {
             let _ = fs::remove_dir(dest);
         }
@@ -416,7 +478,7 @@ fn digits(count: usize) -> usize {
 /// (EX3).
 fn write_frames(
     frames: &[Source],
-    outputs: &[PathBuf],
+    outputs: &[Output],
     options: Options,
     progress: &Progress<'_>,
 ) -> Result<Outcome, String> {
@@ -474,7 +536,7 @@ fn write_frames(
 fn write_group(
     source: &Source,
     indices: &[usize],
-    outputs: &[PathBuf],
+    outputs: &[Output],
     options: Options,
     progress: &Progress<'_>,
 ) -> Result<(), String> {
@@ -488,7 +550,10 @@ fn write_group(
     }
     for &index in indices {
         if index != indices[0] {
-            copy(first, &outputs[index])?;
+            if progress.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            copy(&first.path, &outputs[index])?;
         }
         progress.written.fetch_add(1, Ordering::Relaxed);
         (progress.notify)();
@@ -496,7 +561,7 @@ fn write_group(
     Ok(())
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+fn copy(from: &Path, to: &Output) -> Result<(), String> {
     if !from.is_file() {
         return Err(t!(
             "export-error-read",
@@ -504,9 +569,8 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
             error = io::Error::from(io::ErrorKind::NotFound).to_string()
         ));
     }
-    fs::copy(from, to)
-        .map(|_| ())
-        .map_err(|e| write_error(to, &e))
+    let mut input = File::open(from).map_err(|e| read_error(from, &e))?;
+    to.write(|file| io::copy(&mut input, file).map(|_| ()))
 }
 
 /// The picture a frame is written from as JPEG or PNG (EX10): its final
@@ -576,14 +640,12 @@ pub fn scale(image: DynamicImage, height: Option<u32>) -> DynamicImage {
     }
 }
 
-fn encode(image: &DynamicImage, format: Format, path: &Path) -> Result<(), String> {
-    let file = File::create(path).map_err(|e| write_error(path, &e))?;
-    let mut writer = BufWriter::new(file);
-    encode_to(image, format, &mut writer).map_err(|e| write_error(path, &e))?;
-    writer
-        .into_inner()
-        .map_err(|e| write_error(path, e.error()))
-        .map(|_| ())
+fn encode(image: &DynamicImage, format: Format, output: &Output) -> Result<(), String> {
+    output.write(|file| {
+        let mut writer = BufWriter::new(file);
+        encode_to(image, format, &mut writer).map_err(io::Error::other)?;
+        writer.flush()
+    })
 }
 
 /// Encodes `image` as a frame written in `format` into `writer`.
@@ -615,9 +677,9 @@ pub fn original_path(source: &Source) -> &Path {
     source.original()
 }
 
-fn write_info(path: &Path, info: &SequenceInfo) -> Result<(), String> {
-    let text = toml::to_string(info).map_err(|e| write_error(path, &e))?;
-    fs::write(path, text).map_err(|e| write_error(path, &e))
+fn write_info(output: &Output, info: &SequenceInfo) -> Result<(), String> {
+    let text = toml::to_string(info).map_err(|e| write_error(&output.path, &e))?;
+    output.write(|file| file.write_all(text.as_bytes()))
 }
 
 fn write_error(path: &Path, error: &dyn std::fmt::Display) -> String {

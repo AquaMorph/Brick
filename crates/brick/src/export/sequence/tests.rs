@@ -495,6 +495,89 @@ fn canceled_export_removes_what_it_wrote() {
 }
 
 #[test]
+fn cancel_keeps_files_added_while_the_export_runs() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, false);
+    project.set_frames(take, vec![1, 1]).unwrap();
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("images");
+    check_destination(project.root(), &dest).unwrap();
+    let cancel = AtomicBool::new(false);
+    let progress = Progress {
+        written: &AtomicUsize::new(0),
+        cancel: &cancel,
+        notify: &|| {
+            fs::write(dest.join(SEQUENCE_FILE), "another file").unwrap();
+            fs::write(dest.join("frame_00002.jpg"), "keep").unwrap();
+            cancel.store(true, Ordering::Relaxed);
+        },
+    };
+    assert_eq!(
+        write(&plan.frames, &dest, Options::default(), info(), &progress),
+        Ok(Outcome::Canceled)
+    );
+    assert_eq!(names(&dest), ["frame_00002.jpg", SEQUENCE_FILE]);
+    assert_eq!(fs::read(dest.join(SEQUENCE_FILE)).unwrap(), b"another file");
+    assert_eq!(fs::read(dest.join("frame_00002.jpg")).unwrap(), b"keep");
+}
+
+#[test]
+fn cleanup_leaves_a_replacement_at_the_same_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("frame_00001.jpg");
+    let output = Output::new(path.clone());
+    output.write(|file| file.write_all(b"export")).unwrap();
+    fs::rename(&path, dir.path().join("moved.jpg")).unwrap();
+    fs::write(&path, b"replacement").unwrap();
+    output.cleanup();
+    assert_eq!(fs::read(path).unwrap(), b"replacement");
+}
+
+#[test]
+fn cleanup_removes_partial_files_after_a_write_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("frame_00001.jpg");
+    let output = Output::new(path.clone());
+    let result = output.write(|file| {
+        file.write_all(b"partial")?;
+        Err(io::Error::other("disk full"))
+    });
+    assert!(result.is_err());
+    output.cleanup();
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_late_collision_never_overwrites_or_removes_another_file() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, false);
+    project.set_frames(take, vec![1, 1]).unwrap();
+    let plan = Plan::new(&project, Scope::Take(take));
+    for (format, name) in [
+        (Format::Original, "frame_00001.jpg"),
+        (Format::Jpeg, "frame_00002.jpg"),
+        (Format::Png, "frame_00001.png"),
+        (Format::Original, SEQUENCE_FILE),
+    ] {
+        let dest = dir.path().join(format!("out-{name}"));
+        fs::create_dir(&dest).unwrap();
+        check_destination(project.root(), &dest).unwrap();
+        fs::write(dest.join(name), "keep").unwrap();
+        let options = Options {
+            format,
+            height: None,
+        };
+        assert!(run(&plan.frames, &dest, options, false).is_err());
+        assert_eq!(names(&dest), [name]);
+        assert_eq!(fs::read(dest.join(name)).unwrap(), b"keep");
+    }
+}
+
+#[test]
 fn failed_export_removes_what_it_wrote_and_keeps_the_destination() {
     let (dir, mut project) = new_project();
     let scene = project.add_scene("One").unwrap();
