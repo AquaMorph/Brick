@@ -111,8 +111,10 @@ impl Project {
     pub fn set_take_notes(&mut self, id: TakeId, notes: &str) -> Result<()> {
         // A capture already writing this take has the old notes in its
         // snapshot. Serialize this explicit save with that write.
-        if self.writing_take(id) {
-            self.finish_saving();
+        // Captures of other takes keep writing meanwhile.
+        while self.writing_take(id) {
+            let result = self.writer.result();
+            self.saved(result);
         }
         let take = self
             .take(id)
