@@ -297,7 +297,7 @@ impl ShotMedia {
             Done::Waveform { generation, peaks } => {
                 if generation == self.generation {
                     self.making = false;
-                    if !self.remake {
+                    if !self.remake && !self.mix.is_empty() {
                         self.waveform = (!peaks.is_empty()).then_some(peaks);
                     }
                 }
@@ -337,7 +337,7 @@ impl ShotMedia {
             self.sounds.insert(sound.clone(), (revision, Slot::Loading));
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
-            thread::spawn(move || {
+            audio::background(move || {
                 let result = match &sound {
                     SoundKey::Clip(_) => audio::decode(&path),
                     SoundKey::Reference(_) => audio::decode_video(&path),
@@ -455,7 +455,7 @@ impl ShotMedia {
         let mix = self.mix.clone();
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
-        thread::spawn(move || {
+        audio::background(move || {
             let peaks = Arc::new(mix.peaks());
             let _ = sender.send(Done::Waveform { generation, peaks });
             if let Some(ctx) = ctx {
@@ -600,7 +600,7 @@ impl ShotMedia {
         self.importing.push(shot);
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
-        thread::spawn(move || {
+        audio::background(move || {
             let result = stage(&source, &staged).and_then(|()| match kind {
                 ImportKind::Audio { .. } => audio::decode(&staged).map(|s| Some(Arc::new(s))),
                 ImportKind::Video => reference::check(&staged).map(|()| None),

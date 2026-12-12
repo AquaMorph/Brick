@@ -96,9 +96,7 @@ fn read_from(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<So
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
-    let mut rate = params.sample_rate.unwrap_or(RATE);
-    // Left and right at the file's sample rate, interleaved.
-    let mut stereo: Vec<f32> = Vec::new();
+    let mut converter = Converter::default();
     let mut samples: Vec<f32> = Vec::new();
     loop {
         let packet = match format.next_packet() {
@@ -117,23 +115,19 @@ fn read_from(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<So
             Err(Error::DecodeError(_)) => continue,
             Err(e) => return Err(e.into()),
         };
-        rate = decoded.spec().rate();
+        let rate = decoded.spec().rate();
         let channels = decoded.spec().channels().count().max(1);
         decoded.copy_to_vec_interleaved(&mut samples);
-        for frame in samples.chunks_exact(channels) {
-            let left = frame[0];
-            stereo.push(left);
-            stereo.push(frame.get(1).copied().unwrap_or(left));
-        }
-        if stereo.len() as f64 / 2.0 >= MAX_LENGTH.as_secs_f64() * f64::from(rate) {
-            stereo.truncate((MAX_LENGTH.as_secs_f64() * f64::from(rate)) as usize * 2);
+        converter.push(&samples, channels, rate);
+        if converter.full() {
             break;
         }
     }
-    if stereo.is_empty() {
+    let sound = converter.finish();
+    if sound.frames() == 0 {
         return Err(Failure::Empty);
     }
-    Ok(Sound::from_stereo(&resample(&stereo, rate)))
+    Ok(sound)
 }
 
 fn unreadable(error: Error) -> String {
@@ -143,28 +137,74 @@ fn unreadable(error: Error) -> String {
     }
 }
 
-/// Stereo samples at `rate`, interleaved, at [`RATE`] instead, each new
-/// sample read between the two around it.
-fn resample(stereo: &[f32], rate: u32) -> Vec<f32> {
-    if rate == RATE || rate == 0 {
-        return stereo.to_vec();
+/// Convert each packet directly to the final PCM buffer. Interpolation
+/// across a packet boundary needs only the previous stereo frame.
+#[derive(Default)]
+struct Converter {
+    pcm: Vec<i16>,
+    previous: [f32; 2],
+    rate: u32,
+    input: u64,
+    base: usize,
+}
+
+const MAX_FRAMES: usize = MAX_LENGTH.as_secs() as usize * RATE as usize;
+impl Converter {
+    fn full(&self) -> bool {
+        self.pcm.len() / 2 >= MAX_FRAMES
     }
-    let frames = stereo.len() / 2;
-    let out_frames = (frames as u64 * u64::from(RATE) / u64::from(rate)) as usize;
-    let step = f64::from(rate) / f64::from(RATE);
-    let mut out = Vec::with_capacity(out_frames * 2);
-    for index in 0..out_frames {
-        let at = index as f64 * step;
-        let before = (at.floor() as usize).min(frames - 1);
-        let after = (before + 1).min(frames - 1);
-        let t = (at - before as f64) as f32;
-        for channel in 0..2 {
-            let a = stereo[before * 2 + channel];
-            let b = stereo[after * 2 + channel];
-            out.push(a + (b - a) * t);
+
+    fn push(&mut self, samples: &[f32], channels: usize, rate: u32) {
+        let rate = if rate == 0 { RATE } else { rate };
+        if self.rate != rate {
+            self.flush();
+            self.rate = rate;
+        }
+        for frame in samples.chunks_exact(channels) {
+            if self.full() {
+                break;
+            }
+            let now = [frame[0], frame.get(1).copied().unwrap_or(frame[0])];
+            if rate == RATE {
+                self.pcm.extend(now.map(Sound::sample));
+                continue;
+            }
+            // Positions in units of 1/RATE of an input frame. Using the
+            // absolute index keeps packet boundaries from accumulating drift.
+            let right = self.input * u64::from(RATE);
+            while !self.full() {
+                let at = ((self.pcm.len() - self.base) / 2) as u64 * u64::from(rate);
+                if at >= right {
+                    break;
+                }
+                let t = 1.0 - (right - at) as f32 / RATE as f32;
+                for (a, b) in self.previous.into_iter().zip(now) {
+                    self.pcm.push(Sound::sample(a + (b - a) * t));
+                }
+            }
+            self.previous = now;
+            self.input += 1;
         }
     }
-    out
+
+    fn flush(&mut self) {
+        if self.input > 0 {
+            // Hold the final sample to the exact duration of the stream.
+            let frames = self.input * u64::from(RATE) / u64::from(self.rate);
+            let end = (self.base + 2 * frames as usize).min(MAX_FRAMES * 2);
+            self.pcm.truncate(end);
+            while self.pcm.len() < end {
+                self.pcm.extend(self.previous.map(Sound::sample));
+            }
+        }
+        self.base = self.pcm.len();
+        self.input = 0;
+    }
+
+    fn finish(mut self) -> Sound {
+        self.flush();
+        Sound::from_pcm(self.pcm)
+    }
 }
 
 #[cfg(test)]
@@ -244,10 +284,20 @@ pub(crate) mod tests {
 
     #[test]
     fn resampling_keeps_the_length_in_time() {
-        let stereo: Vec<f32> = (0..441).flat_map(|i| [i as f32, 0.0]).collect();
-        let out = resample(&stereo, 44_100);
-        assert_eq!(out.len() / 2, 480);
-        // Read between the samples around it.
-        assert!((out[2] - 44_100.0 / 48_000.0).abs() < 1e-3);
+        let stereo: Vec<f32> = (0..441).flat_map(|i| [(i % 2) as f32, 0.]).collect();
+        for rate in [22_050, 44_100, 48_000, 96_000] {
+            let mut whole = Converter::default();
+            whole.push(&stereo, 2, rate);
+            let mut packets = Converter::default();
+            for packet in stereo.chunks(14) {
+                packets.push(packet, 2, rate);
+            }
+            let out = packets.finish();
+            assert_eq!(out.samples, whole.finish().samples);
+            assert_eq!(out.frames(), 441 * RATE as usize / rate as usize);
+            if rate == 44_100 {
+                assert!((out.frame(1)[0] - 44_100. / 48_000.).abs() < 1e-3);
+            }
+        }
     }
 }

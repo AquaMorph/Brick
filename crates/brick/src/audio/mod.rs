@@ -5,6 +5,14 @@
 mod decode;
 mod output;
 
+/// Bound simultaneous long-file decodes, including imports and export
+/// previews. Even compact stereo PCM can occupy 220 MiB per file (AU2).
+pub fn background(task: impl FnOnce() + Send + 'static) {
+    static POOL: std::sync::OnceLock<crate::background::Pool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| crate::background::Pool::new(2))
+        .submit(task);
+}
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,13 +49,16 @@ pub struct Sound {
 }
 
 impl Sound {
-    /// A sound from left and right samples at [`RATE`], interleaved, from -1
-    /// to 1. Louder samples are clipped.
-    pub fn from_stereo(samples: &[f32]) -> Self {
-        let samples: Vec<i16> = samples
-            .iter()
-            .map(|s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)
-            .collect();
+    fn sample(value: f32) -> i16 {
+        (value.clamp(-1., 1.) * f32::from(i16::MAX)).round() as i16
+    }
+
+    #[cfg(test)]
+    fn from_stereo(samples: &[f32]) -> Self {
+        Self::from_pcm(samples.iter().copied().map(Self::sample).collect())
+    }
+
+    fn from_pcm(samples: Vec<i16>) -> Self {
         let mut sound = Self {
             samples,
             peaks: Peaks::default(),

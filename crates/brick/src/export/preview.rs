@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -1101,6 +1100,7 @@ struct FilmAudio {
     /// Counts the mixes, so the waveform and what plays follow the latest.
     version: u64,
     waveform: Option<(u64, Arc<Peaks>)>,
+    making: bool,
     player: Player,
     cue: Option<media::Cue>,
     played: u64,
@@ -1120,6 +1120,7 @@ impl Default for FilmAudio {
             mix: Mix::default(),
             version: 0,
             waveform: None,
+            making: false,
             player: Player::default(),
             cue: None,
             played: 0,
@@ -1169,6 +1170,7 @@ impl FilmAudio {
                     self.sounds.insert(path, slot);
                 }
                 Done::Waveform(version, peaks) => {
+                    self.making = false;
                     if version == self.version {
                         self.waveform = Some((version, peaks));
                     }
@@ -1186,7 +1188,7 @@ impl FilmAudio {
             let revision = sound.revision;
             let sender = self.sender.clone();
             let ctx = ctx.clone();
-            thread::spawn(move || {
+            audio::background(move || {
                 let result = if video {
                     audio::decode_video(&path)
                 } else {
@@ -1204,33 +1206,35 @@ impl FilmAudio {
             .into_iter()
             .filter(|p| matches!(self.sounds.get(&p.path), Some(media::Slot::Ready(_))))
             .collect();
-        if ready == self.mixed {
-            return;
-        }
-        let sources = ready
-            .iter()
-            .filter_map(|p| {
-                let sound = self.sounds.get(&p.path)?.ready()?.clone();
-                Some(audio::Source {
-                    sound,
-                    offset: p.offset,
-                    gain: f32::from(p.volume) / 100.0,
-                    cut: Some(p.cut.clone()),
+        if ready != self.mixed {
+            let sources = ready
+                .iter()
+                .filter_map(|p| {
+                    let sound = self.sounds.get(&p.path)?.ready()?.clone();
+                    Some(audio::Source {
+                        sound,
+                        offset: p.offset,
+                        gain: f32::from(p.volume) / 100.0,
+                        cut: Some(p.cut.clone()),
+                    })
                 })
-            })
-            .collect();
-        self.mixed = ready;
-        self.mix = Mix { sources };
-        self.version += 1;
-        self.waveform = None;
-        if self.mix.is_empty() {
+                .collect();
+            self.mixed = ready;
+            self.mix = Mix { sources };
+            self.version += 1;
+            self.waveform = None;
+        }
+        // Keep one waveform job at a time. When a mix changes while
+        // busy, the next completion schedules only the latest mix.
+        if self.making || self.loading || self.waveform.is_some() || self.mix.is_empty() {
             return;
         }
+        self.making = true;
         let version = self.version;
         let mix = self.mix.clone();
         let sender = self.sender.clone();
         let ctx = ctx.clone();
-        thread::spawn(move || {
+        audio::background(move || {
             let peaks = Arc::new(mix.peaks());
             let _ = sender.send(Done::Waveform(version, peaks));
             ctx.request_repaint();
