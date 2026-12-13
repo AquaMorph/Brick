@@ -1,0 +1,82 @@
+name: Coverage
+
+# B33: measures which lines the tests run, for the run's summary and an LCOV
+# report. Not one of the checks the default branch requires, and sets no
+# share the tests must reach.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  coverage:
+    name: Coverage
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
+      - run: rustup toolchain install
+      - run: rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.152
+      # The capture timing tests (R15) are left out: measuring slows the
+      # work they time.
+      - name: Run the tests and measure
+        run: |
+          cargo llvm-cov nextest --workspace --locked --profile ci \
+            --lcov --output-path lcov.info \
+            -E 'not test(/_are_ready_in_time$/)'
+      - name: Summarize each crate's coverage
+        shell: python
+        run: |
+          import collections
+          import os
+
+          root = os.getcwd() + os.sep
+          lines = collections.defaultdict(lambda: [0, 0])
+          crate = None
+          with open("lcov.info", encoding="utf-8") as report:
+              for line in report:
+                  if line.startswith("SF:"):
+                      path = line[3:].strip().removeprefix(root)
+                      parts = path.split(os.sep)
+                      crate = parts[1] if parts[0] == "crates" and len(parts) > 1 else parts[0]
+                  elif line.startswith("LF:"):
+                      lines[crate][0] += int(line[3:])
+                  elif line.startswith("LH:"):
+                      lines[crate][1] += int(line[3:])
+          found = sum(total for total, _ in lines.values())
+          hit = sum(covered for _, covered in lines.values())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("## Coverage\n\n| Crate | Lines | Covered |\n| --- | ---: | ---: |\n")
+              for name, (total, covered) in sorted(lines.items()):
+                  share = 100 * covered / total if total else 100
+                  summary.write(f"| {name} | {total} | {share:.1f}% |\n")
+              share = 100 * hit / found if found else 100
+              summary.write(f"| **All** | {found} | **{share:.1f}%** |\n")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: lcov.info
+          retention-days: 14

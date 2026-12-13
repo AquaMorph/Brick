@@ -96,6 +96,16 @@ cargo bench -p brick-image --bench capture
 
 CI compares each change with the commit it is made on and fails the performance workflow when a count grows by more than 5%.
 
+## Coverage
+
+```sh
+rustup component add llvm-tools
+cargo install cargo-llvm-cov --locked
+cargo llvm-cov nextest --workspace --open
+```
+
+measures which lines the tests run and opens the report (B33). CI puts each crate's share in the coverage workflow's summary.
+
 ## Screenshots
 
 `cargo xtask screenshots` draws the website's screenshots (B22). For each change to the program, CI draws them from the commit it is made on and from the change, and the screenshots workflow's summary says which changed, with each in its artifact as it was, as it is, and with the changed pixels in red (B32). `cargo xtask screenshots --compare BEFORE AFTER OUT` does the same for two folders drawn on one machine.
