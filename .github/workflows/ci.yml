@@ -38,9 +38,8 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      # B23: the toolchain rust-toolchain.toml pins, with its components.
+      - run: rustup toolchain install
       - run: cargo fmt --all --check
 
   licenses:
@@ -52,7 +51,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask licenses --check
 
@@ -68,7 +67,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Check the new commits
         env:
@@ -100,9 +99,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           key: edsdk-${{ matrix.edsdk }}
@@ -123,12 +120,12 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - name: Read rust-version from Cargo.toml
-        id: msrv
-        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.msrv.outputs.version }}
+      # RUSTUP_TOOLCHAIN overrides the toolchain rust-toolchain.toml pins.
+      - name: Install the rust-version from Cargo.toml
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
 
@@ -143,8 +140,8 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@nightly
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install nightly --profile minimal
+      - run: rustup toolchain install
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
@@ -189,7 +186,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
@@ -254,7 +251,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
@@ -299,7 +296,7 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk

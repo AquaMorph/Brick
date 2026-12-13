@@ -28,3 +28,12 @@ updates:
       patches:
         patterns: ["*"]
         update-types: ["patch"]
+
+  # B23: each new Rust release, for the toolchain rust-toolchain.toml pins.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope

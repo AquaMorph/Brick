@@ -1,0 +1,8 @@
+# The Rust release Brick is built, linted, and tested with, on every machine
+# and in CI, so a new release's lints never fail a build by surprise (B23).
+# Dependabot proposes each new release; the minimum supported version is the
+# rust-version in Cargo.toml.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

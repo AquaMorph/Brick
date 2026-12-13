@@ -37,8 +37,10 @@ jobs:
           token: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
           # The commit is amended, so its parent has to be there too.
           fetch-depth: 2
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
       # The list of bundled third party components (R6).
       - run: cargo xtask licenses
       - name: Fold the regenerated files into the commit

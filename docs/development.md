@@ -4,11 +4,7 @@ This guide sets up a machine to build, run, and test Brick on Linux, Windows, or
 
 ## Toolchain
 
-Install Rust with [rustup](https://rustup.rs). A distribution's packaged `rustc` can build Brick, but rustup is needed to install the extra toolchain and targets the checks below use.
-
-```sh
-rustup toolchain install stable --component rustfmt --component clippy
-```
+Install Rust with [rustup](https://rustup.rs). Brick is built with the Rust release pinned in `rust-toolchain.toml` (B23), which rustup installs, with rustfmt and clippy, the first time cargo runs in the repository. A distribution's packaged `rustc` can build Brick, but rustup is needed to pick up the pinned release and install the extra toolchain and targets the checks below use.
 
 The minimum supported Rust version is the `rust-version` in the workspace `Cargo.toml` (currently 1.95). CI checks it still builds, so install it too:
 
@@ -16,7 +12,7 @@ The minimum supported Rust version is the `rust-version` in the workspace `Cargo
 rustup toolchain install 1.95
 ```
 
-Install the standard libraries for the other platforms so `cargo xtask cross` can lint them (B3). Only the libraries are needed, not a linker or SDK, because linting does not link:
+Install the standard libraries for the other platforms so `cargo xtask cross` can lint them (B3). Run it in the repository, so they are added to the pinned release. Only the libraries are needed, not a linker or SDK, because linting does not link:
 
 ```sh
 rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin
