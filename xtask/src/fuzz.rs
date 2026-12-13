@@ -68,8 +68,26 @@ const TIMEOUT_SECONDS: u32 = 10;
 /// Memory a target may use before it is reported as running out.
 const MEMORY_LIMIT_MB: u32 = 2048;
 
+/// What to fuzz, and how.
+#[derive(Debug, PartialEq)]
+struct Options<'a> {
+    /// Seconds each target runs for.
+    seconds: u32,
+    /// Whether each target's corpus is cut down afterward to a smaller one
+    /// that still reaches all the code it reaches.
+    minimize: bool,
+    /// How many targets run at once, or all of them.
+    jobs: Option<usize>,
+    targets: Vec<&'a str>,
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
-    let (seconds, targets) = parse_args(args)?;
+    let Options {
+        seconds,
+        minimize,
+        jobs,
+        targets,
+    } = parse_args(args)?;
     let root = crate::edsdk::workspace_root();
     let host = host_target()?;
     let suites: Vec<&Suite> = SUITES
@@ -91,38 +109,69 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         }
     }
 
-    // The targets run side by side, each logging to its own file.
+    // The targets run side by side, each logging to its own file, all at
+    // once or a few at a time, so their memory together stays within the
+    // machine's.
     for suite in &suites {
         let logs = root.join(suite.dir).join("logs");
         std::fs::create_dir_all(&logs)
             .map_err(|e| format!("cannot create {}: {e}", logs.display()))?;
     }
     eprintln!(
-        "fuzzing {} for {seconds} seconds each, logging to each suite's logs folder",
+        "fuzzing {} for {seconds} seconds each, {} at a time, logging to each suite's logs folder",
         targets.join(", "),
+        jobs.map_or("all".to_owned(), |jobs| jobs.to_string()),
     );
-    let mut running: Vec<(&str, Child)> = Vec::new();
-    for &target in &targets {
-        running.push((target, spawn(&root, &host, target, seconds)?));
-    }
-
-    let mut failed = Vec::new();
-    for (target, mut child) in running {
-        let status = child
-            .wait()
-            .map_err(|e| format!("cannot wait for the {target} fuzzer: {e}"))?;
-        let dir = root.join(suite_of(target).dir);
-        if status.success() {
-            eprintln!("{target}: ok");
-        } else {
-            eprintln!(
-                "{target}: FAILED, see {} and the input in {}",
-                dir.join("logs").join(format!("{target}.log")).display(),
-                dir.join("artifacts").join(target).display()
-            );
-            failed.push(target);
+    let mut failed: Vec<&str> = Vec::new();
+    for batch in targets.chunks(jobs.unwrap_or(targets.len()).max(1)) {
+        let mut running: Vec<(&str, Child)> = Vec::new();
+        for &target in batch {
+            running.push((target, spawn(&root, &host, target, seconds)?));
+        }
+        for (target, mut child) in running {
+            let status = child
+                .wait()
+                .map_err(|e| format!("cannot wait for the {target} fuzzer: {e}"))?;
+            let dir = root.join(suite_of(target).dir);
+            if status.success() {
+                eprintln!("{target}: ok");
+            } else {
+                eprintln!(
+                    "{target}: FAILED, see {} and the input in {}",
+                    dir.join("logs").join(format!("{target}.log")).display(),
+                    dir.join("artifacts").join(target).display()
+                );
+                failed.push(target);
+            }
         }
     }
+
+    // The corpus grows with every run that finds something new; it is cut
+    // back to a smaller one that still reaches all the same code, so the
+    // next run spends its time on fewer inputs. A target that failed is
+    // left as it is, so its corpus can be looked at.
+    if minimize {
+        for &target in targets.iter().filter(|t| !failed.contains(t)) {
+            let suite = suite_of(target);
+            let corpus = root.join(suite.dir).join("corpus").join(target);
+            eprintln!("minimizing the corpus of {target}");
+            let output = cargo(&root, suite, "cmin", &host)
+                .arg(target)
+                .arg(&corpus)
+                .arg("--")
+                .arg(format!("-timeout={TIMEOUT_SECONDS}"))
+                .arg(format!("-rss_limit_mb={MEMORY_LIMIT_MB}"))
+                .stderr(std::process::Stdio::inherit())
+                .output()
+                .map_err(|e| format!("cannot run cargo: {e}"))?;
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            print!("{stdout}");
+            if !output.status.success() || merge_failed(&stdout) {
+                return Err(format!("minimizing the corpus of {target} failed"));
+            }
+        }
+    }
+
     if failed.is_empty() {
         Ok(())
     } else {
@@ -135,14 +184,30 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     }
 }
 
-/// The seconds to run each target for and the targets to run, from
-/// `[--seconds N] [TARGET...]`.
-fn parse_args<'a>(args: &[&'a str]) -> Result<(u32, Vec<&'a str>), String> {
+/// Whether `cargo fuzz cmin` printed that its merge failed. cargo-fuzz
+/// 0.13 then leaves the corpus as it was but still exits successfully.
+fn merge_failed(stdout: &str) -> bool {
+    stdout.contains("Failed to minimize corpus")
+}
+
+/// The options of `[--seconds N] [--jobs N] [--minimize] [TARGET...]`.
+fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
     let mut seconds = DEFAULT_SECONDS;
+    let mut minimize = false;
+    let mut jobs = None;
     let mut targets = Vec::new();
     let mut args = args.iter();
     while let Some(&arg) = args.next() {
-        if arg == "--seconds" {
+        if arg == "--minimize" {
+            minimize = true;
+        } else if arg == "--jobs" {
+            jobs = Some(
+                args.next()
+                    .and_then(|s| s.parse().ok())
+                    .filter(|&n: &usize| n > 0)
+                    .ok_or("--jobs needs a whole number of targets above 0")?,
+            );
+        } else if arg == "--seconds" {
             seconds = args
                 .next()
                 .and_then(|s| s.parse().ok())
@@ -160,7 +225,12 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<(u32, Vec<&'a str>), String> {
     if targets.is_empty() {
         targets = all_targets();
     }
-    Ok((seconds, targets))
+    Ok(Options {
+        seconds,
+        minimize,
+        jobs,
+        targets,
+    })
 }
 
 /// The nightly toolchain's host target triple, from `rustc -vV`.
@@ -293,17 +363,42 @@ mod tests {
 
     #[test]
     fn arguments() {
-        assert_eq!(parse_args(&[]).unwrap(), (DEFAULT_SECONDS, all_targets()));
+        let options = |seconds, minimize, jobs, targets| Options {
+            seconds,
+            minimize,
+            jobs,
+            targets,
+        };
+        assert_eq!(
+            parse_args(&[]).unwrap(),
+            options(DEFAULT_SECONDS, false, None, all_targets())
+        );
         assert_eq!(
             parse_args(&["xsheet", "fdx"]).unwrap(),
-            (DEFAULT_SECONDS, vec!["xsheet", "fdx"])
+            options(DEFAULT_SECONDS, false, None, vec!["xsheet", "fdx"])
         );
         assert_eq!(
             parse_args(&["--seconds", "5", "pdf", "rtf"]).unwrap(),
-            (5, vec!["pdf", "rtf"])
+            options(5, false, None, vec!["pdf", "rtf"])
         );
+        assert_eq!(
+            parse_args(&["--minimize", "--jobs", "4", "--seconds", "600"]).unwrap(),
+            options(600, true, Some(4), all_targets())
+        );
+        assert!(parse_args(&["--jobs", "0"]).is_err());
+        assert!(parse_args(&["--jobs"]).is_err());
         assert!(parse_args(&["--seconds", "0"]).is_err());
         assert!(parse_args(&["pages"]).is_err());
+    }
+
+    #[test]
+    fn a_failed_merge_is_noticed() {
+        assert!(merge_failed(
+            "INFO: Seed: 1\nFailed to minimize corpus: exit status: 1\n"
+        ));
+        assert!(!merge_failed(
+            "MERGE-OUTER: 859 new files with 5251 new features added\n"
+        ));
     }
 
     #[test]

@@ -261,11 +261,13 @@ jobs:
           lfs: true
       - run: rustup toolchain install nightly --profile minimal
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-fuzz
+      # B24: built from its crates.io source, which cargo checks against the
+      # registry's checksums, since no checked prebuilt download is offered.
+      - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      # Shared with the nightly fuzzing (B12), which builds the same targets.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: fuzz
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
@@ -273,7 +275,8 @@ jobs:
             crates/brick/fuzz
       # Each run starts from every input the runs before it found, not only
       # the seeds, so the fuzzing reaches further over time. A run saves what
-      # it found under a key of its own; the next restores the newest.
+      # it found under a key of its own; the next restores the newest, which
+      # is most often the nightly run's, cut down to the inputs that matter.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

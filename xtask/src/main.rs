@@ -45,11 +45,14 @@ tasks:
   edsdk [ZIP...]       Install the Canon EDSDK from its download archives into
                        edsdk/ (R10, B2). Without arguments, every EDSDK*.zip in
                        the workspace root is used. See docs/edsdk.md.
-  fuzz [--seconds N] [TARGET...]
+  fuzz [--seconds N] [--jobs N] [--minimize] [TARGET...]
                        Fuzz the script importers (DT10), one target for each
                        format, and the program's project, RAW, and reference
                        cache readers and X-sheet edits (B12), side by side
-                       for N seconds each (60 by default). Needs a nightly
+                       for N seconds each (60 by default), all at once or
+                       --jobs at a time. With --minimize, cut each corpus
+                       down afterward to a smaller one that reaches the same
+                       code, as CI does nightly. Needs a nightly
                        toolchain and cargo-fuzz:
                        rustup toolchain install nightly
                        cargo install cargo-fuzz
