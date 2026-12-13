@@ -23,10 +23,7 @@ unsound = "all"
 unmaintained = "workspace"
 # Each advisory ignored here says why Brick is not exposed to it. Drop it as
 # soon as the dependency that holds it back allows the fixed version.
-ignore = [
-    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 is reached only through zbus_xml, which reads the D-Bus interface descriptions of the accessibility bus on Linux, never a file the user opens; zbus_xml 5 holds it below 0.41" },
-    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 is reached only through zbus_xml, which reads the D-Bus interface descriptions of the accessibility bus on Linux, never a file the user opens; zbus_xml 5 holds it below 0.41" },
-]
+ignore = []
 
 [sources]
 unknown-registry = "deny"
