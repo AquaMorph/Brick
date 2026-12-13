@@ -1,8 +1,9 @@
 //! Runs the checks CI runs (B3, B15), so a change can be checked before it
 //! is committed: formatting, clippy and the tests with warnings as errors,
 //! the license check (R6), the lints for the other platforms, and the
-//! minimum supported Rust version when that toolchain is installed, and the
-//! workflow checks (B24) when actionlint and zizmor are installed.
+//! minimum supported Rust version when that toolchain is installed, the
+//! dependency check (B25) when cargo-deny is installed, and the workflow
+//! checks (B24) when actionlint and zizmor are installed.
 
 use std::process::Command;
 
@@ -95,6 +96,16 @@ pub fn run() -> Result<(), String> {
              `rustup toolchain install {version}`"
         ),
         None => return Err("Cargo.toml has no rust-version".into()),
+    }
+    if found("cargo-deny") {
+        steps.push(Step {
+            name: "dependencies (B25)",
+            toolchain: None,
+            program: None,
+            args: vec!["deny", "--locked", "check", "advisories", "sources"],
+        });
+    } else {
+        eprintln!("skipping the dependency check: install cargo-deny to run it (B25)");
     }
     for (name, program, args) in [
         ("workflows (actionlint)", "actionlint", vec![]),

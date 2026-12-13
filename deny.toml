@@ -1,0 +1,33 @@
+# cargo-deny's configuration (B25). CI fails when a dependency has a security
+# or soundness advisory or was yanked, when a direct dependency is
+# unmaintained, or when one comes from anywhere but crates.io.
+# Licenses are checked by `cargo xtask licenses` instead (R6).
+
+[graph]
+# Every platform Brick is released for (R1), so a dependency only one of them
+# builds is checked too, with every feature, fuzzing and screenshots among
+# them.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+yanked = "deny"
+# A soundness advisory counts wherever it is in the tree. An unmaintained
+# crate counts only when Brick depends on it directly, since only then can
+# Brick move off it; one deeper is for the crate that pulls it in to drop.
+unsound = "all"
+unmaintained = "workspace"
+# Each advisory ignored here says why Brick is not exposed to it. Drop it as
+# soon as the dependency that holds it back allows the fixed version.
+ignore = [
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 is reached only through zbus_xml, which reads the D-Bus interface descriptions of the accessibility bus on Linux, never a file the user opens; zbus_xml 5 holds it below 0.41" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 is reached only through zbus_xml, which reads the D-Bus interface descriptions of the accessibility bus on Linux, never a file the user opens; zbus_xml 5 holds it below 0.41" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

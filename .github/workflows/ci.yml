@@ -63,6 +63,22 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo xtask licenses --check
 
+  # B25: no dependency may have a security advisory, be unmaintained or
+  # yanked, or come from anywhere but crates.io.
+  dependencies:
+    name: Dependencies (B25)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --locked check advisories sources
+
   # B11: the commit-msg hook can be skipped, so the pushed commits are
   # checked again here.
   commit-messages:
@@ -453,6 +469,7 @@ jobs:
     needs:
       - fmt
       - licenses
+      - dependencies
       - workflows
       - commit-messages
       - test

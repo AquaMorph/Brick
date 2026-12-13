@@ -2,7 +2,9 @@ name: Scheduled
 
 # B23: once a week, the checks run with the next Rust release, still in beta,
 # so a lint or change it brings is found weeks before Dependabot proposes the
-# release. A failure opens an issue, or comments on the one still open.
+# release. B25: the dependencies are checked against the advisories published
+# since, even in a week nothing is pushed. A failure opens an issue, or
+# comments on the one still open.
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -15,8 +17,6 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # Overrides the toolchain rust-toolchain.toml pins.
-  RUSTUP_TOOLCHAIN: beta
 
 jobs:
   beta:
@@ -26,6 +26,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Overrides the toolchain rust-toolchain.toml pins.
+      RUSTUP_TOOLCHAIN: beta
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,9 +39,22 @@ jobs:
       - run: cargo clippy --workspace --all-targets --features brick/screenshots --locked
       - run: cargo test --workspace --locked
 
+  advisories:
+    name: Advisories (B25)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --locked check advisories
+
   report:
     name: Report
-    needs: [beta]
+    needs: [beta, advisories]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
