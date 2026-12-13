@@ -14,6 +14,17 @@ Live view fills as much of the tab as it can, always showing the camera's newest
 
 **Depth of field** shows live view at the aperture the picture will be taken at, rather than wide open as cameras normally show it, so you can see how much will be in focus. It works with DSLRs that can preview it.
 
+### Focus and exposure aids
+
+Use the arrow beside **Monitor** to choose focus and exposure aids. Click **Monitor** to hide them, then click again to bring back the same selection. If neither aid is selected, clicking **Monitor** opens the menu. Brick remembers the switches, color, sensitivity, threshold, and whether the overlays were hidden across takes, scenes, projects, and restarts.
+
+Both aids are display overlays. They leave the saved pictures and scopes unchanged.
+
+- **Focus peaking** highlights sharp edges. Choose a swatch that stands out against the set, or click the multicolor tile to adjust red, green, and blue. Raise sensitivity to see weaker edges. Magnify the subject to confirm focus.
+- **Zebras** draw diagonal stripes where any red, green, or blue channel reaches the threshold. Try 95% for an early warning or 100% for clipping in the preview. The RAW file may have different highlight detail.
+
+Double-click the sensitivity or threshold slider to reset it to its default.
+
 ### Composition guides
 
 The **Guides** toggle and its menu draw a rule of thirds grid, a center mark, the broadcast safe areas, and an aspect ratio guide for 4:3, 16:9, 1.85:1, or 2.39:1, with a slider for how dark the bars outside it are. With opaque bars, the picture is cropped to the ratio. The guides are saved with the project and shared with the Animation tab.

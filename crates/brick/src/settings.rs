@@ -101,6 +101,9 @@ struct SettingsFile {
     /// The scope shown on the Cinematography tab (CT13).
     #[serde(default)]
     scope: Scope,
+    /// The last monitoring aids and their visibility (CT18).
+    #[serde(default)]
+    monitor: cinematography::Monitor,
     /// Whether the Cinematography tab's scopes are collapsed (CT16).
     #[serde(default)]
     scopes_collapsed: bool,
@@ -217,6 +220,7 @@ impl Default for SettingsFile {
             waveform_shown: default_waveform_shown(),
             waveform_height: default_waveform_height(),
             drawing_shown: false,
+            monitor: cinematography::Monitor::default(),
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: default_controls_width(),
@@ -517,11 +521,10 @@ impl Settings {
         self.save()
     }
 
-    /// What the Cinematography tab keeps here: the scope shown (CT13),
-    /// whether the scopes are collapsed (CT16), and the width of its camera controls (CT14), kept within the widths
-    /// offered.
+    /// Monitoring aids, scopes and camera panel width (CT13, CT14, CT16, CT18).
     pub fn cinematography(&self) -> cinematography::Remembered {
         cinematography::Remembered {
+            monitor: self.file.monitor.clamped(),
             scope: self.file.scope,
             scopes_collapsed: self.file.scopes_collapsed,
             controls_width: self
@@ -538,6 +541,7 @@ impl Settings {
         if self.cinematography() == remembered {
             return Ok(());
         }
+        self.file.monitor = remembered.monitor;
         self.file.scope = remembered.scope;
         self.file.scopes_collapsed = remembered.scopes_collapsed;
         self.file.controls_width = remembered.controls_width;
@@ -1120,15 +1124,49 @@ mod tests {
     }
 
     #[test]
-    fn cinematography_layout_is_remembered() {
+    fn monitor_preferences_load_from_older_or_hand_edited_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "controls_width = 400").unwrap();
+        let (settings, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_none());
+        assert_eq!(
+            settings.cinematography().monitor,
+            cinematography::Monitor::default()
+        );
+
+        std::fs::write(
+            &path,
+            "[monitor]\npeaking = true\nzebra = true\nsensitivity = 500\npercent = 500",
+        )
+        .unwrap();
+        let (settings, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        let aids = settings.cinematography().monitor.aids().unwrap();
+        assert_eq!(aids.peaking.unwrap().0, 2);
+        assert_eq!(aids.zebra, Some(255));
+    }
+
+    #[test]
+    fn cinematography_preferences_are_remembered() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brick/settings.toml");
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
         let default = settings.cinematography();
+        assert!(default.monitor.aids().is_none());
         assert_eq!(default.scope, Scope::Histogram);
         assert!(!default.scopes_collapsed);
         assert_eq!(default.controls_width, *CONTROLS_WIDTHS.start());
         let changed = cinematography::Remembered {
+            monitor: toml::from_str(
+                "peaking = true
+                 sensitivity = 84
+                 color = [12, 44, 180]
+                 zebra = true
+                 percent = 90
+                 hidden = true",
+            )
+            .unwrap(),
             scope: Scope::Parade,
             scopes_collapsed: true,
             controls_width: 420,

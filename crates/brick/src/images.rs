@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
@@ -88,6 +89,8 @@ pub struct Images {
     thumbnails: HashMap<PathBuf, Slot>,
     /// Only one full size image is kept at a time.
     full: Option<(PathBuf, Slot)>,
+    /// Shared with the viewer for peaking, zebras and differences.
+    pub full_pixels: Option<Arc<egui::ColorImage>>,
     sender: Sender<Decoded>,
     receiver: Receiver<Decoded>,
 }
@@ -98,6 +101,7 @@ impl Default for Images {
         Self {
             thumbnails: HashMap::new(),
             full: None,
+            full_pixels: None,
             sender,
             receiver,
         }
@@ -122,6 +126,7 @@ impl Images {
     pub fn full(&mut self, ctx: &egui::Context, path: &Path) -> Image<'_> {
         self.receive(ctx);
         if self.full.as_ref().is_none_or(|(p, _)| p != path) {
+            self.full_pixels = None;
             self.full = Some((path.to_owned(), self.decode(ctx, path, Size::Full)));
         }
         image(self.full.as_ref().map(|(_, slot)| slot))
@@ -148,35 +153,29 @@ impl Images {
 
     fn receive(&mut self, ctx: &egui::Context) {
         for (path, size, result) in self.receiver.try_iter() {
-            if match size {
-                Size::Thumbnail => !self.thumbnails.contains_key(&path),
-                Size::Full => self.full.as_ref().is_none_or(|(p, _)| *p != path),
-            } {
-                continue;
-            }
-            let slot = match result {
-                Ok(image) => Slot::Ready(ctx.load_texture(
-                    path.display().to_string(),
-                    image,
-                    egui::TextureOptions::LINEAR,
-                )),
+            let slot = match size {
+                Size::Thumbnail => self.thumbnails.get_mut(&path),
+                Size::Full => self
+                    .full
+                    .as_mut()
+                    .filter(|(p, _)| p == &path)
+                    .map(|(_, slot)| slot),
+            };
+            let Some(slot) = slot else { continue };
+            *slot = match result {
+                Ok(image) => {
+                    let pixels = Arc::new(image);
+                    if size == Size::Full {
+                        self.full_pixels = Some(pixels.clone());
+                    }
+                    Slot::Ready(ctx.load_texture(
+                        path.display().to_string(),
+                        pixels,
+                        egui::TextureOptions::LINEAR,
+                    ))
+                }
                 Err(e) => Slot::Failed(e),
             };
-            match size {
-                Size::Thumbnail => {
-                    if let Some(entry) = self.thumbnails.get_mut(&path) {
-                        *entry = slot;
-                    }
-                }
-                // A full image that is no longer wanted is dropped.
-                Size::Full => {
-                    if let Some((wanted, entry)) = &mut self.full
-                        && *wanted == path
-                    {
-                        *entry = slot;
-                    }
-                }
-            }
         }
     }
 }

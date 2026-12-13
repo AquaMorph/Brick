@@ -172,3 +172,99 @@ fn moving_a_shot_to_another_scene_keeps_the_chosen_take() {
         gray_jpeg(96, 64)
     );
 }
+
+#[test]
+fn monitor_switches_enable_full_width_sliders_and_inline_colors() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    t.click(&t!("cine-monitor-hint"));
+    t.step(vec![]);
+    let sensitivity = t!("cine-sensitivity");
+    let threshold = t!("cine-threshold");
+    assert!(t.button(&sensitivity).disabled);
+    assert!(t.button(&threshold).disabled);
+    t.click(&t!("cine-peaking"));
+    assert!(!t.button(&sensitivity).disabled);
+    let rail = t.button(&sensitivity).rect;
+    assert!(rail.width() >= 200.0);
+    assert_eq!(rail.x_range(), t.button(&threshold).rect.x_range());
+    t.click(&t!("cine-custom-color"));
+    assert!(t.visible(&t!("lighting-channel-green")));
+    let red = t!("cine-peak-color", hex = "#FF453A");
+    t.click(&red);
+    assert_eq!(t.button(&red).on, Some(true));
+    assert!(!t.visible(&t!("lighting-channel-green")));
+    t.click(&t!("cine-zebras"));
+    assert!(!t.button(&threshold).disabled);
+    t.press(Key::Escape);
+    assert!(!t.visible(&sensitivity));
+    assert_eq!(t.button(&t!("cine-monitor")).on, Some(true));
+    t.ok();
+}
+
+#[test]
+fn monitor_hides_and_restores_only_the_selected_aids() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    let monitor = t!("cine-monitor");
+    let arrow = t!("cine-monitor-hint");
+    let peaking = t!("cine-peaking");
+    let zebras = t!("cine-zebras");
+    t.click(&arrow);
+    t.click(&peaking);
+    t.press(Key::Escape);
+    t.click(&monitor);
+    assert_eq!(t.button(&monitor).on, Some(false));
+    assert!(!t.visible(&peaking));
+    t.click(&arrow);
+    assert_eq!(t.button(&peaking).on, Some(true));
+    assert_eq!(t.button(&zebras).on, Some(false));
+    assert_eq!(t.button(&monitor).on, Some(false));
+    t.press(Key::Escape);
+    t.click(&monitor);
+    assert_eq!(t.button(&monitor).on, Some(true));
+    assert!(!t.visible(&peaking));
+    t.click(&arrow);
+    assert_eq!(t.button(&peaking).on, Some(true));
+    assert_eq!(t.button(&zebras).on, Some(false));
+    t.ok();
+}
+
+#[test]
+fn monitor_follows_the_user_across_takes_scenes_and_reopening() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    let monitor = t!("cine-monitor");
+    let arrow = t!("cine-monitor-hint");
+    let red = t!("cine-peak-color", hex = "#FF453A");
+    t.click(&arrow);
+    t.click(&t!("cine-peaking"));
+    t.click(&red);
+    t.press(Key::Escape);
+    let saved = t.app.settings.cinematography().monitor;
+    assert_eq!(saved.aids().unwrap().peaking.unwrap().1, [255, 69, 58]);
+
+    let first = t.take.shot_id();
+    let next = t.edit().add_take(first).unwrap();
+    let scene = t.edit().add_scene("Ending").unwrap();
+    let shot = t.edit().add_shot(scene, "Close").unwrap();
+    let other = t.edit().add_take(shot).unwrap();
+    for take in [next, other] {
+        t.edit().set_active(Some(take)).unwrap();
+        t.step(vec![]);
+        assert_eq!(t.button(&monitor).on, Some(true));
+        assert_eq!(t.app.settings.cinematography().monitor, saved);
+    }
+    t.click(&monitor);
+    t.reopen();
+    t.tab(Tab::Cinematography);
+    assert_eq!(t.button(&monitor).on, Some(false));
+    t.click(&arrow);
+    assert_eq!(t.button(&red).on, Some(true));
+    assert_eq!(t.button(&t!("cine-peaking")).on, Some(true));
+    assert_eq!(t.button(&t!("cine-zebras")).on, Some(false));
+    t.press(Key::Escape);
+    t.click(&monitor);
+    assert_eq!(t.app.settings.cinematography().monitor, saved);
+    t.ok();
+}

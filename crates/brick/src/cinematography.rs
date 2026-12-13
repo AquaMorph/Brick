@@ -1,6 +1,9 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT16).
+//! test shots, and the scopes (W4, CT1-CT18).
 
+mod monitor;
+pub(crate) use monitor::Monitor;
+use monitor::{Pixels, Processor};
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
@@ -85,6 +88,8 @@ impl View {
 /// (P11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Remembered {
+    /// Monitoring aids and their visibility (CT18).
+    pub monitor: Monitor,
     /// The scope shown (CT13).
     pub scope: Scope,
     /// Whether the scopes are collapsed and switched off (CT16).
@@ -97,6 +102,7 @@ pub struct Remembered {
 impl Default for Remembered {
     fn default() -> Self {
         Self {
+            monitor: Monitor::default(),
             scope: Scope::default(),
             scopes_collapsed: false,
             controls_width: *CONTROLS_WIDTHS.start(),
@@ -124,6 +130,10 @@ pub enum Action {
 #[derive(Default)]
 pub struct CinematographyTab {
     view: View,
+    /// Preview slider changes immediately and save once on release.
+    monitor_drag: Option<Monitor>,
+    picking_color: bool,
+    processors: [Processor; 2],
     zoom: f32,
     /// The magnified point, from 0 to 1 across and down the image.
     focus: Pos2,
@@ -224,6 +234,7 @@ impl CinematographyTab {
         let key = shot.and_then(|id| project.shot(id)).map(|s| s.key());
         if key != self.shot {
             self.shot = key;
+            self.processors = Default::default();
             self.view = View::Live;
         }
         let tests = shot
@@ -236,7 +247,10 @@ impl CinematographyTab {
         {
             self.view = View::Live;
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input() {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape))
+            && !ui.ctx().egui_wants_keyboard_input()
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
             self.view = View::Live;
         }
 
@@ -259,9 +273,15 @@ impl CinematographyTab {
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
-                self.toolbar(ui, project, cameras, actions);
-                ui.add_space(8.0);
-                self.viewer(ui, project, shot, cameras);
+                let mut monitor = self.monitor_drag.take().unwrap_or(remembered.monitor);
+                self.toolbar(ui, project, cameras, &mut monitor, actions);
+                if monitor != remembered.monitor && ui.input(|i| i.pointer.primary_down()) {
+                    self.monitor_drag = Some(monitor);
+                } else {
+                    remembered.monitor = monitor;
+                }
+                ui.add_space(6.0);
+                self.viewer(ui, project, shot, cameras, monitor);
             });
     }
 
@@ -270,9 +290,11 @@ impl CinematographyTab {
         ui: &mut egui::Ui,
         project: &Project,
         cameras: &Cameras,
+        monitor: &mut Monitor,
         actions: &mut Vec<Action>,
     ) {
-        ui.horizontal(|ui| {
+        let compact = ui.available_width() < 750.0;
+        ui.horizontal_wrapped(|ui| {
             // The same buttons as the guides' toggle, so the bar is one
             // height.
             let test = self.view.test();
@@ -296,18 +318,37 @@ impl CinematographyTab {
             }
 
             ui.separator();
-            ui.label(dim(t!("cine-zoom")));
-            for level in ZOOM_LEVELS {
-                let label = if level == 1.0 {
+            let zoom_label = |level: f32| {
+                if level == 1.0 {
                     t!("cine-zoom-fit")
                 } else {
                     t!("cine-zoom-level", level = level)
-                };
-                let button = ToolButton::text(label).toggle(self.zoom == level);
-                if ui.add(button).clicked() {
-                    self.zoom = level;
-                    self.clamp_focus();
                 }
+            };
+            let mut zoom = self.zoom;
+            if compact {
+                egui::ComboBox::from_id_salt("cine-zoom")
+                    .selected_text(zoom_label(zoom))
+                    .width(62.0)
+                    .show_ui(ui, |ui| {
+                        for level in ZOOM_LEVELS {
+                            ui.selectable_value(&mut zoom, level, zoom_label(level));
+                        }
+                    })
+                    .response
+                    .on_hover_text(t!("cine-zoom"));
+            } else {
+                ui.label(dim(t!("cine-zoom")));
+                for level in ZOOM_LEVELS {
+                    let button = ToolButton::text(zoom_label(level)).toggle(zoom == level);
+                    if ui.add(button).clicked() {
+                        zoom = level;
+                    }
+                }
+            }
+            if zoom != self.zoom {
+                self.zoom = zoom;
+                self.clamp_focus();
             }
 
             ui.separator();
@@ -328,6 +369,7 @@ impl CinematographyTab {
             let saved = project.guides();
             let mut guides = saved;
             self.guides.ui(ui, &mut guides, t!("cine-guides-hint"));
+            monitor.menu(ui, &mut self.picking_color);
             if guides != saved {
                 actions.push(Action::Guides(guides));
             }
@@ -340,85 +382,92 @@ impl CinematographyTab {
         project: &Project,
         shot: Option<ShotId>,
         cameras: &mut Cameras,
+        monitor: Monitor,
     ) {
         let area = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(area, Sense::click_and_drag());
         ui.painter().rect_filled(area, 0.0, theme::surface());
 
         let ctx = ui.ctx().clone();
-        let test_path = self
-            .view
-            .test()
-            .zip(shot)
-            .map(|(n, shot)| project.test_shot_path(shot, n));
-        let panes: Vec<(Rect, Pane)> = match self.view {
-            View::Live => vec![(area, Pane::Live)],
-            View::Test(n) => vec![(area, Pane::Test(n))],
+        let comparing = matches!(self.view, View::Compare(_));
+        if !comparing {
+            self.processors[1] = Default::default();
+        }
+        let panes = match self.view {
+            View::Live => vec![(0, area, Pane::Live)],
+            View::Test(n) => vec![(0, area, Pane::Test(n))],
             View::Compare(n) => {
-                let gap = 6.0;
-                let half = (area.width() - gap) / 2.0;
-                let left = Rect::from_min_size(area.min, Vec2::new(half, area.height()));
-                let right = Rect::from_min_size(
-                    Pos2::new(left.right() + gap, area.top()),
-                    Vec2::new(half, area.height()),
-                );
+                let mut left = area;
+                left.max.x = area.center().x - 3.0;
+                let mut right = area;
+                right.min.x = area.center().x + 3.0;
                 ui.painter().rect_filled(
                     Rect::from_x_y_ranges(left.right()..=right.left(), area.y_range()),
                     0.0,
                     theme::background(),
                 );
-                vec![(left, Pane::Test(n)), (right, Pane::Live)]
+                vec![(0, left, Pane::Test(n)), (1, right, Pane::Live)]
             }
         };
-
         let guides = self.guides.current(project.guides());
         let mut hovered_frame = None;
-        for (rect, pane) in panes {
-            let shown = match pane {
-                Pane::Live => match cameras.live_texture(&ctx) {
-                    Some(texture) => Some(self.paint(ui, rect, texture, &guides)),
-                    None => {
+        for (index, rect, pane) in panes {
+            let live = matches!(pane, Pane::Live);
+            let black = live && cameras.is_blacked_out();
+            let (texture, pixels) = match pane {
+                Pane::Live => {
+                    let Some(texture) = cameras.live_texture(&ctx).cloned() else {
                         live_placeholder(ui, rect, cameras.connection());
-                        None
-                    }
-                },
+                        continue;
+                    };
+                    (texture, cameras.live_frame().cloned().map(Pixels::Live))
+                }
                 Pane::Test(n) => {
-                    let path = test_path.as_deref();
-                    match path.map(|p| self.images.full(&ctx, p)) {
-                        Some(Image::Ready(texture)) => {
-                            let texture = texture.clone();
-                            Some(self.paint(ui, rect, &texture, &guides))
-                        }
-                        Some(Image::Failed(e)) => {
+                    let Some(shot) = shot else { continue };
+                    let images = &mut self.images;
+                    let path = project.test_shot_path(shot, n);
+                    match images.full(&ctx, &path) {
+                        Image::Ready(texture) => (
+                            texture.clone(),
+                            images.full_pixels.clone().map(Pixels::Test),
+                        ),
+                        Image::Failed(e) => {
                             placeholder(ui, rect, &t!("cine-test-unreadable", number = n), e);
-                            None
+                            continue;
                         }
-                        Some(Image::Loading) | None => {
+                        Image::Loading => {
                             spinner(ui, rect);
-                            None
+                            continue;
                         }
                     }
                 }
             };
-            if let Some(frame) = shown {
-                // While a capture runs live view is pitch black, with no
-                // guides over it (C18).
-                if !(matches!(pane, Pane::Live) && cameras.is_blacked_out()) {
-                    self.overlays(ui.painter(), frame, &guides);
-                }
-                if matches!(pane, Pane::Live) {
-                    theme::live_border(ui.painter(), frame);
-                    if let Some(countdown) = &self.countdown {
-                        countdown.paint(ui.painter(), frame);
-                    }
-                }
-                pane_label(ui.painter(), rect, pane, self.zoom);
-                if response.hover_pos().is_some_and(|p| frame.contains(p)) {
-                    hovered_frame = Some(frame);
+            let mask = if !black && let (Some(pixels), Some(aids)) = (pixels, monitor.aids()) {
+                self.processors[index].texture(&ctx, pixels, aids)
+            } else {
+                self.processors[index] = Default::default();
+                None
+            };
+            let (frame, crop) = guides.place(rect, texture.aspect_ratio());
+            let painter = ui.painter_at(rect);
+            self.paint(&painter, frame, &texture, crop);
+            if let Some(mask) = mask {
+                self.paint(&painter, frame, &mask, crop);
+            }
+            if !black {
+                self.overlays(&painter, frame, &guides);
+            }
+            if live {
+                theme::live_border(&painter, frame);
+                if let Some(countdown) = &self.countdown {
+                    countdown.paint(&painter, frame);
                 }
             }
+            pane_label(ui.painter(), rect, pane, self.zoom);
+            if response.hover_pos().is_some_and(|p| frame.contains(p)) {
+                hovered_frame = Some(frame);
+            }
         }
-
         // Double click to magnify a point, drag to move around (CT3).
         if let Some(frame) = hovered_frame
             && response.double_clicked()
@@ -443,26 +492,21 @@ impl CinematographyTab {
         }
     }
 
-    /// Paints an image fitted into `rect` at the current zoom, cropped to
-    /// the aspect ratio guide while the guides are shown and its bars are
-    /// opaque (CT4), and returns
-    /// where it was drawn. The magnified point is a point of what is shown.
+    /// Apply the same magnification and focus to both sides of a comparison.
     fn paint(
         &self,
-        ui: &egui::Ui,
-        rect: Rect,
+        painter: &egui::Painter,
+        frame: Rect,
         texture: &egui::TextureHandle,
-        guides: &Guides,
-    ) -> Rect {
-        let (frame, crop) = guides.place(rect, texture.aspect_ratio());
+        crop: Rect,
+    ) {
         let half = 0.5 / self.zoom;
         let zoomed = Rect::from_center_size(self.focus, Vec2::splat(half * 2.0));
         let uv = Rect::from_min_size(
             crop.min + zoomed.min.to_vec2() * crop.size(),
             zoomed.size() * crop.size(),
         );
-        ui.painter().image(texture.id(), frame, uv, Color32::WHITE);
-        frame
+        painter.image(texture.id(), frame, uv, Color32::WHITE);
     }
 
     /// Composition overlays (CT4). They describe the whole frame, so they are
