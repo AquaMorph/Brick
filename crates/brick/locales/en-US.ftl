@@ -663,6 +663,11 @@ setting-white-balance = White balance
 setting-picture-style = Picture style
 setting-drive-mode = Drive mode
 setting-focus = Focus
+setting-zoom = Zoom
+setting-brightness = Brightness
+setting-contrast = Contrast
+setting-saturation = Saturation
+setting-sharpness = Sharpness
 setting-frame-averaging = Frames averaged
 # The setting's name in the middle of a sentence, such as "Drag to change
 # shutter speed."
@@ -675,6 +680,11 @@ setting-white-balance-in-sentence = white balance
 setting-picture-style-in-sentence = picture style
 setting-drive-mode-in-sentence = drive mode
 setting-focus-in-sentence = focus
+setting-zoom-in-sentence = zoom
+setting-brightness-in-sentence = brightness
+setting-contrast-in-sentence = contrast
+setting-saturation-in-sentence = saturation
+setting-sharpness-in-sentence = sharpness
 setting-frame-averaging-in-sentence = frames averaged
 
 ## Cinematography tab (CT1-CT11)
@@ -773,6 +783,8 @@ cine-scopes-blown = Blown { $percent }
 cine-scopes-blown-hint = The share of the picture with a channel at full brightness, losing detail in the highlights.
 cine-settings-no-camera = Connect a camera to change its settings.
 cine-image = Image
+cine-capture-settings = Capture
+cine-lens = Lens
 cine-color-temperature = Color temperature
 cine-lens-focus = Lens focus
 cine-lens-focus-disabled = Lens focus is driven while live view runs.
@@ -785,6 +797,7 @@ cine-focus-near = Near
 cine-focus-far = Far
 cine-autofocus = AF
 cine-autofocus-hint = Focus once on the middle of the magnified area, or of the picture. Captures never autofocus.
+cine-slider-default = Double-click to go back to { $value }.
 cine-frame-averaging-hint = Each capture averages this many frames from the webcam to lower its noise. Anything that moves while they are taken blurs.
 cine-settings-no-take = Make a take active on the Direct tab to change settings.
 cine-test-shot = Test shot

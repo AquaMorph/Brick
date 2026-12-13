@@ -56,7 +56,7 @@ impl Project {
             Pending::Test {
                 shot: key,
                 number,
-                camera,
+                camera: Box::new(camera),
             },
             steps,
         );
@@ -323,7 +323,7 @@ impl Project {
                 shot,
                 number,
                 camera,
-            } => match result.and_then(|()| self.insert_test(shot, number, camera)) {
+            } => match result.and_then(|()| self.insert_test(shot, number, *camera)) {
                 Ok(()) => Saved::Test { shot, number },
                 Err(e) => Saved::TestFailed(e),
             },

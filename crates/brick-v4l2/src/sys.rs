@@ -27,9 +27,13 @@ pub const CTRL_FLAG_INACTIVE: u32 = 0x0010;
 
 const CID_BASE: u32 = 0x0098_0900;
 const CID_CAMERA_CLASS_BASE: u32 = 0x009a_0900;
+pub const CID_BRIGHTNESS: u32 = CID_BASE;
+pub const CID_CONTRAST: u32 = CID_BASE + 1;
+pub const CID_SATURATION: u32 = CID_BASE + 2;
 pub const CID_AUTO_WHITE_BALANCE: u32 = CID_BASE + 12;
 pub const CID_GAIN: u32 = CID_BASE + 19;
 pub const CID_WHITE_BALANCE_TEMPERATURE: u32 = CID_BASE + 26;
+pub const CID_SHARPNESS: u32 = CID_BASE + 27;
 /// A menu: 0 auto, 1 manual, 2 shutter priority, 3 aperture priority.
 pub const CID_EXPOSURE_AUTO: u32 = CID_CAMERA_CLASS_BASE + 1;
 /// Exposure time in units of 100 µs.
@@ -38,6 +42,7 @@ pub const CID_EXPOSURE_ABSOLUTE: u32 = CID_CAMERA_CLASS_BASE + 2;
 pub const CID_EXPOSURE_AUTO_PRIORITY: u32 = CID_CAMERA_CLASS_BASE + 3;
 pub const CID_FOCUS_ABSOLUTE: u32 = CID_CAMERA_CLASS_BASE + 10;
 pub const CID_FOCUS_AUTO: u32 = CID_CAMERA_CLASS_BASE + 12;
+pub const CID_ZOOM_ABSOLUTE: u32 = CID_CAMERA_CLASS_BASE + 13;
 /// The `CID_EXPOSURE_AUTO` value for manual exposure.
 pub const EXPOSURE_MANUAL: i32 = 1;
 

@@ -2,7 +2,8 @@
 //!
 //! Webcams do not have a shutter speed, aperture, or ISO. They offer what
 //! V4L2 exposes instead: exposure time (shown as a shutter speed), gain,
-//! white balance, and focus, where the device has them. Automatic exposure,
+//! white balance, focus, zoom, brightness, contrast, saturation, and
+//! sharpness, where the device has them. Automatic exposure,
 //! white balance, and focus are turned off when the webcam is opened, so the
 //! picture does not flicker between frames (C8). A capture can average
 //! several frames to lower the noise (C11).
@@ -71,6 +72,8 @@ struct WebcamControl {
     id: u32,
     /// Labels and the control values they stand for, in increasing order.
     choices: Vec<(String, i32)>,
+    /// The choice nearest the device's own default (CT1).
+    default: Option<String>,
 }
 
 struct Webcam {
@@ -125,6 +128,11 @@ impl Webcam {
             (Setting::Gain, v4l2::CID_GAIN),
             (Setting::WhiteBalance, v4l2::CID_WHITE_BALANCE_TEMPERATURE),
             (Setting::Focus, v4l2::CID_FOCUS_ABSOLUTE),
+            (Setting::Zoom, v4l2::CID_ZOOM_ABSOLUTE),
+            (Setting::Brightness, v4l2::CID_BRIGHTNESS),
+            (Setting::Contrast, v4l2::CID_CONTRAST),
+            (Setting::Saturation, v4l2::CID_SATURATION),
+            (Setting::Sharpness, v4l2::CID_SHARPNESS),
         ];
         for (setting, id) in wanted {
             let Some(info) = device.query_control(id)? else {
@@ -138,12 +146,22 @@ impl Webcam {
                     step: info.step,
                 },
             );
+            let default = webcam::default_choice(setting, &choices, Some(info.default));
             if !choices.is_empty() {
                 controls.push(WebcamControl {
                     setting,
                     id,
                     choices,
+                    default,
                 });
+            }
+        }
+
+        // Sharpening is better done when the film is finished, where it can
+        // be undone, so the webcam starts with none (CT1).
+        for control in controls.iter().filter(|c| c.setting == Setting::Sharpness) {
+            if let Some((_, none)) = control.choices.first() {
+                let _ = device.set_control(control.id, *none);
             }
         }
 
@@ -255,6 +273,7 @@ impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
         let resolution = Control {
             setting: Setting::Resolution,
+            default: None,
             choices: self
                 .sizes
                 .iter()
@@ -264,6 +283,7 @@ impl Camera for Webcam {
         let others = self.controls.iter().map(|c| Control {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
+            default: c.default.clone(),
         });
         std::iter::once(resolution)
             .chain(others)
@@ -305,8 +325,8 @@ impl Camera for Webcam {
             .iter()
             .filter(|c| c.setting == setting)
             .find_map(|c| {
-                let (_, raw) = c.choices.iter().find(|(label, _)| label == value)?;
-                Some((c.id, *raw))
+                let raw = webcam::value(setting, &c.choices, value)?;
+                Some((c.id, raw))
             })
             .ok_or_else(|| {
                 Error::Failed(t!(

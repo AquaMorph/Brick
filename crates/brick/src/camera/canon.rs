@@ -180,11 +180,13 @@ impl Camera for Dslr {
             controls.push(Control {
                 setting: Setting::Resolution,
                 choices: finals.into_iter().map(|(label, _)| label).collect(),
+                default: None,
             });
         }
         controls.extend(self.controls.iter().map(|c| Control {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
+            default: None,
         }));
         let mut white: Vec<String> = self
             .white_balances
@@ -198,6 +200,7 @@ impl Camera for Dslr {
             controls.push(Control {
                 setting: Setting::WhiteBalance,
                 choices: white,
+                default: None,
             });
         }
         controls
@@ -527,7 +530,15 @@ fn label(setting: Setting, code: u32) -> Option<&'static str> {
         Setting::WhiteBalance => &WHITE_BALANCES,
         Setting::PictureStyle => &PICTURE_STYLES,
         Setting::DriveMode => &DRIVE_MODES,
-        Setting::Resolution | Setting::Gain | Setting::Focus | Setting::FrameAveraging => &[],
+        Setting::Resolution
+        | Setting::Gain
+        | Setting::Focus
+        | Setting::Zoom
+        | Setting::Brightness
+        | Setting::Contrast
+        | Setting::Saturation
+        | Setting::Sharpness
+        | Setting::FrameAveraging => &[],
     };
     table.iter().find(|(c, _)| *c == code).map(|(_, l)| *l)
 }
@@ -1136,6 +1147,7 @@ mod tests {
         Control {
             setting,
             choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+            default: None,
         }
     }
 

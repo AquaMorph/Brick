@@ -58,6 +58,64 @@ pub fn apply_style(rgba: &mut [u8], (contrast, saturation): (f32, f32)) {
     }
 }
 
+/// Adds `offset` to each color channel of an RGBA image, as a webcam's
+/// brightness does.
+pub fn brighten(rgba: &mut [u8], offset: f32) {
+    if offset == 0.0 {
+        return;
+    }
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for channel in &mut pixel[..3] {
+            *channel = (f32::from(*channel) + offset).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Sharpens an RGBA image by `amount` with an unsharp mask, pushing each
+/// pixel away from the average of its neighbors, as a webcam's sharpness
+/// does. A negative amount softens it instead.
+pub fn sharpen(rgba: &mut [u8], width: u32, height: u32, amount: f32) {
+    if amount == 0.0 {
+        return;
+    }
+    if amount < 0.0 {
+        box_blur(rgba, width, height, -amount);
+        return;
+    }
+    let mut blurred = rgba.to_vec();
+    box_blur(&mut blurred, width, height, 1.0);
+    for (pixel, soft) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(blurred.as_chunks::<4>().0)
+    {
+        for (channel, soft) in pixel[..3].iter_mut().zip(soft) {
+            let sharp = f32::from(*channel) + (f32::from(*channel) - f32::from(*soft)) * amount;
+            *channel = sharp.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Magnifies the middle of an RGBA image `factor` times to fill it, as a
+/// webcam's digital zoom does.
+pub fn zoom(rgba: &mut [u8], width: u32, height: u32, factor: f32) {
+    if factor <= 1.0 {
+        return;
+    }
+    let source = rgba.to_vec();
+    let (w, h) = (width as f32, height as f32);
+    let row = width as usize * 4;
+    for (y, line) in rgba.chunks_exact_mut(row).enumerate() {
+        let sy = ((y as f32 + 0.5 - h / 2.0) / factor + h / 2.0) as usize;
+        let from = &source[sy.min(height as usize - 1) * row..][..row];
+        for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let sx = ((x as f32 + 0.5 - w / 2.0) / factor + w / 2.0) as usize;
+            pixel.copy_from_slice(&from[sx.min(width as usize - 1) * 4..][..4]);
+        }
+    }
+}
+
 /// Blurs an RGBA image by averaging each pixel with those up to `radius`
 /// pixels away across and then down. Weight the two outer samples by the
 /// fractional part so even a small turn of the focus ring changes the image.
@@ -187,6 +245,50 @@ pub fn jpeg(rgb: &RgbImage) -> ImageResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brighten_moves_every_channel() {
+        let mut rgba = vec![10, 128, 250, 255];
+        brighten(&mut rgba, 20.0);
+        assert_eq!(rgba, [30, 148, 255, 255]);
+        brighten(&mut rgba, -40.0);
+        assert_eq!(rgba, [0, 108, 215, 255]);
+    }
+
+    #[test]
+    fn sharpen_raises_edge_contrast() {
+        // A gray step from dark to light, one row high.
+        let mut rgba: Vec<u8> = [[64u8, 64, 64, 255]; 4]
+            .into_iter()
+            .chain([[192, 192, 192, 255]; 4])
+            .flatten()
+            .collect();
+        let before = rgba.clone();
+        sharpen(&mut rgba, 8, 1, 1.0);
+        assert!(rgba[3 * 4] < before[3 * 4]);
+        assert!(rgba[4 * 4] > before[4 * 4]);
+        let mut soft = before.clone();
+        sharpen(&mut soft, 8, 1, -1.0);
+        assert!(soft[3 * 4] > before[3 * 4]);
+    }
+
+    #[test]
+    fn zoom_magnifies_the_middle() {
+        // Four pixels across: black, red, green, white.
+        let mut rgba = vec![
+            0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255,
+        ];
+        let before = rgba.clone();
+        zoom(&mut rgba, 4, 1, 1.0);
+        assert_eq!(rgba, before);
+        zoom(&mut rgba, 4, 1, 2.0);
+        assert_eq!(
+            rgba,
+            [
+                255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255
+            ]
+        );
+    }
 
     #[test]
     fn blur_softens_edges() {

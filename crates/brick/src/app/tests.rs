@@ -6,6 +6,7 @@ fn control(setting: Setting, choices: &[&str]) -> Control {
     Control {
         setting,
         choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        default: None,
     }
 }
 

@@ -36,7 +36,11 @@ impl camera::Backend for Port {
         }
         Ok(Box::new(Device {
             port: self.clone(),
-            current: settings(&[(Setting::Iso, "100"), (Setting::ShutterSpeed, "1/60")]),
+            current: settings(&[
+                (Setting::Iso, "100"),
+                (Setting::ShutterSpeed, "1/60"),
+                (Setting::Gain, "20"),
+            ]),
         }))
     }
 }
@@ -51,6 +55,10 @@ impl Camera for Device {
         vec![
             control(Setting::Iso, &["100", "200", "400"]),
             control(Setting::ShutterSpeed, &["1/60", "1/125"]),
+            Control {
+                default: Some("10".into()),
+                ..control(Setting::Gain, &["0", "10", "20"])
+            },
         ]
     }
 
@@ -97,6 +105,30 @@ fn set(t: &mut TestApp, setting: Setting, value: &str) {
         .cinematography_action(cinematography::Action::Set(setting, value.into()));
     t.until("setting confirmed", |a| a.pending.settings.is_empty());
     t.ok();
+}
+
+/// CT1: a double click on a slider sets its default, even where the
+/// clicks before it picked another value.
+#[test]
+fn double_clicking_a_slider_goes_back_to_its_default() {
+    let (mut t, _) = connected();
+    t.tab(Tab::Cinematography);
+    t.step(vec![]);
+    let hint = t!("cine-slider-default", value = "10");
+    // Off center, where a single click would pick another value.
+    let rect = t.button(&hint).rect;
+    let slider = egui::pos2(rect.left() + 4.0, rect.center().y);
+    let mut events: Vec<Vec<Event>> = Vec::new();
+    for _ in 0..2 {
+        events.extend(ui_test::click(slider));
+    }
+    for events in events {
+        t.step(events);
+    }
+    t.step(vec![Event::PointerGone]);
+    t.until("default set", |a| a.pending.settings.is_empty());
+    t.ok();
+    assert_eq!(t.app.cameras.settings().get(Setting::Gain), Some("10"));
 }
 
 #[test]

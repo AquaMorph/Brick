@@ -591,7 +591,8 @@ enum Pending {
     Test {
         shot: ShotKey,
         number: u32,
-        camera: CameraSettings,
+        /// Boxed, as it is much larger than the other variant.
+        camera: Box<CameraSettings>,
     },
 }
 

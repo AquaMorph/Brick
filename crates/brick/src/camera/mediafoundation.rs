@@ -2,7 +2,8 @@
 //!
 //! Webcams do not have a shutter speed, aperture, or ISO. They offer what
 //! Windows exposes instead: exposure time (shown as a shutter speed), gain,
-//! white balance, and focus, where the device has them (CT1). Automatic
+//! white balance, focus, zoom, brightness, contrast, saturation, and
+//! sharpness, where the device has them (CT1). Automatic
 //! exposure, white balance, and focus are turned off when the webcam is
 //! opened, so the picture does not flicker between frames (C8). A capture
 //! can average several frames to lower the noise (C11).
@@ -27,11 +28,16 @@ const SETTLE_FRAMES: usize = 15;
 const BLACK: f64 = 3.0;
 
 /// The settings offered and the control behind each.
-const CONTROLS: [(Setting, mf::Control); 4] = [
+const CONTROLS: [(Setting, mf::Control); 9] = [
     (Setting::ShutterSpeed, mf::Control::Exposure),
     (Setting::Gain, mf::Control::Gain),
     (Setting::WhiteBalance, mf::Control::WhiteBalance),
     (Setting::Focus, mf::Control::Focus),
+    (Setting::Zoom, mf::Control::Zoom),
+    (Setting::Brightness, mf::Control::Brightness),
+    (Setting::Contrast, mf::Control::Contrast),
+    (Setting::Saturation, mf::Control::Saturation),
+    (Setting::Sharpness, mf::Control::Sharpness),
 ];
 
 pub struct MediaFoundationBackend;
@@ -64,6 +70,8 @@ struct WebcamControl {
     control: mf::Control,
     /// Labels and the control values they stand for, in increasing order.
     choices: Vec<(String, i32)>,
+    /// The choice nearest the device's own default (CT1).
+    default: Option<String>,
 }
 
 struct Webcam {
@@ -82,6 +90,7 @@ impl Webcam {
         };
         webcam.fix_automatic();
         webcam.find_controls();
+        webcam.turn_off_sharpening();
         if webcam.offers(Setting::ShutterSpeed) {
             webcam
                 .device
@@ -98,6 +107,20 @@ impl Webcam {
 
     fn offers(&self, setting: Setting) -> bool {
         self.controls.iter().any(|c| c.setting == setting)
+    }
+
+    /// Sharpening is better done when the film is finished, where it can be
+    /// undone, so the webcam starts with none (CT1).
+    fn turn_off_sharpening(&self) {
+        for control in self
+            .controls
+            .iter()
+            .filter(|c| c.setting == Setting::Sharpness)
+        {
+            if let Some((_, none)) = control.choices.first() {
+                let _ = self.device.set(control.control, *none);
+            }
+        }
     }
 
     /// C8: fixed exposure, white balance, and focus. Not every webcam allows
@@ -122,6 +145,7 @@ impl Webcam {
             if !range.manual {
                 continue;
             }
+            let device_default = range.default;
             let range = Range {
                 minimum: range.minimum,
                 maximum: range.maximum,
@@ -133,11 +157,13 @@ impl Webcam {
                 Setting::ShutterSpeed => webcam::log2_exposure_choices(range),
                 _ => webcam::choices(setting, range),
             };
+            let default = webcam::default_choice(setting, &choices, Some(device_default));
             if !choices.is_empty() {
                 self.controls.push(WebcamControl {
                     setting,
                     control,
                     choices,
+                    default,
                 });
             }
         }
@@ -207,6 +233,7 @@ impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
         let resolution = Control {
             setting: Setting::Resolution,
+            default: None,
             choices: self
                 .device
                 .sizes()
@@ -217,6 +244,7 @@ impl Camera for Webcam {
         let others = self.controls.iter().map(|c| Control {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
+            default: c.default.clone(),
         });
         std::iter::once(resolution)
             .chain(others)
@@ -256,8 +284,8 @@ impl Camera for Webcam {
             .iter()
             .filter(|c| c.setting == setting)
             .find_map(|c| {
-                let (_, raw) = c.choices.iter().find(|(label, _)| label == value)?;
-                Some((c.control, *raw))
+                let raw = webcam::value(setting, &c.choices, value)?;
+                Some((c.control, raw))
             })
             .ok_or_else(|| {
                 Error::Failed(t!(
