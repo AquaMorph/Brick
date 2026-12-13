@@ -316,7 +316,8 @@ jobs:
           hdiutil verify "$dmg"
           mount="$RUNNER_TEMP/brick"
           hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
-          trap 'hdiutil detach "$mount"' EXIT
+          # The image is sometimes still busy right after the checks.
+          trap 'hdiutil detach "$mount" || { sleep 5; hdiutil detach -force "$mount"; }' EXIT
           test "$(readlink "$mount/Applications")" = /Applications
           app="$mount/Brick.app"
           test -x "$app/Contents/MacOS/brick"
