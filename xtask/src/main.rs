@@ -13,6 +13,8 @@ mod release;
 mod screenshots;
 mod specs;
 mod spelling;
+#[cfg(test)]
+mod workflows;
 
 use std::process::ExitCode;
 

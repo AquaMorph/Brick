@@ -17,9 +17,11 @@ on:
         description: A token that can read the private repository holding the Canon EDSDK (B3).
         required: false
 
+# A pull request's newer push cancels its older run, but every commit pushed
+# to the default branch is checked in full, each in a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,6 +29,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Line tables keep backtraces readable and halve what the cache holds.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   fmt:
@@ -53,6 +57,8 @@ jobs:
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo xtask licenses --check
 
   # B11: the commit-msg hook can be skipped, so the pushed commits are
@@ -69,6 +75,8 @@ jobs:
           fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the new commits
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -103,6 +111,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: edsdk-${{ matrix.edsdk }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/canon-sdk
         if: matrix.edsdk
         with:
@@ -127,6 +136,8 @@ jobs:
           rustup toolchain install "$version" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --locked
 
   # B12: fuzz each script importer and the program's own readers briefly,
@@ -147,6 +158,7 @@ jobs:
           tool: cargo-fuzz
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             crates/brick-script/fuzz
@@ -188,6 +200,8 @@ jobs:
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
         id: edsdk
@@ -253,6 +267,8 @@ jobs:
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
         id: edsdk
@@ -298,6 +314,8 @@ jobs:
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
         id: edsdk
@@ -328,3 +346,37 @@ jobs:
         with:
           name: brick-macos
           path: dist/*.dmg
+
+  # B3: the one check the default branch requires, so a job renamed or split
+  # into more by a matrix is required without editing the ruleset. A test
+  # fails unless it needs every other job. It runs whatever happens to them,
+  # and fails unless each passed; only the commit messages may be skipped,
+  # as they are for a tag.
+  passed:
+    name: CI passed
+    if: always()
+    needs:
+      - fmt
+      - licenses
+      - commit-messages
+      - test
+      - msrv
+      - fuzz
+      - package-linux
+      - package-windows
+      - package-macos
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[]
+            | select(.value.result != "success")
+            | select(.key != "commit-messages" or .value.result != "skipped")
+            | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "::error::these jobs did not pass:"
+            echo "$failed"
+            exit 1
+          fi
