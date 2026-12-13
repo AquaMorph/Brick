@@ -298,7 +298,6 @@ pulldown-cmark	0.13.6	MIT
 pulseaudio	0.3.2	MIT
 pxfm	0.1.30	BSD-3-Clause OR Apache-2.0
 quick-error	2.0.1	MIT/Apache-2.0
-quick-xml	0.38.4	MIT
 quick-xml	0.41.0	MIT
 quick-xml	0.42.0	MIT
 quote	1.0.47	MIT OR Apache-2.0
@@ -499,7 +498,7 @@ zbus_macros	5.19.0	MIT
 zbus_macros	6.6.0	MIT
 zbus_names	4.3.5	MIT
 zbus_utils	6.2.0	MIT
-zbus_xml	5.1.0	MIT
+zbus_xml	5.2.1	MIT
 zcheapstr	1.4.0	MIT
 zerocopy	0.8.66	BSD-2-Clause OR Apache-2.0 OR MIT
 zerocopy-derive	0.8.66	BSD-2-Clause OR Apache-2.0 OR MIT
