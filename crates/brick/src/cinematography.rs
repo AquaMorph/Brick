@@ -58,6 +58,21 @@ const VALUE_SHARE: f32 = 0.5;
 const VALUE_MIN_WIDTH: f32 = 120.0;
 /// The height of a row of camera settings, the height of a list in it.
 const ROW_HEIGHT: f32 = 24.0;
+/// Slider height controls the diameter of egui's round handle.
+const SLIDER_HEIGHT: f32 = 17.0;
+/// Thickness of both solid and color temperature rails.
+const RAIL_HEIGHT: f32 = 4.0;
+/// Width of the outline around a color temperature rail.
+const RAIL_OUTLINE_WIDTH: f32 = 1.0;
+/// Distance the default tick extends above and below the rail center.
+const TICK_RADIUS: f32 = 5.0;
+/// egui places a circular handle one radius inside the slider bounds.
+const HANDLE_RADIUS_SHARE: f32 = 1.0 / 2.5;
+/// Blend a little text color into the border so neutral rails stay visible.
+const RAIL_CONTRAST: f32 = 0.12;
+/// Stroke widths of the default tick and its outline over the Kelvin gradient.
+const TICK_WIDTH: f32 = 1.5;
+const TICK_OUTLINE_WIDTH: f32 = 3.0;
 /// The width of the autofocus button, as wide as the transport bar's play
 /// button, so it stands out in the middle of the focus steps.
 const AUTOFOCUS_WIDTH: f32 = 40.0;
@@ -862,23 +877,38 @@ impl CinematographyTab {
         } else {
             ui.add_enabled_ui(usable && !self.flicker.running(), |ui| {
                 self.exposure(ui, &triangle, cameras, exposure, actions);
-                let mut others = cameras
+                let mut others: Vec<_> = cameras
                     .controls()
                     .iter()
                     .filter(|c| triangle.scale(c.setting).is_none())
-                    .peekable();
-                if others.peek().is_some() && !triangle.scales().is_empty() {
-                    ui.add_space(12.0);
-                    ui.label(section_title(&t!("cine-image")));
-                    ui.add_space(4.0);
-                }
+                    .collect();
+                let webcam = others.iter().any(|c| c.setting == Setting::FrameAveraging);
+                others.sort_by_key(|c| image_group(c.setting, webcam));
+                let columns = SliderColumns::measure(
+                    ui,
+                    others
+                        .iter()
+                        .copied()
+                        .filter(|c| is_slider(c.setting) && !has_presets(c)),
+                );
+                let mut previous = None;
                 for control in others {
+                    let group = image_group(control.setting, webcam);
+                    if previous != Some(group) {
+                        ui.add_space(9.0);
+                        ui.label(section_title(&match group {
+                            ImageGroup::Capture => t!("cine-capture-settings"),
+                            ImageGroup::Image => t!("cine-image"),
+                            ImageGroup::Lens => t!("cine-lens"),
+                        }));
+                        ui.add_space(2.0);
+                        previous = Some(group);
+                    }
                     let value = settings.get(control.setting);
                     if has_presets(control) {
                         white_balance_rows(ui, control, value, &mut self.slider, actions);
                     } else if is_slider(control.setting) {
-                        let label = control.setting.label();
-                        slider_row(ui, control, Some(&label), value, &mut self.slider, actions);
+                        slider_row(ui, control, columns, value, &mut self.slider, actions);
                     } else {
                         setting_row(ui, control, value, actions);
                     }
@@ -1519,13 +1549,35 @@ fn ev_text(offset: i32) -> String {
     t!("cine-ev", stops = format!("{sign}{}", format_stops(offset)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ImageGroup {
+    Capture,
+    Image,
+    Lens,
+}
+
+fn image_group(setting: Setting, webcam: bool) -> ImageGroup {
+    match setting {
+        Setting::Resolution | Setting::FrameAveraging if webcam => ImageGroup::Capture,
+        Setting::Focus | Setting::Zoom => ImageGroup::Lens,
+        _ => ImageGroup::Image,
+    }
+}
+
 /// Whether a setting outside the exposure triangle is shown as a slider. Its
 /// choices run in order along one scale, so a slider fits it better than a
 /// list (CT1).
 fn is_slider(setting: Setting) -> bool {
     matches!(
         setting,
-        Setting::Gain | Setting::WhiteBalance | Setting::Focus
+        Setting::Gain
+            | Setting::WhiteBalance
+            | Setting::Focus
+            | Setting::Zoom
+            | Setting::Brightness
+            | Setting::Contrast
+            | Setting::Saturation
+            | Setting::Sharpness
     )
 }
 
@@ -1582,12 +1634,26 @@ fn white_balance_rows(
             });
     });
     if on_kelvin {
+        // Picking Color temperature starts at the same place (CT1).
+        let picked = kelvin_label(PICKED_KELVIN);
         let temperatures = Control {
             setting: control.setting,
+            default: kelvins.contains(&picked).then_some(picked),
             choices: kelvins,
         };
         // The list above names it, so the slider needs no label of its own.
-        slider_row(ui, &temperatures, None, value, held, actions);
+        let columns = SliderColumns::measure(ui, [&temperatures]);
+        slider_row(
+            ui,
+            &temperatures,
+            SliderColumns {
+                label: 0.0,
+                ..columns
+            },
+            value,
+            held,
+            actions,
+        );
     }
 }
 
@@ -1664,13 +1730,41 @@ fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Ac
     .on_disabled_hover_text(t!("cine-lens-focus-disabled"));
 }
 
+/// Shared widths keep the rails aligned as values change.
+#[derive(Clone, Copy, Default)]
+struct SliderColumns {
+    label: f32,
+    value: f32,
+}
+
+impl SliderColumns {
+    fn measure<'a>(ui: &egui::Ui, controls: impl IntoIterator<Item = &'a Control>) -> Self {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let width = |text: String| {
+            ui.painter()
+                .layout_no_wrap(text, font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        };
+        let mut columns = Self::default();
+        for control in controls {
+            columns.label = columns.label.max(width(control.setting.label()));
+            for choice in &control.choices {
+                columns.value = columns.value.max(width(choice.clone()));
+            }
+        }
+        columns
+    }
+}
+
 /// A slider across a setting's choices. While it is dragged the choice under
 /// the pointer is shown, and the setting changes when it is released, so the
-/// camera and the shot are not changed at every step of the drag.
+/// camera and the shot are not changed at every step of the drag. A double
+/// click goes back to the setting's default, where it has one (CT1).
 fn slider_row(
     ui: &mut egui::Ui,
     control: &Control,
-    label: Option<&str>,
+    columns: SliderColumns,
     value: Option<&str>,
     held: &mut Option<(Setting, usize)>,
     actions: &mut Vec<Action>,
@@ -1688,41 +1782,56 @@ fn slider_row(
         (_, current) => current,
     };
     let shown = shown.map_or("—", |i| control.choices[i].as_str());
-    // A labeled slider has its label and value above it; one continuing the
-    // row above has its value beside it, as wide as the widest choice so the
-    // slider keeps its length as the value changes.
-    let response = match label {
-        Some(label) => {
-            setting_line(ui, label, |ui, _| {
-                ui.label(shown);
+    let response = ui
+        .horizontal(|ui| {
+            ui.set_min_height(ROW_HEIGHT);
+            if columns.label > 0.0 {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(columns.label, ROW_HEIGHT),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_min_width(columns.label);
+                        ui.label(dim(control.setting.label()));
+                    },
+                );
+            }
+            ui.spacing_mut().slider_width =
+                (ui.available_width() - columns.value - ui.spacing().item_spacing.x).max(0.0);
+            let slider = colored_slider(ui, control, &mut index, last);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if control.default.as_deref() == Some(shown) {
+                    ui.label(dim(shown));
+                } else {
+                    ui.label(RichText::new(shown).color(theme::text()));
+                }
             });
-            ui.spacing_mut().slider_width = ui.available_width();
-            colored_slider(ui, control, &mut index, last)
+            slider
+        })
+        .inner;
+    let response = match &control.default {
+        Some(default) => {
+            response.on_hover_text(t!("cine-slider-default", value = default.as_str()))
         }
-        None => {
-            ui.horizontal(|ui| {
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                let widest = control
-                    .choices
-                    .iter()
-                    .map(|c| {
-                        ui.painter()
-                            .layout_no_wrap(c.clone(), font.clone(), Color32::PLACEHOLDER)
-                            .size()
-                            .x
-                    })
-                    .fold(0.0, f32::max);
-                let gap = ui.spacing().item_spacing.x;
-                ui.spacing_mut().slider_width = (ui.available_width() - widest - gap).max(0.0);
-                let slider = colored_slider(ui, control, &mut index, last);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(shown);
-                });
-                slider
-            })
-            .inner
-        }
+        None => response,
     };
+    // The slider only senses drags, so a double click is read from the
+    // pointer. It takes the place of the clicks before it, which may have
+    // moved the slider.
+    let reset = control.default.as_ref().filter(|_| {
+        response.enabled()
+            && response.contains_pointer()
+            && ui.input(|i| {
+                i.pointer
+                    .button_double_clicked(egui::PointerButton::Primary)
+            })
+    });
+    if let Some(default) = reset {
+        if held.is_some_and(|(setting, _)| setting == control.setting) {
+            *held = None;
+        }
+        actions.push(Action::Set(control.setting, default.clone()));
+        return;
+    }
     if response.dragged() {
         *held = Some((control.setting, index));
     }
@@ -1736,7 +1845,6 @@ fn slider_row(
             actions.push(Action::Set(control.setting, control.choices[index].clone()));
         }
     }
-    ui.add_space(4.0);
 }
 
 /// A slider across `0..=last` as wide as the spacing's slider width. A
@@ -1751,27 +1859,97 @@ fn colored_slider(
 ) -> egui::Response {
     let temperatures: Option<Vec<u32>> = control.choices.iter().map(|c| kelvin(c)).collect();
     let temperatures = temperatures.filter(|t| t.len() > 1);
-    let rail_height = ui.spacing().slider_rail_height;
-    let rail = temperatures
-        .as_ref()
-        .map(|_| ui.painter().add(egui::Shape::Noop));
+    let rail = ui.painter().add(egui::Shape::Noop);
+    let tick = ui.painter().add(egui::Shape::Noop);
     let response = ui
         .scope(|ui| {
-            if rail.is_some() {
-                ui.spacing_mut().slider_rail_height = 0.0;
+            ui.spacing_mut().slider_rail_height = 0.0;
+            ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
+            let widgets = &mut ui.visuals_mut().widgets;
+            for widget in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                widget.bg_fill = theme::text();
+                widget.fg_stroke = Stroke::new(1.0, theme::background());
             }
-            ui.add(egui::Slider::new(index, 0..=last).show_value(false))
+            ui.add(
+                egui::Slider::new(index, 0..=last)
+                    .show_value(false)
+                    .handle_shape(egui::style::HandleShape::Circle),
+            )
         })
         .inner;
-    if let (Some(slot), Some(temperatures)) = (rail, &temperatures) {
-        let rect = Rect::from_center_size(
-            response.rect.center(),
-            Vec2::new(response.rect.width(), rail_height),
+    // Match egui's circular handle travel, including its inset at both ends.
+    let travel = response
+        .rect
+        .x_range()
+        .shrink(response.rect.height() * HANDLE_RADIUS_SHARE);
+    let x = |i: usize| egui::lerp(travel, i as f32 / last.max(1) as f32);
+    let rect = Rect::from_center_size(
+        response.rect.center(),
+        Vec2::new(travel.span(), RAIL_HEIGHT),
+    );
+    let default = control
+        .default
+        .as_ref()
+        .and_then(|d| control.choices.iter().position(|c| c == d));
+    // Painter::set applies the UI's disabled opacity to every shape, including meshes.
+    let shape = if let Some(temperatures) = temperatures {
+        // An outline keeps the white middle and pale ends of the gradient
+        // from melting into a light panel (U8).
+        egui::Shape::Vec(vec![
+            kelvin_rail(rect, &temperatures),
+            egui::Shape::rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(RAIL_OUTLINE_WIDTH, theme::border()),
+                egui::StrokeKind::Outside,
+            ),
+        ])
+    } else {
+        let base = egui::Shape::rect_filled(
+            rect,
+            0.0,
+            theme::border().lerp_to_gamma(theme::text(), RAIL_CONTRAST),
         );
-        let shape = kelvin_rail(rect, temperatures, ui.is_enabled());
-        ui.painter().set(slot, shape);
+        let span = slider_fill(default, *index);
+        if span.is_empty() {
+            base
+        } else {
+            let mut fill = rect;
+            fill.min.x = x(span.start);
+            fill.max.x = x(span.end);
+            egui::Shape::Vec(vec![
+                base,
+                egui::Shape::rect_filled(fill, 0.0, theme::brick_hover()),
+            ])
+        }
+    };
+    ui.painter().set(rail, shape);
+    if let Some(default) = default.filter(|&d| d != *index) {
+        let center = Pos2::new(x(default), rect.center().y);
+        let offset = Vec2::new(0.0, TICK_RADIUS);
+        let mark = [center - offset, center + offset];
+        ui.painter().set(
+            tick,
+            egui::Shape::Vec(vec![
+                egui::Shape::line_segment(
+                    mark,
+                    Stroke::new(TICK_OUTLINE_WIDTH, theme::background()),
+                ),
+                egui::Shape::line_segment(mark, Stroke::new(TICK_WIDTH, theme::text())),
+            ]),
+        );
     }
     response
+}
+
+/// The intervals between the handle and the default, or the minimum if unknown.
+fn slider_fill(default: Option<usize>, index: usize) -> std::ops::Range<usize> {
+    let origin = default.unwrap_or(0);
+    origin.min(index)..origin.max(index)
 }
 
 /// How many bands a color temperature rail's colors are drawn in.
@@ -1786,17 +1964,14 @@ const NEUTRAL_KELVIN: f32 = 6500.0;
 /// one set above turns it amber, so the rail runs from blue through white to
 /// amber. It is flat and square like every other rail (U1), and faded like
 /// one while the slider is disabled.
-fn kelvin_rail(rect: Rect, temperatures: &[u32], enabled: bool) -> egui::Shape {
+fn kelvin_rail(rect: Rect, temperatures: &[u32]) -> egui::Shape {
     let first = temperatures[0] as f32;
     let end = temperatures[temperatures.len() - 1] as f32;
     let mut mesh = egui::Mesh::default();
     for band in 0..=KELVIN_BANDS {
         let share = band as f32 / KELVIN_BANDS as f32;
         let x = egui::lerp(rect.left()..=rect.right(), share);
-        let mut color = white_balance_tint(egui::lerp(first..=end, share));
-        if !enabled {
-            color = color.gamma_multiply(0.4);
-        }
+        let color = white_balance_tint(egui::lerp(first..=end, share));
         let top = mesh.vertices.len() as u32;
         mesh.colored_vertex(Pos2::new(x, rect.top()), color);
         mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
@@ -2230,6 +2405,7 @@ mod tests {
         let control = |choices: &[&str]| Control {
             setting: Setting::WhiteBalance,
             choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+            default: None,
         };
         assert!(has_presets(&control(&["Auto", "Daylight", "5600 K"])));
         assert!(!has_presets(&control(&["2800 K", "5600 K"])));
@@ -2267,10 +2443,34 @@ mod tests {
     }
 
     #[test]
+    fn slider_fill_tracks_deviation_in_either_direction() {
+        assert_eq!(slider_fill(Some(5), 5), 5..5);
+        assert_eq!(slider_fill(Some(5), 2), 2..5);
+        assert_eq!(slider_fill(Some(5), 9), 5..9);
+        assert_eq!(slider_fill(None, 3), 0..3);
+    }
+
+    #[test]
+    fn webcam_groups_leave_dslr_settings_together() {
+        assert_eq!(image_group(Setting::Resolution, false), ImageGroup::Image);
+        assert_eq!(image_group(Setting::WhiteBalance, false), ImageGroup::Image);
+        assert_eq!(image_group(Setting::Resolution, true), ImageGroup::Capture);
+        assert_eq!(
+            image_group(Setting::FrameAveraging, true),
+            ImageGroup::Capture
+        );
+        assert_eq!(image_group(Setting::Gain, true), ImageGroup::Image);
+        assert_eq!(image_group(Setting::Focus, true), ImageGroup::Lens);
+        assert_eq!(image_group(Setting::Zoom, true), ImageGroup::Lens);
+    }
+
+    #[test]
     fn ordered_image_settings_are_sliders() {
         assert!(is_slider(Setting::Gain));
         assert!(is_slider(Setting::WhiteBalance));
         assert!(is_slider(Setting::Focus));
+        assert!(is_slider(Setting::Zoom));
+        assert!(is_slider(Setting::Sharpness));
         assert!(!is_slider(Setting::Resolution));
     }
 

@@ -18,8 +18,8 @@
 //! records it. Its live view shows the lens wide open, with less depth of
 //! field than a picture at a smaller aperture, unless the depth of field is
 //! previewed (CT17). As a webcam it offers the resolutions, exposure time, gain, white
-//! balance, focus, and frames averaged (C11) of a webcam, as the webcam
-//! backends list them, and its picture has sensor noise that grows with
+//! balance, focus, zoom, brightness, contrast, saturation, sharpness, and
+//! frames averaged (C11) of a webcam, as the webcam backends list them, and its picture has sensor noise that grows with
 //! gain, which averaging frames lowers. Either way the settings change its
 //! image the way they would on a real camera.
 
@@ -27,7 +27,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use brick_simulated::{
-    Canvas, Defocus, Plane, Scene, add_noise, apply_style, average_noisy, box_blur, shift,
+    Canvas, Defocus, Plane, Scene, add_noise, apply_style, average_noisy, box_blur, brighten,
+    sharpen, shift, zoom,
 };
 
 use super::Setting;
@@ -76,8 +77,10 @@ const WEBCAM_LIVE_SIZE: (u32, u32) = (960, 540);
 /// The frame sizes the webcam offers, largest first (C10).
 const WEBCAM_SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 360)];
 /// The webcam's controls as a webcam describes them. Exposure time is in
-/// units of 100 µs, 1/2000 to 1/8 s, and white balance in kelvin.
-const WEBCAM_CONTROLS: [(Setting, Range); 4] = [
+/// units of 100 µs, 1/2000 to 1/8 s, white balance in kelvin, and zoom in
+/// percent. The picture adjustments are neutral in the middle of their
+/// range.
+const WEBCAM_CONTROLS: [(Setting, Range); 9] = [
     (
         Setting::ShutterSpeed,
         Range {
@@ -110,14 +113,45 @@ const WEBCAM_CONTROLS: [(Setting, Range); 4] = [
             step: 5,
         },
     ),
+    (
+        Setting::Zoom,
+        Range {
+            minimum: 100,
+            maximum: 400,
+            step: 1,
+        },
+    ),
+    (Setting::Brightness, PICTURE_RANGE),
+    (Setting::Contrast, PICTURE_RANGE),
+    (Setting::Saturation, PICTURE_RANGE),
+    (Setting::Sharpness, PICTURE_RANGE),
 ];
+/// The range of the webcam's picture adjustments.
+const PICTURE_RANGE: Range = Range {
+    minimum: 0,
+    maximum: 200,
+    step: 1,
+};
+/// The picture adjustment that leaves the picture as it is.
+const PICTURE_NEUTRAL: f32 = 100.0;
+/// How far the brightness moves each color channel at either end of its
+/// range.
+const MOST_BRIGHTNESS: f32 = 64.0;
+/// The unsharp mask amount at the top of the sharpness range. At the
+/// bottom, the default, the picture is not sharpened (CT1).
+const MOST_SHARPNESS: f32 = 1.5;
 /// The webcam's defaults: fixed exposure, white balance, and focus (C8),
 /// which give a sharp picture at the metered exposure.
-const WEBCAM_DEFAULTS: [(Setting, &str); 4] = [
+const WEBCAM_DEFAULTS: [(Setting, &str); 9] = [
     (Setting::ShutterSpeed, "1/60"),
-    (Setting::Gain, "0"),
+    (Setting::Gain, "0%"),
     (Setting::WhiteBalance, "5000 K"),
-    (Setting::Focus, "125"),
+    (Setting::Focus, "50%"),
+    (Setting::Zoom, "1.0×"),
+    (Setting::Brightness, "50%"),
+    (Setting::Contrast, "50%"),
+    (Setting::Saturation, "50%"),
+    (Setting::Sharpness, "0%"),
 ];
 /// The exposure time of the metered exposure, in seconds.
 const WEBCAM_METERED: f32 = 1.0 / 60.0;
@@ -283,6 +317,14 @@ impl Values {
 
     fn set(&mut self, value: &str) -> Option<()> {
         self.current = self.choices.iter().position(|(l, _)| l == value)?;
+        Some(())
+    }
+
+    /// Sets a webcam setting from the number a shot saved before webcam
+    /// settings were named in percentages, as the webcam backends do (CT1).
+    fn set_saved_number(&mut self, setting: Setting, value: &str) -> Option<()> {
+        let number = webcam::value(setting, &self.choices, value)?;
+        self.current = self.choices.iter().position(|(_, n)| *n == number)?;
         Some(())
     }
 
@@ -473,8 +515,15 @@ impl SimulatedCamera {
         off * MOST_BLUR * height as f32
     }
 
-    /// The contrast and saturation of the DSLR's picture style.
+    /// The contrast and saturation of the DSLR's picture style, or the
+    /// webcam's.
     fn style(&self) -> (f32, f32) {
+        if self.body == Body::Webcam {
+            return (
+                self.adjustment(Setting::Contrast) + 1.0,
+                self.adjustment(Setting::Saturation) + 1.0,
+            );
+        }
         let style = self.value(Setting::PictureStyle);
         DSLR_PICTURE_STYLES
             .iter()
@@ -482,6 +531,20 @@ impl SimulatedCamera {
             .map_or((1.0, 1.0), |(_, contrast, saturation)| {
                 (*contrast, *saturation)
             })
+    }
+
+    /// The unsharp mask amount of the webcam's sharpness, from none at the
+    /// bottom of its range.
+    fn sharpening(&self) -> f32 {
+        self.number(Setting::Sharpness) as f32 / PICTURE_RANGE.maximum as f32 * MOST_SHARPNESS
+    }
+
+    /// A webcam picture adjustment from -1 to 1, where 0 leaves the picture
+    /// as it is.
+    fn adjustment(&self, setting: Setting) -> f32 {
+        self.values(setting).map_or(0.0, |values| {
+            (values.number() as f32 - PICTURE_NEUTRAL) / PICTURE_NEUTRAL
+        })
     }
 
     /// Moves the picture somewhere new, as a stabilizer left on does when
@@ -534,7 +597,14 @@ impl SimulatedCamera {
             .draw_subject(&mut canvas, Some(time), blur.subject);
         apply_style(&mut rgba, self.style());
         if self.body == Body::Webcam {
+            brighten(
+                &mut rgba,
+                self.adjustment(Setting::Brightness) * MOST_BRIGHTNESS,
+            );
             box_blur(&mut rgba, width, height, self.webcam_blur(height));
+            let factor = self.number(Setting::Zoom) as f32 / 100.0;
+            zoom(&mut rgba, width, height, factor);
+            sharpen(&mut rgba, width, height, self.sharpening());
         }
         shift(&mut rgba, width, height, self.drift_pixels(height));
         rgba
@@ -727,9 +797,20 @@ impl Camera for SimulatedCamera {
                     // Every capture is one picture (C12).
                     choices.retain(|c| canon::one_picture(c));
                 }
+                // As a webcam, it goes back to where it opens, by the same
+                // rules as a real webcam; a DSLR does not say.
+                let default = WEBCAM_DEFAULTS
+                    .iter()
+                    .filter(|_| self.body == Body::Webcam)
+                    .find(|(s, _)| s == setting)
+                    .and_then(|(_, label)| {
+                        let opens = webcam::value(*setting, &values.choices, label);
+                        webcam::default_choice(*setting, &values.choices, opens)
+                    });
                 Control {
                     setting: *setting,
                     choices,
+                    default,
                 }
             })
             .collect()
@@ -745,9 +826,16 @@ impl Camera for SimulatedCamera {
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
         let offered = setting != Setting::DriveMode || canon::one_picture(value);
+        let webcam = self.body == Body::Webcam;
         self.values_mut(setting)
             .filter(|_| offered)
-            .and_then(|values| values.set(value))
+            .and_then(|values| {
+                values.set(value).or_else(|| {
+                    webcam
+                        .then(|| values.set_saved_number(setting, value))
+                        .flatten()
+                })
+            })
             .ok_or_else(|| {
                 Error::Failed(t!(
                     "camera-simulated-unsupported",
@@ -1261,6 +1349,11 @@ mod tests {
                 Setting::Gain,
                 Setting::WhiteBalance,
                 Setting::Focus,
+                Setting::Zoom,
+                Setting::Brightness,
+                Setting::Contrast,
+                Setting::Saturation,
+                Setting::Sharpness,
                 Setting::FrameAveraging
             ]
         );
@@ -1282,22 +1375,87 @@ mod tests {
         );
         let current = camera.settings();
         assert_eq!(current.shutter_speed.as_deref(), Some("1/60"));
-        assert_eq!(current.gain.as_deref(), Some("0"));
+        assert_eq!(current.gain.as_deref(), Some("0%"));
         assert_eq!(current.white_balance.as_deref(), Some("5000 K"));
-        assert_eq!(current.focus.as_deref(), Some("125"));
+        assert_eq!(current.focus.as_deref(), Some("50%"));
+        assert_eq!(current.zoom.as_deref(), Some("1.0×"));
+        assert_eq!(current.sharpness.as_deref(), Some("0%"));
         assert_eq!(current.frame_averaging.as_deref(), Some("1"));
         assert_eq!(current.aperture, None);
         assert_eq!(current.iso, None);
-        // Every default is offered, and gives the metered exposure in focus.
+        // Every default is offered, is what a double click goes back to,
+        // and gives the metered exposure in focus.
+        let controls = camera.controls();
         for (setting, value) in WEBCAM_DEFAULTS {
-            assert!(
-                choices(&camera, setting).contains(&value.to_owned()),
-                "{value}"
-            );
+            let control = controls.iter().find(|c| c.setting == setting).unwrap();
+            assert!(control.choices.contains(&value.to_owned()), "{value}");
+            let default = (setting != Setting::Focus).then_some(value);
+            assert_eq!(control.default.as_deref(), default);
         }
         assert!((camera.exposure() - 1.0).abs() < 0.01);
         assert_eq!(camera.gain()[0], camera.gain()[2]);
         assert_eq!(camera.webcam_blur(1080), 0.);
+        assert_eq!(camera.style(), (1.0, 1.0));
+        assert_eq!(camera.adjustment(Setting::Brightness), 0.0);
+        assert_eq!(camera.sharpening(), 0.0);
+    }
+
+    /// The mean of a frame's pixels and how much neighboring pixels differ.
+    fn mean_and_detail(camera: &mut SimulatedCamera) -> (f64, f64) {
+        let frame = camera.live_view().unwrap();
+        let luma: Vec<f64> = frame
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| (f64::from(p[0]) + f64::from(p[1]) + f64::from(p[2])) / 3.0)
+            .collect();
+        let mean = luma.iter().sum::<f64>() / luma.len() as f64;
+        let detail = luma.windows(2).map(|w| (w[0] - w[1]).abs()).sum::<f64>() / luma.len() as f64;
+        (mean, detail)
+    }
+
+    #[test]
+    fn picture_adjustments_change_the_picture() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        let (mean, detail) = mean_and_detail(&mut camera);
+
+        camera.set(Setting::Brightness, "100%").unwrap();
+        assert!(mean_and_detail(&mut camera).0 > mean + 20.0);
+        camera.set(Setting::Brightness, "50%").unwrap();
+
+        camera.set(Setting::Contrast, "0%").unwrap();
+        assert!(mean_and_detail(&mut camera).1 < detail / 2.0);
+        camera.set(Setting::Contrast, "50%").unwrap();
+
+        camera.set(Setting::Saturation, "0%").unwrap();
+        let frame = camera.live_view().unwrap();
+        let spread = frame
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[0].abs_diff(p[2]) as u32)
+            .max();
+        // Only the noise is left between the channels of a gray picture.
+        assert!(spread.unwrap() < 40, "{spread:?}");
+        camera.set(Setting::Saturation, "50%").unwrap();
+
+        // The default sharpens nothing; more sharpens.
+        let soft = mean_and_detail(&mut camera).1;
+        camera.set(Setting::Sharpness, "100%").unwrap();
+        let sharp = mean_and_detail(&mut camera).1;
+        assert!(soft < sharp, "{soft} against {sharp}");
+        camera.set(Setting::Sharpness, "0%").unwrap();
+
+        // Magnified, the same picture has fewer edges across it.
+        camera.set(Setting::Focus, "0%").unwrap();
+        let wide = mean_and_detail(&mut camera).1;
+        let zooms = choices(&camera, Setting::Zoom);
+        assert_eq!(zooms.first().map(String::as_str), Some("1.0×"));
+        assert_eq!(zooms.last().map(String::as_str), Some("4.0×"));
+        camera.set(Setting::Zoom, "4.0×").unwrap();
+        assert!(mean_and_detail(&mut camera).1 < wide);
     }
 
     #[test]
@@ -1317,7 +1475,7 @@ mod tests {
         let [red, _, blue] = camera.gain();
         assert!(red < blue);
 
-        camera.set(Setting::Focus, "0").unwrap();
+        camera.set(Setting::Focus, "0%").unwrap();
         assert!(camera.webcam_blur(540) > 3.);
     }
 
@@ -1338,16 +1496,19 @@ mod tests {
         camera.set(Setting::Resolution, "640x360").unwrap();
         // Defocus the set so sharp edges on the bricks don't dominate
         // the differences between neighboring pixels.
-        camera.set(Setting::Focus, "0").unwrap();
+        camera.set(Setting::Focus, "0%").unwrap();
         // Two stops of gain make up for two stops less exposure time, so the
         // noise is high and the picture is not blown out.
         camera.set(Setting::ShutterSpeed, "1/250").unwrap();
-        let gains = choices(&camera, Setting::Gain);
-        let gain = gains
+        let gain = camera
+            .values(Setting::Gain)
+            .unwrap()
+            .choices
             .iter()
-            .find(|g| g.parse::<f32>().unwrap() >= 2.0 * GAIN_PER_STOP)
+            .find(|(_, value)| *value as f32 >= 2.0 * GAIN_PER_STOP)
+            .map(|(label, _)| label.clone())
             .unwrap();
-        camera.set(Setting::Gain, gain).unwrap();
+        camera.set(Setting::Gain, &gain).unwrap();
         assert!((camera.exposure() - 1.0).abs() < 0.2);
 
         let single = roughness(&camera.capture().unwrap().high_res);
@@ -1368,11 +1529,25 @@ mod tests {
         assert_eq!(camera.settings().frame_averaging, None);
     }
 
+    /// A Moon Base shot saved gain and focus as the webcam's own numbers
+    /// before they were named in percentages.
+    #[test]
+    fn webcam_restores_settings_saved_as_numbers() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        camera.set(Setting::Gain, "0").unwrap();
+        camera.set(Setting::Focus, "125").unwrap();
+        assert_eq!(camera.settings().gain.as_deref(), Some("0%"));
+        assert_eq!(camera.settings().focus.as_deref(), Some("50%"));
+        camera.set(Setting::Focus, "100").unwrap();
+        assert_eq!(camera.settings().focus.as_deref(), Some("40%"));
+        assert!(camera.set(Setting::Focus, "sharp").is_err());
+    }
+
     #[test]
     fn webcam_capture_is_a_jpeg_of_the_resolution() {
         let mut camera = SimulatedCamera::new(Scene::MoonBase);
         camera.set(Setting::Resolution, "640x360").unwrap();
-        camera.set(Setting::Focus, "50").unwrap();
+        camera.set(Setting::Focus, "20%").unwrap();
         let capture = camera.capture().unwrap();
         let image = image::load_from_memory(&capture.high_res).unwrap();
         assert_eq!((image.width(), image.height()), (640, 360));

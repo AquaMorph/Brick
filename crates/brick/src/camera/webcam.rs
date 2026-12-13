@@ -10,6 +10,15 @@ use super::{Control, Error, FRAME_AVERAGING, Result, Setting, frame_averaging_la
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
+/// Most decimals a zoom magnification is named with, when values are too
+/// close to tell apart with fewer: enough for neighboring values anywhere
+/// in the positive `i32` range, which differ by at least 1 / 2³¹.
+const MAX_ZOOM_DECIMALS: usize = 10;
+/// Most steps between the zoom magnifications offered.
+const MAX_ZOOM_STEPS: f64 = 40.0;
+/// How far apart zoom magnifications may be, as these times a power of
+/// ten from 0.1 up. The smallest that keeps to [`MAX_ZOOM_STEPS`] is used.
+const ZOOM_STEP_MANTISSAS: [f64; 3] = [1.0, 2.5, 5.0];
 
 /// Shutter speeds offered for the exposure time, with their length in
 /// seconds. Only those within the webcam's range are offered.
@@ -40,16 +49,53 @@ pub struct Range {
 
 /// Labels for a setting and the control values they stand for, in
 /// increasing order. Exposure time is in units of 100 µs, as both V4L2 and
-/// the USB Video Class define it, and white balance in kelvin.
+/// the USB Video Class define it, and white balance in kelvin. Zoom is a
+/// magnification, such as `2.5×`, where the device gives it as a focal
+/// length, and every other setting a share of the device's range, such as
+/// `50%`, because its units differ from device to device and mean nothing
+/// to the user (CT1).
 pub fn choices(setting: Setting, range: Range) -> Vec<(String, i32)> {
     match setting {
         Setting::ShutterSpeed => exposure_choices(range),
         Setting::WhiteBalance => kelvin_choices(range),
-        _ => steps(range, MAX_STEPS)
-            .into_iter()
-            .map(|v| (v.to_string(), v))
-            .collect(),
+        Setting::Zoom if range.minimum > 0 => zoom_choices(range),
+        _ => percent_choices(range),
     }
+}
+
+/// The choice a setting goes back to with a double click (CT1): the one
+/// nearest the device's own default, except sharpness, which is better
+/// done when the film is finished than by the webcam, so goes back to none,
+/// and focus, which has no default, as where it belongs depends on the set.
+pub fn default_choice(
+    setting: Setting,
+    choices: &[(String, i32)],
+    device_default: Option<i32>,
+) -> Option<String> {
+    let label = match setting {
+        Setting::Sharpness => choices.first().map(|(label, _)| label.as_str()),
+        Setting::Focus => None,
+        _ => nearest(choices, device_default?),
+    };
+    label.map(str::to_owned)
+}
+
+/// The control value a choice stands for, given its label. A shot saved
+/// before webcam settings were named in percentages holds the gain or
+/// focus as the control value itself, which is taken to the nearest
+/// choice; no other setting was saved that way.
+pub fn value(setting: Setting, choices: &[(String, i32)], label: &str) -> Option<i32> {
+    if let Some((_, value)) = choices.iter().find(|(l, _)| l == label) {
+        return Some(*value);
+    }
+    if !matches!(setting, Setting::Gain | Setting::Focus) {
+        return None;
+    }
+    let saved: i32 = label.parse().ok()?;
+    choices
+        .iter()
+        .min_by_key(|(_, v)| (i64::from(*v) - i64::from(saved)).abs())
+        .map(|(_, v)| *v)
 }
 
 /// The label of the choice closest to a control value.
@@ -99,6 +145,7 @@ pub fn averaging_control() -> Control {
             .into_iter()
             .map(frame_averaging_label)
             .collect(),
+        default: None,
     }
 }
 
@@ -156,6 +203,108 @@ fn exposure_choices(range: Range) -> Vec<(String, i32)> {
     choices
 }
 
+/// Shares of a control's range in steps of 5%, each the value nearest it
+/// the control accepts. A control with fewer values than that offers each
+/// of them, named by its own share.
+fn percent_choices(range: Range) -> Vec<(String, i32)> {
+    let span = i64::from(range.maximum) - i64::from(range.minimum);
+    let step = i64::from(range.step.max(1));
+    if span / step < i64::from(MAX_STEPS) {
+        return steps(range, MAX_STEPS)
+            .into_iter()
+            .map(|v| (percent_label(share(range, v)), v))
+            .collect();
+    }
+    let count = i128::from(MAX_STEPS);
+    let (span, step) = (i128::from(span), i128::from(step));
+    let mut choices: Vec<(String, i32)> = (0..=count)
+        .map(|i| {
+            // The step nearest the share, rounded once, half up: rounding
+            // the share to a whole value first could land a step too far.
+            let steps = (2 * span * i + count * step) / (2 * count * step);
+            let value = (i128::from(range.minimum) + steps * step).min(i128::from(top(range)));
+            (percent_label((100 * i / count) as i64), value as i32)
+        })
+        .collect();
+    choices.dedup_by_key(|(_, v)| *v);
+    choices
+}
+
+/// Where a value lies in a control's range, from 0 to 100.
+fn share(range: Range, value: i32) -> i64 {
+    let span = i64::from(range.maximum) - i64::from(range.minimum);
+    if span <= 0 {
+        return 0;
+    }
+    ((i64::from(value) - i64::from(range.minimum)) * 100 + span / 2) / span
+}
+
+fn percent_label(share: i64) -> String {
+    format!("{share}%")
+}
+
+/// Magnifications from none to the most the zoom allows, at the smallest
+/// step that keeps to [`MAX_ZOOM_STEPS`], and the most itself. Each is
+/// named by the value the control takes, so a coarse control is never
+/// named for a magnification it does not give.
+fn zoom_choices(range: Range) -> Vec<(String, i32)> {
+    let lowest = f64::from(range.minimum);
+    let most = f64::from(range.maximum) / lowest;
+    let step = zoom_step(most - 1.0);
+    let count = ((most - 1.0) / step + 1e-9).floor().max(0.0) as i64;
+    let mut values: Vec<i32> = (0..=count)
+        .map(|i| snap(range, (lowest * (1.0 + i as f64 * step)).round() as i32))
+        .chain([top(range)])
+        .collect();
+    values.dedup();
+    let mut choices: Vec<(String, i32)> = values
+        .into_iter()
+        .map(|value| (magnification_label(f64::from(value) / lowest, 2), value))
+        .collect();
+    // Values too close to tell apart at two decimals get more, so every
+    // label names one value.
+    for decimals in 3..=MAX_ZOOM_DECIMALS {
+        let labels: Vec<String> = choices.iter().map(|(label, _)| label.clone()).collect();
+        let mut unique = true;
+        for (label, value) in &mut choices {
+            if labels.iter().filter(|l| *l == label).count() > 1 {
+                *label = magnification_label(f64::from(*value) / lowest, decimals);
+                unique = false;
+            }
+        }
+        if unique {
+            break;
+        }
+    }
+    choices
+}
+
+/// The smallest step of [`ZOOM_STEP_MANTISSAS`] times a power of ten that
+/// spans `extra` magnification in at most [`MAX_ZOOM_STEPS`] steps.
+fn zoom_step(extra: f64) -> f64 {
+    let mut scale = 0.1;
+    loop {
+        for mantissa in ZOOM_STEP_MANTISSAS {
+            let step = mantissa * scale;
+            if extra / step <= MAX_ZOOM_STEPS {
+                return step;
+            }
+        }
+        scale *= 10.0;
+    }
+}
+
+/// A magnification with at least one decimal and up to `decimals`, as
+/// `1.0×` or `1.25×`.
+fn magnification_label(magnification: f64, decimals: usize) -> String {
+    let text = format!("{magnification:.decimals$}");
+    let mut text = text.as_str();
+    while text.ends_with('0') && !text.ends_with(".0") {
+        text = &text[..text.len() - 1];
+    }
+    format!("{text}×")
+}
+
 fn kelvin_choices(range: Range) -> Vec<(String, i32)> {
     let mut choices: Vec<(String, i32)> = (range.minimum..=range.maximum)
         .step_by(100)
@@ -189,7 +338,16 @@ fn snap(range: Range, value: i32) -> i32 {
     let step = i64::from(range.step.max(1));
     let min = i64::from(range.minimum);
     let offset = (i64::from(value) - min + step / 2).div_euclid(step) * step;
-    (min + offset).clamp(min, i64::from(range.maximum)) as i32
+    (min + offset).clamp(min, i64::from(top(range))) as i32
+}
+
+/// The highest value the control accepts: the last step at or below its
+/// maximum, which a device can report off its steps.
+fn top(range: Range) -> i32 {
+    let step = i64::from(range.step.max(1));
+    let min = i64::from(range.minimum);
+    let span = (i64::from(range.maximum) - min).max(0);
+    (min + span / step * step) as i32
 }
 
 #[cfg(test)]
@@ -350,8 +508,156 @@ mod tests {
     #[test]
     fn nearest_choice_names_a_value_between_choices() {
         let choices = choices(Setting::Gain, range(0, 255, 1));
-        assert_eq!(nearest(&choices, 0), Some("0"));
-        assert_eq!(nearest(&choices, 250), Some("255"));
+        assert_eq!(nearest(&choices, 0), Some("0%"));
+        assert_eq!(nearest(&choices, 250), Some("100%"));
+        assert_eq!(nearest(&choices, 128), Some("50%"));
         assert_eq!(nearest(&[], 3), None);
+    }
+
+    #[test]
+    fn picture_settings_are_shares_of_the_range() {
+        let labels = |range| -> Vec<String> {
+            choices(Setting::Brightness, range)
+                .into_iter()
+                .map(|(label, _)| label)
+                .collect()
+        };
+        let wide = labels(range(0, 255, 1));
+        assert_eq!(wide.len(), 21);
+        assert_eq!(wide[..3], ["0%", "5%", "10%"]);
+        assert_eq!(wide.last().map(String::as_str), Some("100%"));
+        // A signed range, as V4L2 brightness often is.
+        let signed = choices(Setting::Brightness, range(-64, 64, 1));
+        assert_eq!(signed.first(), Some(&("0%".to_owned(), -64)));
+        assert!(signed.contains(&("50%".to_owned(), 0)));
+        assert_eq!(labels(range(0, 4, 1)), ["0%", "25%", "50%", "75%", "100%"]);
+        assert_eq!(labels(range(3, 3, 1)), ["0%"]);
+        // The simulated webcam's focus steps by 5, so 5% is the nearest
+        // value it takes, 15, but still named 5%.
+        let focus = labels(range(0, 250, 5));
+        assert_eq!(focus.len(), 21);
+        assert!(
+            focus
+                .iter()
+                .zip((0..=100).step_by(5))
+                .all(|(l, p)| *l == format!("{p}%"))
+        );
+        assert_eq!(choices(Setting::Focus, range(0, 250, 5))[1].1, 15);
+        // 5% of 0 to 58 is 2.9, nearest the step 2, not 4.
+        assert_eq!(
+            choices(Setting::Gain, range(0, 58, 2))[1],
+            ("5%".to_owned(), 2)
+        );
+        // A maximum off the steps is never offered; the last step is.
+        let off_grid = choices(Setting::Gain, range(0, 41, 2));
+        assert_eq!(off_grid.last(), Some(&("100%".to_owned(), 40)));
+        assert!(off_grid.iter().all(|(_, v)| v % 2 == 0));
+        assert_eq!(snap(range(0, 41, 2), 41), 40);
+        assert_eq!(top(range(-5, 6, 4)), 3);
+        // Every label names one value.
+        for range in [
+            range(0, 255, 1),
+            range(-64, 64, 1),
+            range(0, 58, 2),
+            range(0, 250, 5),
+        ] {
+            let offered = choices(Setting::Gain, range);
+            for (label, number) in &offered {
+                assert_eq!(value(Setting::Gain, &offered, label), Some(*number));
+            }
+        }
+        // An MX Brio's 50% is its default, 128.
+        assert!(choices(Setting::Contrast, range(0, 255, 1)).contains(&("50%".to_owned(), 128)));
+    }
+
+    #[test]
+    fn zoom_is_a_magnification() {
+        // An MX Brio's zoom, 100 to 400.
+        let brio = choices(Setting::Zoom, range(100, 400, 1));
+        assert_eq!(brio.len(), 31);
+        assert_eq!(brio[0], ("1.0×".to_owned(), 100));
+        assert_eq!(brio[15], ("2.5×".to_owned(), 250));
+        assert_eq!(brio[30], ("4.0×".to_owned(), 400));
+        // A focal length of 10 to 600 mm takes bigger steps, and offers
+        // the most it zooms though that is not on a step.
+        let long = choices(Setting::Zoom, range(10, 600, 1));
+        assert!(long.len() <= 42, "{}", long.len());
+        assert_eq!(long[1].0, "3.5×");
+        assert_eq!(long.last(), Some(&("60.0×".to_owned(), 600)));
+        // A coarse control is named for what each value gives.
+        let coarse = choices(Setting::Zoom, range(100, 400, 50));
+        let labels: Vec<&str> = coarse.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["1.0×", "1.5×", "2.0×", "2.5×", "3.0×", "3.5×", "4.0×"]
+        );
+        // Huge ranges stay short.
+        for most in [65_535, i32::MAX] {
+            let huge = choices(Setting::Zoom, range(1, most, 1));
+            assert!(huge.len() <= 42, "{most}: {}", huge.len());
+            assert_eq!(huge.last().map(|(_, v)| *v), Some(most));
+        }
+        // Zoom that starts at zero is no focal length, so it is a share.
+        assert_eq!(choices(Setting::Zoom, range(0, 10, 1))[0].0, "0%");
+        assert_eq!(magnification_label(1.25, 2), "1.25×");
+        assert_eq!(magnification_label(2.0, 4), "2.0×");
+        // 2000 and 2001 of 1000 are both 2.0× at two decimals.
+        let close = choices(Setting::Zoom, range(1000, 2001, 1));
+        let (last, before) = (&close[close.len() - 1], &close[close.len() - 2]);
+        assert_eq!(before, &("2.0×".to_owned(), 2000));
+        assert_eq!(last, &("2.001×".to_owned(), 2001));
+        for (label, number) in &close {
+            assert_eq!(value(Setting::Zoom, &close, label), Some(*number));
+        }
+        // Even at the top of the `i32` range, and with a maximum off the
+        // steps.
+        for range in [
+            range(10_000_000, 20_000_001, 1),
+            range(1_000_000_000, i32::MAX, 1),
+            range(100, 451, 2),
+        ] {
+            let offered = choices(Setting::Zoom, range);
+            let top = top(range);
+            assert_eq!(offered.last().map(|(_, v)| *v), Some(top));
+            for (label, number) in &offered {
+                assert_eq!(
+                    value(Setting::Zoom, &offered, label),
+                    Some(*number),
+                    "{label}"
+                );
+                assert_eq!((number - range.minimum) % range.step, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn defaults_follow_the_device_but_sharpness_is_none_and_focus_has_none() {
+        let picture = choices(Setting::Contrast, range(0, 255, 1));
+        assert_eq!(
+            default_choice(Setting::Contrast, &picture, Some(128)).as_deref(),
+            Some("50%")
+        );
+        assert_eq!(default_choice(Setting::Contrast, &picture, None), None);
+        let focus = choices(Setting::Focus, range(0, 255, 1));
+        assert_eq!(default_choice(Setting::Focus, &focus, Some(0)), None);
+        let sharpness = choices(Setting::Sharpness, range(0, 255, 1));
+        assert_eq!(
+            default_choice(Setting::Sharpness, &sharpness, Some(128)).as_deref(),
+            Some("0%")
+        );
+    }
+
+    #[test]
+    fn values_saved_before_percentages_still_apply() {
+        let gain = choices(Setting::Gain, range(0, 255, 1));
+        assert_eq!(value(Setting::Gain, &gain, "50%"), Some(128));
+        // A shot saved gain as the control value, 102, a choice back then.
+        assert_eq!(value(Setting::Gain, &gain, "102"), Some(102));
+        assert_eq!(value(Setting::Gain, &gain, "100"), Some(102));
+        assert_eq!(value(Setting::Gain, &gain, "loud"), None);
+        assert_eq!(value(Setting::Gain, &[], "100"), None);
+        // Only gain and focus were saved as numbers.
+        let sharpness = choices(Setting::Sharpness, range(0, 255, 1));
+        assert_eq!(value(Setting::Sharpness, &sharpness, "102"), None);
     }
 }

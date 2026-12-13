@@ -36,7 +36,15 @@ The settings depend on the camera:
 | Camera | Settings |
 |---|---|
 | Canon DSLR | Resolution, shutter speed, aperture, ISO, white balance, picture style, and drive mode |
-| Webcam | Resolution, exposure time, gain, white balance, focus, and frames averaged |
+| Webcam | Resolution, exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, sharpness, and frames averaged |
+
+On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, white balance, brightness, contrast, saturation, and sharpness, and **Lens** for focus and zoom. Only settings your camera supports appear.
+
+Drag a slider to preview its value and release to apply it. At the default, the number is dim. As you move away from it, the number stands out and a tick marks the default. Hover to see the default or double-click to restore it.
+
+A brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient.
+
+Gain, focus, brightness, contrast, saturation, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Focus has no default, since where it belongs depends on your set.
 
 Camera settings are saved **per shot**. When a take becomes active, its shot's settings are applied to the camera, so every take of a shot has the same exposure.
 
@@ -49,6 +57,8 @@ Lock one of the three with its lock button, and moving either of the others move
 ### White balance
 
 White balance is picked from the camera's presets, or **Color temperature** with a slider in kelvin. The slider's rail shows what each value does to the picture, from blue through white to amber.
+
+Double-click a DSLR's color temperature slider to return to 5600 K.
 
 ### Lens focus
 

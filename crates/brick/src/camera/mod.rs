@@ -54,12 +54,20 @@ pub enum Setting {
     /// (CT1, C12).
     DriveMode,
     Focus,
+    /// A webcam's zoom, as a magnification such as `2.5×` (CT1).
+    Zoom,
+    /// A webcam's picture adjustments, as a share of the device's range
+    /// such as `50%` (CT1).
+    Brightness,
+    Contrast,
+    Saturation,
+    Sharpness,
     /// How many frames a webcam averages for each capture (C11).
     FrameAveraging,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 10] = [
+    pub const ALL: [Setting; 15] = [
         Setting::Resolution,
         Setting::ShutterSpeed,
         Setting::Aperture,
@@ -69,6 +77,11 @@ impl Setting {
         Setting::PictureStyle,
         Setting::DriveMode,
         Setting::Focus,
+        Setting::Zoom,
+        Setting::Brightness,
+        Setting::Contrast,
+        Setting::Saturation,
+        Setting::Sharpness,
         Setting::FrameAveraging,
     ];
 
@@ -84,6 +97,11 @@ impl Setting {
             Setting::PictureStyle => t!("setting-picture-style"),
             Setting::DriveMode => t!("setting-drive-mode"),
             Setting::Focus => t!("setting-focus"),
+            Setting::Zoom => t!("setting-zoom"),
+            Setting::Brightness => t!("setting-brightness"),
+            Setting::Contrast => t!("setting-contrast"),
+            Setting::Saturation => t!("setting-saturation"),
+            Setting::Sharpness => t!("setting-sharpness"),
             Setting::FrameAveraging => t!("setting-frame-averaging"),
         }
     }
@@ -100,6 +118,11 @@ impl Setting {
             Setting::PictureStyle => t!("setting-picture-style-in-sentence"),
             Setting::DriveMode => t!("setting-drive-mode-in-sentence"),
             Setting::Focus => t!("setting-focus-in-sentence"),
+            Setting::Zoom => t!("setting-zoom-in-sentence"),
+            Setting::Brightness => t!("setting-brightness-in-sentence"),
+            Setting::Contrast => t!("setting-contrast-in-sentence"),
+            Setting::Saturation => t!("setting-saturation-in-sentence"),
+            Setting::Sharpness => t!("setting-sharpness-in-sentence"),
             Setting::FrameAveraging => t!("setting-frame-averaging-in-sentence"),
         }
     }
@@ -129,6 +152,16 @@ pub struct CameraSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contrast: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharpness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_averaging: Option<String>,
 }
 
@@ -156,6 +189,11 @@ impl CameraSettings {
             Setting::PictureStyle => &self.picture_style,
             Setting::DriveMode => &self.drive_mode,
             Setting::Focus => &self.focus,
+            Setting::Zoom => &self.zoom,
+            Setting::Brightness => &self.brightness,
+            Setting::Contrast => &self.contrast,
+            Setting::Saturation => &self.saturation,
+            Setting::Sharpness => &self.sharpness,
             Setting::FrameAveraging => &self.frame_averaging,
         }
     }
@@ -171,6 +209,11 @@ impl CameraSettings {
             Setting::PictureStyle => &mut self.picture_style,
             Setting::DriveMode => &mut self.drive_mode,
             Setting::Focus => &mut self.focus,
+            Setting::Zoom => &mut self.zoom,
+            Setting::Brightness => &mut self.brightness,
+            Setting::Contrast => &mut self.contrast,
+            Setting::Saturation => &mut self.saturation,
+            Setting::Sharpness => &mut self.sharpness,
             Setting::FrameAveraging => &mut self.frame_averaging,
         }
     }
@@ -226,6 +269,9 @@ pub enum FocusDrive {
 pub struct Control {
     pub setting: Setting,
     pub choices: Vec<String>,
+    /// The choice a double click on the setting's slider goes back to: the
+    /// one nearest the device's own default, where it has one (CT1).
+    pub default: Option<String>,
 }
 
 /// A detected camera.

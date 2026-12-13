@@ -3,7 +3,8 @@
 //! AVFoundation sends the picture but does not let programs set a webcam's
 //! exposure time, gain, white balance, or focus. USB Video Class webcams
 //! offer them through USB control requests instead ([`uvc`]), so those are
-//! used where the webcam has them (CT1). Automatic exposure, white balance,
+//! used where the webcam has them, along with its zoom and picture
+//! adjustments (CT1). Automatic exposure, white balance,
 //! and focus are turned off when the webcam is opened, so the picture does
 //! not flicker between frames (C8). Webcams that are not USB Video Class
 //! devices, such as built in cameras, only offer the resolution; their
@@ -63,6 +64,8 @@ struct WebcamControl {
     control: uvc::Control,
     /// Labels and the control values they stand for, in increasing order.
     choices: Vec<(String, i32)>,
+    /// The choice nearest the device's own default (CT1).
+    default: Option<String>,
 }
 
 struct Webcam {
@@ -85,6 +88,7 @@ impl Webcam {
             if webcam.uvc.is_some() {
                 webcam.fix_automatic();
                 webcam.find_controls();
+                webcam.turn_off_sharpening();
                 webcam.check_manual_exposure();
             } else {
                 // Without USB Video Class controls, the automatic settings
@@ -148,6 +152,11 @@ impl Webcam {
             (Setting::Gain, uvc::Control::Gain),
             (Setting::WhiteBalance, uvc::Control::WhiteBalanceTemperature),
             (Setting::Focus, uvc::Control::FocusAbsolute),
+            (Setting::Zoom, uvc::Control::ZoomAbsolute),
+            (Setting::Brightness, uvc::Control::Brightness),
+            (Setting::Contrast, uvc::Control::Contrast),
+            (Setting::Saturation, uvc::Control::Saturation),
+            (Setting::Sharpness, uvc::Control::Sharpness),
         ];
         for (setting, control) in wanted {
             if setting == Setting::ShutterSpeed && uvc.exposure_modes() & uvc::EXPOSURE_MANUAL == 0
@@ -158,12 +167,32 @@ impl Webcam {
                 continue;
             };
             let choices = webcam::choices(setting, range);
+            let default = webcam::default_choice(setting, &choices, uvc.default(control).ok());
             if !choices.is_empty() {
                 self.controls.push(WebcamControl {
                     setting,
                     control,
                     choices,
+                    default,
                 });
+            }
+        }
+    }
+
+    /// Sharpening is better done when the film is finished, where it can be
+    /// undone, so the webcam starts with none (CT1). Called while
+    /// streaming.
+    fn turn_off_sharpening(&self) {
+        let Some(uvc) = &self.uvc else {
+            return;
+        };
+        for control in self
+            .controls
+            .iter()
+            .filter(|c| c.setting == Setting::Sharpness)
+        {
+            if let Some((_, none)) = control.choices.first() {
+                let _ = uvc.set(control.control, *none);
             }
         }
     }
@@ -236,6 +265,7 @@ impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
         let resolution = Control {
             setting: Setting::Resolution,
+            default: None,
             choices: self
                 .device
                 .sizes()
@@ -246,6 +276,7 @@ impl Camera for Webcam {
         let others = self.controls.iter().map(|c| Control {
             setting: c.setting,
             choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
+            default: c.default.clone(),
         });
         std::iter::once(resolution)
             .chain(others)
@@ -294,8 +325,8 @@ impl Camera for Webcam {
             .iter()
             .filter(|c| c.setting == setting)
             .find_map(|c| {
-                let (_, raw) = c.choices.iter().find(|(label, _)| label == value)?;
-                Some((c.control, *raw))
+                let raw = webcam::value(setting, &c.choices, value)?;
+                Some((c.control, raw))
             })
             .ok_or_else(unsupported)?;
         if self.uvc.is_none() {

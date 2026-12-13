@@ -3,8 +3,8 @@
 //! AVFoundation does not let programs set a webcam's exposure time, gain,
 //! white balance, or focus. USB Video Class webcams accept them as requests
 //! on their USB control endpoint instead, addressed to the webcam's camera
-//! terminal (exposure and focus) and processing unit (gain and white
-//! balance). The webcam's descriptors say which controls it has.
+//! terminal (exposure, focus, and zoom) and processing unit (gain, white
+//! balance, and the picture adjustments). The webcam's descriptors say which controls it has.
 
 use std::io;
 
@@ -28,6 +28,7 @@ const GET_CUR: u8 = 0x81;
 const GET_MIN: u8 = 0x82;
 const GET_MAX: u8 = 0x83;
 const GET_RES: u8 = 0x84;
+const GET_DEF: u8 = 0x87;
 
 /// Auto exposure modes, as bits of the auto exposure mode control.
 pub const EXPOSURE_MANUAL: i32 = 0x01;
@@ -56,6 +57,12 @@ pub enum Control {
     /// In kelvin.
     WhiteBalanceTemperature,
     WhiteBalanceAuto,
+    ZoomAbsolute,
+    /// Signed, unlike the other controls.
+    Brightness,
+    Contrast,
+    Saturation,
+    Sharpness,
 }
 
 impl Control {
@@ -72,7 +79,17 @@ impl Control {
             Control::Gain => (Pu, 0x04, 2, 9),
             Control::WhiteBalanceTemperature => (Pu, 0x0a, 2, 6),
             Control::WhiteBalanceAuto => (Pu, 0x0b, 1, 12),
+            Control::ZoomAbsolute => (Ct, 0x0b, 2, 9),
+            Control::Brightness => (Pu, 0x02, 2, 0),
+            Control::Contrast => (Pu, 0x03, 2, 1),
+            Control::Saturation => (Pu, 0x07, 2, 3),
+            Control::Sharpness => (Pu, 0x08, 2, 4),
         }
+    }
+
+    /// Whether the control's value is a signed number.
+    fn signed(self) -> bool {
+        self == Control::Brightness
     }
 }
 
@@ -140,6 +157,11 @@ impl Uvc {
         })
     }
 
+    /// The value the webcam starts with.
+    pub fn default(&self, control: Control) -> io::Result<i32> {
+        self.read(control, GET_DEF)
+    }
+
     /// The `EXPOSURE_*` modes the webcam offers, as bits.
     pub fn exposure_modes(&self) -> i32 {
         self.read(Control::AutoExposureMode, GET_RES).unwrap_or(0)
@@ -161,7 +183,11 @@ impl Uvc {
                 t!("camera-webcam-short-answer"),
             ));
         }
-        Ok(unsigned(&data))
+        Ok(if control.signed() {
+            signed(&data)
+        } else {
+            unsigned(&data)
+        })
     }
 
     /// The `wIndex` of requests for a control: the unit ID and interface.
@@ -188,18 +214,33 @@ fn unsigned(data: &[u8]) -> i32 {
     i32::try_from(u32::from_le_bytes(bytes)).unwrap_or(i32::MAX)
 }
 
+/// A little endian two's complement value of up to four bytes.
+fn signed(data: &[u8]) -> i32 {
+    let n = data.len().min(4);
+    if n == 0 {
+        return 0;
+    }
+    let mut bytes = [0u8; 4];
+    bytes[..n].copy_from_slice(&data[..n]);
+    let shift = 32 - 8 * n as u32;
+    // Moving the value to the top and back copies its sign bit down.
+    ((u32::from_le_bytes(bytes) << shift) as i32) >> shift
+}
+
 /// The USB location ID, vendor ID, and product ID in an AVFoundation unique
 /// ID. macOS names USB webcams `0x` followed by those three in hex, as in
-/// `0x10340000046d0824`.
+/// `0x10340000046d0824`. The location has no leading zeros, so it can be
+/// shorter than eight digits, as in `0x3200000046d0944`.
 fn usb_address(unique_id: &str) -> Option<(u32, u16, u16)> {
     let hex = unique_id.strip_prefix("0x")?;
-    if hex.len() != 16 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !(9..=16).contains(&hex.len()) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    let (location, ids) = hex.split_at(hex.len() - 8);
     Some((
-        u32::from_str_radix(&hex[..8], 16).ok()?,
-        u16::from_str_radix(&hex[8..12], 16).ok()?,
-        u16::from_str_radix(&hex[12..], 16).ok()?,
+        u32::from_str_radix(location, 16).ok()?,
+        u16::from_str_radix(&ids[..4], 16).ok()?,
+        u16::from_str_radix(&ids[4..], 16).ok()?,
     ))
 }
 
@@ -311,6 +352,11 @@ mod tests {
         assert!(has(Control::WhiteBalanceAuto));
         assert!(!has(Control::FocusAbsolute));
         assert!(!has(Control::FocusAuto));
+        assert!(has(Control::Brightness));
+        assert!(has(Control::Contrast));
+        assert!(has(Control::Saturation));
+        assert!(has(Control::Sharpness));
+        assert!(!has(Control::ZoomAbsolute));
     }
 
     #[test]
@@ -330,6 +376,11 @@ mod tests {
             usb_address("0x8020000005ac8514"),
             Some((0x8020_0000, 0x05ac, 0x8514))
         );
+        // An MX Brio, whose location has a leading zero.
+        assert_eq!(
+            usb_address("0x3200000046d0944"),
+            Some((0x0320_0000, 0x046d, 0x0944))
+        );
         assert_eq!(usb_address("47B4B64B-7067-4B9C-AD2B-AE273A71F4B5"), None);
         assert_eq!(usb_address("0x1034"), None);
     }
@@ -340,5 +391,14 @@ mod tests {
         assert_eq!(unsigned(&[0xff]), 255);
         assert_eq!(unsigned(&[0x2c, 0x01, 0x00, 0x00]), 300);
         assert_eq!(unsigned(&[0xff, 0xff, 0xff, 0xff]), i32::MAX);
+    }
+
+    #[test]
+    fn brightness_is_signed() {
+        assert_eq!(signed(&[0xc0, 0xff]), -64);
+        assert_eq!(signed(&[0x40, 0x00]), 64);
+        assert_eq!(signed(&[0x80]), -128);
+        assert_eq!(signed(&[0xff, 0xff, 0xff, 0xff]), -1);
+        assert_eq!(signed(&[]), 0);
     }
 }

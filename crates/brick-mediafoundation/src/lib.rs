@@ -34,8 +34,10 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_DEVICE_NOT_CONNECTED, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::DirectShow::{
     CameraControl_Exposure, CameraControl_Flags_Auto, CameraControl_Flags_Manual,
-    CameraControl_Focus, IAMCameraControl, IAMVideoProcAmp, VideoProcAmp_Flags_Auto,
-    VideoProcAmp_Flags_Manual, VideoProcAmp_Gain, VideoProcAmp_WhiteBalance,
+    CameraControl_Focus, CameraControl_Zoom, IAMCameraControl, IAMVideoProcAmp,
+    VideoProcAmp_Brightness, VideoProcAmp_Contrast, VideoProcAmp_Flags_Auto,
+    VideoProcAmp_Flags_Manual, VideoProcAmp_Gain, VideoProcAmp_Saturation, VideoProcAmp_Sharpness,
+    VideoProcAmp_WhiteBalance,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer2, IMFActivate, IMFAttributes, IMFMediaBuffer, IMFMediaSource, IMFMediaType,
@@ -234,6 +236,11 @@ pub enum Control {
     Gain,
     /// White balance in kelvin.
     WhiteBalance,
+    Zoom,
+    Brightness,
+    Contrast,
+    Saturation,
+    Sharpness,
 }
 
 /// The values a control accepts.
@@ -242,6 +249,8 @@ pub struct Range {
     pub minimum: i32,
     pub maximum: i32,
     pub step: i32,
+    /// The value the device starts with.
+    pub default: i32,
     /// Whether the device can set the control itself.
     pub automatic: bool,
     /// Whether the control can be set by hand.
@@ -526,6 +535,7 @@ impl Device {
             minimum,
             maximum,
             step,
+            default,
             automatic: flags & auto != 0,
             manual: flags & manual != 0,
         })
@@ -577,12 +587,15 @@ impl Device {
     /// The automatic and manual flags of a control's interface.
     fn flags(&self, control: Control) -> (i32, i32) {
         match control {
-            Control::Exposure | Control::Focus => {
+            Control::Exposure | Control::Focus | Control::Zoom => {
                 (CameraControl_Flags_Auto.0, CameraControl_Flags_Manual.0)
             }
-            Control::Gain | Control::WhiteBalance => {
-                (VideoProcAmp_Flags_Auto.0, VideoProcAmp_Flags_Manual.0)
-            }
+            Control::Gain
+            | Control::WhiteBalance
+            | Control::Brightness
+            | Control::Contrast
+            | Control::Saturation
+            | Control::Sharpness => (VideoProcAmp_Flags_Auto.0, VideoProcAmp_Flags_Manual.0),
         }
     }
 
@@ -606,6 +619,11 @@ impl Device {
             Control::Focus => camera(CameraControl_Focus.0),
             Control::Gain => amplifier(VideoProcAmp_Gain.0),
             Control::WhiteBalance => amplifier(VideoProcAmp_WhiteBalance.0),
+            Control::Zoom => camera(CameraControl_Zoom.0),
+            Control::Brightness => amplifier(VideoProcAmp_Brightness.0),
+            Control::Contrast => amplifier(VideoProcAmp_Contrast.0),
+            Control::Saturation => amplifier(VideoProcAmp_Saturation.0),
+            Control::Sharpness => amplifier(VideoProcAmp_Sharpness.0),
         }
     }
 }

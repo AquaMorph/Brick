@@ -26,6 +26,11 @@ pub fn thirds(setting: Setting, value: &str) -> Option<i32> {
         | Setting::PictureStyle
         | Setting::DriveMode
         | Setting::Focus
+        | Setting::Zoom
+        | Setting::Brightness
+        | Setting::Contrast
+        | Setting::Saturation
+        | Setting::Sharpness
         | Setting::FrameAveraging => {
             return None;
         }
@@ -300,6 +305,7 @@ mod tests {
         Control {
             setting,
             choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+            default: None,
         }
     }
 

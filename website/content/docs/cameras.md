@@ -24,6 +24,7 @@ Canon DSLRs are controlled through Canon's EDSDK, which every download of Brick 
 Webcams work through each system's own camera support: V4L2 on Linux, Media Foundation on Windows, and AVFoundation on macOS.
 
 - Auto exposure, white balance, and focus are turned off where the webcam allows it, so the picture doesn't flicker from frame to frame.
+- Exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, and sharpness can be set from the Cinematography tab when the webcam offers them. Settings only a maker's own app offers, such as Logitech's field of view, HDR, or RightSight, aren't available.
 - **Frames averaged** takes 2, 4, 8, or 16 frames for each capture and averages them, to lower the noise webcams show, most of all at high gain. Anything that moves meanwhile blurs, so it's for a still set.
 - On Linux, your user needs access to `/dev/video*`, usually by being in the `video` group.
 
