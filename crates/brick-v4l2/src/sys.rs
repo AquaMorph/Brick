@@ -34,6 +34,7 @@ pub const CID_AUTO_WHITE_BALANCE: u32 = CID_BASE + 12;
 pub const CID_GAIN: u32 = CID_BASE + 19;
 pub const CID_WHITE_BALANCE_TEMPERATURE: u32 = CID_BASE + 26;
 pub const CID_SHARPNESS: u32 = CID_BASE + 27;
+pub const CID_BACKLIGHT_COMPENSATION: u32 = CID_BASE + 28;
 /// A menu: 0 auto, 1 manual, 2 shutter priority, 3 aperture priority.
 pub const CID_EXPOSURE_AUTO: u32 = CID_CAMERA_CLASS_BASE + 1;
 /// Exposure time in units of 100 µs.
@@ -178,6 +179,19 @@ pub struct QueryCtrl {
     pub reserved: [u32; 2],
 }
 
+/// `struct uvc_xu_control_query`, from `linux/uvcvideo.h`: a USB Video
+/// Class request to a control of an extension unit. `data` points at `size`
+/// bytes the kernel reads or writes, so it is only ever built by
+/// [`extension_unit`], from a slice that long.
+#[repr(C)]
+struct XuControlQuery {
+    unit: u8,
+    selector: u8,
+    query: u8,
+    size: u16,
+    data: *mut u8,
+}
+
 /// `struct v4l2_frmsizeenum`. `data` is the union of the discrete size
 /// (width, height) and the stepwise range (min, max, and step of the width,
 /// then of the height).
@@ -226,6 +240,7 @@ const _: () = {
     assert!(size_of::<Control>() == 8);
     assert!(size_of::<QueryCtrl>() == 68);
     assert!(size_of::<FrmSizeEnum>() == 44);
+    assert!(size_of::<XuControlQuery>() == 16);
 };
 
 /// An ioctl request code for an argument of type `T`. Codes can only be
@@ -249,8 +264,13 @@ const READ: u32 = 2;
 
 /// `_IOC(dir, 'V', nr, sizeof(T))`
 const fn code<T>(dir: u32, nr: u32) -> Code<T> {
+    code_of_type(dir, b'V', nr)
+}
+
+/// `_IOC(dir, kind, nr, sizeof(T))`
+const fn code_of_type<T>(dir: u32, kind: u8, nr: u32) -> Code<T> {
     Code {
-        value: (dir << 30) | ((size_of::<T>() as u32) << 16) | ((b'V' as u32) << 8) | nr,
+        value: (dir << 30) | ((size_of::<T>() as u32) << 16) | ((kind as u32) << 8) | nr,
         argument: PhantomData,
     }
 }
@@ -268,6 +288,9 @@ pub const G_CTRL: Code<Control> = code(READ | WRITE, 27);
 pub const S_CTRL: Code<Control> = code(READ | WRITE, 28);
 pub const QUERYCTRL: Code<QueryCtrl> = code(READ | WRITE, 36);
 pub const ENUM_FRAMESIZES: Code<FrmSizeEnum> = code(READ | WRITE, 74);
+/// `UVCIOC_CTRL_QUERY`, the uvcvideo driver's own request. Private, as its
+/// argument points at more memory, which only [`extension_unit`] checks.
+const CTRL_QUERY: Code<XuControlQuery> = code_of_type(READ | WRITE, b'u', 0x21);
 
 /// Runs an ioctl on a V4L2 device, retrying if interrupted.
 pub fn ioctl<T>(file: &File, code: Code<T>, arg: &mut T) -> io::Result<()> {
@@ -278,6 +301,49 @@ pub fn ioctl<T>(file: &File, code: Code<T>, arg: &mut T) -> io::Result<()> {
         // `size_of::<T>()` bytes `arg` points to. `arg` is a unique, live
         // reference for the duration of the call.
         let result = unsafe { libc::ioctl(file.as_raw_fd(), code.value as _, arg as *mut T) };
+        if result != -1 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+/// Sends the USB Video Class request `query` to control `selector` of the
+/// extension unit `unit`, through the uvcvideo driver. The driver reads the
+/// value to set from `data`, or writes the answer into it, and refuses a
+/// `data` that is not the size the request takes.
+pub fn extension_unit(
+    file: &File,
+    unit: u8,
+    selector: u8,
+    query: u8,
+    data: &mut [u8],
+) -> io::Result<()> {
+    let size = u16::try_from(data.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the value is too long"))?;
+    let mut request = XuControlQuery {
+        unit,
+        selector,
+        query,
+        size,
+        data: data.as_mut_ptr(),
+    };
+    loop {
+        // SAFETY: as for `ioctl`, the request code was built from the size
+        // of `XuControlQuery`, which has the kernel's layout. The kernel
+        // also reads or writes `size` bytes at `data`, which points at the
+        // start of `data`, exactly that long and borrowed uniquely for the
+        // call.
+        let result = unsafe {
+            libc::ioctl(
+                file.as_raw_fd(),
+                CTRL_QUERY.value as _,
+                &mut request as *mut XuControlQuery,
+            )
+        };
         if result != -1 {
             return Ok(());
         }
@@ -307,5 +373,6 @@ mod tests {
         assert_eq!(S_CTRL.value, 0xc008_561c);
         assert_eq!(QUERYCTRL.value, 0xc044_5624);
         assert_eq!(ENUM_FRAMESIZES.value, 0xc02c_564a);
+        assert_eq!(CTRL_QUERY.value, 0xc010_7521);
     }
 }

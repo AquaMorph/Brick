@@ -21,9 +21,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub use sys::{
-    CID_AUTO_WHITE_BALANCE, CID_BRIGHTNESS, CID_CONTRAST, CID_EXPOSURE_ABSOLUTE, CID_EXPOSURE_AUTO,
-    CID_EXPOSURE_AUTO_PRIORITY, CID_FOCUS_ABSOLUTE, CID_FOCUS_AUTO, CID_GAIN, CID_SATURATION,
-    CID_SHARPNESS, CID_WHITE_BALANCE_TEMPERATURE, CID_ZOOM_ABSOLUTE, EXPOSURE_MANUAL,
+    CID_AUTO_WHITE_BALANCE, CID_BACKLIGHT_COMPENSATION, CID_BRIGHTNESS, CID_CONTRAST,
+    CID_EXPOSURE_ABSOLUTE, CID_EXPOSURE_AUTO, CID_EXPOSURE_AUTO_PRIORITY, CID_FOCUS_ABSOLUTE,
+    CID_FOCUS_AUTO, CID_GAIN, CID_SATURATION, CID_SHARPNESS, CID_WHITE_BALANCE_TEMPERATURE,
+    CID_ZOOM_ABSOLUTE, EXPOSURE_MANUAL,
 };
 
 /// A four character pixel format code such as `MJPG` or `YUYV`.
@@ -95,6 +96,18 @@ pub struct ControlInfo {
     /// The control currently has no effect, for example a manual exposure
     /// time while auto exposure is on.
     pub inactive: bool,
+}
+
+/// Where a USB webcam's video node is found among its USB descriptors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsbDescriptors {
+    /// The number of the interface the video node belongs to, the webcam's
+    /// video control interface.
+    pub interface: u8,
+    /// The device descriptor followed by the active configuration
+    /// descriptor and every descriptor it holds, as the device sent them.
+    /// Other configurations are left out.
+    pub descriptors: Vec<u8>,
 }
 
 /// An open video capture device.
@@ -232,6 +245,66 @@ impl Device {
     pub fn set_control(&self, id: u32, value: i32) -> io::Result<()> {
         let mut control = sys::Control { id, value };
         sys::ioctl(&self.file, sys::S_CTRL, &mut control)
+    }
+
+    /// Another handle to the same open device, for sending it requests
+    /// apart from this one.
+    pub fn try_clone(&self) -> io::Result<Device> {
+        Ok(Device {
+            path: self.path.clone(),
+            file: self.file.try_clone()?,
+        })
+    }
+
+    /// Sends a USB Video Class request to a control of one of the webcam's
+    /// extension units, which V4L2 does not otherwise offer, through the
+    /// uvcvideo driver: `query` is the request, such as `GET_CUR`, and
+    /// `data` the value to set or the room for the answer, exactly the size
+    /// the request takes. Fails with `ENOENT` on a device that is not a USB
+    /// Video Class webcam or has no such unit.
+    pub fn extension_unit(
+        &self,
+        unit: u8,
+        selector: u8,
+        query: u8,
+        data: &mut [u8],
+    ) -> io::Result<()> {
+        sys::extension_unit(&self.file, unit, selector, query, data)
+    }
+
+    /// The USB descriptors of the webcam the device belongs to, from sysfs,
+    /// where the USB Video Class says which units it has. Only USB devices
+    /// have them.
+    pub fn usb_descriptors(&self) -> io::Result<UsbDescriptors> {
+        let path = fs::canonicalize(&self.path)?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not a device node"))?;
+        // The node's `device` is its USB interface, inside the USB device.
+        let interface = fs::canonicalize(
+            Path::new("/sys/class/video4linux")
+                .join(name)
+                .join("device"),
+        )?;
+        let number = fs::read_to_string(interface.join("bInterfaceNumber"))?;
+        let number = u8::from_str_radix(number.trim(), 16)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let device = interface
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not a USB interface"))?;
+        let active: u8 = fs::read_to_string(device.join("bConfigurationValue"))?
+            .trim()
+            .parse()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        // sysfs holds every configuration the device has, each after the
+        // one before.
+        let all = fs::read(device.join("descriptors"))?;
+        let descriptors = configuration(&all, active)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no active configuration"))?;
+        Ok(UsbDescriptors {
+            interface: number,
+            descriptors,
+        })
     }
 
     /// Starts streaming frames into `buffers` memory mapped buffers.
@@ -453,6 +526,31 @@ pub fn is_disconnected(error: &io::Error) -> bool {
     )
 }
 
+/// The device descriptor followed by configuration `value`, out of a
+/// device descriptor followed by each of the device's configurations, as
+/// sysfs gives them. `None` if there is no such configuration, or the
+/// descriptors are cut short.
+fn configuration(descriptors: &[u8], value: u8) -> Option<Vec<u8>> {
+    const CONFIGURATION: u8 = 0x02;
+    let device = usize::from(*descriptors.first()?);
+    let mut at = device;
+    while at < descriptors.len() {
+        let header = descriptors.get(at..at + 9)?;
+        let total = usize::from(u16::from_le_bytes([header[2], header[3]]));
+        if header[1] != CONFIGURATION || total < 9 {
+            return None;
+        }
+        let whole = descriptors.get(at..at + total)?;
+        if header[5] == value {
+            let mut found = descriptors.get(..device)?.to_vec();
+            found.extend_from_slice(whole);
+            return Some(found);
+        }
+        at += total;
+    }
+    None
+}
+
 fn c_string(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).trim().to_owned()
@@ -508,6 +606,33 @@ mod tests {
             ])
         );
         assert_eq!(yuyv_to_rgba(&data[..9], format), None);
+    }
+
+    #[test]
+    fn only_the_active_configuration_is_kept() {
+        let device = [
+            18, 0x01, 0, 2, 0, 0, 0, 64, 0x6d, 0x04, 0x44, 0x09, 0, 0, 0, 0, 0, 2,
+        ];
+        // Configuration 1 holds one interface; configuration 2 another.
+        let first = [
+            9, 0x02, 18, 0, 1, 1, 0, 0x80, 50, 9, 0x04, 0, 0, 1, 0x0e, 1, 0, 0,
+        ];
+        let second = [
+            9, 0x02, 18, 0, 1, 2, 0, 0x80, 50, 9, 0x04, 7, 0, 1, 0x0e, 1, 0, 0,
+        ];
+        let all = [&device[..], &first, &second].concat();
+        assert_eq!(configuration(&all, 1), Some([&device[..], &first].concat()));
+        assert_eq!(
+            configuration(&all, 2),
+            Some([&device[..], &second].concat())
+        );
+        assert_eq!(configuration(&all, 3), None);
+        // Cut short, or not a configuration where one belongs.
+        assert_eq!(configuration(&all[..30], 2), None);
+        let mut wrong = all.clone();
+        wrong[19] = 0x04;
+        assert_eq!(configuration(&wrong, 1), None);
+        assert_eq!(configuration(&[], 1), None);
     }
 
     #[test]
