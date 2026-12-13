@@ -16,6 +16,7 @@ mod decode;
 mod encode;
 mod entropy;
 mod header;
+pub mod monitor;
 mod parallel;
 mod pool;
 mod resample;
