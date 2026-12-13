@@ -37,7 +37,7 @@ The settings depend on the camera:
 |---|---|
 | Canon DSLR | Resolution, shutter speed, aperture, ISO, white balance, picture style, and drive mode |
 | Webcam | Resolution, exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, sharpness, and frames averaged |
-| Logitech webcam on a Mac | All of a webcam's, and HDR, tint, field of view, Show Mode, and vibrance |
+| Logitech webcam | All of a webcam's, and HDR, tint, field of view, Show Mode, and vibrance |
 
 On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, HDR, white balance, tint, brightness, contrast, saturation, vibrance, and sharpness, and **Lens** for focus, zoom, field of view, and Show Mode. Only settings your camera supports appear.
 
