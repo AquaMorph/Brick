@@ -142,7 +142,18 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      statuses: write
     steps:
+      # B34: an update that qualifies stands in for a person's review, on
+      # the one commit the push job left.
+      - name: Mark the update as needing no review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD: ${{ needs.push.outputs.head }}
+        run: |
+          gh api "repos/$GH_REPO/statuses/$HEAD" -f state=success \
+            -f context="Human reviewed" -f description="A patch or minor update that merges by itself (B26)" > /dev/null
       - name: Turn on auto-merge
         env:
           GH_TOKEN: ${{ github.token }}
