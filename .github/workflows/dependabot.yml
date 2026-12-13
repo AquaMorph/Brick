@@ -6,14 +6,46 @@ name: Dependabot
 on:
   pull_request:
 
+# Dependabot's newer push cancels its older run, but the run the push job's
+# own push starts is in a group of its own, so it never cancels the run that
+# is still to turn on auto-merge.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.actor }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # B26: reads what Dependabot updated while its signed commit is still the
+  # pull request's, before the push job amends it, and on a runner that runs
+  # none of the dependencies' code, so nothing they do can change the answer.
+  metadata:
+    name: Read the update
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' # zizmor: ignore[bot-conditions]
+    runs-on: ubuntu-latest
+    outputs:
+      automerge: ${{ steps.eligible.outputs.automerge }}
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # Every dependency of a grouped update must qualify on its own: a
+      # patch release that is not 0.0.x, or a minor release from 1.0 on.
+      # An update type or version that cannot be read waits for a person.
+      - id: eligible
+        env:
+          DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          automerge=$(jq -r '
+            def version: ltrimstr("v") | split(".") | map(tonumber? // -1);
+            length > 0 and all(.[];
+              ((.prevVersion // "") | version) as $v
+              | ($v | length) >= 2 and $v[0] >= 0 and $v[1] >= 0
+              and ((.updateType == "version-update:semver-patch" and ($v[0] >= 1 or $v[1] >= 1))
+                or (.updateType == "version-update:semver-minor" and $v[0] >= 1)))
+          ' <<< "$DEPENDENCIES")
+          echo "automerge=$automerge" | tee -a "$GITHUB_OUTPUT"
+
   # Builds the updated dependencies, whose build scripts run here, with no
   # token that can write, and hands on only the files it wrote (B24).
   regenerate:
@@ -49,6 +81,8 @@ jobs:
     name: Fold into the commit
     needs: regenerate
     runs-on: ubuntu-latest
+    outputs:
+      head: ${{ steps.fold.outputs.head }}
     steps:
       # A push made with GITHUB_TOKEN does not start CI on the new commit, so
       # this pushes with a token of its own, kept as a Dependabot secret.
@@ -71,6 +105,7 @@ jobs:
           name: regenerated
           path: crates/brick
       - name: Fold the regenerated files into the commit
+        id: fold
         env:
           TOKEN: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
           BRANCH: ${{ github.head_ref }}
@@ -79,6 +114,7 @@ jobs:
           subject=$(git log -1 --format=%s)
           if git diff --quiet && [ "$(git log -1 --format=%B)" = "$subject" ]; then
             echo "Nothing to change."
+            echo "head=$HEAD" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -92,3 +128,25 @@ jobs:
             GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
             git push --force-with-lease="refs/heads/$BRANCH:$HEAD" origin "HEAD:refs/heads/$BRANCH"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # B26: an update the metadata job found eligible is merged by itself once
+  # every check the default branch requires passes, and only while the pull
+  # request still ends on the commit the push job left it on. Anything else
+  # waits for a person. Needs auto-merge allowed in the repository settings.
+  merge:
+    name: Merge when the checks pass
+    needs: [metadata, push]
+    if: needs.metadata.outputs.automerge == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Turn on auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD: ${{ needs.push.outputs.head }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PULL_REQUEST" --auto --rebase --match-head-commit "$HEAD"
