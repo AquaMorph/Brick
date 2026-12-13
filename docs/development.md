@@ -85,6 +85,21 @@ cargo xtask fuzz project xsheet          # the program's own
 
 An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `BRICK_EDSDK_DIR=none cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
 
+## Benchmarks
+
+The work that must make a capture ready in time (R15) has benchmarks in `crates/brick-image/benches` that count the instructions it takes (B31). They run on Linux under [Valgrind](https://valgrind.org), with the `gungraun-runner` of the same version as the `gungraun` crate in `Cargo.lock`, and each run is compared with the one before:
+
+```sh
+cargo install gungraun-runner --version <version> --locked
+cargo bench -p brick-image --bench capture
+```
+
+CI compares each change with the commit it is made on and fails the performance workflow when a count grows by more than 5%.
+
+## Screenshots
+
+`cargo xtask screenshots` draws the website's screenshots (B22). For each change to the program, CI draws them from the commit it is made on and from the change, and the screenshots workflow's summary says which changed, with each in its artifact as it was, as it is, and with the changed pixels in red (B32). `cargo xtask screenshots --compare BEFORE AFTER OUT` does the same for two folders drawn on one machine.
+
 ## Self-Test
 
 `brick --self-test REPORT` checks, without a window, that the program can start: its libraries load, the EDSDK starts when it was built with it, its sound effects decode, and it can create a project and open it again. It writes a line for each check to REPORT and exits with 0 when all passed (B30). CI runs it in every package it builds, as installed.

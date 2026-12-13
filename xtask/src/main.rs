@@ -11,6 +11,7 @@ mod licenses;
 mod package;
 mod release;
 mod sbom;
+mod screenshot_diff;
 mod screenshots;
 mod specs;
 mod spelling;
@@ -84,6 +85,11 @@ tasks:
                        and dialog, drawn off screen. Needs a graphics card.
                        The program's icons are drawn into website/assets/icons
                        as SVG files too.
+  screenshots --compare BEFORE AFTER OUT
+                       Say which screenshots changed between two folders of
+                       them, drawn on one machine, writing each that changed,
+                       before, after, and with its change in red, and a
+                       summary.md into OUT (B32).
   specs                Check that every spec is defined once, in the file of
                        its prefix, and that every spec number cited resolves
                        (B14).
@@ -113,6 +119,9 @@ fn main() -> ExitCode {
         ["release"] => release::run(),
         ["sbom"] => sbom::run(),
         ["screenshots"] => screenshots::run(),
+        ["screenshots", "--compare", before, after, out] => {
+            screenshot_diff::run(before.as_ref(), after.as_ref(), out.as_ref())
+        }
         ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),
         ["spelling", "--staged"] => spelling::run(true),

@@ -232,12 +232,18 @@ fn allowed(expression: &str) -> Result<bool, String> {
     Ok(result)
 }
 
+/// The expression's tokens. Some crates write the operators in lower case,
+/// such as `MIT or Apache-2.0`, which SPDX does not allow but which can
+/// only mean the same; no license is named `or`, `and`, or `with`.
 fn tokenize(expression: &str) -> Vec<String> {
     expression
         .replace('(', " ( ")
         .replace(')', " ) ")
         .split_whitespace()
-        .map(str::to_owned)
+        .map(|token| match token.to_ascii_uppercase().as_str() {
+            operator @ ("OR" | "AND" | "WITH") => operator.to_owned(),
+            _ => token.to_owned(),
+        })
         .collect()
 }
 
@@ -306,6 +312,9 @@ mod tests {
         assert_eq!(allowed("MIT/Apache-2.0"), Ok(true));
         assert_eq!(allowed("(MIT OR Apache-2.0) AND Unicode-3.0"), Ok(true));
         assert_eq!(allowed("Apache-2.0 WITH LLVM-exception"), Ok(true));
+        // Operators in lower case, which some crates write.
+        assert_eq!(allowed("MIT or Apache-2.0"), Ok(true));
+        assert_eq!(allowed("MIT and GPL-2.0"), Ok(false));
     }
 
     #[test]

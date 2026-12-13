@@ -15,5 +15,11 @@ workspace = true
 rayon = "1.12"
 
 [dev-dependencies]
+gungraun = "0.20.1"
 # The decoder Brick used before, to check this one against.
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+
+# B31: instruction counts of the capture work (R15), measured with Valgrind.
+[[bench]]
+name = "capture"
+harness = false

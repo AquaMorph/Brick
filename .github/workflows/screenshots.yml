@@ -1,0 +1,122 @@
+name: Screenshots
+
+# B32: draws the website's screenshots from the commit a change is made on
+# and from the change, on one runner, and says which changed. Not one of the
+# checks the default branch requires, since most changes to the program's
+# look are meant.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - crates/**
+      - Cargo.lock
+      - rust-toolchain.toml
+      - xtask/src/screenshot_diff.rs
+      - .github/workflows/screenshots.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Mesa's software Vulkan driver, lavapipe, draws them.
+  WGPU_BACKEND: vulkan
+
+jobs:
+  compare:
+    name: Compare
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # B19: the sound effects built into the program are in Git LFS.
+          lfs: true
+          # The commit before, when there is no other to compare with.
+          fetch-depth: 2
+      - name: Find the commit to compare with
+        id: base
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=${PULL_REQUEST_BASE:-$BEFORE}
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base=$(git rev-parse HEAD~1)
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+      - name: Install lavapipe
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install --yes mesa-vulkan-drivers
+      - run: rustup toolchain install
+      - name: Install the toolchain the commit before pins
+        working-directory: base
+        run: rustup toolchain install
+      # Each commit builds into a folder of its own: cargo names a workspace
+      # crate's build after its path within the workspace and takes it to be
+      # up to date by its files' times, so in one folder the change could be
+      # handed the commit before's build. Both folders are cached.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            base
+      # The screenshots example is run directly, the same way for both
+      # commits, rather than through either's xtask.
+      - name: Draw the screenshots of the commit before
+        working-directory: base
+        run: |
+          cargo run --locked --package brick --example screenshots --features screenshots -- \
+            "$RUNNER_TEMP/before/screenshots" "$RUNNER_TEMP/before/icons" "$RUNNER_TEMP/films"
+      - name: Draw the screenshots of the change
+        run: |
+          cargo run --locked --package brick --example screenshots --features screenshots -- \
+            "$RUNNER_TEMP/after/screenshots" "$RUNNER_TEMP/after/icons" "$RUNNER_TEMP/films"
+      - name: Compare them
+        run: |
+          cargo xtask screenshots --compare "$RUNNER_TEMP/before/screenshots" \
+            "$RUNNER_TEMP/after/screenshots" "$RUNNER_TEMP/changes"
+          {
+            echo "## Screenshots"
+            echo
+            cat "$RUNNER_TEMP/changes/summary.md"
+            echo
+            echo "## Icons"
+            echo
+            # diff exits 1 when the icons differ and 2 when it cannot read them.
+            status=0
+            icons=$(diff -rq "$RUNNER_TEMP/before/icons" "$RUNNER_TEMP/after/icons") || status=$?
+            case $status in
+              0) echo "No icon changed." ;;
+              1)
+                echo '```text'
+                echo "$icons"
+                echo '```'
+                ;;
+              *) echo "::error::the icons could not be compared"; exit 1 ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-changes
+          path: ${{ runner.temp }}/changes
+          retention-days: 30

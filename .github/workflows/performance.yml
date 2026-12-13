@@ -1,0 +1,111 @@
+name: Performance
+
+# B31: counts the instructions the capture work takes (R15), on the commit a
+# change is made on and on the change, and fails when one grows by more than
+# 5%. Not one of the checks the default branch requires, so a change that is
+# slower on purpose can still be merged.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - crates/brick-image/**
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/performance.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Both commits save their counts in one folder, to compare. Each builds
+  # into a folder of its own: cargo names a workspace crate's build after its
+  # path within the workspace and takes it to be up to date by its files'
+  # times, so in one folder the change could be handed the commit before's
+  # build.
+  GUNGRAUN_HOME: ${{ github.workspace }}/../gungraun
+
+jobs:
+  compare:
+    name: Compare
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commit before, when there is no other to compare with.
+          fetch-depth: 2
+      - name: Find the commit to compare with
+        id: base
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=${PULL_REQUEST_BASE:-$BEFORE}
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base=$(git rev-parse HEAD~1)
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+      - name: Install Valgrind
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install --yes valgrind
+      - run: rustup toolchain install
+      - name: Install the toolchain the commit before pins
+        working-directory: base
+        run: rustup toolchain install
+      # B24: gungraun-runner must be the version of the gungraun library each
+      # commit's benchmarks are built with, so each gets its own, built from
+      # its crates.io source.
+      - name: Install gungraun-runner
+        id: runner
+        run: |
+          version_of() {
+            sed -n '/^name = "gungraun"$/{n;s/^version = "\(.*\)"$/\1/p;}' "$1/Cargo.lock"
+          }
+          for tree in . base; do
+            version=$(version_of "$tree")
+            if [ -n "$version" ] && [ ! -x "$RUNNER_TEMP/gungraun-$version/bin/gungraun-runner" ]; then
+              cargo install gungraun-runner --version "$version" --locked --root "$RUNNER_TEMP/gungraun-$version"
+            fi
+            name=$([ "$tree" = . ] && echo after || echo before)
+            echo "$name=${version:+$RUNNER_TEMP/gungraun-$version/bin/gungraun-runner}" >> "$GITHUB_OUTPUT"
+          done
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            base
+      - name: Count the commit before's instructions
+        if: steps.runner.outputs.before != ''
+        working-directory: base
+        env:
+          GUNGRAUN_RUNNER: ${{ steps.runner.outputs.before }}
+          GUNGRAUN_SAVE_BASELINE: before
+        run: cargo bench --locked --package brick-image --bench capture
+      - name: Count the change's instructions and compare
+        env:
+          GUNGRAUN_RUNNER: ${{ steps.runner.outputs.after }}
+          BEFORE: ${{ steps.runner.outputs.before }}
+        run: |
+          if [ -n "$BEFORE" ]; then
+            export GUNGRAUN_BASELINE=before
+          else
+            echo "::notice::the commit before has no benchmarks to compare with"
+          fi
+          cargo bench --locked --package brick-image --bench capture
