@@ -573,7 +573,15 @@ fn test_shots_record_their_camera_settings() {
     let conf = project
         .root()
         .join("0001_SCENE/0001_SHOT/tests/000001.conf");
-    assert!(fs::read_to_string(conf).unwrap().contains("[camera]"));
+    let saved = fs::read_to_string(&conf).unwrap();
+    assert!(saved.contains("[camera]"));
+    assert!(!saved.contains("lighting"));
+    // Extra metadata written by earlier builds must not hide the camera settings.
+    fs::write(
+        &conf,
+        format!("lighting = [[1, {{ intensity = 74.0, kelvin = 4000 }}]]\n{saved}"),
+    )
+    .unwrap();
 
     let root = project.root().to_owned();
     drop(project);
