@@ -1,0 +1,100 @@
+name: Review
+
+# B34: a pull request merges into the default branch only once a person has
+# reviewed it, which they mark with the `human reviewed` label, and only when
+# its title and description credit no AI assistant. Each outcome is a commit
+# status on the pull request's head, `Human reviewed` and `No AI
+# attribution`, both of which the default branch requires.
+#
+# The run takes this workflow from the default branch, not from the pull
+# request, so a pull request cannot change what it checks, and it never
+# checks out or runs the pull request's code. That is what makes the trigger
+# safe, and the statuses are posted on the head commit because the checks of
+# a run on this trigger belong to the default branch's commit.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# Runs for one pull request never overlap, so the statuses always come from
+# its latest event; a newer event replaces a run still waiting to start.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+      # To take the label off when new commits are pushed.
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACTION: ${{ github.event.action }}
+      PULL_REQUEST: ${{ github.event.pull_request.number }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      TITLE: ${{ github.event.pull_request.title }}
+      BODY: ${{ github.event.pull_request.body }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      LABEL: human reviewed
+      LC_ALL: C.UTF-8
+    steps:
+      # The same rule as the commit messages' (B11): no line credits an AI
+      # assistant, and no link points to one's site.
+      - name: Check the title and description credit no AI assistant
+        run: |
+          credit=$(printf '%s\n%s\n' "$TITLE" "$BODY" \
+            | grep -iE '(generated|written|created|made|authored|built)[[:space:]]+(with|by|using)|co-authored-by:|🤖' \
+            | grep -iE 'anthropic|claude|openai|chatgpt|codex|gpt-|copilot|gemini|cursor|windsurf|aider|codeium' || true)
+          links=$(printf '%s\n%s\n' "$TITLE" "$BODY" | grep -iE 'claude\.(com|ai)/(claude-)?code' || true)
+          found=$(printf '%s\n%s' "$credit" "$links" | sed '/^[[:space:]]*$/d')
+          if [ -n "$found" ]; then
+            echo "::error::pull requests are never credited to an AI assistant, remove:"
+            echo "$found"
+            state=failure
+            description="Remove the AI assistant credit from the description"
+          else
+            state=success
+            description="The title and description credit no AI assistant"
+          fi
+          gh api "repos/$GH_REPO/statuses/$HEAD" -f state="$state" \
+            -f context="No AI attribution" -f description="$description" -f target_url="$RUN" > /dev/null
+          [ "$state" = success ]
+
+      - name: Check a person reviewed the pull request
+        if: success() || failure()
+        run: |
+          labels=$(gh api "repos/$GH_REPO/issues/$PULL_REQUEST/labels" --jq '.[].name')
+          reviewed=false
+          if grep -qxF "$LABEL" <<< "$labels"; then
+            reviewed=true
+          fi
+          # New commits were not part of the review, so they need another.
+          if [ "$ACTION" = synchronize ] && [ "$reviewed" = true ]; then
+            gh api -X DELETE "repos/$GH_REPO/issues/$PULL_REQUEST/labels/$(jq -rn --arg l "$LABEL" '$l|@uri')" > /dev/null
+            reviewed=false
+            echo "::notice::new commits were pushed, so the $LABEL label was taken off"
+          fi
+          if [ "$reviewed" = true ]; then
+            state=success
+            description="A person reviewed it"
+          elif [ "$AUTHOR" = "dependabot[bot]" ] && [ "$ACTION" != unlabeled ]; then
+            # B26: the Dependabot workflow marks an update that qualifies to
+            # merge by itself, so nothing here may overwrite that. Any other
+            # update has no status until a person labels it.
+            echo "Dependabot's update waits for the Dependabot workflow or a person."
+            exit 0
+          else
+            state=pending
+            description="Waiting for a person to add the $LABEL label"
+          fi
+          gh api "repos/$GH_REPO/statuses/$HEAD" -f state="$state" \
+            -f context="Human reviewed" -f description="$description" -f target_url="$RUN" > /dev/null
+          echo "$description"
