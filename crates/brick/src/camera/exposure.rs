@@ -27,9 +27,14 @@ pub fn thirds(setting: Setting, value: &str) -> Option<i32> {
         | Setting::DriveMode
         | Setting::Focus
         | Setting::Zoom
+        | Setting::Hdr
+        | Setting::Tint
+        | Setting::FieldOfView
+        | Setting::ShowMode
         | Setting::Brightness
         | Setting::Contrast
         | Setting::Saturation
+        | Setting::Vibrance
         | Setting::Sharpness
         | Setting::FrameAveraging => {
             return None;
