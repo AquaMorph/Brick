@@ -1,7 +1,8 @@
 name: Dependabot
 
 # Dependabot only edits manifests and the lockfile, so the files generated from
-# the dependency tree are regenerated here and pushed back to its pull request.
+# the dependency tree are regenerated here and folded into its commit, which
+# is cut down to its subject so it reads like the rest of the history.
 on:
   pull_request:
 
@@ -34,17 +35,20 @@ jobs:
         with:
           ref: ${{ github.head_ref }}
           token: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
+          # The commit is amended, so its parent has to be there too.
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # The list of bundled third party components (R6).
       - run: cargo xtask licenses
-      - name: Commit the regenerated files
+      - name: Fold the regenerated files into the commit
         run: |
-          if git diff --quiet; then
-            echo "Nothing to regenerate."
+          subject=$(git log -1 --format=%s)
+          if git diff --quiet && [ "$(git log -1 --format=%B)" = "$subject" ]; then
+            echo "Nothing to change."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit --all --message "build(deps): regenerate the third party license list"
-          git push
+          git commit --all --amend --message "$subject"
+          git push --force-with-lease
