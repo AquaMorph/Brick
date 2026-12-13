@@ -14,11 +14,40 @@ permissions:
   contents: read
 
 jobs:
+  # Builds the updated dependencies, whose build scripts run here, with no
+  # token that can write, and hands on only the files it wrote (B24).
   regenerate:
     name: Regenerate files
     # Only a run Dependabot starts is given Dependabot secrets. A push by
-    # anyone else, this job's own included, already has its files to hand.
-    if: github.actor == 'dependabot[bot]'
+    # anyone else, the push job's own included, already has its files to
+    # hand. The actor alone can be spoofed, so the pull request must be one
+    # Dependabot opened too; zizmor flags the actor check all the same.
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' # zizmor: ignore[bot-conditions]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      # The list of bundled third party components (R6).
+      - run: cargo xtask licenses
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regenerated
+          path: crates/brick/third_party_licenses.tsv
+          if-no-files-found: error
+          retention-days: 1
+
+  # Folds the regenerated files into Dependabot's commit on a runner that has
+  # run none of the dependencies' code, so nothing they did can reach the
+  # push token (B24).
+  push:
+    name: Fold into the commit
+    needs: regenerate
     runs-on: ubuntu-latest
     steps:
       # A push made with GITHUB_TOKEN does not start CI on the new commit, so
@@ -31,19 +60,21 @@ jobs:
             echo "::error::Add a DEPENDABOT_PUSH_TOKEN Dependabot secret: a fine-grained token with read and write access to this repository's contents."
             exit 1
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref }}
-          token: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
           # The commit is amended, so its parent has to be there too.
           fetch-depth: 2
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          save-if: false
-      # The list of bundled third party components (R6).
-      - run: cargo xtask licenses
+          name: regenerated
+          path: crates/brick
       - name: Fold the regenerated files into the commit
+        env:
+          TOKEN: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           subject=$(git log -1 --format=%s)
           if git diff --quiet && [ "$(git log -1 --format=%B)" = "$subject" ]; then
@@ -53,4 +84,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --all --amend --message "$subject"
-          git push --force-with-lease
+          # The token is given to this one push, through the environment, and
+          # the push replaces only the commit this run was started for.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push --force-with-lease="refs/heads/$BRANCH:$HEAD" origin "HEAD:refs/heads/$BRANCH"

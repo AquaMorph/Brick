@@ -69,7 +69,7 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 ## Checks
 
-`cargo xtask check` runs the checks CI runs (B15). Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
+`cargo xtask check` runs the checks CI runs (B15). It checks the workflows too when [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) are installed, for example with `brew install actionlint zizmor` (B24). Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
 
 ## Fuzzing
 

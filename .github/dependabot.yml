@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # B24: a release is taken only once it has been out a week, so one
+    # published by a compromised account is likely pulled first. Security
+    # updates are not held back.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
       include: scope
@@ -15,6 +20,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # B24: a release is taken only once it has been out a week, so one
+    # published by a compromised account is likely pulled first. Security
+    # updates are not held back.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: build
       include: scope
@@ -34,6 +44,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # B24: a release is taken only once it has been out a week, so one
+    # published by a compromised account is likely pulled first. Security
+    # updates are not held back.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: build
       include: scope

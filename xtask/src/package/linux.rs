@@ -487,13 +487,14 @@ fn appimage(build: &Build) -> Result<PathBuf, String> {
         .dist
         .join(format!("Brick-{}-{arch}.AppImage", build.version));
     eprintln!("writing {}", package.display());
-    run_command(
-        Command::new("appimagetool")
-            .env("ARCH", arch)
-            .env("VERSION", &build.version)
-            .arg(&appdir)
-            .arg(&package),
-    )?;
+    let mut command = Command::new("appimagetool");
+    command.env("ARCH", arch).env("VERSION", &build.version);
+    // The runtime at the front of the AppImage. Without it appimagetool
+    // downloads its latest build; CI pins one and checks it (B24).
+    if let Some(runtime) = std::env::var_os("BRICK_APPIMAGE_RUNTIME") {
+        command.arg("--runtime-file").arg(runtime);
+    }
+    run_command(command.arg(&appdir).arg(&package))?;
     Ok(package)
 }
 

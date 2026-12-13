@@ -1,0 +1,6 @@
+# zizmor's configuration (B24).
+rules:
+  # GitHub's self-repository syntax for local actions and workflows (`$/`)
+  # is not read by actionlint yet, which fails on it.
+  self-repository:
+    disable: true

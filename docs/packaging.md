@@ -8,7 +8,7 @@ Builds the installers for the platform it runs on into `dist/` (B5, B6, B7). All
 
 ## Linux
 
-The Linux installers are `brick_<version>_<arch>.deb`, `brick-<version>-1.<arch>.rpm`, `Brick-<version>-<arch>.AppImage`, and `Brick-<version>-<arch>.flatpak`. Building them needs `dpkg-deb` and `dpkg-shlibdeps` (the `dpkg-dev` package), `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), `readelf`, [appimagetool](https://github.com/AppImage/appimagetool), and `flatpak` on the `PATH`. Name formats to build only some of them, for example `cargo xtask package deb appimage`.
+The Linux installers are `brick_<version>_<arch>.deb`, `brick-<version>-1.<arch>.rpm`, `Brick-<version>-<arch>.AppImage`, and `Brick-<version>-<arch>.flatpak`. Building them needs `dpkg-deb` and `dpkg-shlibdeps` (the `dpkg-dev` package), `rpmbuild` (the `rpm` package on Debian and Ubuntu, `rpm-build` on Fedora), `readelf`, [appimagetool](https://github.com/AppImage/appimagetool), and `flatpak` on the `PATH`. appimagetool downloads the latest AppImage runtime unless `BRICK_APPIMAGE_RUNTIME` names a runtime file to use instead, as CI does with a pinned one (B24). Name formats to build only some of them, for example `cargo xtask package deb appimage`.
 
 The Flatpak is put together from the same release build as the other packages rather than built from source, so it needs only the Freedesktop runtime it runs on, not its SDK or flatpak-builder:
 

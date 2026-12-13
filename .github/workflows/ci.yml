@@ -37,8 +37,9 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
@@ -50,13 +51,14 @@ jobs:
     name: License check (R6)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo xtask licenses --check
@@ -68,13 +70,14 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           fetch-depth: 0
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the new commits
@@ -89,6 +92,37 @@ jobs:
           fi
           cargo xtask commit-msg --range "$BASE..$HEAD"
 
+  # B24: the workflows are checked for mistakes with actionlint, and for
+  # security problems with zizmor, which also reads GitHub for actions with
+  # known flaws and pins that name no release.
+  workflows:
+    name: Workflows (B24)
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: zizmor@1.33.1
+      - name: Install actionlint
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --retry 5 --retry-all-errors --output "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: actionlint
+      - run: zizmor --format github .github
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # B3: build and test on every supported platform, with and without the
   # Canon EDSDK. The SDK comes from a private repository (R10), so the EDSDK
   # builds fall back to building without it where its token is not
@@ -102,13 +136,14 @@ jobs:
         edsdk: [false, true]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: edsdk-${{ matrix.edsdk }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -124,8 +159,9 @@ jobs:
     name: Minimum supported Rust version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
@@ -135,7 +171,7 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --locked
@@ -146,17 +182,18 @@ jobs:
     name: Fuzz
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install nightly --profile minimal
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-fuzz
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -166,7 +203,7 @@ jobs:
       # Each run starts from every input the runs before it found, not only
       # the seeds, so the fuzzing reaches further over time. A run saves what
       # it found under a key of its own; the next restores the newest.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/brick-script/fuzz/corpus
@@ -174,7 +211,7 @@ jobs:
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
       - run: cargo xtask fuzz --seconds 30
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: fuzz-failures
@@ -192,14 +229,22 @@ jobs:
     env:
       # appimagetool is itself an AppImage, and runners have no FUSE.
       APPIMAGE_EXTRACT_AND_RUN: 1
+      APPIMAGETOOL_VERSION: "1.9.1"
+      APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+      APPIMAGE_RUNTIME_VERSION: "20251108"
+      APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      # B24: the packages of a release are built without a cache, which
+      # another run could have written.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: inputs.tag == ''
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
@@ -224,9 +269,17 @@ jobs:
           done
           flatpak info --user org.freedesktop.Platform//25.08 > /dev/null
           mkdir -p "$RUNNER_TEMP/bin"
+          # B24: appimagetool, and the runtime it puts at the front of the
+          # AppImage, are pinned to a release and checked against their
+          # SHA-256, rather than whatever their latest build is.
           curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/bin/appimagetool" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/bin/appimagetool" | sha256sum --check --strict
           chmod +x "$RUNNER_TEMP/bin/appimagetool"
+          curl --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/appimage-runtime" \
+            "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-x86_64"
+          echo "$APPIMAGE_RUNTIME_SHA256  $RUNNER_TEMP/appimage-runtime" | sha256sum --check --strict
+          echo "BRICK_APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: cargo xtask package
       - name: Check the packages
@@ -243,10 +296,13 @@ jobs:
       - name: Check the packages bundle the EDSDK
         if: steps.edsdk.outputs.installed == 'true'
         run: |
-          dpkg-deb --contents dist/*.deb | grep -q '/usr/lib/brick/libEDSDK.so$'
-          rpm -qlp dist/*.rpm | grep -qx /usr/lib/brick/libEDSDK.so
+          # Read whole, since grep -q can stop reading before a pipe ends.
+          deb=$(dpkg-deb --contents dist/*.deb)
+          rpm=$(rpm -qlp dist/*.rpm)
+          grep -q '/usr/lib/brick/libEDSDK.so$' <<< "$deb"
+          grep -qx /usr/lib/brick/libEDSDK.so <<< "$rpm"
           flatpak info --show-location com.aquamorph.brick | xargs -I{} test -f {}/files/lib/brick/libEDSDK.so
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brick-linux
           path: |
@@ -260,13 +316,17 @@ jobs:
     name: Package (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      # B24: the packages of a release are built without a cache, which
+      # another run could have written.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: inputs.tag == ''
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
@@ -297,7 +357,7 @@ jobs:
           $uninstall = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
           if ($uninstall.ExitCode -ne 0) { exit 1 }
           if (Test-Path $program) { throw "$program was not uninstalled" }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brick-windows
           path: dist/*.msi
@@ -307,13 +367,17 @@ jobs:
     name: Package (macOS)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      # B24: the packages of a release are built without a cache, which
+      # another run could have written.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: inputs.tag == ''
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # B9: pushes and releases always bundle the EDSDK.
@@ -340,9 +404,40 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           if [ "$EDSDK" = true ]; then
             test -f "$app/Contents/Frameworks/EDSDK.framework/Versions/A/EDSDK"
-            otool -L "$app/Contents/MacOS/brick" | grep -q '@rpath/EDSDK.framework'
+            libraries=$(otool -L "$app/Contents/MacOS/brick")
+            grep -q '@rpath/EDSDK.framework' <<< "$libraries"
           fi
-      - uses: actions/upload-artifact@v7
+      # B18: the install script a release holds, run as the README tells
+      # users to, against this disk image and its checksum in place of a
+      # release's.
+      - name: Install with the install script
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          release="$RUNNER_TEMP/release"
+          mkdir -p "$release"
+          cp dist/*.dmg "$release/"
+          (cd "$release" && shasum -a 256 -- *.dmg > SHA256SUMS)
+          sed "s/@VERSION@/$version/" crates/brick/macos/install.sh > "$RUNNER_TEMP/install.sh"
+          BRICK_RELEASE_URL="file://$release" sh "$RUNNER_TEMP/install.sh"
+          # The script installs in ~/Applications when it cannot write to
+          # /Applications.
+          app=/Applications/Brick.app
+          [ -d "$app" ] || app="$HOME/Applications/Brick.app"
+          test -x "$app/Contents/MacOS/brick"
+          codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          # A disk image that does not match its checksum is refused.
+          printf '%064d  %s\n' 0 "$(basename "$release"/*.dmg)" > "$release/SHA256SUMS"
+          if BRICK_RELEASE_URL="file://$release" sh "$RUNNER_TEMP/install.sh" 2> "$RUNNER_TEMP/refused.txt"; then
+            echo "::error::the install script installed a disk image that does not match its checksum"
+            exit 1
+          fi
+          grep -q "does not match the release's checksum" "$RUNNER_TEMP/refused.txt" || {
+            cat "$RUNNER_TEMP/refused.txt"
+            echo "::error::the install script failed, but not on the checksum"
+            exit 1
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brick-macos
           path: dist/*.dmg
@@ -358,6 +453,7 @@ jobs:
     needs:
       - fmt
       - licenses
+      - workflows
       - commit-messages
       - test
       - msrv

@@ -1,15 +1,26 @@
 //! Runs the checks CI runs (B3, B15), so a change can be checked before it
 //! is committed: formatting, clippy and the tests with warnings as errors,
 //! the license check (R6), the lints for the other platforms, and the
-//! minimum supported Rust version when that toolchain is installed.
+//! minimum supported Rust version when that toolchain is installed, and the
+//! workflow checks (B24) when actionlint and zizmor are installed.
 
 use std::process::Command;
 
-/// One check: what it is called and the cargo arguments that run it.
+/// One check: what it is called and the cargo arguments that run it, or
+/// the program that does when it is not cargo.
 struct Step {
     name: &'static str,
     toolchain: Option<String>,
+    program: Option<&'static str>,
     args: Vec<&'static str>,
+}
+
+/// Whether `program` can be run.
+fn found(program: &str) -> bool {
+    Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// The `rust-version` of the workspace, read from its `Cargo.toml`.
@@ -36,11 +47,13 @@ pub fn run() -> Result<(), String> {
         Step {
             name: "format",
             toolchain: None,
+            program: None,
             args: vec!["fmt", "--all", "--check"],
         },
         Step {
             name: "clippy",
             toolchain: None,
+            program: None,
             // With the screenshots' feature, so they keep building (B22).
             args: vec![
                 "clippy",
@@ -54,16 +67,19 @@ pub fn run() -> Result<(), String> {
         Step {
             name: "tests",
             toolchain: None,
+            program: None,
             args: vec!["test", "--workspace", "--locked"],
         },
         Step {
             name: "licenses (R6)",
             toolchain: None,
+            program: None,
             args: vec!["xtask", "licenses", "--check"],
         },
         Step {
             name: "other platforms",
             toolchain: None,
+            program: None,
             args: vec!["xtask", "cross"],
         },
     ];
@@ -71,6 +87,7 @@ pub fn run() -> Result<(), String> {
         Some(version) if installed(&version) => steps.push(Step {
             name: "minimum supported Rust version",
             toolchain: Some(version),
+            program: None,
             args: vec!["check", "--workspace", "--all-targets", "--locked"],
         }),
         Some(version) => eprintln!(
@@ -79,24 +96,40 @@ pub fn run() -> Result<(), String> {
         ),
         None => return Err("Cargo.toml has no rust-version".into()),
     }
+    for (name, program, args) in [
+        ("workflows (actionlint)", "actionlint", vec![]),
+        ("workflows (zizmor)", "zizmor", vec!["--offline", ".github"]),
+    ] {
+        if found(program) {
+            steps.push(Step {
+                name,
+                toolchain: None,
+                program: Some(program),
+                args,
+            });
+        } else {
+            eprintln!("skipping {name}: install {program} to run it (B24)");
+        }
+    }
 
     let mut failed = Vec::new();
     for step in steps {
         eprintln!("checking {}", step.name);
-        let mut command = match &step.toolchain {
-            Some(toolchain) => {
+        let mut command = match (&step.toolchain, step.program) {
+            (_, Some(program)) => Command::new(program),
+            (Some(toolchain), None) => {
                 let mut command = Command::new("rustup");
                 command.args(["run", toolchain, "cargo"]);
                 command
             }
-            None => Command::new(&cargo),
+            (None, None) => Command::new(&cargo),
         };
         let status = command
             .args(&step.args)
             .env("RUSTFLAGS", "-D warnings")
             .current_dir(&root)
             .status()
-            .map_err(|error| format!("cannot run cargo: {error}"))?;
+            .map_err(|error| format!("cannot run {}: {error}", step.name))?;
         if !status.success() {
             failed.push(step.name);
         }

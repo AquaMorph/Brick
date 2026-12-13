@@ -47,9 +47,10 @@ runs:
         fi
 
     # Only the LFS pointers, which say which archive version is there.
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       if: steps.key.outputs.present == 'true'
       with:
+        persist-credentials: false
         repository: ${{ inputs.repository }}
         token: ${{ inputs.token }}
         path: edsdk-restricted
@@ -62,6 +63,8 @@ runs:
       if: steps.key.outputs.present == 'true'
       shell: bash
       working-directory: edsdk-restricted
+      env:
+        REPOSITORY: ${{ inputs.repository }}
       run: |
         case "$RUNNER_OS" in
           Linux) pattern='EDSDK_v*_Linux.zip' ;;
@@ -72,7 +75,7 @@ runs:
         shopt -s nullglob
         matches=($pattern)
         if [ "${#matches[@]}" -ne 1 ]; then
-          echo "::error::expected one $pattern in ${{ inputs.repository }}, found ${#matches[@]}"
+          echo "::error::expected one $pattern in $REPOSITORY, found ${#matches[@]}"
           exit 1
         fi
         oid=$(sed -n 's/^oid sha256://p' "${matches[0]}")
@@ -83,7 +86,7 @@ runs:
         echo "name=${matches[0]}" >> "$GITHUB_OUTPUT"
         echo "oid=$oid" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache/restore@v6
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
       if: steps.key.outputs.present == 'true'
       with:
@@ -96,9 +99,18 @@ runs:
       working-directory: edsdk-restricted
       env:
         ARCHIVE: ${{ steps.archive.outputs.name }}
-      run: git lfs pull --include="$ARCHIVE"
+        TOKEN: ${{ inputs.token }}
+      # B24: the token is given to this one fetch, through the environment,
+      # rather than left in the clone for the build to read.
+      run: |
+        auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+        echo "::add-mask::$auth"
+        GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+          git lfs pull --include="$ARCHIVE"
 
-    - uses: actions/cache/save@v6
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: steps.key.outputs.present == 'true' && steps.cache.outputs.cache-hit != 'true'
       with:
         path: edsdk-restricted/${{ steps.archive.outputs.name }}
@@ -109,6 +121,13 @@ runs:
       shell: bash
       env:
         ARCHIVE: edsdk-restricted/${{ steps.archive.outputs.name }}
+        OID: ${{ steps.archive.outputs.oid }}
       run: |
+        # B24: a cached archive must be the one Git LFS names.
+        actual=$(sha256sum "$ARCHIVE" 2>/dev/null || shasum -a 256 "$ARCHIVE")
+        if [ "${actual%% *}" != "$OID" ]; then
+          echo "::error::$ARCHIVE does not match its Git LFS object $OID"
+          exit 1
+        fi
         cargo xtask edsdk "$ARCHIVE"
         cat edsdk/*/VERSION
