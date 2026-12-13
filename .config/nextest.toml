@@ -1,0 +1,27 @@
+# cargo-nextest's configuration (B29). Each test runs in a process of its
+# own, so tests run side by side across every test binary at once.
+
+# The capture timing tests (R15) each keep every core busy, so they take
+# turns rather than hold each other up, as they do within one binary.
+[test-groups]
+capture-timing = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "package(brick) & test(/_are_ready_in_time$/)"
+test-group = "capture-timing"
+
+[profile.default]
+# A test still running after a minute is reported as slow, and one that
+# hangs is stopped after five, rather than holding the run until CI gives
+# up on it.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+# A test that fails and then passes is reported as flaky, in the run's
+# summary and its JUnit report, rather than failing the run.
+retries = 2
+
+[profile.ci.junit]
+path = "junit.xml"

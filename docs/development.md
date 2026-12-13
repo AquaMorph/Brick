@@ -69,7 +69,7 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 ## Checks
 
-`cargo xtask check` runs the checks CI runs (B15). It checks the dependencies too when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed (B25), and the workflows when [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) are installed (B24), for example with `brew install cargo-deny actionlint zizmor`. Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
+`cargo xtask check` runs the checks CI runs (B15). CI runs the tests with [cargo-nextest](https://nexte.st) (B29), and so does `cargo xtask check` when it is installed: `cargo install cargo-nextest --locked`, or `brew install cargo-nextest`. It checks the dependencies too when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed (B25), and the workflows when [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) are installed (B24), for example with `brew install cargo-deny actionlint zizmor`. Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
 
 ## Fuzzing
 

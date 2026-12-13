@@ -1,5 +1,6 @@
 //! Runs the checks CI runs (B3, B15), so a change can be checked before it
-//! is committed: formatting, clippy and the tests with warnings as errors,
+//! is committed: formatting, clippy and the tests with warnings as errors
+//! (with cargo-nextest when it is installed, B29),
 //! the license check (R6), the lints for the other platforms, and the
 //! minimum supported Rust version when that toolchain is installed, the
 //! dependency check (B25) when cargo-deny is installed, and the workflow
@@ -66,12 +67,6 @@ pub fn run() -> Result<(), String> {
             ],
         },
         Step {
-            name: "tests",
-            toolchain: None,
-            program: None,
-            args: vec!["test", "--workspace", "--locked"],
-        },
-        Step {
             name: "licenses (R6)",
             toolchain: None,
             program: None,
@@ -84,6 +79,32 @@ pub fn run() -> Result<(), String> {
             args: vec!["xtask", "cross"],
         },
     ];
+    // The tests run with cargo-nextest as in CI (B29) when it is installed,
+    // and the documentation's examples, which it does not run, with cargo.
+    if found("cargo-nextest") {
+        steps.push(Step {
+            name: "tests",
+            toolchain: None,
+            program: None,
+            args: vec!["nextest", "run", "--workspace", "--locked"],
+        });
+        steps.push(Step {
+            name: "documentation examples",
+            toolchain: None,
+            program: None,
+            args: vec!["test", "--workspace", "--locked", "--doc"],
+        });
+    } else {
+        eprintln!(
+            "running the tests with cargo test: install cargo-nextest to run them as CI does (B29)"
+        );
+        steps.push(Step {
+            name: "tests",
+            toolchain: None,
+            program: None,
+            args: vec!["test", "--workspace", "--locked"],
+        });
+    }
     match msrv(&root) {
         Some(version) if installed(&version) => steps.push(Step {
             name: "minimum supported Rust version",

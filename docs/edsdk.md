@@ -91,7 +91,7 @@ To check the SDK against a real camera, plug in a Canon camera, turn it on, and 
 BRICK_EDSDK_CAMERA_TEST=1 cargo test -p brick-edsdk --test camera
 ```
 
-It reads the camera's settings, streams live view, and takes a picture, and fails on a build made without the SDK. Set `BRICK_EDSDK_TEST_OUT` to a directory to keep the captured files.
+It reads the camera's settings, streams live view, and takes a picture, and fails on a build made without the SDK. Set `BRICK_EDSDK_TEST_OUT` to a directory to keep the captured files. cargo-nextest lists it as an ignored test (B29), so with nextest run it as one: `BRICK_EDSDK_CAMERA_TEST=1 cargo nextest run -p brick-edsdk --test camera --run-ignored only`.
 
 ## Continuous integration
 

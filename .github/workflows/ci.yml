@@ -35,9 +35,12 @@ env:
   # Line tables keep backtraces readable and halve what the cache holds.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
+# Every job has a time limit near twice what it takes from a cold cache, so
+# a hang fails in minutes rather than holding a runner for six hours (B29).
 jobs:
   fmt:
     name: Format
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +54,7 @@ jobs:
 
   licenses:
     name: License check (R6)
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +72,7 @@ jobs:
   # yanked, or come from anywhere but crates.io.
   dependencies:
     name: Dependencies (B25)
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,6 +89,7 @@ jobs:
   commit-messages:
     name: Commit messages (B11)
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,6 +119,7 @@ jobs:
   # known flaws and pins that name no release.
   workflows:
     name: Workflows (B24)
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     env:
       ACTIONLINT_VERSION: 1.7.12
@@ -149,6 +156,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         edsdk: [false, true]
+    timeout-minutes: 60
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,6 +164,17 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
+      # B29: on Windows the build goes to a Dev Drive mounted where cargo
+      # builds, a ReFS volume that Defender trusts and does not scan, which
+      # builds far faster than the runner's own disk.
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        if: runner.os == 'Windows'
+        with:
+          drive-path: ${{ runner.temp }}/dev-drive.vhdx
+          drive-size: 30GB
+          drive-type: Dynamic
+          mount-path: ${{ github.workspace }}/target
+          trusted-dev-drive: true
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -167,10 +186,49 @@ jobs:
           token: ${{ secrets.EDSDK_TOKEN }}
       # B22: with the screenshots' feature, so they keep building.
       - run: cargo clippy --workspace --all-targets --features brick/screenshots --locked
-      - run: cargo test --workspace --locked
+      # B29: the tests run with cargo-nextest, and the documentation's
+      # examples, which it does not run, with cargo.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run --workspace --locked --profile ci
+      - run: cargo test --workspace --locked --doc
+      - name: Report failed and flaky tests
+        if: always()
+        shell: python
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+
+          path = os.path.join("target", "nextest", "ci", "junit.xml")
+          if not os.path.exists(path):
+              raise SystemExit(0)
+          failed, flaky = [], []
+          for case in ET.parse(path).iter("testcase"):
+              name = f"{case.get('classname')} {case.get('name')}"
+              if case.find("failure") is not None or case.find("error") is not None:
+                  failed.append(name)
+              elif case.find("flakyFailure") is not None or case.find("flakyError") is not None:
+                  flaky.append(name)
+          for name in flaky:
+              print(f"::warning title=Flaky test::{name} failed before it passed")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              for title, names in (("Failed tests", failed), ("Flaky tests", flaky)):
+                  if names:
+                      summary.write(f"### {title}\n\n")
+                      summary.writelines(f"- `{name}`\n" for name in names)
+                      summary.write("\n")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: junit-${{ matrix.os }}${{ matrix.edsdk && '-edsdk' || '' }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
   msrv:
     name: Minimum supported Rust version
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,6 +251,7 @@ jobs:
   # so a change that lets a file panic, hang, or run out of memory fails CI.
   fuzz:
     name: Fuzz
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -237,6 +296,7 @@ jobs:
   # on distributions with an older C library.
   package-linux:
     name: Package (Linux)
+    timeout-minutes: 60
     runs-on: ubuntu-22.04
     env:
       # appimagetool is itself an AppImage, and runners have no FUSE.
@@ -334,6 +394,7 @@ jobs:
   # B7: build the Windows installer, then install and uninstall it.
   package-windows:
     name: Package (Windows)
+    timeout-minutes: 60
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -341,6 +402,17 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
+      # B29: on Windows the build goes to a Dev Drive mounted where cargo
+      # builds, a ReFS volume that Defender trusts and does not scan, which
+      # builds far faster than the runner's own disk.
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        if: runner.os == 'Windows'
+        with:
+          drive-path: ${{ runner.temp }}/dev-drive.vhdx
+          drive-size: 30GB
+          drive-type: Dynamic
+          mount-path: ${{ github.workspace }}/target
+          trusted-dev-drive: true
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
       # another run could have written.
@@ -388,6 +460,7 @@ jobs:
   # B5: build the macOS disk image, signed ad hoc, then check the app in it.
   package-macos:
     name: Package (macOS)
+    timeout-minutes: 60
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -526,6 +599,7 @@ jobs:
       - package-linux
       - package-windows
       - package-macos
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Check every job passed

@@ -15,6 +15,16 @@ use std::time::{Duration, Instant};
 use brick_edsdk::{Camera, LensDrive, Property, Step};
 
 fn main() {
+    // cargo-nextest (B29) lists a test binary's tests as libtest does. This
+    // one is listed as ignored, so it is only run when ignored tests are
+    // asked for, and then still only with a camera asked for below.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--list") {
+        if args.iter().any(|arg| arg == "--ignored") {
+            println!("camera: test");
+        }
+        return;
+    }
     if std::env::var_os("BRICK_EDSDK_CAMERA_TEST").is_none() {
         println!("skipped: set BRICK_EDSDK_CAMERA_TEST=1 with a Canon camera connected");
         return;
