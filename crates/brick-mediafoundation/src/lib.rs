@@ -2,8 +2,9 @@
 //! API (C2).
 //!
 //! This crate holds all of the unsafe code needed to talk to Media Foundation
-//! (R4). The rest of Brick only sees the safe API: [`devices`] and
-//! [`Device`], and [`video::VideoReader`] for reference videos.
+//! (R4). The rest of Brick only sees the safe API: [`devices`],
+//! [`Device`] and its [`ExtensionUnit`]s, and [`video::VideoReader`] for
+//! reference videos.
 //!
 //! Almost every Media Foundation call is `unsafe` in the Rust bindings only
 //! because the bindings cannot check COM's rules for themselves. The
@@ -20,6 +21,8 @@
 //!   `CoTaskMemFree`, as its documentation requires, and only once.
 //! - Media buffers are only read between their `Lock` and `Unlock` calls,
 //!   and only within the bounds the lock reports.
+//! - Kernel streaming property requests are given buffers exactly as long
+//!   as the lengths passed with them.
 
 #![cfg(target_os = "windows")]
 
@@ -31,13 +34,23 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_DEVICE_NOT_CONNECTED, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{
+    E_ACCESSDENIED, ERROR_DEVICE_NOT_CONNECTED, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA,
+    RPC_E_CHANGED_MODE,
+};
 use windows::Win32::Media::DirectShow::{
     CameraControl_Exposure, CameraControl_Flags_Auto, CameraControl_Flags_Manual,
     CameraControl_Focus, CameraControl_Zoom, IAMCameraControl, IAMVideoProcAmp,
-    VideoProcAmp_Brightness, VideoProcAmp_Contrast, VideoProcAmp_Flags_Auto,
-    VideoProcAmp_Flags_Manual, VideoProcAmp_Gain, VideoProcAmp_Saturation, VideoProcAmp_Sharpness,
-    VideoProcAmp_WhiteBalance,
+    VideoProcAmp_BacklightCompensation, VideoProcAmp_Brightness, VideoProcAmp_Contrast,
+    VideoProcAmp_Flags_Auto, VideoProcAmp_Flags_Manual, VideoProcAmp_Gain, VideoProcAmp_Saturation,
+    VideoProcAmp_Sharpness, VideoProcAmp_WhiteBalance,
+};
+use windows::Win32::Media::KernelStreaming::{
+    IKsControl, IKsTopologyInfo, KSIDENTIFIER, KSNODETYPE_DEV_SPECIFIC, KSP_NODE,
+    KSPROPERTY_DESCRIPTION, KSPROPERTY_MEMBER_FLAG_DEFAULT, KSPROPERTY_MEMBER_RANGES,
+    KSPROPERTY_MEMBER_STEPPEDRANGES, KSPROPERTY_MEMBER_VALUES, KSPROPERTY_MEMBERSHEADER,
+    KSPROPERTY_TYPE_BASICSUPPORT, KSPROPERTY_TYPE_DEFAULTVALUES, KSPROPERTY_TYPE_GET,
+    KSPROPERTY_TYPE_SET, KSPROPERTY_TYPE_TOPOLOGY,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer2, IMFActivate, IMFAttributes, IMFMediaBuffer, IMFMediaSource, IMFMediaType,
@@ -241,6 +254,7 @@ pub enum Control {
     Contrast,
     Saturation,
     Sharpness,
+    BacklightCompensation,
 }
 
 /// The values a control accepts.
@@ -595,7 +609,10 @@ impl Device {
             | Control::Brightness
             | Control::Contrast
             | Control::Saturation
-            | Control::Sharpness => (VideoProcAmp_Flags_Auto.0, VideoProcAmp_Flags_Manual.0),
+            | Control::Sharpness
+            | Control::BacklightCompensation => {
+                (VideoProcAmp_Flags_Auto.0, VideoProcAmp_Flags_Manual.0)
+            }
         }
     }
 
@@ -624,8 +641,251 @@ impl Device {
             Control::Contrast => amplifier(VideoProcAmp_Contrast.0),
             Control::Saturation => amplifier(VideoProcAmp_Saturation.0),
             Control::Sharpness => amplifier(VideoProcAmp_Sharpness.0),
+            Control::BacklightCompensation => amplifier(VideoProcAmp_BacklightCompensation.0),
         }
     }
+
+    /// The webcam's USB Video Class extension unit whose GUID is `unit`, if
+    /// it has one, found among the device specific nodes of its topology
+    /// as the one that knows the length of any of the controls `probe`. Windows' USB
+    /// Video Class driver offers each such unit as a node, its controls as
+    /// properties of a set named by the unit's GUID.
+    pub fn extension_unit(&self, unit: u128, probe: &[u8]) -> Option<ExtensionUnit> {
+        APARTMENT.with(|_| ());
+        let unit = GUID::from_u128(unit);
+        let topology: IKsTopologyInfo = self.source.cast().ok()?;
+        // SAFETY: plain call on a valid interface.
+        let nodes = unsafe { topology.NumNodes() }.ok()?;
+        (0..nodes).find_map(|node| {
+            // SAFETY: the node is one of those the topology counted.
+            let kind = unsafe { topology.get_NodeType(node) }.ok()?;
+            if kind != KSNODETYPE_DEV_SPECIFIC {
+                return None;
+            }
+            let mut instance: *mut std::ffi::c_void = std::ptr::null_mut();
+            // SAFETY: the node is one the topology counted, the IID is that
+            // of `IKsControl`, and the out pointer points at a valid local.
+            unsafe { topology.CreateNodeInstance(node, &IKsControl::IID, &mut instance) }.ok()?;
+            if instance.is_null() {
+                return None;
+            }
+            // SAFETY: on success `instance` holds an `IKsControl` the call
+            // added a reference to, which is taken over here and released
+            // once, when it is dropped.
+            let control = unsafe { IKsControl::from_raw(instance) };
+            let found = ExtensionUnit {
+                control,
+                node,
+                unit,
+            };
+            probe
+                .iter()
+                .any(|selector| found.length(*selector).is_ok())
+                .then_some(found)
+        })
+    }
+}
+
+/// A USB Video Class extension unit of a webcam, through the kernel
+/// streaming properties Windows' USB Video Class driver offers for it.
+pub struct ExtensionUnit {
+    control: IKsControl,
+    node: u32,
+    unit: GUID,
+}
+
+// SAFETY: see `Mta`. `ExtensionUnit` is not `Sync`, so it is only ever used
+// from one thread at a time, and every request and its drop join the
+// multithreaded apartment first, on whichever thread they run.
+unsafe impl Send for ExtensionUnit {}
+
+impl Drop for ExtensionUnit {
+    fn drop(&mut self) {
+        // The interface is released after this, on this thread.
+        APARTMENT.with(|_| ());
+    }
+}
+
+/// The minimum, maximum, and step of an extension unit control, each as
+/// many bytes as its value, as the webcam sent them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionRange {
+    pub minimum: Vec<u8>,
+    pub maximum: Vec<u8>,
+    pub step: Vec<u8>,
+}
+
+impl ExtensionUnit {
+    /// How many bytes the value of control `selector` takes, as the USB
+    /// Video Class's `GET_LEN` request tells: Windows answers a request
+    /// for the value with no room for it with the room it needs.
+    pub fn length(&self, selector: u8) -> io::Result<u16> {
+        let mut returned = 0u32;
+        let result = self.request(selector, KSPROPERTY_TYPE_GET, &mut [], &mut returned);
+        match result {
+            Err(e)
+                if (e.code() == ERROR_MORE_DATA.to_hresult()
+                    || e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult())
+                    && returned > 0 =>
+            {
+                u16::try_from(returned).map_err(|_| io::Error::other("the value is too long"))
+            }
+            Err(e) => Err(error(e)),
+            Ok(()) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the camera gave no length for the control",
+            )),
+        }
+    }
+
+    /// The value of control `selector`, `length` bytes.
+    pub fn get(&self, selector: u8, length: u16) -> io::Result<Vec<u8>> {
+        let mut data = vec![0u8; usize::from(length)];
+        let mut returned = 0u32;
+        self.request(selector, KSPROPERTY_TYPE_GET, &mut data, &mut returned)
+            .map_err(error)?;
+        data.truncate(returned as usize);
+        Ok(data)
+    }
+
+    /// Sets control `selector` to `value`, as many bytes as its value takes.
+    pub fn set(&self, selector: u8, value: &[u8]) -> io::Result<()> {
+        let mut data = value.to_vec();
+        let mut returned = 0u32;
+        self.request(selector, KSPROPERTY_TYPE_SET, &mut data, &mut returned)
+            .map_err(error)
+    }
+
+    /// The values control `selector` takes, whose value is `length` bytes.
+    pub fn range(&self, selector: u8, length: u16) -> io::Result<ExtensionRange> {
+        let description = self.description(selector, KSPROPERTY_TYPE_BASICSUPPORT)?;
+        let [step, minimum, maximum] =
+            members(&description, usize::from(length), Members::Ranges).ok_or_else(unreadable)?;
+        Ok(ExtensionRange {
+            minimum,
+            maximum,
+            step,
+        })
+    }
+
+    /// The value control `selector` starts with, `length` bytes.
+    pub fn default(&self, selector: u8, length: u16) -> io::Result<Vec<u8>> {
+        let description = self.description(selector, KSPROPERTY_TYPE_DEFAULTVALUES)?;
+        let [value] =
+            members(&description, usize::from(length), Members::Default).ok_or_else(unreadable)?;
+        Ok(value)
+    }
+
+    /// The property description a `kind` request for control `selector`
+    /// answers with: its size is asked for first, then the whole of it.
+    fn description(&self, selector: u8, kind: u32) -> io::Result<Vec<u8>> {
+        let mut head = vec![0u8; size_of::<KSPROPERTY_DESCRIPTION>()];
+        let mut returned = 0u32;
+        self.request(selector, kind, &mut head, &mut returned)
+            .map_err(error)?;
+        let size = description_size(&head).ok_or_else(unreadable)?;
+        let mut whole = vec![0u8; size];
+        self.request(selector, kind, &mut whole, &mut returned)
+            .map_err(error)?;
+        whole.truncate(returned as usize);
+        Ok(whole)
+    }
+
+    /// Sends a property request of `kind` for control `selector`, with
+    /// `data` for the value to set or the room for the answer.
+    fn request(
+        &self,
+        selector: u8,
+        kind: u32,
+        data: &mut [u8],
+        returned: &mut u32,
+    ) -> windows::core::Result<()> {
+        APARTMENT.with(|_| ());
+        let mut property = KSP_NODE {
+            Property: KSIDENTIFIER::default(),
+            NodeId: self.node,
+            Reserved: 0,
+        };
+        property.Property.Anonymous.Anonymous.Set = self.unit;
+        property.Property.Anonymous.Anonymous.Id = u32::from(selector);
+        property.Property.Anonymous.Anonymous.Flags = kind | KSPROPERTY_TYPE_TOPOLOGY;
+        let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        let pointer = if data.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            data.as_mut_ptr().cast()
+        };
+        // SAFETY: `property` is a valid `KSP_NODE`, which starts with the
+        // `KSIDENTIFIER` the call takes, and its length is passed with it.
+        // `pointer` is null with a length of 0, or points at `data`, whose
+        // length is passed with it. `returned` points at a valid local.
+        unsafe {
+            self.control.KsProperty(
+                (&raw const property).cast(),
+                size_of::<KSP_NODE>() as u32,
+                pointer,
+                length,
+                returned,
+            )
+        }
+    }
+}
+
+/// Which members a property description holds.
+#[derive(Clone, Copy)]
+enum Members {
+    /// The step, minimum, and maximum, of a basic support request.
+    Ranges,
+    /// The default, of a default values request.
+    Default,
+}
+
+/// The size of the whole property description whose start is `head`.
+fn description_size(head: &[u8]) -> Option<usize> {
+    let size = u32::from_le_bytes(head.get(4..8)?.try_into().ok()?) as usize;
+    (size >= size_of::<KSPROPERTY_DESCRIPTION>()).then_some(size)
+}
+
+/// The `N` values of `length` bytes after the first members header of a
+/// property description, as Windows' USB Video Class driver answers for an
+/// extension unit control: the step, minimum, and maximum for a basic
+/// support request, and the default for a default values request. `None`
+/// if the description holds something else, or is cut short.
+fn members<const N: usize>(
+    description: &[u8],
+    length: usize,
+    kind: Members,
+) -> Option<[Vec<u8>; N]> {
+    let u32_at = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(
+            description.get(at..at + 4)?.try_into().ok()?,
+        ))
+    };
+    let header = size_of::<KSPROPERTY_DESCRIPTION>();
+    let lists = u32_at(header - 8)?;
+    let (flags, count, header_flags) = (u32_at(header)?, u32_at(header + 8)?, u32_at(header + 12)?);
+    let expected = match kind {
+        Members::Ranges => {
+            flags == KSPROPERTY_MEMBER_RANGES || flags == KSPROPERTY_MEMBER_STEPPEDRANGES
+        }
+        Members::Default => {
+            flags == KSPROPERTY_MEMBER_VALUES && header_flags & KSPROPERTY_MEMBER_FLAG_DEFAULT != 0
+        }
+    };
+    if lists < 1 || count < 1 || !expected || length == 0 {
+        return None;
+    }
+    let start = header + size_of::<KSPROPERTY_MEMBERSHEADER>();
+    let values = description.get(start..start + N * length)?;
+    let mut chunks = values.chunks_exact(length).map(<[u8]>::to_vec);
+    Some(std::array::from_fn(|_| chunks.next().unwrap_or_default()))
+}
+
+fn unreadable() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "the camera described the control in a way Brick cannot read",
+    )
 }
 
 impl Drop for Device {
@@ -991,6 +1251,65 @@ pub fn is_disconnected(e: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A property description as Windows' USB Video Class driver answers
+    /// for an extension unit control: the description, one members header,
+    /// and the values.
+    fn description(flags: u32, header_flags: u32, values: &[u8]) -> Vec<u8> {
+        let size = size_of::<KSPROPERTY_DESCRIPTION>()
+            + size_of::<KSPROPERTY_MEMBERSHEADER>()
+            + values.len();
+        let mut data = Vec::new();
+        data.extend_from_slice(&3u32.to_le_bytes());
+        data.extend_from_slice(&(size as u32).to_le_bytes());
+        data.extend_from_slice(&[0; 24]);
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&flags.to_le_bytes());
+        data.extend_from_slice(&(values.len() as u32).to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&header_flags.to_le_bytes());
+        data.extend_from_slice(values);
+        assert_eq!(data.len(), size);
+        data
+    }
+
+    #[test]
+    fn extension_unit_ranges_are_step_minimum_and_maximum() {
+        // An MX Brio's tint: one byte, 0 to 100 in steps of 1.
+        let tint = description(KSPROPERTY_MEMBER_RANGES, 0, &[1, 0, 100]);
+        assert_eq!(description_size(&tint), Some(tint.len()));
+        assert_eq!(
+            members(&tint, 1, Members::Ranges),
+            Some([vec![1], vec![0], vec![100]])
+        );
+        // Two byte values.
+        let wide = description(KSPROPERTY_MEMBER_RANGES, 0, &[1, 0, 0, 0, 0x2c, 0x01]);
+        assert_eq!(
+            members(&wide, 2, Members::Ranges),
+            Some([vec![1, 0], vec![0, 0], vec![0x2c, 0x01]])
+        );
+        // Cut short, or of another kind, it is not read.
+        assert_eq!(
+            members::<3>(&tint[..tint.len() - 1], 1, Members::Ranges),
+            None
+        );
+        assert_eq!(members::<3>(&tint, 1, Members::Default), None);
+        assert_eq!(members::<3>(&tint, 0, Members::Ranges), None);
+        assert_eq!(description_size(&[0; 4]), None);
+    }
+
+    #[test]
+    fn extension_unit_defaults_are_the_default_value() {
+        let vibrance = description(
+            KSPROPERTY_MEMBER_VALUES,
+            KSPROPERTY_MEMBER_FLAG_DEFAULT,
+            &[128],
+        );
+        assert_eq!(members(&vibrance, 1, Members::Default), Some([vec![128]]));
+        let not_default = description(KSPROPERTY_MEMBER_VALUES, 0, &[128]);
+        assert_eq!(members::<1>(&not_default, 1, Members::Default), None);
+    }
 
     #[test]
     fn packed_attributes_split_high_then_low() {
