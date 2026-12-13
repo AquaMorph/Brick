@@ -290,12 +290,16 @@ fn layout(descriptor: &[u8]) -> Option<Layout> {
     found
 }
 
-/// A `bmControls` bitmap whose size is the byte at `size_at`.
+/// A `bmControls` bitmap whose size is the byte at `size_at`, as far as
+/// its first four bytes go.
 fn bitmap(d: &[u8], size_at: usize) -> u32 {
-    let size = usize::from(d[size_at]);
+    let size = usize::from(d[size_at]).min(4);
     let start = size_at + 1;
     let end = (start + size).min(d.len());
-    unsigned(&d[start.min(end)..end]) as u32
+    let bits = &d[start.min(end)..end];
+    let mut bytes = [0u8; 4];
+    bytes[..bits.len()].copy_from_slice(bits);
+    u32::from_le_bytes(bytes)
 }
 
 #[cfg(test)]
@@ -364,6 +368,18 @@ mod tests {
         assert_eq!(layout(&DESCRIPTOR[..9]), None);
         // A truncated descriptor stops parsing instead of reading past it.
         assert!(layout(&DESCRIPTOR[..40]).is_some());
+    }
+
+    #[test]
+    fn bitmaps_keep_every_bit() {
+        // A four byte bitmap with its top bit set is not capped, which
+        // would set every bit below it.
+        assert_eq!(bitmap(&[4, 0x01, 0x00, 0x00, 0x80], 0), 0x8000_0001);
+        assert_eq!(bitmap(&[3, 0xba, 0x1f, 0x1e, 0x00], 0), 0x1e_1fba);
+        // Bytes past the fourth hold selectors this program does not use.
+        assert_eq!(bitmap(&[5, 0xff, 0xff, 0xff, 0xff, 0xff], 0), u32::MAX);
+        // A bitmap cut short is read as far as it goes.
+        assert_eq!(bitmap(&[3, 0x5b], 0), 0x5b);
     }
 
     #[test]
