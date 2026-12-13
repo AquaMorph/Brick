@@ -15,7 +15,6 @@ on:
       - .github/workflows/screenshots.yml
   pull_request:
     paths: *paths
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
