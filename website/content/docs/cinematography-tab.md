@@ -37,14 +37,15 @@ The settings depend on the camera:
 |---|---|
 | Canon DSLR | Resolution, shutter speed, aperture, ISO, white balance, picture style, and drive mode |
 | Webcam | Resolution, exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, sharpness, and frames averaged |
+| Logitech webcam on a Mac | All of a webcam's, and HDR, tint, field of view, Show Mode, and vibrance |
 
-On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, white balance, brightness, contrast, saturation, and sharpness, and **Lens** for focus and zoom. Only settings your camera supports appear.
+On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, HDR, white balance, tint, brightness, contrast, saturation, vibrance, and sharpness, and **Lens** for focus, zoom, field of view, and Show Mode. Only settings your camera supports appear.
 
 Drag a slider to preview its value and release to apply it. At the default, the number is dim. As you move away from it, the number stands out and a tick marks the default. Hover to see the default or double-click to restore it.
 
-A brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient.
+A brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient, and tint runs from green through white to magenta.
 
-Gain, focus, brightness, contrast, saturation, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Focus has no default, since where it belongs depends on your set.
+Gain, focus, tint, brightness, contrast, saturation, vibrance, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Field of view is the angle the webcam takes in: 90°, 78°, or 65°. HDR and Show Mode are switches. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Show Mode starts off, so tilting the webcam down doesn't reframe the picture or turn it over by itself. Focus has no default, since where it belongs depends on your set.
 
 Camera settings are saved **per shot**. When a take becomes active, its shot's settings are applied to the camera, so every take of a shot has the same exposure.
 

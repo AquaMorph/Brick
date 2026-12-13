@@ -890,6 +890,7 @@ camera-webcam-no-format = the webcam sends no picture format Brick can read
 camera-webcam-refused-format = the webcam would not send { $format }
 camera-webcam-short-answer = the webcam sent a short answer
 camera-webcam-no-control = the webcam does not have this control
+camera-webcam-no-restart = the webcam's picture did not come back after the change
 camera-simulated-name = Simulated camera
 camera-simulated-neon-city-name = Simulated camera (neon city)
 camera-simulated-moon-base-name = Simulated camera (moon base)

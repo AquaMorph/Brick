@@ -24,7 +24,9 @@ Canon DSLRs are controlled through Canon's EDSDK, which every download of Brick 
 Webcams work through each system's own camera support: V4L2 on Linux, Media Foundation on Windows, and AVFoundation on macOS.
 
 - Auto exposure, white balance, and focus are turned off where the webcam allows it, so the picture doesn't flicker from frame to frame.
-- Exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, and sharpness can be set from the Cinematography tab when the webcam offers them. Settings only a maker's own app offers, such as Logitech's field of view, HDR, or RightSight, aren't available.
+- Exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, and sharpness can be set from the Cinematography tab when the webcam offers them.
+- On a Mac, Logitech webcams such as the MX Brio also offer the settings Logitech's own apps have: HDR, tint, field of view, Show Mode, and vibrance. Show Mode is turned off when Brick opens the webcam, since tilting the webcam down would otherwise reframe the picture and turn it over by itself. Changing HDR, field of view, or Show Mode takes a moment, while the webcam restarts its picture.
+- Logitech's RightSight isn't available. It isn't part of the webcam: Logitech's own program moves the webcam's zoom to follow your face, which would move the picture between frames. Turn it off in Logi Tune or Logi Options+ before animating, or it will move the picture between frames.
 - **Frames averaged** takes 2, 4, 8, or 16 frames for each capture and averages them, to lower the noise webcams show, most of all at high gain. Anything that moves meanwhile blurs, so it's for a still set.
 - On Linux, your user needs access to `/dev/video*`, usually by being in the `video` group.
 
