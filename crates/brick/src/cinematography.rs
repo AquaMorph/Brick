@@ -1,7 +1,8 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT19).
+//! test shots, and the scopes (W4, CT1-CT20).
 
 mod compare;
+mod flicker;
 mod monitor;
 use compare::{Comparison, Mode};
 pub(crate) use monitor::Monitor;
@@ -116,6 +117,7 @@ impl Default for Remembered {
 pub enum Action {
     /// Take a test shot for the active shot (CT5).
     TestShot,
+    Flicker,
     /// Use the camera with this id (C5).
     Connect(String),
     /// Change a camera setting of the active shot (CT7).
@@ -137,6 +139,7 @@ pub struct CinematographyTab {
     picking_color: bool,
     processors: [Processor; 2],
     compare: Comparison,
+    flicker: flicker::Flicker,
     zoom: f32,
     /// The magnified point, from 0 to 1 across and down the image.
     focus: Pos2,
@@ -209,6 +212,14 @@ impl CinematographyTab {
     /// shown (F26).
     pub fn cancel_countdown(&mut self) {
         self.countdown = None;
+        self.stop_flicker();
+    }
+
+    pub fn stop_flicker(&mut self) {
+        self.flicker.stop();
+    }
+    pub fn flicker_frame(&mut self, ctx: &egui::Context, jpeg: Vec<u8>) {
+        self.flicker.frame(ctx, jpeg);
     }
 
     /// Whether live view is to preview the depth of field (CT17).
@@ -238,6 +249,7 @@ impl CinematographyTab {
         if key != self.shot {
             self.shot = key;
             self.compare = Comparison::default();
+            self.flicker = Default::default();
             self.processors = Default::default();
             self.view = View::Live;
         }
@@ -258,6 +270,10 @@ impl CinematographyTab {
             self.view = View::Live;
         }
 
+        if !cameras.is_connected() && self.flicker.running() {
+            self.stop_flicker();
+        }
+        self.flicker.poll(ui.ctx());
         let scope = &mut remembered.scope;
         let collapsed = &mut remembered.scopes_collapsed;
         controls_panel(ui, &mut remembered.controls_width, |ui| {
@@ -799,10 +815,14 @@ impl CinematographyTab {
         scopes_collapsed: &mut bool,
         actions: &mut Vec<Action>,
     ) {
-        camera_picker(ui, cameras, actions);
+        ui.add_enabled_ui(!self.flicker.running(), |ui| {
+            camera_picker(ui, cameras, actions)
+        });
         let active = project.active().map(|take| take.shot_id());
         let active_shot = active.and_then(|id| project.shot(id));
 
+        let usable = cameras.is_connected() && active_shot.is_some();
+        self.flicker.results(ui, project.frame_rate().fps());
         // The test shot shown full size, or live view (CT12, CT13).
         ui.add_space(20.0);
         let live = cameras.live_frame().filter(|_| cameras.is_connected());
@@ -820,7 +840,6 @@ impl CinematographyTab {
         ui.add_space(4.0);
         ui.add_space(4.0);
 
-        let usable = cameras.is_connected() && active_shot.is_some();
         let settings = cameras.settings();
         let triangle = Triangle::new(cameras.controls());
 
@@ -841,7 +860,7 @@ impl CinematographyTab {
         if cameras.controls().is_empty() {
             ui.label(dim(t!("cine-settings-no-camera")));
         } else {
-            ui.add_enabled_ui(usable, |ui| {
+            ui.add_enabled_ui(usable && !self.flicker.running(), |ui| {
                 self.exposure(ui, &triangle, cameras, exposure, actions);
                 let mut others = cameras
                     .controls()
@@ -882,6 +901,28 @@ impl CinematographyTab {
         ui.label(section_title(&t!("cine-test-shot")));
         ui.add_space(4.0);
         let capturing = cameras.is_capturing();
+        if self.flicker.running() {
+            self.flicker.progress(ui);
+        } else {
+            self.capture_button(ui, usable, capturing, actions);
+        }
+        self.flicker.advance(usable && !capturing, actions);
+
+        if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
+            ui.add_space(20.0);
+            ui.add_enabled_ui(!self.flicker.running(), |ui| {
+                test_settings(ui, test, active_shot.map(|s| s.camera()), actions);
+            });
+        }
+    }
+
+    fn capture_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        usable: bool,
+        capturing: bool,
+        actions: &mut Vec<Action>,
+    ) {
         let counting = self.countdown.is_some();
         let label = if let Some(countdown) = &self.countdown {
             t!("capture-countdown", seconds = countdown.left())
@@ -890,21 +931,44 @@ impl CinematographyTab {
         } else {
             t!("cine-capture-test-shot")
         };
-        let button = ToolButton::icon_text(Icon::Capture, label)
-            .primary()
-            .min_width(ui.available_width());
-        let hint = keymap::hint(
-            ui.ctx(),
-            Command::CaptureTestShot,
-            t!("cine-capture-test-shot"),
-        );
         let ready = usable && (!capturing || counting);
-        let clicked = ui
-            .add_enabled(ready, button)
-            .on_hover_text(hint)
-            .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"))
-            .clicked();
-        if clicked || (std::mem::take(&mut self.capture_key) && ready) {
+        let (capture, arrow) = ui
+            .allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), BUTTON_HEIGHT),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let arrow = ui
+                        .add_enabled(
+                            ready && !counting,
+                            ToolButton::icon(Icon::Collapse, t!("cine-flicker-menu")).primary(),
+                        )
+                        .on_hover_text(t!("cine-flicker-menu"))
+                        .on_disabled_hover_text(t!("cine-flicker-disabled"));
+                    let button = ToolButton::icon_text(Icon::Capture, label)
+                        .primary()
+                        .min_width(ui.available_width());
+                    let capture = ui
+                        .add_enabled(ready, button)
+                        .on_hover_text(keymap::hint(
+                            ui.ctx(),
+                            Command::CaptureTestShot,
+                            t!("cine-capture-test-shot"),
+                        ))
+                        .on_disabled_hover_text(t!("cine-capture-test-shot-disabled"));
+                    ui.painter().vline(
+                        arrow.rect.left(),
+                        arrow.rect.y_range().shrink(5.0),
+                        Stroke::new(1.0, theme::on_brick().gamma_multiply(0.4)),
+                    );
+                    (capture, arrow)
+                },
+            )
+            .inner;
+        self.flicker.menu(&arrow, capture.rect.union(arrow.rect));
+        if !self.flicker.running()
+            && (capture.clicked() || (std::mem::take(&mut self.capture_key) && ready))
+        {
             // Capturing again while it counts down stops it (F26).
             if countdown::press(&mut self.countdown, self.capture_delay) {
                 actions.push(Action::TestShot);
@@ -917,14 +981,9 @@ impl CinematographyTab {
         }
         if self.countdown.is_some_and(|c| c.done(ui.ctx())) {
             self.countdown = None;
-            if usable && !cameras.is_capturing() {
+            if usable && !capturing {
                 actions.push(Action::TestShot);
             }
-        }
-
-        if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
-            ui.add_space(20.0);
-            test_settings(ui, test, active_shot.map(|s| s.camera()), actions);
         }
     }
 

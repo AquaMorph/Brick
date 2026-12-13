@@ -693,3 +693,15 @@ fn rejected_setting_cannot_claim_another_shots_reply() {
     );
     assert!(pending.settings.is_empty());
 }
+
+#[test]
+fn a_flicker_capture_never_enters_the_project() {
+    let (_dir, mut app, take) = app_with_take();
+    app.pending.capture = Some(CaptureTarget::Flicker);
+    app.camera_events(vec![captured()]);
+    app.finish_capture();
+    let project = app.project.as_ref().unwrap();
+    assert!(project.shot(take.shot_id()).unwrap().tests().is_empty());
+    assert!(project.take(take).unwrap().frames().is_empty());
+    assert!(app.errors.is_empty());
+}

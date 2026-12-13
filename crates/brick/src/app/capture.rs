@@ -7,8 +7,13 @@ use super::*;
 pub(super) enum CaptureTarget {
     /// A test shot of a shot (CT5).
     Test(ShotKey),
+    Flicker,
     /// A frame inserted into a take at a timeline position (AT13).
-    Frame { shot: ShotKey, take: u32, at: usize },
+    Frame {
+        shot: ShotKey,
+        take: u32,
+        at: usize,
+    },
 }
 
 /// What the camera was asked for and has not answered yet, so each answer
@@ -122,6 +127,13 @@ impl BrickApp {
                 {
                     self.pending.capture = Some(CaptureTarget::Test(key));
                     self.sound_effects.play(Effect::CaptureStart);
+                }
+            }
+            cinematography::Action::Flicker => {
+                if active_key.is_some() && self.cameras.capture(false) {
+                    self.pending.capture = Some(CaptureTarget::Flicker);
+                } else {
+                    self.cinematography.stop_flicker();
                 }
             }
             cinematography::Action::Focus(drive) => {
@@ -239,7 +251,20 @@ impl BrickApp {
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
             }
+            if matches!(event, CameraEvent::CaptureFailed(_))
+                && self.pending.capture == Some(CaptureTarget::Flicker)
+            {
+                self.cinematography.stop_flicker();
+            }
             match self.pending.answer(event) {
+                Some(Answer::Capture {
+                    target: CaptureTarget::Flicker,
+                    capture,
+                    ..
+                }) => {
+                    self.cinematography
+                        .flicker_frame(&self.ctx, capture.high_res);
+                }
                 None => {}
                 Some(Answer::Setting(key, setting, value)) => {
                     self.save_shot_setting(key, setting, value);

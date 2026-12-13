@@ -195,12 +195,16 @@ fn image(slot: Option<&Slot>) -> Image<'_> {
 /// else is decoded whole and then shrunk.
 pub fn load(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    decode(&bytes, max_side)
+}
+
+pub fn decode(bytes: &[u8], max_side: u32) -> Result<egui::ColorImage, String> {
     yield_to_captures();
-    if let Some(rgba) = brick_image::decode_shrunk(&bytes, max_side) {
+    if let Some(rgba) = brick_image::decode_shrunk(bytes, max_side) {
         let size = [rgba.width as usize, rgba.height as usize];
         return Ok(egui::ColorImage::from_rgba_unmultiplied(size, &rgba.pixels));
     }
-    let mut image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+    let mut image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     if image.width() > max_side || image.height() > max_side {
         image = image.thumbnail(max_side, max_side);
     }

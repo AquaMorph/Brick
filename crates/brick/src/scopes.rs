@@ -45,7 +45,7 @@ const PARADE_GAP: f32 = 4.0;
 const LIVE_INTERVAL: Duration = Duration::from_millis(100);
 /// The channels, the same in every theme so they read as red, green, and
 /// blue on dark and light backgrounds alike.
-const CHANNELS: [Color32; 3] = [
+pub(crate) const CHANNELS: [Color32; 3] = [
     Color32::from_rgb(225, 70, 70),
     Color32::from_rgb(70, 190, 90),
     Color32::from_rgb(80, 135, 240),

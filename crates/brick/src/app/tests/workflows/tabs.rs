@@ -88,6 +88,7 @@ fn leaving_cinematography_cancels_the_test_shot_countdown() {
     t.tab(Tab::Cinematography);
     t.press(Key::Enter);
     assert!(!t.visible(&t!("cine-capture-test-shot")));
+    assert!(t.button(&t!("cine-flicker-menu")).disabled);
     t.tab(Tab::Animation);
     t.tab(Tab::Cinematography);
     assert!(t.visible(&t!("cine-capture-test-shot")));
@@ -108,6 +109,7 @@ fn unavailable_cinematography_controls_are_disabled() {
     t.tab(Tab::Cinematography);
     for name in [
         t!("cine-compare"),
+        t!("cine-flicker-menu"),
         t!("cine-depth-of-field"),
         t!("cine-capture-test-shot"),
     ] {
@@ -171,6 +173,66 @@ fn moving_a_shot_to_another_scene_keeps_the_chosen_take() {
         fs::read(t.project().full_path(active, 1).unwrap()).unwrap(),
         gray_jpeg(96, 64)
     );
+}
+
+#[test]
+fn flicker_test_can_be_canceled_restarted_and_played_without_saving() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    let menu = t!("cine-flicker-menu");
+    let capture = t!("cine-capture-test-shot");
+    let idle = t.button(&capture).rect;
+    assert_eq!(idle.right(), t.button(&menu).rect.left());
+    assert!(!t.visible(&t!("cine-flicker")));
+    t.click(&menu);
+    assert!(t.visible(&t!("cine-flicker")));
+    t.press(Key::Escape);
+    t.step(vec![]);
+    assert!(!t.visible(&t!("cine-flicker")));
+    assert_eq!(idle, t.button(&capture).rect);
+    t.click(&menu);
+    t.click(&t!("cine-flicker"));
+    assert!(t.visible(&t!("cancel")));
+    assert!(!t.visible(&capture));
+    assert!(!t.visible(&t!("cine-flicker")));
+    t.click(&t!("cancel"));
+    t.until("camera ready", |a| !a.cameras.is_capturing());
+    t.click(&menu);
+    t.click(&t!("cine-flicker"));
+    t.press(Key::Enter);
+    let start = Instant::now();
+    while !t.visible(&t!("cine-flicker-clear")) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            t.app.errors
+        );
+        t.step(vec![]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    let play = t!("cine-flicker-play", fps = t.project().frame_rate().fps());
+    let variation = t!("cine-flicker-heat");
+    assert_eq!(t.button(&variation).on, Some(true));
+    t.click(&play);
+    assert_eq!(t.button(&variation).on, Some(false));
+    t.click(&t!("cine-flicker-stop"));
+    assert_eq!(t.button(&variation).on, Some(true));
+    t.click(&play);
+    t.click(&variation);
+    assert_eq!(t.button(&play).on, Some(false));
+    t.click(&t!("cine-flicker-clear"));
+    assert!(!t.visible(&t!("cine-flicker-heat")));
+    assert!(!t.visible(&t!("cine-flicker")));
+    assert_eq!(idle, t.button(&capture).rect);
+    assert!(
+        t.project()
+            .shot(t.take.shot_id())
+            .unwrap()
+            .tests()
+            .is_empty()
+    );
+    assert!(t.frames().is_empty());
+    t.ok();
 }
 
 #[test]

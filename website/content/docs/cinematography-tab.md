@@ -80,3 +80,13 @@ Select a test shot and click **Compare**. The selected test starts as **A**, wit
 - **Flip** shows one picture at full viewer size. Click the name of A or B to switch. The highlighted name tells you which picture is showing.
 
 The scopes follow B unless A is displayed alone. Press **Escape** to return to live view.
+
+## Check for flicker
+
+Keep the set still. Click the arrow on the right of **Capture Test Shot** to open **Flicker test**. Choose 2–50 pictures (10 by default) and click **Run test**. Brick takes real stills one at a time. Cancel or leave the tab to stop after the current exposure. The pictures are temporary and stay out of the project.
+
+The results appear above **Scopes**. **Range** shows how far the average luma and each color channel varied across the pictures, in levels out of 255. Hover over the **Mean luma** graph to read the average brightness of an individual picture.
+
+**Variation** highlights changes over a grayscale view of the last picture. The scale below the image shows how much the most variable color channel changed in each area. Hover over an area to read its value. Gray areas stayed steady. Red, orange and yellow show increasing variation. Movement and sensor noise can also show up here.
+
+Click **Play** to watch the sequence at the project frame rate. The marker on the graph follows playback. **Stop playback** returns to the map. Click **×** to clear the results.
