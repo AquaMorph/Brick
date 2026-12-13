@@ -174,6 +174,46 @@ fn moving_a_shot_to_another_scene_keeps_the_chosen_take() {
 }
 
 #[test]
+fn compare_two_tests_with_monitoring_enabled() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    t.click(&t!("cine-monitor"));
+    t.click(&t!("cine-peaking"));
+    t.click(&t!("cine-zebras"));
+    t.press(Key::Escape);
+    for _ in 0..2 {
+        t.press(Key::Enter);
+        t.app.finish_capture();
+    }
+    t.click(&t!("cine-compare"));
+    t.click(&t!("cine-source-pick", letter = "B"));
+    assert!(!t.visible(&t!("cine-source-test", number = 2)));
+    t.press(Key::Escape);
+    assert_eq!(t.button(&t!("cine-compare")).on, Some(true));
+    t.click(&t!("cine-source-pick", letter = "B"));
+    t.click(&t!("cine-source-test", number = 1));
+    t.click(&t!("cine-wipe"));
+    t.click(&t!("cine-difference"));
+    t.click(&t!("cine-flip"));
+    let source = |letter: &str, n: u32| {
+        t!(
+            "cine-source",
+            letter = letter,
+            source = t!("cine-source-test", number = n)
+        )
+    };
+    t.click(&source("B", 1));
+    assert_eq!(t.button(&source("B", 1)).on, Some(true));
+    t.click(&source("A", 2));
+    assert_eq!(t.button(&source("A", 2)).on, Some(true));
+    t.click(&t!("cine-source-pick", letter = "A"));
+    t.click(&t!("cine-source-test", number = 1));
+    assert!(t.visible(&source("A", 1)));
+    assert!(t.visible(&source("B", 2)));
+    t.ok();
+}
+
+#[test]
 fn monitor_switches_enable_full_width_sliders_and_inline_colors() {
     let mut t = TestApp::new();
     t.tab(Tab::Cinematography);

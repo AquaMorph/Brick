@@ -68,4 +68,15 @@ Below them, the share of the picture with crushed shadows and blown highlights i
 
 **Capture Test Shot**, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
 
-Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use these settings** makes them the shot's settings and sets the camera to them. **Compare** shows the test shot side by side with live view.
+Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use these settings** makes them the shot's settings and sets the camera to them.
+
+### Compare two pictures
+
+Select a test shot and click **Compare**. The selected test starts as **A**, with live view as **B**. Use the arrow beside either picture to choose a test shot by thumbnail. B also offers live view. Selecting B’s test for A swaps the pictures. Zoom applies to both.
+
+- **Side by side** shows both pictures at once.
+- **Wipe** lets you drag a divider across the picture. A is on the left.
+- **Difference** shows matching pixels in black. Brighter pixels indicate larger changes. For the clearest comparison, use two test shots with the same framing and resolution. This mode hides peaking and zebras.
+- **Flip** shows one picture at full viewer size. Click the name of A or B to switch. The highlighted name tells you which picture is showing.
+
+The scopes follow B unless A is displayed alone. Press **Escape** to return to live view.

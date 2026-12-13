@@ -1,9 +1,11 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT18).
+//! test shots, and the scopes (W4, CT1-CT19).
 
+mod compare;
 mod monitor;
+use compare::{Comparison, Mode};
 pub(crate) use monitor::Monitor;
-use monitor::{Pixels, Processor};
+use monitor::{Effect, Pixels, Processor};
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
@@ -134,6 +136,7 @@ pub struct CinematographyTab {
     monitor_drag: Option<Monitor>,
     picking_color: bool,
     processors: [Processor; 2],
+    compare: Comparison,
     zoom: f32,
     /// The magnified point, from 0 to 1 across and down the image.
     focus: Pos2,
@@ -234,6 +237,7 @@ impl CinematographyTab {
         let key = shot.and_then(|id| project.shot(id)).map(|s| s.key());
         if key != self.shot {
             self.shot = key;
+            self.compare = Comparison::default();
             self.processors = Default::default();
             self.view = View::Live;
         }
@@ -264,11 +268,19 @@ impl CinematographyTab {
                 });
         });
 
+        // The strip and the comparison menus share a thumbnail cache.
+        let mut keep = std::collections::HashSet::new();
         egui::Panel::bottom("cinematography_tests")
             .resizable(false)
             .exact_size(TEST_STRIP_HEIGHT)
             .frame(panel_frame())
-            .show(ui, |ui| self.test_strip(ui, project, shot, tests));
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(section_title(&t!("cine-test-shots")));
+                    ui.label(dim(tests.len().to_string()).size(11.0));
+                });
+                self.test_strip(ui, project, shot, tests, &mut keep);
+            });
 
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
@@ -281,8 +293,25 @@ impl CinematographyTab {
                     remembered.monitor = monitor;
                 }
                 ui.add_space(6.0);
+                if let View::Compare(ref mut a) = self.view {
+                    let ctx = ui.ctx().clone();
+                    self.compare.ui(ui, a, tests, |n| {
+                        let path = project.test_shot_path(shot?, n);
+                        keep.insert(path.clone());
+                        let Image::Ready(texture) = self.images.thumbnail(&ctx, &path) else {
+                            return None;
+                        };
+                        let size = fit(
+                            Rect::from_min_size(Pos2::ZERO, Vec2::new(44.0, 28.0)),
+                            texture.aspect_ratio(),
+                        )
+                        .size();
+                        Some(egui::Image::new((texture.id(), size)))
+                    });
+                }
                 self.viewer(ui, project, shot, cameras, monitor);
             });
+        self.images.retain_thumbnails(&keep);
     }
 
     fn toolbar(
@@ -393,28 +422,40 @@ impl CinematographyTab {
         if !comparing {
             self.processors[1] = Default::default();
         }
+        let mode = if comparing {
+            self.compare.mode
+        } else {
+            Mode::Side
+        };
+        let b = self.compare.other.map_or(Pane::Live, Pane::Test);
         let panes = match self.view {
             View::Live => vec![(0, area, Pane::Live)],
             View::Test(n) => vec![(0, area, Pane::Test(n))],
-            View::Compare(n) => {
-                let mut left = area;
-                left.max.x = area.center().x - 3.0;
-                let mut right = area;
-                right.min.x = area.center().x + 3.0;
-                ui.painter().rect_filled(
-                    Rect::from_x_y_ranges(left.right()..=right.left(), area.y_range()),
-                    0.0,
-                    theme::background(),
-                );
-                vec![(0, left, Pane::Test(n)), (1, right, Pane::Live)]
-            }
+            View::Compare(n) => match mode {
+                Mode::Side => {
+                    let mut left = area;
+                    left.max.x = area.center().x - 3.0;
+                    let mut right = area;
+                    right.min.x = area.center().x + 3.0;
+                    ui.painter().rect_filled(
+                        Rect::from_x_y_ranges(left.right()..=right.left(), area.y_range()),
+                        0.0,
+                        theme::background(),
+                    );
+                    vec![(0, left, Pane::Test(n)), (1, right, b)]
+                }
+                Mode::Flip if self.compare.show_b => vec![(1, area, b)],
+                Mode::Flip => vec![(0, area, Pane::Test(n))],
+                Mode::Wipe | Mode::Difference => vec![(0, area, Pane::Test(n)), (1, area, b)],
+            },
         };
         let guides = self.guides.current(project.guides());
         let mut hovered_frame = None;
+        let mut wipe_frame = None;
         for (index, rect, pane) in panes {
             let live = matches!(pane, Pane::Live);
             let black = live && cameras.is_blacked_out();
-            let (texture, pixels) = match pane {
+            let (mut texture, pixels) = match pane {
                 Pane::Live => {
                     let Some(texture) = cameras.live_texture(&ctx).cloned() else {
                         live_placeholder(ui, rect, cameras.connection());
@@ -424,7 +465,11 @@ impl CinematographyTab {
                 }
                 Pane::Test(n) => {
                     let Some(shot) = shot else { continue };
-                    let images = &mut self.images;
+                    let images = if index == 0 {
+                        &mut self.images
+                    } else {
+                        &mut self.compare.images
+                    };
                     let path = project.test_shot_path(shot, n);
                     match images.full(&ctx, &path) {
                         Image::Ready(texture) => (
@@ -433,23 +478,63 @@ impl CinematographyTab {
                         ),
                         Image::Failed(e) => {
                             placeholder(ui, rect, &t!("cine-test-unreadable", number = n), e);
+                            if mode == Mode::Difference {
+                                break;
+                            }
                             continue;
                         }
                         Image::Loading => {
                             spinner(ui, rect);
+                            if mode == Mode::Difference {
+                                break;
+                            }
                             continue;
                         }
                     }
                 }
             };
-            let mask = if !black && let (Some(pixels), Some(aids)) = (pixels, monitor.aids()) {
-                self.processors[index].texture(&ctx, pixels, aids)
+            let effect = if mode == Mode::Difference {
+                if index == 0 {
+                    continue;
+                }
+                self.images.full_pixels.clone().map(Effect::Difference)
+            } else {
+                monitor.aids().map(Effect::Mark)
+            };
+            let mut mask = None;
+            if !black && let (Some(pixels), Some(effect)) = (pixels, effect) {
+                if let Some(processed) = self.processors[index].texture(&ctx, pixels, effect) {
+                    if mode == Mode::Difference {
+                        texture = processed;
+                    } else {
+                        mask = Some(processed);
+                    }
+                } else if mode == Mode::Difference {
+                    spinner(ui, rect);
+                    continue;
+                }
             } else {
                 self.processors[index] = Default::default();
-                None
-            };
-            let (frame, crop) = guides.place(rect, texture.aspect_ratio());
-            let painter = ui.painter_at(rect);
+            }
+            let (mut frame, crop) = guides.place(rect, texture.aspect_ratio());
+            let mut painter = ui.painter_at(rect);
+            if mode == Mode::Wipe {
+                frame = *wipe_frame.get_or_insert(frame);
+                if response.dragged()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    self.compare.split = ((pos.x - frame.left()) / frame.width()).clamp(0.0, 1.0);
+                }
+
+                let x = frame.left() + frame.width() * self.compare.split;
+                let mut clip = frame;
+                if index == 0 {
+                    clip.max.x = x
+                } else {
+                    clip.min.x = x
+                }
+                painter = painter.with_clip_rect(clip);
+            }
             self.paint(&painter, frame, &texture, crop);
             if let Some(mask) = mask {
                 self.paint(&painter, frame, &mask, crop);
@@ -463,10 +548,25 @@ impl CinematographyTab {
                     countdown.paint(&painter, frame);
                 }
             }
-            pane_label(ui.painter(), rect, pane, self.zoom);
+            if !matches!(mode, Mode::Difference | Mode::Wipe) {
+                pane_label(ui.painter(), rect, pane, self.zoom);
+            }
             if response.hover_pos().is_some_and(|p| frame.contains(p)) {
                 hovered_frame = Some(frame);
             }
+        }
+        if let Some(frame) = wipe_frame {
+            let x = frame.left() + frame.width() * self.compare.split;
+            ui.painter()
+                .vline(x, frame.y_range(), Stroke::new(2.0, Color32::WHITE));
+            let handle =
+                Rect::from_center_size(Pos2::new(x, frame.center().y), Vec2::new(28.0, 26.0));
+            let painter = ui.painter_at(frame);
+            painter.rect_filled(handle, 0.0, Color32::from_black_alpha(220));
+            Icon::Wipe.paint(&painter, handle.shrink(4.0), theme::ON_IMAGE);
+            response
+                .clone()
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         }
         // Double click to magnify a point, drag to move around (CT3).
         if let Some(frame) = hovered_frame
@@ -481,7 +581,7 @@ impl CinematographyTab {
             }
             self.clamp_focus();
         }
-        if self.zoom > 1.0 {
+        if self.zoom > 1.0 && wipe_frame.is_none() {
             if response.dragged()
                 && let Some(frame) = hovered_frame
             {
@@ -525,7 +625,7 @@ impl CinematographyTab {
         let guides = self.guides.current(*saved);
         let (_, crop) = guides.place(Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)), aspect);
         // Only live view, alone or beside a test shot, is magnified live.
-        let magnified = self.zoom > 1.0 && !matches!(self.view, View::Test(_));
+        let magnified = self.zoom > 1.0 && self.visible_test().is_none();
         let shown = if magnified {
             self.focus
         } else {
@@ -533,6 +633,15 @@ impl CinematographyTab {
         };
         let point = crop.min + shown.to_vec2() * crop.size();
         (point.x, point.y)
+    }
+
+    fn visible_test(&self) -> Option<u32> {
+        match self.view {
+            View::Live => None,
+            View::Test(n) => Some(n),
+            View::Compare(n) if self.compare.mode == Mode::Flip && !self.compare.show_b => Some(n),
+            View::Compare(_) => self.compare.other,
+        }
     }
 
     fn clamp_focus(&mut self) {
@@ -548,11 +657,8 @@ impl CinematographyTab {
         project: &Project,
         shot: Option<ShotId>,
         tests: &[TestShot],
+        keep: &mut std::collections::HashSet<std::path::PathBuf>,
     ) {
-        ui.horizontal(|ui| {
-            ui.label(section_title(&t!("cine-test-shots")));
-            ui.label(dim(tests.len().to_string()).size(11.0));
-        });
         ui.add_space(6.0);
         let Some(shot) = shot else {
             ui.allocate_ui(Vec2::new(ui.available_width(), THUMB_SIZE.y), |ui| {
@@ -622,6 +728,29 @@ impl CinematographyTab {
                         painter.galley(tag.min + Vec2::new(4.0, 2.0), label, theme::ON_IMAGE);
 
                         let selected = self.view.test() == Some(number);
+                        if let View::Compare(a) = self.view {
+                            let source = if number == a {
+                                Some("A")
+                            } else if self.compare.other == Some(number) {
+                                Some("B")
+                            } else {
+                                None
+                            };
+                            if let Some(letter) = source {
+                                let badge = Rect::from_min_size(
+                                    rect.min + Vec2::splat(5.0),
+                                    Vec2::splat(19.0),
+                                );
+                                painter.rect_filled(badge, 0.0, Color32::from_black_alpha(215));
+                                painter.text(
+                                    badge.center(),
+                                    Align2::CENTER_CENTER,
+                                    letter,
+                                    FontId::proportional(12.0),
+                                    theme::ON_IMAGE,
+                                );
+                            }
+                        }
                         let stroke = if selected {
                             Stroke::new(2.0, theme::brick_hover())
                         } else if response.hovered() {
@@ -635,7 +764,10 @@ impl CinematographyTab {
                             .on_hover_text(test_summary(test));
                         if response.clicked() {
                             self.view = match self.view {
-                                View::Compare(_) => View::Compare(number),
+                                View::Compare(a) => {
+                                    self.compare.select_a(a, number);
+                                    View::Compare(number)
+                                }
                                 _ if selected => View::Live,
                                 _ => View::Test(number),
                             };
@@ -643,15 +775,15 @@ impl CinematographyTab {
                     }
                     // Keep a strip's width of decoded neighbors on either
                     // side, so scrolling back does not read them again.
-                    let keep = visible.map_or(0..0, |v| {
+                    let neighbors = visible.map_or(0..0, |v| {
                         let margin = v.end() - v.start() + 1;
                         v.start().saturating_sub(margin)..(v.end() + margin + 1).min(tests.len())
                     });
-                    let keep = tests[keep]
-                        .iter()
-                        .map(|test| project.test_shot_path(shot, test.number()))
-                        .collect();
-                    self.images.retain_thumbnails(&keep);
+                    keep.extend(
+                        tests[neighbors]
+                            .iter()
+                            .map(|test| project.test_shot_path(shot, test.number())),
+                    );
                 });
             });
     }
@@ -674,11 +806,9 @@ impl CinematographyTab {
         // The test shot shown full size, or live view (CT12, CT13).
         ui.add_space(20.0);
         let live = cameras.live_frame().filter(|_| cameras.is_connected());
-        let source = match (self.view, active) {
-            (View::Test(n), Some(shot)) => {
-                Some(scopes::Source::Test(n, project.test_shot_path(shot, n)))
-            }
-            (View::Test(_), None) => None,
+        let source = match (self.visible_test(), active) {
+            (Some(n), Some(shot)) => Some(scopes::Source::Test(n, project.test_shot_path(shot, n))),
+            (Some(_), None) => None,
             _ => live.map(|_| scopes::Source::Live),
         };
         let guides = self.guides.current(project.guides());

@@ -44,6 +44,10 @@ pub enum Icon {
     HighRes,
     /// Three frames stacked, the earlier ones fainter.
     Onion,
+    /// Two pictures side by side, a movable divider, and switching pictures.
+    SideBySide,
+    Wipe,
+    Flip,
     /// Two frames overlapping, with only where they overlap filled.
     Difference,
     Undo,
@@ -218,6 +222,33 @@ impl Icon {
                     painter.rect_stroke(rect, 0.0, faded, egui::StrokeKind::Inside);
                 }
                 painter.rect_filled(Rect::from_center_size(p(0.18, 0.13), frame), 0.0, color);
+            }
+            Icon::SideBySide => {
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                for x in [-0.44, 0.06] {
+                    let pane = Rect::from_min_max(p(x, -0.32), p(x + 0.38, 0.32));
+                    painter.rect_stroke(pane, 0.0, thin, egui::StrokeKind::Inside);
+                }
+            }
+            Icon::Wipe => {
+                painter.line_segment([p(0.0, -0.42), p(0.0, 0.42)], stroke);
+                for sign in [-1.0, 1.0] {
+                    triangle([(sign * 0.46, 0.0), (sign * 0.16, -0.2), (sign * 0.16, 0.2)]);
+                }
+            }
+            Icon::Flip => {
+                for sign in [-1.0, 1.0] {
+                    let y = -sign * 0.18;
+                    painter.line_segment([p(-sign * 0.38, y), p(sign * 0.37, y)], stroke);
+                    painter.add(Shape::line(
+                        vec![
+                            p(sign * 0.16, y - sign * 0.22),
+                            p(sign * 0.38, y),
+                            p(sign * 0.16, y + sign * 0.22),
+                        ],
+                        stroke,
+                    ));
+                }
             }
             Icon::Difference => {
                 let frame = Vec2::splat(0.5) * side;

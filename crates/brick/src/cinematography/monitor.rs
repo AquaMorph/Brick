@@ -1,4 +1,4 @@
-//! Focus peaking, and zebra stripes for the viewer.
+//! Focus peaking, zebra stripes and comparison processing for the viewer.
 use super::*;
 use crate::controls::{PICK_WIDTH, color_tile, rail_slider, switch_row};
 use brick_image::monitor::{self, Aids};
@@ -274,11 +274,27 @@ impl Pixels {
     }
 }
 
+#[derive(Clone)]
+pub(super) enum Effect {
+    Mark(Aids),
+    Difference(Arc<egui::ColorImage>),
+}
+
+impl Effect {
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Mark(a), Self::Mark(b)) => a == b,
+            (Self::Difference(a), Self::Difference(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
 /// A single outstanding job per pane. Never queue old live frames behind a slow one.
 #[derive(Default)]
 pub(super) struct Processor {
-    pending: Option<mpsc::Receiver<(Pixels, Aids, egui::ColorImage)>>,
-    ready: Option<(Pixels, Aids, egui::TextureHandle)>,
+    pending: Option<mpsc::Receiver<(Pixels, Effect, egui::ColorImage)>>,
+    ready: Option<(Pixels, Effect, egui::TextureHandle)>,
 }
 
 impl Processor {
@@ -286,7 +302,7 @@ impl Processor {
         &mut self,
         ctx: &egui::Context,
         pixels: Pixels,
-        effect: Aids,
+        effect: Effect,
     ) -> Option<egui::TextureHandle> {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -304,7 +320,7 @@ impl Processor {
         }
         let mut previous = None;
         if let Some((last, kind, texture)) = &self.ready
-            && effect == *kind
+            && effect.same(kind)
         {
             if pixels.same(last) {
                 return Some(texture.clone());
@@ -322,7 +338,12 @@ impl Processor {
             std::thread::spawn(move || {
                 let mut image = pixels.image();
                 let size = image.resolution();
-                monitor::mark(image.as_raw_mut(), size[0], effect);
+                match &effect {
+                    Effect::Mark(aids) => monitor::mark(image.as_raw_mut(), size[0], *aids),
+                    Effect::Difference(a) => {
+                        monitor::difference(image.as_raw_mut(), size, a.as_raw(), a.resolution())
+                    }
+                }
                 let _ = tx.send((pixels, effect, image));
                 ctx.request_repaint();
             });
