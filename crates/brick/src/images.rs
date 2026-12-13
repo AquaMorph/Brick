@@ -27,12 +27,13 @@ thread_local! {
     static HELD: Cell<usize> = const { Cell::new(0) };
 }
 
-pub(crate) struct ProcessingCapture;
+// Drop decrements the creating thread's HELD counter, so the guard must stay there.
+pub(crate) struct ProcessingCapture(std::marker::PhantomData<std::rc::Rc<()>>);
 
 pub(crate) fn processing_capture() -> ProcessingCapture {
     *CAPTURES.lock().unwrap_or_else(|e| e.into_inner()) += 1;
     HELD.set(HELD.get() + 1);
-    ProcessingCapture
+    ProcessingCapture(std::marker::PhantomData)
 }
 
 impl Drop for ProcessingCapture {
