@@ -50,5 +50,5 @@ For context on what Brick already does:
 - Every script importer and the readers for projects, RAW images, and caches are fuzzed in CI.
 - Release packages are built in GitHub Actions from a tagged commit and published with SHA-256 checksums, which `install.sh` checks before installing. Every file of a release has signed build provenance, which `gh attestation verify` checks, and `install.sh` too when the GitHub CLI is signed in. Releases are immutable once published.
 - Each release has a CycloneDX bill of materials for each platform, and the program embeds the list of crates it was built from, so `cargo audit bin` can check an installed copy.
-- The workflows pin every action to a commit and every downloaded tool to a checksum, keep tokens out of the build, and are checked with actionlint and zizmor.
+- The workflows pin every action to a commit and every downloaded tool to a checksum, keep tokens out of the build, and are checked with actionlint, zizmor, and OpenSSF Scorecard.
 - Dependabot watches dependencies, and secret scanning with push protection is turned on for the repository.

@@ -7,6 +7,8 @@
 
 <p align="center">An opinionated stop motion program</p>
 
+<p align="center"><a href="https://scorecard.dev/viewer/?uri=github.com/AquaMorph/Brick"><img src="https://api.scorecard.dev/projects/github.com/AquaMorph/Brick/badge" alt="OpenSSF Scorecard"></a></p>
+
 Brick supports Canon DSLRs through the EDSDK and webcams on Linux, Windows, and macOS.
 
 ## Installing
