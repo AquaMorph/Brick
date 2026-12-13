@@ -85,6 +85,10 @@ cargo xtask fuzz project xsheet          # the program's own
 
 An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `BRICK_EDSDK_DIR=none cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
 
+## Self-Test
+
+`brick --self-test REPORT` checks, without a window, that the program can start: its libraries load, the EDSDK starts when it was built with it, its sound effects decode, and it can create a project and open it again. It writes a line for each check to REPORT and exits with 0 when all passed (B30). CI runs it in every package it builds, as installed.
+
 ## Logs and Settings
 
 Logs go to the operating system's standard log directory (B4): `~/Library/Logs/Brick` on macOS, and Brick's state or local data directory on Linux and Windows (for example `~/.local/state/brick/logs`). Help > Open Log Folder opens it. Application settings such as recent projects are kept in the operating system's config directory (P11). Delete them to see first launch again.

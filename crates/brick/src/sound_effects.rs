@@ -39,7 +39,7 @@ impl Effect {
     }
 
     /// Brick's own sound, a WAV file kept in Git LFS (B19).
-    fn builtin(self) -> &'static [u8] {
+    pub(crate) fn builtin(self) -> &'static [u8] {
         match self {
             Effect::CaptureStart => include_bytes!("../sounds/capture-start.wav"),
             Effect::CaptureDone => include_bytes!("../sounds/capture-done.wav"),

@@ -376,6 +376,35 @@ jobs:
           location=$(flatpak info --show-location com.aquamorph.brick)
           sections=$(readelf --section-headers "$location/files/bin/brick")
           grep -q '\.dep-v0' <<< "$sections"
+      # B30: each package, installed as a user installs it, starts and
+      # passes the program's self-test; the deb is installed with apt, so
+      # the libraries it declares are what the program is given. With the
+      # EDSDK bundled, the self-test must start it. The rpm is not run, as
+      # the runner is not a distribution that installs one.
+      - name: Start each package
+        env:
+          EDSDK: ${{ steps.edsdk.outputs.installed }}
+        run: |
+          self_test() {
+            name=$1
+            shift
+            report="$RUNNER_TEMP/self-test-$name.txt"
+            if ! "$@" --self-test "$report"; then
+              cat "$report" 2> /dev/null || true
+              echo "::error::the $name package failed its self-test"
+              exit 1
+            fi
+            cat "$report"
+            if [ "$EDSDK" = true ] && ! grep -q '^ok edsdk: started' "$report"; then
+              echo "::error::the $name package did not start the EDSDK it bundles"
+              exit 1
+            fi
+          }
+          sudo apt-get install --yes "./$(ls dist/*.deb)"
+          self_test deb /usr/bin/brick
+          sudo apt-get remove --yes brick
+          self_test appimage "$(realpath dist/*.AppImage)"
+          self_test flatpak flatpak run com.aquamorph.brick
       - name: Check the packages bundle the EDSDK
         if: steps.edsdk.outputs.installed == 'true'
         run: |
@@ -452,6 +481,15 @@ jobs:
           if (-not (Test-Path $shortcut)) { throw "$shortcut was not installed" }
           $sdk = "$env:ProgramFiles\Brick\EDSDK.dll"
           if ($env:EDSDK -eq 'true' -and -not (Test-Path $sdk)) { throw "$sdk was not installed" }
+          # B30: the installed program starts and passes its self-test, and
+          # starts the EDSDK when it bundles it.
+          $report = "$env:RUNNER_TEMP\self-test.txt"
+          $test = Start-Process $program -Wait -PassThru -ArgumentList "--self-test `"$report`""
+          if (Test-Path $report) { Get-Content $report }
+          if ($test.ExitCode -ne 0) { throw "the installed program failed its self-test" }
+          if ($env:EDSDK -eq 'true' -and -not (Select-String -Path $report -Pattern '^ok edsdk: started' -Quiet)) {
+            throw "the installed program did not start the EDSDK it bundles"
+          }
           $uninstall = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
           if ($uninstall.ExitCode -ne 0) { exit 1 }
           if (Test-Path $program) { throw "$program was not uninstalled" }
@@ -518,6 +556,8 @@ jobs:
       # provenance check (B27) is run, passed, and failed on purpose rather
       # than by whatever the runner is signed in to.
       - name: Install with the install script
+        env:
+          EDSDK: ${{ steps.edsdk.outputs.installed }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           release="$RUNNER_TEMP/release"
@@ -568,6 +608,17 @@ jobs:
           test -x "$app/Contents/MacOS/brick"
           codesign --verify --deep --strict "$app"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          # B30: the installed app starts and passes its self-test, and
+          # starts the EDSDK when it bundles it.
+          if ! "$app/Contents/MacOS/brick" --self-test "$RUNNER_TEMP/self-test.txt"; then
+            cat "$RUNNER_TEMP/self-test.txt" 2> /dev/null || true
+            echo "::error::the installed app failed its self-test"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/self-test.txt"
+          if [ "$EDSDK" = true ]; then
+            grep -q '^ok edsdk: started' "$RUNNER_TEMP/self-test.txt"
+          fi
 
           # Signed in: the provenance is checked against the release workflow.
           STUB_SIGNED_IN=1 STUB_VERIFIES=1 run_installer

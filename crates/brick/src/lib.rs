@@ -43,6 +43,7 @@ mod reference;
 mod scopes;
 mod script;
 mod script_view;
+mod self_test;
 mod settings;
 mod sound_effects;
 mod take_preview;
@@ -88,6 +89,8 @@ const QUICKEST: wgpu::Backends = wgpu::Backends::GL;
 pub fn main() -> eframe::Result {
     // A copy of the program started only to develop a RAW file (EX10).
     develop::run_if_asked();
+    // Or only to check an installed copy can start (B30).
+    self_test::run_if_asked();
     logging::start();
     // Only the quickest graphics API to start is tried, and the others only
     // if it cannot draw the window (R14), unless `WGPU_BACKEND` names some.
