@@ -463,6 +463,12 @@ fn ruler_label(painter: &egui::Painter, ruler: Rect, text: String, color: Color3
     painter.galley(ruler.center() - galley.size() / 2.0, galley, color);
 }
 
+/// An explicit scope keeps widget IDs stable when scrolling changes how
+/// many earlier cards are laid out. A salt alone still includes that count.
+fn card_scope(ui: &egui::Ui, gap: usize) -> egui::UiBuilder {
+    egui::UiBuilder::new().scope_id(ui.scope_id().with(("timeline_card", gap)))
+}
+
 /// The gap before a frame. Clicking it picks the frame on the side clicked
 /// (AT9), dropping a frame on it moves the frame there (AT10), and dropping
 /// the live view card on it moves the capture point there (AT13).
@@ -725,9 +731,7 @@ impl AnimationTab {
                     }
                     ui.add_space(strip.gap(range.start));
                     for gap in range.clone() {
-                        // Ids named by position, so the cards before the
-                        // viewport need not be laid out to keep them.
-                        ui.push_id(gap, |ui| {
+                        ui.scope_builder(card_scope(ui, gap), |ui| {
                             if gap == point {
                                 let response =
                                     self.live_card(ui, cameras, current == Some(Card::Live));
@@ -1248,6 +1252,29 @@ mod tests {
     use eframe::egui::Modifiers;
 
     use super::*;
+
+    #[test]
+    fn scrolling_keeps_the_same_frame_interaction_id() {
+        let ctx = egui::Context::default();
+        let frame_id = |first: usize| {
+            let mut id = None;
+            let output = ctx.run_ui(Default::default(), |ui| {
+                ui.horizontal(|ui| {
+                    for gap in first..=3 {
+                        ui.scope_builder(card_scope(ui, gap), |ui| {
+                            gap_slot(ui, false, false);
+                            let (_, response) =
+                                ui.allocate_exact_size(THUMB_SIZE, Sense::click_and_drag());
+                            id = Some(response.id);
+                        });
+                    }
+                });
+            });
+            output.drop_without_applying_deltas();
+            id.unwrap()
+        };
+        assert_eq!(frame_id(0), frame_id(1));
+    }
 
     #[test]
     fn viewport_work_is_bounded_and_the_live_card_replaces_one_gap() {
