@@ -8,10 +8,10 @@
 
 use eframe::egui::{
     self, Align, Color32, Layout, Margin, Pos2, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, TextStyle, Vec2, WidgetInfo,
+    TextStyle, Vec2, WidgetInfo,
 };
 
-use crate::controls::{BUTTON_HEIGHT, Icon, SWITCH_SIZE, ToolButton, paint_switch, switch};
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton, color_tile, switch, switch_row};
 use crate::direct::{dim, section_title};
 use crate::project::{
     Drawing, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Project, Rgb, TICK_SIZES, TakeId,
@@ -87,34 +87,6 @@ fn row_label(ui: &mut egui::Ui, text: String) {
         .galley(at, galley, theme::text_dim());
 }
 
-/// A row with `label` at its left and a switch at its right. A click
-/// anywhere on the row flips it. Returns its response.
-fn switch_row(ui: &mut egui::Ui, label: String, on: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), BUTTON_HEIGHT),
-        Sense::click(),
-    );
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, &label));
-    let lit = response.hovered();
-    let color = if lit {
-        theme::text()
-    } else {
-        theme::text_dim()
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label, TextStyle::Body.resolve(ui.style()), color);
-    let at = Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, color);
-    let track = Rect::from_center_size(
-        Pos2::new(rect.right() - SWITCH_SIZE.x / 2.0, rect.center().y),
-        SWITCH_SIZE,
-    );
-    paint_switch(ui, track, response.id, on, lit);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 /// A button set on the surface color, so it reads as a button rather than
 /// a label, `width` wide.
 fn boxed_button(ui: &mut egui::Ui, button: ToolButton, width: f32, enabled: bool) -> Response {
@@ -158,69 +130,13 @@ fn fitted_slider(
 
 /// Inset of a bar of tiles, the tools or the colors, from its edge.
 const BAR_INSET: i8 = 2;
-/// Inset of a color from the edge of its tile.
-const CHIP_INSET: f32 = 4.0;
-
-/// A tile of a bar of colors, `width` wide, named `name` for screen
-/// readers. It is filled with the brick accent while `chosen`, as a picked
-/// tool is, and lit while hovered. Returns its rect and response.
-fn color_tile(ui: &mut egui::Ui, width: f32, chosen: bool, name: &str) -> (Rect, Response) {
-    let height = BUTTON_HEIGHT - 2.0 * f32::from(BAR_INSET);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
-    let lit = response.hovered() || response.is_pointer_button_down_on();
-    let fill = if chosen {
-        theme::brick()
-    } else if lit {
-        theme::border()
-    } else {
-        theme::surface()
-    };
-    ui.painter().rect_filled(rect, 0.0, fill);
-    (
-        rect,
-        response.on_hover_cursor(egui::CursorIcon::PointingHand),
-    )
-}
-
-/// Sets a color's chip, `chip`, off from the brick of a chosen tile with a
-/// thin line of the background, so a red chip still reads on it.
-fn chip_edge(painter: &egui::Painter, chip: Rect, chosen: bool) {
-    if chosen {
-        painter.rect_stroke(
-            chip,
-            0.0,
-            Stroke::new(1.0, theme::background()),
-            StrokeKind::Outside,
-        );
-    }
-}
-
 /// A tile running through every hue, opening a picker for a color not
 /// among the swatches (AT31). It is chosen while such a color is in use.
 /// Returns the color picked, if one was.
 fn any_color(ui: &mut egui::Ui, width: f32, current: Option<Rgb>) -> Option<Rgb> {
     let custom = current.is_some_and(|c| !SWATCHES.contains(&c));
     let name = t!("drawing-custom-color-hint");
-    let (rect, response) = color_tile(ui, width, custom, &name);
-    let chip = rect.shrink(CHIP_INSET);
-    let mut mesh = egui::Mesh::default();
-    let stops = 6;
-    for i in 0..=stops {
-        let t = i as f32 / stops as f32;
-        let hue = egui::ecolor::Hsva::new(t, 0.85, 1.0, 1.0);
-        let x = chip.left() + chip.width() * t;
-        mesh.colored_vertex(egui::pos2(x, chip.top()), hue.into());
-        mesh.colored_vertex(egui::pos2(x, chip.bottom()), hue.into());
-        if i > 0 {
-            let at = (2 * i) as u32;
-            mesh.add_triangle(at - 2, at - 1, at);
-            mesh.add_triangle(at - 1, at, at + 1);
-        }
-    }
-    ui.painter().add(egui::Shape::mesh(mesh));
-    chip_edge(ui.painter(), chip, custom);
+    let response = color_tile(ui, width, custom, &name, None);
     let response = response.on_hover_text(name);
     let mut picked = None;
     egui::Popup::menu(&response)
@@ -266,11 +182,13 @@ fn color_row(
                 let width = ((room - TILE_GAP * (count - 1.0)) / count).max(1.0);
                 for swatch in SWATCHES {
                     let chosen = shown == Some(swatch);
-                    let (rect, response) =
-                        color_tile(ui, width, chosen, &t!("drawing-swatch-hint"));
-                    let chip = rect.shrink(CHIP_INSET);
-                    ui.painter().rect_filled(chip, 0.0, color32(swatch));
-                    chip_edge(ui.painter(), chip, chosen);
+                    let response = color_tile(
+                        ui,
+                        width,
+                        chosen,
+                        &t!("drawing-swatch-hint"),
+                        Some(color32(swatch)),
+                    );
                     if response.on_hover_text(t!("drawing-swatch-hint")).clicked() {
                         picked = Some(choose(swatch));
                     }
@@ -875,15 +793,25 @@ impl AnimationTab {
                 settings.spaces = spaces as u32;
             }
         });
-        if switch_row(ui, t!("drawing-numbers"), settings.numbers)
-            .on_hover_text(t!("drawing-numbers-hint"))
-            .clicked()
+        if switch_row(
+            ui,
+            t!("drawing-numbers"),
+            settings.numbers,
+            theme::text_dim(),
+        )
+        .on_hover_text(t!("drawing-numbers-hint"))
+        .clicked()
         {
             settings.numbers = !settings.numbers;
         }
-        if switch_row(ui, t!("drawing-reverse"), settings.reversed)
-            .on_hover_text(t!("drawing-reverse-hint"))
-            .clicked()
+        if switch_row(
+            ui,
+            t!("drawing-reverse"),
+            settings.reversed,
+            theme::text_dim(),
+        )
+        .on_hover_text(t!("drawing-reverse-hint"))
+        .clicked()
         {
             settings.reversed = !settings.reversed;
         }
@@ -892,7 +820,7 @@ impl AnimationTab {
             Shown::Frame(i) | Shown::Live(i) | Shown::Black(i) => i as u32 + 1,
         };
         let on = settings.first_frame.is_some();
-        if switch_row(ui, t!("drawing-frame-tick"), on)
+        if switch_row(ui, t!("drawing-frame-tick"), on, theme::text_dim())
             .on_hover_text(t!("drawing-frame-tick-hint"))
             .clicked()
         {

@@ -8,6 +8,7 @@ use eframe::egui::{
     self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Vec2,
 };
 
+use crate::controls::rail_slider;
 use crate::direct::dim;
 use crate::project::{
     Abilities, Color, Ease, Fade, KELVINS, Key, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv,
@@ -69,10 +70,6 @@ pub const VALUE_WIDTH: f32 = 76.0;
 pub const VALUE_HEIGHT: f32 = 24.0;
 /// Space between the fields of a card in the details.
 pub const FIELD_GAP: f32 = 12.0;
-/// Height of the colored rail of a light's sliders.
-const RAIL_HEIGHT: f32 = 10.0;
-/// How many bands a colored rail is drawn in.
-const RAIL_BANDS: usize = 48;
 /// Height of the fade's curve graph.
 const GRAPH_HEIGHT: f32 = 150.0;
 /// Space between the graph's edge and its curve, so handles at its corners
@@ -925,62 +922,6 @@ fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>, presets: bool) {
     if rgb != current || !matches!(color, Some(Color::Rgb(_))) {
         *color = Some(Color::Rgb(rgb));
     }
-}
-
-/// A slider as wide as `ui` whose rail is painted `color_at` each share of
-/// the way along it, so it shows what the light does as it is dragged. It
-/// is flat and square like every other rail (U1), ringed so a dark end still
-/// shows on the panel, and faded while the slider is disabled.
-pub fn rail_slider(
-    ui: &mut egui::Ui,
-    slider: egui::Slider<'_>,
-    color_at: impl Fn(f32) -> Color32,
-) -> egui::Response {
-    let slot = ui.painter().add(Shape::Noop);
-    let response = ui
-        .scope(|ui| {
-            ui.spacing_mut().slider_width = ui.available_width();
-            ui.spacing_mut().slider_rail_height = 0.0;
-            ui.add(slider.show_value(false))
-        })
-        .inner;
-    // Inset as egui insets the handle's path, so each color lines up with
-    // the value the handle shows there.
-    let inset = response.rect.height() / 2.5 * 0.75;
-    let rect = Rect::from_center_size(
-        response.rect.center(),
-        Vec2::new(response.rect.width() - 2.0 * inset, RAIL_HEIGHT),
-    );
-    let enabled = ui.is_enabled();
-    let mut mesh = egui::Mesh::default();
-    for band in 0..=RAIL_BANDS {
-        let share = band as f32 / RAIL_BANDS as f32;
-        let x = egui::lerp(rect.left()..=rect.right(), share);
-        let mut color = color_at(share);
-        if !enabled {
-            color = color.gamma_multiply(0.4);
-        }
-        let top = mesh.vertices.len() as u32;
-        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
-        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
-        if band > 0 {
-            mesh.add_triangle(top - 2, top - 1, top);
-            mesh.add_triangle(top - 1, top, top + 1);
-        }
-    }
-    ui.painter().set(
-        slot,
-        Shape::Vec(vec![
-            Shape::mesh(mesh),
-            Shape::rect_stroke(
-                rect.expand(1.0),
-                0.0,
-                Stroke::new(1.0, theme::border()),
-                egui::StrokeKind::Inside,
-            ),
-        ]),
-    );
-    response
 }
 
 /// Draws a fade's timing curve in `rect`, from the bottom left to the top

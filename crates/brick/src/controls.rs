@@ -857,6 +857,149 @@ pub fn switch_sized(ui: &mut Ui, size: Vec2, on: bool, name: String) -> Response
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A row with `label` at its left and a switch at its right. A click
+/// anywhere on the row flips it. Returns its response.
+pub fn switch_row(ui: &mut Ui, label: String, on: bool, idle: Color32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), BUTTON_HEIGHT),
+        Sense::click(),
+    );
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, &label));
+    let lit = response.hovered();
+    let color = if lit { theme::text() } else { idle };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label, TextStyle::Body.resolve(ui.style()), color);
+    let at = Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, color);
+    let track = Rect::from_center_size(
+        Pos2::new(rect.right() - SWITCH_SIZE.x / 2.0, rect.center().y),
+        SWITCH_SIZE,
+    );
+    paint_switch(ui, track, response.id, on, lit);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Inset of a color from the edge of its tile.
+const CHIP_INSET: f32 = 4.0;
+
+/// A tile of a bar of colors, `width` wide, named `name` for screen
+/// readers. It is filled with the brick accent while `chosen`, as a picked
+/// tool is, and lit while hovered. A tile without a color shows the hue spectrum.
+pub fn color_tile(
+    ui: &mut Ui,
+    width: f32,
+    chosen: bool,
+    name: &str,
+    color: Option<Color32>,
+) -> Response {
+    let height = BUTTON_HEIGHT - 4.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
+    let lit = response.hovered() || response.is_pointer_button_down_on();
+    let fill = if chosen {
+        theme::brick()
+    } else if lit {
+        theme::border()
+    } else {
+        theme::surface()
+    };
+    ui.painter().rect_filled(rect, 0.0, fill);
+    let chip = rect.shrink(CHIP_INSET);
+    if let Some(color) = color {
+        ui.painter().rect_filled(chip, 0.0, color);
+    } else {
+        let mut mesh = egui::Mesh::default();
+        let stops = 6;
+        for i in 0..=stops {
+            let t = i as f32 / stops as f32;
+            let hue = egui::ecolor::Hsva::new(t, 0.85, 1.0, 1.0);
+            let x = chip.left() + chip.width() * t;
+            mesh.colored_vertex(egui::pos2(x, chip.top()), hue.into());
+            mesh.colored_vertex(egui::pos2(x, chip.bottom()), hue.into());
+            if i > 0 {
+                let at = (2 * i) as u32;
+                mesh.add_triangle(at - 2, at - 1, at);
+                mesh.add_triangle(at - 1, at, at + 1);
+            }
+        }
+        ui.painter().add(egui::Shape::mesh(mesh));
+    }
+    // Keep red distinguishable against the selected tile.
+    if chosen {
+        ui.painter().rect_stroke(
+            chip,
+            0.0,
+            Stroke::new(1.0, theme::background()),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Height of the colored rail of the sliders.
+const RAIL_HEIGHT: f32 = 10.0;
+/// How many bands a colored rail is drawn in.
+const RAIL_BANDS: usize = 48;
+
+/// A slider as wide as `ui` whose rail is painted `color_at` each share of
+/// the way along it, so it shows what the setting does as it is dragged. It
+/// is flat and square like every other rail (U1), ringed so a dark end still
+/// shows on the panel, and faded while the slider is disabled.
+pub fn rail_slider(
+    ui: &mut egui::Ui,
+    slider: egui::Slider<'_>,
+    color_at: impl Fn(f32) -> Color32,
+) -> egui::Response {
+    let slot = ui.painter().add(Shape::Noop);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().slider_rail_height = 0.0;
+            ui.add(slider.show_value(false))
+        })
+        .inner;
+    // Inset as egui insets the handle's path, so each color lines up with
+    // the value the handle shows there.
+    let inset = response.rect.height() / 2.5 * 0.75;
+    let rect = Rect::from_center_size(
+        response.rect.center(),
+        Vec2::new(response.rect.width() - 2.0 * inset, RAIL_HEIGHT),
+    );
+    let enabled = ui.is_enabled();
+    let mut mesh = egui::Mesh::default();
+    for band in 0..=RAIL_BANDS {
+        let share = band as f32 / RAIL_BANDS as f32;
+        let x = egui::lerp(rect.left()..=rect.right(), share);
+        let mut color = color_at(share);
+        if !enabled {
+            color = color.gamma_multiply(0.4);
+        }
+        let top = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(x, rect.top()), color);
+        mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
+        if band > 0 {
+            mesh.add_triangle(top - 2, top - 1, top);
+            mesh.add_triangle(top - 1, top, top + 1);
+        }
+    }
+    ui.painter().set(
+        slot,
+        Shape::Vec(vec![
+            Shape::mesh(mesh),
+            Shape::rect_stroke(
+                rect.expand(1.0),
+                0.0,
+                Stroke::new(1.0, theme::border()),
+                egui::StrokeKind::Inside,
+            ),
+        ]),
+    );
+    response
+}
+
 /// Height of a segmented control.
 pub const SEGMENT_HEIGHT: f32 = 32.0;
 
