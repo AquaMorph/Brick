@@ -45,9 +45,15 @@ pub enum Setting {
     Aperture,
     Iso,
     Gain,
+    /// A Logitech webcam's HDR, [`OFF`] or [`ON`], which lifts the shadows
+    /// (CT1).
+    Hdr,
     /// A webcam's color temperature, or a DSLR's white balance preset or
     /// color temperature (CT1).
     WhiteBalance,
+    /// A Logitech webcam's tint, from green at 0% to magenta at 100%, as a
+    /// share of the device's range (CT1).
+    Tint,
     /// A DSLR's picture style, such as Standard (CT1).
     PictureStyle,
     /// A DSLR's drive mode. Only the ones that take one picture are offered
@@ -56,31 +62,46 @@ pub enum Setting {
     Focus,
     /// A webcam's zoom, as a magnification such as `2.5×` (CT1).
     Zoom,
+    /// A Logitech webcam's field of view, as the angle it takes in across
+    /// its diagonal, such as `78°` (CT1).
+    FieldOfView,
+    /// Whether a Logitech webcam reframes and turns its picture over by
+    /// itself when it is tilted down to show a desk, [`OFF`] or [`ON`]
+    /// (CT1).
+    ShowMode,
     /// A webcam's picture adjustments, as a share of the device's range
     /// such as `50%` (CT1).
     Brightness,
     Contrast,
     Saturation,
+    /// A Logitech webcam's vibrance, which saturates the duller colors
+    /// most, as a share of the device's range (CT1).
+    Vibrance,
     Sharpness,
     /// How many frames a webcam averages for each capture (C11).
     FrameAveraging,
 }
 
 impl Setting {
-    pub const ALL: [Setting; 15] = [
+    pub const ALL: [Setting; 20] = [
         Setting::Resolution,
         Setting::ShutterSpeed,
         Setting::Aperture,
         Setting::Iso,
         Setting::Gain,
+        Setting::Hdr,
         Setting::WhiteBalance,
+        Setting::Tint,
         Setting::PictureStyle,
         Setting::DriveMode,
         Setting::Focus,
         Setting::Zoom,
+        Setting::FieldOfView,
+        Setting::ShowMode,
         Setting::Brightness,
         Setting::Contrast,
         Setting::Saturation,
+        Setting::Vibrance,
         Setting::Sharpness,
         Setting::FrameAveraging,
     ];
@@ -93,14 +114,19 @@ impl Setting {
             Setting::Aperture => t!("setting-aperture"),
             Setting::Iso => t!("setting-iso"),
             Setting::Gain => t!("setting-gain"),
+            Setting::Hdr => t!("setting-hdr"),
             Setting::WhiteBalance => t!("setting-white-balance"),
+            Setting::Tint => t!("setting-tint"),
             Setting::PictureStyle => t!("setting-picture-style"),
             Setting::DriveMode => t!("setting-drive-mode"),
             Setting::Focus => t!("setting-focus"),
             Setting::Zoom => t!("setting-zoom"),
+            Setting::FieldOfView => t!("setting-field-of-view"),
+            Setting::ShowMode => t!("setting-show-mode"),
             Setting::Brightness => t!("setting-brightness"),
             Setting::Contrast => t!("setting-contrast"),
             Setting::Saturation => t!("setting-saturation"),
+            Setting::Vibrance => t!("setting-vibrance"),
             Setting::Sharpness => t!("setting-sharpness"),
             Setting::FrameAveraging => t!("setting-frame-averaging"),
         }
@@ -114,14 +140,19 @@ impl Setting {
             Setting::Aperture => t!("setting-aperture-in-sentence"),
             Setting::Iso => t!("setting-iso-in-sentence"),
             Setting::Gain => t!("setting-gain-in-sentence"),
+            Setting::Hdr => t!("setting-hdr-in-sentence"),
             Setting::WhiteBalance => t!("setting-white-balance-in-sentence"),
+            Setting::Tint => t!("setting-tint-in-sentence"),
             Setting::PictureStyle => t!("setting-picture-style-in-sentence"),
             Setting::DriveMode => t!("setting-drive-mode-in-sentence"),
             Setting::Focus => t!("setting-focus-in-sentence"),
             Setting::Zoom => t!("setting-zoom-in-sentence"),
+            Setting::FieldOfView => t!("setting-field-of-view-in-sentence"),
+            Setting::ShowMode => t!("setting-show-mode-in-sentence"),
             Setting::Brightness => t!("setting-brightness-in-sentence"),
             Setting::Contrast => t!("setting-contrast-in-sentence"),
             Setting::Saturation => t!("setting-saturation-in-sentence"),
+            Setting::Vibrance => t!("setting-vibrance-in-sentence"),
             Setting::Sharpness => t!("setting-sharpness-in-sentence"),
             Setting::FrameAveraging => t!("setting-frame-averaging-in-sentence"),
         }
@@ -144,7 +175,11 @@ pub struct CameraSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub white_balance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_style: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,11 +189,17 @@ pub struct CameraSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_of_view: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saturation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,14 +226,19 @@ impl CameraSettings {
             Setting::Aperture => &self.aperture,
             Setting::Iso => &self.iso,
             Setting::Gain => &self.gain,
+            Setting::Hdr => &self.hdr,
             Setting::WhiteBalance => &self.white_balance,
+            Setting::Tint => &self.tint,
             Setting::PictureStyle => &self.picture_style,
             Setting::DriveMode => &self.drive_mode,
             Setting::Focus => &self.focus,
             Setting::Zoom => &self.zoom,
+            Setting::FieldOfView => &self.field_of_view,
+            Setting::ShowMode => &self.show_mode,
             Setting::Brightness => &self.brightness,
             Setting::Contrast => &self.contrast,
             Setting::Saturation => &self.saturation,
+            Setting::Vibrance => &self.vibrance,
             Setting::Sharpness => &self.sharpness,
             Setting::FrameAveraging => &self.frame_averaging,
         }
@@ -205,19 +251,29 @@ impl CameraSettings {
             Setting::Aperture => &mut self.aperture,
             Setting::Iso => &mut self.iso,
             Setting::Gain => &mut self.gain,
+            Setting::Hdr => &mut self.hdr,
             Setting::WhiteBalance => &mut self.white_balance,
+            Setting::Tint => &mut self.tint,
             Setting::PictureStyle => &mut self.picture_style,
             Setting::DriveMode => &mut self.drive_mode,
             Setting::Focus => &mut self.focus,
             Setting::Zoom => &mut self.zoom,
+            Setting::FieldOfView => &mut self.field_of_view,
+            Setting::ShowMode => &mut self.show_mode,
             Setting::Brightness => &mut self.brightness,
             Setting::Contrast => &mut self.contrast,
             Setting::Saturation => &mut self.saturation,
+            Setting::Vibrance => &mut self.vibrance,
             Setting::Sharpness => &mut self.sharpness,
             Setting::FrameAveraging => &mut self.frame_averaging,
         }
     }
 }
+
+/// The choices of a setting that is either off or on, such as a webcam's
+/// HDR, as saved in `shot.conf` (CT1).
+pub const OFF: &str = "Off";
+pub const ON: &str = "On";
 
 /// The numbers of frames a webcam capture can average, fewest first (C11).
 /// One keeps a single frame.

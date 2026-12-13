@@ -71,6 +71,67 @@ pub fn brighten(rgba: &mut [u8], offset: f32) {
     }
 }
 
+/// How far a webcam's tint moves green against red and blue at either end
+/// of its range.
+const MOST_TINT: f32 = 0.3;
+/// How steeply HDR lifts the shadows: the slope of its tone curve at black.
+const HDR_LIFT: f32 = 1.35;
+
+/// Casts an RGBA image green for a negative `amount`, down to -1, or
+/// magenta for a positive one, up to 1, as a webcam's tint does: green is
+/// raised or lowered against red and blue.
+pub fn tint(rgba: &mut [u8], amount: f32) {
+    if amount == 0.0 {
+        return;
+    }
+    let green = 1.0 - MOST_TINT * amount;
+    let others = 1.0 + MOST_TINT * amount / 2.0;
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for (channel, factor) in pixel[..3].iter_mut().zip([others, green, others]) {
+            *channel = (f32::from(*channel) * factor).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Saturates an RGBA image's dull colors more than its vivid ones, as a
+/// webcam's vibrance does, by `amount` from -1, which leaves it gray, to 1.
+pub fn vibrance(rgba: &mut [u8], amount: f32) {
+    if amount == 0.0 {
+        return;
+    }
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(f32::from);
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        let saturation = if most > 0.0 {
+            (most - least) / most
+        } else {
+            0.0
+        };
+        let factor = if amount < 0.0 {
+            1.0 + amount
+        } else {
+            1.0 + amount * (1.0 - saturation)
+        };
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for channel in &mut pixel[..3] {
+            let vivid = luma + (f32::from(*channel) - luma) * factor;
+            *channel = vivid.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Lifts the shadows of an RGBA image, as a webcam's HDR does, leaving
+/// black and white where they are.
+pub fn hdr(rgba: &mut [u8]) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for channel in &mut pixel[..3] {
+            let light = f32::from(*channel) / 255.0;
+            let lifted = 1.0 - (1.0 - light).powf(HDR_LIFT);
+            *channel = (lifted * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
 /// Sharpens an RGBA image by `amount` with an unsharp mask, pushing each
 /// pixel away from the average of its neighbors, as a webcam's sharpness
 /// does. A negative amount softens it instead.
@@ -253,6 +314,45 @@ mod tests {
         assert_eq!(rgba, [30, 148, 255, 255]);
         brighten(&mut rgba, -40.0);
         assert_eq!(rgba, [0, 108, 215, 255]);
+    }
+
+    #[test]
+    fn tint_moves_green_against_red_and_blue() {
+        let gray = vec![100, 100, 100, 255];
+        let mut rgba = gray.clone();
+        tint(&mut rgba, 0.0);
+        assert_eq!(rgba, gray);
+        tint(&mut rgba, -1.0);
+        assert_eq!(rgba, [85, 130, 85, 255]);
+        let mut rgba = gray.clone();
+        tint(&mut rgba, 1.0);
+        assert_eq!(rgba, [115, 70, 115, 255]);
+    }
+
+    #[test]
+    fn vibrance_saturates_dull_colors_most() {
+        let dull = [120, 100, 100, 255];
+        let vivid = [240, 40, 40, 255];
+        let mut rgba: Vec<u8> = dull.into_iter().chain(vivid).collect();
+        vibrance(&mut rgba, 1.0);
+        let spread = |p: &[u8]| i32::from(p[0]) - i32::from(p[1]);
+        let (dull_gain, vivid_gain) = (spread(&rgba[..4]) - 20, spread(&rgba[4..]) - 200);
+        assert!(dull_gain > 0, "{rgba:?}");
+        // The vivid red is already near the edge, so it gains little.
+        assert!(dull_gain * 200 > vivid_gain * 20, "{rgba:?}");
+        let mut gray: Vec<u8> = dull.to_vec();
+        vibrance(&mut gray, -1.0);
+        assert_eq!(gray[0], gray[1]);
+        assert_eq!(gray[1], gray[2]);
+    }
+
+    #[test]
+    fn hdr_lifts_shadows_but_keeps_black_and_white() {
+        let mut rgba = vec![0, 40, 255, 255];
+        hdr(&mut rgba);
+        assert_eq!(rgba[0], 0);
+        assert!(rgba[1] > 40, "{rgba:?}");
+        assert_eq!(rgba[2], 255);
     }
 
     #[test]

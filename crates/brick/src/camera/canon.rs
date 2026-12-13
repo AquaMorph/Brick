@@ -534,9 +534,14 @@ fn label(setting: Setting, code: u32) -> Option<&'static str> {
         | Setting::Gain
         | Setting::Focus
         | Setting::Zoom
+        | Setting::Hdr
+        | Setting::Tint
+        | Setting::FieldOfView
+        | Setting::ShowMode
         | Setting::Brightness
         | Setting::Contrast
         | Setting::Saturation
+        | Setting::Vibrance
         | Setting::Sharpness
         | Setting::FrameAveraging => &[],
     };

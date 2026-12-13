@@ -15,10 +15,10 @@ use eframe::egui::{
 
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{
-    CameraInfo, CameraSettings, Cameras, Connection, Control, FocusDrive, FocusStep, Setting,
-    kelvin, kelvin_label,
+    CameraInfo, CameraSettings, Cameras, Connection, Control, FocusDrive, FocusStep, OFF, ON,
+    Setting, kelvin, kelvin_label,
 };
-use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::controls::{self, BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::{self, Countdown};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
@@ -909,6 +909,10 @@ impl CinematographyTab {
                         white_balance_rows(ui, control, value, &mut self.slider, actions);
                     } else if is_slider(control.setting) {
                         slider_row(ui, control, columns, value, &mut self.slider, actions);
+                    } else if is_switch(control) && value.is_some() {
+                        // A switch that cannot be read is a list, which
+                        // shows its value is unknown instead of off.
+                        switch_setting_row(ui, control, value, actions);
                     } else {
                         setting_row(ui, control, value, actions);
                     }
@@ -1559,7 +1563,9 @@ enum ImageGroup {
 fn image_group(setting: Setting, webcam: bool) -> ImageGroup {
     match setting {
         Setting::Resolution | Setting::FrameAveraging if webcam => ImageGroup::Capture,
-        Setting::Focus | Setting::Zoom => ImageGroup::Lens,
+        Setting::Focus | Setting::Zoom | Setting::FieldOfView | Setting::ShowMode => {
+            ImageGroup::Lens
+        }
         _ => ImageGroup::Image,
     }
 }
@@ -1572,13 +1578,21 @@ fn is_slider(setting: Setting) -> bool {
         setting,
         Setting::Gain
             | Setting::WhiteBalance
+            | Setting::Tint
             | Setting::Focus
             | Setting::Zoom
             | Setting::Brightness
             | Setting::Contrast
             | Setting::Saturation
+            | Setting::Vibrance
             | Setting::Sharpness
     )
+}
+
+/// Whether a setting is either off or on, such as a webcam's HDR, so a
+/// switch fits it better than a list (CT1).
+fn is_switch(control: &Control) -> bool {
+    control.choices == [OFF, ON]
 }
 
 /// Whether a setting's choices mix presets with color temperatures, as a
@@ -1859,6 +1873,19 @@ fn colored_slider(
 ) -> egui::Response {
     let temperatures: Option<Vec<u32>> = control.choices.iter().map(|c| kelvin(c)).collect();
     let temperatures = temperatures.filter(|t| t.len() > 1);
+    // A rail colored by what each value does to the picture (CT1), from
+    // the first choice at 0 to the last at 1.
+    let gradient: Option<Box<dyn Fn(f32) -> Color32>> = match temperatures {
+        Some(temperatures) => {
+            let first = temperatures[0] as f32;
+            let end = temperatures[temperatures.len() - 1] as f32;
+            Some(Box::new(move |share| {
+                white_balance_tint(egui::lerp(first..=end, share))
+            }))
+        }
+        None if control.setting == Setting::Tint && last > 0 => Some(Box::new(tint_cast)),
+        None => None,
+    };
     let rail = ui.painter().add(egui::Shape::Noop);
     let tick = ui.painter().add(egui::Shape::Noop);
     let response = ui
@@ -1896,11 +1923,11 @@ fn colored_slider(
         .as_ref()
         .and_then(|d| control.choices.iter().position(|c| c == d));
     // Painter::set applies the UI's disabled opacity to every shape, including meshes.
-    let shape = if let Some(temperatures) = temperatures {
+    let shape = if let Some(gradient) = gradient {
         // An outline keeps the white middle and pale ends of the gradient
         // from melting into a light panel (U8).
         egui::Shape::Vec(vec![
-            kelvin_rail(rect, &temperatures),
+            gradient_rail(rect, gradient),
             egui::Shape::rect_stroke(
                 rect,
                 0.0,
@@ -1952,26 +1979,25 @@ fn slider_fill(default: Option<usize>, index: usize) -> std::ops::Range<usize> {
     origin.min(index)..origin.max(index)
 }
 
-/// How many bands a color temperature rail's colors are drawn in.
-const KELVIN_BANDS: usize = 48;
+/// How many bands a colored rail's colors are drawn in.
+const RAIL_BANDS: usize = 48;
 /// The color temperature a white balance leaves the picture neutral at, in
 /// the middle of the rail's colors.
 const NEUTRAL_KELVIN: f32 = 6500.0;
 
-/// The rail of a color temperature slider over `rect`, `temperatures` in
-/// Kelvin from the first choice to the last (CT1). It shows what each white
-/// balance does to the picture: one set below the light turns it blue, and
-/// one set above turns it amber, so the rail runs from blue through white to
-/// amber. It is flat and square like every other rail (U1), and faded like
-/// one while the slider is disabled.
-fn kelvin_rail(rect: Rect, temperatures: &[u32]) -> egui::Shape {
-    let first = temperatures[0] as f32;
-    let end = temperatures[temperatures.len() - 1] as f32;
+/// The rail of a slider over `rect` colored by what each value does to the
+/// picture, `color` giving it from the first choice at 0 to the last at 1
+/// (CT1). A color temperature slider's runs from blue through white to
+/// amber, as a white balance set below the light turns the picture blue
+/// and one set above turns it amber, and a tint slider's from green
+/// through white to magenta. It is flat and square like every other rail
+/// (U1), and faded like one while the slider is disabled.
+fn gradient_rail(rect: Rect, color: impl Fn(f32) -> Color32) -> egui::Shape {
     let mut mesh = egui::Mesh::default();
-    for band in 0..=KELVIN_BANDS {
-        let share = band as f32 / KELVIN_BANDS as f32;
+    for band in 0..=RAIL_BANDS {
+        let share = band as f32 / RAIL_BANDS as f32;
         let x = egui::lerp(rect.left()..=rect.right(), share);
-        let color = white_balance_tint(egui::lerp(first..=end, share));
+        let color = color(share);
         let top = mesh.vertices.len() as u32;
         mesh.colored_vertex(Pos2::new(x, rect.top()), color);
         mesh.colored_vertex(Pos2::new(x, rect.bottom()), color);
@@ -1988,6 +2014,22 @@ fn kelvin_rail(rect: Rect, temperatures: &[u32]) -> egui::Shape {
 /// warmer, so a low white balance tints blue and a high one amber.
 fn white_balance_tint(kelvin: f32) -> Color32 {
     light_color(NEUTRAL_KELVIN * NEUTRAL_KELVIN / kelvin.max(1.0))
+}
+
+/// The green a tint of 0% turns a neutral picture, and the magenta 100% does.
+const TINT_GREEN: Color32 = Color32::from_rgb(120, 220, 120);
+const TINT_MAGENTA: Color32 = Color32::from_rgb(225, 120, 225);
+
+/// The cast a tint `share` of the way along its range gives a neutral
+/// picture: green at the start, none in the middle, and magenta at the end,
+/// as a Logitech webcam's tint does.
+fn tint_cast(share: f32) -> Color32 {
+    let (cast, amount) = if share < 0.5 {
+        (TINT_GREEN, 1.0 - share * 2.0)
+    } else {
+        (TINT_MAGENTA, share * 2.0 - 1.0)
+    };
+    Color32::WHITE.lerp_to_gamma(cast, amount.clamp(0.0, 1.0))
 }
 
 /// The color of light at a color temperature in Kelvin, as sRGB, following
@@ -2014,6 +2056,23 @@ fn light_color(kelvin: f32) -> Color32 {
     };
     let channel = |c: f32| c.round().clamp(0.0, 255.0) as u8;
     Color32::from_rgb(channel(red), channel(green), channel(blue))
+}
+
+/// A switch for a setting that is either off or on, such as a webcam's
+/// HDR (CT1).
+fn switch_setting_row(
+    ui: &mut egui::Ui,
+    control: &Control,
+    value: Option<&str>,
+    actions: &mut Vec<Action>,
+) {
+    let on = value == Some(ON);
+    setting_line(ui, control.setting.label(), |ui, _| {
+        if controls::switch(ui, on, control.setting.label()).clicked() {
+            let flipped = if on { OFF } else { ON };
+            actions.push(Action::Set(control.setting, flipped.to_owned()));
+        }
+    });
 }
 
 /// A combo box for a setting outside the exposure triangle.
@@ -2462,6 +2521,11 @@ mod tests {
         assert_eq!(image_group(Setting::Gain, true), ImageGroup::Image);
         assert_eq!(image_group(Setting::Focus, true), ImageGroup::Lens);
         assert_eq!(image_group(Setting::Zoom, true), ImageGroup::Lens);
+        assert_eq!(image_group(Setting::FieldOfView, true), ImageGroup::Lens);
+        assert_eq!(image_group(Setting::ShowMode, true), ImageGroup::Lens);
+        assert_eq!(image_group(Setting::Hdr, true), ImageGroup::Image);
+        assert_eq!(image_group(Setting::Tint, true), ImageGroup::Image);
+        assert_eq!(image_group(Setting::Vibrance, true), ImageGroup::Image);
     }
 
     #[test]
@@ -2471,7 +2535,34 @@ mod tests {
         assert!(is_slider(Setting::Focus));
         assert!(is_slider(Setting::Zoom));
         assert!(is_slider(Setting::Sharpness));
+        assert!(is_slider(Setting::Tint));
+        assert!(is_slider(Setting::Vibrance));
         assert!(!is_slider(Setting::Resolution));
+        assert!(!is_slider(Setting::FieldOfView));
+        assert!(!is_slider(Setting::Hdr));
+    }
+
+    #[test]
+    fn off_and_on_settings_are_switches() {
+        let control = |choices: &[&str]| Control {
+            setting: Setting::Hdr,
+            choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+            default: None,
+        };
+        assert!(is_switch(&control(&[OFF, ON])));
+        assert!(!is_switch(&control(&[ON, OFF])));
+        assert!(!is_switch(&control(&["90°", "78°", "65°"])));
+    }
+
+    #[test]
+    fn tint_runs_from_green_to_magenta() {
+        assert_eq!(tint_cast(0.0), TINT_GREEN);
+        assert_eq!(tint_cast(0.5), Color32::WHITE);
+        assert_eq!(tint_cast(1.0), TINT_MAGENTA);
+        let greenish = tint_cast(0.25);
+        assert!(greenish.g() > greenish.r() && greenish.r() > TINT_GREEN.r());
+        let magentaish = tint_cast(0.75);
+        assert!(magentaish.r() > magentaish.g() && magentaish.g() > TINT_MAGENTA.g());
     }
 
     #[test]

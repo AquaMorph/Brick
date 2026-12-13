@@ -6,7 +6,7 @@
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 use super::{Capture, Frame};
-use super::{Control, Error, FRAME_AVERAGING, Result, Setting, frame_averaging_label};
+use super::{Control, Error, FRAME_AVERAGING, OFF, ON, Result, Setting, frame_averaging_label};
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
@@ -38,6 +38,13 @@ const SHUTTER_SPEEDS: [(&str, f64); 13] = [
     ("1\"", 1.0),
 ];
 
+/// The fields of view a Logitech webcam's video pipe offers, widest first,
+/// as the angle each takes in across the diagonal, with the value the
+/// control takes for it. The control says it takes up to 255, but only
+/// these change the picture; the webcam takes any higher value as the
+/// narrowest (CT1).
+pub const FIELDS_OF_VIEW: [(&str, i32); 3] = [("90°", 0), ("78°", 1), ("65°", 2)];
+
 /// The values a webcam control accepts: every `step` from `minimum` to
 /// `maximum`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +58,17 @@ pub struct Range {
 /// increasing order. Exposure time is in units of 100 µs, as both V4L2 and
 /// the USB Video Class define it, and white balance in kelvin. Zoom is a
 /// magnification, such as `2.5×`, where the device gives it as a focal
-/// length, and every other setting a share of the device's range, such as
-/// `50%`, because its units differ from device to device and mean nothing
-/// to the user (CT1).
+/// length. Field of view is an angle, such as `78°`, and HDR and Show Mode
+/// are off or on. Every other setting is a share of the device's range,
+/// such as `50%`, because its units differ from device to device and mean
+/// nothing to the user (CT1).
 pub fn choices(setting: Setting, range: Range) -> Vec<(String, i32)> {
     match setting {
         Setting::ShutterSpeed => exposure_choices(range),
         Setting::WhiteBalance => kelvin_choices(range),
         Setting::Zoom if range.minimum > 0 => zoom_choices(range),
+        Setting::FieldOfView => field_of_view_choices(range),
+        Setting::Hdr | Setting::ShowMode => switch_choices(range),
         _ => percent_choices(range),
     }
 }
@@ -66,6 +76,7 @@ pub fn choices(setting: Setting, range: Range) -> Vec<(String, i32)> {
 /// The choice a setting goes back to with a double click (CT1): the one
 /// nearest the device's own default, except sharpness, which is better
 /// done when the film is finished than by the webcam, so goes back to none,
+/// Show Mode, which reframes the picture by itself, so goes back to off,
 /// and focus, which has no default, as where it belongs depends on the set.
 pub fn default_choice(
     setting: Setting,
@@ -73,7 +84,7 @@ pub fn default_choice(
     device_default: Option<i32>,
 ) -> Option<String> {
     let label = match setting {
-        Setting::Sharpness => choices.first().map(|(label, _)| label.as_str()),
+        Setting::Sharpness | Setting::ShowMode => choices.first().map(|(label, _)| label.as_str()),
         Setting::Focus => None,
         _ => nearest(choices, device_default?),
     };
@@ -303,6 +314,28 @@ fn magnification_label(magnification: f64, decimals: usize) -> String {
         text = &text[..text.len() - 1];
     }
     format!("{text}×")
+}
+
+/// The fields of view the control takes, on its steps, widest first.
+fn field_of_view_choices(range: Range) -> Vec<(String, i32)> {
+    let step = i64::from(range.step.max(1));
+    FIELDS_OF_VIEW
+        .iter()
+        .filter(|(_, value)| {
+            (range.minimum..=range.maximum).contains(value)
+                && (i64::from(*value) - i64::from(range.minimum)) % step == 0
+        })
+        .map(|(label, value)| ((*label).to_owned(), *value))
+        .collect()
+}
+
+/// Off and on, for a control that takes only 0 and 1. Any other control
+/// is not a switch, so none are offered.
+fn switch_choices(range: Range) -> Vec<(String, i32)> {
+    if (range.minimum, top(range)) != (0, 1) {
+        return Vec::new();
+    }
+    vec![(OFF.to_owned(), 0), (ON.to_owned(), 1)]
 }
 
 fn kelvin_choices(range: Range) -> Vec<(String, i32)> {
@@ -644,6 +677,61 @@ mod tests {
         assert_eq!(
             default_choice(Setting::Sharpness, &sharpness, Some(128)).as_deref(),
             Some("0%")
+        );
+    }
+
+    #[test]
+    fn logitech_settings_have_their_own_choices() {
+        // An MX Brio's field of view says it takes 0 to 255.
+        let fields = choices(Setting::FieldOfView, range(0, 255, 1));
+        assert_eq!(
+            fields,
+            [
+                ("90°".to_owned(), 0),
+                ("78°".to_owned(), 1),
+                ("65°".to_owned(), 2)
+            ]
+        );
+        assert_eq!(
+            default_choice(Setting::FieldOfView, &fields, Some(0)).as_deref(),
+            Some("90°")
+        );
+        assert_eq!(value(Setting::FieldOfView, &fields, "65°"), Some(2));
+        assert_eq!(choices(Setting::FieldOfView, range(0, 1, 1)).len(), 2);
+        // Only the values on the control's steps.
+        let stepped = choices(Setting::FieldOfView, range(0, 2, 2));
+        let labels: Vec<&str> = stepped.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(labels, ["90°", "65°"]);
+
+        let switch = choices(Setting::Hdr, range(0, 1, 1));
+        assert_eq!(switch, [(OFF.to_owned(), 0), (ON.to_owned(), 1)]);
+        assert_eq!(
+            default_choice(Setting::Hdr, &switch, Some(1)).as_deref(),
+            Some(ON)
+        );
+        // A backlight compensation with more steps than off and on is not
+        // a switch.
+        assert!(choices(Setting::Hdr, range(0, 2, 1)).is_empty());
+        assert!(choices(Setting::ShowMode, range(1, 2, 1)).is_empty());
+        // Show Mode goes back to off whatever the device says.
+        let show = choices(Setting::ShowMode, range(0, 1, 1));
+        assert_eq!(
+            default_choice(Setting::ShowMode, &show, Some(1)).as_deref(),
+            Some(OFF)
+        );
+
+        // Tint and vibrance are shares, neutral in the middle, as on an
+        // MX Brio.
+        let tint = choices(Setting::Tint, range(0, 100, 1));
+        assert_eq!(tint.len(), 21);
+        assert_eq!(
+            default_choice(Setting::Tint, &tint, Some(50)).as_deref(),
+            Some("50%")
+        );
+        let vibrance = choices(Setting::Vibrance, range(0, 255, 1));
+        assert_eq!(
+            default_choice(Setting::Vibrance, &vibrance, Some(128)).as_deref(),
+            Some("50%")
         );
     }
 

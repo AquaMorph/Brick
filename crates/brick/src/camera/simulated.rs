@@ -17,9 +17,10 @@
 //! the picture moves a little each time the shutter fires, and each picture
 //! records it. Its live view shows the lens wide open, with less depth of
 //! field than a picture at a smaller aperture, unless the depth of field is
-//! previewed (CT17). As a webcam it offers the resolutions, exposure time, gain, white
-//! balance, focus, zoom, brightness, contrast, saturation, sharpness, and
-//! frames averaged (C11) of a webcam, as the webcam backends list them, and its picture has sensor noise that grows with
+//! previewed (CT17). As a webcam it offers the resolutions, exposure time, gain, HDR,
+//! white balance, tint, focus, zoom, field of view, Show Mode, brightness,
+//! contrast, saturation, vibrance, sharpness, and frames averaged (C11) of
+//! a webcam, as the webcam backends list them, and its picture has sensor noise that grows with
 //! gain, which averaging frames lowers. Either way the settings change its
 //! image the way they would on a real camera.
 
@@ -27,8 +28,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use brick_simulated::{
-    Canvas, Defocus, Plane, Scene, add_noise, apply_style, average_noisy, box_blur, brighten,
-    sharpen, shift, zoom,
+    Canvas, Defocus, Plane, Scene, add_noise, apply_style, average_noisy, box_blur, brighten, hdr,
+    sharpen, shift, tint, vibrance, zoom,
 };
 
 use super::Setting;
@@ -37,7 +38,7 @@ use super::exposure::thirds;
 use super::webcam::{self, Range};
 use super::{
     Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
-    Frame, Result,
+    Frame, OFF, ON, Result,
 };
 
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
@@ -76,11 +77,13 @@ const AUTO_ISO_RANGE: (i32, i32) = (0, 24);
 const WEBCAM_LIVE_SIZE: (u32, u32) = (960, 540);
 /// The frame sizes the webcam offers, largest first (C10).
 const WEBCAM_SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 360)];
-/// The webcam's controls as a webcam describes them. Exposure time is in
-/// units of 100 µs, 1/2000 to 1/8 s, white balance in kelvin, and zoom in
-/// percent. The picture adjustments are neutral in the middle of their
-/// range.
-const WEBCAM_CONTROLS: [(Setting, Range); 9] = [
+/// The webcam's controls as a webcam describes them, in the order the
+/// webcam backends list them. Exposure time is in units of 100 µs, 1/2000
+/// to 1/8 s, white balance in kelvin, and zoom in percent. HDR and Show
+/// Mode are off or on, and field of view one of Logitech's three. The
+/// picture adjustments, tint and vibrance among them, are neutral in the
+/// middle of their range.
+const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
     (
         Setting::ShutterSpeed,
         Range {
@@ -97,6 +100,7 @@ const WEBCAM_CONTROLS: [(Setting, Range); 9] = [
             step: 1,
         },
     ),
+    (Setting::Hdr, SWITCH_RANGE),
     (
         Setting::WhiteBalance,
         Range {
@@ -105,6 +109,7 @@ const WEBCAM_CONTROLS: [(Setting, Range); 9] = [
             step: 10,
         },
     ),
+    (Setting::Tint, PICTURE_RANGE),
     (
         Setting::Focus,
         Range {
@@ -121,11 +126,27 @@ const WEBCAM_CONTROLS: [(Setting, Range); 9] = [
             step: 1,
         },
     ),
+    (
+        Setting::FieldOfView,
+        Range {
+            minimum: 0,
+            maximum: 2,
+            step: 1,
+        },
+    ),
+    (Setting::ShowMode, SWITCH_RANGE),
     (Setting::Brightness, PICTURE_RANGE),
     (Setting::Contrast, PICTURE_RANGE),
     (Setting::Saturation, PICTURE_RANGE),
+    (Setting::Vibrance, PICTURE_RANGE),
     (Setting::Sharpness, PICTURE_RANGE),
 ];
+/// The range of a control that is off or on.
+const SWITCH_RANGE: Range = Range {
+    minimum: 0,
+    maximum: 1,
+    step: 1,
+};
 /// The range of the webcam's picture adjustments.
 const PICTURE_RANGE: Range = Range {
     minimum: 0,
@@ -141,16 +162,22 @@ const MOST_BRIGHTNESS: f32 = 64.0;
 /// bottom, the default, the picture is not sharpened (CT1).
 const MOST_SHARPNESS: f32 = 1.5;
 /// The webcam's defaults: fixed exposure, white balance, and focus (C8),
-/// which give a sharp picture at the metered exposure.
-const WEBCAM_DEFAULTS: [(Setting, &str); 9] = [
+/// which give a sharp picture at the metered exposure, taking in all it
+/// can, as it is drawn.
+const WEBCAM_DEFAULTS: [(Setting, &str); 14] = [
     (Setting::ShutterSpeed, "1/60"),
     (Setting::Gain, "0%"),
+    (Setting::Hdr, OFF),
     (Setting::WhiteBalance, "5000 K"),
+    (Setting::Tint, "50%"),
     (Setting::Focus, "50%"),
     (Setting::Zoom, "1.0×"),
+    (Setting::FieldOfView, "90°"),
+    (Setting::ShowMode, OFF),
     (Setting::Brightness, "50%"),
     (Setting::Contrast, "50%"),
     (Setting::Saturation, "50%"),
+    (Setting::Vibrance, "50%"),
     (Setting::Sharpness, "0%"),
 ];
 /// The exposure time of the metered exposure, in seconds.
@@ -539,6 +566,22 @@ impl SimulatedCamera {
         self.number(Setting::Sharpness) as f32 / PICTURE_RANGE.maximum as f32 * MOST_SHARPNESS
     }
 
+    /// How much the webcam's field of view magnifies its picture against
+    /// the widest it takes in: a narrower one takes in less of the scene
+    /// and spreads it across the same picture. The simulated webcam is
+    /// never tilted, so Show Mode changes nothing.
+    fn field_of_view_zoom(&self) -> f32 {
+        let half_tan = |label: &str| {
+            let degrees: f32 = label.strip_suffix('°')?.parse().ok()?;
+            Some((degrees.to_radians() / 2.0).tan())
+        };
+        let widest = half_tan(webcam::FIELDS_OF_VIEW[0].0);
+        match (widest, half_tan(self.value(Setting::FieldOfView))) {
+            (Some(widest), Some(angle)) => widest / angle,
+            _ => 1.0,
+        }
+    }
+
     /// A webcam picture adjustment from -1 to 1, where 0 leaves the picture
     /// as it is.
     fn adjustment(&self, setting: Setting) -> f32 {
@@ -597,12 +640,17 @@ impl SimulatedCamera {
             .draw_subject(&mut canvas, Some(time), blur.subject);
         apply_style(&mut rgba, self.style());
         if self.body == Body::Webcam {
+            if self.value(Setting::Hdr) == ON {
+                hdr(&mut rgba);
+            }
+            tint(&mut rgba, self.adjustment(Setting::Tint));
+            vibrance(&mut rgba, self.adjustment(Setting::Vibrance));
             brighten(
                 &mut rgba,
                 self.adjustment(Setting::Brightness) * MOST_BRIGHTNESS,
             );
             box_blur(&mut rgba, width, height, self.webcam_blur(height));
-            let factor = self.number(Setting::Zoom) as f32 / 100.0;
+            let factor = self.number(Setting::Zoom) as f32 / 100.0 * self.field_of_view_zoom();
             zoom(&mut rgba, width, height, factor);
             sharpen(&mut rgba, width, height, self.sharpening());
         }
@@ -1347,12 +1395,17 @@ mod tests {
                 Setting::Resolution,
                 Setting::ShutterSpeed,
                 Setting::Gain,
+                Setting::Hdr,
                 Setting::WhiteBalance,
+                Setting::Tint,
                 Setting::Focus,
                 Setting::Zoom,
+                Setting::FieldOfView,
+                Setting::ShowMode,
                 Setting::Brightness,
                 Setting::Contrast,
                 Setting::Saturation,
+                Setting::Vibrance,
                 Setting::Sharpness,
                 Setting::FrameAveraging
             ]
@@ -1397,7 +1450,73 @@ mod tests {
         assert_eq!(camera.webcam_blur(1080), 0.);
         assert_eq!(camera.style(), (1.0, 1.0));
         assert_eq!(camera.adjustment(Setting::Brightness), 0.0);
+        assert_eq!(camera.adjustment(Setting::Tint), 0.0);
+        assert_eq!(camera.adjustment(Setting::Vibrance), 0.0);
+        assert_eq!(camera.field_of_view_zoom(), 1.0);
         assert_eq!(camera.sharpening(), 0.0);
+        assert_eq!(choices(&camera, Setting::Hdr), [OFF, ON]);
+        assert_eq!(
+            choices(&camera, Setting::FieldOfView),
+            ["90°", "78°", "65°"]
+        );
+    }
+
+    /// The mean of a frame's red, green, and blue, and how far its
+    /// channels spread on average.
+    fn color(camera: &mut SimulatedCamera) -> ([f64; 3], f64) {
+        let frame = camera.live_view().unwrap();
+        let pixels = frame.rgba.as_chunks::<4>().0;
+        let mut sum = [0.0; 3];
+        let mut spread = 0.0;
+        for p in pixels {
+            for (total, channel) in sum.iter_mut().zip(p) {
+                *total += f64::from(*channel);
+            }
+            spread += f64::from(p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]));
+        }
+        let count = pixels.len() as f64;
+        (sum.map(|total| total / count), spread / count)
+    }
+
+    #[test]
+    fn logitech_settings_change_the_picture() {
+        let mut camera = SimulatedCamera::new(Scene::MoonBase);
+        let ([red, green, blue], spread) = color(&mut camera);
+        let green_cast = |[r, g, b]: [f64; 3]| g - (r + b) / 2.0;
+        let neutral = green_cast([red, green, blue]);
+
+        camera.set(Setting::Tint, "0%").unwrap();
+        assert!(green_cast(color(&mut camera).0) > neutral + 10.0);
+        camera.set(Setting::Tint, "100%").unwrap();
+        assert!(green_cast(color(&mut camera).0) < neutral - 10.0);
+        camera.set(Setting::Tint, "50%").unwrap();
+
+        camera.set(Setting::Vibrance, "0%").unwrap();
+        assert!(color(&mut camera).1 < spread / 2.0);
+        camera.set(Setting::Vibrance, "100%").unwrap();
+        assert!(color(&mut camera).1 > spread);
+        camera.set(Setting::Vibrance, "50%").unwrap();
+
+        let (mean, _) = mean_and_detail(&mut camera);
+        camera.set(Setting::Hdr, ON).unwrap();
+        assert!(mean_and_detail(&mut camera).0 > mean + 10.0);
+        camera.set(Setting::Hdr, OFF).unwrap();
+
+        // A narrower field of view magnifies the picture, as zoom does,
+        // and the two add up.
+        camera.set(Setting::Focus, "0%").unwrap();
+        let wide = mean_and_detail(&mut camera).1;
+        camera.set(Setting::FieldOfView, "65°").unwrap();
+        let magnified = camera.field_of_view_zoom();
+        assert!((magnified - 1.57).abs() < 0.01, "{magnified}");
+        let narrow = mean_and_detail(&mut camera).1;
+        assert!(narrow < wide, "{narrow} against {wide}");
+        camera.set(Setting::Zoom, "2.0×").unwrap();
+        assert!(mean_and_detail(&mut camera).1 < narrow);
+
+        camera.set(Setting::ShowMode, ON).unwrap();
+        assert_eq!(camera.settings().get(Setting::ShowMode), Some(ON));
+        assert!(camera.set(Setting::FieldOfView, "100°").is_err());
     }
 
     /// The mean of a frame's pixels and how much neighboring pixels differ.
