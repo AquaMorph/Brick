@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use brick_avfoundation::{self as avf, Device};
 
 use super::uvc::{self, Uvc};
-use super::webcam;
+use super::webcam::{self, Restart};
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
 use super::{Setting, resolution_label};
 
@@ -33,76 +33,6 @@ const WARM_UP_FRAMES: usize = 3;
 const SETTLE_FRAMES: usize = 15;
 /// A mean brightness below this is a black frame.
 const BLACK: f64 = 3.0;
-/// The longest a frame takes after the one before while the webcam sends
-/// pictures steadily: twice the longest exposure an MX Brio offers, 1/8 s.
-/// A longer pause after a change means the webcam restarted its picture.
-const STEADY_GAP: Duration = Duration::from_millis(250);
-/// Frames in a row, each within [`STEADY_GAP`] of the one before, that
-/// show the webcam's picture is back after a change that restarts it.
-const STEADY_FRAMES: usize = 5;
-/// How long after a change that restarts the webcam's picture a pause is
-/// waited for before taking it that none is coming. An MX Brio sends
-/// pictures for about 0.2 s after HDR changes before it pauses.
-const RESTART_UNSEEN: Duration = Duration::from_millis(1500);
-/// The longest a change that restarts the webcam's picture is waited out.
-const RESTART_MOST: Duration = Duration::from_secs(5);
-
-/// Whether a webcam's picture is back after a change that restarts it
-/// ([`uvc::Control::restarts_picture`]), from when its frames come: once it
-/// has paused and then sent [`STEADY_FRAMES`] frames in a row without a
-/// pause, or sent them for [`RESTART_UNSEEN`] without one. An MX Brio
-/// sends pictures for about 0.2 s after HDR changes before it pauses, so
-/// frames before a pause do not show the restart is over.
-struct Restart {
-    start: Instant,
-    /// When the last frame came, or the change was made.
-    last: Instant,
-    /// Frames in a row without a pause.
-    steady: usize,
-    paused: bool,
-}
-
-impl Restart {
-    fn new(start: Instant) -> Self {
-        Self {
-            start,
-            last: start,
-            steady: 0,
-            paused: false,
-        }
-    }
-
-    /// A restart whose pause is over, so only steady frames are waited
-    /// for, as for a webcam whose picture did not come back before.
-    fn seen(start: Instant) -> Self {
-        Self {
-            paused: true,
-            ..Self::new(start)
-        }
-    }
-
-    /// Notes a frame that came at `at`. Returns whether the picture is back.
-    fn frame(&mut self, at: Instant) -> bool {
-        if at.saturating_duration_since(self.last) > STEADY_GAP {
-            self.paused = true;
-            self.steady = 1;
-        } else {
-            self.steady += 1;
-        }
-        self.last = at;
-        self.steady >= STEADY_FRAMES
-            && (self.paused || at.saturating_duration_since(self.start) >= RESTART_UNSEEN)
-    }
-
-    /// How much longer the picture is waited for at `now`, or `None` once
-    /// [`RESTART_MOST`] has passed.
-    fn left(&self, now: Instant) -> Option<Duration> {
-        RESTART_MOST
-            .checked_sub(now.saturating_duration_since(self.start))
-            .filter(|left| !left.is_zero())
-    }
-}
-
 pub struct AvFoundationBackend;
 
 impl Backend for AvFoundationBackend {
@@ -142,14 +72,18 @@ struct WebcamControl {
 struct Webcam {
     device: Device,
     /// Reached through [`Self::uvc`].
-    uvc: Option<Uvc>,
+    uvc: Option<Uvc<uvc::Usb>>,
     controls: Vec<WebcamControl>,
+    /// Whether live view is on, as asked for. The webcam may stream with
+    /// it off, for a change or a capture, or while its picture has not
+    /// come back after a change ([`Self::settle`]).
+    live: bool,
     /// How many frames a capture averages (C11).
     averaging: u16,
-    /// Whether the webcam's picture did not come back after a change that
-    /// restarts it ([`Self::wait_for_restart`]), so the webcam is sent no
-    /// control requests until its picture is steady again.
-    unrecovered: bool,
+    /// The restart after a change whose picture did not come back
+    /// ([`Self::wait_for_restart`]), so the webcam is sent no control
+    /// requests until it is seen to be over.
+    unrecovered: Option<Restart>,
 }
 
 impl Webcam {
@@ -159,7 +93,8 @@ impl Webcam {
             uvc: Uvc::open(unique_id),
             controls: Vec::new(),
             averaging: 1,
-            unrecovered: false,
+            live: false,
+            unrecovered: None,
         };
         webcam.streaming(|webcam| {
             if webcam.uvc.is_some() {
@@ -181,7 +116,8 @@ impl Webcam {
     /// Runs `change` while the webcam is streaming, starting it first if it
     /// is not. Some webcams send frames nothing can decode, until they are
     /// plugged in again, after their exposure mode is changed while they are
-    /// not streaming, so controls are only ever changed in here.
+    /// not streaming, so controls are only ever changed in here. It is
+    /// stopped after where live view is off ([`Self::settle`]).
     fn streaming<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> Result<T> {
         let was_running = self.device.is_running();
         if !was_running {
@@ -192,12 +128,22 @@ impl Webcam {
             let _ = self.device.next_frame(FRAME_TIMEOUT);
         }
         let result = change(self);
-        if !was_running {
-            self.device
-                .set_running(false)
-                .map_err(|e| error(&e, &t!("camera-webcam-stop-failed")))?;
-        }
+        self.settle()?;
         Ok(result)
+    }
+
+    /// Stops the webcam's stream if live view is off, unless its picture
+    /// has not come back after a change: an MX Brio stopped while its
+    /// picture restarts stops answering, so the stream is left running
+    /// until steady frames show the restart is over, which the next control
+    /// or resolution change waits for.
+    fn settle(&mut self) -> Result<()> {
+        if self.live || self.unrecovered.is_some() || !self.device.is_running() {
+            return Ok(());
+        }
+        self.device
+            .set_running(false)
+            .map_err(|e| error(&e, &t!("camera-webcam-stop-failed")))
     }
 
     /// The webcam's USB Video Class controls, unless its picture has not
@@ -207,8 +153,8 @@ impl Webcam {
     /// here. An unrecovered webcam can still be opened, show live view, and
     /// capture, which need no control requests; failing to open it instead
     /// would have it opened again, and sent requests, at once.
-    fn uvc(&self) -> Option<&Uvc> {
-        self.uvc.as_ref().filter(|_| !self.unrecovered)
+    fn uvc(&self) -> Option<&Uvc<uvc::Usb>> {
+        self.uvc.as_ref().filter(|_| self.unrecovered.is_none())
     }
 
     /// C8: fixed exposure, white balance, and focus. Not every webcam allows
@@ -299,7 +245,7 @@ impl Webcam {
     /// made where the control is not at the value already, and is waited
     /// out ([`Self::wait_for_restart`]) even where the webcam answered the
     /// request badly, as it may have made the change all the same, unless
-    /// it is gone. Called while streaming.
+    /// it is gone ([`webcam::send_restarting`]). Called while streaming.
     fn set_control(&mut self, control: uvc::Control, value: i32) -> io::Result<()> {
         let uvc = self.uvc().ok_or_else(|| {
             io::Error::new(io::ErrorKind::Unsupported, t!("camera-webcam-no-control"))
@@ -307,57 +253,43 @@ impl Webcam {
         if !control.restarts_picture() {
             return uvc.set(control, value);
         }
-        // A value that cannot be read is set all the same, as setting it
-        // and waiting out a restart is safe either way.
-        match uvc.get(control) {
-            Ok(current) if current == value => return Ok(()),
-            Err(e) if avf::is_disconnected(&e) => return Err(e),
-            _ => {}
+        let sent = webcam::send_restarting(uvc.get(control), value, avf::is_disconnected, || {
+            uvc.set(control, value)
+        })?;
+        match sent {
+            None => Ok(()),
+            // A picture that did not come back matters more than how the
+            // request was answered.
+            Some(answer) => self.wait_for_restart().and(answer),
         }
-        let set = uvc.set(control, value);
-        if set.as_ref().is_err_and(avf::is_disconnected) {
-            return set;
-        }
-        // A picture that did not come back matters more than how the
-        // request was answered.
-        self.wait_for_restart().and(set)
     }
 
     /// Waits for the webcam's picture to come back after a change that
-    /// restarts it ([`uvc::Control::restarts_picture`]). An MX Brio that is
-    /// stopped or sent requests while its picture restarts stops answering
-    /// until it is plugged in again. Called while streaming.
+    /// restarts it ([`uvc::Control::restarts_picture`]). Called while
+    /// streaming.
     fn wait_for_restart(&mut self) -> io::Result<()> {
         self.wait_for_picture(Restart::new(Instant::now()))
+    }
+
+    /// The restart an unrecovered webcam's picture is waited for again
+    /// with, from now ([`Restart::resume`]), or `None` if it is not
+    /// unrecovered.
+    fn resumed(&self) -> Option<Restart> {
+        self.unrecovered
+            .as_ref()
+            .map(|restart| restart.resume(Instant::now()))
     }
 
     /// Waits until `restart` tells the webcam's picture is back. One that
     /// does not come back leaves the webcam unrecovered ([`Self::uvc`]) and
     /// is an error. Called while streaming.
     fn wait_for_picture(&mut self, mut restart: Restart) -> io::Result<()> {
-        loop {
-            let Some(left) = restart.left(Instant::now()) else {
-                self.unrecovered = true;
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    t!("camera-webcam-no-restart"),
-                ));
-            };
-            match self.device.next_frame(left.min(FRAME_TIMEOUT)) {
-                Ok(_) => {
-                    if restart.frame(Instant::now()) {
-                        self.unrecovered = false;
-                        return Ok(());
-                    }
-                }
-                // A long pause is the restart, not a reason to stop.
-                Err(e) if e.kind() == io::ErrorKind::TimedOut => {}
-                Err(e) => {
-                    self.unrecovered = true;
-                    return Err(e);
-                }
-            }
-        }
+        let device = &mut self.device;
+        let result = webcam::wait_for_picture(&mut restart, FRAME_TIMEOUT, |timeout| {
+            device.next_frame(timeout).map(|_| ())
+        });
+        self.unrecovered = result.is_err().then_some(restart);
+        result
     }
 
     /// Some webcams send only black frames, or none, in manual exposure. If
@@ -474,11 +406,9 @@ impl Camera for Webcam {
             // A new size restarts the webcam's stream, so it waits for an
             // unrecovered picture to be steady as a control change does.
             Setting::Resolution => {
-                if self.unrecovered {
-                    self.streaming(|webcam| {
-                        webcam.wait_for_picture(Restart::seen(Instant::now()))
-                    })?
-                    .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))?;
+                if let Some(restart) = self.resumed() {
+                    self.streaming(|webcam| webcam.wait_for_picture(restart))?
+                        .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))?;
                 }
                 return self.set_resolution(value);
             }
@@ -510,8 +440,8 @@ impl Camera for Webcam {
         self.streaming(|webcam| {
             // Only steady frames tell an unrecovered webcam's picture is
             // back, so it is sent no request until they come.
-            if webcam.unrecovered {
-                webcam.wait_for_picture(Restart::seen(Instant::now()))?;
+            if let Some(restart) = webcam.resumed() {
+                webcam.wait_for_picture(restart)?;
             }
             webcam.set_control(control, raw)
         })?
@@ -519,14 +449,20 @@ impl Camera for Webcam {
     }
 
     fn set_live_view(&mut self, on: bool) -> Result<()> {
-        // Stopping turns the webcam's light off.
+        if !on {
+            self.live = false;
+            // Stopping turns the webcam's light off.
+            return self.settle();
+        }
         self.device
-            .set_running(on)
-            .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))
+            .set_running(true)
+            .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))?;
+        self.live = true;
+        Ok(())
     }
 
     fn live_view(&mut self) -> Result<Frame> {
-        if !self.device.is_running() {
+        if !self.live || !self.device.is_running() {
             return Err(Error::Failed(t!("camera-live-view-off")));
         }
         // Older frames are dropped so live view never lags (CT2).
@@ -549,7 +485,9 @@ impl Camera for Webcam {
     fn capture(&mut self) -> Result<Capture> {
         let was_running = self.device.is_running();
         if !was_running {
-            self.set_live_view(true)?;
+            self.device
+                .set_running(true)
+                .map_err(|e| error(&e, &t!("camera-webcam-start-failed")))?;
         }
         // Frames after the first follow it, for averaging (C11).
         let skip = if was_running { 0 } else { WARM_UP_FRAMES };
@@ -561,9 +499,7 @@ impl Camera for Webcam {
                 rgba: image.rgba,
             })
         });
-        if !was_running {
-            let _ = self.device.set_running(false);
-        }
+        let _ = self.settle();
         result
     }
 }
@@ -600,60 +536,6 @@ fn error(e: &io::Error, context: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A restart seen frame by frame, the frames coming after the change
-    /// at `gaps` in milliseconds, each after the one before. Returns the
-    /// frame the picture is back at, counting from 1.
-    fn back_after(gaps: &[u64]) -> Option<usize> {
-        back(Restart::new, gaps)
-    }
-
-    fn back(restart: fn(Instant) -> Restart, gaps: &[u64]) -> Option<usize> {
-        let start = Instant::now();
-        let mut restart = restart(start);
-        let mut at = start;
-        gaps.iter()
-            .position(|gap| {
-                at += Duration::from_millis(*gap);
-                restart.frame(at)
-            })
-            .map(|index| index + 1)
-    }
-
-    #[test]
-    fn a_restart_is_over_once_frames_are_steady_after_the_pause() {
-        // An MX Brio after HDR changes: five frames, then a pause of 1.3 s.
-        let hdr = [42, 40, 82, 41, 40, 1356, 40, 80, 41, 83, 40, 41];
-        assert_eq!(back_after(&hdr), Some(10));
-        // Steady frames before the pause do not end it.
-        assert_eq!(back_after(&hdr[..6]), None);
-        // A field of view change pauses less, just past a steady gap.
-        assert_eq!(back_after(&[76, 289, 40, 41, 82, 41]), Some(6));
-        // Without a pause, steady frames end it once a pause would have
-        // been seen: a frame every 0.1 s for 1.5 s.
-        assert_eq!(back_after(&[100; 20]), Some(15));
-        // Slow but steady frames, at the longest exposure, are no pause.
-        assert_eq!(back_after(&[125; 6]), None);
-    }
-
-    #[test]
-    fn a_picture_that_did_not_come_back_needs_only_steady_frames() {
-        assert_eq!(back(Restart::seen, &[40; 5]), Some(5));
-        // A pause starts the count again.
-        assert_eq!(back(Restart::seen, &[40, 40, 900, 40, 40, 40, 40]), Some(7));
-        assert_eq!(back(Restart::seen, &[40, 40, 900, 40]), None);
-    }
-
-    #[test]
-    fn a_restart_is_waited_for_at_most_five_seconds() {
-        let start = Instant::now();
-        let restart = Restart::new(start);
-        assert_eq!(restart.left(start), Some(RESTART_MOST));
-        let late = start + Duration::from_millis(4800);
-        assert_eq!(restart.left(late), Some(Duration::from_millis(200)));
-        assert_eq!(restart.left(start + RESTART_MOST), None);
-        assert_eq!(restart.left(start + Duration::from_secs(9)), None);
-    }
 
     #[test]
     fn ids_keep_the_unique_id() {

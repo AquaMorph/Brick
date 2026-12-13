@@ -20,7 +20,7 @@ mod speed;
 // Cargo cannot make a dependency depend on.
 #[cfg(not(debug_assertions))]
 use brick_simulated as _;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod uvc;
 #[cfg(target_os = "linux")]
 mod v4l2;

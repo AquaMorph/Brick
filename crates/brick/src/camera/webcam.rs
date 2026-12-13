@@ -2,7 +2,11 @@
 //! that control webcams directly (CT1). Webcams describe each setting as a
 //! range of integers, which is turned into a short list of values the user
 //! can pick from. It also averages frames given as pixels for a capture
-//! (C11), as the macOS and Windows backends get them.
+//! (C11), as the macOS and Windows backends get them, and waits out the
+//! restart of a Logitech webcam's picture after some changes ([`Restart`]).
+
+use std::io;
+use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 use super::{Capture, Frame};
@@ -44,6 +48,136 @@ const SHUTTER_SPEEDS: [(&str, f64); 13] = [
 /// these change the picture; the webcam takes any higher value as the
 /// narrowest (CT1).
 pub const FIELDS_OF_VIEW: [(&str, i32); 3] = [("90°", 0), ("78°", 1), ("65°", 2)];
+
+/// The longest a frame takes after the one before while the webcam sends
+/// pictures steadily: twice the longest exposure an MX Brio offers, 1/8 s.
+/// A longer pause after a change means the webcam restarted its picture.
+const STEADY_GAP: Duration = Duration::from_millis(250);
+/// Frames in a row, each within [`STEADY_GAP`] of the one before, that
+/// show the webcam's picture is back after a change that restarts it.
+const STEADY_FRAMES: usize = 5;
+/// How long after a change that restarts the webcam's picture a pause is
+/// waited for before taking it that none is coming. An MX Brio sends
+/// pictures for about 0.2 s after HDR changes before it pauses.
+const RESTART_UNSEEN: Duration = Duration::from_millis(1500);
+/// The longest a change that restarts the webcam's picture is waited out.
+const RESTART_MOST: Duration = Duration::from_secs(5);
+
+/// Whether a webcam's picture is back after a change that restarts it
+/// ([`super::uvc::Control::restarts_picture`]), from when its frames come:
+/// once it has paused and then sent [`STEADY_FRAMES`] frames in a row
+/// without a pause, or sent them for [`RESTART_UNSEEN`] without one. An MX
+/// Brio sends pictures for about 0.2 s after HDR changes before it pauses,
+/// so frames before a pause do not show the restart is over. An MX Brio
+/// that is stopped or sent another request before its picture is back
+/// stops answering until it is plugged in again, on every system.
+pub struct Restart {
+    start: Instant,
+    /// When the last frame came, or the change was made.
+    last: Instant,
+    /// Frames in a row without a pause.
+    steady: usize,
+    paused: bool,
+}
+
+impl Restart {
+    pub fn new(start: Instant) -> Self {
+        Self {
+            start,
+            last: start,
+            steady: 0,
+            paused: false,
+        }
+    }
+
+    /// The same restart, waited for again from `now`, for a webcam whose
+    /// picture did not come back before: once its pause has been seen,
+    /// only steady frames are waited for, but until then the pause still
+    /// is, as frames that come before it do not show the restart is over.
+    pub fn resume(&self, now: Instant) -> Self {
+        Self {
+            paused: self.paused,
+            ..Self::new(now)
+        }
+    }
+
+    /// Notes a frame that came at `at`. Returns whether the picture is back.
+    fn frame(&mut self, at: Instant) -> bool {
+        if at.saturating_duration_since(self.last) > STEADY_GAP {
+            self.paused = true;
+            self.steady = 1;
+        } else {
+            self.steady += 1;
+        }
+        self.last = at;
+        self.steady >= STEADY_FRAMES
+            && (self.paused || at.saturating_duration_since(self.start) >= RESTART_UNSEEN)
+    }
+
+    /// How much longer the picture is waited for at `now`, or `None` once
+    /// [`RESTART_MOST`] has passed.
+    fn left(&self, now: Instant) -> Option<Duration> {
+        RESTART_MOST
+            .checked_sub(now.saturating_duration_since(self.start))
+            .filter(|left| !left.is_zero())
+    }
+}
+
+/// Waits until `restart` tells the webcam's picture is back, reading each
+/// frame with `next_frame`, which waits up to the time it is given and
+/// fails with an error of kind `TimedOut` if no frame came: a long pause
+/// is the restart, not a reason to stop. A picture not back within
+/// [`RESTART_MOST`], or a frame that fails otherwise, is an error, after
+/// which the webcam is to be sent no control requests until the restart
+/// is seen to be over: `restart` keeps what was seen, so the wait can be
+/// resumed ([`Restart::resume`]).
+pub fn wait_for_picture(
+    restart: &mut Restart,
+    frame_timeout: Duration,
+    mut next_frame: impl FnMut(Duration) -> io::Result<()>,
+) -> io::Result<()> {
+    loop {
+        let Some(left) = restart.left(Instant::now()) else {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                t!("camera-webcam-no-restart"),
+            ));
+        };
+        match next_frame(left.min(frame_timeout)) {
+            Ok(()) => {
+                if restart.frame(Instant::now()) {
+                    return Ok(());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Sends a change to a control that restarts the webcam's picture, given
+/// the control's `current` value, unless it has `value` already. A value
+/// that cannot be read is set all the same, as setting it and waiting out
+/// a restart is safe either way. Returns `None` if nothing was sent, and
+/// otherwise the webcam's answer, once its restart is to be waited out
+/// ([`wait_for_picture`]): even where it answered badly, as it may have
+/// made the change all the same. A webcam that is `gone` is an error.
+pub fn send_restarting(
+    current: io::Result<i32>,
+    value: i32,
+    gone: impl Fn(&io::Error) -> bool,
+    set: impl FnOnce() -> io::Result<()>,
+) -> io::Result<Option<io::Result<()>>> {
+    match current {
+        Ok(current) if current == value => return Ok(None),
+        Err(e) if gone(&e) => return Err(e),
+        _ => {}
+    }
+    match set() {
+        Err(e) if gone(&e) => Err(e),
+        answer => Ok(Some(answer)),
+    }
+}
 
 /// The values a webcam control accepts: every `step` from `minimum` to
 /// `maximum`.
@@ -393,6 +527,158 @@ mod tests {
             maximum,
             step,
         }
+    }
+
+    /// A restart seen frame by frame, the frames coming after the change
+    /// at `gaps` in milliseconds, each after the one before. Returns the
+    /// frame the picture is back at, counting from 1.
+    fn back_after(gaps: &[u64]) -> Option<usize> {
+        back(Restart::new, gaps)
+    }
+
+    /// A restart whose pause was seen, resumed at `start`.
+    fn seen(start: Instant) -> Restart {
+        let mut restart = Restart::new(start);
+        restart.frame(start + Duration::from_secs(1));
+        restart.resume(start)
+    }
+
+    fn back(restart: impl FnOnce(Instant) -> Restart, gaps: &[u64]) -> Option<usize> {
+        let start = Instant::now();
+        let mut restart = restart(start);
+        let mut at = start;
+        gaps.iter()
+            .position(|gap| {
+                at += Duration::from_millis(*gap);
+                restart.frame(at)
+            })
+            .map(|index| index + 1)
+    }
+
+    #[test]
+    fn a_restart_is_over_once_frames_are_steady_after_the_pause() {
+        // An MX Brio after HDR changes: five frames, then a pause of 1.3 s.
+        let hdr = [42, 40, 82, 41, 40, 1356, 40, 80, 41, 83, 40, 41];
+        assert_eq!(back_after(&hdr), Some(10));
+        // Steady frames before the pause do not end it.
+        assert_eq!(back_after(&hdr[..6]), None);
+        // A field of view change pauses less, just past a steady gap.
+        assert_eq!(back_after(&[76, 289, 40, 41, 82, 41]), Some(6));
+        // Without a pause, steady frames end it once a pause would have
+        // been seen: a frame every 0.1 s for 1.5 s.
+        assert_eq!(back_after(&[100; 20]), Some(15));
+        // Slow but steady frames, at the longest exposure, are no pause.
+        assert_eq!(back_after(&[125; 6]), None);
+    }
+
+    #[test]
+    fn a_resumed_restart_still_waits_for_a_pause_it_has_not_seen() {
+        let start = Instant::now();
+        // Steady frames before the pause ended a first wait, as a frame
+        // error would.
+        let mut restart = Restart::new(start);
+        assert!(!restart.frame(start + Duration::from_millis(40)));
+        let resumed = restart.resume(start);
+        // Five steady frames are not enough, as they may come before it.
+        assert_eq!(back(|_| resumed.resume(Instant::now()), &[40; 5]), None);
+        assert_eq!(
+            back(
+                |_| restart.resume(Instant::now()),
+                &[40, 1300, 40, 40, 40, 40]
+            ),
+            Some(6)
+        );
+    }
+
+    #[test]
+    fn a_picture_that_did_not_come_back_needs_only_steady_frames() {
+        assert_eq!(back(seen, &[40; 5]), Some(5));
+        // A pause starts the count again.
+        assert_eq!(back(seen, &[40, 40, 900, 40, 40, 40, 40]), Some(7));
+        assert_eq!(back(seen, &[40, 40, 900, 40]), None);
+    }
+
+    #[test]
+    fn a_restart_is_waited_for_at_most_five_seconds() {
+        let start = Instant::now();
+        let restart = Restart::new(start);
+        assert_eq!(restart.left(start), Some(RESTART_MOST));
+        let late = start + Duration::from_millis(4800);
+        assert_eq!(restart.left(late), Some(Duration::from_millis(200)));
+        assert_eq!(restart.left(start + RESTART_MOST), None);
+        assert_eq!(restart.left(start + Duration::from_secs(9)), None);
+    }
+
+    #[test]
+    fn waiting_for_a_picture_reads_frames_until_it_is_back() {
+        // Steady frames from a restart already seen.
+        let mut read = 0;
+        let waited = wait_for_picture(&mut seen(Instant::now()), Duration::from_secs(2), |_| {
+            read += 1;
+            Ok(())
+        });
+        assert!(waited.is_ok());
+        assert_eq!(read, STEADY_FRAMES);
+        // A pause is no reason to stop, but a webcam that is gone is.
+        let mut calls = 0;
+        let gone = wait_for_picture(
+            &mut Restart::new(Instant::now()),
+            Duration::from_secs(2),
+            |_| {
+                calls += 1;
+                match calls {
+                    1 => Err(io::Error::new(io::ErrorKind::TimedOut, "pause")),
+                    _ => Err(io::Error::new(io::ErrorKind::NotConnected, "gone")),
+                }
+            },
+        );
+        assert_eq!(gone.unwrap_err().kind(), io::ErrorKind::NotConnected);
+        assert_eq!(calls, 2);
+        // A picture that never comes back is waited for no longer than the
+        // most, each frame for no longer than what is left.
+        let start = Instant::now();
+        let mut restart = Restart::new(start - Duration::from_millis(4990));
+        let never = wait_for_picture(&mut restart, Duration::from_secs(2), |timeout| {
+            assert!(timeout <= Duration::from_millis(10));
+            std::thread::sleep(timeout);
+            Err(io::Error::new(io::ErrorKind::TimedOut, "pause"))
+        });
+        assert_eq!(never.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        // It saw no pause, so resuming it still waits for one.
+        assert!(!restart.paused);
+    }
+
+    #[test]
+    fn changes_that_restart_the_picture_are_only_sent_when_needed() {
+        let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotConnected;
+        let failed = || io::Error::other("stalled");
+        let unplugged = || io::Error::new(io::ErrorKind::NotConnected, "gone");
+        // Already at the value: nothing is sent or waited for.
+        let mut sent = false;
+        let unchanged = send_restarting(Ok(1), 1, gone, || {
+            sent = true;
+            Ok(())
+        });
+        assert!(matches!(unchanged, Ok(None)));
+        assert!(!sent);
+        // A change, or a value that cannot be read, is sent and waited out,
+        // even when the webcam answers it badly.
+        assert!(matches!(
+            send_restarting(Ok(0), 1, gone, || Ok(())),
+            Ok(Some(Ok(())))
+        ));
+        assert!(matches!(
+            send_restarting(Err(failed()), 1, gone, || Ok(())),
+            Ok(Some(Ok(())))
+        ));
+        assert!(matches!(
+            send_restarting(Ok(0), 1, gone, || Err(failed())),
+            Ok(Some(Err(_)))
+        ));
+        // A webcam that is gone is not waited for.
+        assert!(send_restarting(Err(unplugged()), 1, gone, || Ok(())).is_err());
+        assert!(send_restarting(Ok(0), 1, gone, || Err(unplugged())).is_err());
     }
 
     #[test]
