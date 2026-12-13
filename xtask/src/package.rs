@@ -61,8 +61,7 @@ fn macos() -> Result<(), String> {
 
     eprintln!("building brick (release)");
     run_command(
-        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["build", "--release", "--locked", "--package", "brick"])
+        release_build(&root)?
             .env("MACOSX_DEPLOYMENT_TARGET", MACOS_MINIMUM)
             .current_dir(&root),
     )?;
@@ -223,6 +222,35 @@ fn parse_rpaths(load_commands: &str) -> Vec<String> {
         }
     }
     rpaths
+}
+
+/// `cargo auditable build` of the program in release, which embeds the list
+/// of crates it was built from in the program, so a scanner such as
+/// `cargo audit bin` can check an installed copy for advisories (B27).
+fn release_build(root: &Path) -> Result<Command, String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let found = Command::new(&cargo)
+        .args(["auditable", "--version"])
+        .current_dir(root)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !found {
+        return Err("packaging needs cargo-auditable (B27): install it with \
+             `cargo install cargo-auditable --locked`"
+            .into());
+    }
+    let mut command = Command::new(cargo);
+    command
+        .args([
+            "auditable",
+            "build",
+            "--release",
+            "--locked",
+            "--package",
+            "brick",
+        ])
+        .current_dir(root);
+    Ok(command)
 }
 
 fn target_dir(root: &Path) -> Result<PathBuf, String> {

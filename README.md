@@ -19,6 +19,15 @@ On macOS, install with this command in Terminal:
 curl -fsSL https://github.com/AquaMorph/Brick/releases/latest/download/install.sh | sh
 ```
 
+Every file of a release has signed build provenance, which the [GitHub CLI](https://cli.github.com) checks was made by Brick's release workflow on GitHub's own runners:
+
+```sh
+gh attestation verify Brick-<version>-macos-arm64.dmg --repo AquaMorph/Brick \
+  --signer-workflow AquaMorph/Brick/.github/workflows/release.yml --deny-self-hosted-runners
+```
+
+Each release also holds a CycloneDX bill of materials for each platform, listing every crate the program is built from.
+
 Brick is not notarized by Apple, so the disk image downloaded in a browser is blocked when the app is first opened. To use it anyway, open Brick, choose **Done**, then open **System Settings → Privacy & Security** and choose **Open Anyway** beside the message about Brick.
 
 ## Building

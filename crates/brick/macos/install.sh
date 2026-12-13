@@ -44,6 +44,19 @@ curl -fsSL -o "$work/SHA256SUMS" "$release/SHA256SUMS"
 (cd "$work" && grep " $dmg\$" SHA256SUMS | shasum -a 256 -c -s) ||
     fail "the download does not match the release's checksum"
 
+# With the GitHub CLI signed in to GitHub, the disk image's signed build
+# provenance is checked too (B27): that Brick's release workflow built it.
+# Whether it is signed in is read from its own settings, without asking
+# GitHub, so a GitHub that cannot be reached fails the check rather than
+# skipping it.
+if command -v gh >/dev/null 2>&1 && gh auth token --hostname github.com >/dev/null 2>&1; then
+    echo "Checking where Brick $version was built"
+    gh attestation verify "$work/$dmg" --hostname github.com --repo AquaMorph/Brick \
+        --signer-workflow AquaMorph/Brick/.github/workflows/release.yml \
+        --deny-self-hosted-runners >/dev/null ||
+        fail "the download's build provenance cannot be verified"
+fi
+
 # /Applications needs an administrator; anyone else gets ~/Applications.
 target=/Applications
 if [ ! -w "$target" ]; then

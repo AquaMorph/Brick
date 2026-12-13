@@ -8,8 +8,11 @@ on:
   # The release workflow (B9) runs every check and builds the packages here.
   workflow_call:
     inputs:
+      # The release runs on its tag, so each checkout below takes the commit
+      # the run is for, which the tag named when the run started, rather
+      # than the tag's name, which a branch of the same name would win.
       tag:
-        description: The tag to check and package, when it is not the commit that started the run (B17).
+        description: The tag being released (B9), whose packages are built without caches (B24).
         type: string
         default: ""
     secrets:
@@ -42,7 +45,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       # B23: the toolchain rust-toolchain.toml pins, with its components.
       - run: rustup toolchain install
       - run: cargo fmt --all --check
@@ -56,7 +58,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -72,7 +73,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
@@ -121,7 +121,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.tag }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: zizmor@1.33.1
@@ -157,7 +156,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -180,7 +178,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       # RUSTUP_TOOLCHAIN overrides the toolchain rust-toolchain.toml pins.
       - name: Install the rust-version from Cargo.toml
         run: |
@@ -203,7 +200,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install nightly --profile minimal
       - run: rustup toolchain install
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
@@ -255,7 +251,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
       # another run could have written.
@@ -297,6 +292,10 @@ jobs:
           echo "$APPIMAGE_RUNTIME_SHA256  $RUNNER_TEMP/appimage-runtime" | sha256sum --check --strict
           echo "BRICK_APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # B27: the program is built with the crates it holds embedded in it.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-auditable@0.7.8
       - run: cargo xtask package
       - name: Check the packages
         run: |
@@ -309,6 +308,11 @@ jobs:
           flatpak install --user --noninteractive dist/*.flatpak
           flatpak info --show-permissions com.aquamorph.brick
           flatpak info --show-location com.aquamorph.brick | xargs -I{} test -x {}/files/bin/brick
+          # B27: the list of crates cargo-auditable embeds, in the program
+          # the Flatpak installed.
+          location=$(flatpak info --show-location com.aquamorph.brick)
+          sections=$(readelf --section-headers "$location/files/bin/brick")
+          grep -q '\.dep-v0' <<< "$sections"
       - name: Check the packages bundle the EDSDK
         if: steps.edsdk.outputs.installed == 'true'
         run: |
@@ -337,7 +341,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
       # another run could have written.
@@ -355,6 +358,10 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix extension add --global WixToolset.UI.wixext/5.0.2
+      # B27: the program is built with the crates it holds embedded in it.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-auditable@0.7.8
       - run: cargo xtask package
       - name: Install and uninstall the package
         shell: pwsh
@@ -388,7 +395,6 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
       # another run could have written.
@@ -402,6 +408,10 @@ jobs:
         with:
           token: ${{ secrets.EDSDK_TOKEN }}
           required: ${{ github.event_name != 'pull_request' }}
+      # B27: the program is built with the crates it holds embedded in it.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-auditable@0.7.8
       - run: cargo xtask package
       - name: Check the disk image
         env:
@@ -418,6 +428,9 @@ jobs:
           test -x "$app/Contents/MacOS/brick"
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --deep --strict --verbose=2 "$app"
+          # B27: the list of crates cargo-auditable embeds.
+          sections=$(otool -l "$app/Contents/MacOS/brick")
+          grep -q 'sectname \.dep-v0' <<< "$sections"
           if [ "$EDSDK" = true ]; then
             test -f "$app/Contents/Frameworks/EDSDK.framework/Versions/A/EDSDK"
             libraries=$(otool -L "$app/Contents/MacOS/brick")
@@ -425,16 +438,53 @@ jobs:
           fi
       # B18: the install script a release holds, run as the README tells
       # users to, against this disk image and its checksum in place of a
-      # release's.
+      # release's. The GitHub CLI is a stand-in first on the PATH, so the
+      # provenance check (B27) is run, passed, and failed on purpose rather
+      # than by whatever the runner is signed in to.
       - name: Install with the install script
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           release="$RUNNER_TEMP/release"
-          mkdir -p "$release"
+          mkdir -p "$release" "$RUNNER_TEMP/stub"
           cp dist/*.dmg "$release/"
           (cd "$release" && shasum -a 256 -- *.dmg > SHA256SUMS)
           sed "s/@VERSION@/$version/" crates/brick/macos/install.sh > "$RUNNER_TEMP/install.sh"
-          BRICK_RELEASE_URL="file://$release" sh "$RUNNER_TEMP/install.sh"
+          cat > "$RUNNER_TEMP/stub/gh" <<'STUB'
+          #!/bin/sh
+          # Signed in when STUB_SIGNED_IN is set, and verifies what it is
+          # given when STUB_VERIFIES is set. Notes how it was run.
+          echo "$*" >> "$STUB_LOG"
+          case "$1 $2" in
+            "auth token") [ -n "${STUB_SIGNED_IN:-}" ] ;;
+            "attestation verify") [ -n "${STUB_VERIFIES:-}" ] ;;
+            *) exit 1 ;;
+          esac
+          STUB
+          chmod +x "$RUNNER_TEMP/stub/gh"
+          export STUB_LOG="$RUNNER_TEMP/gh.log"
+          run_installer() {
+            : > "$STUB_LOG"
+            PATH="$RUNNER_TEMP/stub:$PATH" BRICK_RELEASE_URL="file://$release" \
+              sh "$RUNNER_TEMP/install.sh" 2> "$RUNNER_TEMP/stderr.txt"
+          }
+          refused() {
+            if run_installer; then
+              echo "::error::the install script installed a disk image it should refuse: $1"
+              exit 1
+            fi
+            grep -q "$1" "$RUNNER_TEMP/stderr.txt" || {
+              cat "$RUNNER_TEMP/stderr.txt"
+              echo "::error::the install script failed, but not with: $1"
+              exit 1
+            }
+          }
+
+          # Not signed in: only the checksum is checked.
+          run_installer
+          if grep -q "attestation verify" "$STUB_LOG"; then
+            echo "::error::the install script checked provenance while not signed in"
+            exit 1
+          fi
           # The script installs in ~/Applications when it cannot write to
           # /Applications.
           app=/Applications/Brick.app
@@ -442,17 +492,15 @@ jobs:
           test -x "$app/Contents/MacOS/brick"
           codesign --verify --deep --strict "$app"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+
+          # Signed in: the provenance is checked against the release workflow.
+          STUB_SIGNED_IN=1 STUB_VERIFIES=1 run_installer
+          grep -q "attestation verify .*--signer-workflow AquaMorph/Brick/.github/workflows/release.yml" "$STUB_LOG"
+          STUB_SIGNED_IN=1 refused "build provenance cannot be verified"
+
           # A disk image that does not match its checksum is refused.
           printf '%064d  %s\n' 0 "$(basename "$release"/*.dmg)" > "$release/SHA256SUMS"
-          if BRICK_RELEASE_URL="file://$release" sh "$RUNNER_TEMP/install.sh" 2> "$RUNNER_TEMP/refused.txt"; then
-            echo "::error::the install script installed a disk image that does not match its checksum"
-            exit 1
-          fi
-          grep -q "does not match the release's checksum" "$RUNNER_TEMP/refused.txt" || {
-            cat "$RUNNER_TEMP/refused.txt"
-            echo "::error::the install script failed, but not on the checksum"
-            exit 1
-          }
+          refused "does not match the release's checksum"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brick-macos

@@ -162,8 +162,7 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
     let root = workspace_root();
     eprintln!("building brick (release)");
     run_command(
-        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["build", "--release", "--locked", "--package", "brick"])
+        super::release_build(&root)?
             .env("BRICK_EDSDK_RPATH", RPATH)
             .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
             .current_dir(&root),

@@ -4,7 +4,13 @@
 cargo xtask package
 ```
 
-Builds the installers for the platform it runs on into `dist/` (B5, B6, B7). All of them include Canon DSLR support when the EDSDK is installed.
+Builds the installers for the platform it runs on into `dist/` (B5, B6, B7). All of them include Canon DSLR support when the EDSDK is installed. The program is built with [cargo-auditable](https://github.com/rust-secure-code/cargo-auditable), which embeds the list of crates it was built from (B27), so install it first:
+
+```sh
+cargo install cargo-auditable --locked
+```
+
+`cargo xtask sbom` writes a CycloneDX bill of materials for each platform into `dist/` (B27). It needs [cargo-cyclonedx](https://github.com/CycloneDX/cyclonedx-rust-cargo): `cargo install cargo-cyclonedx --locked`.
 
 ## Linux
 
@@ -36,7 +42,7 @@ The macOS installer is `Brick-<version>-macos-<arch>.dmg`. Without `BRICK_CODESI
 
 ## Releasing
 
-Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on the default branch (B17). It sets the next version from the date (B8), commits and tags it, builds and checks every platform, and publishes the release with its notes (B9, B10). The packages bundle the Canon EDSDK, so the `EDSDK_TOKEN` secret must be set (see [edsdk.md](edsdk.md#continuous-integration)).
+Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on the default branch (B17). It sets the next version from the date (B8), commits and tags it, and starts the workflow again on the tag, which builds and checks every platform and publishes the release with its notes, bills of materials, and signed build provenance (B9, B10, B27). Releases are immutable once published, so a release that went wrong is fixed by releasing again, not by editing it. If the publish job stops after it made the draft release, delete the draft and run the job again. The packages bundle the Canon EDSDK, so the `EDSDK_TOKEN` secret must be set (see [edsdk.md](edsdk.md#continuous-integration)).
 
 `cargo xtask release` makes the same commit and tag locally without pushing; push them together with `git push --atomic origin HEAD v<version>` and the tag starts the release. A tag pushed by hand still releases as before, as long as it matches the workspace version.
 

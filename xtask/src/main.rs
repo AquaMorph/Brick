@@ -10,6 +10,7 @@ mod fuzz;
 mod licenses;
 mod package;
 mod release;
+mod sbom;
 mod screenshots;
 mod specs;
 mod spelling;
@@ -64,11 +65,16 @@ tasks:
                        AppImage, and a Flatpak; name deb, rpm, appimage, or
                        flatpak to build only those. On Windows this is an MSI, built with the WiX
                        Toolset. On macOS this is a DMG holding Brick.app,
-                       signed with BRICK_CODESIGN_IDENTITY or ad hoc.
+                       signed with BRICK_CODESIGN_IDENTITY or ad hoc. The
+                       program is built with cargo-auditable (B27).
   release              Ready a release (B17): set the next version (B8) from
                        today's date and this month's version tags, commit
                        it, and tag the commit. Pushing the tag publishes the
                        release (B9).
+  sbom                 Write a CycloneDX software bill of materials for each
+                       platform Brick is released for into dist/ (B27).
+                       Needs cargo-cyclonedx:
+                       cargo install cargo-cyclonedx --locked
   screenshots          Draw the website's screenshots (B22) into
                        website/assets/screenshots: a film is staged with the
                        simulated camera and the program is shown on each tab
@@ -102,6 +108,7 @@ fn main() -> ExitCode {
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
         ["release"] => release::run(),
+        ["sbom"] => sbom::run(),
         ["screenshots"] => screenshots::run(),
         ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),

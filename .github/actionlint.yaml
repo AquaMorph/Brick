@@ -1,0 +1,7 @@
+# actionlint's configuration (B24).
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      # GitHub's `queue` setting for concurrency groups, from May 2026, which
+      # actionlint 1.7.12 does not know yet.
+      - 'unexpected key "queue" for "concurrency" section'

@@ -64,8 +64,7 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
     }
     rustflags.push_str(STATIC_CRT);
     run_command(
-        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["build", "--release", "--locked", "--package", "brick"])
+        super::release_build(&root)?
             .env("RUSTFLAGS", rustflags)
             .env("CARGO_PROFILE_RELEASE_STRIP", "symbols")
             .current_dir(&root),

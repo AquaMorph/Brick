@@ -1,9 +1,12 @@
 name: Release
 
-# B9: pushing a version tag such as v2026.11.0 checks it, builds the packages
+# B9: a run on a version tag such as v2026.11.0 checks it, builds the packages
 # for every platform with the CI workflow, and publishes them as a release.
-# B17: running this workflow by hand from the default branch first sets the
-# next version, commits and tags it, and pushes both, then releases that tag.
+# The tag is either pushed, or (B17) made by running this workflow by hand
+# from the default branch: that run sets the next version, commits and tags
+# it, pushes both, and starts this workflow again on the new tag. Every
+# release is so built, and its provenance signed (B27), by a run of the tag
+# itself, never of the commit before the version was set.
 on:
   push:
     tags: ["v*"]
@@ -12,28 +15,36 @@ on:
 permissions:
   contents: read
 
-# One release at a time, so two runs never take the same version.
+# One release at a time, so two runs never take the same version. A run the
+# prepare job starts waits here until the run that started it finishes, and
+# up to 100 waiting runs are kept, rather than only the newest, so no tag is
+# left unreleased.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  version:
-    name: Version
+  # B17: started by hand on a branch, readies the release and hands it to a
+  # run on its tag.
+  prepare:
+    name: Prepare
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
+      # To start this workflow on the new tag.
+      actions: write
     steps:
+      # Compared in the shell, since expressions ignore case.
       - name: Release only from the default branch
-        if: github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch
         env:
           DEFAULT: ${{ github.event.repository.default_branch }}
         run: |
-          echo "::error::run the release from $DEFAULT, not $GITHUB_REF_NAME"
-          exit 1
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT" ]; then
+            echo "::error::run the release from $DEFAULT, not $GITHUB_REF_NAME"
+            exit 1
+          fi
       # The version tags, to count this month's releases (B8).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,47 +53,59 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: rustup toolchain install
-        if: github.event_name == 'workflow_dispatch'
       - name: Set and tag the next version (B17)
         id: next
-        if: github.event_name == 'workflow_dispatch'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           version=$(cargo xtask release)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "TAG=v$version" >> "$GITHUB_ENV"
       # B24: the token is given to the push alone, in a step of its own, so
       # nothing cargo built or ran can read it.
       - name: Push the version and its tag
-        if: github.event_name == 'workflow_dispatch'
         env:
           BRANCH: ${{ github.ref_name }}
           VERSION: ${{ steps.next.outputs.version }}
           TOKEN: ${{ github.token }}
         run: |
-          # A tag pushed with the workflow's token starts no other run, so
-          # this run releases it.
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$auth"
           GIT_CONFIG_COUNT=1 \
             GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
             git -c core.hooksPath=/dev/null push --atomic origin "HEAD:refs/heads/$BRANCH" "v$VERSION"
+      # A tag pushed with the workflow's token starts no run of its own, but
+      # one started on it by hand does.
+      - name: Release the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          gh workflow run release.yml --ref "v$VERSION"
+          echo "::notice::releasing v$VERSION in a run of its own on the tag"
+
+  version:
+    name: Version
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Match the tag with the workspace version (B8)
         id: version
         run: |
-          # A run started by hand tagged the release in the step before.
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            TAG="$GITHUB_REF_NAME"
-          fi
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::tag $TAG does not match the workspace version $version; tag the release v$version"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $version; tag the release v$version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -100,12 +123,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # B27: to sign the build provenance with GitHub's OIDC identity and
+      # store it.
+      id-token: write
+      attestations: write
     steps:
       # The whole history and its tags, to find the previous release (B10).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.version.outputs.tag }}
           fetch-depth: 0
       # B24: a release restores no cache, which another run could have
       # written.
@@ -124,11 +150,30 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: sed "s/@VERSION@/$VERSION/" crates/brick/macos/install.sh > dist/install.sh
+      # B27: a bill of materials for each platform's packages.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-cyclonedx@0.5.10
+      - name: Write the bills of materials (B27)
+        run: cargo xtask sbom
       - name: Checksum the packages
         working-directory: dist
         run: |
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
+      # B27: signed provenance for every file the release holds, saying it
+      # was built by this workflow from this commit.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      # The checksums cannot list their own, so they are attested apart.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/SHA256SUMS
+      # Releases are immutable (B9), so the release is made as a draft, its
+      # files are attached, and only then is it published, which fixes them.
+      # GitHub marks it the latest when its version is the highest. If the
+      # run stops between the two, delete the draft and run the job again.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,9 +182,11 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           gh release create "$TAG" dist/* \
+            --draft \
             --verify-tag \
             --title "Brick $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --draft=false
 
   # B21: the website's download page links the new installers.
   website:
