@@ -1,0 +1,45 @@
+name: CI Retry
+
+# B38: hosted macOS runners are scarce, and GitHub cancels a job no runner
+# picks up within about 15 minutes, which fails CI passed though nothing ran.
+# When a CI run failed only because jobs were canceled before a runner
+# started them, its failed jobs are run again, at most twice.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Retry jobs no runner started
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      # Nothing is checked out: workflow_run has a write token, and the run it
+      # reads may be a pull request's from a fork. Only the run's jobs, as the
+      # API reports them, decide what happens.
+      - name: Rerun the failed jobs when no runner started them
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
+          # Every job that did not pass or get skipped, apart from CI passed,
+          # which only fails because another job did.
+          bad=$(jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "CI passed")]' <<< "$jobs")
+          unstarted=$(jq '[.[] | select((.conclusion | startswith("cancel")) and (.steps | length) == 0)] | length' <<< "$bad")
+          total=$(jq 'length' <<< "$bad")
+          jq -r '.[] | "\(.name): \(.conclusion), \(.steps | length) steps"' <<< "$bad"
+          if [ "$total" -eq 0 ] || [ "$unstarted" -ne "$total" ]; then
+            echo "A job failed after it started, so the run is left as it is."
+            exit 0
+          fi
+          echo "::notice::$total job(s) never got a runner; running the failed jobs again."
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
