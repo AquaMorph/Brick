@@ -148,7 +148,8 @@ jobs:
   # B3: build and test on every supported platform, with and without the
   # Canon EDSDK. The SDK comes from a private repository (R10), so the EDSDK
   # builds fall back to building without it where its token is not
-  # available, as in pull requests from forks.
+  # available, as in pull requests from forks. Hosted macOS runners are
+  # scarce, so macOS is tested with the EDSDK only.
   test:
     name: Test (${{ matrix.os }}${{ matrix.edsdk && ', EDSDK' || '' }})
     strategy:
@@ -156,6 +157,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         edsdk: [false, true]
+        exclude:
+          - os: macos-latest
+            edsdk: false
     timeout-minutes: 60
     runs-on: ${{ matrix.os }}
     steps:
