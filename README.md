@@ -59,3 +59,5 @@ Brick is under active development and is not accepting community contributions r
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The MIT license does not cover the Brick name, Buddy, or the logos, which are trademarks. See [TRADEMARKS.md](TRADEMARKS.md) for how they can be used.

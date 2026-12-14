@@ -2,6 +2,8 @@
 
 Brick's logo is Buddy, a smiling brick shaped like a lunchbox. The lunchbox is a nod to the Lunchbox, one of the first dedicated stop motion devices, which captured and played back frames from a camera. Buddy is drawn flat in one or two colors so it stays clear down to 16 pixels.
 
+The name, Buddy, and the logos, wordmark, and app icon here are trademarks. They are not under the MIT license that covers the code. See [TRADEMARKS.md](../TRADEMARKS.md) for how they can be used.
+
 ![Brick's logo in each of its forms, and the color palette](branding/overview.svg)
 
 ## Logo
