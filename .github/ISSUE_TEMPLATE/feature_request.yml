@@ -1,0 +1,28 @@
+# The feature request form. Help > Request a Feature fills in the version field
+# by its id (F41), so keep it in step with crates/brick/src/help.rs.
+name: Feature request
+description: Something Brick could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The animation or task you are working on, not only the change you want.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+  - type: input
+    id: version
+    attributes:
+      label: Brick version
+      description: Shown in Help > About Brick. Help > Request a Feature fills it in.

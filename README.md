@@ -54,7 +54,7 @@ The website, with the documentation and the blog, Frame by Frame, is built with 
 
 ## Contributing
 
-Brick is under active development and is not accepting community contributions right now. Pull requests will be closed without review. Bug reports are welcome through [GitHub issues](https://github.com/AquaMorph/Brick/issues). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Brick is under active development and is not accepting community contributions right now. Pull requests will be closed without review. Bug reports and feature requests are welcome through [GitHub issues](https://github.com/AquaMorph/Brick/issues). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

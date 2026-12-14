@@ -626,7 +626,7 @@ impl BrickApp {
         self.copy.is_some() || self.export.is_running()
     }
 
-    /// Runs an entry of the Help menu (F12-F16, F39).
+    /// Runs an entry of the Help menu (F12-F16, F39, F41).
     fn help_action(&mut self, action: HelpAction) {
         match action {
             HelpAction::Documentation => {
@@ -647,6 +647,12 @@ impl BrickApp {
                 if let Err(e) = help::report_bug() {
                     self.errors
                         .push(t!("error-open-bug-report", error = e.to_string()));
+                }
+            }
+            HelpAction::RequestFeature => {
+                if let Err(e) = help::request_feature() {
+                    self.errors
+                        .push(t!("error-open-feature-request", error = e.to_string()));
                 }
             }
             HelpAction::OpenLogFolder => {

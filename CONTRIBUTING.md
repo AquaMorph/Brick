@@ -2,7 +2,7 @@
 
 Brick is under active development and is not accepting community contributions right now. Pull requests will be closed without review.
 
-Bug reports are welcome. Open one through [GitHub issues](https://github.com/AquaMorph/Brick/issues/new), or with Help > Report a Bug in the program.
+Bug reports and feature requests are welcome. Open one with the [bug report](https://github.com/AquaMorph/Brick/issues/new?template=bug_report.yml) or [feature request](https://github.com/AquaMorph/Brick/issues/new?template=feature_request.yml) form on GitHub, or with Help > Report a Bug or Help > Request a Feature in the program. A feature request works best when it says what you are trying to do, not only the change you want.
 
 This policy will be revisited once the program is more stable.
 
