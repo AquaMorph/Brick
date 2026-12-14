@@ -226,6 +226,9 @@ fn visuals(p: &Palette) -> Visuals {
     visuals.selection.stroke = Stroke::new(1.0, p.text);
     visuals.window_stroke = Stroke::new(1.0, p.border);
     visuals.window_shadow = egui::epaint::Shadow::NONE;
+    // Square dialogs, as the widgets in them are, and the brick red card
+    // across the top of some reaches square into their corners.
+    visuals.window_corner_radius = CornerRadius::ZERO;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
 
     // Flat widgets: no rounding, no shadows, accent only on interaction.
