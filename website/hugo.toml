@@ -1,7 +1,7 @@
 # The website (B21). Build it with `hugo` in this folder, or preview it with
 # `hugo server`. See docs/website.md. Needs Hugo 0.163 or newer, extended.
 
-baseURL = "https://aquamorph.github.io/Brick/"
+baseURL = "https://brick.aquamorph.com/"
 locale = "en-US"
 title = "Brick"
 enableRobotsTXT = true
