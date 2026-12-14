@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn close_waits_for_the_camera_and_writer() {
     let mut t = TestApp::new();
-    t.key(Key::Enter, Modifiers::NONE, true);
+    // The capture key captures once it is let go (AT46).
+    t.press(Key::Enter);
     assert!(t.app.cameras.is_capturing());
     t.reopen();
     assert_eq!(t.frames(), [1]);
@@ -96,7 +97,8 @@ fn a_capture_in_flight_follows_its_shot_when_the_active_shot_changes() {
     let mut t = TestApp::new();
     let shot = t.edit().add_shot(0, "Close").unwrap();
     let other = t.edit().add_take(shot).unwrap();
-    t.key(Key::Enter, Modifiers::NONE, true);
+    // The capture key captures once it is let go (AT46).
+    t.press(Key::Enter);
     assert!(t.app.cameras.is_capturing());
     t.edit().set_active(Some(other)).unwrap();
     t.app.finish_capture();
