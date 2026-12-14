@@ -9,6 +9,7 @@ mod edsdk;
 mod fuzz;
 mod licenses;
 mod package;
+mod pr_limits;
 mod release;
 mod sbom;
 mod screenshot_diff;
@@ -71,6 +72,13 @@ tasks:
                        Toolset. On macOS this is a DMG holding Brick.app,
                        signed with BRICK_CODESIGN_IDENTITY or ad hoc. The
                        program is built with cargo-auditable (B27).
+  pr-limits sweep|open [--dry-run]
+                       Apply the pull request rules of CONTRIBUTING.md
+                       (B37) through gh: sweep asks conflicting pull requests
+                       to rebase and closes those left quiet, and open closes
+                       the pull request of GITHUB_EVENT_PATH when its author
+                       has too many open. With --dry-run, only say what would
+                       be done. Run by the PR limits workflow.
   release              Ready a release (B17): set the next version (B8) from
                        today's date and this month's version tags, commit
                        it, and tag the commit. Pushing the tag publishes the
@@ -116,6 +124,7 @@ fn main() -> ExitCode {
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
         ["package", formats @ ..] => package::run(formats),
+        ["pr-limits", args @ ..] => pr_limits::run(args),
         ["release"] => release::run(),
         ["sbom"] => sbom::run(),
         ["screenshots"] => screenshots::run(),

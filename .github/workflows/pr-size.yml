@@ -1,0 +1,105 @@
+name: PR Size
+
+# B36: each pull request is labeled with its size, from size:XS to size:XXL,
+# by the lines it changes outside the tests, so a reviewer can see how large it
+# is before opening it. Adapted from T3 Code's workflow (MIT, Copyright (c)
+# 2026 T3 Tools Inc.).
+#
+# The run takes this workflow from the default branch, not from the pull
+# request, and reads the pull request's changed files from GitHub's API: it
+# never checks out or fetches the pull request's code. Keep it that way, since
+# this trigger's token can write.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  # Run by hand to create the labels, or to bring their colors and
+  # descriptions in line with the list below.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Run-level, not job-level: runs join the group when their event arrives, so a
+# newer push always supersedes an older one and a label never comes from a
+# stale diff.
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number || 'labels' }}
+  cancel-in-progress: true
+
+jobs:
+  sync-label-definitions:
+    name: Sync PR size label definitions
+    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Ensure PR size labels exist
+        run: |
+          label() {
+            gh label create "$1" --color "$2" --force \
+              --description "$3 effective changed lines (test files excluded in mixed PRs)."
+          }
+          label size:XS 0e8a16 0-9
+          label size:S 5ebd3e 10-29
+          label size:M fbca04 30-99
+          label size:L fe7d37 100-499
+          label size:XL d93f0b 500-999
+          label size:XXL b60205 1,000+
+
+  label:
+    name: Label PR size
+    if: github.event_name == 'pull_request_target'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PULL_REQUEST: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Sync PR size label
+        run: |
+          # Lines added and removed in each file, apart from those of
+          # Brick's integration tests, test data, benchmarks, and fuzz
+          # targets. Unit tests inside a source file are counted.
+          counts=$(
+            gh api "repos/$GH_REPO/pulls/$PULL_REQUEST/files" --paginate --jq '.[]
+              | [(.filename | test("(^|/)(tests|testdata|benches|fuzz)/|(^|/)tests\\.rs$")),
+                 .additions + .deletions]
+              | @tsv' \
+              | awk -F'\t' '$1 == "true" { t += $2 } $1 == "false" { c += $2 } END { print c + 0, t + 0 }'
+          )
+          read -r code tests <<< "$counts"
+          # A pull request that only changes tests is sized by its tests.
+          if [ "$code" -eq 0 ]; then size=$tests; else size=$code; fi
+
+          if [ "$size" -lt 10 ]; then next=size:XS
+          elif [ "$size" -lt 30 ]; then next=size:S
+          elif [ "$size" -lt 100 ]; then next=size:M
+          elif [ "$size" -lt 500 ]; then next=size:L
+          elif [ "$size" -lt 1000 ]; then next=size:XL
+          else next=size:XXL
+          fi
+
+          labels=$(gh api "repos/$GH_REPO/issues/$PULL_REQUEST/labels" --jq '.[].name')
+          while IFS= read -r label; do
+            case "$label" in
+              size:XS | size:S | size:M | size:L | size:XL | size:XXL)
+                if [ "$label" != "$next" ]; then
+                  gh api -X DELETE "repos/$GH_REPO/issues/$PULL_REQUEST/labels/$label" --silent || true
+                fi
+                ;;
+            esac
+          done <<< "$labels"
+          if ! grep -qxF "$next" <<< "$labels"; then
+            gh api "repos/$GH_REPO/issues/$PULL_REQUEST/labels" -f "labels[]=$next" --silent
+          fi
+
+          echo "PR #$PULL_REQUEST: $code non-test lines, $tests test lines, $size effective lines -> $next"
