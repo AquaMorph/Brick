@@ -340,6 +340,14 @@ impl AppSettingsDialog {
         self.recording.is_some()
     }
 
+    /// Shows the Keyboard Shortcuts page searching for `search`, as Help >
+    /// Keyboard Shortcuts opens it (F13).
+    pub fn show_shortcuts(&mut self, search: String) {
+        self.page = Page::Shortcuts;
+        self.search = search;
+        self.recording = None;
+    }
+
     /// Waits for a shortcut for `command`.
     fn start_recording(&mut self, command: Command) {
         self.recording = Some(Recording {

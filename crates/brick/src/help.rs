@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 
-use eframe::egui::{self, RichText};
+use eframe::egui;
 
-use crate::keymap::{self, Group};
-use crate::{about, theme, title_card};
+use crate::app::Tab;
+use crate::shortcuts::{Outcome, ShortcutsDialog};
+use crate::{about, title_card};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -70,76 +71,53 @@ impl HelpAction {
 }
 
 /// A dialog opened from the Help menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum HelpDialog {
-    Shortcuts,
+    Shortcuts(Box<ShortcutsDialog>),
     About,
 }
 
+/// What a Help dialog asks of the program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelpOutcome {
+    Open,
+    Close,
+    /// Close, and open Settings at the keyboard shortcuts (K3) searching
+    /// for this.
+    ChangeShortcuts(String),
+}
+
 impl HelpDialog {
-    /// Shows the dialog. Returns whether it is still open.
-    pub fn show(self, ctx: &egui::Context) -> Result<bool, String> {
-        let mut close = false;
-        let mut error = None;
-        let mut modal = egui::Modal::new(egui::Id::unique("help_dialog"));
-        if self == HelpDialog::About {
-            modal = modal.frame(title_card::frame(ctx));
-        }
-        let modal = modal.show(ctx, |ui| match self {
-            HelpDialog::Shortcuts => {
-                ui.set_width(440.0);
-                shortcuts(ui);
-                ui.add_space(12.0);
-                close = close_button(ui);
-            }
-            HelpDialog::About => match about::show(ui) {
-                Ok(clicked) => close = clicked,
-                Err(e) => error = Some(e),
-            },
-        });
-        let open = !(close || modal.should_close());
-        match error {
-            Some(e) => Err(e),
-            None => Ok(open),
-        }
+    /// The keyboard shortcuts, opened at those of `tab`, the tab shown
+    /// (F13).
+    pub fn shortcuts(tab: Option<Tab>) -> Self {
+        HelpDialog::Shortcuts(Box::new(ShortcutsDialog::new(tab)))
     }
-}
 
-fn close_button(ui: &mut egui::Ui) -> bool {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-        ui.button(t!("close")).clicked()
-    })
-    .inner
-}
-
-/// Every shortcut grouped by where it works (F13), as the user set them
-/// (K3, K5).
-fn shortcuts(ui: &mut egui::Ui) {
-    ui.label(RichText::new(t!("shortcuts-title")).size(17.0).strong());
-    ui.add_space(4.0);
-    ui.label(RichText::new(t!("shortcuts-change")).color(theme::text_dim()));
-    for group in Group::ALL {
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(group.title()).strong());
-            ui.label(RichText::new(group.scope()).color(theme::text_dim()));
-        });
-        ui.add_space(4.0);
-        egui::Grid::new(("shortcuts", group.title()))
-            .num_columns(2)
-            .spacing([24.0, 6.0])
-            .show(ui, |ui| {
-                for command in keymap::Command::ALL
-                    .into_iter()
-                    .filter(|c| c.group() == group)
-                {
-                    let keys =
-                        keymap::format(ui.ctx(), command).unwrap_or_else(|| t!("shortcuts-none"));
-                    ui.label(RichText::new(keys).monospace().color(theme::text_dim()));
-                    ui.label(command.label());
-                    ui.end_row();
+    /// Shows the dialog and says whether it is still open.
+    pub fn show(&mut self, ctx: &egui::Context) -> Result<HelpOutcome, String> {
+        match self {
+            HelpDialog::Shortcuts(dialog) => Ok(match dialog.show(ctx) {
+                Outcome::Open => HelpOutcome::Open,
+                Outcome::Close => HelpOutcome::Close,
+                Outcome::Change(search) => HelpOutcome::ChangeShortcuts(search),
+            }),
+            HelpDialog::About => {
+                let mut close = false;
+                let mut error = None;
+                let modal = egui::Modal::new(egui::Id::unique("help_dialog"))
+                    .frame(title_card::frame(ctx))
+                    .show(ctx, |ui| match about::show(ui) {
+                        Ok(clicked) => close = clicked,
+                        Err(e) => error = Some(e),
+                    });
+                match error {
+                    Some(e) => Err(e),
+                    None if close || modal.should_close() => Ok(HelpOutcome::Close),
+                    None => Ok(HelpOutcome::Open),
                 }
-            });
+            }
+        }
     }
 }
 
