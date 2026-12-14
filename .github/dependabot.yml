@@ -17,7 +17,12 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: cargo
-    directory: /
+    # The fuzz crates are their own workspaces with their own lockfiles, so
+    # each is named or its pins are never updated.
+    directories:
+      - /
+      - /crates/brick/fuzz
+      - /crates/brick-script/fuzz
     schedule:
       interval: weekly
     # B24: a release is taken only once it has been out a week, so one
