@@ -1,0 +1,76 @@
+name: PR Limits
+
+# B37: the pull request rules of CONTRIBUTING.md that a machine can apply: the
+# open pull request limit, the conflict window, and the 72 hour close window
+# that follows a triage notice, by `cargo xtask pr-limits`.
+#
+# Nothing is labeled, commented on, or closed until the repository variable
+# PR_LIMITS_ENFORCE is "true". Until then every run logs what it would do. A
+# sweep reads the variable once when it starts; to stop one, cancel the run.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log what the sweep would do without labeling, commenting, or closing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  open-limit:
+    name: Open PR limit
+    if: github.event_name == 'pull_request_target'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ vars.PR_LIMITS_ENFORCE != 'true' }}
+    steps:
+      # pull_request_target has a write token. Build the task from the default
+      # branch and never check out or run the pull request's code. No cache is
+      # restored, since a pull request's run could have written it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Close pull requests over the limit
+        run: |
+          if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
+          cargo xtask pr-limits open "$@"
+
+  sweep:
+    name: Conflict and close windows
+    if: github.event_name != 'pull_request_target'
+    # Twice the build, the wait for GitHub's mergeability answers, and the
+    # writes.
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: pr-limits-sweep
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ vars.PR_LIMITS_ENFORCE != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Request rebases and close what went unanswered
+        run: |
+          if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
+          cargo xtask pr-limits sweep "$@"
