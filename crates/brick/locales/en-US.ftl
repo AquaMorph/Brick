@@ -290,6 +290,12 @@ menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
 menu-ui-scale = UI Scale
+menu-capture = Capture
+menu-capture-frames = { $count ->
+    [one] { $count } Frame
+   *[other] { $count } Frames
+}
+menu-capture-custom = Custom…
 menu-window = Window
 menu-help = Help
 menu-documentation = Documentation
@@ -372,6 +378,8 @@ error-no-log-dir = This system has no log directory.
 error-open-log-folder = Could not open the log folder { $path }: { $error }
 error-crashed-last-time = Brick closed unexpectedly last time. To report it, attach its crash report, { $file }, from the log folder (Help menu, Open Log Folder).
 shortcut-capture = Capture frame
+shortcut-capture-frames = Capture { $count } frames
+shortcut-capture-custom = Capture a number of frames
 shortcut-capture-test-shot = Capture test shot
 shortcut-play-stop = Play / stop
 shortcut-previous-frame = Previous frame
@@ -964,6 +972,29 @@ anim-capture = Capture
 anim-capturing = Capturing…
 anim-capture-hint = Capture a frame at the capture point
 anim-capture-disabled = Needs a connected camera.
+anim-capture-series = Stop ({ $taken }/{ $total })
+anim-frames-title = Capture frames
+anim-frames-unit = { $count ->
+    [one] frame
+   *[other] frames
+}
+anim-frames-hint = Number of frames
+anim-frames-seconds-unit = { $count ->
+    [0] seconds
+    [one] = 1 frame
+   *[other] = { $count } frames
+}
+anim-frames-seconds-tip = Add s for seconds: 2s is { $count } frames at { $fps } fps.
+anim-frames-presets = Common counts
+anim-frames-note = { $count ->
+    [one] One frame at the capture point, { $seconds } s at { $fps } fps.
+   *[other] { $count } frames in a row at the capture point, { $seconds } s at { $fps } fps.
+}
+anim-frames-range = Type from 1 to { $max } frames, or seconds such as 2s.
+anim-frames-capture = { $count ->
+    [one] Capture 1 Frame
+   *[other] Capture { $count } Frames
+}
 anim-missing-frame = Missing frame
 anim-missing-frame-detail = This frame's image could not be read.
 anim-frame-unreadable = Could not show frame { $frame }

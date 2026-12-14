@@ -1086,6 +1086,12 @@ impl BrickApp {
                 let mut actions = Vec::new();
                 // Window layout, saved with the application settings (P11).
                 let mut remembered = self.settings.animation();
+                // The next frame of a series waits for the last (AT45).
+                self.animation.set_capture_ready(
+                    self.held_capture.is_none()
+                        && self.pending.capture.is_none()
+                        && !self.cameras.is_capturing(),
+                );
                 self.animation.ui(
                     ui,
                     project,

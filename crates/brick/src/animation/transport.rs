@@ -242,6 +242,12 @@ impl AnimationTab {
         }
         let label = if let Some(countdown) = &self.countdown {
             t!("capture-countdown", seconds = countdown.left())
+        } else if let Some(series) = &self.series {
+            t!(
+                "anim-capture-series",
+                taken = series.taken,
+                total = series.total
+            )
         } else if cameras.is_capturing() {
             t!("anim-capturing")
         } else {

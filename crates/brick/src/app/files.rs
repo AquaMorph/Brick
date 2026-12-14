@@ -129,6 +129,17 @@ impl BrickApp {
             }
             FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
+            // Only on the Animation tab, and not behind a dialog (F40).
+            FileAction::Capture(count) => {
+                if file_menu::can_capture(self.project.is_some(), self.tab) && !self.dialog_open() {
+                    self.animation.capture_frames(count);
+                }
+            }
+            FileAction::CaptureCustom => {
+                if file_menu::can_capture(self.project.is_some(), self.tab) && !self.dialog_open() {
+                    self.animation.ask_frames();
+                }
+            }
             FileAction::Theme(_)
             | FileAction::UiScale(_)
             | FileAction::Tab(_)

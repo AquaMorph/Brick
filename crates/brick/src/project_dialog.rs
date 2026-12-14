@@ -25,21 +25,21 @@ pub(crate) const WIDTH: f32 = 520.0;
 /// leave.
 pub(crate) const MARGIN: i8 = 22;
 /// Size of the captions over the name and the fields.
-const CAPTION_SIZE: f32 = 11.0;
+pub(crate) const CAPTION_SIZE: f32 = 11.0;
 /// Size of the name typed on the card.
 const NAME_SIZE: f32 = 26.0;
 /// Space above the caption on the card.
-const CARD_TOP: f32 = 22.0;
+pub(crate) const CARD_TOP: f32 = 22.0;
 /// Space between the caption and the name.
-const CAPTION_GAP: f32 = 8.0;
+pub(crate) const CAPTION_GAP: f32 = 8.0;
 /// Space between the name and the line it is typed on.
-const LINE_GAP: f32 = 6.0;
+pub(crate) const LINE_GAP: f32 = 6.0;
 /// Space below the line.
-const CARD_BOTTOM: f32 = 22.0;
+pub(crate) const CARD_BOTTOM: f32 = 22.0;
 /// How tall Buddy stands on the line.
-const BUDDY_HEIGHT: f32 = 58.0;
+pub(crate) const BUDDY_HEIGHT: f32 = 58.0;
 /// Space between the end of the name and Buddy.
-const BUDDY_GAP: f32 = 20.0;
+pub(crate) const BUDDY_GAP: f32 = 20.0;
 /// Height of the location field.
 const FIELD_HEIGHT: f32 = 36.0;
 /// Space between the edge of the location field and its folder icon and
@@ -414,7 +414,7 @@ pub(crate) fn name_card(
 
 /// Tells screen readers the name of a field whose caption is drawn apart
 /// from it.
-fn accessible_name(ui: &egui::Ui, field: &egui::Response, name: &str) {
+pub(crate) fn accessible_name(ui: &egui::Ui, field: &egui::Response, name: &str) {
     ui.ctx()
         .accesskit_node_builder(field.id, |node| node.set_label(name));
 }

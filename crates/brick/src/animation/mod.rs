@@ -22,6 +22,7 @@ mod frame_cache;
 mod overlay;
 mod playback;
 mod reference;
+mod series;
 mod timeline;
 mod transport;
 mod viewer;
@@ -41,6 +42,7 @@ use edit::History;
 use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
+use series::{FramesDialog, LONG_PRESS, Series};
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
@@ -238,6 +240,21 @@ pub struct AnimationTab {
     capture_delay: u8,
     /// A capture waiting for its delay to run out (F26).
     countdown: Option<Countdown>,
+    /// Frames being captured one after another (AT45).
+    series: Option<Series>,
+    /// How many frames a series picked from the Capture menu, or typed,
+    /// captures, before it starts (AT45, AT46).
+    start_series: Option<u32>,
+    /// Whether no capture is waiting for the lights or the camera, so the
+    /// next frame of a series can be taken (AT45).
+    capture_ready: bool,
+    /// When the capture key was pressed, in egui's input time, while it is
+    /// held to tell a press from a long press (AT46).
+    capture_press: Option<f64>,
+    /// The dialog asking how many frames to capture (AT46).
+    frames_dialog: Option<FramesDialog>,
+    /// The count the dialog last took, which it opens on next (AT46).
+    last_series: u32,
     /// The X-sheet's cell being edited and where it is scrolled (AT23-AT26).
     xsheet_view: XSheetView,
     /// The X-sheet's width as last drawn, so it is saved only once it
@@ -293,6 +310,12 @@ impl Default for AnimationTab {
             runs: Default::default(),
             capture_delay: 0,
             countdown: None,
+            series: None,
+            start_series: None,
+            capture_ready: false,
+            capture_press: None,
+            frames_dialog: None,
+            last_series: Self::DEFAULT_SERIES,
             xsheet_view: XSheetView::default(),
             xsheet_drawn: 0.0,
             xsheet_titles: Titles::default(),
@@ -354,6 +377,7 @@ impl AnimationTab {
     /// field even as Escape takes its focus away, so Escape is the cell's
     /// (AT25).
     pub fn read_keys(&mut self, ctx: &egui::Context) {
+        self.read_capture_press(ctx);
         if ctx.text_edit_focused() || self.editing_xsheet() || egui::Popup::is_any_open(ctx) {
             return;
         }
@@ -390,6 +414,16 @@ impl AnimationTab {
                 continue;
             }
             self.remove_tap = None;
+            // Captures once the key is let go, unless it is held long
+            // enough to ask how many frames to capture (AT46). Stopping a
+            // countdown or a series is at once.
+            if command == Command::Capture && self.countdown.is_none() && self.series.is_none() {
+                if self.capture_press.is_none() {
+                    self.capture_press = Some(now);
+                    ctx.request_repaint_after_secs(LONG_PRESS as f32);
+                }
+                continue;
+            }
             self.commands.push(command);
         }
     }
@@ -397,7 +431,7 @@ impl AnimationTab {
     /// Whether a dialog of the tab is open, which takes the keyboard, such
     /// as the one confirming a column of the X-sheet is removed (AT42).
     pub fn dialog_open(&self) -> bool {
-        self.xsheet_dialog_open()
+        self.xsheet_dialog_open() || self.frames_dialog.is_some()
     }
 
     /// Forgets the undo and redo history, for example once the trash it
@@ -414,6 +448,9 @@ impl AnimationTab {
         self.xsheet_clips.clear();
         self.remove_tap = None;
         self.countdown = None;
+        self.series = None;
+        self.start_series = None;
+        self.capture_press = None;
         self.stop_editing_xsheet();
         self.drawing.cancel();
     }
@@ -474,6 +511,9 @@ impl AnimationTab {
             if self.take.is_some() {
                 self.reset(None);
             }
+            // Nothing to capture into.
+            self.frames_dialog = None;
+            self.start_series = None;
             ui.centered_and_justified(|ui| {
                 ui.label(dim(t!("anim-no-take")).size(16.0));
             });
@@ -490,6 +530,12 @@ impl AnimationTab {
         // undo takes it back whole (AT44).
         if self.xsheet_idle() {
             self.commit_xsheet(project, take.shot_id());
+        }
+        if let Some(count) = self.frames_dialog(&ctx, project.frame_rate().fps()) {
+            self.start_series = Some(count);
+        }
+        if let Some(count) = self.start_series.take() {
+            self.begin_series(count, project, take, cameras, errors, actions);
         }
 
         for command in std::mem::take(&mut self.commands) {
@@ -546,6 +592,7 @@ impl AnimationTab {
             self.countdown = None;
             self.take_capture(project, take, cameras, errors, actions);
         }
+        self.continue_series(project, take, cameras, errors, actions);
         let fps = project.frame_rate().fps();
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
@@ -736,6 +783,8 @@ impl AnimationTab {
         self.view = View::Live;
         self.capture_at = None;
         self.countdown = None;
+        self.series = None;
+        self.frames_dialog = None;
         self.history = History::default();
         self.runs = Default::default();
         self.xsheet_before = None;
@@ -794,12 +843,25 @@ impl AnimationTab {
     ) {
         let len = frame_count(project, take);
         let point = self.capture_point(len);
-        // Doing anything else stops a capture counting down (F26).
-        if command != Command::Capture {
+        // Doing anything else stops a capture counting down, and a series
+        // of captures (F26, AT45).
+        let capture = matches!(command, Command::Capture | Command::CaptureFrames(_));
+        if !capture {
             self.countdown = None;
+            self.series = None;
         }
         match command {
+            // Capturing during a series stops it (AT45).
+            _ if capture && self.series.is_some() => {
+                self.series = None;
+                self.countdown = None;
+            }
             Command::Capture => self.capture(project, take, cameras, errors, actions),
+            Command::CaptureFrames(count) => {
+                let count = u32::from(count);
+                self.begin_series(count, project, take, cameras, errors, actions);
+            }
+            Command::CaptureCustom => self.ask_frames(),
             Command::PlayStop => {
                 if self.playback.is_some() {
                     self.halt();
@@ -902,6 +964,7 @@ impl AnimationTab {
     ) {
         if !cameras.is_connected() {
             self.countdown = None;
+            self.series = None;
             errors.push(t!("anim-no-camera"));
             return;
         }
@@ -925,6 +988,7 @@ impl AnimationTab {
     ) {
         self.halt();
         if !cameras.is_connected() {
+            self.series = None;
             errors.push(t!("anim-no-camera"));
             return;
         }
@@ -934,6 +998,9 @@ impl AnimationTab {
         self.view = View::Live;
         let at = self.capture_point(frame_count(project, take));
         actions.push(Action::Capture { at });
+        // The app takes it after this frame, so no other is taken first.
+        self.capture_ready = false;
+        self.series_taken();
     }
 }
 
@@ -969,7 +1036,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let mut output = ctx.run_ui(release, |_| {});
+        // The capture key captures once it is let go (AT46).
+        let mut output = ctx.run_ui(release, |ui| tab.read_keys(ui.ctx()));
         output.textures_delta.clear();
         tab.commands
     }
@@ -1006,7 +1074,17 @@ mod tests {
         );
         // File menu shortcuts are left alone (F10).
         assert_eq!(press(&ctx, Key::O, command), []);
-        assert_eq!(press(&ctx, Key::Enter, Modifiers::ALT), []);
+        // Enter with Alt asks how many frames to capture, and a digit
+        // alone does nothing, so a stray press never starts a series (F40).
+        assert_eq!(
+            press(&ctx, Key::Enter, Modifiers::ALT),
+            [Command::CaptureCustom]
+        );
+        assert_eq!(
+            press(&ctx, Key::Num4, Modifiers::ALT),
+            [Command::CaptureFrames(4)]
+        );
+        assert_eq!(key(Key::Num4), []);
     }
 
     /// The commands `tab` has read after `key` is pressed and let go at

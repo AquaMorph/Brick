@@ -141,6 +141,12 @@ pub enum Command {
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
+    /// Capture this many frames one after another, 2 to 10, as the Capture
+    /// menu does (F40, AT45).
+    CaptureFrames(u8),
+    /// Ask how many frames to capture one after another, as Capture >
+    /// Custom does (F40, AT46).
+    CaptureCustom,
     PlayStop,
     Previous,
     Next,
@@ -177,7 +183,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 64] = [
+    pub const ALL: [Command; 74] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -218,6 +224,16 @@ impl Command {
         Command::LightingNextKey,
         Command::CaptureTestShot,
         Command::Capture,
+        Command::CaptureFrames(2),
+        Command::CaptureFrames(3),
+        Command::CaptureFrames(4),
+        Command::CaptureFrames(5),
+        Command::CaptureFrames(6),
+        Command::CaptureFrames(7),
+        Command::CaptureFrames(8),
+        Command::CaptureFrames(9),
+        Command::CaptureFrames(10),
+        Command::CaptureCustom,
         Command::PlayStop,
         Command::Previous,
         Command::Next,
@@ -328,6 +344,8 @@ impl Command {
             Command::LightingNextKey => t!("shortcut-lighting-next-key"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
+            Command::CaptureFrames(count) => t!("shortcut-capture-frames", count = count),
+            Command::CaptureCustom => t!("shortcut-capture-custom"),
             Command::PlayStop => t!("shortcut-play-stop"),
             Command::Previous => t!("shortcut-previous-frame"),
             Command::Next => t!("shortcut-next-frame"),
@@ -399,6 +417,18 @@ impl Command {
             Command::LightingNextKey => "lighting-next-key",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
+            Command::CaptureFrames(count) => match count {
+                2 => "capture-2-frames",
+                3 => "capture-3-frames",
+                4 => "capture-4-frames",
+                5 => "capture-5-frames",
+                6 => "capture-6-frames",
+                7 => "capture-7-frames",
+                8 => "capture-8-frames",
+                9 => "capture-9-frames",
+                _ => "capture-10-frames",
+            },
+            Command::CaptureCustom => "capture-custom",
             Command::PlayStop => "play-stop",
             Command::Previous => "previous-frame",
             Command::Next => "next-frame",
@@ -471,6 +501,24 @@ impl Command {
                 vec![command(digit).with_shift()]
             }
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
+            // Alt and the digit of the count, 0 for 10, read by its place on
+            // the keyboard, so a stray press of a digit never starts one
+            // (F40).
+            Command::CaptureFrames(count) => {
+                let digit = match count {
+                    2 => Key::Num2,
+                    3 => Key::Num3,
+                    4 => Key::Num4,
+                    5 => Key::Num5,
+                    6 => Key::Num6,
+                    7 => Key::Num7,
+                    8 => Key::Num8,
+                    9 => Key::Num9,
+                    _ => Key::Num0,
+                };
+                vec![key(digit).with_alt()]
+            }
+            Command::CaptureCustom => vec![key(Key::Enter).with_alt()],
             Command::PlayStop
             | Command::PlayAudio
             | Command::PlayLighting
@@ -586,6 +634,13 @@ impl Shortcut {
     /// The keys held together, in [`Key`] order.
     pub fn keys(&self) -> impl Iterator<Item = Key> + '_ {
         self.keys.iter().flatten().copied()
+    }
+
+    /// Whether the shortcut's keys are all held down, so a long press of
+    /// it can be told from a short one (AT46). Modifiers are not checked.
+    pub fn held(&self, input: &egui::InputState) -> bool {
+        let mut keys = self.keys().peekable();
+        keys.peek().is_some() && keys.all(|key| input.key_down(key))
     }
 
     /// The key, when the shortcut holds only one.

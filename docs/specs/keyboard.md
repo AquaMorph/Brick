@@ -2,7 +2,9 @@
 
 - **K1** — Keyboard shortcuts work on the Animation tab without needing to focus a specific control. Shortcuts are disabled while a text field has focus.
 - **K2** — Default shortcuts on the Animation tab, which the user can change (K3):
-  - <kbd>Enter</kbd>: capture frame (AT2)
+  - <kbd>Enter</kbd>: capture frame (AT2); hold it to type how many frames to capture (AT46)
+  - <kbd>Alt</kbd>+<kbd>2</kbd> to <kbd>Alt</kbd>+<kbd>9</kbd>, and <kbd>Alt</kbd>+<kbd>0</kbd> for 10 (<kbd>Option</kbd> on macOS): capture that many frames one after another (F40, AT45)
+  - <kbd>Alt</kbd>+<kbd>Enter</kbd>: type how many frames, or seconds, to capture (F40, AT46)
   - <kbd>Space</kbd>: play/stop (AT3)
   - <kbd>Left</kbd>/<kbd>Right</kbd>: step to the previous/next frame
   - <kbd>Home</kbd>/<kbd>End</kbd>: go to the first/last frame

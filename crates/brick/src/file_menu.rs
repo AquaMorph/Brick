@@ -1,5 +1,5 @@
-//! The File, View, Window, and Help menus (F1, F2, F11, F12, F17, F18, U9,
-//! U10) and their shortcuts (F10, F19).
+//! The File, View, Capture, Window, and Help menus (F1, F2, F11, F12, F17,
+//! F18, F40, U9, U10) and their shortcuts (F10, F19).
 //!
 //! On macOS the menus live in the system menu bar, which also handles the
 //! first shortcut of each entry. On Linux and Windows they are drawn in a
@@ -39,6 +39,35 @@ pub enum FileAction {
     UiScale(UiScale),
     /// A tab picked from the Window menu (F18).
     Tab(Tab),
+    /// Capture this many frames one after another, from the Capture menu
+    /// (F40, AT45).
+    Capture(u32),
+    /// Ask how many frames to capture, from Capture > Custom (F40, AT46).
+    CaptureCustom,
+}
+
+/// The numbers of frames the Capture menu captures (F40).
+pub const CAPTURE_MENU: std::ops::RangeInclusive<u32> = 1..=10;
+
+/// A Capture menu entry capturing `count` frames (F40).
+pub fn capture_label(count: u32) -> String {
+    t!("menu-capture-frames", count = count)
+}
+
+/// The command whose shortcut a Capture menu entry capturing `count`
+/// frames shows (F40).
+#[cfg(not(target_os = "macos"))]
+fn capture_command(count: u32) -> Command {
+    match u8::try_from(count) {
+        Ok(count) if count > 1 => Command::CaptureFrames(count),
+        _ => Command::Capture,
+    }
+}
+
+/// Whether the Capture menu can be used: on the Animation tab with a
+/// project open (F40).
+pub fn can_capture(has_project: bool, tab: Tab) -> bool {
+    has_project && tab == Tab::Animation
 }
 
 /// Reads the File and Window menu shortcuts. They work on every tab, even
@@ -156,6 +185,25 @@ pub fn menu_bar(
                     }
                 });
             });
+            ui.menu_button(t!("menu-capture"), |ui| {
+                ui.set_min_width(220.0);
+                let enabled = can_capture(has_project, tab);
+                for count in CAPTURE_MENU {
+                    let command = capture_command(count);
+                    if menu_item(ui, &capture_label(count), command, enabled) {
+                        action = Some(FileAction::Capture(count));
+                    }
+                }
+                ui.separator();
+                if menu_item(
+                    ui,
+                    &t!("menu-capture-custom"),
+                    Command::CaptureCustom,
+                    enabled,
+                ) {
+                    action = Some(FileAction::CaptureCustom);
+                }
+            });
             ui.menu_button(t!("menu-window"), |ui| {
                 ui.set_min_width(240.0);
                 for choice in Tab::ALL {
@@ -266,8 +314,8 @@ mod native {
     use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     use super::{
-        Command, FileAction, HelpAction, RecentProject, Shortcut, Tab, ThemeChoice, UiScale,
-        recent_label,
+        CAPTURE_MENU, Command, FileAction, HelpAction, RecentProject, Shortcut, Tab, ThemeChoice,
+        UiScale, can_capture, capture_label, recent_label,
     };
     use crate::keymap::Keymap;
 
@@ -277,6 +325,8 @@ mod native {
     const THEME_PREFIX: &str = "theme:";
     const SCALE_PREFIX: &str = "scale:";
     const TAB_PREFIX: &str = "tab:";
+    const CAPTURE_PREFIX: &str = "capture:";
+    const CAPTURE_CUSTOM: &str = "capture_custom";
 
     /// A menu entry that shows its command's first shortcut (K5).
     enum Entry {
@@ -305,6 +355,8 @@ mod native {
         scales: Vec<CheckMenuItem>,
         /// The Window menu tab entries, in [`Tab::ALL`] order (F18).
         tabs: Vec<CheckMenuItem>,
+        /// The Capture menu entries, Custom last (F40).
+        captures: Vec<MenuItem>,
         /// The entries with a command's shortcut.
         entries: Vec<(Command, Entry)>,
         /// The shortcut each command's entry shows and reads, so egui input
@@ -429,6 +481,23 @@ mod native {
             }
             let view = Submenu::new(t!("menu-view"), true);
             view.append_items(&[&theme, &scale])?;
+            let mut captures: Vec<MenuItem> = CAPTURE_MENU
+                .map(|count| {
+                    MenuItem::with_id(
+                        format!("{CAPTURE_PREFIX}{count}"),
+                        capture_label(count),
+                        false,
+                        None,
+                    )
+                })
+                .collect();
+            let capture = Submenu::new(t!("menu-capture"), true);
+            for item in &captures {
+                capture.append(item)?;
+            }
+            let custom = MenuItem::with_id(CAPTURE_CUSTOM, t!("menu-capture-custom"), false, None);
+            capture.append_items(&[&PredefinedMenuItem::separator(), &custom])?;
+            captures.push(custom);
             let tabs: Vec<CheckMenuItem> = Tab::ALL
                 .iter()
                 .enumerate()
@@ -464,7 +533,7 @@ mod native {
                 }
             }
             let menu = Menu::new();
-            menu.append_items(&[&app, &file, &view, &window, &help])?;
+            menu.append_items(&[&app, &file, &view, &capture, &window, &help])?;
             menu.init_for_nsapp();
             window.set_as_windows_menu_for_nsapp();
             help.set_as_help_menu_for_nsapp();
@@ -498,6 +567,7 @@ mod native {
                 themes,
                 scales,
                 tabs,
+                captures,
                 entries,
                 accelerators: Vec::new(),
                 shown_keymap: None,
@@ -562,6 +632,12 @@ mod native {
                     item.set_enabled(has_project);
                 }
             }
+            let capture = can_capture(has_project, tab);
+            for item in &self.captures {
+                if item.is_enabled() != capture {
+                    item.set_enabled(capture);
+                }
+            }
             let wanted: (bool, Vec<(RecentProject, bool)>) = (
                 has_project,
                 recent.iter().map(|r| (r.clone(), r.exists())).collect(),
@@ -611,6 +687,12 @@ mod native {
                     "close" => Some(FileAction::Close),
                     "quit" => Some(FileAction::Quit),
                     CLEAR_RECENT => Some(FileAction::ClearRecent),
+                    CAPTURE_CUSTOM => Some(FileAction::CaptureCustom),
+                    _ if id.starts_with(CAPTURE_PREFIX) => id
+                        .strip_prefix(CAPTURE_PREFIX)
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .filter(|n| CAPTURE_MENU.contains(n))
+                        .map(FileAction::Capture),
                     _ if id.starts_with(THEME_PREFIX) => id
                         .strip_prefix(THEME_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())

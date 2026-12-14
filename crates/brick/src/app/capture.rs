@@ -224,6 +224,7 @@ impl BrickApp {
             self.sound_effects.play(Effect::CaptureStart);
         } else if !self.cameras.is_connected() {
             self.errors.push(t!("camera-not-connected"));
+            self.animation.stop_series();
             // A copy waiting for the lights must not omit this capture.
             self.copy = None;
         }
@@ -255,6 +256,12 @@ impl BrickApp {
                 && self.pending.capture == Some(CaptureTarget::Flicker)
             {
                 self.cinematography.stop_flicker();
+            }
+            // A series stops at a frame that failed (AT45).
+            if matches!(event, CameraEvent::CaptureFailed(_))
+                && matches!(self.pending.capture, Some(CaptureTarget::Frame { .. }))
+            {
+                self.animation.stop_series();
             }
             match self.pending.answer(event) {
                 Some(Answer::Capture {
