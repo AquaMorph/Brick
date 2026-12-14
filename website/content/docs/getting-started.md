@@ -52,4 +52,4 @@ That's the whole loop: move, capture, play, repeat. The [Animation tab](../anima
 
 ## Getting help
 
-**Help → Keyboard Shortcuts** lists every shortcut. **Help → Report a Bug** opens a new issue on GitHub with your version and operating system filled in, and **Help → Open Log Folder** shows the logs to attach to it. Brick never sends anything itself.
+**Help → Documentation** opens these pages in your browser. **Help → Keyboard Shortcuts** lists every shortcut. **Help → Report a Bug** opens a new issue on GitHub with your version and operating system filled in, and **Help → Open Log Folder** shows the logs to attach to it. Brick never sends anything itself.

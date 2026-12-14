@@ -1,5 +1,5 @@
-//! The Help menu (F11-F16): the keyboard shortcut list, bug reports, the log
-//! folder, and About Brick.
+//! The Help menu (F11-F16, F39): the documentation, the keyboard shortcut
+//! list, bug reports, the log folder, and About Brick.
 
 use std::io;
 use std::path::PathBuf;
@@ -13,6 +13,8 @@ use crate::{about, theme, title_card};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+/// The documentation on the website, opened from the Help menu (F39).
+pub const DOCUMENTATION: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "docs/");
 /// The version shown in About Brick and in bug reports (F14, F16).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The short hash of the commit a development build was built from (B16).
@@ -39,6 +41,7 @@ pub fn full_version() -> String {
 /// Something picked from the Help menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelpAction {
+    Documentation,
     Shortcuts,
     ReportBug,
     OpenLogFolder,
@@ -47,7 +50,8 @@ pub enum HelpAction {
 
 impl HelpAction {
     /// The Help menu entries in order (F12).
-    pub const MENU: [HelpAction; 4] = [
+    pub const MENU: [HelpAction; 5] = [
+        HelpAction::Documentation,
         HelpAction::Shortcuts,
         HelpAction::ReportBug,
         HelpAction::OpenLogFolder,
@@ -56,6 +60,7 @@ impl HelpAction {
 
     pub fn label(self) -> String {
         match self {
+            HelpAction::Documentation => t!("menu-documentation"),
             HelpAction::Shortcuts => t!("menu-keyboard-shortcuts"),
             HelpAction::ReportBug => t!("menu-report-bug"),
             HelpAction::OpenLogFolder => t!("menu-open-log-folder"),
@@ -306,6 +311,11 @@ mod tests {
     }
 
     #[test]
+    fn documentation_is_the_website_docs() {
+        assert_eq!(DOCUMENTATION, "https://brick.aquamorph.com/docs/");
+    }
+
+    #[test]
     fn percent_encoding_keeps_unreserved_characters() {
         assert_eq!(percent_encode("a-Z_0.~"), "a-Z_0.~");
         assert_eq!(percent_encode("a b/é"), "a%20b%2F%C3%A9");
@@ -314,6 +324,7 @@ mod tests {
     #[test]
     fn every_help_action_is_in_the_menu() {
         for action in [
+            HelpAction::Documentation,
             HelpAction::Shortcuts,
             HelpAction::ReportBug,
             HelpAction::OpenLogFolder,

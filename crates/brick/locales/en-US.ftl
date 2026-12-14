@@ -292,6 +292,7 @@ menu-theme = Theme
 menu-ui-scale = UI Scale
 menu-window = Window
 menu-help = Help
+menu-documentation = Documentation
 menu-keyboard-shortcuts = Keyboard Shortcuts
 menu-report-bug = Report a Bug…
 menu-open-log-folder = Open Log Folder
