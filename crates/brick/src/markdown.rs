@@ -16,7 +16,7 @@ use crate::theme;
 /// The bold weight of the proportional font, which egui does not ship.
 const BOLD_FONT: &[u8] = include_bytes!("../fonts/Ubuntu-Bold.ttf");
 /// The name of the font family holding [`BOLD_FONT`].
-const BOLD_FAMILY: &str = "bold";
+pub(crate) const BOLD_FAMILY: &str = "bold";
 
 /// Adds the bold font family to egui's fonts. Falls back to the proportional
 /// fonts for glyphs the bold font lacks, such as emoji.

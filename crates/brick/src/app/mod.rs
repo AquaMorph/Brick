@@ -19,7 +19,7 @@ use crate::direct::DirectTab;
 use crate::export::{self, ExportTab};
 use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
-use crate::help::{self, HelpAction, HelpDialog};
+use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
 use crate::logging;
@@ -638,7 +638,10 @@ impl BrickApp {
                     ));
                 }
             }
-            HelpAction::Shortcuts => self.help = Some(HelpDialog::Shortcuts),
+            HelpAction::Shortcuts => {
+                let tab = self.project.is_some().then_some(self.tab);
+                self.help = Some(HelpDialog::shortcuts(tab));
+            }
             HelpAction::About => self.help = Some(HelpDialog::About),
             HelpAction::ReportBug => {
                 if let Err(e) = help::report_bug() {
@@ -775,13 +778,19 @@ impl BrickApp {
     }
 
     fn show_help(&mut self, ctx: &egui::Context) {
-        let Some(dialog) = self.help else {
+        let Some(dialog) = &mut self.help else {
             return;
         };
         match dialog.show(ctx) {
-            Ok(open) => {
-                if !open {
-                    self.help = None;
+            Ok(HelpOutcome::Open) => {}
+            Ok(HelpOutcome::Close) => self.help = None,
+            // Settings takes over from Keyboard Shortcuts at its page of
+            // them, searching for what was searched for (F13, K3).
+            Ok(HelpOutcome::ChangeShortcuts(search)) => {
+                self.help = None;
+                self.file_action(ctx, FileAction::Settings);
+                if let Some(settings) = &mut self.app_settings {
+                    settings.show_shortcuts(search);
                 }
             }
             Err(e) => self.errors.push(e),

@@ -709,7 +709,7 @@ impl fmt::Display for Shortcut {
 
 /// How a key is shown: its character where it types one, such as `,` or
 /// `[`, and its name otherwise, such as `Space` or `Left`.
-fn key_label(key: Key) -> &'static str {
+pub(crate) fn key_label(key: Key) -> &'static str {
     match key {
         Key::ArrowLeft => "Left",
         Key::ArrowRight => "Right",

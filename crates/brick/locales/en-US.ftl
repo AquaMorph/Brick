@@ -334,8 +334,21 @@ shortcut-close-project = Close project
 shortcut-quit = Quit
 shortcut-settings = Settings
 shortcut-switch-tab = Go to the { $tab } tab
-shortcuts-change = Shortcuts can be changed in Settings.
-shortcuts-none = None
+shortcuts-none = No shortcut
+shortcuts-or = or
+shortcuts-hint = Press any shortcut to find what it does
+shortcuts-holding = and now a key
+shortcuts-found-none = Not used by any command
+shortcuts-found-many = { $count } commands, each on its own tab
+shortcuts-searching = Type to search. Esc goes back to pressing shortcuts.
+shortcuts-search = Search, or press { $shortcut }
+shortcuts-search-clear = Clear the search
+shortcuts-no-match = Nothing matches “{ $search }”
+shortcuts-no-match-detail = Try a key, such as Space, or a word, such as frame.
+shortcuts-this-tab = This tab
+shortcuts-this-tab-tooltip = The tab you are on
+shortcuts-change = Change Shortcuts…
+shortcuts-change-tooltip = Open Settings at its keyboard shortcuts
 # A tooltip followed by the shortcuts that do the same, for example
 # "Play or stop  (Space, K)".
 shortcut-hint = { $action }  ({ $shortcut })
