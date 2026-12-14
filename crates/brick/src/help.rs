@@ -1,5 +1,6 @@
-//! The Help menu (F11-F16, F39): the documentation, the keyboard shortcut
-//! list, bug reports, the log folder, and About Brick.
+//! The Help menu (F11-F16, F39, F41): the documentation, the keyboard
+//! shortcut list, bug reports, feature requests, the log folder, and About
+//! Brick.
 
 use std::io;
 use std::path::PathBuf;
@@ -16,7 +17,8 @@ use crate::{about, title_card};
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The documentation on the website, opened from the Help menu (F39).
 pub const DOCUMENTATION: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "docs/");
-/// The version shown in About Brick and in bug reports (F14, F16).
+/// The version shown in About Brick, bug reports, and feature requests (F14,
+/// F16, F41).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The short hash of the commit a development build was built from (B16).
 /// Empty in release builds and builds from outside a git clone.
@@ -45,16 +47,18 @@ pub enum HelpAction {
     Documentation,
     Shortcuts,
     ReportBug,
+    RequestFeature,
     OpenLogFolder,
     About,
 }
 
 impl HelpAction {
     /// The Help menu entries in order (F12).
-    pub const MENU: [HelpAction; 5] = [
+    pub const MENU: [HelpAction; 6] = [
         HelpAction::Documentation,
         HelpAction::Shortcuts,
         HelpAction::ReportBug,
+        HelpAction::RequestFeature,
         HelpAction::OpenLogFolder,
         HelpAction::About,
     ];
@@ -64,6 +68,7 @@ impl HelpAction {
             HelpAction::Documentation => t!("menu-documentation"),
             HelpAction::Shortcuts => t!("menu-keyboard-shortcuts"),
             HelpAction::ReportBug => t!("menu-report-bug"),
+            HelpAction::RequestFeature => t!("menu-request-feature"),
             HelpAction::OpenLogFolder => t!("menu-open-log-folder"),
             HelpAction::About => t!("menu-about"),
         }
@@ -121,28 +126,37 @@ impl HelpDialog {
     }
 }
 
-/// Opens the new issue page with the version and operating system filled in
+/// Opens the bug report form with the version and operating system filled in
 /// (F14). The browser does the rest; Brick itself sends nothing (R12).
 pub fn report_bug() -> io::Result<()> {
     open_external(&bug_report_url(&os_description()))
 }
 
 fn bug_report_url(os: &str) -> String {
-    let body = format!(
-        "**{}**\n\n\n\
-         **{}**\n\n1. \n\n\
-         **{}**\n\n\n\
-         **{}**\n\n\
-         - {}\n\
-         - {}\n",
-        t!("bug-report-what-happened"),
-        t!("bug-report-steps"),
-        t!("bug-report-expected"),
-        t!("bug-report-system"),
-        t!("bug-report-version", version = full_version()),
-        t!("bug-report-os", os = os),
-    );
-    format!("{REPOSITORY}/issues/new?body={}", percent_encode(&body))
+    new_issue_url(
+        "bug_report.yml",
+        &[("version", &full_version()), ("os", os)],
+    )
+}
+
+/// Opens the feature request form with the version filled in (F41). The
+/// browser does the rest; Brick itself sends nothing (R12).
+pub fn request_feature() -> io::Result<()> {
+    open_external(&feature_request_url())
+}
+
+fn feature_request_url() -> String {
+    new_issue_url("feature_request.yml", &[("version", &full_version())])
+}
+
+/// The new issue page with an issue form of `.github/ISSUE_TEMPLATE` and its
+/// fields filled in by id (F14, F41).
+fn new_issue_url(template: &str, fields: &[(&str, &str)]) -> String {
+    let mut url = format!("{REPOSITORY}/issues/new?template={template}");
+    for (id, value) in fields {
+        url.push_str(&format!("&{id}={}", percent_encode(value)));
+    }
+    url
 }
 
 /// Encodes everything but the URL unreserved characters.
@@ -275,17 +289,57 @@ mod tests {
         }
     }
 
+    /// The value of a field of a URL's query.
+    fn query_field<'a>(url: &'a str, id: &str) -> Option<&'a str> {
+        let query = url.split_once('?')?.1;
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(id)?.strip_prefix('='))
+    }
+
+    /// Whether an issue form has a field with this id.
+    fn form_has_field(form: &str, id: &str) -> bool {
+        form.lines().any(|line| line.trim() == format!("id: {id}"))
+    }
+
     #[test]
     fn bug_report_fills_in_the_system() {
         let url = bug_report_url("Plan 9 & friends");
-        assert!(url.starts_with("https://github.com/AquaMorph/Brick/issues/new?body="));
-        let body = url.split_once("?body=").unwrap().1;
-        assert!(!body.contains(['&', ' ', '\n', '#']));
-        assert!(body.contains(&percent_encode(&t!(
-            "bug-report-version",
-            version = full_version()
-        ))));
-        assert!(body.contains("Plan%209%20%26%20friends"));
+        assert!(url.starts_with("https://github.com/AquaMorph/Brick/issues/new?"));
+        assert_eq!(query_field(&url, "template"), Some("bug_report.yml"));
+        assert_eq!(
+            query_field(&url, "version"),
+            Some(percent_encode(&full_version()).as_str())
+        );
+        assert_eq!(query_field(&url, "os"), Some("Plan%209%20%26%20friends"));
+    }
+
+    #[test]
+    fn feature_request_fills_in_the_version() {
+        let url = feature_request_url();
+        assert!(url.starts_with("https://github.com/AquaMorph/Brick/issues/new?"));
+        assert_eq!(query_field(&url, "template"), Some("feature_request.yml"));
+        assert_eq!(
+            query_field(&url, "version"),
+            Some(percent_encode(&full_version()).as_str())
+        );
+    }
+
+    #[test]
+    fn the_forms_have_the_fields_brick_fills_in() {
+        let bug = include_str!("../../../.github/ISSUE_TEMPLATE/bug_report.yml");
+        let feature = include_str!("../../../.github/ISSUE_TEMPLATE/feature_request.yml");
+        for (form, url) in [
+            (bug, bug_report_url("Linux")),
+            (feature, feature_request_url()),
+        ] {
+            let query = url.split_once('?').unwrap().1;
+            for (id, _) in query.split('&').filter_map(|p| p.split_once('=')) {
+                if id != "template" {
+                    assert!(form_has_field(form, id), "{id} is not in the form");
+                }
+            }
+        }
     }
 
     #[test]
@@ -305,6 +359,7 @@ mod tests {
             HelpAction::Documentation,
             HelpAction::Shortcuts,
             HelpAction::ReportBug,
+            HelpAction::RequestFeature,
             HelpAction::OpenLogFolder,
             HelpAction::About,
         ] {

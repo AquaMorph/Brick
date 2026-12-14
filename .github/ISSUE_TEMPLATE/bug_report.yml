@@ -1,0 +1,44 @@
+# The bug report form. Help > Report a Bug fills in the version and os fields
+# by their ids (F14), so keep them in step with crates/brick/src/help.rs.
+name: Bug report
+description: Something in Brick does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: "1. "
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Brick version
+      description: Shown in Help > About Brick. Help > Report a Bug fills it in.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Its name and version. Help > Report a Bug fills it in.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and crash reports
+      description: Help > Open Log Folder shows them. Drag `brick.log`, or the crash report Brick named, into this box.

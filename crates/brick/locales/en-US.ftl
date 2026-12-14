@@ -89,6 +89,7 @@ error-rename-project = Could not rename the project: { $error }
 error-empty-trash = Could not empty the trash: { $error }
 error-clear-cache = Could not clear the cache: { $error }
 error-open-bug-report = Could not open the bug report page: { $error }
+error-open-feature-request = Could not open the feature request page: { $error }
 error-not-a-project = { $path } is not a Brick project because it has no project.conf.
 error-capture-unfinished = The camera did not finish the capture before the project closed.
 error-create-project = Could not create the project: { $error }
@@ -301,6 +302,7 @@ menu-help = Help
 menu-documentation = Documentation
 menu-keyboard-shortcuts = Keyboard Shortcuts
 menu-report-bug = Report a Bug…
+menu-request-feature = Request a Feature…
 menu-open-log-folder = Open Log Folder
 menu-about = About Brick
 
@@ -381,15 +383,10 @@ error-open-in-browser = Could not open { $url } in the browser: { $error }
 
 ## Report a Bug and Open Log Folder (F14, F15)
 
-bug-report-what-happened = What happened
-bug-report-steps = Steps to reproduce
-bug-report-expected = What you expected
-bug-report-system = System
-bug-report-version = Brick version: { $version }
-bug-report-os = Operating system: { $os }
 error-no-log-dir = This system has no log directory.
 error-open-log-folder = Could not open the log folder { $path }: { $error }
 error-crashed-last-time = Brick closed unexpectedly last time. To report it, attach its crash report, { $file }, from the log folder (Help menu, Open Log Folder).
+
 shortcut-capture = Capture frame
 shortcut-capture-frames = Capture { $count } frames
 shortcut-capture-custom = Capture a number of frames
