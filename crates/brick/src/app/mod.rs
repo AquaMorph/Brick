@@ -626,9 +626,18 @@ impl BrickApp {
         self.copy.is_some() || self.export.is_running()
     }
 
-    /// Runs an entry of the Help menu (F12-F16).
+    /// Runs an entry of the Help menu (F12-F16, F39).
     fn help_action(&mut self, action: HelpAction) {
         match action {
+            HelpAction::Documentation => {
+                if let Err(e) = help::open_external(help::DOCUMENTATION) {
+                    self.errors.push(t!(
+                        "error-open-in-browser",
+                        url = help::DOCUMENTATION,
+                        error = e.to_string()
+                    ));
+                }
+            }
             HelpAction::Shortcuts => self.help = Some(HelpDialog::Shortcuts),
             HelpAction::About => self.help = Some(HelpDialog::About),
             HelpAction::ReportBug => {
