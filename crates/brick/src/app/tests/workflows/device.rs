@@ -114,9 +114,8 @@ fn double_clicking_a_slider_goes_back_to_its_default() {
     let (mut t, _) = connected();
     t.tab(Tab::Cinematography);
     t.step(vec![]);
-    let hint = t!("cine-slider-default", value = "10");
     // Off center, where a single click would pick another value.
-    let rect = t.button(&hint).rect;
+    let rect = t.button(&Setting::Gain.label()).rect;
     let slider = egui::pos2(rect.left() + 4.0, rect.center().y);
     let mut events: Vec<Vec<Event>> = Vec::new();
     for _ in 0..2 {
@@ -419,4 +418,152 @@ fn save_as_settles_pending_camera_work_before_copying() {
             assert_eq!(t.project().root(), source);
         }
     }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn webcam_frame_averaging_and_hdr_with_image_collapsed() {
+    let mut t = TestApp::with_camera("simulated-moon-base", camera::simulated_backend());
+    t.tab(Tab::Cinematography);
+    t.click("8");
+    t.until("frame averaging", |a| {
+        a.cameras.settings().get(Setting::FrameAveraging) == Some("8")
+            && a.pending.settings.is_empty()
+    });
+    let gain = Setting::Gain.label();
+    assert!(t.visible(&gain));
+    t.click(&t!("cine-image"));
+    for _ in 0..20 {
+        if !t.visible(&gain) {
+            break;
+        }
+        t.step(vec![]);
+    }
+    assert!(!t.visible(&gain));
+    t.click(&Setting::Hdr.label());
+    t.until("HDR", |a| {
+        a.cameras.settings().get(Setting::Hdr) == Some(camera::ON) && a.pending.settings.is_empty()
+    });
+    t.ok();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn exposure_rows_pair_values_rulers_and_locks() {
+    let mut t = TestApp::with_camera("simulated", camera::simulated_backend());
+    t.tab(Tab::Cinematography);
+    let aperture = Setting::Aperture.label();
+    t.click(&format!("{aperture} f/5.6"));
+    t.click("f/7.1");
+    t.until("aperture", |a| a.pending.settings.is_empty());
+    t.step(vec![]);
+    assert_eq!(
+        t.app.cameras.settings().get(Setting::Aperture),
+        Some("f/7.1")
+    );
+    let lock = |setting: Setting| t!("cine-lock", setting = setting.in_sentence());
+    let row = t.button(&format!("{aperture} f/7.1")).rect;
+    let padlock = t.button(&lock(Setting::Aperture)).rect;
+    assert_eq!(row.center().y, padlock.center().y);
+    t.click(&lock(Setting::Iso));
+    let iso = t!("cine-iso-value", value = "400");
+    assert!(t.button(&iso).disabled);
+
+    // With ISO locked, dragging the aperture ruler also moves the shutter.
+    let start = egui::pos2((row.right() + padlock.left()) * 0.5, row.center().y);
+    let end = start + egui::vec2(48.0, 0.0);
+    let [hover, down, _] = ui_test::click(start);
+    let [moved, _, up] = ui_test::click(end);
+    for events in [hover, down, moved] {
+        t.step(events);
+    }
+    // Both previews move on the pointer event itself, without writing
+    // either setting until release.
+    assert!(t.visible(&format!("{aperture} f/10")));
+    assert!(t.visible(&format!("{} 1/30", Setting::ShutterSpeed.label())));
+    assert_eq!(
+        t.app.cameras.settings().get(Setting::Aperture),
+        Some("f/7.1")
+    );
+    t.step(up);
+    t.until("linked rulers", |a| a.pending.settings.is_empty());
+    let settings = t.app.cameras.settings();
+    assert_eq!(settings.get(Setting::Iso), Some("400"));
+    assert_eq!(settings.get(Setting::ShutterSpeed), Some("1/30"));
+    assert_eq!(settings.get(Setting::Aperture), Some("f/10"));
+    t.ok();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn linking_and_stepping_the_pair_preserves_exposure() {
+    let mut t = TestApp::with_camera("simulated", camera::simulated_backend());
+    t.tab(Tab::Cinematography);
+    let (first, second) = (Setting::ShutterSpeed, Setting::Aperture);
+    let iso = t!("cine-iso-value", value = "400");
+    let link = t!(
+        "cine-ruler-link",
+        first = first.in_sentence(),
+        second = second.in_sentence(),
+        other = Setting::Iso.in_sentence()
+    );
+    t.click(&link);
+    assert!(t.button(&iso).disabled);
+    t.click(&t!(
+        "cine-ruler-step-right",
+        first = first.in_sentence(),
+        second = second.in_sentence()
+    ));
+    t.until("paired step", |a| a.pending.settings.is_empty());
+    assert_eq!(t.app.cameras.settings().get(first), Some("1/50"));
+    assert_eq!(t.app.cameras.settings().get(second), Some("f/6.3"));
+    t.click(&t!(
+        "cine-ruler-unlink",
+        first = first.in_sentence(),
+        second = second.in_sentence()
+    ));
+    assert!(!t.button(&iso).disabled);
+    t.click(&t!(
+        "cine-ruler-step-left",
+        first = first.in_sentence(),
+        second = second.in_sentence()
+    ));
+    t.until("paired step back", |a| a.pending.settings.is_empty());
+    assert_eq!(t.app.cameras.settings().get(first), Some("1/60"));
+    assert_eq!(t.app.cameras.settings().get(second), Some("f/5.6"));
+    assert!(!t.button(&iso).disabled);
+    t.ok();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn temporary_pair_drag_leaves_the_rulers_independent() {
+    let mut t = TestApp::with_camera("simulated", camera::simulated_backend());
+    t.tab(Tab::Cinematography);
+    let (first, second) = (Setting::Aperture, Setting::Iso);
+    let link = t!(
+        "cine-ruler-link",
+        first = first.in_sentence(),
+        second = second.in_sentence(),
+        other = Setting::ShutterSpeed.in_sentence()
+    );
+    let start = t.button(&link).rect.center();
+    t.click_at(start + egui::vec2(30.0, 0.0));
+    assert!(t.visible(&link));
+    let [hover, down, _] = ui_test::click(start);
+    let [moved, _, _] = ui_test::click(start + egui::vec2(16.0, 0.0));
+    let [_, _, up] = ui_test::click(start + egui::vec2(48.0, 0.0));
+    for events in [hover, down, moved, up] {
+        t.step(events);
+    }
+    t.until("temporary pair", |a| a.pending.settings.is_empty());
+    let settings = t.app.cameras.settings();
+    assert_eq!(settings.get(first), Some("f/8"));
+    assert_eq!(settings.get(second), Some("800"));
+    assert!(t.visible(&link));
+    assert!(
+        !t.button(&format!("{} 1/60", Setting::ShutterSpeed.label()))
+            .disabled
+    );
+    t.ok();
 }

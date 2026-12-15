@@ -247,6 +247,38 @@ impl Triangle {
         Some((darkest - now, brightest - now))
     }
 
+    /// The next darker and brighter positions available on both scales.
+    /// Skip duplicate labels and steps the other setting cannot match.
+    pub fn trade_steps(
+        &self,
+        settings: &CameraSettings,
+        setting: Setting,
+        other: Setting,
+    ) -> [Option<i32>; 2] {
+        let current = |s| thirds(s, settings.get(s)?);
+        let (Some(now), Some(from), Some(first), Some(second)) = (
+            current(setting),
+            current(other),
+            self.scale(setting),
+            self.scale(other),
+        ) else {
+            return [None; 2];
+        };
+        let mut steps = [None; 2];
+        for (t, _) in first.steps() {
+            if *t == now || second.find(from - (*t - now)).is_none() {
+                continue;
+            }
+            if *t < now {
+                steps[0] = Some(*t);
+            } else {
+                steps[1] = Some(*t);
+                break;
+            }
+        }
+        steps
+    }
+
     /// The change that brings `setting` closest to `target` thirds.
     pub fn nearest(
         &self,
@@ -423,6 +455,24 @@ mod tests {
             Some(Setting::Aperture)
         );
         assert_eq!(partner(Setting::Iso, Setting::Iso), None);
+    }
+
+    #[test]
+    fn paired_steps_skip_unavailable_values_and_stop_at_the_limit() {
+        let triangle = Triangle::new(&canon());
+        let steps = |current: &CameraSettings| {
+            triangle.trade_steps(current, Setting::Aperture, Setting::ShutterSpeed)
+        };
+        // f/6.3 and f/7.1 need 1/50 and 1/40. This camera offers
+        // neither speed, so the next darker aperture is f/8 with 1/30.
+        assert_eq!(
+            steps(&settings("1/60", "f/5.6", "400")),
+            [
+                thirds(Setting::Aperture, "f/8"),
+                thirds(Setting::Aperture, "f/4")
+            ]
+        );
+        assert_eq!(steps(&settings("1/60", "f/16", "400"))[0], None);
     }
 
     #[test]
