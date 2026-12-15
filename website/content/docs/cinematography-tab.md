@@ -41,19 +41,25 @@ The settings depend on the camera:
 
 On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, HDR, white balance, tint, brightness, contrast, saturation, vibrance, and sharpness, and **Lens** for focus, zoom, field of view, and Show Mode. Only settings your camera supports appear.
 
-Drag a slider to preview its value and release to apply it. At the default, the number is dim. As you move away from it, the number stands out and a tick marks the default. Hover to see the default or double-click to restore it.
+Click a section heading to collapse or expand its controls. You can still switch **HDR** in the **Image** heading and **Show Mode** in the **Lens** heading while the sections are collapsed. To change **Frames averaged** or **Field of view**, click the button for the value you want.
 
-A brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient, and tint runs from green through white to magenta.
+Drag a slider to preview the value above the right end of the rail and release to apply it. At the default, the number is dim. As you move away from it, the number stands out and a tick marks the default. Hover to see the default or double-click to restore it.
 
-Gain, focus, tint, brightness, contrast, saturation, vibrance, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Field of view is the angle the webcam takes in: 90°, 78°, or 65°. HDR and Show Mode are switches. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Show Mode starts off, so tilting the webcam down doesn't reframe the picture or turn it over by itself. Focus has no default, since where it belongs depends on your set.
+On plain sliders, a brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient, and tint runs from green through white to magenta. Saturation runs from gray to vivid colors. Vibrance uses a softer version of the same gradient.
+
+Gain, focus, tint, brightness, contrast, saturation, vibrance, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Field of view is the angle the webcam takes in: 90°, 78°, or 65°. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Show Mode starts off, so tilting the webcam down doesn't reframe the picture or turn it over by itself. Focus has no default, since where it belongs depends on your set.
 
 Camera settings are saved **per shot**. When a take becomes active, its shot's settings are applied to the camera, so every take of a shot has the same exposure.
 
 ### The exposure rulers
 
-Shutter speed, aperture, and ISO are shown as rulers on one scale of stops, sliding under a center line that marks the current values. Drag a ruler, or click a value on it, to change it. Above them, the current exposure is shown in EV compared with the shot's starting exposure; click it to make the current exposure 0 EV.
+Shutter speed, aperture, and ISO share the same scale of stops. Drag a ruler under the center mark or click a value on the scale. You can also click the current value to the left of each ruler to see all available choices.
 
-Lock one of the three with its lock button, and moving either of the others moves the third the opposite way, so the exposure stays the same. Dragging the gap between two rulers trades those two against each other the same way.
+The EV reading beside **Camera settings** shows how far the exposure is from the shot's starting exposure. If your camera has only one ruler, the current value and EV reading appear together above it. Click the EV reading to set the current exposure to 0 EV.
+
+To change two settings while keeping the same exposure, **drag the link between their rulers**. Both values update as you drag. Release to apply them, or use the arrows beside the link to move one available step at a time.
+
+When all three settings are available, **click the chain icon** to keep the pair together. For example, linking shutter speed and aperture locks ISO. Drag either highlighted ruler and the other compensates. Click the icon again to adjust them independently. You can also lock any one setting with its padlock to pair the other two.
 
 ### White balance
 
