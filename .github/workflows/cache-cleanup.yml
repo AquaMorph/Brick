@@ -1,0 +1,83 @@
+name: Cache Cleanup
+
+# B39: GitHub keeps 10 GB of caches for the repository and, past that, evicts
+# the ones used longest ago, which can be a build cache still in use. Once a
+# workflow that saves caches finishes on the default branch, every cache a
+# newer one of the same kind replaced is deleted, so only the newest of each
+# is kept; a pull request's caches, which no other run can restore, are
+# deleted when it is closed.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI, Coverage, Fuzz, Performance]
+    types: [completed]
+    branches: [main]
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log the caches that would be deleted without deleting them.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete replaced caches
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      # Nothing is checked out: both triggers have a write token, and the run
+      # or pull request may be from a fork. Only the caches, as the API lists
+      # them, decide what is deleted.
+      - name: Delete the caches no run will restore
+        run: |
+          if [ -n "$PR" ]; then
+            ref="refs/pull/$PR/merge"
+            # Every cache of the closed pull request.
+            filter='.[]'
+          else
+            ref="refs/heads/main"
+            # rust-cache keys end in two hashes, of the environment and of
+            # the lock files, and the fuzz corpora in the run that saved them.
+            # Of each kind, all but the newest.
+            filter='
+              map(. + {kind: (
+                if (.key | startswith("fuzz-corpus-")) then "fuzz-corpus"
+                elif (.key | startswith("v0-rust-")) then (.key | sub("-[0-9a-f]{8}-[0-9a-f]{8}$"; ""))
+                else null end)})
+              | map(select(.kind != null))
+              | group_by(.kind)
+              | map(sort_by(.created_at) | reverse | .[1:])
+              | flatten | .[]'
+          fi
+          stale=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=$ref&per_page=100" \
+            --jq '.actions_caches[]' | jq -s -c "$filter")
+          if [ -z "$stale" ]; then
+            echo "No caches of $ref to delete."
+            exit 0
+          fi
+          freed=0
+          while read -r cache; do
+            id=$(jq -r .id <<< "$cache")
+            size=$(jq -r .size_in_bytes <<< "$cache")
+            echo "$(jq -r .key <<< "$cache") ($((size / 1048576)) MB)"
+            if [ "$DRY_RUN" != true ]; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent
+            fi
+            freed=$((freed + size))
+          done <<< "$stale"
+          verb=$([ "$DRY_RUN" = true ] && echo "Would free" || echo "Freed")
+          echo "::notice::$verb $((freed / 1048576)) MB from $ref."
