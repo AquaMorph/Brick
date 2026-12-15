@@ -310,10 +310,60 @@ jobs:
             crates/brick/fuzz/artifacts
             crates/brick/fuzz/logs
 
+  # B3: a pull request builds the packages only when it changes what goes
+  # into them or how they link and start: the packaging, the dependencies and
+  # toolchain, the crates that link system libraries, and the self-test
+  # (B30). Pushes and releases always build them. The changed files are the
+  # difference between the pull request's merge commit and the base it
+  # merges into, its first parent.
+  changes:
+    name: Changed files
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      packaging: ${{ steps.packaging.outputs.packaging }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check whether the packages need building
+        id: packaging
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Read first, so a failed diff fails the job, and CI passed. A
+          # renamed file is listed under both its names.
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          packaging=false
+          while IFS= read -r file; do
+            case "$file" in
+              Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | LICENSE \
+                | .cargo/* | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
+                | crates/brick/build.rs | crates/brick/linux/* | crates/brick/macos/* \
+                | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
+                | crates/brick/src/self_test.rs | crates/brick/src/audio/* \
+                | crates/brick/src/sound_effects.rs | crates/brick-edsdk/* \
+                | crates/brick-avfoundation/* | crates/brick-mediafoundation/* | crates/brick-v4l2/*)
+                echo "packaging: $file"
+                packaging=true
+                ;;
+            esac
+          done <<< "$files"
+          echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
+          echo "The packages are built: $packaging" >> "$GITHUB_STEP_SUMMARY"
+
   # B6: build the Linux packages, on the oldest supported Ubuntu so they run
   # on distributions with an older C library.
   package-linux:
     name: Package (Linux)
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     timeout-minutes: 60
     runs-on: ubuntu-22.04
     env:
@@ -441,6 +491,8 @@ jobs:
   # B7: build the Windows installer, then install and uninstall it.
   package-windows:
     name: Package (Windows)
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     timeout-minutes: 60
     runs-on: windows-latest
     steps:
@@ -520,6 +572,8 @@ jobs:
   # B5: build the macOS disk image, signed ad hoc, then check the app in it.
   package-macos:
     name: Package (macOS)
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     timeout-minutes: 60
     runs-on: macos-latest
     steps:
@@ -656,7 +710,8 @@ jobs:
   # into more by a matrix is required without editing the ruleset. A test
   # fails unless it needs every other job. It runs whatever happens to them,
   # and fails unless each passed; only the commit messages may be skipped,
-  # as they are for a tag.
+  # as they are for a tag, and the packages, when the changed files say a
+  # pull request needs none.
   passed:
     name: CI passed
     if: always()
@@ -669,6 +724,7 @@ jobs:
       - test
       - msrv
       - fuzz
+      - changes
       - package-linux
       - package-windows
       - package-macos
@@ -679,9 +735,13 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          failed=$(jq -r 'to_entries[]
+          # A package job may be skipped only when the changes job passed
+          # and said the packages need no building.
+          failed=$(jq -r '(.changes.result == "success" and .changes.outputs.packaging == "false") as $unpackaged
+            | to_entries[]
             | select(.value.result != "success")
             | select(.key != "commit-messages" or .value.result != "skipped")
+            | select((.key | startswith("package-")) and $unpackaged and .value.result == "skipped" | not)
             | "\(.key): \(.value.result)"' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::these jobs did not pass:"
