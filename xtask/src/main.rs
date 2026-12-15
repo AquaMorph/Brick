@@ -55,7 +55,8 @@ tasks:
                        --jobs at a time. With --minimize, cut each corpus
                        down afterward to a smaller one that reaches the same
                        code, as CI does nightly. Needs a nightly
-                       toolchain and cargo-fuzz:
+                       toolchain, or the one BRICK_FUZZ_TOOLCHAIN names,
+                       and cargo-fuzz:
                        rustup toolchain install nightly
                        cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so
