@@ -259,8 +259,11 @@ jobs:
 
   # B12: fuzz each script importer and the program's own readers briefly,
   # so a change that lets a file panic, hang, or run out of memory fails CI.
+  # A pull request fuzzes only the suites whose code it changes.
   fuzz:
     name: Fuzz
+    needs: changes
+    if: needs.changes.outputs.fuzz != ''
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -297,9 +300,12 @@ jobs:
             crates/brick/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
-      - run: cargo xtask fuzz --seconds 30
+      - run: |
+          read -ra suites <<< "$SUITES"
+          cargo xtask fuzz --seconds 30 "${suites[@]}"
         env:
           BRICK_FUZZ_TOOLCHAIN: ${{ steps.nightly.outputs.toolchain }}
+          SUITES: ${{ needs.changes.outputs.fuzz }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -313,15 +319,17 @@ jobs:
   # B3: a pull request builds the packages only when it changes what goes
   # into them or how they link and start: the packaging, the dependencies and
   # toolchain, the crates that link system libraries, and the self-test
-  # (B30). Pushes and releases always build them. The changed files are the
-  # difference between the pull request's merge commit and the base it
-  # merges into, its first parent.
+  # (B30). Pushes and releases always build them. It also names the fuzz
+  # suites (B12) whose code the pull request changes, or none. The changed
+  # files are the difference between the pull request's merge commit and the
+  # base it merges into, its first parent.
   changes:
     name: Changed files
     timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       packaging: ${{ steps.packaging.outputs.packaging }}
+      fuzz: ${{ steps.fuzz.outputs.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -357,6 +365,42 @@ jobs:
           done <<< "$files"
           echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
           echo "The packages are built: $packaging" >> "$GITHUB_STEP_SUMMARY"
+      # The program's suite builds the program, which holds brick-script and
+      # brick-image, so a change to brick-script fuzzes both. Pushes and
+      # releases fuzz both.
+      - name: Choose the fuzz suites
+        id: fuzz
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          script=crates/brick-script/fuzz
+          program=crates/brick/fuzz
+          if [ "$EVENT" != pull_request ]; then
+            echo "suites=$script $program" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          fuzz_script=false
+          fuzz_program=false
+          while IFS= read -r file; do
+            case "$file" in
+              Cargo.lock | Cargo.toml | rust-toolchain.toml | .cargo/* | xtask/src/fuzz.rs \
+                | .github/workflows/ci.yml | .github/actions/fuzz-toolchain/* | crates/brick-script/*)
+                echo "both suites: $file"
+                fuzz_script=true
+                fuzz_program=true
+                ;;
+              crates/brick/* | crates/brick-image/* | crates/*/Cargo.toml)
+                echo "$program: $file"
+                fuzz_program=true
+                ;;
+            esac
+          done <<< "$files"
+          suites=""
+          if [ "$fuzz_script" = true ]; then suites="$script"; fi
+          if [ "$fuzz_program" = true ]; then suites="${suites:+$suites }$program"; fi
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
+          echo "The fuzz suites run: ${suites:-none}" >> "$GITHUB_STEP_SUMMARY"
 
   # B6: build the Linux packages, on the oldest supported Ubuntu so they run
   # on distributions with an older C library.
@@ -710,8 +754,8 @@ jobs:
   # into more by a matrix is required without editing the ruleset. A test
   # fails unless it needs every other job. It runs whatever happens to them,
   # and fails unless each passed; only the commit messages may be skipped,
-  # as they are for a tag, and the packages, when the changed files say a
-  # pull request needs none.
+  # as they are for a tag, and the packages and fuzzing, when the changed
+  # files say a pull request needs none.
   passed:
     name: CI passed
     if: always()
@@ -735,13 +779,16 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          # A package job may be skipped only when the changes job passed
-          # and said the packages need no building.
-          failed=$(jq -r '(.changes.result == "success" and .changes.outputs.packaging == "false") as $unpackaged
+          # A package or fuzz job may be skipped only when the changes job
+          # passed and said it was not needed.
+          failed=$(jq -r '(.changes.result == "success") as $ok
+            | ((if $ok and .changes.outputs.packaging == "false"
+                then ["package-linux", "package-windows", "package-macos"] else [] end)
+              + (if $ok and .changes.outputs.fuzz == "" then ["fuzz"] else [] end)) as $unneeded
             | to_entries[]
             | select(.value.result != "success")
             | select(.key != "commit-messages" or .value.result != "skipped")
-            | select((.key | startswith("package-")) and $unpackaged and .value.result == "skipped" | not)
+            | select(.value.result == "skipped" and (.key | IN($unneeded[])) | not)
             | "\(.key): \(.value.result)"' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::these jobs did not pass:"

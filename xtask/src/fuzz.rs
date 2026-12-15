@@ -194,7 +194,9 @@ fn merge_failed(stdout: &str) -> bool {
     stdout.contains("Failed to minimize corpus")
 }
 
-/// The options of `[--seconds N] [--jobs N] [--minimize] [TARGET...]`.
+/// The options of `[--seconds N] [--jobs N] [--minimize] [TARGET|SUITE...]`,
+/// where a suite, named by its folder such as `crates/brick/fuzz`, stands
+/// for all its targets.
 fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
     let mut seconds = DEFAULT_SECONDS;
     let mut minimize = false;
@@ -219,16 +221,26 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
                 .ok_or("--seconds needs a whole number of seconds above 0")?;
         } else if all_targets().contains(&arg) {
             targets.push(arg);
+        } else if let Some(suite) = SUITES.iter().find(|s| s.dir == arg.trim_end_matches('/')) {
+            targets.extend(suite.targets);
         } else {
             return Err(format!(
-                "unknown fuzz target {arg}, expected one of: {}",
-                all_targets().join(", ")
+                "unknown fuzz target or suite {arg}, expected one of: {}, {}",
+                all_targets().join(", "),
+                SUITES.iter().map(|s| s.dir).collect::<Vec<_>>().join(", ")
             ));
         }
     }
     if targets.is_empty() {
         targets = all_targets();
     }
+    // A target named alone and by its suite runs once.
+    let mut seen = Vec::new();
+    targets.retain(|t| {
+        let new = !seen.contains(t);
+        seen.push(*t);
+        new
+    });
     Ok(Options {
         seconds,
         minimize,
@@ -407,6 +419,24 @@ mod tests {
             parse_args(&["--minimize", "--jobs", "4", "--seconds", "600"]).unwrap(),
             options(600, true, Some(4), all_targets())
         );
+        assert_eq!(
+            parse_args(&["--seconds", "30", "crates/brick/fuzz/"]).unwrap(),
+            options(
+                30,
+                false,
+                None,
+                vec!["project", "raw", "xsheet", "reference-cache"]
+            )
+        );
+        assert_eq!(
+            parse_args(&["raw", "crates/brick/fuzz", "crates/brick-script/fuzz"]).unwrap(),
+            options(DEFAULT_SECONDS, false, None, {
+                let mut t = vec!["raw", "project", "xsheet", "reference-cache"];
+                t.extend(SUITES[0].targets);
+                t
+            })
+        );
+        assert!(parse_args(&["crates/brick"]).is_err());
         assert!(parse_args(&["--jobs", "0"]).is_err());
         assert!(parse_args(&["--jobs"]).is_err());
         assert!(parse_args(&["--seconds", "0"]).is_err());
