@@ -38,7 +38,10 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-      - run: rustup toolchain install nightly --profile minimal
+      # This week's nightly, the same as CI's, so the two share the build
+      # cache keyed on it.
+      - uses: ./.github/actions/fuzz-toolchain
+        id: nightly
       - run: rustup toolchain install
       # B24: built from its crates.io source, which cargo checks against the
       # registry's checksums, since no checked prebuilt download is offered.
@@ -62,6 +65,7 @@ jobs:
       - name: Fuzz each target and cut down its corpus
         env:
           SECONDS_EACH: ${{ inputs.seconds || 600 }}
+          BRICK_FUZZ_TOOLCHAIN: ${{ steps.nightly.outputs.toolchain }}
         run: cargo xtask fuzz --seconds "$SECONDS_EACH" --jobs 4 --minimize
       # Only a run in which every target passed and was cut down is saved,
       # so a target that grew its corpus without bound, or failed, never

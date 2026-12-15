@@ -83,6 +83,8 @@ cargo xtask fuzz --seconds 600 pdf docx  # longer, on some targets
 cargo xtask fuzz project xsheet          # the program's own
 ```
 
+CI builds them with the nightly of the latest Monday, such as `nightly-2026-12-14`, so its build cache lasts the week (B12); to fuzz with the same one, install it and name it in `BRICK_FUZZ_TOOLCHAIN`, as in `BRICK_FUZZ_TOOLCHAIN=nightly-2026-12-14 cargo xtask fuzz`.
+
 An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `BRICK_EDSDK_DIR=none cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
 
 ## Benchmarks

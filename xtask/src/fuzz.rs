@@ -6,6 +6,8 @@
 //!
 //! Needs a nightly toolchain and cargo-fuzz:
 //! `rustup toolchain install nightly` and `cargo install cargo-fuzz`.
+//! `BRICK_FUZZ_TOOLCHAIN` names another nightly, such as the dated one CI
+//! installs.
 
 use std::fs::File;
 use std::path::Path;
@@ -103,8 +105,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         if !status.success() {
             return Err(format!(
                 "building the fuzz targets in {} failed (they need `rustup toolchain install \
-                 nightly` and `cargo install cargo-fuzz`)",
-                suite.dir
+                 {}` and `cargo install cargo-fuzz`)",
+                suite.dir,
+                toolchain()
             ));
         }
     }
@@ -177,9 +180,10 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     } else {
         Err(format!(
             "fuzzing found failures in {} (reproduce one with \
-             `cargo +nightly fuzz run --fuzz-dir <suite> <target> <input>`, with the flags \
+             `cargo +{} fuzz run --fuzz-dir <suite> <target> <input>`, with the flags \
              the log starts with)",
-            failed.join(", ")
+            failed.join(", "),
+            toolchain()
         ))
     }
 }
@@ -233,6 +237,21 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
     })
 }
 
+/// The toolchain the targets are built with: the one `BRICK_FUZZ_TOOLCHAIN`
+/// names, such as the dated nightly CI installs so its build cache lasts the
+/// week (B12), or else `nightly`.
+fn toolchain() -> String {
+    toolchain_from(std::env::var("BRICK_FUZZ_TOOLCHAIN").ok())
+}
+
+/// `toolchain` from the value of `BRICK_FUZZ_TOOLCHAIN`, if it is set.
+fn toolchain_from(value: Option<String>) -> String {
+    value
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "nightly".into())
+}
+
 /// The nightly toolchain's host target triple, from `rustc -vV`.
 ///
 /// cargo-fuzz builds for the target it was itself compiled for unless told
@@ -240,14 +259,16 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
 /// binary. Address sanitizer cannot work with musl's static C library, so
 /// the targets are always built for the host.
 fn host_target() -> Result<String, String> {
+    let toolchain = toolchain();
     let output = Command::new("rustc")
-        .args(["+nightly", "-vV"])
+        .arg(format!("+{toolchain}"))
+        .arg("-vV")
         .output()
         .map_err(|e| format!("cannot run rustc: {e}"))?;
     if !output.status.success() {
-        return Err(
-            "cannot run nightly rustc (it needs `rustup toolchain install nightly`)".into(),
-        );
+        return Err(format!(
+            "cannot run rustc +{toolchain} (it needs `rustup toolchain install {toolchain}`)"
+        ));
     }
     parse_host(&String::from_utf8_lossy(&output.stdout))
         .map(str::to_owned)
@@ -263,7 +284,7 @@ fn parse_host(version: &str) -> Option<&str> {
         .filter(|h| !h.is_empty())
 }
 
-/// `cargo +nightly fuzz <subcommand> -O --target <host>` for the targets of
+/// `cargo +<toolchain> fuzz <subcommand> -O --target <host>` for the targets of
 /// `suite`, with its debug assertions and without the EDSDK where it says.
 fn cargo(root: &Path, suite: &Suite, subcommand: &str, host: &str) -> Command {
     let dir = root.join(suite.dir);
@@ -271,7 +292,8 @@ fn cargo(root: &Path, suite: &Suite, subcommand: &str, host: &str) -> Command {
     // nightly, picked through rustup's `cargo`.
     let mut command = Command::new("cargo");
     command
-        .args(["+nightly", "fuzz", subcommand, "-O", "--target", host])
+        .arg(format!("+{}", toolchain()))
+        .args(["fuzz", subcommand, "-O", "--target", host])
         .current_dir(dir.parent().expect("the fuzz directory is in a crate"));
     if suite.debug_assertions {
         command.arg("--debug-assertions");
@@ -399,6 +421,17 @@ mod tests {
         assert!(!merge_failed(
             "MERGE-OUTER: 859 new files with 5251 new features added\n"
         ));
+    }
+
+    #[test]
+    fn toolchain_is_nightly_unless_named() {
+        assert_eq!(toolchain_from(None), "nightly");
+        assert_eq!(toolchain_from(Some(String::new())), "nightly");
+        assert_eq!(toolchain_from(Some("  ".into())), "nightly");
+        assert_eq!(
+            toolchain_from(Some("nightly-2026-12-14".into())),
+            "nightly-2026-12-14"
+        );
     }
 
     #[test]

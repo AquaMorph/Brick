@@ -269,7 +269,10 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-      - run: rustup toolchain install nightly --profile minimal
+      # B12: this week's nightly, the same as the nightly fuzzing's, so the
+      # build cache keyed on it lasts the week.
+      - uses: ./.github/actions/fuzz-toolchain
+        id: nightly
       - run: rustup toolchain install
       # B24: built from its crates.io source, which cargo checks against the
       # registry's checksums, since no checked prebuilt download is offered.
@@ -295,6 +298,8 @@ jobs:
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
       - run: cargo xtask fuzz --seconds 30
+        env:
+          BRICK_FUZZ_TOOLCHAIN: ${{ steps.nightly.outputs.toolchain }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

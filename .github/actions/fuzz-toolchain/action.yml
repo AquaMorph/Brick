@@ -1,0 +1,37 @@
+name: Install the fuzzing toolchain
+description: >-
+  Installs the nightly toolchain `cargo xtask fuzz` builds with (B12), for
+  the fuzzing step to name in BRICK_FUZZ_TOOLCHAIN. It is the nightly of the
+  latest Monday before today, so it changes once a week rather than every
+  day, and the fuzz build cache, which is keyed on the toolchain, is rebuilt
+  once a week too. Linux runners only.
+
+outputs:
+  toolchain:
+    description: The toolchain installed, such as nightly-2026-12-14.
+    value: ${{ steps.install.outputs.toolchain }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install this week's nightly
+      id: install
+      shell: bash
+      run: |
+        # The Monday on or before yesterday, counted in seconds from the
+        # epoch, since GNU date can read a relative date such as "-1 day"
+        # after a time as a time zone. A Monday's nightly is taken from the
+        # Tuesday on, once it has surely been published.
+        day=86400
+        yesterday=$(( $(date -u +%s) - day ))
+        monday=$(( yesterday - ($(date -u -d "@$yesterday" +%u) - 1) * day ))
+        # A day without a nightly falls back to the one before it.
+        for back in 0 1 2 3 4 5 6; do
+          toolchain="nightly-$(date -u -d "@$(( monday - back * day ))" +%F)"
+          if rustup toolchain install "$toolchain" --profile minimal; then
+            echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        done
+        echo "::error::no nightly from the week up to $(date -u -d "@$monday" +%F) could be installed"
+        exit 1
