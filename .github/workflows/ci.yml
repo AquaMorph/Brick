@@ -145,18 +145,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # B3: build and test on every supported platform, with and without the
-  # Canon EDSDK. The SDK comes from a private repository (R10), so the EDSDK
-  # builds fall back to building without it where its token is not
-  # available, as in pull requests from forks. Hosted macOS runners are
-  # scarce, so macOS is tested with the EDSDK only.
+  # B3: build and test on every supported platform with the Canon EDSDK.
+  # The SDK comes from a private repository (R10), so the EDSDK builds fall
+  # back to building without it where its token is not available, as in pull
+  # requests from forks. The builds without the EDSDK are off to save runner
+  # time; setting the repository variable TEST_WITHOUT_EDSDK to true turns
+  # them back on for Linux and Windows. Hosted macOS runners are scarce, so
+  # macOS is tested with the EDSDK only.
   test:
     name: Test (${{ matrix.os }}${{ matrix.edsdk && ', EDSDK' || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        edsdk: [false, true]
+        edsdk: ${{ fromJSON(vars.TEST_WITHOUT_EDSDK == 'true' && '[false, true]' || '[true]') }}
         exclude:
           - os: macos-latest
             edsdk: false
