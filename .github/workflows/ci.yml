@@ -63,8 +63,10 @@ jobs:
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       - run: rustup toolchain install
+      # Shared with the commit message check, which builds the same xtask.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: xtask
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo xtask licenses --check
 
@@ -99,8 +101,10 @@ jobs:
           lfs: true
           fetch-depth: 0
       - run: rustup toolchain install
+      # Shared with the license check, which builds the same xtask.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: xtask
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the new commits
         env:
