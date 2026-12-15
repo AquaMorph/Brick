@@ -188,7 +188,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: edsdk-${{ matrix.edsdk }}
-          save-if: ${{ github.ref == 'refs/heads/main' || runner.os == 'Windows' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
       - uses: ./.github/actions/canon-sdk
         if: matrix.edsdk
@@ -464,7 +464,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: inputs.tag == ''
         with:
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: . -> ../dev-drive/target
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
