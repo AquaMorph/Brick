@@ -97,7 +97,7 @@ It reads the camera's settings, streams live view, and takes a picture, and fail
 
 CI (B3) installs the SDK from the private repository `AquaMorph/Brick-Restricted`, which holds Canon's downloads in Git LFS. The `.github/actions/canon-sdk` action checks it out with the read only token in the `EDSDK_TOKEN` secret, picks the download for the runner's platform (`EDSDK_v*_Linux.zip`, `EDSDK_v*_Raw_Win.zip`, or `EDSDK_v*_Raw_Mac.zip`), and runs `cargo xtask edsdk` on it. The download is cached under its Git LFS object id, so Git LFS bandwidth is only spent when it changes.
 
-Each platform is tested with and without the SDK. The packages are built with it on pushes and releases, which fail without it, and without it in pull requests from forks, where secrets are not available.
+Each platform is tested with the SDK; the tests without it are off unless the repository variable `TEST_WITHOUT_EDSDK` is `true`. The packages are built with it on pushes and releases, which fail without it, and without it in pull requests from forks, where secrets are not available.
 
 To set up the token:
 

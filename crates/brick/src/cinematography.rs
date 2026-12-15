@@ -4,6 +4,7 @@
 mod compare;
 mod flicker;
 mod monitor;
+mod panel;
 use compare::{Comparison, Mode};
 pub(crate) use monitor::Monitor;
 use monitor::{Effect, Pixels, Processor};
@@ -18,7 +19,7 @@ use crate::camera::{
     CameraInfo, CameraSettings, Cameras, Connection, Control, FocusDrive, FocusStep, OFF, ON,
     Setting, kelvin, kelvin_label,
 };
-use crate::controls::{self, BUTTON_HEIGHT, Icon, ToolButton};
+use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, Icon, ToolButton};
 use crate::countdown::{self, Countdown};
 use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
@@ -40,12 +41,10 @@ const TEST_STRIP_HEIGHT: f32 = THUMB_SIZE.y + 58.0;
 /// the default (CT14).
 pub const CONTROLS_WIDTHS: RangeInclusive<u16> = 300..=640;
 /// Width of a third of a stop on the exposure rulers.
-const THIRD_WIDTH: f32 = 13.0;
-const RULER_HEIGHT: f32 = 28.0;
+const THIRD_WIDTH: f32 = 16.0;
+const RULER_HEIGHT: f32 = 42.0;
 /// Height of the gap between rulers that trades the two (CT10).
-const PAIR_HEIGHT: f32 = 10.0;
-/// The part of a ruler past its last value.
-const OUT_OF_RANGE: Color32 = Color32::from_rgba_premultiplied(60, 14, 10, 160);
+const PAIR_HEIGHT: f32 = 24.0;
 /// Width of the lock beside each exposure ruler.
 const LOCK_WIDTH: f32 = 22.0;
 /// The color temperature picked when a DSLR's white balance is switched to
@@ -55,13 +54,16 @@ const PICKED_KELVIN: u32 = 5600;
 /// every setting line up down the panel.
 const VALUE_SHARE: f32 = 0.5;
 /// The narrowest a camera setting's value column gets.
-const VALUE_MIN_WIDTH: f32 = 120.0;
+const VALUE_MIN_WIDTH: f32 = 142.0;
+/// Two rails, each at least 197 points wide, with a gutter between them.
+const PAIRED_WIDTH: f32 = 420.0;
+const GUTTER: f32 = 26.0;
 /// The height of a row of camera settings, the height of a list in it.
 const ROW_HEIGHT: f32 = 24.0;
 /// Slider height controls the diameter of egui's round handle.
-const SLIDER_HEIGHT: f32 = 17.0;
+const SLIDER_HEIGHT: f32 = 16.0;
 /// Thickness of both solid and color temperature rails.
-const RAIL_HEIGHT: f32 = 4.0;
+const RAIL_HEIGHT: f32 = 3.0;
 /// Width of the outline around a color temperature rail.
 const RAIL_OUTLINE_WIDTH: f32 = 1.0;
 /// Distance the default tick extends above and below the rail center.
@@ -191,6 +193,10 @@ pub struct CinematographyTab {
 /// An exposure ruler being dragged (CT9, CT10).
 #[derive(Clone, Copy)]
 struct Drag {
+    /// The ruler or link that owns the gesture until release.
+    id: egui::Id,
+    /// The previous pointer position, in screen points along the ruler.
+    last_x: f32,
     setting: Setting,
     /// The setting that moves the other way to keep the exposure.
     partner: Option<Setting>,
@@ -851,9 +857,6 @@ impl CinematographyTab {
             .ui(ui, scope, scopes_collapsed, source, live, &guides);
 
         ui.add_space(20.0);
-        ui.label(section_title(&t!("cine-camera-settings")));
-        ui.add_space(4.0);
-        ui.add_space(4.0);
 
         let settings = cameras.settings();
         let triangle = Triangle::new(cameras.controls());
@@ -866,57 +869,20 @@ impl CinematographyTab {
             self.reference_for = context;
             self.reference = None;
             self.drag = None;
+            self.slider = None;
         }
         let exposure = triangle.exposure(settings);
         if self.reference.is_none() && usable {
             self.reference = exposure;
         }
 
+        let enabled = usable && !self.flicker.running();
+        self.settings_title(ui, &triangle, exposure, enabled);
         if cameras.controls().is_empty() {
             ui.label(dim(t!("cine-settings-no-camera")));
         } else {
-            ui.add_enabled_ui(usable && !self.flicker.running(), |ui| {
-                self.exposure(ui, &triangle, cameras, exposure, actions);
-                let mut others: Vec<_> = cameras
-                    .controls()
-                    .iter()
-                    .filter(|c| triangle.scale(c.setting).is_none())
-                    .collect();
-                let webcam = others.iter().any(|c| c.setting == Setting::FrameAveraging);
-                others.sort_by_key(|c| image_group(c.setting, webcam));
-                let columns = SliderColumns::measure(
-                    ui,
-                    others
-                        .iter()
-                        .copied()
-                        .filter(|c| is_slider(c.setting) && !has_presets(c)),
-                );
-                let mut previous = None;
-                for control in others {
-                    let group = image_group(control.setting, webcam);
-                    if previous != Some(group) {
-                        ui.add_space(9.0);
-                        ui.label(section_title(&match group {
-                            ImageGroup::Capture => t!("cine-capture-settings"),
-                            ImageGroup::Image => t!("cine-image"),
-                            ImageGroup::Lens => t!("cine-lens"),
-                        }));
-                        ui.add_space(2.0);
-                        previous = Some(group);
-                    }
-                    let value = settings.get(control.setting);
-                    if has_presets(control) {
-                        white_balance_rows(ui, control, value, &mut self.slider, actions);
-                    } else if is_slider(control.setting) {
-                        slider_row(ui, control, columns, value, &mut self.slider, actions);
-                    } else if is_switch(control) && value.is_some() {
-                        // A switch that cannot be read is a list, which
-                        // shows its value is unknown instead of off.
-                        switch_setting_row(ui, control, value, actions);
-                    } else {
-                        setting_row(ui, control, value, actions);
-                    }
-                }
+            ui.add_enabled_ui(enabled, |ui| {
+                self.camera_settings(ui, cameras, &triangle, exposure, actions);
                 if cameras.drives_focus() {
                     let live = cameras
                         .live_frame()
@@ -947,6 +913,131 @@ impl CinematographyTab {
             ui.add_enabled_ui(!self.flicker.running(), |ui| {
                 test_settings(ui, test, active_shot.map(|s| s.camera()), actions);
             });
+        }
+    }
+
+    fn settings_title(
+        &mut self,
+        ui: &mut egui::Ui,
+        triangle: &Triangle,
+        exposure: Option<i32>,
+        enabled: bool,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t!("cine-camera-settings")).font(panel::bold(21.0)));
+            if triangle.scales().len() > 1 {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_enabled_ui(enabled, |ui| self.ev_button(ui, exposure));
+                });
+            }
+        });
+        ui.add_space(11.0);
+    }
+
+    fn ev_button(&mut self, ui: &mut egui::Ui, exposure: Option<i32>) {
+        let offset = exposure
+            .zip(self.reference)
+            .map(|(now, reference)| now - reference);
+        let text = offset.map_or_else(|| t!("cine-ev-unknown"), ev_text);
+        let color = if offset.unwrap_or(0) == 0 {
+            theme::text()
+        } else {
+            panel::ink()
+        };
+        let button = egui::Button::new(RichText::new(text).color(color).size(12.0))
+            .corner_radius(panel::CORNER)
+            .stroke(Stroke::new(1.0, theme::border()))
+            .min_size(Vec2::new(55.0, 26.0));
+        if ui.add(button).on_hover_text(t!("cine-ev-hint")).clicked() {
+            self.reference = exposure;
+        }
+    }
+
+    fn camera_settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        cameras: &Cameras,
+        triangle: &Triangle,
+        exposure: Option<i32>,
+        actions: &mut Vec<Action>,
+    ) {
+        if !triangle.scales().is_empty() {
+            self.exposure(ui, triangle, cameras, exposure, actions);
+        }
+        let mut others: Vec<_> = cameras
+            .controls()
+            .iter()
+            .filter(|c| triangle.scale(c.setting).is_none())
+            .collect();
+        let webcam = others.iter().any(|c| c.setting == Setting::FrameAveraging);
+        let group = |c: &&Control| image_group(c.setting, webcam);
+        others.sort_by_key(group);
+        for controls in others.chunk_by(|a, b| group(a) == group(b)) {
+            let toggle = controls.iter().copied().find_map(|c| {
+                let value = cameras.settings().get(c.setting)?;
+                is_switch(c).then_some((c, value == ON))
+            });
+            let mut fields: Vec<_> = controls
+                .iter()
+                .copied()
+                .filter(|c| toggle.is_none_or(|(t, _)| t.setting != c.setting))
+                .collect();
+            let section = group(&controls[0]);
+            panel::section(
+                ui,
+                section,
+                toggle,
+                !fields.is_empty(),
+                actions,
+                |ui, actions| {
+                    let mut draw = |ui: &mut egui::Ui, control: &Control| {
+                        let value = cameras.settings().get(control.setting);
+                        ui.push_id(control.setting, |ui| {
+                            if has_presets(control) {
+                                white_balance_rows(ui, control, value, &mut self.slider, actions);
+                            } else if is_slider(control.setting) {
+                                slider_row(ui, control, true, value, &mut self.slider, actions);
+                            } else {
+                                // A switch with no reading stays a list showing an unknown value.
+                                setting_row(ui, control, value, actions);
+                            }
+                        });
+                    };
+                    if webcam && ui.available_width() >= PAIRED_WIDTH && fields.len() > 1 {
+                        // Keep the color column aligned even on cameras missing a slider.
+                        for row in [
+                            [Setting::Gain, Setting::WhiteBalance],
+                            [Setting::Brightness, Setting::Tint],
+                            [Setting::Contrast, Setting::Saturation],
+                            [Setting::Sharpness, Setting::Vibrance],
+                            [Setting::Focus, Setting::Zoom],
+                        ] {
+                            let pair = row.map(|setting| {
+                                fields
+                                    .iter()
+                                    .position(|c| c.setting == setting && !has_presets(c))
+                                    .map(|i| fields.remove(i))
+                            });
+                            if pair.iter().all(Option::is_none) {
+                                continue;
+                            }
+                            ui.scope(|ui| {
+                                ui.spacing_mut().item_spacing.x = GUTTER;
+                                ui.columns(2, |cols| {
+                                    for (column, control) in cols.iter_mut().zip(pair) {
+                                        if let Some(control) = control {
+                                            draw(column, control);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    for control in fields {
+                        draw(ui, control);
+                    }
+                },
+            );
         }
     }
 
@@ -1021,50 +1112,79 @@ impl CinematographyTab {
         }
     }
 
-    /// Follows a drag on a ruler, or on the gap between two, and applies it
-    /// when released.
-    fn drag_ruler(
+    /// Read the gesture before painting either row. A grip sits below its
+    /// first ruler, but both values need the same pointer sample this frame.
+    fn ruler_drag(
         &mut self,
-        response: &egui::Response,
-        setting: Setting,
-        partner: Option<Setting>,
+        ui: &egui::Ui,
+        id: egui::Id,
         triangle: &Triangle,
         settings: &CameraSettings,
+        lock: Option<Setting>,
         actions: &mut Vec<Action>,
-    ) {
-        let Some(now) = settings.get(setting).and_then(|v| thirds(setting, v)) else {
-            return;
-        };
-        if response.drag_started()
-            && let Some((darker, brighter)) = triangle.reach(settings, setting, partner)
-        {
-            self.drag = Some(Drag {
-                setting,
-                partner,
-                px: 0.0,
-                reach: (darker as f32 * THIRD_WIDTH, brighter as f32 * THIRD_WIDTH),
+    ) -> Option<Drag> {
+        let ctx = ui.ctx();
+        if !ui.is_enabled() {
+            self.drag = None;
+            return None;
+        }
+        if let Some(start) = ctx.drag_started_id() {
+            let scales = triangle.scales();
+            self.drag = scales.iter().enumerate().find_map(|(i, scale)| {
+                let setting = scale.setting;
+                let other = if start == id.with(setting) {
+                    lock.and_then(|locked| partner(locked, setting))
+                } else if start == id.with(("pair", setting)) {
+                    Some(scales.get(i + 1)?.setting)
+                } else {
+                    return None;
+                };
+                let (low, high) = triangle.reach(settings, setting, other)?;
+                Some(Drag {
+                    id: start,
+                    last_x: ctx.input(|i| i.pointer.press_origin())?.x,
+                    setting,
+                    partner: other,
+                    px: 0.0,
+                    reach: (low as f32 * THIRD_WIDTH, high as f32 * THIRD_WIDTH),
+                })
             });
         }
-        let ours = |drag: &Drag| drag.setting == setting && drag.partner == partner;
-        if let Some(drag) = &mut self.drag
-            && ours(drag)
-            && response.dragged()
-        {
-            // The ruler follows the pointer, and stops where it or its
-            // partner runs out of values.
-            let moved = drag.px - direction(setting) * response.drag_delta().x;
-            drag.px = moved.clamp(drag.reach.0, drag.reach.1);
+        let mut drag = self.drag.take()?;
+        let released = ctx.drag_stopped_id() == Some(drag.id);
+        if !released && !ctx.is_being_dragged(drag.id) {
+            return None;
         }
-        if response.drag_stopped()
-            && let Some(drag) = self.drag.take_if(|d| ours(d))
-        {
-            let target = now + (drag.px / THIRD_WIDTH).round() as i32;
-            commit(triangle, settings, setting, target, partner, actions);
+        if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+            // Include motion before the drag threshold and on release. At
+            // the limit, reversing direction should respond immediately.
+            let delta = pos.x - drag.last_x;
+            drag.px = (drag.px - direction(drag.setting) * delta).clamp(drag.reach.0, drag.reach.1);
+            drag.last_x = pos.x;
         }
+        if released {
+            if let Some(now) = settings
+                .get(drag.setting)
+                .and_then(|v| thirds(drag.setting, v))
+            {
+                let target = now + (drag.px / THIRD_WIDTH).round() as i32;
+                commit(
+                    triangle,
+                    settings,
+                    drag.setting,
+                    target,
+                    drag.partner,
+                    actions,
+                );
+            }
+        } else {
+            self.drag = Some(drag);
+        }
+        Some(drag)
     }
 
-    /// The exposure rulers: shutter speed, aperture, and ISO side by side on
-    /// one scale of stops under a fixed center line (CT9, CT10).
+    /// Each exposure value opens its own menu next to a ruler. All the
+    /// rulers share the same center and scale of stops (CT9, CT10).
     fn exposure(
         &mut self,
         ui: &mut egui::Ui,
@@ -1075,9 +1195,7 @@ impl CinematographyTab {
     ) {
         let settings = cameras.settings();
         let scales = triangle.scales();
-        if scales.is_empty() {
-            return;
-        }
+        let single = scales.len() == 1;
         let lock = if triangle.is_complete() {
             self.lock
         } else {
@@ -1086,8 +1204,10 @@ impl CinematographyTab {
         let partner_of = |setting| lock.and_then(|locked| partner(locked, setting));
         let current = |setting| settings.get(setting).and_then(|v| thirds(setting, v));
 
+        let id = ui.make_persistent_id("exposure-rulers");
+        let drag = self.ruler_drag(ui, id, triangle, settings, lock, actions);
         // While a ruler is dragged, show where it would land.
-        let preview: Option<Change> = self.drag.and_then(|drag| {
+        let preview: Option<Change> = drag.and_then(|drag| {
             let target = current(drag.setting)? + (drag.px / THIRD_WIDTH).round() as i32;
             triangle.nearest(settings, drag.setting, target, drag.partner)
         });
@@ -1100,144 +1220,105 @@ impl CinematographyTab {
                 .or_else(|| settings.get(setting))
         };
 
-        // The values, each a menu of every choice, and the exposure.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, scale) in scales.iter().enumerate() {
-                let setting = scale.setting;
-                if i > 0 {
-                    ui.label(dim("|"));
-                }
-                let label = |value: &str| {
-                    if setting == Setting::Iso {
-                        t!("cine-iso-value", value = value)
-                    } else {
-                        value.to_owned()
-                    }
-                };
-                let Some(control) = cameras.controls().iter().find(|c| c.setting == setting) else {
-                    continue;
-                };
-                // As wide as the widest value, so the values never move as
-                // they change.
-                let width = control
-                    .choices
-                    .iter()
-                    .map(String::as_str)
-                    .chain(["—"])
-                    .map(|value| {
-                        egui::WidgetText::from(RichText::new(label(value)).strong())
-                            .into_galley(
-                                ui,
-                                Some(egui::TextWrapMode::Extend),
-                                f32::INFINITY,
-                                egui::TextStyle::Button,
-                            )
-                            .size()
-                            .x
-                    })
-                    .fold(0.0, f32::max)
-                    + 2.0 * ui.spacing().button_padding.x;
-                let text = label(shown(setting).unwrap_or("—"));
-                // A centered layout centers the value in its button.
-                let size = Vec2::new(width, ui.spacing().interact_size.y);
-                let centered = Layout::left_to_right(Align::Center).with_main_align(Align::Center);
-                ui.allocate_ui_with_layout(size, centered, |ui| {
-                    if lock == Some(setting) {
-                        ui.disable();
-                    }
-                    let button = egui::Button::new(RichText::new(text).strong())
-                        .min_size(Vec2::new(width, 0.0));
-                    egui::containers::menu::MenuButton::from_button(button)
-                        .ui(ui, |ui| {
-                            for choice in &control.choices {
-                                let change = triangle.change_to(
-                                    settings,
-                                    setting,
-                                    choice,
-                                    partner_of(setting),
-                                );
-                                let selected = Some(choice.as_str()) == settings.get(setting);
-                                let item = egui::Button::selectable(selected, choice);
-                                if ui.add_enabled(change.is_some(), item).clicked() {
-                                    if !selected && let Some(change) = change {
-                                        apply(actions, &change);
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        })
-                        .0
-                        .on_hover_text(setting.label());
-                });
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (text, offset) = match exposure.zip(self.reference) {
-                    Some((exposure, reference)) => {
-                        let offset = exposure - reference;
-                        (ev_text(offset), offset)
-                    }
-                    None => (t!("cine-ev-unknown"), 0),
-                };
-                let color = if offset == 0 {
-                    theme::text()
-                } else {
-                    theme::brick_hover()
-                };
-                let button = egui::Button::new(RichText::new(text).color(color).strong())
-                    .stroke(Stroke::new(1.0, theme::border()))
-                    .fill(theme::background())
-                    .min_size(Vec2::new(76.0, 24.0));
-                let response = ui.add(button).on_hover_text(t!("cine-ev-hint"));
-                if response.clicked() {
-                    self.reference = exposure;
-                }
-            });
-        });
-        ui.add_space(8.0);
-
+        // A single shutter ruler gets the full width. With multiple rulers,
+        // line the menus up in a fixed column so changing a value never
+        // shifts a ruler or its lock.
+        let gap = ui.spacing().item_spacing.x;
+        let value_width = if ui.available_width() < 340.0 {
+            84.0
+        } else {
+            108.0
+        };
+        let inset = if single { 0.0 } else { value_width + gap };
         let show_locks = triangle.is_complete();
-        let lock_width = if show_locks { LOCK_WIDTH } else { 0.0 };
-        let width = ui.available_width() - lock_width - ui.spacing().item_spacing.x;
-        let mut rulers = Rect::NOTHING;
+        let lock_width = if show_locks { LOCK_WIDTH + gap } else { 0.0 };
+        let width = ui.available_width() - lock_width - inset;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let mut highlight_next = false;
             for (i, scale) in scales.iter().enumerate() {
                 let setting = scale.setting;
                 let locked = lock == Some(setting);
+                let Some(control) = cameras.controls().iter().find(|c| c.setting == setting) else {
+                    continue;
+                };
+                let value = shown(setting).unwrap_or("—");
+                let menu = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
+                    let trigger = if single {
+                        panel::single_value(ui, control, value)
+                    } else {
+                        ui.add_enabled_ui(!locked, |ui| {
+                            panel::exposure_value(ui, setting, value, value_width)
+                        })
+                        .inner
+                    };
+                    exposure_choices(
+                        &trigger,
+                        control,
+                        triangle,
+                        settings,
+                        partner_of(setting),
+                        actions,
+                    );
+                };
+                if single {
+                    ui.horizontal(|ui| {
+                        menu(ui, actions);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.ev_button(ui, exposure)
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
                 // The dragged ruler follows the pointer and its partner moves
                 // the opposite amount of light.
-                let offset = match self.drag {
+                let offset = match drag {
                     Some(drag) if drag.setting == setting => drag.px,
                     Some(drag) if drag.partner == Some(setting) => -drag.px,
                     _ => 0.0,
                 };
-                ui.horizontal(|ui| {
-                    let response = ruler(ui, width, scale, current(setting), offset, locked);
-                    rulers = rulers.union(response.rect);
-                    let response = response.on_hover_text(if locked {
-                        t!("cine-ruler-locked", setting = setting.label())
-                    } else {
-                        t!("cine-ruler-drag", setting = setting.in_sentence())
-                    });
-                    if !locked {
-                        let partner = partner_of(setting);
-                        self.drag_ruler(&response, setting, partner, triangle, settings, actions);
-                        // Clicking a value on the ruler picks it.
-                        if response.clicked()
-                            && let Some(now) = current(setting)
-                            && let Some(pos) = response.interact_pointer_pos()
-                        {
-                            let along = direction(setting) * (pos.x - response.rect.center().x);
-                            let target = now + (along / THIRD_WIDTH).round() as i32;
-                            commit(triangle, settings, setting, target, partner, actions);
+                let ruler_rect = ui
+                    .horizontal(|ui| {
+                        if !single {
+                            menu(ui, actions);
                         }
-                    }
-                    if show_locks && lock_button(ui, locked, setting).clicked() {
-                        self.lock = if locked { None } else { Some(setting) };
-                        self.drag = None;
-                    }
-                });
+                        let response = ruler(
+                            ui,
+                            id.with(setting),
+                            width,
+                            scale,
+                            current(setting),
+                            offset,
+                            locked,
+                        );
+                        let response = response.on_hover_text(if locked {
+                            t!("cine-ruler-locked", setting = setting.label())
+                        } else {
+                            t!("cine-ruler-drag", setting = setting.in_sentence())
+                        });
+                        if !locked {
+                            let partner = partner_of(setting);
+                            // Clicking a value on the ruler picks it.
+                            if response.clicked()
+                                && let Some(now) = current(setting)
+                                && let Some(pos) = response.interact_pointer_pos()
+                            {
+                                let along = direction(setting) * (pos.x - response.rect.center().x);
+                                let target = now + (along / THIRD_WIDTH).round() as i32;
+                                commit(triangle, settings, setting, target, partner, actions);
+                            }
+                        }
+                        if show_locks && lock_button(ui, locked, setting).clicked() {
+                            self.lock = if locked { None } else { Some(setting) };
+                            self.drag = None;
+                        }
+                        response.rect
+                    })
+                    .inner;
+                if highlight_next || (!locked && lock.is_some()) {
+                    panel::mark_pair(ui, ruler_rect, highlight_next || offset != 0.0);
+                }
+                highlight_next = false;
 
                 // The gap to the next ruler trades the two at the same
                 // exposure, the way a lock on the third does (CT10).
@@ -1248,40 +1329,30 @@ impl CinematographyTab {
                     && lock != Some(next)
                     && current(setting).is_some()
                     && current(next).is_some();
-                let active = self
-                    .drag
-                    .is_some_and(|d| d.setting == setting && d.partner == Some(next));
-                let response = pair_strip(ui, width, usable, active);
-                if usable {
-                    let response = response.on_hover_text(t!(
-                        "cine-ruler-trade",
-                        first = setting.in_sentence(),
-                        second = next.in_sentence()
-                    ));
-                    self.drag_ruler(&response, setting, Some(next), triangle, settings, actions);
+                let (_, row) = ui.allocate_space(Vec2::new(ui.available_width(), PAIR_HEIGHT));
+                if !usable {
+                    continue;
+                }
+                let rect =
+                    Rect::from_min_size(row.min + Vec2::X * inset, Vec2::new(width, PAIR_HEIGHT));
+                let pair_id = id.with(("pair", setting));
+                let third = partner(setting, next).filter(|_| show_locks);
+                let linked = lock.is_some() && lock == third;
+                let steps = triangle.trade_steps(settings, setting, next);
+                let interaction =
+                    panel::pair_strip(ui, pair_id, rect, [setting, next], third, linked, steps);
+                if interaction.highlight && !linked {
+                    panel::mark_pair(ui, ruler_rect, true);
+                    highlight_next = true;
+                }
+                if interaction.toggle {
+                    self.lock = if linked { None } else { third };
+                }
+                if let Some(target) = interaction.target {
+                    commit(triangle, settings, setting, target, Some(next), actions);
                 }
             }
         });
-
-        // The fixed center line the rulers slide under.
-        let painter = ui.painter();
-        let x = rulers.center().x;
-        let color = theme::brick_hover();
-        painter.line_segment(
-            [Pos2::new(x, rulers.top()), Pos2::new(x, rulers.bottom())],
-            Stroke::new(1.5, color),
-        );
-        for (y, dir) in [(rulers.top(), 1.0), (rulers.bottom(), -1.0)] {
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    Pos2::new(x, y),
-                    Pos2::new(x - 5.0, y - 7.0 * dir),
-                    Pos2::new(x + 5.0, y - 7.0 * dir),
-                ],
-                color,
-                Stroke::NONE,
-            ));
-        }
     }
 }
 
@@ -1359,35 +1430,40 @@ fn commit(
     }
 }
 
-/// The gap between two exposure rulers, dragged to trade them (CT10).
-fn pair_strip(ui: &mut egui::Ui, width: f32, usable: bool, active: bool) -> egui::Response {
-    let sense = if usable {
-        Sense::click_and_drag()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, PAIR_HEIGHT), sense);
-    if !usable {
-        return response;
-    }
-    let painter = ui.painter_at(rect);
-    let hot = active || response.hovered();
-    if hot {
-        painter.rect_filled(rect, 0.0, theme::brick().gamma_multiply(0.5));
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-    }
-    // A dashed grip so the gap reads as something to hold.
-    let color = if hot { theme::text() } else { theme::border() };
-    let y = rect.center().y;
-    let mut x = rect.left() + 2.0;
-    while x < rect.right() {
-        painter.line_segment(
-            [Pos2::new(x, y), Pos2::new((x + 4.0).min(rect.right()), y)],
-            Stroke::new(1.0, color),
-        );
-        x += 8.0;
-    }
-    response
+/// Keep long lists usable even when the panel is near the screen edge.
+fn exposure_choices(
+    trigger: &egui::Response,
+    control: &Control,
+    triangle: &Triangle,
+    settings: &CameraSettings,
+    partner: Option<Setting>,
+    actions: &mut Vec<Action>,
+) {
+    let setting = control.setting;
+    egui::Popup::menu(trigger)
+        .width(trigger.rect.width().max(96.0))
+        .show(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .animated(false)
+                .show(ui, |ui| {
+                    for choice in &control.choices {
+                        let change = triangle.change_to(settings, setting, choice, partner);
+                        let selected = Some(choice.as_str()) == settings.get(setting);
+                        let item = egui::Button::selectable(selected, choice);
+                        let response = ui.add_enabled(change.is_some(), item);
+                        if selected && trigger.clicked() {
+                            response.scroll_to_me(Some(Align::Center));
+                        }
+                        if response.clicked() {
+                            if !selected && let Some(change) = change {
+                                apply(actions, &change);
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+        });
 }
 
 /// Which way a ruler gets brighter: right for aperture, left for shutter
@@ -1423,6 +1499,7 @@ fn apply(actions: &mut Vec<Action>, change: &Change) {
 /// each. `offset` is how much brighter it has been dragged, in points.
 fn ruler(
     ui: &mut egui::Ui,
+    id: egui::Id,
     width: f32,
     scale: &Scale,
     current: Option<i32>,
@@ -1434,51 +1511,53 @@ fn ruler(
     } else {
         Sense::click_and_drag()
     };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, RULER_HEIGHT), sense);
+    let (_, rect) = ui.allocate_space(Vec2::new(width, RULER_HEIGHT));
+    let response = ui.interact(rect, id, sense);
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::surface());
-    painter.rect_filled(
-        Rect::from_center_size(rect.center(), Vec2::new(THIRD_WIDTH * 6.0, rect.height())),
-        0.0,
-        Color32::from_white_alpha(5),
-    );
+    painter.rect_filled(rect, panel::CORNER, theme::surface());
     let Some(now) = current else {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
             t!("cine-ruler-auto"),
-            FontId::proportional(11.0),
-            theme::text_dim(),
+            FontId::proportional(12.0),
+            panel::secondary(),
         );
         return response;
     };
     let dir = direction(scale.setting);
     let x = |t: f32| rect.center().x + dir * ((t - now as f32) * THIRD_WIDTH - offset);
-    let base = rect.bottom() - 2.0;
+    let base = rect.bottom() - 4.0;
     let (low, high) = scale.range();
-    // Shade past the ends, where the setting has no more values.
+    // Keep the entire scale visible, shading the part past either limit.
     let (a, b) = (x(low as f32 - 0.5), x(high as f32 + 0.5));
-    let (start, end) = (a.min(b), a.max(b));
-    for outside in [rect.left()..=start, end..=rect.right()] {
+    for outside in [rect.left()..=a.min(b), a.max(b)..=rect.right()] {
         if outside.end() > outside.start() {
             painter.rect_filled(
                 Rect::from_x_y_ranges(outside, rect.y_range()),
-                0.0,
-                OUT_OF_RANGE,
+                panel::CORNER,
+                theme::surface().lerp_to_gamma(theme::text(), 0.035),
             );
         }
     }
+    // One stop on either side of the selected value can still be a
+    // fractional stop (e.g. f/5 next to f/7.1). Keep that cadence while
+    // dragging, so the marks move with the pointer.
+    let major = |t: i32| (t - now).rem_euclid(3) == 0;
     for t in low..=high {
         let x = x(t as f32);
         if !(rect.left()..=rect.right()).contains(&x) {
             continue;
         }
-        let whole = t.rem_euclid(3) == 0;
+        let whole = major(t);
         let (height, color) = if whole {
-            (8.0, theme::text_dim())
+            (11.0, panel::secondary())
         } else {
-            (4.0, theme::border())
+            (5.0, theme::text_dim())
         };
+        if (x - rect.center().x).abs() < 1.0 {
+            continue;
+        }
         painter.line_segment(
             [Pos2::new(x, base - height), Pos2::new(x, base)],
             Stroke::new(1.0, color),
@@ -1486,20 +1565,48 @@ fn ruler(
     }
     let mut labeled = None;
     for (t, value) in scale.steps() {
-        if t.rem_euclid(3) != 0 || labeled == Some(*t) {
+        if !major(*t) || labeled == Some(*t) {
             continue;
         }
         labeled = Some(*t);
-        painter.text(
-            Pos2::new(x(*t as f32), rect.top() + 3.0),
-            Align2::CENTER_TOP,
-            ruler_label(value),
-            FontId::proportional(10.0),
-            theme::text_dim(),
+        let at = x(*t as f32);
+        if !rect.x_range().contains(at) {
+            continue;
+        }
+        let centered = (at - rect.center().x).abs() < THIRD_WIDTH * 0.5;
+        let color = if centered {
+            theme::text()
+        } else {
+            panel::secondary()
+        };
+        let text = painter.layout_no_wrap(
+            ruler_label(value).to_owned(),
+            if centered {
+                panel::bold(11.0)
+            } else {
+                FontId::proportional(11.0)
+            },
+            color,
         );
+        if rect
+            .x_range()
+            .shrink(text.size().x * 0.5 + 1.0)
+            .contains(at)
+        {
+            painter.galley(
+                Pos2::new(at - text.size().x * 0.5, rect.top() + 5.0),
+                text,
+                color,
+            );
+        }
     }
+    painter.vline(
+        rect.center().x,
+        base - 15.0..=base,
+        Stroke::new(1.5, panel::ink()),
+    );
     if locked {
-        painter.rect_filled(rect, 0.0, Color32::from_black_alpha(140));
+        painter.rect_filled(rect, panel::CORNER, theme::surface().linear_multiply(0.55));
     } else if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
@@ -1510,41 +1617,28 @@ fn ruler(
 fn lock_button(ui: &mut egui::Ui, locked: bool, setting: Setting) -> egui::Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(LOCK_WIDTH, RULER_HEIGHT), Sense::click());
-    let color = if locked {
-        theme::brick_hover()
-    } else if response.hovered() {
+    let icon = if locked { Icon::Locked } else { Icon::Unlocked };
+    let color = if locked || response.hovered() || response.has_focus() {
         theme::text()
     } else {
-        theme::text_dim()
+        panel::secondary()
     };
-    let painter = ui.painter_at(rect);
-    let c = rect.center();
-    let body = Rect::from_center_size(c + Vec2::new(0.0, 3.0), Vec2::new(12.0, 9.0));
-    painter.rect_filled(body, 1.0, color);
-    // The shackle, raised out of the body on one side when open.
-    let lift = if locked { 0.0 } else { 4.0 };
-    let stroke = Stroke::new(1.5, color);
-    let (left, right, top) = (
-        body.left() + 3.0,
-        body.right() - 3.0,
-        body.top() - 6.0 - lift,
+    icon.paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(17.0)),
+        color,
     );
-    painter.line_segment(
-        [Pos2::new(left, body.top() - lift), Pos2::new(left, top)],
-        stroke,
-    );
-    painter.line_segment([Pos2::new(left, top), Pos2::new(right, top)], stroke);
-    painter.line_segment(
-        [Pos2::new(right, top), Pos2::new(right, body.top())],
-        stroke,
-    );
+    let hint = if locked {
+        t!("cine-unlock", setting = setting.in_sentence())
+    } else {
+        t!("cine-lock", setting = setting.in_sentence())
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), locked, &hint)
+    });
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if locked {
-            t!("cine-unlock", setting = setting.in_sentence())
-        } else {
-            t!("cine-lock", setting = setting.in_sentence())
-        })
+        .on_hover_text(hint)
 }
 
 /// An exposure difference in stops, such as `+1 1/3 EV`.
@@ -1553,7 +1647,7 @@ fn ev_text(offset: i32) -> String {
     t!("cine-ev", stops = format!("{sign}{}", format_stops(offset)))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum ImageGroup {
     Capture,
     Image,
@@ -1625,6 +1719,7 @@ fn white_balance_rows(
     setting_line(ui, control.setting.label(), |ui, width| {
         egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
             .selected_text(shown)
+            .truncate()
             .width(width)
             .show_ui(ui, |ui| {
                 for preset in &presets {
@@ -1656,26 +1751,16 @@ fn white_balance_rows(
             choices: kelvins,
         };
         // The list above names it, so the slider needs no label of its own.
-        let columns = SliderColumns::measure(ui, [&temperatures]);
-        slider_row(
-            ui,
-            &temperatures,
-            SliderColumns {
-                label: 0.0,
-                ..columns
-            },
-            value,
-            held,
-            actions,
-        );
+        slider_row(ui, &temperatures, false, value, held, actions);
     }
 }
 
 /// The buttons that drive a DSLR's lens focus nearer and farther, and
 /// autofocus on `point` (C13). They work while live view runs.
 fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Action>) {
-    ui.add_space(12.0);
-    ui.label(section_title(&t!("cine-lens-focus")));
+    ui.add_space(8.0);
+    ui.separator();
+    ui.label(RichText::new(t!("cine-lens-focus")).font(panel::bold(16.0)));
     ui.add_space(4.0);
     let count = |step| match step {
         FocusStep::Small => 1,
@@ -1701,19 +1786,19 @@ fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Ac
     };
     let gap = 2.0;
     let buttons = 2 * FOCUS_STEPS.len();
-    let group = text_width(&near)
-        + text_width(&far)
-        + 2.0 * LABEL_GAP
-        + buttons as f32 * BUTTON_HEIGHT
-        + AUTOFOCUS_WIDTH
-        + buttons as f32 * gap;
+    let button_width = buttons as f32 * (ICON_BUTTON_WIDTH + gap) + AUTOFOCUS_WIDTH;
+    let group = text_width(&near) + text_width(&far) + 2.0 * LABEL_GAP + button_width;
     ui.add_enabled_ui(point.is_some(), |ui| {
         let row = Vec2::new(ui.available_width(), BUTTON_HEIGHT);
         ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            ui.add_space(((ui.available_width() - group) / 2.0).max(0.0));
-            ui.label(dim(near));
-            ui.add_space(LABEL_GAP - gap);
+            let labels = ui.available_width() >= group;
+            let width = if labels { group } else { button_width };
+            ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+            if labels {
+                ui.label(dim(near));
+                ui.add_space(LABEL_GAP - gap);
+            }
             for step in FOCUS_STEPS {
                 let name = t!("cine-focus-nearer", step = hint(step));
                 let button = ToolButton::icon(Icon::Nearer(count(step)), name.clone());
@@ -1736,39 +1821,14 @@ fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Ac
                     actions.push(Action::Focus(FocusDrive::Far(step)));
                 }
             }
-            ui.add_space(LABEL_GAP - gap);
-            ui.label(dim(far));
+            if labels {
+                ui.add_space(LABEL_GAP - gap);
+                ui.label(dim(far));
+            }
         });
     })
     .response
     .on_disabled_hover_text(t!("cine-lens-focus-disabled"));
-}
-
-/// Shared widths keep the rails aligned as values change.
-#[derive(Clone, Copy, Default)]
-struct SliderColumns {
-    label: f32,
-    value: f32,
-}
-
-impl SliderColumns {
-    fn measure<'a>(ui: &egui::Ui, controls: impl IntoIterator<Item = &'a Control>) -> Self {
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let width = |text: String| {
-            ui.painter()
-                .layout_no_wrap(text, font.clone(), Color32::PLACEHOLDER)
-                .size()
-                .x
-        };
-        let mut columns = Self::default();
-        for control in controls {
-            columns.label = columns.label.max(width(control.setting.label()));
-            for choice in &control.choices {
-                columns.value = columns.value.max(width(choice.clone()));
-            }
-        }
-        columns
-    }
 }
 
 /// A slider across a setting's choices. While it is dragged the choice under
@@ -1778,7 +1838,7 @@ impl SliderColumns {
 fn slider_row(
     ui: &mut egui::Ui,
     control: &Control,
-    columns: SliderColumns,
+    label: bool,
     value: Option<&str>,
     held: &mut Option<(Setting, usize)>,
     actions: &mut Vec<Action>,
@@ -1796,32 +1856,29 @@ fn slider_row(
         (_, current) => current,
     };
     let shown = shown.map_or("—", |i| control.choices[i].as_str());
-    let response = ui
-        .horizontal(|ui| {
-            ui.set_min_height(ROW_HEIGHT);
-            if columns.label > 0.0 {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(columns.label, ROW_HEIGHT),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.set_min_width(columns.label);
-                        ui.label(dim(control.setting.label()));
-                    },
-                );
-            }
-            ui.spacing_mut().slider_width =
-                (ui.available_width() - columns.value - ui.spacing().item_spacing.x).max(0.0);
-            let slider = colored_slider(ui, control, &mut index, last);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if control.default.as_deref() == Some(shown) {
-                    ui.label(dim(shown));
-                } else {
-                    ui.label(RichText::new(shown).color(theme::text()));
-                }
-            });
-            slider
-        })
-        .inner;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.spacing_mut().interact_size.y = 18.0;
+    ui.horizontal(|ui| {
+        if label {
+            ui.label(control.setting.label());
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let color = if held.is_some_and(|(s, _)| s == control.setting) {
+                panel::ink()
+            } else if control.default.as_deref() == Some(shown) {
+                panel::secondary()
+            } else {
+                theme::text()
+            };
+            ui.label(RichText::new(shown).monospace().size(12.0).color(color));
+        });
+    });
+    ui.spacing_mut().slider_width = ui.available_width();
+    let response = colored_slider(ui, control, &mut index, last);
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(control.setting.label());
+        node.set_value(shown);
+    });
     let response = match &control.default {
         Some(default) => {
             response.on_hover_text(t!("cine-slider-default", value = default.as_str()))
@@ -1884,6 +1941,18 @@ fn colored_slider(
             }))
         }
         None if control.setting == Setting::Tint && last > 0 => Some(Box::new(tint_cast)),
+        None if matches!(control.setting, Setting::Saturation | Setting::Vibrance) => {
+            let vibrance = control.setting == Setting::Vibrance;
+            Some(Box::new(move |t| {
+                let hue = egui::ecolor::Hsva::new(
+                    0.75 * (1.0 - t),
+                    if vibrance { 0.48 } else { 0.8 },
+                    1.0,
+                    1.0,
+                );
+                Color32::from_gray(142).lerp_to_gamma(hue.into(), t.sqrt())
+            }))
+        }
         None => None,
     };
     let rail = ui.painter().add(egui::Shape::Noop);
@@ -1923,7 +1992,7 @@ fn colored_slider(
         .as_ref()
         .and_then(|d| control.choices.iter().position(|c| c == d));
     // Painter::set applies the UI's disabled opacity to every shape, including meshes.
-    let shape = if let Some(gradient) = gradient {
+    let base = if let Some(gradient) = &gradient {
         // An outline keeps the white middle and pale ends of the gradient
         // from melting into a light panel (U8).
         egui::Shape::Vec(vec![
@@ -1936,25 +2005,33 @@ fn colored_slider(
             ),
         ])
     } else {
-        let base = egui::Shape::rect_filled(
+        egui::Shape::rect_filled(
             rect,
-            0.0,
+            2.0,
             theme::border().lerp_to_gamma(theme::text(), RAIL_CONTRAST),
-        );
-        let span = slider_fill(default, *index);
-        if span.is_empty() {
-            base
-        } else {
-            let mut fill = rect;
-            fill.min.x = x(span.start);
-            fill.max.x = x(span.end);
-            egui::Shape::Vec(vec![
-                base,
-                egui::Shape::rect_filled(fill, 0.0, theme::brick_hover()),
-            ])
-        }
+        )
+    };
+    let span = slider_fill(default, *index);
+    let shape = if span.is_empty() || gradient.is_some() {
+        base
+    } else {
+        let fill = Rect::from_x_y_ranges(x(span.start)..=x(span.end), rect.y_range());
+        egui::Shape::Vec(vec![
+            base,
+            egui::Shape::rect_filled(fill, 2.0, theme::brick_hover()),
+        ])
     };
     ui.painter().set(rail, shape);
+    let hot = response.dragged() || response.hovered() || response.has_focus();
+    ui.painter().circle_filled(
+        Pos2::new(x(*index), rect.center().y),
+        3.5,
+        if hot {
+            panel::ink()
+        } else {
+            theme::background()
+        },
+    );
     if let Some(default) = default.filter(|&d| d != *index) {
         let center = Pos2::new(x(default), rect.center().y);
         let offset = Vec2::new(0.0, TICK_RADIUS);
@@ -2058,24 +2135,8 @@ fn light_color(kelvin: f32) -> Color32 {
     Color32::from_rgb(channel(red), channel(green), channel(blue))
 }
 
-/// A switch for a setting that is either off or on, such as a webcam's
-/// HDR (CT1).
-fn switch_setting_row(
-    ui: &mut egui::Ui,
-    control: &Control,
-    value: Option<&str>,
-    actions: &mut Vec<Action>,
-) {
-    let on = value == Some(ON);
-    setting_line(ui, control.setting.label(), |ui, _| {
-        if controls::switch(ui, on, control.setting.label()).clicked() {
-            let flipped = if on { OFF } else { ON };
-            actions.push(Action::Set(control.setting, flipped.to_owned()));
-        }
-    });
-}
-
-/// A combo box for a setting outside the exposure triangle.
+/// Short numeric choices stay visible. Use a menu for longer lists and
+/// unreadable settings, where the dash distinguishes unknown from off.
 fn setting_row(
     ui: &mut egui::Ui,
     control: &Control,
@@ -2084,8 +2145,17 @@ fn setting_row(
 ) {
     let value = value.unwrap_or("—");
     let label = setting_line(ui, control.setting.label(), |ui, width| {
+        if matches!(
+            control.setting,
+            Setting::FrameAveraging | Setting::FieldOfView
+        ) && control.choices.iter().any(|c| c == value)
+        {
+            panel::choices(ui, width, control, value, actions);
+            return;
+        }
         let combo = egui::ComboBox::from_id_salt(("cinematography_setting", control.setting))
             .selected_text(value)
+            .truncate()
             .width(width)
             .show_ui(ui, |ui| {
                 for choice in &control.choices {
@@ -2113,11 +2183,18 @@ fn setting_line(
     label: impl Into<String>,
     add_value: impl FnOnce(&mut egui::Ui, f32),
 ) -> egui::Response {
-    let width = (ui.available_width() * VALUE_SHARE).max(VALUE_MIN_WIDTH);
+    let gutter = if ui.available_width() >= PAIRED_WIDTH {
+        GUTTER
+    } else {
+        0.0
+    };
+    let width = ((ui.available_width() - gutter) * VALUE_SHARE).max(VALUE_MIN_WIDTH);
     ui.horizontal(|ui| {
         ui.set_min_height(ROW_HEIGHT);
-        let label = ui.label(dim(label));
+        let label = ui.label(label.into());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let width = width.min(ui.available_width());
+            ui.set_max_width(width);
             add_value(ui, width);
         });
         label

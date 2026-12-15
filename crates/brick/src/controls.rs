@@ -20,6 +20,8 @@ pub const BUTTON_HEIGHT: f32 = 28.0;
 pub const PICK_WIDTH: f32 = 20.0;
 /// Space between a tool button's edge and its content.
 const PADDING: f32 = 8.0;
+/// Width of a tool button with an icon alone.
+pub const ICON_BUTTON_WIDTH: f32 = ICON_SIZE + 2.0 * PADDING;
 /// Space between a tool button's icon and its text.
 const ICON_GAP: f32 = 6.0;
 

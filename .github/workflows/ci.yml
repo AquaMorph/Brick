@@ -145,18 +145,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # B3: build and test on every supported platform, with and without the
-  # Canon EDSDK. The SDK comes from a private repository (R10), so the EDSDK
-  # builds fall back to building without it where its token is not
-  # available, as in pull requests from forks. Hosted macOS runners are
-  # scarce, so macOS is tested with the EDSDK only.
+  # B3: build and test on every supported platform with the Canon EDSDK.
+  # The SDK comes from a private repository (R10), so the EDSDK builds fall
+  # back to building without it where its token is not available, as in pull
+  # requests from forks. The builds without the EDSDK are off to save runner
+  # time; setting the repository variable TEST_WITHOUT_EDSDK to true turns
+  # them back on for Linux and Windows. Hosted macOS runners are scarce, so
+  # macOS is tested with the EDSDK only.
   test:
     name: Test (${{ matrix.os }}${{ matrix.edsdk && ', EDSDK' || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        edsdk: [false, true]
+        edsdk: ${{ fromJSON(vars.TEST_WITHOUT_EDSDK == 'true' && '[false, true]' || '[true]') }}
         exclude:
           - os: macos-latest
             edsdk: false
@@ -168,22 +170,26 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-      # B29: on Windows the build goes to a Dev Drive mounted where cargo
-      # builds, a ReFS volume that Defender trusts and does not scan, which
-      # builds far faster than the runner's own disk.
+      # B29: on Windows the build goes to a Dev Drive, a ReFS volume that
+      # Defender trusts and does not scan, which builds far faster than the
+      # runner's own disk. It is mounted beside the workspace, not in it:
+      # rust-cache searches the workspace, and Node cannot read a folder a
+      # volume is mounted on, so a drive mounted at target is never cached.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
           drive-path: ${{ runner.temp }}/dev-drive.vhdx
           drive-size: 30GB
           drive-type: Dynamic
-          mount-path: ${{ github.workspace }}/target
+          mount-path: ${{ github.workspace }}/../dev-drive
           trusted-dev-drive: true
+          env-mapping: CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: edsdk-${{ matrix.edsdk }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || runner.os == 'Windows' }}
+          workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
       - uses: ./.github/actions/canon-sdk
         if: matrix.edsdk
         with:
@@ -204,7 +210,7 @@ jobs:
           import os
           import xml.etree.ElementTree as ET
 
-          path = os.path.join("target", "nextest", "ci", "junit.xml")
+          path = os.path.join(os.environ.get("CARGO_TARGET_DIR", "target"), "nextest", "ci", "junit.xml")
           if not os.path.exists(path):
               raise SystemExit(0)
           failed, flaky = [], []
@@ -226,7 +232,7 @@ jobs:
         if: always()
         with:
           name: junit-${{ matrix.os }}${{ matrix.edsdk && '-edsdk' || '' }}
-          path: target/nextest/ci/junit.xml
+          path: ${{ env.CARGO_TARGET_DIR || 'target' }}/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -438,24 +444,28 @@ jobs:
           persist-credentials: false
           # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-      # B29: on Windows the build goes to a Dev Drive mounted where cargo
-      # builds, a ReFS volume that Defender trusts and does not scan, which
-      # builds far faster than the runner's own disk.
+      # B29: on Windows the build goes to a Dev Drive, a ReFS volume that
+      # Defender trusts and does not scan, which builds far faster than the
+      # runner's own disk. It is mounted beside the workspace, not in it:
+      # rust-cache searches the workspace, and Node cannot read a folder a
+      # volume is mounted on, so a drive mounted at target is never cached.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
           drive-path: ${{ runner.temp }}/dev-drive.vhdx
           drive-size: 30GB
           drive-type: Dynamic
-          mount-path: ${{ github.workspace }}/target
+          mount-path: ${{ github.workspace }}/../dev-drive
           trusted-dev-drive: true
+          env-mapping: CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
       # another run could have written.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: inputs.tag == ''
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
+          workspaces: . -> ../dev-drive/target
       # B9: pushes and releases always bundle the EDSDK.
       - uses: ./.github/actions/canon-sdk
         id: edsdk
