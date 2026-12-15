@@ -308,7 +308,7 @@ fn round_line(points: &[[f32; 2]], half: f32, scale: f32, closed: bool) -> Vec<V
 fn direction(a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let length = dx.hypot(dy);
-    (length > 0.0).then(|| [dx / length, dy / length])
+    (length > 0.0).then_some([dx / length, dy / length])
 }
 
 /// `direction` turned a quarter turn to its left, as the y axis points
