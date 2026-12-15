@@ -297,7 +297,7 @@ jobs:
       # the seeds, so the fuzzing reaches further over time. A run saves what
       # it found under a key of its own; the next restores the newest, which
       # is most often the nightly run's, cut down to the inputs that matter.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             crates/brick-script/fuzz/corpus
@@ -310,6 +310,15 @@ jobs:
         env:
           BRICK_FUZZ_TOOLCHAIN: ${{ steps.nightly.outputs.toolchain }}
           SUITES: ${{ needs.changes.outputs.fuzz }}
+      # Only the default branch saves, since a pull request's cache can be
+      # restored by that pull request alone.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: |
+            crates/brick-script/fuzz/corpus
+            crates/brick/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
