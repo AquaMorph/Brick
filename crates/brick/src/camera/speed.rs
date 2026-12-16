@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use brick_image::{Options, Sampling};
 
 use super::worker::{Command, Event, Worker};
-use super::{Camera, CameraSettings, Capture, Control, Frame, Result, Setting};
+use super::{Camera, CameraSettings, Capture, Control, Frame, Orientation, Result, Setting};
 
 /// How long a capture may take once the camera has given its image (R15).
 const READY: Duration = Duration::from_millis(100);
@@ -98,9 +98,9 @@ impl Camera for Given {
 }
 
 /// How long the program takes to have a capture ready once the camera has
-/// given its image, when the camera's live view is `live` and `take` is how
-/// its backend takes a picture.
-fn ready_in(live: &Arc<Frame>, take: Take) -> Duration {
+/// given its image, when the camera's live view is `live`, `take` is how
+/// its backend takes a picture, and it is mounted as `orientation` (C19).
+fn ready_in(live: &Arc<Frame>, take: Take, orientation: Orientation) -> Duration {
     let given = Arc::new(Mutex::new(None));
     let camera = Given {
         live: Arc::clone(live),
@@ -113,6 +113,7 @@ fn ready_in(live: &Arc<Frame>, take: Take) -> Duration {
     );
     let next = || worker.event_timeout(Duration::from_secs(30)).unwrap();
     assert!(matches!(next(), Event::Opened { .. }));
+    worker.send(Command::Orientation(orientation));
     worker.send(Command::LiveView(true));
     while worker.live_frame(0).is_none() {
         thread::sleep(Duration::from_millis(1));
@@ -145,13 +146,23 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Asserts a capture is ready in time, trying again, a little apart, until
 /// it is or [`PATIENCE`] runs out.
-fn assert_ready(what: &str, live: &Arc<Frame>, mut take: impl FnMut() -> Take) {
+fn assert_ready(what: &str, live: &Arc<Frame>, take: impl FnMut() -> Take) {
+    assert_turned_ready(what, live, take, Orientation::default());
+}
+
+/// [`assert_ready`] with the camera mounted as `orientation` (C19).
+fn assert_turned_ready(
+    what: &str,
+    live: &Arc<Frame>,
+    mut take: impl FnMut() -> Take,
+    orientation: Orientation,
+) {
     let _turn = TIMING.lock().unwrap_or_else(|e| e.into_inner());
     let limit = ready();
     let start = Instant::now();
     let mut fastest = Duration::MAX;
     while fastest >= limit && start.elapsed() < PATIENCE {
-        fastest = fastest.min(ready_in(live, take()));
+        fastest = fastest.min(ready_in(live, take(), orientation));
         if fastest >= limit {
             thread::sleep(Duration::from_millis(250));
         }
@@ -237,6 +248,24 @@ fn dslr_captures_are_ready_in_time() {
     assert_ready("RAW alone", &live, dslr(files));
     let files = Arc::new(vec![("IMG_0001.JPG", jpeg)]);
     assert_ready("the largest JPEG", &live, dslr(files));
+}
+
+/// C19: turning the previews of a camera mounted upside down and mirrored
+/// keeps a capture ready in time, from the largest preview a DSLR's JPEG
+/// beside its RAW file is kept as.
+#[test]
+fn turned_captures_are_ready_in_time() {
+    let live = frame(DSLR_LIVE_SIZE, picture(DSLR_LIVE_SIZE, 2));
+    let full = picture(DSLR_SIZE, 6);
+    let raw = crate::raw::cr3(&camera_jpeg(DSLR_SIZE, &full, 90), b"sensor data");
+    drop(full);
+    let beside = camera_jpeg(DSLR_BESIDE_SIZE, &picture(DSLR_BESIDE_SIZE, 3), 95);
+    let files = Arc::new(vec![("IMG_0001.CR3", raw), ("IMG_0001.JPG", beside)]);
+    let turned = Orientation {
+        upside_down: true,
+        mirrored: true,
+    };
+    assert_turned_ready("RAW with a JPEG beside it", &live, dslr(files), turned);
 }
 
 #[test]

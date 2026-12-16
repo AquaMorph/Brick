@@ -153,6 +153,7 @@ impl Project {
         let stored = StoredImage {
             low_res: preview.is_some(),
             full: Some(capture.full.extension.clone()),
+            orientation: capture.orientation,
         };
         let full = path.join(FULL_RES_DIR);
         let mut steps = vec![
@@ -204,7 +205,7 @@ impl Project {
                 take,
                 at,
                 number,
-                ..
+                stored,
             } = &capture
             {
                 let id = self.find_shot(*shot).map(|s| s.take(*take));
@@ -218,11 +219,13 @@ impl Project {
                 frames.extend_from_slice(&take.frames[..at]);
                 frames.push(*number);
                 frames.extend_from_slice(&take.frames[at..]);
-                let conf = TakeConf {
-                    notes: take.notes.clone(),
-                    next_frame: take.next_frame,
-                    frames,
-                };
+                let conf = TakeConf::new(take, frames, |n| {
+                    if n == *number {
+                        stored.orientation
+                    } else {
+                        take.orientation(n)
+                    }
+                });
                 steps.push(Step::Take(self.take_path(id).join(TAKE_CONF), conf));
             }
             self.writing = Some(capture);
@@ -433,11 +436,7 @@ impl Project {
                 }
             })
             .collect();
-        let conf = TakeConf {
-            notes: take.notes.clone(),
-            next_frame: take.next_frame,
-            frames,
-        };
+        let conf = TakeConf::new(take, frames, |n| take.orientation(n));
         if let Err(e) = disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf) {
             let mut trashed = trashed;
             let _ = self.restore_images(id, &mut trashed);

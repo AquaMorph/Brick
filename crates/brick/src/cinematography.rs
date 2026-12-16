@@ -17,7 +17,7 @@ use eframe::egui::{
 use crate::camera::exposure::{Change, Scale, Triangle, format_stops, partner, thirds};
 use crate::camera::{
     CameraInfo, CameraSettings, Cameras, Connection, Control, FocusDrive, FocusStep, OFF, ON,
-    Setting, kelvin, kelvin_label,
+    Orientation, Setting, kelvin, kelvin_label,
 };
 use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, Icon, ToolButton};
 use crate::countdown::{self, Countdown};
@@ -149,6 +149,9 @@ pub enum Action {
     Guides(Guides),
     /// Move the lens's focus (C13).
     Focus(FocusDrive),
+    /// Turn live view and captures the way the camera is mounted for the
+    /// active shot (C19).
+    Orientation(Orientation),
 }
 
 #[derive(Default)]
@@ -908,6 +911,12 @@ impl CinematographyTab {
                 ui.add_space(4.0);
                 ui.label(dim(t!("cine-settings-no-take")));
             }
+        }
+        if cameras.is_connected() {
+            let mounted = active_shot
+                .and_then(|shot| shot.orientation())
+                .unwrap_or_else(|| cameras.orientation());
+            ui.add_enabled_ui(enabled, |ui| orientation(ui, mounted, actions));
         }
 
         ui.add_space(20.0);
@@ -1765,6 +1774,50 @@ fn white_balance_rows(
         };
         // The list above names it, so the slider needs no label of its own.
         slider_row(ui, &temperatures, false, value, held, actions);
+    }
+}
+
+/// The switches that turn live view and captures the way the camera is
+/// mounted (C19).
+/// Collapsible like the sections above it (CT1).
+fn orientation(ui: &mut egui::Ui, mounted: Orientation, actions: &mut Vec<Action>) {
+    let id = ui.make_persistent_id(("camera-section", "orientation"));
+    panel::collapsible(
+        ui,
+        t!("cine-orientation"),
+        id,
+        None,
+        true,
+        actions,
+        |ui, actions| orientation_switches(ui, mounted, actions),
+    );
+}
+
+fn orientation_switches(ui: &mut egui::Ui, mounted: Orientation, actions: &mut Vec<Action>) {
+    let idle = theme::text_dim();
+    let upside_down = ui
+        .push_id("upside_down", |ui| {
+            crate::controls::switch_row(ui, t!("cine-upside-down"), mounted.upside_down, idle)
+        })
+        .inner
+        .on_hover_text(t!("cine-upside-down-hint"));
+    if upside_down.clicked() {
+        actions.push(Action::Orientation(Orientation {
+            upside_down: !mounted.upside_down,
+            ..mounted
+        }));
+    }
+    let mirrored = ui
+        .push_id("mirrored", |ui| {
+            crate::controls::switch_row(ui, t!("cine-mirrored"), mounted.mirrored, idle)
+        })
+        .inner
+        .on_hover_text(t!("cine-mirrored-hint"));
+    if mirrored.clicked() {
+        actions.push(Action::Orientation(Orientation {
+            mirrored: !mounted.mirrored,
+            ..mounted
+        }));
     }
 }
 

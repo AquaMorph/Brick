@@ -148,6 +148,23 @@ impl BrickApp {
             cinematography::Action::Focus(drive) => {
                 self.cameras.drive_focus(drive);
             }
+            cinematography::Action::Orientation(orientation) => {
+                let shot = self
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.active())
+                    .map(|take| take.shot_id());
+                if let Some(project) = &mut self.project
+                    && let Some(shot) = shot
+                {
+                    match project.set_shot_orientation(shot, orientation) {
+                        Ok(()) => self.cameras.set_orientation(orientation),
+                        Err(e) => self
+                            .errors
+                            .push(t!("error-save-orientation", error = e.to_string())),
+                    }
+                }
+            }
             cinematography::Action::UseTestSettings(number) => {
                 self.use_test_settings(number);
             }
@@ -539,6 +556,19 @@ impl BrickApp {
         }
     }
 
+    /// Turns live view and captures the way the camera is mounted for the
+    /// active shot (C19). A shot not yet used with a camera leaves it as it
+    /// is.
+    pub(super) fn follow_shot_orientation(&mut self) {
+        let orientation = self
+            .project
+            .as_ref()
+            .and_then(|project| project.shot(project.active()?.shot_id())?.orientation());
+        if let Some(orientation) = orientation {
+            self.cameras.set_orientation(orientation);
+        }
+    }
+
     /// Sets the camera to the active shot's saved settings whenever the
     /// active shot or the camera changes, so every take of a shot uses the
     /// same exposure (CT7). Settings the shot has not saved yet are taken
@@ -561,6 +591,16 @@ impl BrickApp {
             return;
         }
         self.applied_shot = Some(shot.key());
+        // A shot first used with a camera keeps it mounted as it was (C19).
+        if shot.orientation().is_none()
+            && let Err(e) = project.set_shot_orientation(id, self.cameras.orientation())
+        {
+            self.errors
+                .push(t!("error-save-orientation", error = e.to_string()));
+        }
+        let Some(shot) = project.shot(id) else {
+            return;
+        };
         let saved = shot.camera().clone();
         let current = self.cameras.settings().clone();
         let defaults = self.settings.camera_defaults();

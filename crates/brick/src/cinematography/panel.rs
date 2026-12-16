@@ -128,6 +128,21 @@ pub(super) fn section(
         ImageGroup::Lens => t!("cine-lens"),
     };
     let id = ui.make_persistent_id(("camera-section", group));
+    collapsible(ui, name, id, toggle, has_fields, actions, body);
+}
+
+/// A section of the camera panel headed by `name`, whose body collapses
+/// when the heading is clicked, and stays as it was left under `id` (CT1).
+/// `toggle` is a switch kept in the heading, collapsed or not.
+pub(super) fn collapsible(
+    ui: &mut Ui,
+    name: String,
+    id: egui::Id,
+    toggle: Option<(&Control, bool)>,
+    has_fields: bool,
+    actions: &mut Vec<Action>,
+    body: impl FnOnce(&mut Ui, &mut Vec<Action>),
+) {
     let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
     ui.add_space(8.0);
     ui.separator();

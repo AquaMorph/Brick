@@ -218,6 +218,7 @@ mod tests {
 
     fn source(name: &str) -> Source {
         Source {
+            orientation: Default::default(),
             high_res: PathBuf::from(name),
             full: None,
         }
@@ -246,10 +247,12 @@ mod tests {
         fs::write(&a, [0; 100]).unwrap();
         fs::write(&b, [0; 1000]).unwrap();
         let a = Source {
+            orientation: Default::default(),
             high_res: a,
             full: None,
         };
         let b = Source {
+            orientation: Default::default(),
             high_res: dir.path().join("b.jpg"),
             full: Some(b),
         };

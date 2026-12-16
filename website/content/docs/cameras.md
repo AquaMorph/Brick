@@ -30,6 +30,10 @@ Webcams work through each system's own camera support: V4L2 on Linux, Media Foun
 - **Frames averaged** takes 2, 4, 8, or 16 frames for each capture and averages them, to lower the noise webcams show, most of all at high gain. Anything that moves meanwhile blurs, so it's for a still set.
 - On Linux, your user needs access to `/dev/video*`, usually by being in the `video` group.
 
+## Upside down or mirrored
+
+If your rig holds the camera upside down, or films the set through a mirror, turn on **Upside down** or **Mirrored** under Orientation on the [Cinematography tab](../cinematography-tab/). Live view and every frame you capture are then seen the right way round. Each shot keeps its own orientation, and a new shot starts with the camera as it was. The camera's own files are kept exactly as it made them, and frames exported as JPEG or PNG are turned to match.
+
 ## When a capture fails
 
 A failed capture shows an error and leaves the take as it was. It never adds a blank or partial frame. Unplugging a camera never affects frames already captured.

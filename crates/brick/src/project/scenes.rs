@@ -197,6 +197,7 @@ impl Project {
             next_take: 1,
             next_test: 1,
             camera: CameraSettings::default(),
+            orientation: None,
             xsheet: XSheet::default(),
             audio: ShotAudio::default(),
             drawings: Drawings::default(),
@@ -266,6 +267,17 @@ impl Project {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.camera = settings.clone())
+    }
+
+    /// Saves how the camera is mounted for a shot (C19).
+    pub fn set_shot_orientation(&mut self, id: ShotId, orientation: Orientation) -> Result<()> {
+        if self
+            .shot(id)
+            .is_some_and(|shot| shot.orientation == Some(orientation))
+        {
+            return Ok(());
+        }
+        self.update_shot(id, |shot| shot.orientation = Some(orientation))
     }
 
     /// Moves a shot within its scene so it ends up at position `to`.

@@ -21,6 +21,7 @@ fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
 fn capture(shade: u8, raw: bool) -> Capture {
     let full = jpeg(128, 96, shade);
     Capture {
+        orientation: Default::default(),
         full: if raw {
             Original {
                 extension: "cr3".to_owned(),
@@ -513,6 +514,7 @@ fn frames_are_written_upright() {
         .encode_image(&picture)
         .unwrap();
     let capture = Capture {
+        orientation: Default::default(),
         full: Original {
             extension: "jpg".to_owned(),
             data: turned(&stored),
@@ -536,6 +538,77 @@ fn frames_are_written_upright() {
     // Turned a quarter clockwise, the left half is on top.
     assert!(alike(color_at(&frame, 0.5, 0.25), [200, 40, 20]));
     assert!(alike(color_at(&frame, 0.5, 0.75), [20, 40, 200]));
+}
+
+/// C19, EX10: a frame taken with the camera upside down is written turned
+/// as JPEG or PNG, as its preview was, and as the camera made it as an
+/// original.
+#[test]
+fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = project.add_take(shot).unwrap();
+    // Red on the left half and blue on the right, as the camera gave it.
+    let picture = image::RgbImage::from_fn(128, 96, |x, _| {
+        if x < 64 {
+            image::Rgb([200, 40, 20])
+        } else {
+            image::Rgb([20, 40, 200])
+        }
+    });
+    let mut stored = Vec::new();
+    JpegEncoder::new(Cursor::new(&mut stored))
+        .encode_image(&picture)
+        .unwrap();
+    for raw in [false, true] {
+        let capture = Capture {
+            orientation: Orientation {
+                upside_down: true,
+                mirrored: false,
+            },
+            full: if raw {
+                Original {
+                    extension: "cr3".to_owned(),
+                    data: crate::raw::cr3(&stored, &[1; 16]),
+                }
+            } else {
+                Original {
+                    extension: "jpg".to_owned(),
+                    data: stored.clone(),
+                }
+            },
+            high_res: jpeg(64, 48, 0),
+        };
+        project.add_frame_now(take, 9, &capture, None).unwrap();
+    }
+    let plan = Plan::new(&project, Scope::Take(take));
+    for (format, extension) in [(Format::Png, "png"), (Format::Jpeg, "jpg")] {
+        let dest = dir.path().join(extension);
+        let options = Options {
+            format,
+            height: None,
+        };
+        assert_eq!(
+            run(&plan.frames, &dest, options, false),
+            Ok(Outcome::Finished)
+        );
+        for n in 1..=2 {
+            let frame = dest.join(format!("frame_{n:05}.{extension}"));
+            assert!(alike(color_at(&frame, 0.25, 0.5), [20, 40, 200]));
+            assert!(alike(color_at(&frame, 0.75, 0.5), [200, 40, 20]));
+        }
+    }
+    let dest = dir.path().join("originals");
+    let options = Options {
+        format: Format::Original,
+        height: None,
+    };
+    assert_eq!(
+        run(&plan.frames, &dest, options, false),
+        Ok(Outcome::Finished)
+    );
+    assert_eq!(fs::read(dest.join("frame_00001.jpg")).unwrap(), stored);
 }
 
 #[test]
@@ -645,6 +718,7 @@ fn failed_export_removes_what_it_wrote_and_keeps_the_destination() {
     let take = take_with_frames(&mut project, shot, 2, false);
     let mut frames = Plan::new(&project, Scope::Take(take)).frames;
     frames.push(Source {
+        orientation: Default::default(),
         high_res: dir.path().join("missing.jpg"),
         full: None,
     });

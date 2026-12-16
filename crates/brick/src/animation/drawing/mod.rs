@@ -1757,6 +1757,7 @@ mod tests {
 
     fn capture_of(at: [f32; 2]) -> Capture {
         Capture {
+            orientation: Default::default(),
             full: Original {
                 extension: "cr3".into(),
                 data: vec![1; 8],

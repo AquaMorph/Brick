@@ -309,6 +309,7 @@ mod tests {
         let shot = project.add_shot(scene, "Shot").unwrap();
         let take = project.add_take(shot).unwrap();
         let capture = Capture {
+            orientation: Default::default(),
             full: Original {
                 extension: "cr3".into(),
                 data: vec![1; 8],

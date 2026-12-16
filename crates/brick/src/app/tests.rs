@@ -90,6 +90,7 @@ fn changed(request: u64, value: &str) -> CameraEvent {
 fn captured() -> CameraEvent {
     CameraEvent::Captured {
         capture: Capture {
+            orientation: Default::default(),
             full: crate::camera::Original {
                 extension: "jpg".into(),
                 data: vec![1],
