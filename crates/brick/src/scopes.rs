@@ -14,7 +14,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec
 use serde::{Deserialize, Serialize};
 
 use crate::camera::Frame;
-use crate::controls::{Icon, ToolButton};
+use crate::controls::{Icon, ToolButton, segmented};
 use crate::direct::{dim, section_title};
 use crate::guides::Guides;
 use crate::images;
@@ -25,8 +25,17 @@ use crate::theme;
 const MAX_SAMPLES: usize = 1 << 16;
 /// Longest side a test shot is decoded at to measure it.
 const TEST_SIDE: u32 = 1024;
-/// Height of the graph.
-const GRAPH_HEIGHT: f32 = 110.0;
+/// The heights the graph can be dragged to (CT21).
+pub const SCOPE_HEIGHTS: std::ops::RangeInclusive<u16> = 80..=480;
+/// The graph's height until it is dragged, and after a double click on its
+/// edge (CT21).
+pub const DEFAULT_SCOPE_HEIGHT: u16 = 140;
+/// The height of the strip under the graph that is dragged to resize it.
+const EDGE_HEIGHT: f32 = 10.0;
+/// The width of the scale at the left of the waveform and parade.
+const SCALE_WIDTH: f32 = 26.0;
+/// The height of the black to white ramp along the histogram's foot.
+const RAMP_HEIGHT: f32 = 4.0;
 /// The share of the picture clipped before the readout is highlighted.
 const CLIPPED_WARNING: f32 = 0.001;
 /// Columns across the luma waveform.
@@ -39,7 +48,7 @@ const LEVELS: usize = 128;
 /// show at full strength, and spread over this many levels still do.
 const TRACE_GAIN: f32 = 16.0;
 /// The gap between the channels of the parade, in points.
-const PARADE_GAP: f32 = 4.0;
+const PARADE_GAP: f32 = 6.0;
 /// The shortest time between measurements of live view, so the scopes keep
 /// up with the camera without measuring every frame (CT12).
 const LIVE_INTERVAL: Duration = Duration::from_millis(100);
@@ -326,6 +335,8 @@ pub struct Scopes {
     sent: Option<(Sent, Guides, Scope)>,
     /// When the last measurement was sent.
     sent_at: Option<Instant>,
+    /// The graph's height while its edge is dragged, saved when let go.
+    height_drag: Option<u16>,
     /// Whether a measurement is running. Only one runs at a time and live
     /// view frames that arrive meanwhile are skipped.
     busy: bool,
@@ -357,6 +368,7 @@ impl Default for Scopes {
             texture: None,
             sent: None,
             sent_at: None,
+            height_drag: None,
             busy: false,
             sender,
             receiver,
@@ -368,12 +380,15 @@ impl Scopes {
     /// Shows `scope` for `source`, measuring it again when it changes, with
     /// a picker for the scope. `live` is the newest live view frame. While
     /// `collapsed`, only the title and a button to expand them are shown and
-    /// nothing is measured (CT16).
+    /// nothing is measured (CT16). The graph is `height` tall, which
+    /// dragging its bottom edge sets (CT21).
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         scope: &mut Scope,
         collapsed: &mut bool,
+        height: &mut u16,
         source: Option<Source>,
         live: Option<&Arc<Frame>>,
         guides: &Guides,
@@ -424,19 +439,15 @@ impl Scopes {
             self.update(&ctx, *scope, source, live, guides);
         }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for choice in Scope::ALL {
-                let button = ToolButton::text(choice.label()).toggle(*scope == choice);
-                if ui.add(button).on_hover_text(choice.hint()).clicked() {
-                    *scope = choice;
-                }
-            }
-        });
+        // One bordered control across the panel, so the scopes read as a
+        // single choice (CT13). What each shows is the graph's tooltip.
+        let options: Vec<(Scope, String)> = Scope::ALL.iter().map(|&c| (c, c.label())).collect();
+        segmented(ui, ui.available_width(), scope, &options);
         ui.add_space(6.0);
 
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), GRAPH_HEIGHT),
+        let graph_height = f32::from(self.height_drag.unwrap_or(*height));
+        let (area, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), graph_height),
             Sense::hover(),
         );
         let shown = self
@@ -444,6 +455,16 @@ impl Scopes {
             .as_ref()
             .filter(|(s, sc, _)| source.as_ref() == Some(s) && sc == scope)
             .map(|(_, _, result)| result);
+        // The waveform and parade keep a scale at their left, outside the
+        // trace, so the trace is never drawn over (CT13).
+        let traced = matches!(scope, Scope::Waveform | Scope::Parade);
+        let rect = if traced {
+            let (scale, rect) = area.split_left_right_at_x(area.left() + SCALE_WIDTH);
+            waveform_scale(&ui.painter_at(scale), scale, rect.shrink(1.0).y_range());
+            rect
+        } else {
+            area
+        };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::surface());
         match shown {
@@ -492,6 +513,9 @@ impl Scopes {
             Stroke::new(1.0, theme::border()),
             egui::StrokeKind::Inside,
         );
+        let (edge, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), EDGE_HEIGHT), Sense::hover());
+        resize_edge(ui, edge, &mut self.height_drag, height);
 
         // How much of the picture is clipped at each end.
         let counts = shown.and_then(|r| r.as_deref().ok());
@@ -606,6 +630,72 @@ impl Scopes {
     }
 }
 
+/// The strip under the graph, in `edge`, dragged to make the graph
+/// taller or shorter and saved as `saved` when let go, or double clicked
+/// to return it to its default height (CT21). `drag` is the height while
+/// it is dragged.
+fn resize_edge(ui: &mut egui::Ui, edge: Rect, drag: &mut Option<u16>, saved: &mut u16) {
+    let response = ui
+        .interact(
+            edge,
+            egui::Id::unique("cinematography_scopes_edge"),
+            Sense::click_and_drag(),
+        )
+        .on_hover_text(t!("cine-scopes-resize-hint"));
+    let ctx = ui.ctx();
+    if response.dragged()
+        && let (Some(origin), Some(pointer)) = (
+            ctx.input(|i| i.pointer.press_origin()),
+            ctx.pointer_latest_pos(),
+        )
+    {
+        *drag = Some(dragged_height(*saved, pointer.y - origin.y));
+    }
+    if response.drag_stopped() {
+        if let Some(height) = drag.take() {
+            *saved = height;
+        }
+    } else if !response.dragged() {
+        *drag = None;
+    }
+    if response.double_clicked() {
+        *saved = DEFAULT_SCOPE_HEIGHT;
+        *drag = None;
+    }
+    let active = response.dragged() || response.hovered();
+    if active {
+        ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+    // A grip at the middle of the edge, so it reads as something to
+    // drag, lit with the line along the graph's foot while held.
+    let painter = ui.painter();
+    let color = if active {
+        theme::brick_hover()
+    } else {
+        theme::border()
+    };
+    if active {
+        painter.hline(edge.x_range(), edge.top() + 1.0, Stroke::new(2.0, color));
+    }
+    let center = edge.center();
+    for dy in [-1.5, 1.5] {
+        painter.hline(
+            center.x - 12.0..=center.x + 12.0,
+            center.y + dy,
+            Stroke::new(1.0, color),
+        );
+    }
+}
+
+/// The graph's height when its bottom edge, at `from` high, is dragged
+/// `down` (up where negative), within the heights offered (CT21).
+fn dragged_height(from: u16, down: f32) -> u16 {
+    let (low, high) = (*SCOPE_HEIGHTS.start(), *SCOPE_HEIGHTS.end());
+    (f32::from(from) + down)
+        .round()
+        .clamp(f32::from(low), f32::from(high)) as u16
+}
+
 /// How much longer a newer live view frame waits to be measured, `since`
 /// the last measurement was sent, or `None` when it can be measured now.
 fn live_wait(since: Duration) -> Option<Duration> {
@@ -639,14 +729,24 @@ fn measure_test(path: &Path, guides: &Guides, scope: Scope) -> Result<Measured, 
     Ok(measure(image.as_raw(), width, height, guides, scope))
 }
 
-/// A clipping readout, highlighted when enough of the picture is clipped.
+/// A clipping readout, highlighted when enough of the picture is clipped,
+/// beside a dot that lights up with it.
 fn readout(ui: &mut egui::Ui, text: String, share: Option<f32>) -> egui::Response {
+    let warned = share.is_some_and(|s| s >= CLIPPED_WARNING);
     let text = egui::RichText::new(text).size(11.0);
-    let text = if share.is_some_and(|s| s >= CLIPPED_WARNING) {
+    let text = if warned {
         text.color(theme::brick_hover()).strong()
     } else {
         text.color(theme::text_dim())
     };
+    ui.spacing_mut().item_spacing.x = 5.0;
+    let (mark, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+    let dot = if warned {
+        theme::brick_hover()
+    } else {
+        theme::border()
+    };
+    ui.painter().circle_filled(mark.center(), 3.5, dot);
     ui.label(text)
 }
 
@@ -657,7 +757,12 @@ fn percent(share: f32) -> String {
 
 /// Draws the luma histogram filled, with the channels as lines over it.
 fn histogram(painter: &egui::Painter, rect: Rect, counts: &Counts) {
-    let inner = rect.shrink(1.0);
+    // A ramp from black to white along the foot, so each brightness can be
+    // read off where it falls.
+    let (inner, ramp) = rect
+        .shrink(1.0)
+        .split_top_bottom_at_y(rect.bottom() - 1.0 - RAMP_HEIGHT);
+    gradient(painter, ramp, false);
     // The ends hold every clipped pixel and would flatten the rest, so the
     // graph is scaled to the tallest brightness between them.
     let tallest = std::iter::once(&counts.luma)
@@ -728,44 +833,110 @@ fn histogram(painter: &egui::Painter, rect: Rect, counts: &Counts) {
 
 /// Draws the waveform, or the parade's three channels side by side, over
 /// lines at every quarter of the way from black to white. The luma trace
-/// takes the text color so it reads in every theme.
+/// takes the text color so it reads in every theme. Each channel of the
+/// parade has a lane of its own, faintly tinted and capped in its color.
 fn waveform(painter: &egui::Painter, rect: Rect, texture: &egui::TextureHandle, parade: bool) {
     let inner = rect.shrink(1.0);
-    let graticule = Stroke::new(1.0, theme::border().gamma_multiply(0.6));
-    for quarter in 0..=4 {
-        let y = inner.bottom() - inner.height() * quarter as f32 / 4.0;
-        let y = y.clamp(inner.top() + 0.5, inner.bottom() - 0.5);
-        painter.line_segment(
-            [Pos2::new(inner.left(), y), Pos2::new(inner.right(), y)],
-            graticule,
-        );
-    }
-    if parade {
+    let lanes: Vec<(Rect, Rect, Color32)> = if parade {
         let width = (inner.width() - 2.0 * PARADE_GAP) / 3.0;
-        for plane in 0..3 {
-            let left = inner.left() + plane as f32 * (width + PARADE_GAP);
-            let part = Rect::from_x_y_ranges(left..=left + width, inner.y_range());
-            let uv =
-                Rect::from_x_y_ranges(plane as f32 / 3.0..=(plane + 1) as f32 / 3.0, 0.0..=1.0);
-            painter.image(texture.id(), part, uv, Color32::WHITE);
-        }
+        (0..3)
+            .map(|plane| {
+                let left = inner.left() + plane as f32 * (width + PARADE_GAP);
+                let lane = Rect::from_x_y_ranges(left..=left + width, inner.y_range());
+                let uv =
+                    Rect::from_x_y_ranges(plane as f32 / 3.0..=(plane + 1) as f32 / 3.0, 0.0..=1.0);
+                (lane, uv, Color32::WHITE)
+            })
+            .collect()
     } else {
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        painter.image(texture.id(), inner, uv, theme::text());
+        vec![(inner, uv, theme::text())]
+    };
+    if parade {
+        // The gaps between the lanes are the panel's own background.
+        painter.rect_filled(inner, 0.0, theme::background());
+        for ((lane, _, _), color) in lanes.iter().zip(CHANNELS) {
+            painter.rect_filled(*lane, 0.0, theme::surface());
+            painter.rect_filled(*lane, 0.0, color.gamma_multiply(0.05));
+        }
     }
-    // Where black and white are, so clipping against either reads at once.
-    for (label, y, align) in [
-        ("100", inner.top() + 2.0, Align2::LEFT_TOP),
-        ("0", inner.bottom() - 2.0, Align2::LEFT_BOTTOM),
+    for (lane, _, _) in &lanes {
+        graticule(painter, *lane);
+    }
+    for (lane, uv, tint) in &lanes {
+        painter.image(texture.id(), *lane, *uv, *tint);
+    }
+    if parade {
+        for ((lane, _, _), color) in lanes.iter().zip(CHANNELS) {
+            let cap = Rect::from_x_y_ranges(lane.x_range(), lane.top()..=lane.top() + 2.0);
+            painter.rect_filled(cap, 0.0, color);
+        }
+    }
+}
+
+/// Lines across `rect` at every quarter of the way from black to white,
+/// black and white themselves the strongest.
+fn graticule(painter: &egui::Painter, rect: Rect) {
+    for quarter in 0..=4 {
+        let y = rect.bottom() - rect.height() * quarter as f32 / 4.0;
+        let y = y.clamp(rect.top() + 0.5, rect.bottom() - 0.5);
+        let strength = if quarter % 4 == 0 { 0.9 } else { 0.45 };
+        painter.hline(
+            rect.x_range(),
+            y,
+            Stroke::new(1.0, theme::border().gamma_multiply(strength)),
+        );
+    }
+}
+
+/// The scale at the left of the waveform and parade: a ramp from black at
+/// the foot of `levels` to white at its top, and where 0, 50, and 100 are,
+/// so clipping against either end reads at once.
+fn waveform_scale(painter: &egui::Painter, scale: Rect, levels: egui::Rangef) {
+    let ramp = Rect::from_x_y_ranges(scale.right() - 6.0..=scale.right() - 3.0, levels);
+    gradient(painter, ramp, true);
+    // The ends sit inside the scale, so they are not cut off.
+    for (label, share, align) in [
+        ("100", 1.0, Align2::RIGHT_TOP),
+        ("50", 0.5, Align2::RIGHT_CENTER),
+        ("0", 0.0, Align2::RIGHT_BOTTOM),
     ] {
+        let y = levels.max - levels.span() * share;
         painter.text(
-            Pos2::new(inner.left() + 3.0, y),
+            Pos2::new(ramp.left() - 4.0, y),
             align,
             label,
             FontId::proportional(9.0),
             theme::text_dim(),
         );
     }
+}
+
+/// A ramp from black to white filling `rect`: up it when `vertical`,
+/// otherwise from left to right.
+fn gradient(painter: &egui::Painter, rect: Rect, vertical: bool) {
+    let mut mesh = egui::Mesh::default();
+    let (black, white) = (Color32::BLACK, Color32::WHITE);
+    let corners = if vertical {
+        [white, white, black, black]
+    } else {
+        [black, white, white, black]
+    };
+    // Top left, top right, bottom right, bottom left.
+    for (pos, color) in [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ]
+    .into_iter()
+    .zip(corners)
+    {
+        mesh.colored_vertex(pos, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
 }
 
 #[cfg(test)]
@@ -884,10 +1055,12 @@ mod tests {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let mut scope = Scope::Waveform;
             let guides = Guides::default();
+            let mut height = DEFAULT_SCOPE_HEIGHT;
             scopes.ui(
                 ui,
                 &mut scope,
                 collapsed,
+                &mut height,
                 Some(Source::Live),
                 Some(frame),
                 &guides,
@@ -948,6 +1121,14 @@ mod tests {
         );
         assert_eq!(live_wait(LIVE_INTERVAL), None);
         assert_eq!(live_wait(Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn the_graph_is_dragged_within_its_heights() {
+        assert!(SCOPE_HEIGHTS.contains(&DEFAULT_SCOPE_HEIGHT));
+        assert_eq!(dragged_height(140, 60.0), 200);
+        assert_eq!(dragged_height(140, -1000.0), *SCOPE_HEIGHTS.start());
+        assert_eq!(dragged_height(140, 1000.0), *SCOPE_HEIGHTS.end());
     }
 
     #[test]

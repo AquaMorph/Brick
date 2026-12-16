@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT20).
+//! test shots, and the scopes (W4, CT1-CT21).
 
 mod compare;
 mod flicker;
@@ -114,6 +114,8 @@ pub struct Remembered {
     pub scope: Scope,
     /// Whether the scopes are collapsed and switched off (CT16).
     pub scopes_collapsed: bool,
+    /// The height of the scopes' graph, within `SCOPE_HEIGHTS` (CT21).
+    pub scopes_height: u16,
     /// The width of the camera controls panel, within `CONTROLS_WIDTHS`
     /// (CT14).
     pub controls_width: u16,
@@ -125,6 +127,7 @@ impl Default for Remembered {
             monitor: Monitor::default(),
             scope: Scope::default(),
             scopes_collapsed: false,
+            scopes_height: scopes::DEFAULT_SCOPE_HEIGHT,
             controls_width: *CONTROLS_WIDTHS.start(),
         }
     }
@@ -297,11 +300,12 @@ impl CinematographyTab {
         self.flicker.poll(ui.ctx());
         let scope = &mut remembered.scope;
         let collapsed = &mut remembered.scopes_collapsed;
+        let height = &mut remembered.scopes_height;
         controls_panel(ui, &mut remembered.controls_width, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    self.controls(ui, project, cameras, scope, collapsed, actions)
+                    self.controls(ui, project, cameras, scope, collapsed, height, actions)
                 });
         });
 
@@ -826,7 +830,8 @@ impl CinematographyTab {
     }
 
     /// The camera picker, settings, and test shot button (C5, CT1, CT5, CT7,
-    /// CT9, CT10).
+    /// CT9, CT10, CT21).
+    #[allow(clippy::too_many_arguments)]
     fn controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -834,6 +839,7 @@ impl CinematographyTab {
         cameras: &Cameras,
         scope: &mut Scope,
         scopes_collapsed: &mut bool,
+        scopes_height: &mut u16,
         actions: &mut Vec<Action>,
     ) {
         ui.add_enabled_ui(!self.flicker.running(), |ui| {
@@ -853,8 +859,15 @@ impl CinematographyTab {
             _ => live.map(|_| scopes::Source::Live),
         };
         let guides = self.guides.current(project.guides());
-        self.scopes
-            .ui(ui, scope, scopes_collapsed, source, live, &guides);
+        self.scopes.ui(
+            ui,
+            scope,
+            scopes_collapsed,
+            scopes_height,
+            source,
+            live,
+            &guides,
+        );
 
         ui.add_space(20.0);
 
