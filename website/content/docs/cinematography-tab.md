@@ -71,6 +71,10 @@ Double-click a DSLR's color temperature slider to return to 5600 K.
 
 With a DSLR, focus is driven from here, so you never touch the camera: buttons move focus nearer or farther in three step sizes, and **AF** focuses once on the middle of the magnified area. Captures never autofocus, so the lens can be left on AF.
 
+### Orientation
+
+For a camera mounted upside down, turn on **Upside down**, and for one filming through a mirror, **Mirrored**. Live view and the frames captured from then on are turned to match, for this shot. The camera's own files are kept as it made them.
+
 ## Scopes
 
 The scopes measure live view, or the test shot shown full size:

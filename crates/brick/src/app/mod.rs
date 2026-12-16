@@ -470,6 +470,7 @@ impl eframe::App for BrickApp {
         let mut failed = self.camera_events(events);
         if self.copy.is_none() {
             self.apply_shot_camera();
+            self.follow_shot_orientation();
         }
         if let Some(project) = &mut self.project {
             failed |= self.media.update(&ctx, project, &mut self.errors);

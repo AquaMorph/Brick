@@ -428,6 +428,7 @@ fn copy_refuses_existing_destination() {
 
 fn capture(byte: u8) -> Capture {
     Capture {
+        orientation: Default::default(),
         full: Original {
             extension: "cr3".into(),
             data: vec![byte; 8],
@@ -640,6 +641,51 @@ fn shot_camera_settings_round_trip() {
     assert_eq!(project.shot(shot).unwrap().camera(), &settings);
 }
 
+/// C19, P12: a shot keeps how the camera is mounted, and a take records
+/// which images it turned, through frame edits, the trash, and reopening.
+#[test]
+fn orientation_is_kept_by_shots_and_their_images() {
+    let (_dir, mut project, take) = new_take();
+    let shot = take.shot_id();
+    assert_eq!(project.shot(shot).unwrap().orientation(), None);
+    let upside_down = Orientation {
+        upside_down: true,
+        mirrored: false,
+    };
+    let both = Orientation {
+        upside_down: true,
+        mirrored: true,
+    };
+    project.set_shot_orientation(shot, both).unwrap();
+    for (byte, orientation) in [(1, Orientation::default()), (2, upside_down), (3, both)] {
+        let mut capture = capture(byte);
+        capture.orientation = orientation;
+        project.add_frame_now(take, 9, &capture, None).unwrap();
+    }
+    let conf = project
+        .root()
+        .join("0001_SCENE/0001_SHOT/0001_TAKE")
+        .join(TAKE_CONF);
+    let saved: TakeConf = disk::read_config(&conf).unwrap();
+    assert_eq!((saved.upside_down, saved.mirrored), (vec![2, 3], vec![3]));
+
+    // An image in the trash takes its orientation with it and back.
+    let mut trashed = project.set_frames(take, vec![1, 3]).unwrap();
+    let saved: TakeConf = disk::read_config(&conf).unwrap();
+    assert_eq!((saved.upside_down, saved.mirrored), (vec![3], vec![3]));
+    project.restore_images(take, &mut trashed).unwrap();
+    project.set_frames(take, vec![1, 2, 3]).unwrap();
+
+    let root = project.root().to_owned();
+    drop(project);
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.shot(shot).unwrap().orientation(), Some(both));
+    let take = project.take(take).unwrap();
+    assert!(take.orientation(1).is_upright());
+    assert_eq!(take.orientation(2), upside_down);
+    assert_eq!(take.orientation(3), both);
+}
+
 #[test]
 fn shot_keys_follow_moved_shots() {
     let (_dir, mut project) = new_project();
@@ -675,6 +721,7 @@ fn frames_are_written_where_p4_puts_them() {
         1
     );
     let plain = Capture {
+        orientation: Default::default(),
         full: Original {
             extension: "jpg".into(),
             data: vec![2; 6],

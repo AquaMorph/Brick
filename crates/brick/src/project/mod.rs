@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::camera::{CameraSettings, Capture, Setting};
+use crate::camera::{CameraSettings, Capture, Orientation, Setting};
 use crate::guides::Guides;
 
 pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
@@ -306,6 +306,10 @@ struct ShotConf {
     /// Camera settings applied whenever a take of this shot is active (CT7).
     #[serde(default, skip_serializing_if = "CameraSettings::is_empty")]
     camera: CameraSettings,
+    /// How the camera is mounted for the shot (C19), once it has been
+    /// used with a camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orientation: Option<Orientation>,
     /// The shot's plan, frame by frame (AT23). As a TOML table.
     #[serde(default, skip_serializing_if = "XSheet::is_empty")]
     xsheet: XSheet,
@@ -346,6 +350,35 @@ struct TakeConf {
     /// (AT10).
     #[serde(default)]
     frames: Vec<u32>,
+    /// The images in the order whose previews were turned half a turn,
+    /// as the camera was mounted upside down (C19).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    upside_down: Vec<u32>,
+    /// The images in the order whose previews were mirrored (C19).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mirrored: Vec<u32>,
+}
+
+impl TakeConf {
+    /// A take's config file with the frame order `frames`, recording how
+    /// each image in it was turned, by `orientation` (C19).
+    fn new(take: &Take, frames: Vec<u32>, orientation: impl Fn(u32) -> Orientation) -> Self {
+        let numbers: BTreeSet<u32> = frames.iter().copied().collect();
+        let turned = |flip: fn(Orientation) -> bool| {
+            numbers
+                .iter()
+                .copied()
+                .filter(|&n| flip(orientation(n)))
+                .collect()
+        };
+        Self {
+            notes: take.notes.clone(),
+            next_frame: take.next_frame,
+            upside_down: turned(|o| o.upside_down),
+            mirrored: turned(|o| o.mirrored),
+            frames,
+        }
+    }
 }
 
 pub struct Scene {
@@ -418,6 +451,7 @@ pub struct Shot {
     next_take: u32,
     next_test: u32,
     camera: CameraSettings,
+    orientation: Option<Orientation>,
     xsheet: XSheet,
     audio: ShotAudio,
     /// Reference drawings over the Animation tab's viewer (AT29), saved
@@ -469,6 +503,12 @@ impl Shot {
         &self.camera
     }
 
+    /// How the camera is mounted for this shot (C19), or `None` before it
+    /// has been used with a camera.
+    pub fn orientation(&self) -> Option<Orientation> {
+        self.orientation
+    }
+
     /// Test shots, oldest first (CT5).
     pub fn tests(&self) -> &[TestShot] {
         &self.tests
@@ -511,6 +551,7 @@ impl Shot {
             next_take: self.next_take,
             next_test: self.next_test,
             camera: self.camera.clone(),
+            orientation: self.orientation,
             xsheet: self.xsheet.clone(),
             audio: self.audio.clone(),
         }
@@ -552,6 +593,8 @@ struct StoredImage {
     low_res: bool,
     /// The final image's extension, such as `cr3` or `jpg`.
     full: Option<String>,
+    /// How the previews were turned; the final image is not (C19).
+    orientation: Orientation,
 }
 
 impl StoredImage {
@@ -661,12 +704,16 @@ impl Take {
         self.next_frame
     }
 
+    /// How an image's previews were turned when it was captured, which its
+    /// final image was not (C19).
+    pub fn orientation(&self, number: u32) -> Orientation {
+        self.images
+            .get(&number)
+            .map_or_else(Orientation::default, |image| image.orientation)
+    }
+
     fn conf(&self) -> TakeConf {
-        TakeConf {
-            notes: self.notes.clone(),
-            next_frame: self.next_frame,
-            frames: self.frames.clone(),
-        }
+        TakeConf::new(self, self.frames.clone(), |n| self.orientation(n))
     }
 }
 
@@ -1228,7 +1275,17 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         }
         let take_path = path.join(&take_dir);
         let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
-        let (images, reserved) = load_images(&take_path)?;
+        let (mut images, reserved) = load_images(&take_path)?;
+        for &number in &take.upside_down {
+            if let Some(image) = images.get_mut(&number) {
+                image.orientation.upside_down = true;
+            }
+        }
+        for &number in &take.mirrored {
+            if let Some(image) = images.get_mut(&number) {
+                image.orientation.mirrored = true;
+            }
+        }
         // Include holes in the order as well as incomplete files on disk (P5).
         let highest = take.frames.iter().copied().max().unwrap_or(0).max(reserved);
         takes.push(Take {
@@ -1275,6 +1332,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         next_take: conf.next_take.max(highest + 1),
         next_test: conf.next_test.max(highest_test + 1),
         camera: conf.camera,
+        orientation: conf.orientation,
         xsheet: conf.xsheet,
         audio: conf.audio,
         drawings,
@@ -1295,6 +1353,7 @@ fn load_images(take: &Path) -> Result<(BTreeMap<u32, StoredImage>, u32)> {
                 let stored = StoredImage {
                     low_res: false,
                     full: None,
+                    orientation: Orientation::default(),
                 };
                 (n, stored)
             })
@@ -1367,6 +1426,7 @@ fn copy_capture(capture: &Capture) -> Capture {
             data: capture.full.data.clone(),
         },
         high_res: capture.high_res.clone(),
+        orientation: capture.orientation,
     }
 }
 

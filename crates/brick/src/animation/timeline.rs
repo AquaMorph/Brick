@@ -1411,6 +1411,7 @@ mod tests {
         let take = project.add_take(shot).unwrap();
         for i in 0..4 {
             let capture = Capture {
+                orientation: Default::default(),
                 full: Original {
                     extension: "cr3".into(),
                     data: vec![1; 8],

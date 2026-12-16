@@ -17,6 +17,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
+use crate::camera::Orientation;
 use crate::project::{Preview, Project, ShotId, TakeId};
 
 /// Quality of frames written as JPEG (EX4).
@@ -76,6 +77,9 @@ pub struct Source {
     pub high_res: PathBuf,
     /// The final image, a RAW file or a JPEG.
     pub full: Option<PathBuf>,
+    /// How the high resolution preview was turned, which the final image
+    /// was not (C19).
+    pub orientation: Orientation,
 }
 
 impl Source {
@@ -189,6 +193,7 @@ impl Plan {
             .extend(take.frames().iter().map(|&number| Source {
                 high_res: project.frame_path(id, number, Preview::High),
                 full: project.full_path(id, number),
+                orientation: take.orientation(number),
             }));
     }
 }
@@ -580,20 +585,25 @@ fn copy(from: &Path, to: &Output) -> Result<(), String> {
 /// The picture a frame is written from as JPEG or PNG (EX10): its final
 /// image when that is a JPEG; a RAW final image developed by the EDSDK for
 /// RAW Develop, or the full size JPEG it holds when it cannot be developed;
-/// and the high resolution preview when there is neither.
+/// and the high resolution preview when there is neither. A picture made
+/// from the final image is turned as the preview was (C19).
 fn full_image(source: &Source) -> Result<DynamicImage, String> {
     let Some(full) = &source.full else {
         return decode(&source.high_res);
     };
+    let turn = |mut image: DynamicImage| {
+        image.apply_orientation(source.orientation.exif());
+        image
+    };
     if ImageFormat::from_path(full).is_ok_and(|f| f == ImageFormat::Jpeg) {
-        return decode(full);
+        return decode(full).map(turn);
     }
     if let Some(image) = crate::develop::develop(full) {
-        return Ok(image);
+        return Ok(turn(image));
     }
     let data = fs::read(full).map_err(|e| read_error(full, &e))?;
     match crate::raw::embedded_jpeg(&data) {
-        Some(jpeg) => decode_bytes(full, jpeg),
+        Some(jpeg) => decode_bytes(full, jpeg).map(turn),
         None => decode(&source.high_res),
     }
 }

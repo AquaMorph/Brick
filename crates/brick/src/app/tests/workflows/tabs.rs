@@ -370,3 +370,65 @@ fn monitor_follows_the_user_across_takes_scenes_and_reopening() {
     assert_eq!(t.app.settings.cinematography().monitor, saved);
     t.ok();
 }
+
+/// C19: the Orientation switches turn the camera for the active shot, its
+/// captures record it, and a shot first used afterward keeps the camera
+/// mounted as it was.
+#[test]
+fn a_camera_mounted_upside_down_turns_the_shot() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    assert_eq!(
+        t.project().shot(shot).unwrap().orientation(),
+        Some(camera::Orientation::default())
+    );
+    t.tab(Tab::Cinematography);
+    t.click(&t!("cine-upside-down"));
+    t.ok();
+    let upside_down = camera::Orientation {
+        upside_down: true,
+        mirrored: false,
+    };
+    assert_eq!(
+        t.project().shot(shot).unwrap().orientation(),
+        Some(upside_down)
+    );
+    assert_eq!(t.app.cameras.orientation(), upside_down);
+    assert_eq!(t.button(&t!("cine-upside-down")).on, Some(true));
+    assert_eq!(t.button(&t!("cine-mirrored")).on, Some(false));
+
+    // The section collapses to its heading and opens again (CT1).
+    t.click(&t!("cine-orientation"));
+    for _ in 0..30 {
+        t.step(vec![]);
+    }
+    assert!(!t.visible(&t!("cine-upside-down")));
+    t.click(&t!("cine-orientation"));
+    for _ in 0..30 {
+        t.step(vec![]);
+    }
+    assert!(t.visible(&t!("cine-upside-down")));
+
+    t.tab(Tab::Animation);
+    t.capture();
+    assert_eq!(
+        t.project().take(t.take).unwrap().orientation(1),
+        upside_down
+    );
+    assert_eq!(t.original(1), gray_jpeg(96, 64));
+
+    let scene = shot.scene;
+    let second = t.edit().add_shot(scene, "Close").unwrap();
+    let take = t.edit().add_take(second).unwrap();
+    t.edit().set_active(Some(take)).unwrap();
+    t.step(vec![]);
+    assert_eq!(
+        t.project().shot(second).unwrap().orientation(),
+        Some(upside_down)
+    );
+    t.reopen();
+    assert_eq!(
+        t.project().take(t.take).unwrap().orientation(1),
+        upside_down
+    );
+}

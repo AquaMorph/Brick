@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use super::worker::{Command, Event, Waker, Worker};
-use super::{Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, Frame, Setting};
+use super::{
+    Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, Frame, Orientation, Setting,
+};
 
 /// How often the connected cameras are listed.
 const DETECT_INTERVAL: Duration = Duration::from_secs(2);
@@ -85,6 +87,9 @@ pub struct Cameras {
     camera_screen: bool,
     /// Whether the lens stabilizer is turned off (C16).
     turn_off_stabilizer: bool,
+    /// How the camera is mounted, which live view and captures are turned
+    /// by (C19).
+    orientation: Orientation,
     /// Whether a picture taken with the stabilizer on has been reported
     /// since the camera was opened or one was taken with it off (C16).
     stabilizer_reported: bool,
@@ -152,6 +157,7 @@ impl Cameras {
             live_view: false,
             camera_screen: false,
             turn_off_stabilizer: true,
+            orientation: Orientation::default(),
             stabilizer_reported: false,
             live_sequence: 0,
             live_frame: None,
@@ -313,6 +319,22 @@ impl Cameras {
         }
     }
 
+    /// How live view and captures are turned (C19).
+    pub fn orientation(&self) -> Orientation {
+        self.orientation
+    }
+
+    /// Turns live view and captures the way the camera is mounted (C19).
+    /// Each capture records the orientation it was turned by.
+    pub fn set_orientation(&mut self, orientation: Orientation) {
+        if self.orientation != orientation {
+            self.orientation = orientation;
+            if let Some(worker) = self.connected_worker() {
+                worker.send(Command::Orientation(orientation));
+            }
+        }
+    }
+
     /// Shows live view black while a capture runs, or as it is (C18, F37).
     pub fn set_black_while_capturing(&mut self, on: bool) {
         self.black_while_capturing = on;
@@ -457,6 +479,7 @@ impl Cameras {
                     // never lights up first.
                     worker.send(Command::CameraScreen(self.camera_screen));
                     worker.send(Command::TurnOffStabilizer(self.turn_off_stabilizer));
+                    worker.send(Command::Orientation(self.orientation));
                     if depth_of_field && self.depth_of_field {
                         worker.send(Command::DepthOfField(true));
                     }
@@ -691,6 +714,7 @@ mod tests {
                 self.stabilizer = self.stabilizers.remove(0);
             }
             Ok(Capture {
+                orientation: Default::default(),
                 full: Original {
                     extension: "jpg".into(),
                     data: vec![1],

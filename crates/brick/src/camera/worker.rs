@@ -5,7 +5,10 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use super::{Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, Result, Setting};
+use super::{
+    Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, HIGH_RES_QUALITY,
+    Orientation, Result, Setting,
+};
 
 /// How long to wait after a failed live view frame before asking again.
 const RETRY_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
@@ -34,6 +37,9 @@ pub enum Command {
     },
     /// Moves the lens's focus (C13).
     Focus(FocusDrive),
+    /// How the camera is mounted, which live view and captures are turned
+    /// by from now on (C19).
+    Orientation(Orientation),
 }
 
 pub enum Event {
@@ -156,6 +162,7 @@ fn run(
     });
 
     let mut live_view = false;
+    let mut orientation = Orientation::default();
     loop {
         // Commands come first so a capture never waits behind live view.
         let command = if live_view {
@@ -222,14 +229,17 @@ fn run(
                 let frame = (preview && live_view)
                     .then(|| {
                         let newest = live.lock().ok().and_then(|slot| slot.frame.clone());
-                        newest.or_else(|| camera.live_view().ok().map(Arc::new))
+                        newest.or_else(|| {
+                            let frame = camera.live_view().ok()?;
+                            Some(Arc::new(turned(frame, orientation)))
+                        })
                     })
                     .flatten();
                 // The preview is made while the camera takes the picture, so
                 // it is ready by the time the picture is (R15).
                 let (result, preview) = thread::scope(|scope| {
                     let preview = frame.map(|frame| scope.spawn(move || make_preview(&frame)));
-                    let result = camera.capture();
+                    let result = camera.capture().and_then(|c| turn_capture(c, orientation));
                     let preview = preview.and_then(|p| p.join().ok().flatten());
                     (result, preview)
                 });
@@ -245,13 +255,41 @@ fn run(
                 lost
             }
             Some(Command::Focus(drive)) => {
+                // The point is on live view as it is shown, turned (C19).
+                let drive = match drive {
+                    FocusDrive::Auto(x, y) => {
+                        let (x, y) = orientation.turn_point((x, y));
+                        FocusDrive::Auto(x, y)
+                    }
+                    other => other,
+                };
                 let result = camera.drive_focus(drive);
                 let lost = disconnected(&result);
                 send(Event::Focused(result));
                 lost
             }
+            Some(Command::Orientation(new)) => {
+                // The newest frame is turned too, so a capture's preview
+                // taken before the next frame arrives is turned the new way.
+                let change = orientation.to(new);
+                orientation = new;
+                if let Ok(mut slot) = live.lock()
+                    && let Some(frame) = slot.frame.take()
+                {
+                    let frame = Arc::try_unwrap(frame).unwrap_or_else(|f| Frame {
+                        width: f.width,
+                        height: f.height,
+                        rgba: f.rgba.clone(),
+                    });
+                    slot.sequence += 1;
+                    slot.frame = Some(Arc::new(turned(frame, change)));
+                    wake();
+                }
+                None
+            }
             None => match camera.live_view() {
                 Ok(frame) => {
+                    let frame = turned(frame, orientation);
                     if let Ok(mut slot) = live.lock() {
                         slot.sequence += 1;
                         slot.frame = Some(Arc::new(frame));
@@ -279,6 +317,20 @@ fn run(
 /// image, so the preview always shows what the animator was looking at.
 fn make_preview(frame: &Frame) -> Option<Vec<u8>> {
     brick_image::encode(frame.width, frame.height, &frame.rgba, 4, PREVIEW_QUALITY)
+}
+
+/// A live view frame turned the way the camera is mounted (C19).
+fn turned(mut frame: Frame, orientation: Orientation) -> Frame {
+    orientation.turn_rgba(frame.width, &mut frame.rgba);
+    frame
+}
+
+/// A capture with its high resolution preview turned the way the camera is
+/// mounted, and the final image kept as the camera made it (C19, P14).
+fn turn_capture(mut capture: Capture, orientation: Orientation) -> Result<Capture> {
+    capture.high_res = orientation.turn_jpeg(capture.high_res, HIGH_RES_QUALITY)?;
+    capture.orientation = orientation;
+    Ok(capture)
 }
 
 fn disconnected<T>(result: &Result<T>) -> Option<Error> {
@@ -537,5 +589,158 @@ mod preview_tests {
             Arc::new(|| {}),
         );
         assert_eq!(captured(&worker), None);
+    }
+}
+
+#[cfg(test)]
+mod orientation_tests {
+    use std::io::Cursor;
+    use std::time::Duration;
+
+    use image::codecs::jpeg::JpegEncoder;
+
+    use super::*;
+
+    /// A picture white on its left half and black on its right.
+    fn half_white() -> Vec<u8> {
+        let rgb = image::RgbImage::from_fn(64, 32, |x, _| {
+            image::Rgb(if x < 32 { [255; 3] } else { [0; 3] })
+        });
+        let mut jpeg = Vec::new();
+        JpegEncoder::new(Cursor::new(&mut jpeg))
+            .encode_image(&rgb)
+            .unwrap();
+        jpeg
+    }
+
+    /// The brightness of a JPEG's top left pixel.
+    fn top_left(jpeg: &[u8]) -> u8 {
+        image::load_from_memory(jpeg).unwrap().to_luma8()[(0, 0)][0]
+    }
+
+    /// A camera whose live view is red on the left and blue on the right,
+    /// that records where it was asked to autofocus.
+    struct Mounted {
+        focused: Arc<Mutex<Vec<(f32, f32)>>>,
+    }
+
+    impl Camera for Mounted {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            std::thread::sleep(Duration::from_millis(5));
+            // Red on its left half and blue on its right.
+            let rgba = (0..16 * 16)
+                .flat_map(|i| {
+                    if i % 16 < 8 {
+                        [255, 0, 0, 255]
+                    } else {
+                        [0, 0, 255, 255]
+                    }
+                })
+                .collect();
+            Ok(Frame {
+                width: 16,
+                height: 16,
+                rgba,
+            })
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Capture::from_jpeg(half_white())
+        }
+
+        fn drives_focus(&self) -> bool {
+            true
+        }
+
+        fn drive_focus(&mut self, drive: FocusDrive) -> Result<()> {
+            if let FocusDrive::Auto(x, y) = drive {
+                self.focused.lock().unwrap().push((x, y));
+            }
+            Ok(())
+        }
+    }
+
+    fn next(worker: &Worker) -> Event {
+        worker.event_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    /// C19: live view, the previews of a capture, and the point autofocus
+    /// aims at are turned the way the camera is mounted, and the final image
+    /// is kept as the camera made it.
+    #[test]
+    fn a_camera_mounted_upside_down_is_turned() {
+        let focused = Arc::new(Mutex::new(Vec::new()));
+        let camera = Mounted {
+            focused: Arc::clone(&focused),
+        };
+        let worker = Worker::spawn(
+            Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
+            Arc::new(|| {}),
+        );
+        assert!(matches!(next(&worker), Event::Opened { .. }));
+        let upside_down = Orientation {
+            upside_down: true,
+            mirrored: false,
+        };
+        worker.send(Command::Orientation(upside_down));
+        worker.send(Command::LiveView(true));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let frame = loop {
+            if let Some((_, frame)) = worker.live_frame(0) {
+                break frame;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(frame.rgba[..4], [0, 0, 255, 255]);
+        assert_eq!(frame.rgba[frame.rgba.len() - 4..], [255, 0, 0, 255]);
+
+        worker.send(Command::Capture { preview: true });
+        let Event::Captured {
+            result: Ok(capture),
+            preview: Some(preview),
+            ..
+        } = next(&worker)
+        else {
+            panic!("no capture");
+        };
+        assert_eq!(capture.orientation, upside_down);
+        assert_eq!(capture.full.data, half_white());
+        assert!(top_left(&capture.high_res) < 64);
+        let preview = image::load_from_memory(&preview).unwrap().to_rgb8();
+        assert!(preview[(0, 0)][2] > 192, "{:?}", preview[(0, 0)]);
+
+        worker.send(Command::Focus(FocusDrive::Auto(0.25, 0.75)));
+        assert!(matches!(next(&worker), Event::Focused(Ok(()))));
+        assert_eq!(*focused.lock().unwrap(), [(0.75, 0.25)]);
+
+        // Mounted the right way up again, nothing is turned.
+        worker.send(Command::Orientation(Orientation::default()));
+        worker.send(Command::Capture { preview: false });
+        let Event::Captured {
+            result: Ok(capture),
+            ..
+        } = next(&worker)
+        else {
+            panic!("no capture");
+        };
+        assert!(capture.orientation.is_upright());
+        assert!(top_left(&capture.high_res) > 192);
     }
 }

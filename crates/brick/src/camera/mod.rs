@@ -351,8 +351,133 @@ pub struct Capture {
     /// The final image exactly as the camera made it, at the resolution the
     /// shot captures at (C10): a RAW file or a JPEG.
     pub full: Original,
-    /// The JPEG of about 2K used to show and play the frame.
+    /// The JPEG of about 2K used to show and play the frame, turned the way
+    /// the camera is mounted (C19).
     pub high_res: Vec<u8>,
+    /// How the camera was mounted for the picture (C19). The previews are
+    /// turned by it; the final image is not.
+    pub orientation: Orientation,
+}
+
+/// How the camera is mounted, which the program undoes so the picture is
+/// seen the right way round (C19). Saved per shot (P12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Orientation {
+    /// The camera is mounted upside down, so its picture is turned half a
+    /// turn.
+    #[serde(default)]
+    pub upside_down: bool,
+    /// The picture is mirrored left to right, as for a camera that films
+    /// the set through a mirror.
+    #[serde(default)]
+    pub mirrored: bool,
+}
+
+impl Orientation {
+    /// Whether the picture is shown as the camera gives it.
+    pub fn is_upright(self) -> bool {
+        self == Self::default()
+    }
+
+    /// Whether the picture is flipped left to right and top to bottom.
+    /// Turning it half a turn is both flips; mirroring it as well undoes
+    /// the first.
+    fn flips(self) -> (bool, bool) {
+        (self.upside_down != self.mirrored, self.upside_down)
+    }
+
+    /// The orientation that, after `self`, gives `other`. Each flip undoes
+    /// itself, so it is the flips the two do not share.
+    pub fn to(self, other: Self) -> Self {
+        Self {
+            upside_down: self.upside_down != other.upside_down,
+            mirrored: self.mirrored != other.mirrored,
+        }
+    }
+
+    /// Turns 8 bit RGBA pixels, `width` to a row, in place.
+    pub fn turn_rgba(self, width: u32, rgba: &mut [u8]) {
+        let (across, down) = self.flips();
+        let (pixels, _) = rgba.as_chunks_mut::<4>();
+        let width = width as usize;
+        if width == 0 {
+            return;
+        }
+        match (across, down) {
+            (false, false) => {}
+            (true, true) => pixels.reverse(),
+            (true, false) => pixels.chunks_exact_mut(width).for_each(<[_]>::reverse),
+            (false, true) => {
+                let rows = pixels.len() / width;
+                for top in 0..rows / 2 {
+                    let (above, below) = pixels.split_at_mut((rows - 1 - top) * width);
+                    above[top * width..(top + 1) * width].swap_with_slice(&mut below[..width]);
+                }
+            }
+        }
+    }
+
+    /// A point from 0 to 1 across and down the turned picture, on the
+    /// picture as the camera gives it. Each flip undoes itself, so it also
+    /// turns a point of the camera's picture.
+    pub fn turn_point(self, (x, y): (f32, f32)) -> (f32, f32) {
+        let (across, down) = self.flips();
+        (
+            if across { 1.0 - x } else { x },
+            if down { 1.0 - y } else { y },
+        )
+    }
+
+    /// The same turn as an Exif orientation, for the image crate.
+    pub fn exif(self) -> image::metadata::Orientation {
+        use image::metadata::Orientation as Exif;
+        match self.flips() {
+            (false, false) => Exif::NoTransforms,
+            (true, true) => Exif::Rotate180,
+            (true, false) => Exif::FlipHorizontal,
+            (false, true) => Exif::FlipVertical,
+        }
+    }
+
+    /// A JPEG turned and encoded again at `quality`, or the JPEG itself
+    /// when nothing is turned. Its pixels are turned as they are stored,
+    /// with no Exif orientation applied, as the program shows them. A
+    /// baseline JPEG is decoded on every core, so a turned capture is still
+    /// ready in time (R15).
+    pub fn turn_jpeg(self, jpeg: Vec<u8>, quality: u8) -> Result<Vec<u8>> {
+        if self.is_upright() {
+            return Ok(jpeg);
+        }
+        let _priority = crate::images::processing_capture();
+        let decoded = match brick_image::decode(&jpeg) {
+            Some(rgba) => rgba,
+            None => {
+                let image = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+                    .map_err(|e| {
+                        Error::Failed(t!("camera-unreadable-capture", error = e.to_string()))
+                    })?
+                    .to_rgba8();
+                brick_image::Rgba {
+                    width: image.width(),
+                    height: image.height(),
+                    pixels: image.into_raw(),
+                }
+            }
+        };
+        let brick_image::Rgba {
+            width,
+            height,
+            mut pixels,
+        } = decoded;
+        self.turn_rgba(width, &mut pixels);
+        let options = brick_image::Options {
+            quality,
+            sampling: brick_image::Sampling::Quarter,
+            restarts: true,
+        };
+        brick_image::encode_with(width, height, &pixels, 4, options)
+            .ok_or_else(|| Error::Failed(t!("camera-turn-failed")))
+    }
 }
 
 /// A file exactly as the camera made it.
@@ -370,7 +495,7 @@ pub const HIGH_RES_EDGE: u32 = 2048;
 /// resolution preview without scaling it down (P14).
 const HIGH_RES_LIMIT: u32 = 2560;
 /// Quality of the high resolution previews the program makes.
-const HIGH_RES_QUALITY: u8 = 90;
+pub const HIGH_RES_QUALITY: u8 = 90;
 /// Quality of the final images the program makes of a webcam's pictures.
 const WEBCAM_QUALITY: u8 = 95;
 
@@ -385,6 +510,7 @@ impl Capture {
                 data: jpeg,
             },
             high_res,
+            orientation: Orientation::default(),
         })
     }
 
@@ -404,6 +530,7 @@ impl Capture {
                 data: raw,
             },
             high_res,
+            orientation: Orientation::default(),
         })
     }
 
@@ -429,6 +556,7 @@ impl Capture {
                 data: jpeg,
             },
             high_res,
+            orientation: Orientation::default(),
         })
     }
 
@@ -455,6 +583,7 @@ impl Capture {
                 data: jpeg,
             },
             high_res,
+            orientation: Orientation::default(),
         })
     }
 }
@@ -728,6 +857,68 @@ mod tests {
         app.extend(thumb);
         data.splice(2..2, app);
         assert!(Capture::from_jpeg(data).is_err());
+    }
+
+    /// C19: each orientation turns the picture as the camera's mount needs,
+    /// and turning it the same way again undoes it.
+    #[test]
+    fn orientations_turn_pixels_and_points() {
+        // A 2 by 2 picture whose pixels are numbered 1 to 4, row by row.
+        let picture: Vec<u8> = (1..=4).flat_map(|n| [n; 4]).collect();
+        let turned = |upside_down, mirrored| {
+            let orientation = Orientation {
+                upside_down,
+                mirrored,
+            };
+            let mut pixels = picture.clone();
+            orientation.turn_rgba(2, &mut pixels);
+            let order: Vec<u8> = pixels.chunks(4).map(|p| p[0]).collect();
+            orientation.turn_rgba(2, &mut pixels);
+            assert_eq!(pixels, picture);
+            (order, orientation.turn_point((0.25, 0.75)))
+        };
+        assert_eq!(turned(false, false), (vec![1, 2, 3, 4], (0.25, 0.75)));
+        assert_eq!(turned(true, false), (vec![4, 3, 2, 1], (0.75, 0.25)));
+        assert_eq!(turned(false, true), (vec![2, 1, 4, 3], (0.75, 0.75)));
+        assert_eq!(turned(true, true), (vec![3, 4, 1, 2], (0.25, 0.25)));
+
+        // A picture with an odd number of rows keeps its middle row.
+        let mut tall: Vec<u8> = (1..=3).flat_map(|n| [n; 4]).collect();
+        let flipped = Orientation {
+            upside_down: true,
+            mirrored: true,
+        };
+        flipped.turn_rgba(1, &mut tall);
+        assert_eq!(tall.chunks(4).map(|p| p[0]).collect::<Vec<_>>(), [3, 2, 1]);
+
+        let mirrored = Orientation {
+            upside_down: false,
+            mirrored: true,
+        };
+        assert_eq!(
+            flipped.to(mirrored),
+            Orientation {
+                upside_down: true,
+                mirrored: false,
+            }
+        );
+        assert!(mirrored.to(mirrored).is_upright());
+    }
+
+    /// C19: a turned JPEG keeps its size, and an upright one is kept as it
+    /// is.
+    #[test]
+    fn jpegs_are_turned() {
+        let picture = jpeg(48, 32);
+        let upright = Orientation::default();
+        assert_eq!(upright.turn_jpeg(picture.clone(), 90).unwrap(), picture);
+        let upside_down = Orientation {
+            upside_down: true,
+            mirrored: false,
+        };
+        let turned = upside_down.turn_jpeg(picture, 90).unwrap();
+        assert_eq!(size(&turned), (48, 32));
+        assert!(upside_down.turn_jpeg(b"not a jpeg".to_vec(), 90).is_err());
     }
 
     #[test]
