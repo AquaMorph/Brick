@@ -1,7 +1,7 @@
 ---
 title: Camera compatibility
 description: Check whether your Canon camera supports remote capture or find out how to use a webcam.
-weight: 10
+weight: 11
 ---
 
 ## Canon cameras

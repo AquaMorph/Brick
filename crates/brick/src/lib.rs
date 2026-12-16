@@ -34,6 +34,7 @@ mod lockup;
 mod logging;
 mod markdown;
 mod media;
+mod moco;
 mod picker;
 mod project;
 mod project_dialog;

@@ -1014,7 +1014,7 @@ pub fn fade_editor(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&
 
 /// A button for each fade offered by name, drawing its curve, the one the
 /// key has filled; a curve of the user's own fills none.
-fn fade_buttons(ui: &mut egui::Ui, fade: &mut Fade) {
+pub fn fade_buttons(ui: &mut egui::Ui, fade: &mut Fade) {
     let count = Fade::NAMED.len() as f32;
     let gap = 3.0;
     let width = ((ui.available_width() - gap * (count - 1.0)) / count).max(28.0);

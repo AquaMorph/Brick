@@ -1,7 +1,7 @@
 ---
 title: Cameras
 description: Canon DSLRs and webcams, and what Brick does to keep every frame consistent.
-weight: 9
+weight: 10
 ---
 
 Brick captures from Canon DSLRs and from webcams on Linux, macOS, and Windows. Only one camera is active at a time: pick it from the list of cameras Brick finds. Brick reconnects to the camera you last used whenever it's there, and notices cameras being plugged in and unplugged without losing a frame.

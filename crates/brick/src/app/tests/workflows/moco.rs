@@ -1,0 +1,193 @@
+//! The camera follows the MOCO tab's keys: on the MOCO tab at its playhead,
+//! and on the Animation tab on each frame captured (MC5, MC8).
+use super::*;
+use camera::{CameraInfo, Frame};
+use std::sync::Mutex;
+
+const FOCUSING: &str = "focusing";
+
+/// A webcam whose focus is set as a share of its range (CT1), recording
+/// where its focus was at each capture.
+#[derive(Default, Clone)]
+struct Lens {
+    captured: Arc<Mutex<Vec<String>>>,
+}
+
+impl camera::Backend for Lens {
+    fn detect(&mut self) -> Vec<CameraInfo> {
+        vec![CameraInfo {
+            id: FOCUSING.into(),
+            name: "Focusing".into(),
+        }]
+    }
+
+    fn open(&mut self, _: &str) -> camera::Result<Box<dyn Camera>> {
+        Ok(Box::new(Focusing {
+            lens: self.clone(),
+            focus: "50%".into(),
+        }))
+    }
+}
+
+struct Focusing {
+    lens: Lens,
+    focus: String,
+}
+
+impl Camera for Focusing {
+    fn controls(&self) -> Vec<Control> {
+        let choices: Vec<String> = (0..=20).map(|i| format!("{}%", i * 5)).collect();
+        vec![Control {
+            setting: Setting::Focus,
+            choices,
+            default: None,
+        }]
+    }
+
+    fn settings(&self) -> CameraSettings {
+        settings(&[(Setting::Focus, &self.focus)])
+    }
+
+    fn set(&mut self, setting: Setting, value: &str) -> camera::Result<()> {
+        if setting == Setting::Focus {
+            self.focus = value.to_owned();
+        }
+        Ok(())
+    }
+
+    fn set_live_view(&mut self, _: bool) -> camera::Result<()> {
+        Ok(())
+    }
+
+    fn live_view(&mut self) -> camera::Result<Frame> {
+        Still.live_view()
+    }
+
+    fn capture(&mut self) -> camera::Result<Capture> {
+        self.lens.captured.lock().unwrap().push(self.focus.clone());
+        Still.capture()
+    }
+}
+
+/// The focus axis, given `settle` seconds to get into position, and a
+/// focus pull from nearest on frame 1 to farthest on frame 3.
+fn pull(t: &mut TestApp, settle: f32) -> u32 {
+    let shot = t.take.shot_id();
+    let axis = t
+        .edit()
+        .add_axis(project::Axis {
+            settle,
+            ..project::Axis::new(project::AxisKind::Focus, "Focus".into())
+        })
+        .unwrap();
+    let mut moco = project::ShotMoco::default();
+    for (frame, value) in [(1, 0.0), (3, 100.0)] {
+        moco.set_key(
+            axis,
+            project::MocoKey {
+                frame,
+                value,
+                fade: project::Fade::Linear,
+            },
+        );
+    }
+    t.edit().set_moco(shot, moco).unwrap();
+    axis
+}
+
+fn focus(t: &TestApp) -> Option<&str> {
+    t.app.cameras.settings().get(Setting::Focus)
+}
+
+fn connected() -> (TestApp, Lens) {
+    let lens = Lens::default();
+    let mut t = TestApp::with_camera(FOCUSING, Box::new(lens.clone()));
+    t.until("camera open", |a| a.cameras.is_connected());
+    (t, lens)
+}
+
+/// MC8: each frame is captured at its keyed focus, once the rig has had
+/// its time to settle there.
+#[test]
+fn frames_are_captured_once_the_rig_is_in_position() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 0.3);
+    t.step(vec![]);
+    // Live view goes to the next frame's focus before it is captured.
+    assert_eq!(focus(&t), Some("0%"));
+    t.capture();
+    // The next frame waits for the rig to settle at its focus.
+    let started = Instant::now();
+    t.capture();
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    t.capture();
+    t.capture();
+    t.ok();
+    assert_eq!(
+        *lens.captured.lock().unwrap(),
+        ["0%", "50%", "100%", "100%"]
+    );
+}
+
+/// MC1, MC2: the timeline is empty until an axis is added, and the camera
+/// is left as it is without one.
+#[test]
+fn nothing_is_on_the_timeline_until_an_axis_is_added() {
+    let (mut t, lens) = connected();
+    t.tab(Tab::Moco);
+    assert!(t.visible("Add Axis"));
+    assert!(t.project().axes().is_empty());
+    t.click("Add Axis");
+    t.click("Focus");
+    assert_eq!(t.project().axes().len(), 1);
+    assert_eq!(t.project().axes()[0].kind, project::AxisKind::Focus);
+    // Capturing with no keys leaves the focus where it is.
+    t.tab(Tab::Animation);
+    t.capture();
+    t.ok();
+    assert_eq!(*lens.captured.lock().unwrap(), ["50%"]);
+}
+
+/// MC5: moving the playhead never moves the rig; Move Rig Here does, and
+/// the tab says once it is in position. The focus it sets is never saved
+/// as the shot's (CT7).
+#[test]
+fn the_rig_moves_only_when_asked() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.2);
+    t.tab(Tab::Moco);
+    t.press(Key::End);
+    t.step(vec![]);
+    assert_eq!(focus(&t), Some("50%"), "the playhead alone moves nothing");
+    t.click("Move Rig Here");
+    assert_eq!(focus(&t), Some("100%"));
+    assert!(
+        !t.app.rig.settled(&t.app.cameras),
+        "it takes time to settle"
+    );
+    t.until("rig in position", |a| a.rig.settled(&a.cameras));
+    assert_eq!(t.app.rig.frame(), Some(3));
+    let shot = t.project().shot(t.take.shot_id()).unwrap();
+    assert_ne!(shot.camera().get(Setting::Focus), Some("100%"));
+    t.ok();
+}
+
+/// MC6: a preview sends the rig to each frame in turn, waits for it to
+/// settle there, keeps a frame of live view, and then plays them.
+#[test]
+fn a_preview_waits_for_the_rig_at_every_frame() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.1);
+    t.tab(Tab::Moco);
+    let started = Instant::now();
+    t.click("Preview Move");
+    t.until("preview taken", |a| {
+        a.moco.preview_progress() == Some((3, 3))
+    });
+    // Three frames, each waiting for the rig to settle: at least the two
+    // moves after the first.
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert_eq!(focus(&t), Some("100%"));
+    assert!(t.visible("Stop") || t.visible("Play"));
+    t.ok();
+}

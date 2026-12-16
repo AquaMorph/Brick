@@ -8,7 +8,7 @@ use super::*;
 pub(super) const LANE_PADDING: f32 = 9.0;
 
 /// Half the side of a key's mark on its lane.
-pub(super) const KEY_SIZE: f32 = 6.0;
+pub(crate) const KEY_SIZE: f32 = 6.0;
 
 /// The selected keys dragged along their lanes to other frames, and up or
 /// down to other intensities, together (LT7, LT14).
@@ -861,7 +861,7 @@ impl LightingTab {
 /// timing curves are marked: a square holding, a diamond going at an even
 /// pace, a circle easing, and an hourglass on a curve of the user's own
 /// (LT5). The key whose details show is ringed.
-pub(super) fn paint_key(
+pub(crate) fn paint_key(
     painter: &egui::Painter,
     center: Pos2,
     fade: Fade,

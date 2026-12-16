@@ -1,7 +1,7 @@
 ---
 title: Animation tab
 description: Capture, play back, and refine the motion with onion skins, the X-sheet, and drawings.
-weight: 7
+weight: 8
 ---
 
 The Animation tab is where the animating happens. Live view is in the middle, the transport bar below it, and the timeline of the take's frames at the bottom. The X-sheet, the drawing panel, or the reference video can sit beside the viewer.

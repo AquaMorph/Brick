@@ -398,6 +398,18 @@ impl Cameras {
         self.live_frame.as_ref()
     }
 
+    /// Counts the live view frames taken in by [`Cameras::live_texture`],
+    /// so a frame shown after a moment can be told from one before it.
+    pub fn live_sequence(&self) -> u64 {
+        self.live_sequence
+    }
+
+    /// Whether the camera has yet to answer the change [`Cameras::set`]
+    /// asked for as `request`.
+    pub fn is_set_pending(&self, request: u64) -> bool {
+        self.pending_sets.contains(&request)
+    }
+
     fn connected_worker(&self) -> Option<&Worker> {
         if self.is_connected() {
             self.worker.as_ref()

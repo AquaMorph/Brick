@@ -192,6 +192,8 @@ impl BrickApp {
         self.audio = AudioTab::default();
         self.lighting = LightingTab::default();
         self.lights.forget();
+        self.moco = MocoTab::default();
+        self.rig.forget();
         self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
@@ -216,6 +218,8 @@ impl BrickApp {
         self.audio = AudioTab::default();
         self.lighting = LightingTab::default();
         self.lights.forget();
+        self.moco = MocoTab::default();
+        self.rig.forget();
         self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();

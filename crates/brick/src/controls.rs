@@ -65,6 +65,9 @@ pub enum Icon {
     Clapperboard,
     /// A camera body with a lens, for the Cinematography tab (W4).
     Camera,
+    /// A robot arm holding a camera, riding a rail on its legs, for the
+    /// MOCO tab (W11) and moving its rig (MC5).
+    MocoRig,
     /// A ball landing on the ground at the end of a dashed bounce, for the
     /// Animation tab (W5).
     BouncingBall,
@@ -337,6 +340,41 @@ impl Icon {
                 let hump = hump.iter().map(|&(x, y)| p(x, y)).collect();
                 painter.add(Shape::convex_polygon(hump, color, Stroke::NONE));
                 painter.circle_stroke(p(0.0, 0.08), side * 0.15, outline);
+            }
+            Icon::MocoRig => {
+                // Drawn on a grid of sixteenths, as it was designed.
+                let q = |x: f32, y: f32| p(x / 16.0 - 0.5, y / 16.0 - 0.5);
+                let width = |sixteenths: f32| side * sixteenths / 16.0;
+                let line = |from: (f32, f32), to: (f32, f32), sixteenths: f32| {
+                    painter.line_segment(
+                        [q(from.0, from.1), q(to.0, to.1)],
+                        Stroke::new(width(sixteenths), color),
+                    );
+                };
+                let block = |left: f32, top: f32, right: f32, bottom: f32| {
+                    painter.rect_filled(
+                        Rect::from_min_max(q(left, top), q(right, bottom)),
+                        0.0,
+                        color,
+                    );
+                };
+                // The rail on its legs.
+                line((0.32, 13.2), (15.68, 13.2), 1.8);
+                for x in [1.6, 14.4] {
+                    line((x, 13.2), (x, 15.6), 1.4);
+                }
+                // The carriage, and the arm's two links between its joints.
+                block(2.4, 10.6, 7.6, 12.4);
+                painter.circle_filled(q(5.0, 10.0), width(1.3), color);
+                line((5.0, 10.0), (7.8, 4.8), 1.9);
+                painter.circle_filled(q(7.8, 4.8), width(1.4), color);
+                line((7.8, 4.8), (10.6, 6.0), 1.9);
+                // The camera, solid around its lens, which is left open so
+                // it shows on any background.
+                block(10.2, 4.0, 15.6, 4.9);
+                block(10.2, 6.9, 15.6, 7.8);
+                block(10.2, 4.9, 11.9, 6.9);
+                block(13.9, 4.9, 15.6, 6.9);
             }
             Icon::BouncingBall => {
                 let thin = Stroke::new(stroke.width * 0.6, color);

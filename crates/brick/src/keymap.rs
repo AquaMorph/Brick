@@ -29,6 +29,8 @@ pub enum Group {
     Lighting,
     /// The Cinematography tab (CT15).
     Cinematography,
+    /// The MOCO tab (MC4, MC6, MC7).
+    Moco,
     /// The Animation tab (K2).
     Animation,
     /// The Export tab's preview (EX11).
@@ -36,12 +38,13 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 8] = [
         Group::File,
         Group::Window,
         Group::Audio,
         Group::Lighting,
         Group::Cinematography,
+        Group::Moco,
         Group::Animation,
         Group::Export,
     ];
@@ -53,6 +56,7 @@ impl Group {
             Group::Audio => t!("shortcuts-audio"),
             Group::Lighting => t!("shortcuts-lighting"),
             Group::Cinematography => t!("shortcuts-cinematography"),
+            Group::Moco => t!("shortcuts-moco"),
             Group::Animation => t!("shortcuts-animation"),
             Group::Export => t!("shortcuts-export"),
         }
@@ -66,6 +70,7 @@ impl Group {
             Group::Audio => t!("shortcuts-audio-scope"),
             Group::Lighting => t!("shortcuts-lighting-scope"),
             Group::Cinematography => t!("shortcuts-cinematography-scope"),
+            Group::Moco => t!("shortcuts-moco-scope"),
             Group::Animation => t!("shortcuts-animation-scope"),
             Group::Export => t!("shortcuts-export-scope"),
         }
@@ -138,6 +143,25 @@ pub enum Command {
     /// any light's without one selected (LT13).
     LightingPreviousKey,
     LightingNextKey,
+    /// Play or stop the keys on the MOCO tab (MC6).
+    PlayMoco,
+    /// Move the MOCO tab's playhead to the first frame, a frame back, a
+    /// frame on, or the end of the shot (MC6).
+    MocoFirst,
+    MocoPrevious,
+    MocoNext,
+    MocoLast,
+    /// Undo or redo a change to the shot's MOCO keys (MC7).
+    MocoUndo,
+    MocoRedo,
+    /// Add a focus key at the playhead (MC4).
+    MocoAddKey,
+    /// Remove the selected key, or deselect it (MC4).
+    MocoRemove,
+    MocoDeselect,
+    /// Move the playhead to the previous or next key (MC6).
+    MocoPreviousKey,
+    MocoNextKey,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
     Capture,
@@ -183,7 +207,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 74] = [
+    pub const ALL: [Command; 87] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -194,6 +218,7 @@ impl Command {
         Command::Tab(Tab::Audio),
         Command::Tab(Tab::Lighting),
         Command::Tab(Tab::Cinematography),
+        Command::Tab(Tab::Moco),
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
         Command::PlayAudio,
@@ -222,6 +247,18 @@ impl Command {
         Command::LightingSelectAll,
         Command::LightingPreviousKey,
         Command::LightingNextKey,
+        Command::PlayMoco,
+        Command::MocoFirst,
+        Command::MocoPrevious,
+        Command::MocoNext,
+        Command::MocoLast,
+        Command::MocoUndo,
+        Command::MocoRedo,
+        Command::MocoAddKey,
+        Command::MocoRemove,
+        Command::MocoDeselect,
+        Command::MocoPreviousKey,
+        Command::MocoNextKey,
         Command::CaptureTestShot,
         Command::Capture,
         Command::CaptureFrames(2),
@@ -295,6 +332,18 @@ impl Command {
             | Command::LightingSelectAll
             | Command::LightingPreviousKey
             | Command::LightingNextKey => Group::Lighting,
+            Command::PlayMoco
+            | Command::MocoFirst
+            | Command::MocoPrevious
+            | Command::MocoNext
+            | Command::MocoLast
+            | Command::MocoUndo
+            | Command::MocoRedo
+            | Command::MocoAddKey
+            | Command::MocoRemove
+            | Command::MocoDeselect
+            | Command::MocoPreviousKey
+            | Command::MocoNextKey => Group::Moco,
             Command::CaptureTestShot => Group::Cinematography,
             Command::ExportPlay
             | Command::ExportFirst
@@ -342,6 +391,18 @@ impl Command {
             Command::LightingSelectAll => t!("shortcut-lighting-select-all"),
             Command::LightingPreviousKey => t!("shortcut-lighting-previous-key"),
             Command::LightingNextKey => t!("shortcut-lighting-next-key"),
+            Command::PlayMoco => t!("shortcut-play-moco"),
+            Command::MocoFirst => t!("shortcut-first-frame"),
+            Command::MocoPrevious => t!("shortcut-previous-frame"),
+            Command::MocoNext => t!("shortcut-next-frame"),
+            Command::MocoLast => t!("shortcut-lighting-last"),
+            Command::MocoUndo => t!("shortcut-undo"),
+            Command::MocoRedo => t!("shortcut-redo"),
+            Command::MocoAddKey => t!("shortcut-moco-add-key"),
+            Command::MocoRemove => t!("shortcut-moco-remove"),
+            Command::MocoDeselect => t!("shortcut-moco-deselect"),
+            Command::MocoPreviousKey => t!("shortcut-lighting-previous-key"),
+            Command::MocoNextKey => t!("shortcut-lighting-next-key"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::CaptureFrames(count) => t!("shortcut-capture-frames", count = count),
@@ -387,6 +448,7 @@ impl Command {
             Command::Tab(Tab::Audio) => "tab-audio",
             Command::Tab(Tab::Lighting) => "tab-lighting",
             Command::Tab(Tab::Cinematography) => "tab-cinematography",
+            Command::Tab(Tab::Moco) => "tab-moco",
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
             Command::PlayAudio => "play-audio",
@@ -415,6 +477,18 @@ impl Command {
             Command::LightingSelectAll => "lighting-select-all",
             Command::LightingPreviousKey => "lighting-previous-key",
             Command::LightingNextKey => "lighting-next-key",
+            Command::PlayMoco => "play-moco",
+            Command::MocoFirst => "moco-first-frame",
+            Command::MocoPrevious => "moco-previous-frame",
+            Command::MocoNext => "moco-next-frame",
+            Command::MocoLast => "moco-end",
+            Command::MocoUndo => "moco-undo",
+            Command::MocoRedo => "moco-redo",
+            Command::MocoAddKey => "moco-add-key",
+            Command::MocoRemove => "moco-remove-key",
+            Command::MocoDeselect => "moco-deselect",
+            Command::MocoPreviousKey => "moco-previous-key",
+            Command::MocoNextKey => "moco-next-key",
             Command::CaptureTestShot => "capture-test-shot",
             Command::Capture => "capture",
             Command::CaptureFrames(count) => match count {
@@ -472,6 +546,10 @@ impl Command {
                 | Command::LightingLater
                 | Command::LightingPreviousKey
                 | Command::LightingNextKey
+                | Command::MocoPrevious
+                | Command::MocoNext
+                | Command::MocoPreviousKey
+                | Command::MocoNextKey
                 | Command::ExportPrevious
                 | Command::ExportNext
         )
@@ -495,8 +573,9 @@ impl Command {
                     Tab::Audio => Key::Num2,
                     Tab::Lighting => Key::Num3,
                     Tab::Cinematography => Key::Num4,
-                    Tab::Animation => Key::Num5,
-                    Tab::Export => Key::Num6,
+                    Tab::Moco => Key::Num5,
+                    Tab::Animation => Key::Num6,
+                    Tab::Export => Key::Num7,
                 };
                 vec![command(digit).with_shift()]
             }
@@ -522,42 +601,58 @@ impl Command {
             Command::PlayStop
             | Command::PlayAudio
             | Command::PlayLighting
+            | Command::PlayMoco
             | Command::ExportPlay => vec![key(Key::Space)],
             Command::Previous
             | Command::AudioPrevious
             | Command::LightingPrevious
+            | Command::MocoPrevious
             | Command::ExportPrevious => vec![key(Key::ArrowLeft)],
-            Command::Next | Command::AudioNext | Command::LightingNext | Command::ExportNext => {
-                vec![key(Key::ArrowRight)]
-            }
+            Command::Next
+            | Command::AudioNext
+            | Command::LightingNext
+            | Command::MocoNext
+            | Command::ExportNext => vec![key(Key::ArrowRight)],
             Command::First
             | Command::AudioFirst
             | Command::LightingFirst
+            | Command::MocoFirst
             | Command::ExportFirst => {
                 vec![key(Key::Home)]
             }
-            Command::Last | Command::AudioLast | Command::LightingLast | Command::ExportLast => {
-                vec![key(Key::End)]
-            }
+            Command::Last
+            | Command::AudioLast
+            | Command::LightingLast
+            | Command::MocoLast
+            | Command::ExportLast => vec![key(Key::End)],
             Command::Live => vec![key(Key::Escape)],
             // The key labeled delete on a Mac keyboard is Backspace, which
             // on the Animation tab removes the previous frame instead.
-            Command::AudioRemove | Command::LightingRemove if cfg!(target_os = "macos") => {
+            Command::AudioRemove | Command::LightingRemove | Command::MocoRemove
+                if cfg!(target_os = "macos") =>
+            {
                 vec![key(Key::Delete), key(Key::Backspace)]
             }
-            Command::Remove | Command::AudioRemove | Command::LightingRemove => {
-                vec![key(Key::Delete)]
-            }
+            Command::Remove
+            | Command::AudioRemove
+            | Command::LightingRemove
+            | Command::MocoRemove => vec![key(Key::Delete)],
             Command::RemovePrevious => vec![key(Key::Backspace)],
             Command::AudioEarlier | Command::LightingEarlier => {
                 vec![key(Key::ArrowLeft).with_alt()]
             }
             Command::AudioLater | Command::LightingLater => vec![key(Key::ArrowRight).with_alt()],
-            Command::AudioDeselect | Command::LightingDeselect => vec![key(Key::Escape)],
-            Command::LightingAddKey => vec![key(Key::K)],
+            Command::AudioDeselect | Command::LightingDeselect | Command::MocoDeselect => {
+                vec![key(Key::Escape)]
+            }
+            Command::LightingAddKey | Command::MocoAddKey => vec![key(Key::K)],
             Command::LightingSelectAll => vec![command(Key::A)],
-            Command::LightingPreviousKey => vec![key(Key::ArrowLeft).with_shift()],
-            Command::LightingNextKey => vec![key(Key::ArrowRight).with_shift()],
+            Command::LightingPreviousKey | Command::MocoPreviousKey => {
+                vec![key(Key::ArrowLeft).with_shift()]
+            }
+            Command::LightingNextKey | Command::MocoNextKey => {
+                vec![key(Key::ArrowRight).with_shift()]
+            }
             Command::Overlay => vec![key(Key::O)],
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
@@ -567,8 +662,10 @@ impl Command {
             Command::Reference => vec![key(Key::V)],
             Command::Drawing => vec![key(Key::D)],
             Command::Mute => vec![key(Key::M)],
-            Command::Undo | Command::AudioUndo | Command::LightingUndo => vec![command(Key::Z)],
-            Command::Redo | Command::AudioRedo | Command::LightingRedo => {
+            Command::Undo | Command::AudioUndo | Command::LightingUndo | Command::MocoUndo => {
+                vec![command(Key::Z)]
+            }
+            Command::Redo | Command::AudioRedo | Command::LightingRedo | Command::MocoRedo => {
                 vec![command(Key::Z).with_shift()]
             }
         }
@@ -1107,7 +1204,20 @@ mod tests {
         );
         assert_eq!(
             find(Shortcut::key(Key::Num5).with_command().with_shift()),
+            Some(Command::Tab(Tab::Moco))
+        );
+        assert_eq!(
+            find(Shortcut::key(Key::Num6).with_command().with_shift()),
             Some(Command::Tab(Tab::Animation))
+        );
+        // The MOCO tab plays, steps, and keys as the Lighting tab does (MC4,
+        // MC6).
+        let moco = |shortcut| keymap.find(shortcut, |c| c.group() == Group::Moco);
+        assert_eq!(moco(Shortcut::key(Key::Space)), Some(Command::PlayMoco));
+        assert_eq!(moco(Shortcut::key(Key::K)), Some(Command::MocoAddKey));
+        assert_eq!(
+            moco(Shortcut::key(Key::ArrowRight).with_shift()),
+            Some(Command::MocoNextKey)
         );
         // The Lighting tab plays, steps, and keys as the Audio tab does
         // (LT7, LT9).
@@ -1278,7 +1388,7 @@ mod tests {
         keymap
             .add(Command::PlayStop, Shortcut::key(Key::K))
             .unwrap();
-        let mut alt = Shortcut::key(Key::Num6).with_command();
+        let mut alt = Shortcut::key(Key::Num7).with_command();
         alt.alt = true;
         keymap.add(Command::Tab(Tab::Export), alt).unwrap();
 
@@ -1286,7 +1396,7 @@ mod tests {
         assert_eq!(config.len(), 3, "only changed commands are saved");
         assert_eq!(config["play-stop"], ["Space", "K"]);
         assert_eq!(config["loop"], Vec::<String>::new());
-        assert_eq!(config["tab-export"], ["Command+Shift+6", "Command+Alt+6"]);
+        assert_eq!(config["tab-export"], ["Command+Shift+7", "Command+Alt+7"]);
         assert_eq!(Keymap::from_config(&config), keymap);
     }
 

@@ -105,6 +105,7 @@ pub fn run(out: &Path, work: &Path) -> Result<(), String> {
     session.audio(&film)?;
     session.lighting(&film)?;
     session.cinematography(&film)?;
+    session.moco(&film)?;
     session.animation(&film)?;
     session.export(&film)?;
     session.dialogs()?;
@@ -392,6 +393,55 @@ impl Session {
             !app.cameras.is_capturing() && app.pending.capture.is_none()
         })?;
         self.shoot("cinematography")
+    }
+
+    /// The MOCO tab with the rig's focus axis keyed for a focus pull on
+    /// the monorail shot, filmed with the webcam, whose focus is set
+    /// digitally (MC2, MC3).
+    fn moco(&mut self, film: &Film) -> Result<(), String> {
+        self.open(film)?;
+        let e = |e: project::Error| e.to_string();
+        let project = self.app.project.as_mut().ok_or("no project is open")?;
+        let previous = project.active();
+        let shot = project
+            .scenes()
+            .iter()
+            .enumerate()
+            .find_map(|(scene, s)| {
+                let index = s
+                    .shots()
+                    .iter()
+                    .position(|shot| shot.name() == "Monorail")?;
+                Some(ShotId { scene, shot: index })
+            })
+            .ok_or("the monorail shot is missing")?;
+        let axis = project
+            .add_axis(project::Axis::new(project::AxisKind::Focus, "Focus".into()))
+            .map_err(e)?;
+        let mut moco = project::ShotMoco::default();
+        for (frame, value, fade) in [
+            (1, 15.0, project::Fade::Hold),
+            (3, 15.0, project::Fade::Smooth),
+            (10, 80.0, project::Fade::SlowIn),
+            (16, 55.0, project::Fade::Smooth),
+        ] {
+            moco.set_key(axis, project::MocoKey { frame, value, fade });
+        }
+        project.set_moco(shot, moco).map_err(e)?;
+        project.set_active(Some(shot.take(1))).map_err(e)?;
+        self.use_camera("simulated-moon-base");
+        self.app.show_tab(Tab::Moco);
+        self.live_view()?;
+        self.run_for(SETTLE);
+        // The key the focus eases into, with its details.
+        self.press_with(Key::ArrowRight, Modifiers::SHIFT);
+        self.press_with(Key::ArrowRight, Modifiers::SHIFT);
+        self.shoot("moco")?;
+
+        self.use_camera("simulated");
+        let project = self.app.project.as_mut().ok_or("no project is open")?;
+        project.set_active(previous).map_err(e)?;
+        Ok(())
     }
 
     /// The Animation tab, plain, with onion skins and the X-sheet, and with

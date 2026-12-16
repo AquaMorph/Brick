@@ -1,7 +1,7 @@
 ---
 title: Settings
 description: Brick's own settings, the View menu's themes and sizes, and Project Settings.
-weight: 11
+weight: 12
 ---
 
 **Settings** ({{< kbd "Ctrl+," >}}, or {{< kbd "Cmd+," >}} in the Brick menu on macOS) holds the settings that belong to Brick rather than to a project. They're saved when you choose **Save**.
