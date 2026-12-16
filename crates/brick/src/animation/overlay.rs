@@ -231,6 +231,7 @@ impl AnimationTab {
         if let Some(countdown) = &self.countdown {
             countdown.paint(painter, frame);
         }
+        self.paint_rig(painter, frame);
 
         // Live view is told apart by its border (U6), so the tag only
         // shows what the view compares against and what the next capture

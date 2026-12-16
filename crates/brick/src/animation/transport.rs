@@ -248,6 +248,11 @@ impl AnimationTab {
                 taken = series.taken,
                 total = series.total
             )
+        } else if let Some(rig) = self.rig.filter(|rig| rig.holding) {
+            t!(
+                "anim-capture-waiting-rig",
+                seconds = format!("{:.1}", rig.left.as_secs_f32())
+            )
         } else if cameras.is_capturing() {
             t!("anim-capturing")
         } else {

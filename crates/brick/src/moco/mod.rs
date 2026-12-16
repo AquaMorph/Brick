@@ -25,7 +25,7 @@ mod lane;
 mod preview;
 mod rig;
 
-pub use rig::Rig;
+pub use rig::{Rig, Status as RigStatus};
 
 use lane::Drag;
 use preview::Preview;
