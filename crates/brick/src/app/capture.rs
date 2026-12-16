@@ -8,11 +8,14 @@ pub(super) enum CaptureTarget {
     /// A test shot of a shot (CT5).
     Test(ShotKey),
     Flicker,
-    /// A frame inserted into a take at a timeline position (AT13).
+    /// A frame inserted into a take at a timeline position (AT13), in place
+    /// of the frame with image `replace` and its holds just after it, when
+    /// there is one (AT47).
     Frame {
         shot: ShotKey,
         take: u32,
         at: usize,
+        replace: Option<u32>,
     },
 }
 
@@ -104,6 +107,8 @@ pub(super) struct HeldCapture {
     pub(super) shot: ShotKey,
     pub(super) take: u32,
     pub(super) at: usize,
+    /// The image of the frame it replaces, if it does (AT47).
+    pub(super) replace: Option<u32>,
     pub(super) since: Instant,
 }
 
@@ -159,7 +164,7 @@ impl BrickApp {
 
     pub(super) fn animation_action(&mut self, action: animation::Action) {
         match action {
-            animation::Action::Capture { at } => {
+            animation::Action::Capture { at, replace } => {
                 let Some(project) = &self.project else {
                     return;
                 };
@@ -175,6 +180,7 @@ impl BrickApp {
                         shot,
                         take: take.take,
                         at,
+                        replace,
                         since: Instant::now(),
                     });
                 }
@@ -267,6 +273,7 @@ impl BrickApp {
                 shot: held.shot,
                 take: held.take,
                 at: held.at,
+                replace: held.replace,
             });
             self.sound_effects.play(Effect::CaptureStart);
         } else if !self.cameras.is_connected() {
@@ -335,13 +342,19 @@ impl BrickApp {
                     self.save_test_shot(key, capture, *settings);
                 }
                 Some(Answer::Capture {
-                    target: CaptureTarget::Frame { shot, take, at },
+                    target:
+                        CaptureTarget::Frame {
+                            shot,
+                            take,
+                            at,
+                            replace,
+                        },
                     capture,
                     preview,
                     ..
                 }) => {
                     self.sound_effects.play(Effect::CaptureDone);
-                    self.save_frame(shot, take, at, capture, preview);
+                    self.save_frame(shot, take, at, capture, preview, replace);
                 }
                 Some(Answer::StabilizerOn) => {
                     let warning = t!("warning-stabilizer-on");
@@ -388,6 +401,7 @@ impl BrickApp {
         at: usize,
         capture: Capture,
         preview: Option<Vec<u8>>,
+        replace: Option<u32>,
     ) {
         let target = self.project.as_mut().and_then(|p| {
             let id = p.find_shot(shot)?.take(take);
@@ -398,9 +412,15 @@ impl BrickApp {
             self.errors.push(t!("error-frame-orphaned"));
             return;
         };
-        if let Err(e) = project.add_frame(id, at, capture, preview) {
-            self.errors
-                .push(t!("error-save-frame", error = e.to_string()));
+        match project.add_frame(id, at, capture, preview) {
+            // Frames are written in turn, so each is matched with what it
+            // replaces once written (AT47).
+            Ok(()) => self.frame_replaces.push_back(replace),
+            Err(e) => {
+                self.errors
+                    .push(t!("error-save-frame", error = e.to_string()));
+                self.animation.stop_series();
+            }
         }
     }
 
@@ -431,18 +451,37 @@ impl BrickApp {
                     if let Some(held) = &mut self.held_capture {
                         advance(held.shot, held.take, &mut held.at);
                     }
-                    if let Some(CaptureTarget::Frame { shot, take, at }) = &mut self.pending.capture
+                    if let Some(CaptureTarget::Frame { shot, take, at, .. }) =
+                        &mut self.pending.capture
                     {
                         advance(*shot, *take, at);
                     }
+                    let replace = self.frame_replaces.pop_front().flatten();
                     if let Some(id) = project.find_shot(shot).map(|s| s.take(take)) {
-                        self.animation
-                            .captured(project, id, at, number, previous, version);
+                        match replace {
+                            Some(old) => self.animation.replaced(
+                                project,
+                                id,
+                                at,
+                                number,
+                                old,
+                                previous,
+                                version,
+                                &mut self.errors,
+                            ),
+                            None => self
+                                .animation
+                                .captured(project, id, at, number, previous, version),
+                        }
                     }
                 }
-                project::Saved::FrameFailed(e) => self
-                    .errors
-                    .push(t!("error-save-frame", error = e.to_string())),
+                project::Saved::FrameFailed(e) => {
+                    self.frame_replaces.pop_front();
+                    self.errors
+                        .push(t!("error-save-frame", error = e.to_string()));
+                    // A frame being replaced can be captured again (AT47).
+                    self.animation.stop_series();
+                }
                 project::Saved::Test { shot, number } => {
                     if self.applied_shot == Some(shot) {
                         self.cinematography.show_test(number);

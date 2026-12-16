@@ -354,6 +354,7 @@ enum MenuChoice {
     Hold(usize),
     Remove(usize),
     CaptureAfter(usize),
+    Replace(usize),
 }
 
 pub(super) fn timeline_frame() -> egui::Frame {
@@ -585,6 +586,17 @@ impl AnimationTab {
                     self.move_frame(project, take, index, gap, errors);
                 }
                 if ui
+                    .add(ToolButton::text(t!("anim-replace")))
+                    .on_hover_text(keymap::hint(
+                        ui.ctx(),
+                        Command::Replace,
+                        t!("anim-replace-hint"),
+                    ))
+                    .clicked()
+                {
+                    self.start_replace(project, take, index);
+                }
+                if ui
                     .add(ToolButton::text(t!("anim-remove")))
                     .on_hover_text(keymap::hint(
                         ui.ctx(),
@@ -625,7 +637,23 @@ impl AnimationTab {
                         *wave_shown = !*wave_shown;
                     }
                 }
-                if self.capture_at.is_some() {
+                if let Some(frame) = self.replacing_frame() {
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.add_space(10.0);
+                    let taken = self.replacing.is_some_and(|r| r.taken);
+                    if ui
+                        .add_enabled(!taken, ToolButton::text(t!("anim-replace-cancel")))
+                        .on_hover_text(t!("anim-replace-cancel-hint"))
+                        .clicked()
+                    {
+                        self.cancel_replace();
+                    }
+                    ui.label(
+                        RichText::new(t!("anim-replacing", frame = frame))
+                            .color(theme::brick_hover()),
+                    );
+                } else if self.capture_at.is_some() {
                     ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(10.0);
@@ -871,6 +899,9 @@ impl AnimationTab {
                                 if ui.button(t!("anim-capture-after")).clicked() {
                                     menu = Some(MenuChoice::CaptureAfter(gap));
                                 }
+                                if ui.button(t!("anim-replace-frame")).clicked() {
+                                    menu = Some(MenuChoice::Replace(gap));
+                                }
                                 ui.separator();
                                 if ui.button(t!("anim-remove-frame")).clicked() {
                                     menu = Some(MenuChoice::Remove(gap));
@@ -974,7 +1005,9 @@ impl AnimationTab {
         match menu {
             Some(MenuChoice::Hold(i)) => self.hold(project, take, i, errors),
             Some(MenuChoice::Remove(i)) => self.remove(project, take, i, errors),
+            Some(MenuChoice::Replace(i)) => self.start_replace(project, take, i),
             Some(MenuChoice::CaptureAfter(i)) => {
+                self.cancel_replace();
                 self.capture_at = (i + 1 < len).then_some(i + 1);
                 self.view = View::Live;
                 self.halt();

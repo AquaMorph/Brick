@@ -226,3 +226,60 @@ fn a_capture_waiting_for_the_rig_says_so() {
     assert!(!waiting(&t));
     t.ok();
 }
+
+/// AT47: a frame is captured again in its place, with the rig back where
+/// the keys put it on that frame, as one change that undo puts back.
+#[test]
+fn a_frame_is_replaced_with_the_rig_back_in_position() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 0.0);
+    for _ in 0..3 {
+        t.capture();
+    }
+    assert_eq!(t.frames(), [1, 2, 3]);
+    // The rig waits at frame 4's focus, after the pull.
+    t.step(vec![]);
+    assert_eq!(focus(&t), Some("100%"));
+
+    // Frame 2 is picked and replaced: the rig goes back to its focus.
+    t.press(Key::ArrowLeft);
+    t.press(Key::ArrowLeft);
+    t.press(Key::R);
+    t.step(vec![]);
+    assert_eq!(focus(&t), Some("50%"));
+    assert!(t.visible("Replace 2"));
+    t.press(Key::Enter);
+    t.until("frame replaced", |a| {
+        let p = a.project.as_ref().unwrap();
+        p.take(p.active().unwrap()).unwrap().frames() == [1, 4, 3]
+    });
+    t.ok();
+    assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%", "100%", "50%"]);
+    // The capture point goes back to the end, and the rig with it.
+    t.step(vec![]);
+    t.step(vec![]);
+    assert_eq!(focus(&t), Some("100%"));
+
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1, 2, 3]);
+    t.ok();
+}
+
+/// AT47: Escape in live view stops replacing a frame, and the next capture
+/// goes at the end again.
+#[test]
+fn escape_stops_replacing_a_frame() {
+    let (mut t, _) = connected();
+    t.capture();
+    t.capture();
+    t.press(Key::ArrowLeft);
+    t.press(Key::R);
+    t.step(vec![]);
+    assert!(t.visible("Replace 2"));
+    t.press(Key::Escape);
+    t.step(vec![]);
+    assert!(t.visible("Capture"));
+    t.capture();
+    assert_eq!(t.frames().len(), 3);
+    t.ok();
+}

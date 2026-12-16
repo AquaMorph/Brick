@@ -11,6 +11,7 @@
   - <kbd>Escape</kbd>: return to live view, letting go of the X-sheet's selection (AT40)
   - <kbd>Delete</kbd>: remove the selected frame (P8), the selected drawing while the drawing panel is shown (AT30), or clear the X-sheet's selection while it has one (AT40)
   - <kbd>Backspace</kbd> twice, the key labeled delete on macOS: remove the previous frame (AT39)
+  - <kbd>R</kbd>: replace the selected frame with a new capture, or cancel replacing it (AT47)
   - <kbd>O</kbd>: toggle the live view overlay, onion skinning or the difference view (AT18)
   - <kbd>G</kbd>: toggle the composition guides (AT20)
   - <kbd>L</kbd>: toggle loop

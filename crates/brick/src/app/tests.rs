@@ -143,6 +143,7 @@ fn a_capture_is_saved_where_it_was_asked_for_once() {
         shot: wide,
         take: 1,
         at: 3,
+        replace: None,
     };
     pending.capture = Some(target);
     assert_eq!(captured_for(pending.answer(captured())), Some(target));
@@ -196,6 +197,7 @@ fn a_setting_error_and_a_capture_can_arrive_in_the_same_poll() {
         shot: app.active_shot_key().unwrap(),
         take: take.take,
         at: 0,
+        replace: None,
     });
     app.camera_events(vec![
         CameraEvent::Error("setting refused".into()),
@@ -217,6 +219,7 @@ fn captures_keep_their_order_while_the_first_is_saving() {
             shot: app.active_shot_key().unwrap(),
             take: take.take,
             at: 0,
+            replace: None,
         };
         app.pending.capture = Some(target);
         app.camera_events(vec![captured()]);
@@ -250,9 +253,13 @@ fn a_capture_waiting_for_lights_follows_only_its_own_take() {
         shot,
         take: other.take,
         at: 0,
+        replace: None,
     });
     app.camera_events(vec![captured()]);
-    app.animation_action(animation::Action::Capture { at: 0 });
+    app.animation_action(animation::Action::Capture {
+        at: 0,
+        replace: None,
+    });
     app.project.as_mut().unwrap().finish_saving();
     app.poll_saved();
     assert_eq!(app.held_capture.unwrap().at, 0);
@@ -262,9 +269,13 @@ fn a_capture_waiting_for_lights_follows_only_its_own_take() {
         shot,
         take: take.take,
         at: 0,
+        replace: None,
     });
     app.camera_events(vec![captured()]);
-    app.animation_action(animation::Action::Capture { at: 0 });
+    app.animation_action(animation::Action::Capture {
+        at: 0,
+        replace: None,
+    });
     app.project.as_mut().unwrap().finish_saving();
     app.poll_saved();
     assert_eq!(app.held_capture.unwrap().at, 1);
@@ -493,7 +504,10 @@ fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
 
     // Captured at the end of the take, on frame 1, whose look the light
     // is sent. The capture waits until the light is set (LT11).
-    app.animation_action(animation::Action::Capture { at: 0 });
+    app.animation_action(animation::Action::Capture {
+        at: 0,
+        replace: None,
+    });
     for _ in 0..50 {
         app.drive_lights();
         app.release_capture();
@@ -552,7 +566,10 @@ fn raw_captures_are_kept_in_full_res() {
         app.cameras.is_connected()
     });
 
-    app.animation_action(animation::Action::Capture { at: 0 });
+    app.animation_action(animation::Action::Capture {
+        at: 0,
+        replace: None,
+    });
     wait_for(|| {
         app.release_capture();
         app.pending.capture.is_some()

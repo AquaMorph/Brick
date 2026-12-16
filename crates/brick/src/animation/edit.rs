@@ -38,13 +38,13 @@ pub(super) enum Edit {
 /// to its shot's drawings made meanwhile (AT36).
 #[derive(Default)]
 pub(super) struct History {
-    order_version: Option<u64>,
+    pub(super) order_version: Option<u64>,
     pub(super) undo: Vec<Edit>,
     pub(super) redo: Vec<Edit>,
 }
 
 impl History {
-    fn order_changed(&mut self, previous: u64, version: u64) {
+    pub(super) fn order_changed(&mut self, previous: u64, version: u64) {
         if self.order_version.is_some_and(|v| v != previous) {
             *self = Self::default();
         }

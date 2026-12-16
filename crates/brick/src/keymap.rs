@@ -181,6 +181,9 @@ pub enum Command {
     /// Remove the frame before the capture point, the one last captured,
     /// when its shortcut is pressed twice in quick succession (AT39).
     RemovePrevious,
+    /// Capture the selected frame again in its place, or stop replacing it
+    /// (AT47).
+    Replace,
     Overlay,
     Guides,
     Loop,
@@ -207,7 +210,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 87] = [
+    pub const ALL: [Command; 88] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -279,6 +282,7 @@ impl Command {
         Command::Live,
         Command::Remove,
         Command::RemovePrevious,
+        Command::Replace,
         Command::Overlay,
         Command::Guides,
         Command::Loop,
@@ -415,6 +419,7 @@ impl Command {
             Command::Live => t!("shortcut-live-view"),
             Command::Remove => t!("shortcut-remove-frame"),
             Command::RemovePrevious => t!("shortcut-remove-previous-frame"),
+            Command::Replace => t!("shortcut-replace-frame"),
             Command::Overlay => t!("shortcut-overlay"),
             Command::Guides => t!("shortcut-guides"),
             Command::Loop => t!("shortcut-loop"),
@@ -511,6 +516,7 @@ impl Command {
             Command::Live => "live-view",
             Command::Remove => "remove-frame",
             Command::RemovePrevious => "remove-previous-frame",
+            Command::Replace => "replace-frame",
             Command::Overlay => "overlay",
             Command::Guides => "guides",
             Command::Loop => "loop",
@@ -638,6 +644,7 @@ impl Command {
             | Command::LightingRemove
             | Command::MocoRemove => vec![key(Key::Delete)],
             Command::RemovePrevious => vec![key(Key::Backspace)],
+            Command::Replace => vec![key(Key::R)],
             Command::AudioEarlier | Command::LightingEarlier => {
                 vec![key(Key::ArrowLeft).with_alt()]
             }

@@ -22,6 +22,7 @@ mod frame_cache;
 mod overlay;
 mod playback;
 mod reference;
+mod replace;
 mod rig;
 mod series;
 mod timeline;
@@ -176,8 +177,9 @@ impl Remembered {
 /// Requests from the tab that the app carries out.
 pub enum Action {
     /// Capture a frame into the active take at this timeline position (AT2,
-    /// AT13).
-    Capture { at: usize },
+    /// AT13), in place of the frame with image `replace` and its holds just
+    /// after it, when there is one (AT47).
+    Capture { at: usize, replace: Option<u32> },
 }
 
 /// What the viewer shows when nothing is playing.
@@ -278,6 +280,8 @@ pub struct AnimationTab {
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
+    /// A frame being captured again in its place (AT47).
+    replacing: Option<replace::Replace>,
     /// The MOCO rig on its way into position (MC8).
     rig: Option<RigMove>,
 }
@@ -328,6 +332,7 @@ impl Default for AnimationTab {
             xsheet_clips: Vec::new(),
             sidebar_drawn: Sidebar::XSheet,
             drawing: DrawingView::default(),
+            replacing: None,
             rig: None,
         }
     }
@@ -593,6 +598,7 @@ impl AnimationTab {
         let frame_width = &mut remembered.frame_width;
         let collapsed = &mut remembered.timeline_collapsed;
         self.clamp(project, take);
+        self.check_replace(project, take);
         if self.countdown.is_some_and(|c| c.done(&ctx)) {
             self.countdown = None;
             self.take_capture(project, take, cameras, errors, actions);
@@ -787,6 +793,7 @@ impl AnimationTab {
         self.take = take;
         self.view = View::Live;
         self.capture_at = None;
+        self.replacing = None;
         self.countdown = None;
         self.series = None;
         self.frames_dialog = None;
@@ -904,10 +911,18 @@ impl AnimationTab {
             }
             Command::First | Command::Last => {}
             Command::Live => {
+                // In live view, it stops replacing a frame (AT47).
+                if self.view == View::Live && self.playback.is_none() {
+                    self.cancel_replace();
+                }
                 self.halt();
                 self.view = View::Live;
                 self.follow = true;
             }
+            Command::Replace => match self.view {
+                View::Frame(i) if self.playback.is_none() => self.start_replace(project, take, i),
+                _ => self.cancel_replace(),
+            },
             Command::Remove => {
                 if let View::Frame(i) = self.view {
                     self.remove(project, take, i, errors);
@@ -1001,8 +1016,22 @@ impl AnimationTab {
             return;
         }
         self.view = View::Live;
+        // A frame replaced is captured once, in its place (AT47).
+        if let Some(replace) = &mut self.replacing {
+            if replace.taken {
+                return;
+            }
+            replace.taken = true;
+            self.series = None;
+            actions.push(Action::Capture {
+                at: replace.at,
+                replace: Some(replace.number),
+            });
+            self.capture_ready = false;
+            return;
+        }
         let at = self.capture_point(frame_count(project, take));
-        actions.push(Action::Capture { at });
+        actions.push(Action::Capture { at, replace: None });
         // The app takes it after this frame, so no other is taken first.
         self.capture_ready = false;
         self.series_taken();
