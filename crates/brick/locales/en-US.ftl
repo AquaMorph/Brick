@@ -799,6 +799,7 @@ cine-scopes-hide = Collapse scopes
 cine-scopes-hide-hint = Fold the scopes away and stop measuring the picture
 cine-scopes-show = Expand scopes
 cine-scopes-show-hint = Show the scopes and measure the picture again
+cine-scopes-resize-hint = Drag to make the scopes taller or shorter. Double click to return them to their default height.
 cine-scopes-failed = Could not read the picture: { $reason }
 cine-scope-histogram = Histogram
 cine-scope-histogram-hint = How many pixels have each brightness, from black at the left to white at the right. The gray fill is brightness and the lines are the red, green, and blue channels.

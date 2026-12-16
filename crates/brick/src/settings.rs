@@ -16,7 +16,7 @@ use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
 use crate::project::{self, FrameRate, Titles, disk};
-use crate::scopes::Scope;
+use crate::scopes::{SCOPE_HEIGHTS, Scope};
 use crate::script::Estimate;
 use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
@@ -107,6 +107,9 @@ struct SettingsFile {
     /// Whether the Cinematography tab's scopes are collapsed (CT16).
     #[serde(default)]
     scopes_collapsed: bool,
+    /// The height of the Cinematography tab's scopes (CT21).
+    #[serde(default = "default_scopes_height")]
+    scopes_height: u16,
     /// The width of the Cinematography tab's camera controls (CT14).
     #[serde(default = "default_controls_width")]
     controls_width: u16,
@@ -223,6 +226,7 @@ impl Default for SettingsFile {
             monitor: cinematography::Monitor::default(),
             scope: Scope::default(),
             scopes_collapsed: false,
+            scopes_height: default_scopes_height(),
             controls_width: default_controls_width(),
             audio_details_width: default_audio_details_width(),
             audio_lane_height: default_audio_lane_height(),
@@ -311,6 +315,10 @@ fn default_remember_window() -> bool {
 
 fn default_reopen_last_project() -> bool {
     true
+}
+
+fn default_scopes_height() -> u16 {
+    cinematography::Remembered::default().scopes_height
 }
 
 fn default_controls_width() -> u16 {
@@ -521,12 +529,17 @@ impl Settings {
         self.save()
     }
 
-    /// Monitoring aids, scopes and camera panel width (CT13, CT14, CT16, CT18).
+    /// Monitoring aids, scopes, their height, and camera panel width (CT13,
+    /// CT14, CT16, CT18, CT21).
     pub fn cinematography(&self) -> cinematography::Remembered {
         cinematography::Remembered {
             monitor: self.file.monitor.clamped(),
             scope: self.file.scope,
             scopes_collapsed: self.file.scopes_collapsed,
+            scopes_height: self
+                .file
+                .scopes_height
+                .clamp(*SCOPE_HEIGHTS.start(), *SCOPE_HEIGHTS.end()),
             controls_width: self
                 .file
                 .controls_width
@@ -544,6 +557,7 @@ impl Settings {
         self.file.monitor = remembered.monitor;
         self.file.scope = remembered.scope;
         self.file.scopes_collapsed = remembered.scopes_collapsed;
+        self.file.scopes_height = remembered.scopes_height;
         self.file.controls_width = remembered.controls_width;
         self.save()
     }
@@ -1156,6 +1170,7 @@ mod tests {
         assert!(default.monitor.aids().is_none());
         assert_eq!(default.scope, Scope::Histogram);
         assert!(!default.scopes_collapsed);
+        assert_eq!(default.scopes_height, crate::scopes::DEFAULT_SCOPE_HEIGHT);
         assert_eq!(default.controls_width, *CONTROLS_WIDTHS.start());
         let changed = cinematography::Remembered {
             monitor: toml::from_str(
@@ -1169,12 +1184,14 @@ mod tests {
             .unwrap(),
             scope: Scope::Parade,
             scopes_collapsed: true,
+            scopes_height: 260,
             controls_width: 420,
         };
         settings.set_cinematography(changed).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("scope = \"parade\""));
         assert!(text.contains("scopes_collapsed = true"));
+        assert!(text.contains("scopes_height = 260"));
         assert!(text.contains("controls_width = 420"));
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.cinematography(), changed);
@@ -1186,10 +1203,22 @@ mod tests {
             *CONTROLS_WIDTHS.end()
         );
         std::fs::write(&path, "controls_width = 1\n").unwrap();
-        let (reloaded, _) = Settings::load_from(Some(path));
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(
             reloaded.cinematography().controls_width,
             *CONTROLS_WIDTHS.start()
+        );
+        std::fs::write(&path, "scopes_height = 5000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(
+            reloaded.cinematography().scopes_height,
+            *SCOPE_HEIGHTS.end()
+        );
+        std::fs::write(&path, "scopes_height = 1\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(
+            reloaded.cinematography().scopes_height,
+            *SCOPE_HEIGHTS.start()
         );
     }
 
