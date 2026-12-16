@@ -788,13 +788,17 @@ mod tests {
         );
         assert_eq!(
             press(Key::Num5, command, true),
-            Some(FileAction::Tab(Tab::Animation))
+            Some(FileAction::Tab(Tab::Moco))
         );
         assert_eq!(
             press(Key::Num6, command, true),
+            Some(FileAction::Tab(Tab::Animation))
+        );
+        assert_eq!(
+            press(Key::Num7, command, true),
             Some(FileAction::Tab(Tab::Export))
         );
-        assert_eq!(press(Key::Num7, command, true), None);
+        assert_eq!(press(Key::Num8, command, true), None);
         assert_eq!(press(Key::Num1, Modifiers::NONE, true), None);
         assert_eq!(press(Key::Num1, Modifiers::COMMAND, true), None);
         assert_eq!(press(Key::Num1, Modifiers::SHIFT, true), None);

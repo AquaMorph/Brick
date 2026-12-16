@@ -24,9 +24,9 @@ The project is a plain folder of images and readable text files. You can back it
 
 Connect a Canon DSLR with USB and turn it on, or plug in a webcam. Brick finds cameras as they come and go, connects to the last camera you used, and shows the active camera and its connection in the status bar at the bottom of the window. See [Cameras](../cameras/) for what each kind of camera can do.
 
-## The six tabs
+## The seven tabs
 
-A film moves through the tabs from left to right. You can switch tabs at any time with the tab bar, the **Window** menu, or {{< kbd "Ctrl+Shift+1" >}} through {{< kbd "Ctrl+Shift+6" >}} ({{< kbd "Cmd" >}} on macOS).
+A film moves through the tabs from left to right. You can switch tabs at any time with the tab bar, the **Window** menu, or {{< kbd "Ctrl+Shift+1" >}} through {{< kbd "Ctrl+Shift+7" >}} ({{< kbd "Cmd" >}} on macOS).
 
 | Tab | What it's for |
 |---|---|
@@ -34,10 +34,11 @@ A film moves through the tabs from left to right. You can switch tabs at any tim
 | [Audio](../audio-tab/) | Add the dialogue, music, and reference video a shot is animated to. |
 | [Lighting](../lighting-tab/) | Key how the lights on the set change from frame to frame. |
 | [Cinematography](../cinematography-tab/) | Set up the camera, check exposure and focus, and take test shots. |
+| [MOCO](../moco-tab/) | Key a motion control rig frame by frame, starting with the camera's focus, and preview its moves. |
 | [Animation](../animation-tab/) | Capture frames, play them back, and refine the motion. |
 | [Export](../export-tab/) | Preview the film and write its frames out of the project. |
 
-Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, and Animation tabs all work on the active take and its shot, and the status bar always says which one it is.
+Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, MOCO, and Animation tabs all work on the active take and its shot, and the status bar always says which one it is.
 
 ## Capture your first frames
 

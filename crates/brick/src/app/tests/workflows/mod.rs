@@ -10,6 +10,7 @@ mod device;
 mod export;
 mod files;
 mod keys;
+mod moco;
 mod tabs;
 
 struct TestApp {

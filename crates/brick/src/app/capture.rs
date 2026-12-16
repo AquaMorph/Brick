@@ -94,6 +94,10 @@ pub(super) const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 /// (LT11).
 pub(super) const LIGHTS_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The longest a capture waits for the MOCO rig to get into position for
+/// its frame, longer than any axis is given to settle (MC5, MC8).
+pub(super) const RIG_TIMEOUT: Duration = Duration::from_secs(45);
+
 /// A frame to capture once the lights are set for it (LT11).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HeldCapture {
@@ -204,13 +208,56 @@ impl BrickApp {
         }
     }
 
-    /// Takes the capture held for the lights once they are set for its
-    /// frame, or once they have taken too long (LT11).
+    /// Sends the MOCO rig to where the active shot keys it on the frame the
+    /// Animation tab's next capture takes, so live view shows that frame as
+    /// it will be captured. On the MOCO tab the rig moves only when asked,
+    /// and on other tabs it is left where it is (MC5, MC8).
+    pub(super) fn drive_moco(&mut self) {
+        if self.tab != Tab::Animation {
+            return;
+        }
+        let Some(project) = &self.project else {
+            return;
+        };
+        if project.axes().is_empty() {
+            return;
+        }
+        let target = project.active().and_then(|take| {
+            let shot = project.shot(take.shot_id())?;
+            let index = self.animation.capture_index(project)?;
+            Some((shot.moco(), u32::try_from(index + 1).ok()?))
+        });
+        if let Some((moco, frame)) = target {
+            self.rig
+                .move_to(&mut self.cameras, project.axes(), moco, frame);
+        }
+    }
+
+    /// Takes the capture held for the lights and the MOCO rig once they are
+    /// set for its frame. The lights are waited for a few seconds at most
+    /// (LT11); a rig that never gets into position leaves the frame
+    /// uncaptured, with an error saying so (MC8).
     pub(super) fn release_capture(&mut self) {
         let Some(held) = self.held_capture else {
             return;
         };
-        if !self.lights.settled() && held.since.elapsed() < LIGHTS_TIMEOUT {
+        // The rig is sent to the frame's position, in case it was not yet.
+        if let Some(project) = &self.project
+            && let Some(shot) = project.find_shot(held.shot).and_then(|id| project.shot(id))
+            && let Ok(frame) = u32::try_from(held.at + 1)
+        {
+            self.rig
+                .move_to(&mut self.cameras, project.axes(), shot.moco(), frame);
+        }
+        let rig_settled = self.rig.settled(&self.cameras);
+        if !rig_settled && held.since.elapsed() >= RIG_TIMEOUT {
+            self.held_capture = None;
+            self.errors
+                .push(t!("error-moco-rig-not-in-position", frame = held.at + 1));
+            self.animation.stop_series();
+            return;
+        }
+        if !rig_settled || (!self.lights.settled() && held.since.elapsed() < LIGHTS_TIMEOUT) {
             self.ctx.request_repaint_after(Duration::from_millis(5));
             return;
         }
@@ -251,6 +298,8 @@ impl BrickApp {
             let errors = self.errors.len();
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
+                // A camera opened again is wherever it is (MC5).
+                self.rig.forget();
             }
             if matches!(event, CameraEvent::CaptureFailed(_))
                 && self.pending.capture == Some(CaptureTarget::Flicker)

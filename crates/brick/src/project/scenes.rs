@@ -201,6 +201,7 @@ impl Project {
             audio: ShotAudio::default(),
             drawings: Drawings::default(),
             lighting: ShotLighting::default(),
+            moco: ShotMoco::default(),
             tests: Vec::new(),
             takes: Vec::new(),
         };

@@ -18,7 +18,7 @@ Removing a scene, shot, or take asks first, and its images go to the [project's 
 
 ### The active take
 
-Exactly one take is active at a time. Select a take and choose **Active take** to work on it: the Audio, Lighting, Cinematography, and Animation tabs switch to it, and the camera takes the settings saved for its shot.
+Exactly one take is active at a time. Select a take and choose **Active take** to work on it: the Audio, Lighting, Cinematography, MOCO, and Animation tabs switch to it, and the camera takes the settings saved for its shot.
 
 ### Take cards
 

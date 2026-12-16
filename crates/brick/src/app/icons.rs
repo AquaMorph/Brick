@@ -33,6 +33,7 @@ const ICONS: &[(&str, Icon)] = &[
     ("x-sheet", Icon::XSheet),
     ("clapperboard", Icon::Clapperboard),
     ("camera", Icon::Camera),
+    ("moco-rig", Icon::MocoRig),
     ("bouncing-ball", Icon::BouncingBall),
     ("export", Icon::Export),
     ("collapse", Icon::Collapse),

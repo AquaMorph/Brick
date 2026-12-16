@@ -1,7 +1,7 @@
 ---
 title: Export tab
 description: Preview the film with its sound, then write its frames out as an image sequence.
-weight: 8
+weight: 9
 ---
 
 The Export tab writes frames out of the project as a numbered image sequence, ready for an editor or compositing program. Brick never exports video: you keep every frame, at full quality, to finish the film however you like.

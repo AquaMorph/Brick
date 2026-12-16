@@ -24,6 +24,7 @@ use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
 use crate::logging;
 use crate::media::ShotMedia;
+use crate::moco::{MocoTab, Rig};
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
@@ -60,16 +61,18 @@ pub enum Tab {
     Audio,
     Lighting,
     Cinematography,
+    Moco,
     Animation,
     Export,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [
+    pub const ALL: [Tab; 7] = [
         Tab::Direct,
         Tab::Audio,
         Tab::Lighting,
         Tab::Cinematography,
+        Tab::Moco,
         Tab::Animation,
         Tab::Export,
     ];
@@ -81,6 +84,7 @@ impl Tab {
             Tab::Audio => "audio",
             Tab::Lighting => "lighting",
             Tab::Cinematography => "cinematography",
+            Tab::Moco => "moco",
             Tab::Animation => "animation",
             Tab::Export => "export",
         }
@@ -96,6 +100,7 @@ impl Tab {
             Tab::Audio => t!("tab-audio"),
             Tab::Lighting => t!("tab-lighting"),
             Tab::Cinematography => t!("tab-cinematography"),
+            Tab::Moco => t!("tab-moco"),
             Tab::Animation => t!("tab-animation"),
             Tab::Export => t!("tab-export"),
         }
@@ -107,6 +112,7 @@ impl Tab {
             Tab::Audio => Icon::Speaker,
             Tab::Lighting => Icon::FilmLight,
             Tab::Cinematography => Icon::Camera,
+            Tab::Moco => Icon::MocoRig,
             Tab::Animation => Icon::BouncingBall,
             Tab::Export => Icon::Export,
         }
@@ -122,10 +128,13 @@ pub struct BrickApp {
     audio: AudioTab,
     lighting: LightingTab,
     cinematography: CinematographyTab,
+    moco: MocoTab,
     animation: AnimationTab,
     export: ExportTab,
     /// The lights on the set, set as the Lighting tab keys them (LT3, LT4).
     lights: Lights,
+    /// The MOCO rig, as the program last sent it (MC5, MC8).
+    rig: Rig,
     /// A capture waiting for the lights to be set for its frame (LT11).
     held_capture: Option<HeldCapture>,
     /// The active shot's audio and reference video, shared by the Audio
@@ -225,9 +234,11 @@ impl BrickApp {
             audio: AudioTab::default(),
             lighting: LightingTab::default(),
             cinematography: CinematographyTab::default(),
+            moco: MocoTab::default(),
             animation: AnimationTab::default(),
             export: ExportTab::default(),
             lights: Lights::default(),
+            rig: Rig::default(),
             held_capture: None,
             media: ShotMedia::default(),
             cameras,
@@ -369,7 +380,7 @@ impl eframe::App for BrickApp {
         }
         let live_tab = matches!(
             self.tab,
-            Tab::Lighting | Tab::Cinematography | Tab::Animation
+            Tab::Lighting | Tab::Cinematography | Tab::Moco | Tab::Animation
         );
         self.cameras
             .set_live_view(self.project.is_some() && live_tab);
@@ -418,6 +429,11 @@ impl eframe::App for BrickApp {
             self.lighting.read_keys(&ctx);
         } else {
             self.lighting.stop();
+        }
+        if self.project.is_some() && self.tab == Tab::Moco && !self.dialog_open() && !self.busy() {
+            self.moco.read_keys(&ctx);
+        } else {
+            self.moco.stop();
         }
         // The Home Assistant server and DMX output picked in Settings (F31).
         self.lights.configure(self.settings.lighting());
@@ -558,6 +574,9 @@ impl eframe::App for BrickApp {
         // The lights follow the Lighting tab's playhead, and the Animation
         // tab's capture point, and a capture waits for them (LT8, LT11).
         self.drive_lights();
+        // The MOCO rig follows the Animation tab's capture point, and a
+        // capture waits for it (MC8).
+        self.drive_moco();
         self.release_capture();
         for error in self.lights.errors() {
             if !self.errors.contains(&error) {
@@ -631,6 +650,7 @@ impl BrickApp {
             || self.project_settings.is_some()
             || self.app_settings.is_some()
             || self.lighting.dialog_open()
+            || self.moco.dialog_open()
             || self.animation.dialog_open()
     }
 
@@ -1139,6 +1159,23 @@ impl BrickApp {
                 }
                 for action in actions {
                     self.cinematography_action(action);
+                }
+            }
+            Tab::Moco => {
+                // Its layout and whether the camera follows it, saved with
+                // the application settings (P11).
+                let mut remembered = self.settings.moco();
+                self.moco.ui(
+                    ui,
+                    project,
+                    &mut self.cameras,
+                    &mut self.rig,
+                    &mut self.errors,
+                    &mut remembered,
+                );
+                if let Err(e) = self.settings.set_moco(remembered) {
+                    self.errors
+                        .push(t!("error-save-moco-layout", error = e.to_string()));
                 }
             }
             Tab::Animation => {

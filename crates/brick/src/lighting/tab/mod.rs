@@ -38,6 +38,7 @@ pub(super) use details::abilities_summary;
 use details::*;
 use keys::*;
 use lanes::*;
+pub(crate) use lanes::{KEY_SIZE, paint_key};
 
 use super::dialog::{DialogAction, LightDialog};
 use super::home_assistant::HomeAssistantSettings;

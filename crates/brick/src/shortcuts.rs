@@ -779,6 +779,7 @@ fn group_of(tab: Tab) -> Option<Group> {
         Tab::Audio => Some(Group::Audio),
         Tab::Lighting => Some(Group::Lighting),
         Tab::Cinematography => Some(Group::Cinematography),
+        Tab::Moco => Some(Group::Moco),
         Tab::Animation => Some(Group::Animation),
         Tab::Export => Some(Group::Export),
     }
@@ -1132,6 +1133,7 @@ mod tests {
             [
                 Command::PlayAudio,
                 Command::PlayLighting,
+                Command::PlayMoco,
                 Command::PlayStop,
                 Command::ExportPlay
             ]

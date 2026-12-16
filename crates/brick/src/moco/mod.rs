@@ -1,0 +1,1009 @@
+//! The MOCO tab: motion control. The rig's axes, which the user adds, each
+//! with a lane of keys on a timeline of the active shot, a small monitor of
+//! live view, moving the rig to a frame and previewing a move at the pace
+//! the rig can keep, and undo for changes to the keys (W11, MC1-MC8). For
+//! now an axis is the lens's focus where the camera sets it digitally
+//! (MC2).
+
+use std::ops::RangeInclusive;
+
+use eframe::egui::{self, Align, Layout, RichText, Vec2};
+
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
+use crate::camera::Cameras;
+use crate::controls::{Icon, ToolButton};
+use crate::direct::{dim, panel_frame};
+use crate::keymap::{self, Command, Group};
+use crate::lane_timeline::{
+    self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
+};
+use crate::project::{Axis, AxisKind, Fade, MocoKey, Project, ShotId, ShotKey, ShotMoco};
+use crate::theme;
+
+mod details;
+mod lane;
+mod preview;
+mod rig;
+
+pub use rig::Rig;
+
+use lane::Drag;
+use preview::Preview;
+
+/// The widths the details at the right can take (MC3).
+pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
+
+/// Width of the column at the left of the timeline naming each axis,
+/// pinned as the lanes scroll across.
+const HEADER_WIDTH: f32 = 180.0;
+
+/// The frames a key can be put on.
+const FRAMES: RangeInclusive<u32> = 1..=99_999;
+
+/// The MOCO tab's layout, saved with the application settings (P11, MC3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remembered {
+    /// The width of the details, within [`DETAILS_WIDTHS`].
+    pub details_width: u16,
+}
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self { details_width: 320 }
+    }
+}
+
+/// A position as the tab shows it: a focus such as `45%`.
+pub fn format_value(kind: AxisKind, value: f32) -> String {
+    match kind {
+        AxisKind::Focus => format!("{}%", value.round()),
+    }
+}
+
+/// The name an axis of `kind` is given when it is added.
+fn kind_name(kind: AxisKind) -> String {
+    match kind {
+        AxisKind::Focus => t!("moco-axis-focus"),
+    }
+}
+
+/// An axis's key, by the axis's id and the key's frame.
+type KeyId = (u32, u32);
+
+/// What the tab changes, carried out after drawing.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    /// Puts an axis's key in place, moving it from `from` when it was
+    /// elsewhere, and selects it.
+    Put {
+        axis: u32,
+        from: Option<u32>,
+        key: MocoKey,
+    },
+    /// Takes away an axis's key on a frame.
+    Remove {
+        axis: u32,
+        frame: u32,
+    },
+    AddAxis(AxisKind),
+    SetAxis(Axis),
+    RemoveAxis(u32),
+}
+
+/// A key being changed in the details, from pressing a slider or field
+/// until it is let go or typing in it ends, shown on the timeline meanwhile
+/// and saved once then (MC4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Held {
+    axis: u32,
+    /// The frame it is on as saved.
+    from: u32,
+    key: MocoKey,
+}
+
+/// One change to a shot's keys, kept so it can be undone (MC7).
+struct Edit {
+    before: ShotMoco,
+    after: ShotMoco,
+}
+
+/// The undo and redo history of the shot's keys (MC7).
+#[derive(Default)]
+struct History {
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+}
+
+/// How far the shot reaches, in frames from its first (MC6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Span {
+    /// The last frame keyed.
+    keys: usize,
+    /// The frames of the active take.
+    take: usize,
+    /// The X-sheet's planned length (AT23).
+    planned: usize,
+}
+
+impl Span {
+    /// Where playback and a preview stop: the furthest of the three.
+    fn end(self) -> usize {
+        self.keys.max(self.take).max(self.planned)
+    }
+}
+
+pub struct MocoTab {
+    /// The shot everything below belongs to.
+    shot: Option<ShotKey>,
+    /// The playhead, playback, and how the timeline is zoomed and scrolled
+    /// (MC3, MC6).
+    timeline: LaneTimeline,
+    /// The axis selected, by id, whose details show.
+    axis: Option<u32>,
+    /// The selected axis's key whose details show, by its frame.
+    key: Option<u32>,
+    drag: Option<Drag>,
+    held: Option<Held>,
+    commands: Vec<Command>,
+    history: History,
+    /// The shot's keys as the tab last left them, to notice a change made
+    /// without it, such as an axis removed with its keys (MC7).
+    known: Option<ShotMoco>,
+    /// The move being previewed, or last previewed (MC6).
+    preview: Option<Preview>,
+    /// Asked to send the rig to the playhead's frame (MC5).
+    move_rig: bool,
+    /// An axis waiting for its removal to be confirmed (MC2).
+    removing: Option<u32>,
+    /// An axis's name as it is typed, until typing ends.
+    naming: Option<(u32, String)>,
+}
+
+impl Default for MocoTab {
+    fn default() -> Self {
+        Self {
+            shot: None,
+            timeline: LaneTimeline::new(HEADER_WIDTH),
+            axis: None,
+            key: None,
+            drag: None,
+            held: None,
+            commands: Vec::new(),
+            history: History::default(),
+            known: None,
+            preview: None,
+            move_rig: false,
+            removing: None,
+            naming: None,
+        }
+    }
+}
+
+impl MocoTab {
+    /// Reads the tab's keyboard shortcuts (MC4, MC6, MC7). Stepping
+    /// repeats while its key is held.
+    pub fn read_keys(&mut self, ctx: &egui::Context) {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.removing.is_some() {
+            return;
+        }
+        let keymap = keymap::current(ctx);
+        let found = ctx
+            .input_mut(|input| keymap.consume(input, |command, _| command.group() == Group::Moco));
+        self.commands.extend(
+            found
+                .into_iter()
+                .filter(|(command, repeat)| !repeat || command.repeats())
+                .map(|(c, _)| c),
+        );
+    }
+
+    /// Stops playback, a drag, and a preview being taken, for example when
+    /// another tab is shown.
+    pub fn stop(&mut self) {
+        self.timeline.playing = None;
+        self.commands.clear();
+        self.drag = None;
+        self.move_rig = false;
+        if let Some(preview) = &mut self.preview {
+            preview.stop();
+        }
+    }
+
+    /// How many frames the preview has taken, of how many, if there is one.
+    #[cfg(test)]
+    pub fn preview_progress(&self) -> Option<(usize, usize)> {
+        self.preview.as_ref().map(Preview::progress)
+    }
+
+    /// Whether a dialog of the tab is open, which takes the keyboard.
+    pub fn dialog_open(&self) -> bool {
+        self.removing.is_some()
+    }
+
+    /// The frame, one based, the playhead is on.
+    fn playhead_frame(&self) -> u32 {
+        u32::try_from(self.timeline.playhead + 1).unwrap_or(1)
+    }
+
+    /// Selects an axis's key on `frame` and moves the playhead to it.
+    fn select(&mut self, axis: u32, frame: u32) {
+        self.axis = Some(axis);
+        self.key = Some(frame);
+        self.timeline.go_to(frame as usize - 1);
+    }
+
+    /// The axis keys are added to: the one selected, or the only one.
+    fn target_axis<'a>(&self, axes: &'a [Axis]) -> Option<&'a Axis> {
+        match self.axis {
+            Some(id) => axes.iter().find(|axis| axis.id == id),
+            None if axes.len() == 1 => axes.first(),
+            None => None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &mut Project,
+        cameras: &mut Cameras,
+        rig: &mut Rig,
+        errors: &mut Vec<String>,
+        remembered: &mut Remembered,
+    ) {
+        let active = project
+            .active()
+            .map(|take| take.shot_id())
+            .and_then(|id| Some((id, project.shot(id)?.key())));
+        let Some((id, shot_key)) = active else {
+            self.shot = None;
+            self.stop();
+            ui.centered_and_justified(|ui| {
+                ui.label(dim(t!("moco-no-take")).size(16.0));
+            });
+            return;
+        };
+        if self.shot != Some(shot_key) {
+            *self = Self {
+                shot: Some(shot_key),
+                timeline: self.timeline.fresh(),
+                axis: self.axis,
+                ..Self::default()
+            };
+        }
+        if self.axis.is_some_and(|axis| project.axis(axis).is_none()) {
+            self.axis = None;
+            self.key = None;
+            self.held = None;
+            self.drag = None;
+        }
+        self.catch_up(project, id);
+        // Undo and redo first, so the tab shows what they leave.
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.retain(|command| match command {
+            Command::MocoUndo => {
+                self.step(project, id, false, errors);
+                false
+            }
+            Command::MocoRedo => {
+                self.step(project, id, true, errors);
+                false
+            }
+            _ => true,
+        });
+        let fps = project.frame_rate().fps();
+        let axes = project.axes().to_vec();
+        let saved = project
+            .shot(id)
+            .map(|s| s.moco().clone())
+            .unwrap_or_default();
+        let moco = self.holding(&saved);
+        // A key that has gone is no longer selected.
+        if self.drag.is_none()
+            && let (Some(axis), Some(frame)) = (self.axis, self.key)
+            && moco.key(axis, frame).is_none()
+        {
+            self.key = None;
+        }
+        // A preview of other keys or axes is of no use any longer.
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|preview| !preview.is_of(&moco, &axes))
+        {
+            self.preview = None;
+        }
+        let span = Span {
+            keys: moco.last_frame() as usize,
+            take: project
+                .active()
+                .and_then(|take| project.take(take))
+                .map_or(0, |take| take.frames().len()),
+            planned: project
+                .shot(id)
+                .map_or(0, |shot| shot.xsheet().length() as usize),
+        };
+        let mut changes = Vec::new();
+        for command in commands {
+            self.run(command, span, &axes, &moco, cameras, &mut changes);
+        }
+        if self.preview.as_ref().is_some_and(Preview::taking) {
+            self.timeline.playing = None;
+        }
+        self.timeline.advance(ui.ctx(), fps);
+
+        egui::Panel::top("moco_toolbar")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::background())
+                    .inner_margin(egui::Margin::symmetric(14, 10)),
+            )
+            .show(ui, |ui| {
+                self.toolbar(ui, &axes, &moco, cameras, span, &mut changes)
+            });
+        egui::Panel::bottom("moco_transport")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
+            .frame(transport_frame())
+            .show(ui, |ui| {
+                self.transport_bar(ui, fps, span, &axes, &moco, cameras)
+            });
+        // The details are as wide as their left edge is dragged, saved once
+        // let go (MC3).
+        let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
+        let shown = egui::Panel::right("moco_details")
+            .resizable(true)
+            .default_size(f32::from(remembered.details_width))
+            .size_range(widths)
+            .frame(panel_frame())
+            .show(ui, |ui| {
+                self.details(ui, &axes, &moco, cameras, rig, &mut changes)
+            })
+            .response
+            .rect
+            .width();
+        if !ui.input(|i| i.pointer.any_down()) {
+            // In range, so the cast cannot overflow.
+            remembered.details_width =
+                (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
+        }
+        egui::CentralPanel::no_frame()
+            .frame(panel_frame())
+            .show(ui, |ui| {
+                if axes.is_empty() {
+                    ui.centered_and_justified(|ui| {
+                        ui.label(dim(t!("moco-empty")).size(16.0));
+                    });
+                } else {
+                    self.lanes(ui, &saved, &moco, &axes, cameras, fps, span, &mut changes);
+                }
+            });
+        self.confirm_removal(ui.ctx(), project, &mut changes);
+
+        // The rig goes to the playhead's frame when asked, and a preview
+        // takes its next frame once the rig is in position there (MC5,
+        // MC6).
+        if std::mem::take(&mut self.move_rig) {
+            rig.move_to(cameras, &axes, &moco, self.playhead_frame());
+        }
+        if let Some(preview) = &mut self.preview
+            && preview.taking()
+        {
+            let taking = preview.step(rig, cameras);
+            self.timeline.playhead = preview.at().min(preview.end - 1);
+            self.timeline.reveal = true;
+            if taking {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(16));
+            } else {
+                // Taken: it plays at the frame rate, as it will look.
+                let (from, end) = (preview.from, preview.at());
+                self.timeline.play_from(from, end);
+            }
+        }
+        if rig.frame().is_some() && !rig.settled(cameras) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
+        }
+
+        // A key changed in the details is saved once the slider or field is
+        // let go, or typing in it ends, as one change (MC4, MC7).
+        let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
+        if letting_go && let Some(held) = self.held.take() {
+            changes.insert(
+                0,
+                Change::Put {
+                    axis: held.axis,
+                    from: Some(held.from),
+                    key: held.key,
+                },
+            );
+        }
+        self.apply(project, id, changes, errors);
+    }
+
+    /// `saved` with the key being changed in the details or dragged.
+    fn holding(&self, saved: &ShotMoco) -> ShotMoco {
+        let mut moco = saved.clone();
+        if let Some(held) = &self.held {
+            moco.remove_key(held.axis, held.from);
+            moco.set_key(held.axis, held.key);
+        }
+        if let Some(drag) = &self.drag {
+            moco.remove_key(drag.axis, drag.key.frame);
+            moco.set_key(drag.axis, drag.moved);
+        }
+        moco
+    }
+
+    /// Holds `key`, the axis's key now on `from`, as changed in the details
+    /// until it is let go, keeping it selected. It stays on its frame
+    /// rather than land on another key (MC4).
+    fn hold(&mut self, moco: &ShotMoco, axis: u32, from: u32, mut key: MocoKey) {
+        if key.frame != from && moco.key(axis, key.frame).is_some() {
+            key.frame = from;
+        }
+        let from = self
+            .held
+            .filter(|held| held.axis == axis)
+            .map_or(from, |held| held.from);
+        self.held = Some(Held { axis, from, key });
+        self.axis = Some(axis);
+        self.key = Some(key.frame);
+    }
+
+    /// A new key of `axis` at the playhead, where the axis is there, or
+    /// where it is now when the shot has no keys for it, or else in the
+    /// middle of its range, so adding it moves nothing until it is changed
+    /// (MC4).
+    fn new_key(&self, axis: &Axis, moco: &ShotMoco, cameras: &Cameras) -> Change {
+        let frame = self.playhead_frame();
+        let value = moco
+            .value(axis.id, frame)
+            .or_else(|| rig::current(axis.kind, cameras))
+            .unwrap_or_else(|| axis.kind.middle());
+        let fade = moco
+            .key(axis.id, frame)
+            .map_or(Fade::default(), |key| key.fade);
+        Change::Put {
+            axis: axis.id,
+            from: None,
+            key: MocoKey {
+                frame,
+                value: axis.kind.clamp(value),
+                fade,
+            },
+        }
+    }
+
+    /// Carries out the changes asked for while drawing, and records the
+    /// change to the keys so it can be undone (MC7).
+    fn apply(
+        &mut self,
+        project: &mut Project,
+        id: ShotId,
+        changes: Vec<Change>,
+        errors: &mut Vec<String>,
+    ) {
+        if changes.is_empty() {
+            return;
+        }
+        let before = project
+            .shot(id)
+            .map(|s| s.moco().clone())
+            .unwrap_or_default();
+        let mut moco = before.clone();
+        let mut keyed = false;
+        for change in changes {
+            match change {
+                Change::Put { axis, from, key } => {
+                    if let Some(from) = from {
+                        // Never onto another key.
+                        if from != key.frame && moco.key(axis, key.frame).is_some() {
+                            continue;
+                        }
+                        moco.remove_key(axis, from);
+                    }
+                    moco.set_key(axis, key);
+                    self.axis = Some(axis);
+                    self.key = Some(key.frame);
+                    keyed = true;
+                }
+                Change::Remove { axis, frame } => {
+                    keyed |= moco.remove_key(axis, frame).is_some();
+                    if (self.axis, self.key) == (Some(axis), Some(frame)) {
+                        self.key = None;
+                    }
+                }
+                Change::AddAxis(kind) => match project.add_axis(Axis::new(kind, kind_name(kind))) {
+                    Ok(axis) => {
+                        self.axis = Some(axis);
+                        self.key = None;
+                    }
+                    Err(e) => errors.push(t!("error-save-axis", error = e.to_string())),
+                },
+                Change::SetAxis(axis) => {
+                    if let Err(e) = project.set_axis(axis) {
+                        errors.push(t!("error-save-axis", error = e.to_string()));
+                    }
+                }
+                Change::RemoveAxis(axis) => {
+                    if let Err(e) = project.remove_axis(axis) {
+                        errors.push(t!("error-remove-axis", error = e.to_string()));
+                    }
+                    moco.retain_axes(|a| a != axis);
+                    if self.axis == Some(axis) {
+                        self.axis = None;
+                        self.key = None;
+                    }
+                }
+            }
+        }
+        if !keyed {
+            return;
+        }
+        let before = project
+            .shot(id)
+            .map(|s| s.moco().clone())
+            .unwrap_or_default();
+        if let Err(e) = project.set_moco(id, moco) {
+            errors.push(t!("error-save-moco", error = e.to_string()));
+            return;
+        }
+        let after = project
+            .shot(id)
+            .map(|s| s.moco().clone())
+            .unwrap_or_default();
+        if after != before {
+            self.history.undo.push(Edit {
+                before,
+                after: after.clone(),
+            });
+            self.history.redo.clear();
+            self.known = Some(after);
+        }
+    }
+
+    /// Notices a change to the shot's keys made without the tab, such as
+    /// an axis removed with its keys, which can't be undone, so the history
+    /// before it is forgotten (MC7).
+    fn catch_up(&mut self, project: &Project, id: ShotId) {
+        let Some(current) = project.shot(id).map(|s| s.moco().clone()) else {
+            return;
+        };
+        if self
+            .known
+            .replace(current.clone())
+            .is_some_and(|known| known != current)
+        {
+            self.history = History::default();
+            self.held = None;
+            self.drag = None;
+        }
+    }
+
+    fn can_step(&self, forward: bool) -> bool {
+        if forward {
+            !self.history.redo.is_empty()
+        } else {
+            !self.history.undo.is_empty()
+        }
+    }
+
+    /// Undoes, or redoes when `forward`, one change to the keys, selecting
+    /// the key it changed and moving the playhead to it (MC7).
+    fn step(&mut self, project: &mut Project, id: ShotId, forward: bool, errors: &mut Vec<String>) {
+        let edit = if forward {
+            self.history.redo.pop()
+        } else {
+            self.history.undo.pop()
+        };
+        let Some(edit) = edit else {
+            return;
+        };
+        let (from, to) = if forward {
+            (&edit.before, &edit.after)
+        } else {
+            (&edit.after, &edit.before)
+        };
+        if project.shot(id).map(|s| s.moco()) != Some(from) {
+            self.history = History::default();
+            errors.push(t!("error-moco-history-out-of-date"));
+            return;
+        }
+        self.held = None;
+        self.drag = None;
+        if let Err(e) = project.set_moco(id, to.clone()) {
+            errors.push(if forward {
+                t!("error-redo", error = e.to_string())
+            } else {
+                t!("error-undo", error = e.to_string())
+            });
+            if forward {
+                self.history.redo.push(edit);
+            } else {
+                self.history.undo.push(edit);
+            }
+            return;
+        }
+        match changed_key(from, to) {
+            Some((axis, frame)) => self.select(axis, frame),
+            None => self.key = None,
+        }
+        self.known = Some(to.clone());
+        if forward {
+            self.history.undo.push(edit);
+        } else {
+            self.history.redo.push(edit);
+        }
+    }
+
+    /// Runs a command from a shortcut or a button (MC4, MC6).
+    fn run(
+        &mut self,
+        command: Command,
+        span: Span,
+        axes: &[Axis],
+        moco: &ShotMoco,
+        cameras: &Cameras,
+        changes: &mut Vec<Change>,
+    ) {
+        let end = span.end();
+        let to = match command {
+            Command::PlayMoco => return self.timeline.play_stop(end),
+            Command::MocoFirst if self.timeline.playing.is_some() => {
+                self.timeline.play_from(0, end);
+                return;
+            }
+            Command::MocoFirst => 0,
+            Command::MocoPrevious => self.timeline.playhead.saturating_sub(1),
+            Command::MocoNext => {
+                (self.timeline.playhead + 1).min(end.saturating_sub(1).max(self.timeline.playhead))
+            }
+            Command::MocoLast => end.saturating_sub(1),
+            Command::MocoPreviousKey => return self.go_to_key(axes, moco, false),
+            Command::MocoNextKey => return self.go_to_key(axes, moco, true),
+            Command::MocoAddKey => {
+                if let Some(axis) = self.target_axis(axes) {
+                    changes.push(self.new_key(axis, moco, cameras));
+                }
+                return;
+            }
+            Command::MocoRemove => {
+                if let (Some(axis), Some(frame)) = (self.axis, self.key) {
+                    changes.push(Change::Remove { axis, frame });
+                }
+                return;
+            }
+            Command::MocoDeselect => {
+                if self.drag.take().is_none() {
+                    self.key = None;
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.timeline.go_to(to);
+    }
+
+    /// The frame of the previous or next key from the playhead, of the
+    /// selected axis, or any axis without one selected, with its axis.
+    fn key_beyond(&self, axes: &[Axis], moco: &ShotMoco, next: bool) -> Option<KeyId> {
+        let at = self.playhead_frame();
+        let keys = axes
+            .iter()
+            .filter(|axis| self.axis.is_none_or(|selected| selected == axis.id))
+            .flat_map(|axis| moco.keys(axis.id).iter().map(|key| (axis.id, key.frame)));
+        if next {
+            keys.filter(|(_, frame)| *frame > at)
+                .min_by_key(|(_, frame)| *frame)
+        } else {
+            keys.filter(|(_, frame)| *frame < at)
+                .max_by_key(|(_, frame)| *frame)
+        }
+    }
+
+    /// Moves the playhead to the previous or next key, selecting it (MC6).
+    fn go_to_key(&mut self, axes: &[Axis], moco: &ShotMoco, next: bool) {
+        if let Some((axis, frame)) = self.key_beyond(axes, moco, next) {
+            self.select(axis, frame);
+        }
+    }
+
+    /// Adding an axis and a key, removing a key, and the zoom (MC2-MC4).
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        axes: &[Axis],
+        moco: &ShotMoco,
+        cameras: &Cameras,
+        span: Span,
+        changes: &mut Vec<Change>,
+    ) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let button = ui
+                .add(ToolButton::icon_text(Icon::Plus, t!("moco-add-axis")))
+                .on_hover_text(t!("moco-add-axis-hint"));
+            egui::Popup::menu(&button).show(|ui| {
+                for kind in AxisKind::ALL {
+                    let taken = kind.single() && axes.iter().any(|axis| axis.kind == kind);
+                    let (name, hint) = match kind {
+                        AxisKind::Focus => (t!("moco-axis-focus"), t!("moco-axis-focus-hint")),
+                    };
+                    if ui
+                        .add_enabled(!taken, egui::Button::new(name))
+                        .on_hover_text(hint)
+                        .on_disabled_hover_text(t!("moco-axis-added"))
+                        .clicked()
+                    {
+                        changes.push(Change::AddAxis(kind));
+                    }
+                }
+            });
+            let target = self.target_axis(axes);
+            let hint = keymap::hint(ui.ctx(), Command::MocoAddKey, t!("moco-add-key-hint"));
+            if ui
+                .add_enabled(
+                    target.is_some(),
+                    ToolButton::icon_text(Icon::Keyframe, t!("moco-add-key")),
+                )
+                .on_hover_text(hint)
+                .on_disabled_hover_text(if axes.is_empty() {
+                    t!("moco-add-key-no-axis")
+                } else {
+                    t!("moco-add-key-disabled")
+                })
+                .clicked()
+                && let Some(axis) = target
+            {
+                changes.push(self.new_key(axis, moco, cameras));
+            }
+            let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("moco-remove-key-hint"));
+            if ui
+                .add_enabled(
+                    self.key.is_some(),
+                    ToolButton::icon_text(Icon::Trash, t!("moco-remove-key")),
+                )
+                .on_hover_text(hint)
+                .on_disabled_hover_text(t!("moco-remove-key-disabled"))
+                .clicked()
+                && let (Some(axis), Some(frame)) = (self.axis, self.key)
+            {
+                changes.push(Change::Remove { axis, frame });
+            }
+            self.timeline.zoom_controls(ui, span.end());
+        });
+    }
+
+    /// The bar under the timeline, laid out as the Lighting tab's (LT9):
+    /// the playhead's position, the transport controls with the play button
+    /// in the center of the window, and at the right moving the rig to the
+    /// playhead, previewing the move, and undo and redo (MC5-MC7).
+    fn transport_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        fps: u32,
+        span: Span,
+        axes: &[Axis],
+        moco: &ShotMoco,
+        cameras: &Cameras,
+    ) {
+        let playhead = self.timeline.playhead;
+        let reachable = cameras.is_connected() && !moco.is_empty();
+        lane_timeline::transport_bar(
+            ui,
+            self,
+            "moco_transport_layout",
+            fps,
+            playhead,
+            span.end(),
+            |tab, ui| {
+                let undo = (Command::MocoUndo, tab.can_step(false));
+                let redo = (Command::MocoRedo, tab.can_step(true));
+                tab.commands.extend(history_buttons(ui, undo, redo));
+                ui.add_space(12.0);
+                let taking = tab.preview.as_ref().is_some_and(Preview::taking);
+                if taking {
+                    if ui
+                        .add(ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")))
+                        .on_hover_text(t!("moco-preview-stop-hint"))
+                        .clicked()
+                        && let Some(preview) = &mut tab.preview
+                    {
+                        preview.stop();
+                    }
+                } else if ui
+                    .add_enabled(
+                        reachable && span.end() > 0,
+                        ToolButton::icon_text(Icon::Film, t!("moco-preview")),
+                    )
+                    .on_hover_text(t!("moco-preview-hint"))
+                    .on_disabled_hover_text(t!("moco-rig-disabled"))
+                    .clicked()
+                {
+                    let end = span.end();
+                    let from = if tab.timeline.playhead + 1 >= end {
+                        0
+                    } else {
+                        tab.timeline.playhead
+                    };
+                    tab.timeline.playing = None;
+                    tab.preview = Some(Preview::start(from, end, moco, axes));
+                }
+                if ui
+                    .add_enabled(
+                        reachable && !taking,
+                        ToolButton::icon_text(Icon::MocoRig, t!("moco-move-rig")),
+                    )
+                    .on_hover_text(t!("moco-move-rig-hint"))
+                    .on_disabled_hover_text(t!("moco-rig-disabled"))
+                    .clicked()
+                {
+                    tab.timeline.playing = None;
+                    tab.move_rig = true;
+                }
+            },
+            |tab, ui| tab.transport(ui, span, axes, moco),
+        );
+    }
+
+    /// The buttons going to the first frame, the previous key, a frame back,
+    /// playing, a frame on, the next key, and to the end (MC6). Returns
+    /// where the play button's center is.
+    fn transport(&mut self, ui: &mut egui::Ui, span: Span, axes: &[Axis], moco: &ShotMoco) -> f32 {
+        let playing = self.timeline.playing.is_some();
+        let end = span.end();
+        let moves = end > 0 || self.timeline.playhead > 0;
+        let buttons: [TransportButton; 7] = [
+            (
+                Icon::First,
+                t!("shortcut-first-frame"),
+                t!("audio-first-hint"),
+                Command::MocoFirst,
+                moves,
+            ),
+            (
+                Icon::PreviousKey,
+                t!("shortcut-lighting-previous-key"),
+                t!("moco-previous-key-hint"),
+                Command::MocoPreviousKey,
+                self.key_beyond(axes, moco, false).is_some(),
+            ),
+            (
+                Icon::Previous,
+                t!("shortcut-previous-frame"),
+                t!("lighting-previous-hint"),
+                Command::MocoPrevious,
+                moves,
+            ),
+            if playing {
+                (
+                    Icon::Stop,
+                    t!("audio-stop"),
+                    t!("audio-stop-hint"),
+                    Command::PlayMoco,
+                    true,
+                )
+            } else {
+                (
+                    Icon::Play,
+                    t!("audio-play"),
+                    t!("moco-play-hint"),
+                    Command::PlayMoco,
+                    end > 0,
+                )
+            },
+            (
+                Icon::Next,
+                t!("shortcut-next-frame"),
+                t!("lighting-next-hint"),
+                Command::MocoNext,
+                moves,
+            ),
+            (
+                Icon::NextKey,
+                t!("shortcut-lighting-next-key"),
+                t!("moco-next-key-hint"),
+                Command::MocoNextKey,
+                self.key_beyond(axes, moco, true).is_some(),
+            ),
+            (
+                Icon::Last,
+                t!("shortcut-lighting-last"),
+                t!("lighting-last-hint"),
+                Command::MocoLast,
+                end > 0,
+            ),
+        ];
+        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayMoco);
+        if let Some(command) = clicked {
+            self.commands.push(command);
+        }
+        play_center
+    }
+
+    /// The confirmation before an axis is removed with its keys in every
+    /// shot (MC2).
+    fn confirm_removal(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        changes: &mut Vec<Change>,
+    ) {
+        let Some(id) = self.removing else {
+            return;
+        };
+        let Some(axis) = project.axis(id) else {
+            self.removing = None;
+            return;
+        };
+        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
+        let modal = egui::Modal::new(egui::Id::unique("moco_remove"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    RichText::new(t!("moco-remove-axis-title", name = axis.name.as_str()))
+                        .size(17.0)
+                        .strong(),
+                );
+                ui.add_space(10.0);
+                ui.label(dim(t!("moco-remove-axis-detail")));
+                ui.add_space(18.0);
+                let mut answer = None;
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if theme::destructive_button(
+                        ui,
+                        t!("moco-remove-axis"),
+                        Vec2::new(110.0, 30.0),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        answer = Some(true);
+                    }
+                    if ui
+                        .add(crate::project_settings::secondary(&t!("cancel")))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                });
+                answer
+            });
+        match modal.inner {
+            Some(true) => {
+                changes.push(Change::RemoveAxis(id));
+                self.removing = None;
+            }
+            Some(false) => self.removing = None,
+            None if modal.should_close() => self.removing = None,
+            None => {}
+        }
+    }
+}
+
+/// The key a change from `from` to `to` changed, if `to` still has it.
+fn changed_key(from: &ShotMoco, to: &ShotMoco) -> Option<KeyId> {
+    to.tracks.iter().find_map(|track| {
+        track
+            .keys
+            .iter()
+            .find(|key| from.key(track.axis, key.frame) != Some(key))
+            .map(|key| (track.axis, key.frame))
+    })
+}
+
+/// Room for a key's frame typed in the details.
+fn frame_field(frame: &mut u32) -> egui::DragValue<'_> {
+    egui::DragValue::new(frame)
+        .range(FRAMES)
+        .speed(0.2)
+        .prefix(format!("{} ", t!("lighting-frame")))
+}
+
+#[cfg(test)]
+mod tests;

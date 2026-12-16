@@ -449,6 +449,7 @@ fn a_damaged_config_file_is_named_and_left_as_it_is() {
         shot_dir.join(SHOT_CONF),
         shot_dir.join(DRAWINGS_CONF),
         shot_dir.join(LIGHTING_CONF),
+        shot_dir.join(MOCO_CONF),
         shot_dir.join("0001_TAKE").join(TAKE_CONF),
     ] {
         let (_dir, mut project) = new_project();
@@ -464,6 +465,12 @@ fn a_damaged_config_file_is_named_and_left_as_it_is() {
         let mut lighting = ShotLighting::default();
         lighting.set_key(key, lit(1, 100.0));
         project.set_lighting(shot, lighting).unwrap();
+        let focus = project
+            .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
+            .unwrap();
+        let mut moco = ShotMoco::default();
+        moco.set_key(focus, moco_key(1, 40.0));
+        project.set_moco(shot, moco).unwrap();
         let root = project.root().to_owned();
         drop(project);
 
@@ -1990,6 +1997,84 @@ fn lighting_is_the_shots_and_goes_with_its_lights() {
         .set_lighting(shot, ShotLighting::default())
         .unwrap();
     assert!(!conf.exists());
+}
+
+fn moco_key(frame: u32, value: f32) -> MocoKey {
+    MocoKey {
+        frame,
+        value,
+        fade: Fade::Linear,
+    }
+}
+
+/// The rig's axes are the project's, saved in `project.conf`; a shot's keys
+/// are its own, saved in `moco.conf` beside `shot.conf`, which goes once
+/// they are all removed, and move with the shot (MC1, MC2, P12).
+#[test]
+fn moco_keys_are_the_shots_and_go_with_their_axes() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let other = project.add_shot(scene, "Other").unwrap();
+    assert!(project.axes().is_empty(), "nothing is on the rig at first");
+    let focus = project
+        .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
+        .unwrap();
+    // A camera has one focus.
+    assert!(
+        project
+            .add_axis(Axis::new(AxisKind::Focus, "Again".into()))
+            .is_err()
+    );
+    let conf = project.root().join("0001_SCENE/0001_SHOT/moco.conf");
+    assert!(!conf.exists());
+
+    let mut moco = ShotMoco::default();
+    moco.set_key(focus, moco_key(1, 20.0));
+    moco.set_key(focus, moco_key(11, 70.0));
+    // Keys of an axis the project lacks are left out.
+    moco.set_key(99, moco_key(1, 20.0));
+    project.set_moco(shot, moco.clone()).unwrap();
+    project.set_moco(other, moco).unwrap();
+    assert!(conf.is_file());
+    assert_eq!(project.shot(shot).unwrap().moco().tracks.len(), 1);
+    assert_eq!(
+        project.shot(shot).unwrap().moco().value(focus, 6),
+        Some(45.0)
+    );
+
+    // The keys go with the shot when it moves.
+    project.move_shot(shot, 1).unwrap();
+    let moved = ShotId { scene, shot: 1 };
+    assert_eq!(project.shot(moved).unwrap().moco().keys(focus).len(), 2);
+
+    let mut axis = project.axis(focus).unwrap().clone();
+    axis.settle = 2.5;
+    axis.name = "Lens".into();
+    project.set_axis(axis).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.axis(focus).unwrap().settle, 2.5);
+    assert_eq!(reopened.axis(focus).unwrap().name, "Lens");
+    assert_eq!(
+        reopened.shot(moved).unwrap().moco().value(focus, 6),
+        Some(45.0)
+    );
+
+    // Removing the axis takes its keys from every shot, and its files go.
+    reopened.remove_axis(focus).unwrap();
+    assert!(reopened.axes().is_empty());
+    for id in [moved, ShotId { scene, shot: 0 }] {
+        assert!(reopened.shot(id).unwrap().moco().is_empty());
+        let dir = reopened.root().join(reopened.shot_relative(id));
+        assert!(!dir.join(MOCO_CONF).exists());
+    }
+    // Its id is never given out again.
+    let again = reopened
+        .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
+        .unwrap();
+    assert_ne!(again, focus);
 }
 
 #[test]

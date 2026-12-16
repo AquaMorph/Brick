@@ -15,6 +15,7 @@ use crate::countdown::MAX_DELAY;
 use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
+use crate::moco;
 use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::{SCOPE_HEIGHTS, Scope};
 use crate::script::Estimate;
@@ -167,6 +168,9 @@ struct SettingsFile {
     /// Whether the Lighting tab shows the stops, whites, and gels.
     #[serde(default = "default_lighting_presets_shown")]
     lighting_presets_shown: bool,
+    /// The width of the MOCO tab's details (MC3).
+    #[serde(default = "default_moco_details_width")]
+    moco_details_width: u16,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -270,6 +274,7 @@ impl Default for SettingsFile {
             lighting_lane_height: default_lighting_lane_height(),
             lights_follow: default_lights_follow(),
             lighting_presets_shown: default_lighting_presets_shown(),
+            moco_details_width: default_moco_details_width(),
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -375,6 +380,10 @@ fn default_lighting_details_width() -> u16 {
 
 fn default_lighting_lane_height() -> u16 {
     lighting::Remembered::default().lane_height
+}
+
+fn default_moco_details_width() -> u16 {
+    moco::Remembered::default().details_width
 }
 
 fn default_lights_follow() -> bool {
@@ -674,6 +683,25 @@ impl Settings {
         self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
         self.file.lighting_presets_shown = remembered.presets_shown;
+        self.save()
+    }
+
+    /// What the MOCO tab keeps here: the width of its details, kept within
+    /// those offered (MC3).
+    pub fn moco(&self) -> moco::Remembered {
+        moco::Remembered {
+            details_width: self
+                .file
+                .moco_details_width
+                .clamp(*moco::DETAILS_WIDTHS.start(), *moco::DETAILS_WIDTHS.end()),
+        }
+    }
+
+    pub fn set_moco(&mut self, remembered: moco::Remembered) -> project::Result<()> {
+        if self.moco() == remembered {
+            return Ok(());
+        }
+        self.file.moco_details_width = remembered.details_width;
         self.save()
     }
 
@@ -1179,6 +1207,22 @@ mod tests {
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.audio().details_width, *DETAILS_WIDTHS.start());
         assert_eq!(reloaded.audio().lane_height, *LANE_HEIGHTS.end());
+    }
+
+    #[test]
+    fn moco_layout_is_remembered_within_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.moco(), moco::Remembered::default());
+        let changed = moco::Remembered { details_width: 480 };
+        settings.set_moco(changed).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.moco(), changed);
+        // A width edited by hand is kept within those offered.
+        std::fs::write(&path, "moco_details_width = 9000\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.moco().details_width, *moco::DETAILS_WIDTHS.end());
     }
 
     #[test]

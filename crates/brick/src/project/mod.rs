@@ -11,6 +11,7 @@ mod copy;
 pub(crate) mod disk;
 mod drawings;
 mod lighting;
+mod moco;
 mod scenes;
 mod takes;
 mod writer;
@@ -39,6 +40,7 @@ pub use lighting::{
     MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look, hsv_to_rgb,
     rgb_to_hsv,
 };
+pub use moco::{Axis, AxisKind, MocoKey, SETTLE_TIMES, ShotMoco};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
 pub(crate) use xsheet::fuzz as fuzz_xsheet;
@@ -53,6 +55,8 @@ const SHOT_CONF: &str = "shot.conf";
 const DRAWINGS_CONF: &str = "drawings.conf";
 /// Beside `shot.conf`, a shot's lighting keys (LT6, P12).
 const LIGHTING_CONF: &str = "lighting.conf";
+/// Beside `shot.conf`, a shot's MOCO keys (MC1, P12).
+const MOCO_CONF: &str = "moco.conf";
 const TAKE_CONF: &str = "take.conf";
 /// Extension of the config file beside each test shot recording the camera
 /// settings it was taken with (P15).
@@ -239,9 +243,16 @@ struct ProjectConf {
     /// table.
     #[serde(default)]
     guides: Guides,
+    /// The id the next axis of the MOCO rig added gets. Axis ids are never
+    /// reused (MC2).
+    #[serde(default = "first_number", skip_serializing_if = "is_first")]
+    next_axis: u32,
     /// The lights on the set (LT2). Last, as a TOML array of tables.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lights: Vec<Light>,
+    /// The axes of the MOCO rig (MC2), as a TOML array of tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    axes: Vec<Axis>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -415,6 +426,9 @@ pub struct Shot {
     /// How the lights look on each frame (LT6), saved in `lighting.conf`
     /// rather than `shot.conf`.
     lighting: ShotLighting,
+    /// How the camera is moved and set on each frame (MC1), saved in
+    /// `moco.conf` rather than `shot.conf`.
+    moco: ShotMoco,
     /// Test shots in capture order (CT5).
     tests: Vec<TestShot>,
     takes: Vec<Take>,
@@ -482,6 +496,11 @@ impl Shot {
     /// How the project's lights look on each of the shot's frames (LT6).
     pub fn lighting(&self) -> &ShotLighting {
         &self.lighting
+    }
+
+    /// How the camera is moved and set on each of the shot's frames (MC1).
+    pub fn moco(&self) -> &ShotMoco {
+        &self.moco
     }
 
     fn conf(&self) -> ShotConf {
@@ -684,6 +703,10 @@ pub struct Project {
     lights: Vec<Light>,
     /// The id the next light added gets (LT2).
     next_light: u32,
+    /// The axes of the MOCO rig (MC2).
+    axes: Vec<Axis>,
+    /// The id the next axis added gets (MC2).
+    next_axis: u32,
     scenes: Vec<Scene>,
     /// Changes with the hierarchy, chosen takes, image paths and frame order.
     sequence_version: u64,
@@ -718,6 +741,8 @@ impl Project {
             guides: Guides::default(),
             lights: Vec::new(),
             next_light: 1,
+            axes: Vec::new(),
+            next_axis: 1,
             scenes: Vec::new(),
             sequence_version: next_sequence_version(),
             active: None,
@@ -765,14 +790,25 @@ impl Project {
                     .unwrap_or(1),
             ),
             lights: tidy_lights(conf.lights),
+            next_axis: conf.next_axis.max(
+                conf.axes
+                    .iter()
+                    .map(|a| a.id.saturating_add(1))
+                    .max()
+                    .unwrap_or(1),
+            ),
+            axes: moco::tidy_axes(conf.axes),
             scenes,
             sequence_version: next_sequence_version(),
             active: None,
         };
         // Keys of lights the project no longer has are left out (LT2).
         let lights: BTreeSet<u32> = project.lights.iter().map(|l| l.id).collect();
+        // And of axes it no longer has (MC2).
+        let axes: BTreeSet<u32> = project.axes.iter().map(|a| a.id).collect();
         for shot in project.scenes.iter_mut().flat_map(|s| s.shots.iter_mut()) {
             shot.lighting.retain_lights(|id| lights.contains(&id));
+            shot.moco.retain_axes(|id| axes.contains(&id));
         }
         project.active = conf.active.and_then(|a| {
             let id = TakeId {
@@ -1086,6 +1122,8 @@ impl Project {
             next_light: self.next_light,
             guides: self.guides,
             lights: self.lights.clone(),
+            next_axis: self.next_axis,
+            axes: self.axes.clone(),
         };
         disk::write_config(&self.root.join(PROJECT_CONF), &conf)
     }
@@ -1173,6 +1211,13 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         ShotLighting::default()
     };
     lighting.tidy();
+    let moco_path = path.join(MOCO_CONF);
+    let mut moco: ShotMoco = if moco_path.exists() {
+        disk::read_config(&moco_path)?
+    } else {
+        ShotMoco::default()
+    };
+    moco.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
         let Some(number) = disk::dir_number(&take_dir) else {
@@ -1234,6 +1279,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         audio: conf.audio,
         drawings,
         lighting,
+        moco,
         tests,
         takes,
     })

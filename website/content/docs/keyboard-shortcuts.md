@@ -1,7 +1,7 @@
 ---
 title: Keyboard shortcuts
 description: Every default shortcut, by where it works. All of them can be changed.
-weight: 12
+weight: 13
 ---
 
 These are the defaults. Every one can be changed on the Keyboard Shortcuts page of [Settings](../settings/#keyboard-shortcuts), and **Help → Keyboard Shortcuts** lists them as you've set them. On macOS, use {{< kbd "Cmd" >}} wherever {{< kbd "Ctrl" >}} is listed.
@@ -18,7 +18,7 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Close project | {{< kbd "Ctrl+W" >}} |
 | Settings | {{< kbd "Ctrl+," >}} |
 | Quit | {{< kbd "Ctrl+Q" >}} |
-| Direct, Audio, Lighting, Cinematography, Animation, Export tab | {{< kbd "Ctrl+Shift+1" >}} to {{< kbd "Ctrl+Shift+6" >}} |
+| Direct, Audio, Lighting, Cinematography, MOCO, Animation, Export tab | {{< kbd "Ctrl+Shift+1" >}} to {{< kbd "Ctrl+Shift+7" >}} |
 
 ## Animation tab
 
@@ -66,6 +66,19 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Remove the selected keys | {{< kbd "Delete" >}} |
 | Move the selected keys a frame | {{< kbd "Alt+Left" >}} {{< kbd "Alt+Right" >}} |
 | Copy, cut, paste keys | {{< kbd "Ctrl+C" >}} {{< kbd "Ctrl+X" >}} {{< kbd "Ctrl+V" >}} |
+| Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
+
+## MOCO tab
+
+| Command | Shortcut |
+|---|---|
+| Play or stop | {{< kbd "Space" >}} |
+| Add a key to the selected axis | {{< kbd "K" >}} |
+| Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
+| Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
+| First frame or end of the shot | {{< kbd "Home" >}} {{< kbd "End" >}} |
+| Remove the selected key | {{< kbd "Delete" >}} |
+| Deselect the key | {{< kbd "Escape" >}} |
 | Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
 
 ## Cinematography tab
