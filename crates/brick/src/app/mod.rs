@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align, Layout, RichText};
+use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
 use crate::animation::{self, AnimationTab, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
@@ -39,6 +39,7 @@ mod capture;
 mod files;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod icons;
+mod motion;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod screenshots;
 
@@ -167,6 +168,8 @@ pub struct BrickApp {
     sound_effects: SoundEffects,
     /// The covers of the recent projects in the project picker (P2).
     covers: crate::images::Images,
+    /// How the last tab switch eases in (U12).
+    motion: motion::TabMotion,
 }
 
 impl BrickApp {
@@ -248,6 +251,7 @@ impl BrickApp {
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
             sound_effects: SoundEffects::new(ctx),
             covers: crate::images::Images::default(),
+            motion: motion::TabMotion::default(),
         }
     }
 
@@ -529,9 +533,14 @@ impl eframe::App for BrickApp {
                 .show(ui, |ui| self.error_list(ui));
         }
 
+        // The tab shown fades in as it is switched to (U12).
+        let now = ctx.input(|i| i.time);
+        let shown = (self.project.is_some() && self.copy.is_none()).then_some(self.tab);
+        self.motion.show(shown, now);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.project.is_some() {
                 if self.copy.is_none() {
+                    ui.multiply_opacity(self.motion.opacity(now));
                     self.tab_content(ui);
                 }
             } else {
@@ -864,35 +873,66 @@ impl BrickApp {
 
 impl BrickApp {
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
+        // The highlight slides to the tab switched to, and each title is lit
+        // where it passes under it (U12).
+        let now = ui.input(|i| i.time);
+        self.motion.show(Some(self.tab), now);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            // The buttons' fills and the highlight go under the buttons, and
+            // their icons and titles over them, once they are laid out.
+            let under = ui.painter().add(egui::Shape::Noop);
+            let mut buttons = Vec::new();
+            let mut labels = Vec::new();
             for tab in Tab::ALL {
-                let selected = self.tab == tab;
-                let color = if selected {
-                    theme::on_brick()
-                } else {
-                    theme::text()
-                };
-                let text = RichText::new(tab.title()).size(TAB_TEXT).color(color);
-                // Room for the tab's icon before its title, painted once
-                // the button has laid it out.
                 let icon = egui::IdSalt::new(("tab_icon", tab));
+                let title = egui::IdSalt::new(("tab_title", tab));
+                // The title is laid out, and named, by the button.
+                let text = RichText::new(tab.title())
+                    .size(TAB_TEXT)
+                    .color(egui::Color32::TRANSPARENT)
+                    .atom_id(title);
                 let atoms = (egui::Atom::custom(icon, egui::Vec2::splat(TAB_ICON)), text);
                 let button = egui::Button::new(atoms)
                     .gap(TAB_ICON_GAP)
                     .min_size(egui::vec2(140.0, 32.0))
-                    .fill(if selected {
-                        theme::brick()
-                    } else {
-                        theme::surface()
-                    });
+                    .fill(egui::Color32::TRANSPARENT);
                 let response = button.atom_ui(ui);
-                if let Some(rect) = response.rect(icon) {
-                    tab.icon().paint(ui.painter(), rect, color);
-                }
+                buttons.push((tab, response.rect));
+                labels.push((tab, response.rect(icon), response.rect(title)));
                 if response.clicked() {
                     self.show_tab(tab);
                 }
+            }
+            self.motion.show(Some(self.tab), now);
+            let mut fills: Vec<egui::Shape> = buttons
+                .iter()
+                .map(|&(_, rect)| egui::Shape::rect_filled(rect, 0.0, theme::surface()))
+                .collect();
+            let highlight = self.motion.highlight(&buttons, now);
+            if let Some(rect) = highlight {
+                fills.push(egui::Shape::rect_filled(rect, 0.0, theme::brick()));
+            }
+            ui.painter().set(under, egui::Shape::Vec(fills));
+            for (tab, icon, title) in labels {
+                let galley = ui.painter().layout_no_wrap(
+                    tab.title(),
+                    egui::FontId::proportional(TAB_TEXT),
+                    theme::text(),
+                );
+                paint_lit(ui.painter(), highlight, |painter, color| {
+                    if let Some(rect) = icon {
+                        tab.icon().paint(painter, rect, color);
+                    }
+                    if let Some(rect) = title {
+                        let at =
+                            egui::Align2::LEFT_CENTER.align_size_within_rect(galley.size(), rect);
+                        painter.galley_with_override_text_color(at.min, galley.clone(), color);
+                    }
+                });
+            }
+            if self.motion.moving(now) {
+                ui.ctx().request_repaint();
             }
             if self.tab == Tab::Animation {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1212,6 +1252,29 @@ fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
 fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
     let value = ui.label(value);
     value | ui.label(RichText::new(label).color(theme::text_dim()))
+}
+
+/// Paints what `paint` draws in the tab bar's text color beside the
+/// highlight, and in the color on brick red where it is over it, so a title
+/// the highlight is passing is lit only where it is under it (U12).
+fn paint_lit(
+    painter: &egui::Painter,
+    highlight: Option<egui::Rect>,
+    paint: impl Fn(&egui::Painter, egui::Color32),
+) {
+    let Some(lit) = highlight else {
+        paint(painter, theme::text());
+        return;
+    };
+    let clip = painter.clip_rect();
+    let beside = [
+        egui::Rect::from_x_y_ranges(clip.left()..=lit.left(), clip.y_range()),
+        egui::Rect::from_x_y_ranges(lit.right()..=clip.right(), clip.y_range()),
+    ];
+    for side in beside.into_iter().filter(|side| side.width() > 0.0) {
+        paint(&painter.with_clip_rect(side), theme::text());
+    }
+    paint(&painter.with_clip_rect(lit), theme::on_brick());
 }
 
 #[cfg(not(target_os = "macos"))]
