@@ -116,6 +116,27 @@ picker-recent = Recent projects
 picker-no-recent = No recent projects
 picker-no-recent-hint = Projects you create or open are listed here.
 picker-missing = Missing
+picker-no-frames = No frames yet
+picker-frames = { $count ->
+    [one] { $count } frame
+   *[other] { $count } frames
+}
+# What a recent project holds: its frames, then how much of the film is
+# recorded, such as "312 frames · 0:26 of about 1:40" (P2).
+picker-held = { $frames } · { $length }
+picker-length = { $recorded } of about { $total }
+picker-opened-now = Just now
+picker-opened-minutes = { $count ->
+    [one] { $count } minute ago
+   *[other] { $count } minutes ago
+}
+picker-opened-hours = { $count ->
+    [one] { $count } hour ago
+   *[other] { $count } hours ago
+}
+picker-opened-yesterday = Yesterday
+picker-opened-days = { $count } days ago
+picker-opened-date = { $date }
 
 ## New Project and Save Project As dialog (P3, F3, F6)
 

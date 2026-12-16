@@ -29,7 +29,7 @@ use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
 use crate::script_view::{FilmLength, format_length};
-use crate::settings::Settings;
+use crate::settings::{ProjectSummary, Settings};
 use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
@@ -165,6 +165,8 @@ pub struct BrickApp {
     keep_awake: KeepAwake,
     /// The sounds heard when a capture starts and is done (C17).
     sound_effects: SoundEffects,
+    /// The covers of the recent projects in the project picker (P2).
+    covers: crate::images::Images,
 }
 
 impl BrickApp {
@@ -245,6 +247,7 @@ impl BrickApp {
             restore_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
             sound_effects: SoundEffects::new(ctx),
+            covers: crate::images::Images::default(),
         }
     }
 
@@ -532,7 +535,7 @@ impl eframe::App for BrickApp {
                     self.tab_content(ui);
                 }
             } else {
-                actions.extend(picker::ui(ui, self.settings.recent()));
+                actions.extend(picker::ui(ui, self.settings.recent(), &mut self.covers));
             }
         });
         // The shot's audio plays with the animation, unless muted, and on
@@ -593,6 +596,7 @@ impl eframe::App for BrickApp {
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
         }
+        self.summarize_project();
         self.log_errors();
         logging::closed();
     }

@@ -128,6 +128,25 @@ fn explicitly_closed_projects_stay_closed_at_launch() {
 }
 
 #[test]
+fn a_closed_project_is_shown_in_the_picker_by_its_last_frame() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    let root = t.project().root().to_owned();
+    let last = *t.frames().last().unwrap();
+    let cover = t.project().frame_path(t.take, last, project::Preview::Low);
+    t.file(FileAction::Close);
+    t.ok();
+    let recent = &t.app.settings.recent()[0];
+    assert_eq!(recent.path, root);
+    assert!(recent.opened.is_some());
+    let summary = recent.summary.as_ref().unwrap();
+    assert_eq!(summary.cover.as_deref(), Some(cover.as_path()));
+    assert!(cover.is_file());
+    assert_eq!(summary.frames, 2);
+}
+
+#[test]
 fn a_missing_image_does_not_hide_the_rest_of_the_take() {
     let mut t = TestApp::new();
     t.capture();
