@@ -29,10 +29,18 @@ const MAX_RECENT: usize = 10;
 /// is mixed (F36).
 pub const MAX_PLAYBACK_VOLUME: u8 = 100;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecentProject {
     pub path: PathBuf,
     pub name: String,
+    /// When the project was last opened or closed, in seconds since the
+    /// Unix epoch (P2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<u64>,
+    /// What the project held when it was last closed, shown by the project
+    /// picker without opening it (P2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<ProjectSummary>,
 }
 
 impl RecentProject {
@@ -40,6 +48,34 @@ impl RecentProject {
     pub fn exists(&self) -> bool {
         project::Project::exists(&self.path)
     }
+}
+
+/// What a recent project held when it was last closed (P2). It is read
+/// while the project is open, as a closed project may be open in another
+/// instance (P10).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSummary {
+    /// The low resolution preview of the last frame of the take last worked
+    /// on, the project's cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<PathBuf>,
+    /// The frames captured in every take.
+    #[serde(default)]
+    pub frames: usize,
+    /// The recorded length of the done scenes, in seconds (DT15).
+    #[serde(default)]
+    pub recorded: f64,
+    /// The film's length in seconds, done scenes as recorded and the others
+    /// as estimated from the script (DT15).
+    #[serde(default)]
+    pub total: f64,
+}
+
+/// Seconds since the Unix epoch.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -392,17 +428,42 @@ impl Settings {
 
     /// Moves `path` to the front of the recent projects. The project is open,
     /// so the next launch reopens it (R9).
+    /// What the picker last showed of it is kept until it is closed (P2).
     pub fn add_recent(&mut self, path: &Path, name: &str) -> project::Result<()> {
         self.file.project_closed = false;
+        let summary = self
+            .file
+            .recent
+            .iter()
+            .find(|r| r.path == path)
+            .and_then(|r| r.summary.clone());
         self.file.recent.retain(|r| r.path != path);
         self.file.recent.insert(
             0,
             RecentProject {
                 path: path.to_owned(),
                 name: name.to_owned(),
+                opened: Some(now()),
+                summary,
             },
         );
         self.file.recent.truncate(MAX_RECENT);
+        self.save()
+    }
+
+    /// Remembers what the recent project in `path` holds as it is closed,
+    /// for the project picker to show (P2). A project no longer among the
+    /// recent ones is left out.
+    pub fn summarize_recent(
+        &mut self,
+        path: &Path,
+        summary: ProjectSummary,
+    ) -> project::Result<()> {
+        let Some(recent) = self.file.recent.iter_mut().find(|r| r.path == path) else {
+            return Ok(());
+        };
+        recent.opened = Some(now());
+        recent.summary = Some(summary);
         self.save()
     }
 
@@ -962,6 +1023,41 @@ mod tests {
         settings.clear_recent().unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.recent().is_empty());
+    }
+
+    #[test]
+    fn what_a_recent_project_holds_is_kept_until_it_is_closed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+        settings.add_recent(Path::new("/b"), "B").unwrap();
+        assert!(settings.recent().iter().all(|r| r.opened.is_some()));
+        assert!(settings.recent().iter().all(|r| r.summary.is_none()));
+
+        let summary = ProjectSummary {
+            cover: Some(PathBuf::from("/a/cover.jpg")),
+            frames: 12,
+            recorded: 0.5,
+            total: 30.0,
+        };
+        settings
+            .summarize_recent(Path::new("/a"), summary.clone())
+            .unwrap();
+        // A project no longer among the recent ones is not added back.
+        settings
+            .summarize_recent(Path::new("/gone"), summary.clone())
+            .unwrap();
+        // Opening it again moves it to the front without forgetting it.
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        let recent = reloaded.recent();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].path, Path::new("/a"));
+        assert_eq!(recent[0].summary.as_ref(), Some(&summary));
+        assert_eq!(recent[1].summary, None);
     }
 
     #[test]

@@ -210,6 +210,7 @@ impl BrickApp {
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
         }
+        self.summarize_project();
         self.project = None;
         self.direct = DirectTab::default();
         self.audio = AudioTab::default();
@@ -335,4 +336,53 @@ pub(super) fn copying(ctx: &egui::Context, dest: &Path) {
         ui.add_space(6.0);
         ui.label(RichText::new(dest.display().to_string()).color(theme::text_dim()));
     });
+}
+
+impl BrickApp {
+    /// Remembers what the open project holds, for the project picker to show
+    /// once it is closed (P2).
+    pub(super) fn summarize_project(&mut self) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        let film = self.direct.film_length(project, self.settings.estimate());
+        let summary = summarize(project, &film);
+        if let Err(e) = self.settings.summarize_recent(project.root(), summary) {
+            self.errors
+                .push(t!("error-save-recent", error = e.to_string()));
+        }
+    }
+}
+
+/// What `project` holds, for the project picker (P2). Its cover is the last
+/// frame of the active take, or else of the last take with frames.
+fn summarize(project: &Project, film: &FilmLength) -> ProjectSummary {
+    let takes = || {
+        project.scenes().iter().enumerate().flat_map(|(scene, s)| {
+            s.shots().iter().enumerate().flat_map(move |(shot, sh)| {
+                sh.takes().iter().map(move |take| {
+                    let id = project::TakeId {
+                        scene,
+                        shot,
+                        take: take.number(),
+                    };
+                    (id, take)
+                })
+            })
+        })
+    };
+    let last_frame = |id: project::TakeId| {
+        let image = *project.take(id)?.frames().last()?;
+        Some(project.frame_path(id, image, project::Preview::Low))
+    };
+    let cover = project
+        .active()
+        .and_then(last_frame)
+        .or_else(|| takes().rev().find_map(|(id, _)| last_frame(id)));
+    ProjectSummary {
+        cover,
+        frames: takes().map(|(_, take)| take.frames().len()).sum(),
+        recorded: film.recorded,
+        total: film.total,
+    }
 }

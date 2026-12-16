@@ -1,6 +1,7 @@
 //! The project picker shown when no project is open (P2): a card that opens
 //! on the title card About Brick does (F16), with the actions to make a new
-//! project and open one, and the recent projects below them.
+//! project and open one, and the recent projects below them, each with its
+//! cover, what it holds, and when it was last opened.
 
 use std::path::Path;
 
@@ -12,9 +13,11 @@ use eframe::egui::{
 
 use crate::controls::Icon;
 use crate::file_menu::FileAction;
+use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
-use crate::settings::RecentProject;
-use crate::{theme, title_card};
+use crate::script_view::format_length;
+use crate::settings::{ProjectSummary, RecentProject};
+use crate::{theme, title_card, utc};
 
 /// Width of the card, as wide as About Brick, whose title card it shares.
 const WIDTH: f32 = 620.0;
@@ -30,14 +33,25 @@ const BUTTON_PADDING: f32 = 16.0;
 const BUTTON_ICON_SIZE: f32 = 18.0;
 /// Space between the buttons and the recent projects.
 const SECTION_GAP: f32 = 24.0;
-const ROW_HEIGHT: f32 = 54.0;
+const ROW_HEIGHT: f32 = 76.0;
 /// Rows shown before the list scrolls.
-const VISIBLE_ROWS: usize = 6;
+const VISIBLE_ROWS: usize = 5;
 const ROW_PADDING: f32 = 14.0;
+/// Space between a row's edges and its cover, above and below.
+const COVER_INSET: f32 = 10.0;
+/// The shape of a cover, as wide as a film frame of 16:9.
+const COVER_ASPECT: f32 = 16.0 / 9.0;
+/// Space between the lines of a row.
+const LINE_GAP: f32 = 3.0;
 /// Size of the captions over the list and of a missing project's mark.
 const CAPTION_SIZE: f32 = 11.0;
 
-pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
+/// `covers` holds the projects' covers, loaded away from drawing.
+pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject], covers: &mut Images) -> Option<FileAction> {
+    // Covers of projects no longer listed are let go.
+    let listed = recent.iter().filter_map(cover_path).collect();
+    covers.retain_thumbnails(&listed);
+
     let area = ui.available_rect_before_wrap();
     // The panel the picker is shown in has no fill of its own (U8).
     ui.painter().rect_filled(area, 0.0, theme::background());
@@ -68,7 +82,7 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
                 .show(ui, |ui| {
                     action = actions(ui);
                     ui.add_space(SECTION_GAP);
-                    if let Some(picked) = recent_list(ui, recent) {
+                    if let Some(picked) = recent_list(ui, recent, covers) {
                         action = Some(picked);
                     }
                 });
@@ -169,7 +183,11 @@ fn action_button(
 
 /// The recent projects under a caption, most recent first, in a bordered
 /// list that scrolls past its first rows.
-fn recent_list(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction> {
+fn recent_list(
+    ui: &mut egui::Ui,
+    recent: &[RecentProject],
+    covers: &mut Images,
+) -> Option<FileAction> {
     ui.label(
         RichText::new(t!("picker-recent").to_uppercase())
             .size(CAPTION_SIZE)
@@ -190,12 +208,19 @@ fn recent_list(ui: &mut egui::Ui, recent: &[RecentProject]) -> Option<FileAction
             // shows that more is below.
             theme::scroll_bars(ui);
             // In a window too short for them all, as few as one row shows.
+            let now = crate::settings::now();
+            // How long ago each was opened keeps counting while the picker
+            // waits.
+            if recent.iter().any(|r| r.opened.is_some()) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs(60));
+            }
             egui::ScrollArea::vertical()
                 .max_height(VISIBLE_ROWS as f32 * ROW_HEIGHT)
                 .min_scrolled_height(ROW_HEIGHT)
                 .show(ui, |ui| {
                     for (i, project) in recent.iter().enumerate() {
-                        if let Some(picked) = recent_row(ui, project, i > 0) {
+                        if let Some(picked) = recent_row(ui, project, i > 0, covers, now) {
                             action = Some(picked);
                         }
                     }
@@ -219,10 +244,17 @@ fn no_recent(ui: &mut egui::Ui) {
     ui.add_space(28.0);
 }
 
-/// One recent project: its name over its folder, ruled off from the row
+/// One recent project: its cover beside its name, what it holds, and its
+/// folder, with when it was last opened at the right, ruled off from the row
 /// above it when `ruled`. The whole row is the button; a project no longer
 /// on disk is marked missing and cannot be opened.
-fn recent_row(ui: &mut egui::Ui, project: &RecentProject, ruled: bool) -> Option<FileAction> {
+fn recent_row(
+    ui: &mut egui::Ui,
+    project: &RecentProject,
+    ruled: bool,
+    covers: &mut Images,
+    now: u64,
+) -> Option<FileAction> {
     let exists = project.exists();
     let sense = if exists {
         Sense::click()
@@ -241,46 +273,89 @@ fn recent_row(ui: &mut egui::Ui, project: &RecentProject, ruled: bool) -> Option
         return None;
     }
 
-    let painter = ui.painter();
-    if exists && (response.hovered() || response.has_focus()) {
-        painter.rect_filled(rect, 0.0, theme::surface());
+    let lit = exists && (response.hovered() || response.has_focus());
+    if lit {
+        ui.painter().rect_filled(rect, 0.0, theme::surface());
         let mark = Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height()));
-        painter.rect_filled(mark, 0.0, theme::brick());
+        ui.painter().rect_filled(mark, 0.0, theme::brick());
     }
     if ruled {
         let rule = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 1.0));
-        painter.rect_filled(rule, 0.0, theme::border());
+        ui.painter().rect_filled(rule, 0.0, theme::border());
     }
 
-    let left = rect.left() + ROW_PADDING;
-    let mut text_width = rect.width() - 2.0 * ROW_PADDING;
-    if !exists {
-        let missing = painter.layout_no_wrap(
-            t!("picker-missing").to_uppercase(),
-            FontId::proportional(CAPTION_SIZE),
-            theme::text_dim(),
-        );
-        let at = Pos2::new(
-            rect.right() - ROW_PADDING - missing.size().x,
-            rect.center().y - missing.size().y / 2.0,
-        );
-        text_width -= missing.size().x + ROW_PADDING;
-        painter.galley(at, missing, theme::text_dim());
-    }
+    let cover_height = rect.height() - 2.0 * COVER_INSET;
+    let cover = Rect::from_min_size(
+        Pos2::new(rect.left() + COVER_INSET, rect.top() + COVER_INSET),
+        Vec2::new(cover_height * COVER_ASPECT, cover_height),
+    );
+    paint_cover(ui, cover, project, covers, exists, lit);
+
+    // At the right: when it was last opened, or that it is missing.
+    let corner = if exists {
+        project
+            .opened
+            .map(|opened| (opened_text(now, opened), theme::text_dim()))
+    } else {
+        Some((t!("picker-missing").to_uppercase(), theme::text_dim()))
+    };
+    let left = cover.right() + ROW_PADDING;
+    let mut text_width = rect.right() - ROW_PADDING - left;
+    let corner = corner.map(|(text, color)| {
+        let size = if exists { 12.0 } else { CAPTION_SIZE };
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, FontId::proportional(size), color);
+        text_width -= galley.size().x + ROW_PADDING;
+        (galley, color)
+    });
+
     let name_color = if exists {
         theme::text()
     } else {
         theme::text_dim()
     };
     let name = truncated(ui, &project.name, 15.0, name_color, text_width);
+    let held = project.summary.as_ref().map(summary_text);
+    let held = held.map(|held| truncated(ui, &held, 12.0, held_color(), text_width));
     let folder = display_path(&project.path);
     let path = truncated(ui, &folder, 12.0, theme::text_dim(), text_width);
     // What is cut off shows in full on hover.
-    let elided = name.elided || path.elided;
-    painter.galley(Pos2::new(left, rect.top() + 9.0), name, name_color);
-    painter.galley(Pos2::new(left, rect.top() + 30.0), path, theme::text_dim());
+    let elided = name.elided || path.elided || held.as_ref().is_some_and(|h| h.elided);
+
+    // The lines sit together in the middle of the row.
+    let lines = [Some(&name), held.as_ref(), Some(&path)];
+    let height: f32 = lines.iter().flatten().map(|g| g.size().y).sum::<f32>()
+        + LINE_GAP * (lines.iter().flatten().count() - 1) as f32;
+    let mut y = rect.center().y - height / 2.0;
+    let name_top = y;
+    for (galley, color) in [
+        (Some(name.clone()), name_color),
+        (held.clone(), held_color()),
+        (Some(path), theme::text_dim()),
+    ] {
+        let Some(galley) = galley else { continue };
+        let line_height = galley.size().y;
+        ui.painter().galley(Pos2::new(left, y), galley, color);
+        y += line_height + LINE_GAP;
+    }
+    if let Some((galley, color)) = corner {
+        // In line with the name, or in the middle of a missing project's row.
+        let top = if exists {
+            name_top + (name.size().y - galley.size().y) / 2.0
+        } else {
+            rect.center().y - galley.size().y / 2.0
+        };
+        let at = Pos2::new(rect.right() - ROW_PADDING - galley.size().x, top);
+        ui.painter().galley(at, galley, color);
+    }
+
     let response = if elided {
-        response.on_hover_text(format!("{}\n{folder}", project.name))
+        let mut full = project.name.clone();
+        if let Some(summary) = &project.summary {
+            full = format!("{full}\n{}", summary_text(summary));
+        }
+        response.on_hover_text(format!("{full}\n{folder}"))
     } else {
         response
     };
@@ -288,6 +363,131 @@ fn recent_row(ui: &mut egui::Ui, project: &RecentProject, ruled: bool) -> Option
     response
         .clicked()
         .then(|| FileAction::OpenRecent(project.path.clone()))
+}
+
+/// The color of the line saying what a project holds: between the name and
+/// the folder.
+fn held_color() -> egui::Color32 {
+    theme::text_dim().lerp_to_gamma(theme::text(), 0.42)
+}
+
+/// Where a recent project's cover is, if it has one.
+fn cover_path(project: &RecentProject) -> Option<std::path::PathBuf> {
+    project.summary.as_ref()?.cover.clone()
+}
+
+/// A recent project's cover in `rect`, cropped to fill it as a film frame
+/// fills the screen. A project with none shows a film strip in its place,
+/// and a missing project's cover is faded with its name.
+fn paint_cover(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    project: &RecentProject,
+    covers: &mut Images,
+    exists: bool,
+    lit: bool,
+) {
+    let well = if lit {
+        theme::background()
+    } else {
+        theme::surface()
+    };
+    ui.painter().rect_filled(rect, 2.0, well);
+    let texture = match cover_path(project).filter(|_| exists) {
+        Some(path) => match covers.thumbnail(ui.ctx(), &path) {
+            Image::Ready(texture) => Some(texture.clone()),
+            Image::Loading | Image::Failed(_) => None,
+        },
+        None => None,
+    };
+    match texture {
+        Some(texture) => {
+            let uv = cropped_uv(texture.resolution_vec2(), rect.size());
+            let image = egui::Image::new((texture.id(), rect.size()))
+                .uv(uv)
+                .corner_radius(2.0);
+            image.paint_at(ui, rect);
+        }
+        None => {
+            let icon = Rect::from_center_size(rect.center(), Vec2::splat(rect.height() * 0.42));
+            Icon::Film.paint(ui.painter(), icon, theme::text_dim().gamma_multiply(0.6));
+        }
+    }
+    ui.painter().rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(1.0, theme::border()),
+        StrokeKind::Inside,
+    );
+}
+
+/// The part of an image of `image` size that fills `frame` without
+/// stretching it, the middle of its longer side, in texture coordinates.
+fn cropped_uv(image: Vec2, frame: Vec2) -> Rect {
+    if image.x <= 0.0 || image.y <= 0.0 || frame.x <= 0.0 || frame.y <= 0.0 {
+        return Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    }
+    let image_aspect = image.x / image.y;
+    let frame_aspect = frame.x / frame.y;
+    if image_aspect > frame_aspect {
+        // Wider than the frame: the sides are cut off.
+        let keep = frame_aspect / image_aspect;
+        let cut = (1.0 - keep) / 2.0;
+        Rect::from_min_max(Pos2::new(cut, 0.0), Pos2::new(1.0 - cut, 1.0))
+    } else {
+        let keep = image_aspect / frame_aspect;
+        let cut = (1.0 - keep) / 2.0;
+        Rect::from_min_max(Pos2::new(0.0, cut), Pos2::new(1.0, 1.0 - cut))
+    }
+}
+
+/// What a project held when it was last closed: its frames, and how much of
+/// the film is recorded once it has a length (DT15).
+fn summary_text(summary: &ProjectSummary) -> String {
+    if summary.frames == 0 {
+        return t!("picker-no-frames");
+    }
+    let frames = t!("picker-frames", count = summary.frames);
+    if summary.total > 0.0 {
+        t!(
+            "picker-held",
+            frames = frames,
+            length = t!(
+                "picker-length",
+                recorded = format_length(summary.recorded),
+                total = format_length(summary.total)
+            )
+        )
+    } else {
+        frames
+    }
+}
+
+/// When a project was last opened, `opened`, as seen at `now`, both in
+/// seconds since the Unix epoch: how long ago for the last month, and its
+/// date before that.
+fn opened_text(now: u64, opened: u64) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    let ago = now.saturating_sub(opened);
+    if ago < MINUTE {
+        t!("picker-opened-now")
+    } else if ago < HOUR {
+        t!("picker-opened-minutes", count = ago / MINUTE)
+    } else if ago < DAY {
+        t!("picker-opened-hours", count = ago / HOUR)
+    } else if ago < 2 * DAY {
+        t!("picker-opened-yesterday")
+    } else if ago < 30 * DAY {
+        t!("picker-opened-days", count = ago / DAY)
+    } else {
+        let (year, month, day, ..) = utc::civil(opened);
+        t!(
+            "picker-opened-date",
+            date = format!("{year:04}-{month:02}-{day:02}")
+        )
+    }
 }
 
 /// `text` on one line, cut off with an ellipsis when wider than `width`.
@@ -341,7 +541,8 @@ mod tests {
             ..Default::default()
         };
         let mut picked = None;
-        let mut output = ctx.run_ui(input, |ui| picked = super::ui(ui, recent));
+        let mut covers = Images::default();
+        let mut output = ctx.run_ui(input, |ui| picked = super::ui(ui, recent, &mut covers));
         // No renderer takes the textures.
         output.textures_delta.clear();
         (picked, output)
@@ -370,6 +571,8 @@ mod tests {
         RecentProject {
             path,
             name: name.to_owned(),
+            opened: None,
+            summary: None,
         }
     }
 
@@ -382,6 +585,8 @@ mod tests {
             RecentProject {
                 path: dir.path().join("Gone"),
                 name: "Gone".to_owned(),
+                opened: None,
+                summary: None,
             },
         ];
         let ctx = context();
@@ -435,5 +640,80 @@ mod tests {
         let (_, shown) = pass(&ctx, &[], 0.0, Vec::new());
         assert!(painted(&shown, &t!("picker-no-recent")));
         assert!(painted(&shown, &t!("picker-no-recent-hint")));
+    }
+
+    #[test]
+    fn shows_what_a_project_holds_and_when_it_was_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut film = project(dir.path(), "Film", "Film");
+        film.opened = Some(crate::settings::now() - 3 * 86_400);
+        film.summary = Some(ProjectSummary {
+            cover: None,
+            frames: 312,
+            recorded: 26.0,
+            total: 100.0,
+        });
+        let ctx = context();
+        let (_, shown) = pass(&ctx, &[film], 0.0, Vec::new());
+        assert!(painted(&shown, &t!("picker-opened-days", count = 3u64)));
+        let held = t!(
+            "picker-held",
+            frames = t!("picker-frames", count = 312usize),
+            length = t!("picker-length", recorded = "0:26", total = "1:40")
+        );
+        assert!(painted(&shown, &held));
+    }
+
+    #[test]
+    fn says_what_a_project_holds() {
+        let mut summary = ProjectSummary::default();
+        assert_eq!(summary_text(&summary), t!("picker-no-frames"));
+        summary.frames = 1;
+        // Without a film length, only the frames.
+        assert_eq!(summary_text(&summary), t!("picker-frames", count = 1usize));
+        summary.total = 60.0;
+        assert!(summary_text(&summary).ends_with(&t!(
+            "picker-length",
+            recorded = "0:00",
+            total = "1:00"
+        )));
+    }
+
+    #[test]
+    fn says_how_long_ago_a_project_was_opened() {
+        let now = 1_800_000_000;
+        let ago = |seconds: u64| opened_text(now, now - seconds);
+        assert_eq!(ago(0), t!("picker-opened-now"));
+        assert_eq!(ago(59), t!("picker-opened-now"));
+        assert_eq!(ago(60), t!("picker-opened-minutes", count = 1u64));
+        assert_eq!(ago(3_599), t!("picker-opened-minutes", count = 59u64));
+        assert_eq!(ago(3_600), t!("picker-opened-hours", count = 1u64));
+        assert_eq!(ago(86_400), t!("picker-opened-yesterday"));
+        assert_eq!(ago(2 * 86_400), t!("picker-opened-days", count = 2u64));
+        assert_eq!(ago(29 * 86_400), t!("picker-opened-days", count = 29u64));
+        // 2027-01-15 08:00 UTC, 30 days before.
+        assert_eq!(
+            ago(30 * 86_400),
+            t!("picker-opened-date", date = "2026-12-16")
+        );
+        // A clock set back never reads as the future.
+        assert_eq!(opened_text(now, now + 500), t!("picker-opened-now"));
+    }
+
+    #[test]
+    fn crops_a_cover_to_fill_its_frame() {
+        let frame = Vec2::new(160.0, 90.0);
+        // A 4:3 image loses its top and bottom.
+        let uv = cropped_uv(Vec2::new(400.0, 300.0), frame);
+        assert!((uv.min.x, uv.max.x) == (0.0, 1.0));
+        assert!((uv.height() - 0.75).abs() < 1e-5);
+        assert!((uv.center().y - 0.5).abs() < 1e-5);
+        // A 2.39:1 image loses its sides.
+        let uv = cropped_uv(Vec2::new(239.0, 100.0), frame);
+        assert!((uv.min.y, uv.max.y) == (0.0, 1.0));
+        assert!((uv.width() - (16.0 / 9.0) / 2.39).abs() < 1e-5);
+        // An image of no size is shown whole rather than divided by zero.
+        let uv = cropped_uv(Vec2::ZERO, frame);
+        assert_eq!(uv, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
     }
 }
