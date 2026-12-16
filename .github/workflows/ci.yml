@@ -793,11 +793,12 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           # A package or fuzz job may be skipped only when the changes job
-          # passed and said it was not needed.
+          # passed and said it was not needed. GitHub leaves an empty output
+          # out of needs, so no fuzz output means no suites to fuzz.
           failed=$(jq -r '(.changes.result == "success") as $ok
             | ((if $ok and .changes.outputs.packaging == "false"
                 then ["package-linux", "package-windows", "package-macos"] else [] end)
-              + (if $ok and .changes.outputs.fuzz == "" then ["fuzz"] else [] end)) as $unneeded
+              + (if $ok and (.changes.outputs.fuzz // "") == "" then ["fuzz"] else [] end)) as $unneeded
             | to_entries[]
             | select(.value.result != "success")
             | select(.key != "commit-messages" or .value.result != "skipped")
