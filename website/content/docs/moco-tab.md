@@ -30,4 +30,4 @@ A rig takes time to get into position, so moving the playhead never moves it. A 
 
 ## When you animate
 
-On the [Animation tab](../animation-tab/), the rig is sent to the next frame's position after each capture, so live view shows the next frame as it will be captured. A capture waits until the rig is in position.
+On the [Animation tab](../animation-tab/), the rig is sent to the next frame's position after each capture, so live view shows the next frame as it will be captured. While it moves, a badge in the corner of live view says how long it has left, and a capture waits until the rig is in position.

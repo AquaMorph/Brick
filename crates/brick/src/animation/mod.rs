@@ -22,6 +22,7 @@ mod frame_cache;
 mod overlay;
 mod playback;
 mod reference;
+mod rig;
 mod series;
 mod timeline;
 mod transport;
@@ -31,6 +32,7 @@ mod xsheet;
 
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
+pub use rig::RigMove;
 pub use timeline::FRAME_WIDTHS;
 pub(crate) use transport::{
     BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame,
@@ -276,6 +278,8 @@ pub struct AnimationTab {
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
+    /// The MOCO rig on its way into position (MC8).
+    rig: Option<RigMove>,
 }
 
 impl Default for AnimationTab {
@@ -324,6 +328,7 @@ impl Default for AnimationTab {
             xsheet_clips: Vec::new(),
             sidebar_drawn: Sidebar::XSheet,
             drawing: DrawingView::default(),
+            rig: None,
         }
     }
 }

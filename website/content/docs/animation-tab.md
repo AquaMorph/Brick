@@ -20,6 +20,10 @@ While a capture runs, live view goes black, so the screen doesn't light the set,
 
 Press {{< kbd "Backspace" >}} twice quickly to remove the frame you just captured. A single press does nothing, so a stray key never costs a frame.
 
+### Waiting for the MOCO rig
+
+When the shot has [MOCO](../moco-tab/) keys, the rig is sent to the next frame's position after each capture. While it moves, a badge in the corner of live view says about how many seconds it has left, and a capture waits for it, with the capture button saying so.
+
 ## Playback
 
 Press {{< kbd "Space" >}} to play the take at the project's frame rate, and again to stop. Playback runs on its own clock, never the screen's, and never skips a frame, so what you see is how the film will move.

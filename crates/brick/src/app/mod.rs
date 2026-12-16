@@ -24,7 +24,7 @@ use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
 use crate::logging;
 use crate::media::ShotMedia;
-use crate::moco::{MocoTab, Rig};
+use crate::moco::{self, MocoTab, Rig};
 use crate::picker;
 use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
@@ -1182,6 +1182,19 @@ impl BrickApp {
                 let mut actions = Vec::new();
                 // Window layout, saved with the application settings (P11).
                 let mut remembered = self.settings.animation();
+                // How long the MOCO rig has left to settle (MC8).
+                let rig = match self.rig.status(&self.cameras) {
+                    moco::RigStatus::Moving { left, total } => Some(animation::RigMove {
+                        left,
+                        total,
+                        holding: self.held_capture.is_some(),
+                    }),
+                    _ => None,
+                };
+                if rig.is_some() {
+                    ui.ctx().request_repaint_after(Duration::from_millis(50));
+                }
+                self.animation.set_rig(rig);
                 // The next frame of a series waits for the last (AT45).
                 self.animation.set_capture_ready(
                     self.held_capture.is_none()

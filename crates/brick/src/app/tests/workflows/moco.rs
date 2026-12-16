@@ -191,3 +191,38 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
     assert!(t.visible("Stop") || t.visible("Play"));
     t.ok();
 }
+
+/// MC8: while a capture waits for the rig, the capture button says how
+/// long it has left.
+#[test]
+fn a_capture_waiting_for_the_rig_says_so() {
+    let (mut t, _) = connected();
+    pull(&mut t, 1.0);
+    t.capture();
+    // The rig heads for frame 2's focus; the next capture waits for it.
+    t.press(Key::Enter);
+    t.step(vec![]);
+    let waiting = |t: &TestApp| {
+        t.drawn
+            .iter()
+            .any(|w| w.name.starts_with("Waiting for rig"))
+    };
+    assert!(
+        waiting(&t),
+        "{:?}",
+        t.drawn.iter().map(|w| &w.name).collect::<Vec<_>>()
+    );
+    t.until("frame saved", |a| {
+        a.project
+            .as_ref()
+            .unwrap()
+            .take(a.project.as_ref().unwrap().active().unwrap())
+            .unwrap()
+            .frames()
+            .len()
+            == 2
+    });
+    t.step(vec![]);
+    assert!(!waiting(&t));
+    t.ok();
+}
