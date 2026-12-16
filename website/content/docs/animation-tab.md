@@ -20,6 +20,10 @@ While a capture runs, live view goes black, so the screen doesn't light the set,
 
 Press {{< kbd "Backspace" >}} twice quickly to remove the frame you just captured. A single press does nothing, so a stray key never costs a frame.
 
+### Replacing a frame
+
+To capture one frame again without redoing the frames after it, such as when a puppet got bumped, select the frame and choose **Replace**, **Replace this frame** in its menu, or press {{< kbd "R" >}}. Live view comes back with the capture point just before the frame, so the lights, the [MOCO rig](../moco-tab/), and onion skins are all as they were for that frame. The next capture takes its place, keeping its holds, and the capture point goes back to where it was. **Undo** puts the old frame back. {{< kbd "Escape" >}} or **Cancel** stops without capturing.
+
 ### Waiting for the MOCO rig
 
 When the shot has [MOCO](../moco-tab/) keys, the rig is sent to the next frame's position after each capture. While it moves, a badge in the corner of live view says about how many seconds it has left, and a capture waits for it, with the capture button saying so.

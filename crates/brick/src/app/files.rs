@@ -194,6 +194,7 @@ impl BrickApp {
         self.lights.forget();
         self.moco = MocoTab::default();
         self.rig.forget();
+        self.frame_replaces.clear();
         self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();
@@ -220,6 +221,7 @@ impl BrickApp {
         self.lights.forget();
         self.moco = MocoTab::default();
         self.rig.forget();
+        self.frame_replaces.clear();
         self.held_capture = None;
         self.media = ShotMedia::default();
         self.cinematography = CinematographyTab::default();

@@ -18,7 +18,7 @@ fn save_as_includes_a_capture_waiting_for_the_writer() {
     let source = t.project().root().to_owned();
     let shot = t.app.active_shot_key().unwrap();
     t.app
-        .save_frame(shot, t.take.take, 0, Still.capture().unwrap(), None);
+        .save_frame(shot, t.take.take, 0, Still.capture().unwrap(), None, None);
     t.app.start_copy(dest.clone(), "Copy".into());
     t.until("opening copied project", |a| a.copy.is_none());
     t.ok();
@@ -169,7 +169,7 @@ fn a_writer_failure_aborts_save_as() {
     fs::write(&path, b"mine").unwrap();
     let shot = t.app.active_shot_key().unwrap();
     t.app
-        .save_frame(shot, t.take.take, 1, Still.capture().unwrap(), None);
+        .save_frame(shot, t.take.take, 1, Still.capture().unwrap(), None, None);
     t.app.start_copy(dest.clone(), "Copy".into());
     t.until("copy aborted", |a| a.copy.is_none());
     assert!(!dest.exists());

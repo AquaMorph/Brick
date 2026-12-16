@@ -31,6 +31,7 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Back to live view | {{< kbd "Escape" >}} |
 | Remove the selected frame | {{< kbd "Delete" >}} |
 | Remove the frame just captured | {{< kbd "Backspace" >}} twice |
+| Replace the selected frame | {{< kbd "R" >}} |
 | Onion skin or difference | {{< kbd "O" >}} |
 | Composition guides | {{< kbd "G" >}} |
 | Loop | {{< kbd "L" >}} |

@@ -239,7 +239,9 @@ impl AnimationTab {
         if cameras.is_capturing() {
             parts.push(t!("anim-tag-capturing"));
         }
-        if self.capture_at.is_some() {
+        if let Some(frame) = self.replacing_frame() {
+            parts.push(t!("anim-tag-replaces", frame = frame));
+        } else if self.capture_at.is_some() {
             parts.push(t!("anim-tag-inserts-at", frame = point + 1));
         }
         if !parts.is_empty() {

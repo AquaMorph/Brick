@@ -135,6 +135,9 @@ pub struct BrickApp {
     lights: Lights,
     /// The MOCO rig, as the program last sent it (MC5, MC8).
     rig: Rig,
+    /// What each frame being written replaces, in the order they are
+    /// written (AT47).
+    frame_replaces: std::collections::VecDeque<Option<u32>>,
     /// A capture waiting for the lights to be set for its frame (LT11).
     held_capture: Option<HeldCapture>,
     /// The active shot's audio and reference video, shared by the Audio
@@ -239,6 +242,7 @@ impl BrickApp {
             export: ExportTab::default(),
             lights: Lights::default(),
             rig: Rig::default(),
+            frame_replaces: Default::default(),
             held_capture: None,
             media: ShotMedia::default(),
             cameras,
