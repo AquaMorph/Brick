@@ -1,4 +1,5 @@
 //! Comparison sources on the left of the viewer, display modes on the right.
+use super::test_shots::test_summary;
 use super::*;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
