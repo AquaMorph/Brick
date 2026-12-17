@@ -503,6 +503,7 @@ direct-badge-chosen = CHOSEN
 direct-make-active = Make active
 direct-make-active-hint = Capture and playback work on the active take.
 direct-active-take = Active take
+direct-active-take-note = Capture and playback work on this take.
 direct-mark-chosen = Mark as chosen take
 direct-clear-chosen = Clear chosen take
 direct-chosen-hint = Export uses the chosen take of each shot.
