@@ -35,8 +35,9 @@ const ZOOM_LEVELS: [f32; 4] = [1.0, 2.0, 5.0, 10.0];
 const FOCUS_ZOOM: f32 = 5.0;
 /// Size of a test shot in the strip along the bottom.
 const THUMB_SIZE: Vec2 = Vec2::new(150.0, 100.0);
-/// Height of the test shot strip, with its title and scroll bar.
-const TEST_STRIP_HEIGHT: f32 = THUMB_SIZE.y + 58.0;
+/// Height of the test shot strip, with its title and the scroll bar in its
+/// own strip below the test shots.
+const TEST_STRIP_HEIGHT: f32 = THUMB_SIZE.y + 58.0 + theme::SCROLL_BAR_SPACE;
 /// Widths the camera controls panel can be dragged to, the narrowest being
 /// the default (CT14).
 pub const CONTROLS_WIDTHS: RangeInclusive<u16> = 300..=640;
@@ -717,10 +718,16 @@ impl CinematographyTab {
             return;
         }
         let ctx = ui.ctx().clone();
+        // A solid bar in a strip of its own below the test shots, so it never
+        // covers them. The thumbnails keep the theme's own widget colors,
+        // which the bar's colors would otherwise replace.
+        let visuals = ui.visuals().clone();
+        theme::scroll_bars(ui);
         egui::ScrollArea::horizontal()
             .stick_to_right(true)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                *ui.visuals_mut() = visuals;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let mut visible: Option<std::ops::RangeInclusive<usize>> = None;
