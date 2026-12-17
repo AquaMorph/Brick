@@ -4,7 +4,7 @@ Brick is a cross-platform stop motion application for Linux, Windows, and macOS.
 
 Every feature has a numbered spec. The specs are split by area, one file per spec prefix. A spec number is unique across all files, and specs refer to each other by number across files. To find one, search for its bold number, for example `grep -rn '\*\*C4\*\*' docs/specs`.
 
-New specs take the next free number of their prefix and go in that prefix's file. A new area gets a new prefix and file, listed here.
+New specs take the next free number of their prefix and go in that prefix's file. Each spec has a blank line before it (B14). A new area gets a new prefix and file, listed here.
 
 | Prefix | Area | File |
 | --- | --- | --- |
