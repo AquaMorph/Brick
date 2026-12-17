@@ -305,9 +305,15 @@ impl CinematographyTab {
         let collapsed = &mut remembered.scopes_collapsed;
         let height = &mut remembered.scopes_height;
         controls_panel(ui, &mut remembered.controls_width, |ui| {
+            // A solid bar in a strip of its own, so it never covers the
+            // controls it scrolls. The controls keep the theme's own widget
+            // colors, which the bar's colors would otherwise replace.
+            let visuals = ui.visuals().clone();
+            theme::scroll_bars(ui);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    *ui.visuals_mut() = visuals;
                     self.controls(ui, project, cameras, scope, collapsed, height, actions)
                 });
         });
