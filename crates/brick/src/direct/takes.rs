@@ -11,8 +11,15 @@ use crate::theme;
 
 use super::{Action, DirectTab, Selection, dim, format_duration, section_title};
 
-/// Width of a take card in the take grid.
-const CARD_WIDTH: f32 = 220.0;
+/// Least width of a take card in the take grid.
+const CARD_MIN_WIDTH: f32 = 220.0;
+
+/// Widest a take card grows, about as wide as a live view frame, which its
+/// thumbnail is, at two pixels to the point.
+const CARD_MAX_WIDTH: f32 = 360.0;
+
+/// Space between take cards.
+const CARD_GAP: f32 = 12.0;
 
 /// Height of the text area below a take card's thumbnail.
 const CARD_TEXT_HEIGHT: f32 = 54.0;
@@ -48,6 +55,19 @@ pub(super) fn badge(
     }
     painter.galley(rect.min + Vec2::new(5.0, 2.0), galley, theme::on_brick());
     rect.left()
+}
+
+/// The width of each of `takes` cards in a grid `width` wide: as many as
+/// fit at their least width share each row, growing to fill it, and a few
+/// takes grow as far as their widest rather than leave the grid empty.
+pub(super) fn card_width(width: f32, takes: usize) -> f32 {
+    let fit = ((width + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP))
+        .floor()
+        .max(1.0);
+    let columns = fit.min(takes.max(1) as f32);
+    ((width + CARD_GAP) / columns - CARD_GAP)
+        .clamp(CARD_MIN_WIDTH, CARD_MAX_WIDTH)
+        .min(width)
 }
 
 /// A `file://` URI the egui image loader can read.
@@ -105,10 +125,12 @@ impl DirectTab {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
+                let width = card_width(ui.available_width(), shot.takes().len());
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(12.0);
+                    ui.spacing_mut().item_spacing = Vec2::splat(CARD_GAP);
                     for take in shot.takes().iter().rev() {
-                        self.take_card(ui, project, shot_id.take(take.number()), actions);
+                        let id = shot_id.take(take.number());
+                        self.take_card(ui, project, id, width, actions);
                     }
                 });
             });
@@ -152,21 +174,22 @@ impl DirectTab {
         });
     }
 
-    /// A card showing a take's thumbnail, frame count, and duration (DT5).
-    /// Hovering it plays the take (DT8).
+    /// A card `width` wide showing a take's thumbnail, frame count, and
+    /// duration (DT5). Hovering it plays the take (DT8).
     fn take_card(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
         id: TakeId,
+        width: f32,
         actions: &mut Vec<Action>,
     ) {
         let Some(take) = project.take(id) else {
             return;
         };
-        let thumb_height = (CARD_WIDTH * 9.0 / 16.0).round();
+        let thumb_height = (width * 9.0 / 16.0).round();
         let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(CARD_WIDTH, thumb_height + CARD_TEXT_HEIGHT),
+            Vec2::new(width, thumb_height + CARD_TEXT_HEIGHT),
             Sense::click(),
         );
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -180,7 +203,7 @@ impl DirectTab {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, theme::surface());
 
-        let thumb_rect = Rect::from_min_size(rect.min, Vec2::new(CARD_WIDTH, thumb_height));
+        let thumb_rect = Rect::from_min_size(rect.min, Vec2::new(width, thumb_height));
         painter.rect_filled(thumb_rect, 0.0, theme::background());
         match project.take_thumbnail(id) {
             Some(path) => {
