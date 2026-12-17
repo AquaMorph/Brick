@@ -19,8 +19,13 @@ use crate::script_view::format_length;
 use crate::settings::{ProjectSummary, RecentProject};
 use crate::{theme, title_card, utc};
 
-/// Width of the card, as wide as About Brick, whose title card it shares.
+/// Least width of the card, as wide as About Brick, whose title card it
+/// shares.
 const WIDTH: f32 = 620.0;
+/// Widest the card grows in a large window.
+const MAX_WIDTH: f32 = 880.0;
+/// Share of the window's width the card takes, between the two widths.
+const WIDTH_SHARE: f32 = 0.55;
 /// Space between the card's edges and what is below its title card.
 const MARGIN: i8 = 22;
 /// Least space left between the card and the edges of the window.
@@ -33,12 +38,12 @@ const BUTTON_PADDING: f32 = 16.0;
 const BUTTON_ICON_SIZE: f32 = 18.0;
 /// Space between the buttons and the recent projects.
 const SECTION_GAP: f32 = 24.0;
-const ROW_HEIGHT: f32 = 76.0;
+const ROW_HEIGHT: f32 = 92.0;
 /// Rows shown before the list scrolls.
-const VISIBLE_ROWS: usize = 5;
+const VISIBLE_ROWS: usize = 6;
 const ROW_PADDING: f32 = 14.0;
 /// Space between a row's edges and its cover, above and below.
-const COVER_INSET: f32 = 10.0;
+const COVER_INSET: f32 = 12.0;
 /// The shape of a cover, as wide as a film frame of 16:9.
 const COVER_ASPECT: f32 = 16.0 / 9.0;
 /// Space between the lines of a row.
@@ -61,7 +66,11 @@ pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject], covers: &mut Images) -> O
     let last_height = ui.data(|d| d.get_temp::<f32>(height_id));
     let top = ((area.height() - last_height.unwrap_or(area.height())) * 0.45).max(GAP);
     let border = ui.visuals().window_stroke.width;
-    let width = WIDTH.min(area.width() - 2.0 * (GAP + border));
+    // The card grows with the window, so a large one is not left mostly
+    // empty.
+    let width = (area.width() * WIDTH_SHARE)
+        .clamp(WIDTH, MAX_WIDTH)
+        .min(area.width() - 2.0 * (GAP + border));
     let card = Rect::from_min_max(
         Pos2::new(area.center().x - width / 2.0 - border, area.top() + top),
         Pos2::new(
@@ -302,7 +311,7 @@ fn recent_row(
     let left = cover.right() + ROW_PADDING;
     let mut text_width = rect.right() - ROW_PADDING - left;
     let corner = corner.map(|(text, color)| {
-        let size = if exists { 12.0 } else { CAPTION_SIZE };
+        let size = if exists { 13.0 } else { CAPTION_SIZE };
         let galley = ui
             .painter()
             .layout_no_wrap(text, FontId::proportional(size), color);
@@ -315,11 +324,11 @@ fn recent_row(
     } else {
         theme::text_dim()
     };
-    let name = truncated(ui, &project.name, 15.0, name_color, text_width);
+    let name = truncated(ui, &project.name, 16.0, name_color, text_width);
     let held = project.summary.as_ref().map(summary_text);
-    let held = held.map(|held| truncated(ui, &held, 12.0, held_color(), text_width));
+    let held = held.map(|held| truncated(ui, &held, 13.0, held_color(), text_width));
     let folder = display_path(&project.path);
-    let path = truncated(ui, &folder, 12.0, theme::text_dim(), text_width);
+    let path = truncated(ui, &folder, 13.0, theme::text_dim(), text_width);
     // What is cut off shows in full on hover.
     let elided = name.elided || path.elided || held.as_ref().is_some_and(|h| h.elided);
 
@@ -376,7 +385,8 @@ fn cover_path(project: &RecentProject) -> Option<std::path::PathBuf> {
     project.summary.as_ref()?.cover.clone()
 }
 
-/// A recent project's cover in `rect`, cropped to fill it as a film frame
+/// A recent project's cover in `rect`, square cornered as the rest of the
+/// program is (U1), cropped to fill it as a film frame
 /// fills the screen. A project with none shows a film strip in its place,
 /// and a missing project's cover is faded with its name.
 fn paint_cover(
@@ -392,7 +402,7 @@ fn paint_cover(
     } else {
         theme::surface()
     };
-    ui.painter().rect_filled(rect, 2.0, well);
+    ui.painter().rect_filled(rect, 0.0, well);
     let texture = match cover_path(project).filter(|_| exists) {
         Some(path) => match covers.thumbnail(ui.ctx(), &path) {
             Image::Ready(texture) => Some(texture.clone()),
@@ -403,9 +413,7 @@ fn paint_cover(
     match texture {
         Some(texture) => {
             let uv = cropped_uv(texture.resolution_vec2(), rect.size());
-            let image = egui::Image::new((texture.id(), rect.size()))
-                .uv(uv)
-                .corner_radius(2.0);
+            let image = egui::Image::new((texture.id(), rect.size())).uv(uv);
             image.paint_at(ui, rect);
         }
         None => {
@@ -415,7 +423,7 @@ fn paint_cover(
     }
     ui.painter().rect_stroke(
         rect,
-        2.0,
+        0.0,
         Stroke::new(1.0, theme::border()),
         StrokeKind::Inside,
     );
