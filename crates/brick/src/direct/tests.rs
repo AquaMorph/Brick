@@ -120,7 +120,7 @@ fn notes_layout(tab: &mut DirectTab, panel: f32) -> (f32, f32) {
         let mut output = ctx.run_ui(input, |ui| {
             let bottom = ui.max_rect().bottom();
             let top = ui.cursor().top();
-            tab.notes_field(ui, &mut Vec::new());
+            tab.notes_field(ui, "", &mut Vec::new());
             let field = ui.cursor().top() - top;
             remove_button(ui, "", Selection::None, &mut Vec::new());
             layout = (
@@ -193,4 +193,20 @@ fn take_cards_grow_to_fill_the_grid() {
     assert_eq!(card_width(180.0, 3), 180.0);
     // A grid for no takes yet lays out as if for one.
     assert_eq!(card_width(1200.0, 0), 360.0);
+}
+
+#[test]
+fn notes_tutorial_shows_each_kind_of_markdown() {
+    for hint in [
+        t!("direct-notes-hint-scene"),
+        t!("direct-notes-hint-shot"),
+        t!("direct-notes-hint-take"),
+    ] {
+        assert!(hint.starts_with("Click here and type"), "{hint}");
+        assert!(!hint.contains('\n'), "{hint}");
+    }
+    let tutorial = t!("direct-notes-tutorial");
+    for mark in ["\n## ", "\n- ", "**", "*", "~~", "`", "\n> "] {
+        assert!(tutorial.contains(mark), "no {mark:?}: {tutorial}");
+    }
 }

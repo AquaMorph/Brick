@@ -2,7 +2,7 @@
 //! its length, and the buttons that reorder, move, or remove it (DT2, DT3,
 //! DT7, DT9, DT13, DT14).
 
-use eframe::egui::{self, Align, FontId, Layout, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Stroke, Vec2};
 
 use crate::markdown;
 use crate::project::{self, Project, ShotId};
@@ -173,7 +173,7 @@ impl DirectTab {
                 reorder_buttons(ui, index, project.scenes().len(), |to| {
                     actions.push(Action::MoveScene { from: index, to });
                 });
-                self.notes_field(ui, actions);
+                self.notes_field(ui, &t!("direct-notes-hint-scene"), actions);
                 remove_button(
                     ui,
                     &t!("direct-remove-scene"),
@@ -203,7 +203,7 @@ impl DirectTab {
                 reorder_buttons(ui, id.shot, shot_count, |to| {
                     actions.push(Action::MoveShot { shot: id, to });
                 });
-                self.notes_field(ui, actions);
+                self.notes_field(ui, &t!("direct-notes-hint-shot"), actions);
                 remove_button(ui, &t!("direct-remove-shot"), Selection::Shot(id), actions);
             }
             Selection::Take(id) => {
@@ -266,7 +266,7 @@ impl DirectTab {
                         (!is_chosen).then_some(id.take),
                     ));
                 }
-                self.notes_field(ui, actions);
+                self.notes_field(ui, &t!("direct-notes-hint-take"), actions);
                 remove_button(ui, &t!("direct-remove-take"), Selection::Take(id), actions);
             }
         }
@@ -363,7 +363,10 @@ impl DirectTab {
     /// button below it, and at least [`NOTES_MIN_ROWS`] lines, and scrolls
     /// when the notes run longer, so long notes never push the rest of the
     /// details out of the panel. Their Markdown is styled as it is typed.
-    pub(super) fn notes_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    /// While there are none, a faded tutorial in their place says to click
+    /// and type, with `hint` saying what they are for, and shows how each
+    /// kind of Markdown is styled.
+    pub(super) fn notes_field(&mut self, ui: &mut egui::Ui, hint: &str, actions: &mut Vec<Action>) {
         ui.add_space(16.0);
         ui.label(section_title(&t!("direct-notes")));
         let id = ui.make_persistent_id("direct_notes");
@@ -403,14 +406,21 @@ impl DirectTab {
                     .max_height(height)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.notes)
-                                .id(id)
-                                .frame(egui::Frame::NONE)
-                                .layouter(&mut layouter)
-                                .desired_width(f32::INFINITY)
-                                .min_size(Vec2::new(0.0, height)),
-                        )
+                        // The scroll area's, as the text edit leaves the
+                        // narrower one of its own text behind.
+                        let clip = ui.clip_rect();
+                        let output = egui::TextEdit::multiline(&mut self.notes)
+                            .id(id)
+                            .frame(egui::Frame::NONE)
+                            .layouter(&mut layouter)
+                            .desired_width(f32::INFINITY)
+                            .min_size(Vec2::new(0.0, height))
+                            .show(ui);
+                        if self.notes.is_empty() && !hint.is_empty() {
+                            let tutorial = format!("{hint}\n\n{}", t!("direct-notes-tutorial"));
+                            notes_hint(ui, &tutorial, &output, clip);
+                        }
+                        output.response
                     })
                     .inner
             })
@@ -419,4 +429,29 @@ impl DirectTab {
             actions.push(Action::CommitEdits);
         }
     }
+}
+
+/// How strongly an empty notes field's hint is drawn, so it reads as an
+/// example rather than notes already written.
+const HINT_OPACITY: f32 = 0.45;
+
+/// Draws `hint` where an empty notes field's text would be, styled as
+/// notes are (DT3) but faded.
+fn notes_hint(ui: &egui::Ui, hint: &str, output: &egui::text_edit::TextEditOutput, clip: Rect) {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let mut job = markdown::layout_job(hint, &body);
+    // An empty field's text has no width, so the hint wraps to the field.
+    let field = output.response.rect;
+    job.wrap.max_width = field.right() - output.galley_pos.x;
+    for section in &mut job.sections {
+        let format = &mut section.format;
+        format.color = format.color.gamma_multiply(HINT_OPACITY);
+        format.background = format.background.gamma_multiply(HINT_OPACITY);
+        format.underline.color = format.underline.color.gamma_multiply(HINT_OPACITY);
+        format.strikethrough.color = format.strikethrough.color.gamma_multiply(HINT_OPACITY);
+    }
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let mut painter = ui.painter().clone();
+    painter.set_clip_rect(clip.intersect(field));
+    painter.galley(output.galley_pos, galley, ui.visuals().text_color());
 }
