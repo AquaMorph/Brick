@@ -92,6 +92,30 @@ pub(super) fn remove_button(
     }
 }
 
+/// Says the take shown is the active one, and what that means, where the
+/// button making a take active is for other takes (DT4). A note marked in
+/// brick red, rather than a button that cannot be pressed, so it is not
+/// mistaken for one.
+fn active_status(ui: &mut egui::Ui) {
+    let frame = egui::Frame::new()
+        .fill(theme::surface())
+        .inner_margin(egui::Margin {
+            left: 14,
+            right: 10,
+            top: 8,
+            bottom: 8,
+        });
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(t!("direct-active-take")).strong());
+        ui.add(egui::Label::new(dim(t!("direct-active-take-note")).size(12.0)).wrap());
+    });
+    let rect = shown.response.rect;
+    let mark = egui::Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height()));
+    ui.painter().rect_filled(mark, 0.0, theme::brick());
+}
+
 fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.label(dim(label));
@@ -209,22 +233,23 @@ impl DirectTab {
                 let is_active = project.active() == Some(id);
                 let is_chosen = shot.chosen_take() == Some(id.take);
                 let full = Vec2::new(ui.available_width(), 32.0);
-                let activate = if is_active {
-                    egui::Button::new(t!("direct-active-take"))
+                if is_active {
+                    active_status(ui);
                 } else {
-                    egui::Button::new(
+                    let activate = egui::Button::new(
                         RichText::new(t!("direct-make-active"))
                             .strong()
                             .color(theme::on_brick()),
                     )
                     .fill(theme::brick())
-                };
-                if ui
-                    .add_enabled(!is_active, activate.min_size(full))
-                    .on_hover_text(t!("direct-make-active-hint"))
-                    .clicked()
-                {
-                    actions.push(Action::SetActive(id));
+                    .min_size(full);
+                    if ui
+                        .add(activate)
+                        .on_hover_text(t!("direct-make-active-hint"))
+                        .clicked()
+                    {
+                        actions.push(Action::SetActive(id));
+                    }
                 }
                 let chosen_label = if is_chosen {
                     t!("direct-clear-chosen")
