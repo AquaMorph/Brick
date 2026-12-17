@@ -157,3 +157,27 @@ fn notes_keep_a_few_lines_in_a_short_panel() {
     let line = egui::Context::default().global_style().text_styles[&egui::TextStyle::Body].size;
     assert!(field >= NOTES_MIN_ROWS as f32 * line, "{field} points");
 }
+
+#[test]
+fn only_a_name_too_long_for_its_row_is_cut_off() {
+    let ctx = egui::Context::default();
+    let mut cut = (true, false);
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            Vec2::new(800.0, 600.0),
+        )),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        let right = RichText::new("DONE");
+        let short = RichText::new("1   EXT. MOON BASE - NIGHT").strong();
+        let long = RichText::new("1   EXT. CHECKERBOARD PLAIN - SUNSET AND THEN SOME").strong();
+        cut = (
+            super::cut_off(ui, &short, &right, 300.0),
+            super::cut_off(ui, &long, &right, 300.0),
+        );
+    });
+    output.textures_delta.clear();
+    assert_eq!(cut, (false, true));
+}
