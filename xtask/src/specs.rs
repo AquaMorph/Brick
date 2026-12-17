@@ -1,7 +1,9 @@
 //! Keeps the spec numbers sound (B14). `cargo xtask specs` and a test check
 //! that every spec is defined once, in the file of its prefix listed in
 //! `docs/specs/README.md`, and that every spec number cited in the
-//! documentation, in code comments, or in CI resolves to a spec.
+//! documentation, in code comments, or in CI resolves to a spec. A spec is
+//! set apart from the line before it by a blank line, so pull requests that
+//! change neighboring specs merge without a conflict.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -89,7 +91,9 @@ fn check(files: &[(String, String)]) -> Vec<String> {
         if !path.starts_with("docs/specs/") || path == INDEX {
             continue;
         }
+        let mut previous = "";
         for (number, line) in text.lines().enumerate() {
+            let before = std::mem::replace(&mut previous, line);
             let Some(rest) = line.strip_prefix("- **") else {
                 continue;
             };
@@ -97,6 +101,9 @@ fn check(files: &[(String, String)]) -> Vec<String> {
                 continue;
             };
             let at = format!("{path}:{}", number + 1);
+            if number > 0 && !before.trim().is_empty() {
+                problems.push(format!("{at}: {spec} needs a blank line before it"));
+            }
             let prefix: String = spec.chars().take_while(char::is_ascii_uppercase).collect();
             match prefixes.get(&prefix) {
                 None => problems.push(format!(
@@ -175,7 +182,7 @@ mod tests {
             (INDEX.to_owned(), README.to_owned()),
             (
                 "docs/specs/program.md".to_owned(),
-                "# Program\n\n- **R1** — Runs.\n- **R2** — Captures (EX1).\n".to_owned(),
+                "# Program\n\n- **R1** — Runs.\n\n- **R2** — Captures (EX1).\n".to_owned(),
             ),
             (
                 "docs/specs/export.md".to_owned(),
@@ -219,9 +226,21 @@ mod tests {
     fn duplicate_and_misplaced_specs_fail() {
         let problems = check(&files(&[(
             "docs/specs/export.md",
-            "- **EX1** — Again.\n- **R3** — In the wrong file.\n- **Q1** — Unlisted.\n",
+            "- **EX1** — Again.\n\n- **R3** — In the wrong file.\n\n- **Q1** — Unlisted.\n",
         )]));
         assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+
+    #[test]
+    fn specs_without_a_blank_line_between_them_fail() {
+        let problems = check(&files(&[(
+            "docs/specs/export.md",
+            "- **EX2** — Writes frames.\n- **EX3** — Right under it.\n",
+        )]));
+        assert_eq!(
+            problems,
+            ["docs/specs/export.md:2: EX3 needs a blank line before it"]
+        );
     }
 
     #[test]
