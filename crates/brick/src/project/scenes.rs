@@ -67,7 +67,7 @@ impl Project {
         let path = self.scene_path(scene);
         let entry = self.scene_mut(scene)?;
         let mut conf = entry.conf();
-        conf.notes = notes.to_owned();
+        notes.clone_into(&mut conf.notes);
         disk::write_config(&path.join(SCENE_CONF), &conf)?;
         entry.notes = conf.notes;
         Ok(())
@@ -239,7 +239,7 @@ impl Project {
     }
 
     pub fn set_shot_notes(&mut self, id: ShotId, notes: &str) -> Result<()> {
-        self.update_shot(id, |shot| shot.notes = notes.to_owned())
+        self.update_shot(id, |shot| notes.clone_into(&mut shot.notes))
     }
 
     /// Marks a take as the shot's chosen take, or clears it with `None` (DT6).

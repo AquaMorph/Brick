@@ -120,9 +120,11 @@ impl Project {
             .take(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         let mut conf = take.conf();
-        conf.notes = notes.to_owned();
+        notes.clone_into(&mut conf.notes);
         disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf)?;
-        self.take_mut(id).unwrap().notes = conf.notes;
+        if let Some(take) = self.take_mut(id) {
+            take.notes = conf.notes;
+        }
         Ok(())
     }
 
@@ -442,7 +444,9 @@ impl Project {
             let _ = self.restore_images(id, &mut trashed);
             return Err(e);
         }
-        let take = self.take_mut(id).unwrap();
+        let Some(take) = self.take_mut(id) else {
+            return Err(Error::Invalid(t!("project-no-take")));
+        };
         for image in &trashed {
             take.images.remove(&image.number);
         }

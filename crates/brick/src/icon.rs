@@ -267,7 +267,7 @@ fn round_line(points: &[[f32; 2]], half: f32, scale: f32, closed: bool) -> Vec<V
             let after = direction(at(index), at(index + 1))?;
             let turn = before[0] * after[0] + before[1] * after[1];
             // The cosine of half the angle the line turns by.
-            let half_cos = ((1.0 + turn) / 2.0).sqrt();
+            let half_cos = f32::midpoint(1.0, turn).sqrt();
             if half_cos == 0.0 || half * scale * (1.0 / half_cos - 1.0) > TOLERANCE {
                 return None;
             }
@@ -490,7 +490,9 @@ fn shadow_of(coverage: &[f32], side: usize, [down, softness, darkness]: [f32; 3]
         box_blur(&mut shadow, side, reach, 1, side);
         box_blur(&mut shadow, side, reach, side, 1);
     }
-    shadow.iter_mut().for_each(|value| *value *= darkness);
+    for value in &mut shadow {
+        *value *= darkness;
+    }
     shadow
 }
 
@@ -673,7 +675,7 @@ fn add_edge(area: &mut [f32], width: usize, height: usize, a: [f32; 2], b: [f32;
         if end_column <= first_column + 1 {
             // Within one pixel: the share of it right of where the edge is
             // on average.
-            let beyond = 0.5 * (x + next) - left;
+            let beyond = f32::midpoint(x, next) - left;
             area[start + first_column] += d - d * beyond;
             area[start + first_column + 1] += d * beyond;
         } else {
@@ -793,7 +795,7 @@ mod tests {
                         match *segment {
                             Segment::Line(to) => d += &format!("L{}", point(to)),
                             Segment::Quad(control, to) => {
-                                d += &format!("Q{} {}", point(control), point(to))
+                                d += &format!("Q{} {}", point(control), point(to));
                             }
                         }
                     }

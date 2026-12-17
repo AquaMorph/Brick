@@ -363,7 +363,7 @@ fn incomplete_jpeg_never_reaches_the_take() {
     let (mut t, port) = connected();
     let jpeg = gray_jpeg(1920, 1080);
     let scan = jpeg.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
-    for end in [scan, (scan + jpeg.len()) / 2] {
+    for end in [scan, usize::midpoint(scan, jpeg.len())] {
         let mut partial = jpeg[..end].to_vec();
         partial.extend([0xff, 0xd9]);
         port.hold().send(Ok(partial)).unwrap();
@@ -470,7 +470,7 @@ fn exposure_rows_pair_values_rulers_and_locks() {
     assert!(t.button(&iso).disabled);
 
     // With ISO locked, dragging the aperture ruler also moves the shutter.
-    let start = egui::pos2((row.right() + padlock.left()) * 0.5, row.center().y);
+    let start = egui::pos2(f32::midpoint(row.right(), padlock.left()), row.center().y);
     let end = start + egui::vec2(48.0, 0.0);
     let [hover, down, _] = ui_test::click(start);
     let [moved, _, up] = ui_test::click(end);

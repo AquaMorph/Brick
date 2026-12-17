@@ -58,7 +58,7 @@ fn develop_here(path: &Path) -> i32 {
                 ))
                 .and_then(|()| out.write_all(&picture.rgb))
                 .and_then(|()| out.flush());
-            if written.is_ok() { 0 } else { 1 }
+            i32::from(!written.is_ok())
         }
         Err(brick_edsdk::Error::NotInstalled | brick_edsdk::Error::Sdk(NOT_SUPPORTED)) => REFUSED,
         Err(_) => 1,
@@ -74,7 +74,9 @@ pub fn develop(path: &Path) -> Option<DynamicImage> {
     }
     let program = std::env::current_exe().ok()?;
     let output = {
-        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Command::new(program)
             .arg(ARG)
             .arg(path)

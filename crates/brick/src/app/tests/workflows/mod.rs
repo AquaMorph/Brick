@@ -103,7 +103,7 @@ impl TestApp {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            eframe::App::ui(&mut self.app, ui, &mut self.frame)
+            eframe::App::ui(&mut self.app, ui, &mut self.frame);
         });
         self.drawn = ui_test::drawn(&ctx, &output);
         output.textures_delta.clear();

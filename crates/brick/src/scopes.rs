@@ -297,7 +297,7 @@ fn strength(count: u32, total: u32) -> f32 {
 /// Rec. 709 luma in whole numbers. The weights add up to 256, so white is
 /// 255.
 fn luma(r: u8, g: u8, b: u8) -> u8 {
-    ((54 * r as u32 + 183 * g as u32 + 19 * b as u32) >> 8) as u8
+    ((54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8) as u8
 }
 
 /// The part of a picture `aspect` wide for its height that the guides crop

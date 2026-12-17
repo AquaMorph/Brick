@@ -215,8 +215,10 @@ impl AnimationTab {
         self.halt();
         match project.set_frames(take, after) {
             Ok(trashed) => {
-                self.history
-                    .order_changed(previous, project.take(take).unwrap().order_version());
+                if let Some(changed) = project.take(take) {
+                    self.history
+                        .order_changed(previous, changed.order_version());
+                }
                 self.history.push(Edit::Frames {
                     at,
                     before: removed,
@@ -387,7 +389,7 @@ impl AnimationTab {
                     (&*after, &*before)
                 };
                 let shot = take.shot_id();
-                if project.shot(shot).map(|s| s.drawings()) != Some(from) {
+                if project.shot(shot).map(crate::project::Shot::drawings) != Some(from) {
                     self.history = History::default();
                     return Err(Failed::OutOfDate);
                 }
@@ -402,7 +404,7 @@ impl AnimationTab {
                     (&**after, &**before)
                 };
                 let shot = take.shot_id();
-                if project.shot(shot).map(|s| s.xsheet()) != Some(from) {
+                if project.shot(shot).map(crate::project::Shot::xsheet) != Some(from) {
                     self.history = History::default();
                     return Err(Failed::OutOfDate);
                 }
@@ -429,7 +431,7 @@ impl AnimationTab {
         self.halt();
         project.restore_images(take, trashed).map_err(saving)?;
         *trashed = project.set_frames(take, frames).map_err(saving)?;
-        self.history.order_version = project.take(take).map(|t| t.order_version());
+        self.history.order_version = project.take(take).map(crate::project::Take::order_version);
         self.capture_at = capture_at;
         self.view = if len == 0 {
             View::Live
@@ -808,7 +810,7 @@ mod tests {
                     0 if len > 0 => tab.remove(&mut project, take, index, &mut errors),
                     1 if len > 0 => tab.hold(&mut project, take, index, &mut errors),
                     2 if len > 0 => {
-                        tab.move_frame(&mut project, take, index, pick(len + 1), &mut errors)
+                        tab.move_frame(&mut project, take, index, pick(len + 1), &mut errors);
                     }
                     _ => {
                         let at = pick(len + 1);

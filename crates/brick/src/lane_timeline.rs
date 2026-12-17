@@ -234,7 +234,7 @@ impl LaneTimeline {
     pub fn scroll_area(&mut self, ui: &mut egui::Ui) -> egui::ScrollArea {
         let view = ui.max_rect();
         if ui.rect_contains_pointer(view) {
-            let delta = ui.input(|i| i.zoom_delta());
+            let delta = ui.input(eframe::egui::InputState::zoom_delta);
             if delta != 1.0
                 && let Some(pointer) = ui.ctx().pointer_hover_pos()
             {

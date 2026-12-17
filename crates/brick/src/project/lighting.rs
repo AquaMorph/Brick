@@ -372,16 +372,18 @@ impl ShotLighting {
     /// Puts `key` on its light's track, in place of a key it has on that
     /// frame.
     pub fn set_key(&mut self, light: u32, key: Key) {
-        let track = match self.tracks.iter().position(|t| t.light == light) {
-            Some(index) => &mut self.tracks[index],
-            None => {
+        let index = self
+            .tracks
+            .iter()
+            .position(|t| t.light == light)
+            .unwrap_or_else(|| {
                 self.tracks.push(Track {
                     light,
                     keys: Vec::new(),
                 });
-                self.tracks.last_mut().expect("just pushed")
-            }
-        };
+                self.tracks.len() - 1
+            });
+        let track = &mut self.tracks[index];
         track.keys.retain(|k| k.frame != key.frame);
         let at = track.keys.partition_point(|k| k.frame < key.frame);
         track.keys.insert(at, key);
@@ -722,7 +724,7 @@ impl Light {
 pub fn default_look(abilities: Abilities) -> Look {
     let color = match abilities.kelvin {
         Some([warm, cool]) => {
-            let middle = (warm + cool) / 2;
+            let middle = u32::midpoint(warm, cool);
             Some(Color::Kelvin((middle / 100 * 100).clamp(warm, cool)))
         }
         None if abilities.color => Some(Color::Rgb(Rgb([255, 255, 255]))),

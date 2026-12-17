@@ -273,7 +273,7 @@ impl Flight {
                 p.oval(YELLOW, -2., -2., 13., 14.);
                 p.stroke(WHITE, 3., "M-14 -2 C-53 24 32 -2 16 -11");
                 p.path(RED, "M9 -12 L29 -18 L22 -2 L18 -7 L9 -4Z");
-            })
+            });
         });
         let (x, y) = self.project(4., 2., 1.5);
         p.at(x, y, 1., |p| {
@@ -284,7 +284,7 @@ impl Flight {
                     "M-28 -5 V5 H-20 M-15 -5 V5 H-7 M2 -5 H11 V0 H2 V5 H11 M18 -5 \
                      V1 H27 M26 -5 V5",
                 );
-            })
+            });
         });
     }
 
@@ -393,7 +393,7 @@ impl Flight {
                 p.path(STEEL, "M83 -15 L126 -6 V6 L83 15Z");
                 p.path(WHITE, "M83 -15 L126 -6 V1 L83 2Z");
                 p.oval(SILVER, 126., 0., 3., 6.);
-            })
+            });
         });
     }
 
@@ -405,7 +405,7 @@ impl Flight {
                 self.engine(p, -1., flame);
                 self.hull(p);
                 self.engine(p, 1., flame);
-            })
+            });
         });
     }
 

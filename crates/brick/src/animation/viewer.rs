@@ -145,7 +145,7 @@ impl AnimationTab {
                         self.viewed = Some(key);
                     }
                     Some(Slot::Failed(e)) => {
-                        placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e)
+                        placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e);
                     }
                     Some(Slot::Loading) | None => {
                         // The frame shown before stays until this one is

@@ -40,7 +40,7 @@ pub fn run_if_asked() {
         eprintln!("cannot write {}: {e}", report.display());
         std::process::exit(1);
     }
-    std::process::exit(if passed { 0 } else { 1 });
+    std::process::exit(i32::from(!passed));
 }
 
 /// The report's lines, and whether every check passed. The checks run on a

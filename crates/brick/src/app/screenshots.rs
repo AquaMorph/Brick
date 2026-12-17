@@ -3,6 +3,11 @@
 //! and the program is shown on each of its tabs and dialogs, drawn off
 //! screen by the graphics card as its window draws it.
 
+#![allow(
+    clippy::expect_used,
+    reason = "a development tool, where a failed step stops the run"
+)]
+
 use std::f32::consts::TAU;
 use std::fs;
 use std::iter;

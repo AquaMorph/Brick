@@ -33,7 +33,7 @@ pub(super) fn backdrop(p: &mut Drawing) {
     .into_iter()
     .enumerate()
     {
-        for col in -1..(960. / width) as i32 + 1 {
+        for col in (-1)..=((960. / width) as i32) {
             let x = width * (f64::from(col) + layer as f64 * 0.22);
             let top = y - f64::from(hash(col + 101, layer as i32)) * 77. - (x - 457.).abs() * 0.23;
             let w = width - 5.;
@@ -203,7 +203,7 @@ pub(super) fn stage(p: &mut Drawing) {
     p.rect(NIGHT, 239., 264., 57., 137., 8.);
     for i in 0..3 {
         p.at(267., 291. + f64::from(i) * 38., 0.8, |p| {
-            neon(p, AQUA, "M-19 -9 L0 9 L19 -9")
+            neon(p, AQUA, "M-19 -9 L0 9 L19 -9");
         });
     }
     // Across the street, a projector throws a column of pink light
@@ -214,14 +214,14 @@ pub(super) fn stage(p: &mut Drawing) {
     }
     p.glow(0xe926b9, 804., 153., 217., 0.61);
     p.fade(0.19, |p| {
-        p.path(0xff609f, "M768 306 L682 61 L920 61 L841 306Z")
+        p.path(0xff609f, "M768 306 L682 61 L920 61 L841 306Z");
     });
     p.fade(0.12, |p| {
         p.path(
             0xff92da,
             "M784 305 L753 53 L777 53 L797 305Z M813 305 L866 53 L893 53 \
              L827 305Z",
-        )
+        );
     });
     p.rect(NIGHT, 735., 301., 142., 36., 6.);
     p.oval(0x60215e, 806., 302., 71., 10.);
@@ -254,7 +254,7 @@ pub(super) fn stage(p: &mut Drawing) {
     p.rect(NIGHT, 674., 311., 43., 109., 8.);
     p.rect(AQUA, 683., 319., 25., 92., 7.);
     for i in 0..3 {
-        p.dot(CREAM, 695., 342. + i as f64 * 23., 6.);
+        p.dot(CREAM, 695., 342. + f64::from(i) * 23., 6.);
     }
     for (x, y) in [(73., 125.), (319., 336.), (703., 229.), (912., 172.)] {
         p.glow(AMBER, x, y, 40., 0.63);
@@ -267,7 +267,7 @@ fn hologram(p: &mut Drawing, time: f32) {
     let wink = (time + 0.13).rem_euclid(3.05) < 0.32;
     p.at(800., 117. + phase.sin() * 5., 0.86, |p| {
         p.rotate(-0.085 + 0.035 * phase.cos(), |p| {
-            Buddy::Hologram { wink }.draw(p)
+            Buddy::Hologram { wink }.draw(p);
         });
     });
     p.fade(0.16, |p| {
@@ -290,7 +290,7 @@ fn hologram(p: &mut Drawing, time: f32) {
                     0xff4f94,
                     "M0 18 C-44 -8 -13 -30 0 -11 C13 -30 44 -8 0 18Z",
                 );
-            })
+            });
         });
     }
     // One continuous tube for the lowercase letters in the sign.
@@ -311,7 +311,7 @@ fn hologram(p: &mut Drawing, time: f32) {
                  C59 -33 51 -53 43 -20 C36 13 37 22 59 -9 C47 26 68 12 80 -9 \
                  C60 59 32 38 66 22 Q84 14 97 0",
             );
-        })
+        });
     });
 }
 

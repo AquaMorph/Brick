@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn averaging_lowers_the_noise() {
         let clean = vec![128u8; 4096];
-        let spread = |rgba: &[u8]| rgba.iter().map(|v| v.abs_diff(128) as u32).sum::<u32>();
+        let spread = |rgba: &[u8]| rgba.iter().map(|v| u32::from(v.abs_diff(128))).sum::<u32>();
         let mut state = 0x2545_f491;
         let one = average_noisy(&clean, 1, 10, &mut state);
         let sixteen = average_noisy(&clean, 16, 10, &mut state);

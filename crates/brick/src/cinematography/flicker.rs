@@ -257,11 +257,12 @@ const HEAT: [(u8, Color32); 7] = [
 
 fn heat_color(range: f32) -> Color32 {
     for &[(lo, a), (hi, b)] in HEAT.array_windows() {
-        if range <= hi as f32 {
-            return a.lerp_to_gamma(b, (range - lo as f32) / (hi - lo) as f32);
+        if range <= f32::from(hi) {
+            return a.lerp_to_gamma(b, (range - f32::from(lo)) / f32::from(hi - lo));
         }
     }
-    HEAT.last().unwrap().1
+    let [.., (_, hottest)] = HEAT;
+    hottest
 }
 
 fn legend(ui: &mut egui::Ui) {

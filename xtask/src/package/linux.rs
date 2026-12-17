@@ -587,8 +587,7 @@ fn linked_edsdk(program: &Path) -> Result<Option<PathBuf>, String> {
     }
     // Found the same way `crates/brick-edsdk/build.rs` finds it.
     let sdk = std::env::var_os("BRICK_EDSDK_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| workspace_root().join("edsdk/linux"));
+        .map_or_else(|| workspace_root().join("edsdk/linux"), PathBuf::from);
     let library = sdk.join(std::env::consts::ARCH).join("libEDSDK.so");
     if library.exists() {
         Ok(Some(library))

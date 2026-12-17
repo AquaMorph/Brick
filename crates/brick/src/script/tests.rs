@@ -12,7 +12,11 @@ fn scene(number: Option<&str>, heading: &str) -> ScriptScene {
 }
 
 fn names(project: &Project) -> Vec<&str> {
-    project.scenes().iter().map(|s| s.name()).collect()
+    project
+        .scenes()
+        .iter()
+        .map(crate::project::Scene::name)
+        .collect()
 }
 
 fn import(project: &mut Project, script: &[ScriptScene]) -> Plan {

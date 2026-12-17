@@ -192,7 +192,7 @@ impl AnimationTab {
             Some((offset, width))
                 if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
             {
-                ui.ctx().request_repaint()
+                ui.ctx().request_repaint();
             }
             Some(_) => {}
         }
@@ -625,7 +625,7 @@ mod tests {
     fn frame_counts_read_back_what_they_show() {
         for count in [1, 5, 12, 120] {
             let shown = t!("count-frames", count = count);
-            assert_eq!(parse_count(&shown), Some(count as f64), "{shown}");
+            assert_eq!(parse_count(&shown), Some(f64::from(count)), "{shown}");
         }
         assert_eq!(parse_count(" 7 "), Some(7.0));
         assert_eq!(parse_count("frames"), None);

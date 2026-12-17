@@ -341,7 +341,7 @@ impl Processor {
                 match &effect {
                     Effect::Mark(aids) => monitor::mark(image.as_raw_mut(), size[0], *aids),
                     Effect::Difference(a) => {
-                        monitor::difference(image.as_raw_mut(), size, a.as_raw(), a.resolution())
+                        monitor::difference(image.as_raw_mut(), size, a.as_raw(), a.resolution());
                     }
                 }
                 let _ = tx.send((pixels, effect, image));

@@ -135,7 +135,7 @@ impl AnimationTab {
             .take()
             .map_or(self.capture_at, |replace| replace.capture_before);
         self.history.order_changed(previous, version);
-        self.history.order_version = project.take(take).map(|t| t.order_version());
+        self.history.order_version = project.take(take).map(crate::project::Take::order_version);
         self.history.push(Edit::Frames {
             at,
             before: vec![old; held],

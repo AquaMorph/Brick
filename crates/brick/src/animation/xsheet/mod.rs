@@ -289,7 +289,7 @@ impl AnimationTab {
                     self.xsheet_view.origin = row.top() - index as f32 * ROW_HEIGHT;
                     let (_, _, _, cells) = cell_rects(row, &columns, &self.xsheet_view.widths);
                     self.xsheet_view.column_x = cells.iter().map(|(_, r)| r.x_range()).collect();
-                    self.xsheet_view.drawn_columns = columns.clone();
+                    self.xsheet_view.drawn_columns.clone_from(&columns);
                 }
                 let row_id = ui.scope_id().with(("xsheet_row", index));
                 self.xsheet_row(
@@ -398,7 +398,7 @@ impl AnimationTab {
                 self.change_xsheet(project, shot, errors, |s| added = Some(s.add_column()));
                 // Named straight away, as one change with adding it.
                 if let Some(column) = added
-                    && let Some(sheet) = project.shot(shot).map(|s| s.xsheet())
+                    && let Some(sheet) = project.shot(shot).map(crate::project::Shot::xsheet)
                 {
                     self.stop_editing_cell(ui.ctx());
                     self.xsheet_view.title = Some(title_editing(sheet, column));
@@ -505,7 +505,7 @@ impl AnimationTab {
     fn stop_editing_cell(&mut self, ctx: &egui::Context) {
         let view = &mut self.xsheet_view;
         if view.editing.take().is_some() || view.title.take().is_some() {
-            ctx.memory_mut(|m| m.stop_text_input());
+            ctx.memory_mut(eframe::egui::Memory::stop_text_input);
         }
     }
 

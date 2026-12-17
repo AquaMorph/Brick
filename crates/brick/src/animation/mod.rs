@@ -682,7 +682,7 @@ impl AnimationTab {
                     &mut guides,
                     &mut drawings_shown,
                     muted,
-                )
+                );
             });
         if drawings_shown != drawings_saved
             && let Some(shown) = drawings_shown

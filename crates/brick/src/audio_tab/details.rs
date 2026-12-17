@@ -39,7 +39,9 @@ impl AudioTab {
             let picture = media.picture(&ctx, self.timeline.playhead);
             // As wide as the details, as tall as the video's shape makes it,
             // to half their height (AU17).
-            let aspect = picture.as_ref().map_or(16.0 / 9.0, |t| t.aspect_ratio());
+            let aspect = picture
+                .as_ref()
+                .map_or(16.0 / 9.0, eframe::egui::TextureHandle::aspect_ratio);
             let size = preview_size(
                 ui.available_width(),
                 aspect,

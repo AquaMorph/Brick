@@ -1482,7 +1482,7 @@ mod tests {
     fn logitech_settings_change_the_picture() {
         let mut camera = SimulatedCamera::new(Scene::MoonBase);
         let ([red, green, blue], spread) = color(&mut camera);
-        let green_cast = |[r, g, b]: [f64; 3]| g - (r + b) / 2.0;
+        let green_cast = |[r, g, b]: [f64; 3]| g - f64::midpoint(r, b);
         let neutral = green_cast([red, green, blue]);
 
         camera.set(Setting::Tint, "0%").unwrap();
@@ -1554,7 +1554,7 @@ mod tests {
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|p| p[0].abs_diff(p[2]) as u32)
+            .map(|p| u32::from(p[0].abs_diff(p[2])))
             .max();
         // Only the noise is left between the channels of a gray picture.
         assert!(spread.unwrap() < 40, "{spread:?}");

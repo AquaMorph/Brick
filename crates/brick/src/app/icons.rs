@@ -91,8 +91,7 @@ pub fn write(dir: &Path) -> Result<(), String> {
                 .map_err(|e| format!("cannot draw the {name} icon as SVG: {e}"))?;
         }
         let file = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {s} {s}\" width=\"{s}\" height=\"{s}\">{body}</svg>\n",
-            s = ICON_SIZE,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {ICON_SIZE} {ICON_SIZE}\" width=\"{ICON_SIZE}\" height=\"{ICON_SIZE}\">{body}</svg>\n",
         );
         let path = dir.join(format!("{name}.svg"));
         fs::write(&path, file).map_err(|e| format!("cannot write {}: {e}", path.display()))?;

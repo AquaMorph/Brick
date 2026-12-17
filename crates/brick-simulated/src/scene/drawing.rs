@@ -16,9 +16,15 @@ pub(super) struct Drawing {
 impl Canvas<'_> {
     /// Paint directly onto the cached set's exposed pixels, leaving
     /// everything outside the moving shapes untouched.
+    ///
+    /// A frame too large to draw on keeps its set as it is.
     pub(super) fn draw(&mut self, height: f64, paint: impl FnOnce(&mut Drawing)) {
-        let w = u16::try_from(self.width).expect("camera frame width");
-        let h = u16::try_from(self.height).expect("camera frame height");
+        let (Ok(w), Ok(h)) = (u16::try_from(self.width), u16::try_from(self.height)) else {
+            return;
+        };
+        let Some(pixels) = PixmapMut::new(w, h, self.rgba) else {
+            return;
+        };
         let mut ctx = RenderContext::new(w, h);
         ctx.set_transform(Affine::scale_non_uniform(
             f64::from(w) / 960.,
@@ -31,7 +37,7 @@ impl Canvas<'_> {
         paint(&mut drawing);
         drawing.ctx.flush();
         drawing.ctx.render_with(
-            PixmapMut::new(w, h, self.rgba).expect("RGBA frame"),
+            pixels,
             &mut Resources::new(),
             RasterizerSettings {
                 target_init: TargetInit::SrcOver,
@@ -130,12 +136,20 @@ impl Drawing {
         self.ctx.fill_path(&path);
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "outlines are written in the scenes, whose tests draw every one"
+    )]
     pub fn path(&mut self, rgb: u32, d: &str) {
         self.ctx.set_paint(self.color(rgb));
         self.ctx
             .fill_path(&BezPath::from_svg(d).expect("set outline"));
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "outlines are written in the scenes, whose tests draw every one"
+    )]
     pub fn stroke(&mut self, rgb: u32, width: f64, d: &str) {
         self.ctx.set_paint(self.color(rgb));
         self.ctx.set_stroke(Stroke::new(width));
@@ -151,7 +165,7 @@ impl Drawing {
 
     pub fn spark(&mut self, rgb: u32, x: f64, y: f64, r: f64) {
         self.at(x, y, r / 10., |p| {
-            p.path(rgb, "M0 -12 Q1 -1 9 0 Q1 1 0 12 Q-1 1 -9 0 Q-1 -1 0 -12Z")
+            p.path(rgb, "M0 -12 Q1 -1 9 0 Q1 1 0 12 Q-1 1 -9 0 Q-1 -1 0 -12Z");
         });
     }
 }

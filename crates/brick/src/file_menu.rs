@@ -416,6 +416,7 @@ mod native {
                 MenuItem::with_id(format!("{HELP_PREFIX}{index}"), action.label(), true, None)
             };
             // About Brick goes in the application menu on macOS (F12).
+            #[expect(clippy::expect_used, reason = "HelpAction::MENU is a constant")]
             let about = HelpAction::MENU
                 .iter()
                 .position(|action| *action == HelpAction::About)
@@ -760,7 +761,7 @@ mod tests {
         };
         let mut action = None;
         let mut output = ctx.run_ui(input, |ui| {
-            action = shortcuts(ui.ctx(), has_project, |_, _| false)
+            action = shortcuts(ui.ctx(), has_project, |_, _| false);
         });
         // No renderer takes the textures in a test.
         output.textures_delta.clear();

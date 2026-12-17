@@ -222,7 +222,7 @@ impl AnimationTab {
                 ctx.input_mut(|input| {
                     input
                         .events
-                        .retain(|event| !matches!(event, egui::Event::Key { .. }))
+                        .retain(|event| !matches!(event, egui::Event::Key { .. }));
                 });
             } else {
                 dialog.armed = true;

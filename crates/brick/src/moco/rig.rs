@@ -198,7 +198,7 @@ impl Rig {
                 total = total.max(target.settle);
             } else if since < target.settle {
                 moving = true;
-                left = left.max(target.settle - since);
+                left = left.max(target.settle.saturating_sub(since));
                 total = total.max(target.settle);
             }
         }

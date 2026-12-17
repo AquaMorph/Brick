@@ -73,7 +73,9 @@ impl LightingTab {
     pub(super) fn preview(&self, ui: &mut egui::Ui, cameras: &mut Cameras) {
         let ctx = ui.ctx().clone();
         let texture = cameras.live_texture(&ctx).cloned();
-        let aspect = texture.as_ref().map_or(3.0 / 2.0, |t| t.aspect_ratio());
+        let aspect = texture
+            .as_ref()
+            .map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
         let size = preview_size(
             ui.available_width(),
             aspect,
@@ -608,7 +610,7 @@ pub(super) fn details_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui
 pub(super) fn look_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     let id = ui.make_persistent_id("look_card");
     ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
-        details_card(ui, content)
+        details_card(ui, content);
     });
 }
 

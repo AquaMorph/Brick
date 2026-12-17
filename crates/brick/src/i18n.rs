@@ -216,7 +216,7 @@ mod tests {
     fn english_is_the_fallback() {
         assert_eq!(LANGUAGES[0].0, FALLBACK);
         let tags = |preferred: &[&str]| -> Vec<&str> {
-            choose(preferred.iter().map(|s| s.to_string()))
+            choose(preferred.iter().map(std::string::ToString::to_string))
                 .into_iter()
                 .map(|(tag, _)| tag)
                 .collect()
