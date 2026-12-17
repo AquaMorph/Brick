@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use eframe::egui;
 
@@ -65,7 +65,7 @@ pub struct Cue {
     pub frames: usize,
     pub looping: bool,
     /// When the first frame was shown.
-    pub started: Instant,
+    pub started: audio::Clock,
 }
 
 /// The reference video being read, or read.
@@ -667,8 +667,9 @@ impl ShotMedia {
                     // Read already, so it is not read again.
                     if Some(import.shot) == self.shot
                         && let Some(sound) = sound
+                        && let Some(shot) = project.shot(id)
                     {
-                        let revision = project.shot(id).unwrap().media_version(&file);
+                        let revision = shot.media_version(&file);
                         self.sounds
                             .insert(SoundKey::Clip(file), (revision, Slot::Ready(sound)));
                     }

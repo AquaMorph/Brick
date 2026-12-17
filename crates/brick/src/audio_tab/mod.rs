@@ -267,7 +267,7 @@ impl AudioTab {
                 from,
                 frames: self.timeline.play_frames,
                 looping: false,
-                started,
+                started: started.into(),
             });
         }
         let (from, at) = self.scrub.filter(|(_, at)| at.elapsed() < SCRUB_HOLD)?;
@@ -278,7 +278,7 @@ impl AudioTab {
             from,
             frames: 1,
             looping: false,
-            started: at + SCRUB_HOLD,
+            started: (at + SCRUB_HOLD).into(),
         })
     }
 
@@ -292,7 +292,7 @@ impl AudioTab {
     ) {
         let active = project
             .active()
-            .map(|take| take.shot_id())
+            .map(crate::project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let tab = ui.max_rect();
         let dropped = dropped_files(ui.ctx());
@@ -569,7 +569,7 @@ impl AudioTab {
         } else {
             (edit.after.clone(), edit.before.clone())
         };
-        if project.shot(id).map(|s| s.audio()) != Some(&from) {
+        if project.shot(id).map(crate::project::Shot::audio) != Some(&from) {
             self.history = History::default();
             return Err(t!("error-audio-history-out-of-date"));
         }

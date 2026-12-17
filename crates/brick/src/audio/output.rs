@@ -25,7 +25,55 @@ pub struct Segment {
     pub looping: bool,
     /// When its first frame is heard: when the first frame of playback is
     /// shown.
-    pub started: Instant,
+    pub started: Clock,
+}
+
+/// When playback started, which may be earlier than the computer's clock
+/// goes back to, as it can be soon after the computer starts: playback
+/// that goes on from a frame far into a take started that long ago. It is
+/// kept as an instant the clock reaches and the time played before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clock {
+    at: Instant,
+    before: Duration,
+}
+
+impl Clock {
+    /// `ago` before `now`.
+    pub fn back(now: Instant, ago: Duration) -> Clock {
+        match now.checked_sub(ago) {
+            Some(at) => Clock {
+                at,
+                before: Duration::ZERO,
+            },
+            None => Clock {
+                at: now,
+                before: ago,
+            },
+        }
+    }
+
+    /// How long after it `then` is, or zero when `then` is earlier.
+    pub fn since(self, then: Instant) -> Duration {
+        match then.checked_duration_since(self.at) {
+            Some(after) => self.before.saturating_add(after),
+            None => self.before.saturating_sub(self.at - then),
+        }
+    }
+
+    /// How long ago it was.
+    pub fn elapsed(self) -> Duration {
+        self.since(Instant::now())
+    }
+}
+
+impl From<Instant> for Clock {
+    fn from(at: Instant) -> Clock {
+        Clock {
+            at,
+            before: Duration::ZERO,
+        }
+    }
 }
 
 impl Segment {
@@ -68,10 +116,7 @@ impl Playing {
         let segment = self.segment;
         let at = self.at.get_or_insert_with(|| {
             let heard = Instant::now() + latency;
-            heard
-                .saturating_duration_since(segment.started)
-                .as_secs_f64()
-                * f64::from(RATE)
+            segment.started.since(heard).as_secs_f64() * f64::from(RATE)
         });
         let step = f64::from(RATE) / f64::from(rate.max(1));
         for frame in out.chunks_exact_mut(channels.max(1)) {
@@ -81,7 +126,7 @@ impl Playing {
             }
             let [left, right] = sample.map(|s| (s * self.gain).clamp(-1.0, 1.0));
             match frame {
-                [mono] => *mono = (left + right) / 2.0,
+                [mono] => *mono = f32::midpoint(left, right),
                 [l, r, rest @ ..] => {
                     *l = left;
                     *r = right;
@@ -171,7 +216,7 @@ impl Player {
             from: 0,
             len: mix.end(),
             looping: false,
-            started: Instant::now(),
+            started: Instant::now().into(),
         };
         if mix.is_empty() {
             self.stop();
@@ -453,8 +498,39 @@ mod tests {
             from,
             len,
             looping,
-            started,
+            started: started.into(),
         }
+    }
+
+    #[test]
+    fn a_clock_reaches_back_past_where_the_computer_clock_starts() {
+        let now = Instant::now();
+        let ago = Duration::from_millis(500);
+        assert_eq!(Clock::from(now).since(now + ago), ago);
+        // No clock goes back this far, so the time before it is kept.
+        let far = Clock::back(now, Duration::MAX);
+        assert_eq!(
+            far,
+            Clock {
+                at: now,
+                before: Duration::MAX
+            }
+        );
+        assert_eq!(far.since(now + ago), Duration::MAX);
+        // Kept as a later instant and the time before it, it reads the same
+        // either side of that instant.
+        let kept = Clock {
+            at: now + 2 * ago,
+            before: 3 * ago,
+        };
+        assert_eq!(kept.since(now + 2 * ago), 3 * ago);
+        assert_eq!(kept.since(now + 3 * ago), 4 * ago);
+        assert_eq!(kept.since(now), ago);
+        assert_eq!(kept.since(now + ago), 2 * ago);
+        // A start still to come is zero until it comes.
+        let later = Clock::from(now + ago);
+        assert_eq!(later.since(now), Duration::ZERO);
+        assert_eq!(later.since(now + 2 * ago), ago);
     }
 
     #[test]
@@ -489,7 +565,9 @@ mod tests {
         };
         // Playback started half a second ago, so the sound written now is
         // heard half a second in, and later with latency.
-        let started = Instant::now() - Duration::from_millis(500);
+        let started = Instant::now()
+            .checked_sub(Duration::from_millis(500))
+            .unwrap();
         let mut playing = Playing {
             mix: mix.clone(),
             segment: segment(0, u64::from(RATE), false, started),
@@ -556,7 +634,12 @@ mod tests {
         // open, its first frame is still heard first.
         let mut playing = Playing {
             mix,
-            segment: segment(0, 100, false, Instant::now() - Duration::from_secs(5)),
+            segment: segment(
+                0,
+                100,
+                false,
+                Instant::now().checked_sub(Duration::from_secs(5)).unwrap(),
+            ),
             gain: 1.0,
             at: Some(0.0),
         };

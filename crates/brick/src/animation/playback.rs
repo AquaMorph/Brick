@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+use crate::audio::Clock;
 use crate::camera::Cameras;
 use crate::project::{Preview, Project, TakeId};
 
@@ -54,7 +55,7 @@ pub(super) struct Playback {
     pub(super) end: End,
     /// When the first frame was shown, or would have been had playback not
     /// waited since for frames to decode. `None` while it waits.
-    pub(super) started: Option<Instant>,
+    pub(super) started: Option<Clock>,
     /// The playback position playback starts, or goes on, from once the
     /// frames ahead of it are decoded.
     at: usize,
@@ -194,9 +195,9 @@ impl Playback {
 
 /// Moves a clock on so it reads `position` frames at `fps` now, rounding
 /// up so the frame at `position` is the one shown.
-fn started_at(now: Instant, position: usize, fps: u32) -> Instant {
+fn started_at(now: Instant, position: usize, fps: u32) -> Clock {
     let nanos = (position as u128 * 1_000_000_000).div_ceil(u128::from(fps.max(1)));
-    now - Duration::from_nanos(nanos as u64)
+    Clock::back(now, Duration::from_nanos(nanos as u64))
 }
 
 /// What plays after the captured frames.
@@ -287,7 +288,7 @@ impl AnimationTab {
     /// of its first seconds are decoded, and the rest are decoded as it
     /// plays (AT6).
     pub(super) fn play(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
-        let Some(all) = project.take(take).map(|t| t.frames()) else {
+        let Some(all) = project.take(take).map(crate::project::Take::frames) else {
             return;
         };
         let selected = match self.view {
@@ -405,7 +406,7 @@ mod tests {
 
     /// Playback of `frames` from the timeline position `first`, started at
     /// `started`.
-    fn playing(frames: Vec<u32>, first: usize, end: End, started: Option<Instant>) -> Playback {
+    fn playing(frames: Vec<u32>, first: usize, end: End, started: Option<Clock>) -> Playback {
         let paths = frames.iter().map(|_| PathBuf::new()).collect();
         let mut playback = Playback::new(frames, paths, first, Preview::Low, end, 12);
         playback.started = started;
@@ -427,7 +428,12 @@ mod tests {
         assert_eq!(play_end(false, false, Preview::Low, true), End::Nothing);
 
         let tab = AnimationTab {
-            playback: Some(playing(vec![1, 2], 0, End::Black, Some(Instant::now()))),
+            playback: Some(playing(
+                vec![1, 2],
+                0,
+                End::Black,
+                Some(Instant::now().into()),
+            )),
             ..Default::default()
         };
         // The black frame takes one frame after the captured ones.
@@ -526,7 +532,7 @@ mod tests {
                 vec![3, 4],
                 2,
                 End::Nothing,
-                Some(Instant::now() - Duration::from_secs(1)),
+                Some(Clock::back(Instant::now(), Duration::from_secs(1))),
             )),
             ..Default::default()
         };
@@ -544,7 +550,7 @@ mod tests {
                 vec![3, 4],
                 2,
                 End::Black,
-                Some(Instant::now() - Duration::from_secs(1)),
+                Some(Clock::back(Instant::now(), Duration::from_secs(1))),
             )),
             ..Default::default()
         };
@@ -638,7 +644,12 @@ mod tests {
 
         // Playing the last three frames before the capture point, then the
         // live view frame (AT4, AT7).
-        tab.playback = Some(playing(vec![2, 3, 4], 1, End::Live, Some(Instant::now())));
+        tab.playback = Some(playing(
+            vec![2, 3, 4],
+            1,
+            End::Live,
+            Some(Instant::now().into()),
+        ));
         // Live view takes one frame after the captured ones.
         assert_eq!(tab.playback.as_ref().map(Playback::len), Some(4));
         assert_eq!(tab.shown(Some(0), 10), Shown::Frame(1));
@@ -675,7 +686,7 @@ mod tests {
     fn playback_goes_on_from_where_it_waited() {
         let now = Instant::now();
         for (position, fps) in [(0, 12), (1, 12), (7, 24), (1001, 30), (3, 7)] {
-            let elapsed = now - started_at(now, position, fps);
+            let elapsed = started_at(now, position, fps).since(now);
             assert_eq!(super::position(elapsed, fps, 2000, false), Some(position));
         }
     }
@@ -685,7 +696,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut playback = playing(vec![1, 2, 3], 0, End::Nothing, None);
         // The first frame was shown, and the second is due but not decoded.
-        playback.started = Some(Instant::now() - Duration::from_millis(100));
+        playback.started = Some(Clock::back(Instant::now(), Duration::from_millis(100)));
         playback.shown = Some(0);
         let mut tab = AnimationTab {
             playback: Some(playback),
