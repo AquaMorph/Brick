@@ -517,6 +517,15 @@ direct-scene-number = Scene { $number }
 direct-shot-number = Shot { $scene }.{ $shot }
 direct-duration = Duration
 direct-notes = Notes
+direct-notes-hint-scene = Click here and type notes for this scene, such as its set, props, and lighting.
+direct-notes-hint-shot = Click here and type notes for this shot, such as its framing and what moves in it.
+direct-notes-hint-take = Click here and type notes for this take, such as what went well and what to fix next time.
+direct-notes-tutorial =
+    Notes are Markdown, styled as you type:
+    ## Hashes start a heading
+    - A dash starts a list item
+    Wrap words for **bold**, *italics*, ~~strikethrough~~, or `code`
+    > A greater-than sign starts a quote
 direct-move-up = Move up
 direct-move-down = Move down
 direct-remove-scene = Remove scene…
