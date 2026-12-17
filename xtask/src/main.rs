@@ -8,6 +8,7 @@ mod cross;
 mod edsdk;
 mod fuzz;
 mod licenses;
+mod media;
 mod package;
 mod pr_limits;
 mod release;
@@ -61,12 +62,20 @@ tasks:
                        rustup toolchain install nightly
                        cargo install cargo-fuzz
   hooks                Turn on the git hooks in .githooks/ for this clone, so
-                       commit messages (B11) and the spelling of what is
-                       committed (B13) are checked.
+                       commit messages (B11), the spelling of what is
+                       committed (B13), and where images go (B40) are
+                       checked.
   licenses [--check]   List dependency licenses and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
                        or AGPL (R6), or if the bundled list is out of date.
+  media [--staged]     Fail on images or videos committed outside the folders
+                       that hold them (B40): the website, docs/branding,
+                       the Linux app icon, and test and fuzz data. A
+                       screenshot of a change goes in its pull request,
+                       uploaded to GitHub. With --staged, read only the
+                       files staged for the next commit. Run by the
+                       pre-commit hook.
   package [FORMAT...]  Build the installers for this platform into dist/
                        (R1, B5). On Linux these are a deb, an rpm, an
                        AppImage, and a Flatpak; name deb, rpm, appimage, or
@@ -125,6 +134,8 @@ fn main() -> ExitCode {
         ["hooks"] => commit_msg::install(),
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
+        ["media"] => media::run(false),
+        ["media", "--staged"] => media::run(true),
         ["package", formats @ ..] => package::run(formats),
         ["pr-limits", args @ ..] => pr_limits::run(args),
         ["release"] => release::run(),
