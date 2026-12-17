@@ -11,8 +11,8 @@
 /// The size the shapes are given at, in pixels.
 pub const SIZE: u32 = 256;
 const BACKGROUND_RADIUS: f32 = 56.0;
-const BRICK: [u8; 3] = [0x96, 0x2a, 0x1e];
-const MARK: [u8; 3] = [0xde, 0xde, 0xde];
+pub const BRICK: [u8; 3] = [0x96, 0x2a, 0x1e];
+pub const MARK: [u8; 3] = [0xde, 0xde, 0xde];
 /// Where Buddy's drawing is placed on the background, and how it is scaled,
 /// so its outline is centered.
 const OFFSET: [f32; 2] = [17.6, 19.2];
@@ -228,8 +228,9 @@ fn circle(center: [f32; 2], radius: f32, scale: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// `x`, `y`, width, and height, with corners rounded by `radius`.
-fn rounded_rect([x, y, width, height]: [f32; 4], radius: f32, scale: f32) -> Vec<[f32; 2]> {
+/// `x`, `y`, width, and height, with corners rounded by `radius`, drawn
+/// with enough lines for `scale` pixels to a unit.
+pub fn rounded_rect([x, y, width, height]: [f32; 4], radius: f32, scale: f32) -> Vec<[f32; 2]> {
     let quarter = steps(radius, scale) / 4;
     let (left, top) = (x + radius, y + radius);
     let (right, bottom) = (x + width - radius, y + height - radius);

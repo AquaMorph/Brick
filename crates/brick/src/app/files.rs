@@ -181,6 +181,7 @@ impl BrickApp {
         self.errors
             .extend(project.recovery_errors().map(|e| e.to_string()));
         logging::info(&format!("Opened project {}", project.root().display()));
+        folder_icon::apply(project.root());
         let ctx = self.ctx.clone();
         project.set_waker(Arc::new(move || ctx.request_repaint()));
         if let Err(e) = self.settings.add_recent(project.root(), project.name()) {

@@ -19,6 +19,7 @@ use crate::direct::DirectTab;
 use crate::export::{self, ExportTab};
 use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
+use crate::folder_icon;
 use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};

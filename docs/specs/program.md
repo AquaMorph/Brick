@@ -3,7 +3,7 @@
 - **R1** — Program will run natively on Linux, macOS, and Windows. The supported Linux package formats are deb, rpm, AppImage, and Flatpak. Windows is distributed as an MSI installer and macOS as a DMG containing an app bundle.
 - **R2** — Program will support capturing images from both webcams and DSLRs.
 - **R3** — Program must never delete captured images without explicit input from the user.
-- **R4** — Program must be written in safe Rust. The only exception is foreign function interface code needed to talk to camera SDKs and platform camera APIs. That code must live in its own crate, expose a safe API, and document the invariants each `unsafe` block relies on.
+- **R4** — Program must be written in safe Rust. The only exception is foreign function interface code needed to talk to camera SDKs and platform camera APIs, and to the file manager for the icon of project folders (P17). That code must live in its own crate, expose a safe API, and document the invariants each `unsafe` block relies on.
 - **R5** — The program is open source with the MIT license. The license covers the code, not the Brick name or its branding (`docs/branding.md`), which are trademarks (`TRADEMARKS.md`).
 - **R6** — No GPL/LGPL/AGPL code, not even reading it: `cargo xtask licenses --check`
 - **R7** — The program must never export video footage. Exported footage will be frames only.
