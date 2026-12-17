@@ -181,3 +181,16 @@ fn only_a_name_too_long_for_its_row_is_cut_off() {
     output.textures_delta.clear();
     assert_eq!(cut, (false, true));
 }
+
+#[test]
+fn take_cards_grow_to_fill_the_grid() {
+    use super::takes::card_width;
+    // A few takes grow to their widest rather than leave the grid empty.
+    assert_eq!(card_width(1200.0, 2), 360.0);
+    // Many takes fill each row: five of 228 with four gaps of 12 is 1188.
+    assert_eq!(card_width(1188.0, 20), 228.0);
+    // A grid narrower than a card has one as wide as it is.
+    assert_eq!(card_width(180.0, 3), 180.0);
+    // A grid for no takes yet lays out as if for one.
+    assert_eq!(card_width(1200.0, 0), 360.0);
+}
