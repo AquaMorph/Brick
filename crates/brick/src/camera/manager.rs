@@ -850,7 +850,7 @@ mod tests {
         assert!(cameras.capture(true));
         cameras.connect("second");
         assert!(cameras.poll().is_empty());
-        cameras.switching_since = Some(Instant::now() - SWITCH_TIMEOUT);
+        cameras.switching_since = Some(Instant::now().checked_sub(SWITCH_TIMEOUT).unwrap());
         assert!(matches!(cameras.poll().as_slice(), [
             CameraEvent::SettingRejected(request, _), CameraEvent::CaptureFailed(_)
         ] if *request == id));

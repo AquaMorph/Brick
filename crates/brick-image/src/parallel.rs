@@ -41,7 +41,9 @@ mod tests {
     fn slices_are_changed_in_place() {
         let mut data = vec![1u8; 1000];
         each(data.chunks_mut(7).collect(), |chunk| {
-            chunk.iter_mut().for_each(|v| *v += 1);
+            for v in chunk.iter_mut() {
+                *v += 1;
+            }
         });
         assert!(data.iter().all(|v| *v == 2));
     }

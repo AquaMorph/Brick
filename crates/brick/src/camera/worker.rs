@@ -560,14 +560,12 @@ mod preview_tests {
     fn captured(worker: &Worker) -> Option<Vec<u8>> {
         worker.send(Command::Capture { preview: true });
         loop {
-            match worker.event_timeout(Duration::from_secs(5)).unwrap() {
-                Event::Captured {
-                    result, preview, ..
-                } => {
-                    result.unwrap();
-                    return preview;
-                }
-                _ => continue,
+            if let Event::Captured {
+                result, preview, ..
+            } = worker.event_timeout(Duration::from_secs(5)).unwrap()
+            {
+                result.unwrap();
+                return preview;
             }
         }
     }

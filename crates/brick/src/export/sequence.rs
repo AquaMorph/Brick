@@ -137,7 +137,7 @@ impl Plan {
         let mut plan = Plan::default();
         let add_shot = |plan: &mut Plan, id: ShotId| match project
             .shot(id)
-            .and_then(|shot| shot.chosen_take())
+            .and_then(crate::project::Shot::chosen_take)
         {
             Some(take) => plan.add_take(project, id.take(take)),
             None => {
@@ -506,7 +506,7 @@ fn write_frames(
     let failure: Mutex<Option<String>> = Mutex::new(None);
     let stop = AtomicBool::new(false);
     let workers = thread::available_parallelism()
-        .map_or(1, |n| n.get())
+        .map_or(1, std::num::NonZero::get)
         .min(groups.len())
         .max(1);
     thread::scope(|scope| {
@@ -523,7 +523,9 @@ fn write_frames(
                     let result = write_group(source, group, outputs, options, progress);
                     if let Err(e) = result {
                         stop.store(true, Ordering::Relaxed);
-                        let mut failure = failure.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut failure = failure
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         failure.get_or_insert(e);
                         return;
                     }
@@ -532,7 +534,10 @@ fn write_frames(
         }
     });
 
-    if let Some(e) = failure.into_inner().unwrap_or_else(|e| e.into_inner()) {
+    if let Some(e) = failure
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
         return Err(e);
     }
     if progress.cancel.load(Ordering::Relaxed) {

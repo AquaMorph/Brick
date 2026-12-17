@@ -1,6 +1,6 @@
 //! Small fixed worker pools for independent, potentially large media jobs.
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 
 type Task = Box<dyn FnOnce() + Send>;
@@ -40,7 +40,7 @@ impl Pool {
             let queue = recv.clone();
             thread::spawn(move || {
                 loop {
-                    let task = queue.lock().unwrap().recv();
+                    let task = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
                     let Ok(task) = task else {
                         break;
                     };
@@ -58,7 +58,10 @@ impl Pool {
         let request = Request(Arc::new(Mutex::new(Some(Box::new(task)))));
         let queued = Arc::downgrade(&request.0);
         self.submit(move || {
-            if let Some(task) = queued.upgrade().and_then(|job| job.lock().unwrap().take()) {
+            if let Some(task) = queued
+                .upgrade()
+                .and_then(|job| job.lock().unwrap_or_else(PoisonError::into_inner).take())
+            {
                 task();
             }
         });

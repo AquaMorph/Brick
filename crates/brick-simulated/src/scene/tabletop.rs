@@ -12,7 +12,7 @@ pub(super) fn backdrop(p: &mut Drawing) {
     p.gradient(0., 410., [0x333457, 0xd77277, 0xffc065]);
     p.fade(0.12, |p| {
         for i in 0..16 {
-            let a = i as f64 * PI / 16.;
+            let a = f64::from(i) * PI / 16.;
             let ray = |a: f64| (480. + 800. * a.cos(), 410. - 800. * a.sin());
             p.polygon(0xffdd86, &[(480., 410.), ray(a), ray(a + 0.091)]);
         }
@@ -126,7 +126,7 @@ fn tower_tiers(p: &mut Drawing, front: u32, shade: u32, trim: u32) {
         p.rect(front, -w, y, w * 2., -y, 1.);
         p.rect(shade, w * 0.46, y, w * 0.54, -y, 0.);
         for i in 0..4 {
-            let x = -w + (i + 1) as f64 * w * 0.29;
+            let x = -w + f64::from(i + 1) * w * 0.29;
             p.line(shade, 2.7, (x, y + 5.), (x, 0.));
         }
         p.rect(trim, -w - 2., y, 2. * w + 4., 4., 2.);
@@ -167,7 +167,7 @@ fn target(p: &mut Drawing) {
     p.dot(GOLD, 0., -81., 10.);
     p.dot(INK, 0., -81., 5.);
     for i in 0..16 {
-        p.rotate(i as f64 * TAU / 16., |p| {
+        p.rotate(f64::from(i) * TAU / 16., |p| {
             p.path(0xf99641, "M-10 -67 L0 -100 L10 -67Z");
             p.path(GOLD, "M-10 -67 L0 -100 V-67Z");
             p.dot(0xffdc7c, 16., -81., 3.2);
@@ -184,7 +184,11 @@ fn target(p: &mut Drawing) {
         };
         p.polygon(
             INK,
-            &[(0., 0.), edge(i as f64 * 2.), edge(i as f64 * 2. + 1.)],
+            &[
+                (0., 0.),
+                edge(f64::from(i) * 2.),
+                edge(f64::from(i) * 2. + 1.),
+            ],
         );
     }
     p.dot(INK, 0., 0., 5.);
@@ -334,7 +338,7 @@ fn pedestal(p: &mut Drawing) {
     p.rect(BRICK, 74., 269., 214., 193., 4.);
     p.rect(RED, 74., 269., 178., 193., 4.);
     for i in 0..12 {
-        p.rect(BRICK, 82. + i as f64 * 14., 296., 6., 151., 3.);
+        p.rect(BRICK, 82. + f64::from(i) * 14., 296., 6., 151., 3.);
     }
     p.rect(0x67263c, 62., 263., 239., 27., 6.);
     p.rect(GOLD, 62., 263., 239., 13., 6.);
@@ -348,7 +352,7 @@ fn pedestal(p: &mut Drawing) {
         p.stroke(GOLD, 10., rim);
         p.path(CREAM, rim);
         for i in 0..12 {
-            let a = i as f64 * TAU / 12.;
+            let a = f64::from(i) * TAU / 12.;
             let point = |r: f64| {
                 (
                     r * a.sin(),
@@ -380,7 +384,7 @@ pub(super) fn animate(p: &mut Drawing, time: f32) {
     p.at(202., 327., 1., |p| {
         p.rotate(f64::from(frame / 12) * TAU / 60., |p| {
             p.line(RED, 2.6, (0., 10.), (0., -40.));
-        })
+        });
     });
     // Buddy does a little double take as the ball passes.
     let beat = (frame + 2).rem_euclid(PASS);
@@ -392,7 +396,7 @@ pub(super) fn animate(p: &mut Drawing, time: f32) {
     p.at(182., 200. - lift, 0.68, |p| {
         p.rotate(-0.004 * lift, |p| {
             if lift > 8. { Buddy::Jump } else { Buddy::Happy }.draw(p);
-        })
+        });
     });
     if lift > 16. {
         p.stroke(CREAM, 5., "M96 184 l-15 -6 M102 170 l-9 -13 M95 198 l-14 3");
@@ -408,7 +412,7 @@ pub(super) fn animate(p: &mut Drawing, time: f32) {
             582.,
             74. - 25. * hop,
             13. - 6. * hop,
-        )
+        );
     });
     p.at(x, y, 1., |p| {
         p.dot(INK, 0., 0., 54.);
@@ -420,15 +424,15 @@ pub(super) fn animate(p: &mut Drawing, time: f32) {
                     let a = j * TAU / 8.;
                     (50. * a.cos(), 50. * a.sin())
                 };
-                let (ax, ay) = edge(i as f64);
-                let (bx, by) = edge(i as f64 + 0.44);
+                let (ax, ay) = edge(f64::from(i));
+                let (bx, by) = edge(f64::from(i) + 0.44);
                 p.polygon(GOLD, &[(14., 0.), (ax, ay), (bx, by)]);
             }
             p.dot(BRICK, 14., 0., 12.);
             p.dot(GOLD, 14., 0., 8.);
         });
         p.fade(0.36, |p| {
-            p.path(BRICK, "M-47 16 Q19 53 48 -12 A50 50 0 0 1 -47 16Z")
+            p.path(BRICK, "M-47 16 Q19 53 48 -12 A50 50 0 0 1 -47 16Z");
         });
         p.stroke(CREAM, 6., "M-32 -23 Q-26 -32 -17 -35 M-6 -38 h1");
     });

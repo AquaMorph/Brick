@@ -32,7 +32,9 @@ thread_local! {
 pub(crate) struct ProcessingCapture(std::marker::PhantomData<std::rc::Rc<()>>);
 
 pub(crate) fn processing_capture() -> ProcessingCapture {
-    *CAPTURES.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    *CAPTURES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
     HELD.set(HELD.get() + 1);
     ProcessingCapture(std::marker::PhantomData)
 }
@@ -40,7 +42,9 @@ pub(crate) fn processing_capture() -> ProcessingCapture {
 impl Drop for ProcessingCapture {
     fn drop(&mut self) {
         HELD.set(HELD.get() - 1);
-        let mut busy = CAPTURES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut busy = CAPTURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *busy -= 1;
         if *busy == 0 {
             IDLE.notify_all();
@@ -53,7 +57,9 @@ fn yield_to_captures() {
     if HELD.get() > 0 {
         return;
     }
-    let busy = CAPTURES.lock().unwrap_or_else(|e| e.into_inner());
+    let busy = CAPTURES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     drop(IDLE.wait_timeout_while(busy, CAPTURE_YIELD, |busy| *busy > 0));
 }
 

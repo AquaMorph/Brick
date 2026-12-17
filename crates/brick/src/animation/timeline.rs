@@ -678,7 +678,9 @@ impl AnimationTab {
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
         let len = frames.len();
         let point = self.capture_point(len);
-        let tags = project.shot(take.shot_id()).map(|shot| shot.xsheet());
+        let tags = project
+            .shot(take.shot_id())
+            .map(crate::project::Shot::xsheet);
         let width = f32::from(self.frame_width_drag.unwrap_or(*frame_width));
         let strip = Strip {
             pitch: width + GAP_WIDTH,

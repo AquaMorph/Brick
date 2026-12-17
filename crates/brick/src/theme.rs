@@ -147,7 +147,9 @@ const HIGH_CONTRAST: Palette = Palette {
 static ACTIVE: RwLock<Palette> = RwLock::new(BLACK);
 
 fn active() -> Palette {
-    *ACTIVE.read().unwrap_or_else(|e| e.into_inner())
+    *ACTIVE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Window and panel background.
@@ -199,7 +201,9 @@ pub fn apply(ctx: &egui::Context, choice: ThemeChoice) {
     if ctx.data(|d| d.get_temp::<Palette>(id)) == Some(palette) {
         return;
     }
-    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = palette;
+    *ACTIVE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = palette;
     let visuals = visuals(&palette);
     // Both slots, so egui following the system theme never swaps in its own.
     ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
@@ -386,7 +390,7 @@ mod tests {
     fn contrast(a: Color32, b: Color32) -> f32 {
         fn luminance(c: Color32) -> f32 {
             let lin = |v: u8| {
-                let v = v as f32 / 255.0;
+                let v = f32::from(v) / 255.0;
                 if v <= 0.04045 {
                     v / 12.92
                 } else {

@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(shuffle(0.75), SHUFFLE_STEP);
         // The shiver sways both ways at 12 drawings a second.
         let sways: Vec<f32> = (0..9)
-            .map(|n| Act::Shiver.pose(n as f64 / 12.0).x)
+            .map(|n| Act::Shiver.pose(f64::from(n) / 12.0).x)
             .collect();
         assert!(sways.iter().any(|x| *x > 0.01) && sways.iter().any(|x| *x < -0.01));
     }

@@ -183,8 +183,7 @@ fn os_version() -> Option<String> {
     let name = release
         .as_deref()
         .and_then(|r| r.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")))
-        .map(|n| n.trim_matches('"').to_owned())
-        .unwrap_or_else(|| "Linux".to_owned());
+        .map_or_else(|| "Linux".to_owned(), |n| n.trim_matches('"').to_owned());
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok();
     Some(match kernel {
         Some(k) => format!("{name} (Linux {})", k.trim()),

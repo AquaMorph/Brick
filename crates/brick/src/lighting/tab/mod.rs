@@ -516,7 +516,7 @@ impl LightingTab {
         self.follow = remembered.follow;
         let active = project
             .active()
-            .map(|take| take.shot_id())
+            .map(crate::project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let Some((id, shot_key)) = active else {
             self.shot = None;
@@ -611,7 +611,7 @@ impl LightingTab {
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
             .show(ui, |ui| {
-                self.toolbar(ui, project, server, &lighting, span, &mut changes)
+                self.toolbar(ui, project, server, &lighting, span, &mut changes);
             });
         egui::Panel::bottom("lighting_transport")
             .resizable(false)
@@ -619,7 +619,7 @@ impl LightingTab {
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                self.transport_bar(ui, fps, span, &lighting, remembered)
+                self.transport_bar(ui, fps, span, &lighting, remembered);
             });
         // The details are as wide as their left edge is dragged, saved once
         // let go (LT8).
@@ -839,7 +839,7 @@ impl LightingTab {
         } else {
             (&edit.after, &edit.before)
         };
-        if project.shot(id).map(|s| s.lighting()) != Some(from) {
+        if project.shot(id).map(crate::project::Shot::lighting) != Some(from) {
             self.history = History::default();
             errors.push(t!("error-lighting-history-out-of-date"));
             return;

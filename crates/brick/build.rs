@@ -15,6 +15,11 @@
 //! Development builds also learn the commit they were built from and when
 //! they were built (B16).
 
+#![allow(
+    clippy::expect_used,
+    reason = "a build script reports a broken build by panicking"
+)]
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};

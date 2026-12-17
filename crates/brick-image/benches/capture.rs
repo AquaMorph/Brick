@@ -13,6 +13,8 @@
 //! noise, which a JPEG of a real scene resembles more than a flat color.
 //! Each benchmark fails rather than measure work that gave up early.
 
+#![allow(clippy::expect_used, reason = "a benchmark that cannot set up fails")]
+
 use std::hint::black_box;
 
 use gungraun::{

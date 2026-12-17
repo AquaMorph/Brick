@@ -326,7 +326,9 @@ impl DmxSender {
     /// Sends `universes` from now on.
     pub fn send(&self, universes: &BTreeMap<u16, Box<Universe>>) {
         let (lock, wake) = &*self.shared;
-        let mut shared = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut shared = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         shared.universes = universes.clone();
         shared.changed += 1;
         wake.notify_one();
@@ -335,7 +337,11 @@ impl DmxSender {
     /// Whether the universes last asked for have been sent, or failed to
     /// be.
     pub fn settled(&self) -> bool {
-        let shared = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        let shared = self
+            .shared
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         shared.sent >= shared.changed
     }
 
@@ -349,7 +355,9 @@ impl Drop for DmxSender {
     fn drop(&mut self) {
         {
             let (lock, wake) = &*self.shared;
-            lock.lock().unwrap_or_else(|e| e.into_inner()).stop = true;
+            lock.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .stop = true;
             wake.notify_one();
         }
         if let Some(thread) = self.thread.take() {
@@ -391,10 +399,10 @@ impl Transport {
         };
         match self {
             Transport::ArtNet { address, socket } => {
-                if socket.is_none() {
-                    *socket = Some(open_art_net(address)?);
-                }
-                let (udp, target) = socket.as_ref().expect("just opened");
+                let (udp, target) = match socket {
+                    Some(open) => &*open,
+                    None => socket.insert(open_art_net(address)?),
+                };
                 for (universe, data) in universes {
                     let packet = art_dmx(*universe, next(*universe), data);
                     if let Err(e) = udp.send_to(&packet, *target) {
@@ -409,10 +417,10 @@ impl Transport {
                 socket,
                 cid,
             } => {
-                if socket.is_none() {
-                    *socket = Some(open_sacn(address)?);
-                }
-                let (udp, unicast) = socket.as_ref().expect("just opened");
+                let (udp, unicast) = match socket {
+                    Some(open) => &*open,
+                    None => socket.insert(open_sacn(address)?),
+                };
                 for (universe, data) in universes {
                     let target = unicast.unwrap_or(IpAddr::V4(sacn_group(*universe)));
                     let packet = sacn(*universe, cid, next(*universe), data);
@@ -424,36 +432,35 @@ impl Transport {
                 Ok(())
             }
             Transport::UsbPro { path, port, retry } => {
-                if port.is_none() {
-                    if retry.is_some_and(|at| Instant::now() < at) {
-                        return Err(String::new());
-                    }
-                    if path.is_empty() {
-                        *retry = Some(Instant::now() + REOPEN);
-                        return Err(t!("error-dmx-no-port"));
-                    }
-                    match serialport::new(path.as_str(), 115_200)
-                        .timeout(Duration::from_millis(500))
-                        .open()
-                    {
-                        Ok(opened) => *port = Some(opened),
-                        Err(e) => {
+                let open = match port {
+                    Some(open) => open,
+                    None => {
+                        if retry.is_some_and(|at| Instant::now() < at) {
+                            return Err(String::new());
+                        }
+                        if path.is_empty() {
                             *retry = Some(Instant::now() + REOPEN);
-                            return Err(t!(
-                                "error-dmx-open-port",
-                                port = path.as_str(),
-                                error = e.to_string()
-                            ));
+                            return Err(t!("error-dmx-no-port"));
+                        }
+                        match serialport::new(path.as_str(), 115_200)
+                            .timeout(Duration::from_millis(500))
+                            .open()
+                        {
+                            Ok(opened) => port.insert(opened),
+                            Err(e) => {
+                                *retry = Some(Instant::now() + REOPEN);
+                                return Err(t!(
+                                    "error-dmx-open-port",
+                                    port = path.as_str(),
+                                    error = e.to_string()
+                                ));
+                            }
                         }
                     }
-                }
+                };
                 // The interface has one DMX port, universe 1's.
                 let data = universes.get(&1).map_or([0; UNIVERSE_SIZE], |data| **data);
-                let written = port
-                    .as_mut()
-                    .expect("just opened")
-                    .write_all(&usb_pro(&data))
-                    .and_then(|()| port.as_mut().expect("just opened").flush());
+                let written = open.write_all(&usb_pro(&data)).and_then(|()| open.flush());
                 if let Err(e) = written {
                     *port = None;
                     *retry = Some(Instant::now() + REOPEN);
@@ -526,7 +533,9 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
     let mut failing = false;
     loop {
         let (universes, change) = {
-            let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if state.stop {
                     return;
@@ -539,11 +548,11 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
                 let wait = if state.universes.is_empty() {
                     REFRESH
                 } else {
-                    REFRESH - since
+                    REFRESH.saturating_sub(since)
                 };
                 state = wake
                     .wait_timeout(state, wait)
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .0;
             }
             (state.universes.clone(), state.changed)
@@ -563,7 +572,9 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
         }
         // A failure is reported rather than waited on, so it never holds up
         // a capture (LT11).
-        lock.lock().unwrap_or_else(|e| e.into_inner()).sent = change;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sent = change;
     }
 }
 

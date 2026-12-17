@@ -253,7 +253,7 @@ impl MocoTab {
     ) {
         let active = project
             .active()
-            .map(|take| take.shot_id())
+            .map(crate::project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let Some((id, shot_key)) = active else {
             self.shot = None;
@@ -339,7 +339,7 @@ impl MocoTab {
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
             .show(ui, |ui| {
-                self.toolbar(ui, &axes, &moco, cameras, span, &mut changes)
+                self.toolbar(ui, &axes, &moco, cameras, span, &mut changes);
             });
         egui::Panel::bottom("moco_transport")
             .resizable(false)
@@ -347,7 +347,7 @@ impl MocoTab {
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                self.transport_bar(ui, fps, span, &axes, &moco, cameras)
+                self.transport_bar(ui, fps, span, &axes, &moco, cameras);
             });
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
@@ -358,7 +358,7 @@ impl MocoTab {
             .size_range(widths)
             .frame(panel_frame())
             .show(ui, |ui| {
-                self.details(ui, &axes, &moco, cameras, rig, &mut changes)
+                self.details(ui, &axes, &moco, cameras, rig, &mut changes);
             })
             .response
             .rect
@@ -607,7 +607,7 @@ impl MocoTab {
         } else {
             (&edit.after, &edit.before)
         };
-        if project.shot(id).map(|s| s.moco()) != Some(from) {
+        if project.shot(id).map(crate::project::Shot::moco) != Some(from) {
             self.history = History::default();
             errors.push(t!("error-moco-history-out-of-date"));
             return;

@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(pictures.len(), 10);
         for (index, pair) in pictures.windows(2).enumerate() {
             assert!(pair[1].1 > pair[0].1, "picture {index}: {pictures:?}");
-            assert_eq!(pair[1].0 - pair[0].0, ms(100));
+            assert_eq!(pair[1].0.checked_sub(pair[0].0).unwrap(), ms(100));
         }
         assert_eq!(pictures[0].0, Duration::ZERO);
 

@@ -14,6 +14,25 @@ rust-version = "1.95"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# A panic in the program loses the animator's work, so code outside tests
+# says why a value is there or handles it not being there (clippy.toml lets
+# tests unwrap). The rest are pedantic lints that read better and cost
+# nothing to keep.
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+unchecked_time_subtraction = "warn"
+assigning_clones = "warn"
+bool_to_int_with_if = "warn"
+cast_lossless = "warn"
+manual_midpoint = "warn"
+needless_continue = "warn"
+needless_for_each = "warn"
+range_plus_one = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+
 # Decoding and encoding camera images is far too slow for development without
 # optimizing dependencies.
 [profile.dev.package."*"]

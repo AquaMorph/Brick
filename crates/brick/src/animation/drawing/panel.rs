@@ -963,7 +963,7 @@ impl AnimationTab {
         let lost = follow.lost(drawing.id, frames);
         // Whether the point was set in live view on the frame the next
         // capture takes.
-        let next = project.take(take).map(|t| t.next_frame());
+        let next = project.take(take).map(crate::project::Take::next_frame);
         let waiting = anchor.is_some_and(|a| a.placed().any(|(frame, _)| Some(frame) == next));
 
         /// How following the point is going, which colors the note.

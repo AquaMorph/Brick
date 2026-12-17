@@ -637,7 +637,7 @@ mod tests {
         // A picture that never comes back is waited for no longer than the
         // most, each frame for no longer than what is left.
         let start = Instant::now();
-        let mut restart = Restart::new(start - Duration::from_millis(4990));
+        let mut restart = Restart::new(start.checked_sub(Duration::from_millis(4990)).unwrap());
         let never = wait_for_picture(&mut restart, Duration::from_secs(2), |timeout| {
             assert!(timeout <= Duration::from_millis(10));
             std::thread::sleep(timeout);
@@ -809,7 +809,7 @@ mod tests {
                 .0
                 .iter()
                 .flat_map(|p| &p[..3])
-                .map(|v| v.abs_diff(128) as u32)
+                .map(|v| u32::from(v.abs_diff(128)))
                 .sum::<u32>()
         };
         let one = average(1, &mut noisy).unwrap();

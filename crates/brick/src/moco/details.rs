@@ -70,7 +70,10 @@ impl MocoTab {
         let ctx = ui.ctx().clone();
         let live = cameras.live_texture(&ctx).cloned();
         let playhead = self.timeline.playhead;
-        let taking = self.preview.as_ref().is_some_and(|p| p.taking());
+        let taking = self
+            .preview
+            .as_ref()
+            .is_some_and(super::preview::Preview::taking);
         let previewed = if taking {
             None
         } else {
@@ -88,7 +91,7 @@ impl MocoTab {
         });
         ui.add_space(4.0);
         let shown = previewed.as_ref().or(live.as_ref());
-        let aspect = shown.map_or(3.0 / 2.0, |t| t.aspect_ratio());
+        let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
         let size = preview_size(
             ui.available_width(),
             aspect,

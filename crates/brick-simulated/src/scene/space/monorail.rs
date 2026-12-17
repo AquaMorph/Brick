@@ -156,7 +156,7 @@ impl Train {
                         p.rect(SPACE, 20., -56., 28., 5., 0.);
                         p.rect(EDGE, 24., -86., 12., 8., 2.);
                     }
-                })
+                });
             });
         }
         p.at(x, height(x), 1., |p| {

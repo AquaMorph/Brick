@@ -483,7 +483,7 @@ fn remove_dir(path: &Path) -> Result<(), String> {
 fn entry_names<R: Read + Seek>(zip: &ZipArchive<R>) -> Result<Vec<String>, String> {
     zip.file_names()
         .map(|name| {
-            name.map(|n| n.into_owned())
+            name.map(std::borrow::Cow::into_owned)
                 .map_err(|e| format!("bad entry name: {e}"))
         })
         .collect()

@@ -163,16 +163,18 @@ impl ShotMoco {
 
     /// Puts `key` on its axis's track, in place of a key on that frame.
     pub fn set_key(&mut self, axis: u32, key: MocoKey) {
-        let track = match self.tracks.iter().position(|t| t.axis == axis) {
-            Some(index) => &mut self.tracks[index],
-            None => {
+        let index = self
+            .tracks
+            .iter()
+            .position(|t| t.axis == axis)
+            .unwrap_or_else(|| {
                 self.tracks.push(MocoTrack {
                     axis,
                     keys: Vec::new(),
                 });
-                self.tracks.last_mut().expect("just pushed")
-            }
-        };
+                self.tracks.len() - 1
+            });
+        let track = &mut self.tracks[index];
         track.keys.retain(|k| k.frame != key.frame);
         let at = track.keys.partition_point(|k| k.frame < key.frame);
         track.keys.insert(at, key);

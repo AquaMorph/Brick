@@ -125,14 +125,14 @@ impl Ease {
         let x = |t: f32| bezier(0.0, x1, x2, 1.0, t);
         let (mut low, mut high) = (0.0f32, 1.0f32);
         for _ in 0..24 {
-            let mid = (low + high) / 2.0;
+            let mid = f32::midpoint(low, high);
             if x(mid) < time {
                 low = mid;
             } else {
                 high = mid;
             }
         }
-        let mut t = (low + high) / 2.0;
+        let mut t = f32::midpoint(low, high);
         for _ in 0..3 {
             let slope = bezier_slope(0.0, x1, x2, 1.0, t);
             if slope.abs() < 1e-6 {

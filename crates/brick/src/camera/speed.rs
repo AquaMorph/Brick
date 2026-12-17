@@ -157,7 +157,9 @@ fn assert_turned_ready(
     mut take: impl FnMut() -> Take,
     orientation: Orientation,
 ) {
-    let _turn = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TIMING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let limit = ready();
     let start = Instant::now();
     let mut fastest = Duration::MAX;

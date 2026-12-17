@@ -968,6 +968,10 @@ impl Default for Keymap {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "Command::ALL lists every command, which every_command_is_listed_once checks"
+)]
 fn index(command: Command) -> usize {
     Command::ALL
         .iter()
@@ -1122,7 +1126,11 @@ impl Keymap {
             .iter()
             .filter(|command| !self.is_default(**command))
             .map(|command| {
-                let saved = self.get(*command).iter().map(|s| s.to_string()).collect();
+                let saved = self
+                    .get(*command)
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
                 (command.id().to_owned(), saved)
             })
             .collect()

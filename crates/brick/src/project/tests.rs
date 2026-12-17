@@ -1116,7 +1116,7 @@ fn scenes_are_reordered_and_keep_their_script() {
     assert!(project.reorder_scenes(&[0, 0, 1]).is_err());
     assert!(project.reorder_scenes(&[0, 1]).is_err());
     project.reorder_scenes(&[2, 0, 1]).unwrap();
-    let names: Vec<&str> = project.scenes().iter().map(|s| s.name()).collect();
+    let names: Vec<&str> = project.scenes().iter().map(super::Scene::name).collect();
     assert_eq!(names, ["C", "A", "B"]);
     assert_eq!(project.active().unwrap().scene, 1);
     let root = project.root().to_owned();

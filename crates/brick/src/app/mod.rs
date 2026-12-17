@@ -339,10 +339,10 @@ impl LaunchProject {
                 let result = if Project::exists(&path) {
                     Project::open(&path)
                 } else {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| t!("untitled-project"));
+                    let name = path.file_name().map_or_else(
+                        || t!("untitled-project"),
+                        |n| n.to_string_lossy().into_owned(),
+                    );
                     Project::create(&path, &name, Default::default())
                 };
                 result.map_err(|e| t!("error-open-project", error = e.to_string()))
@@ -363,7 +363,7 @@ impl eframe::App for BrickApp {
             self.poll_startup(&ctx);
             if self.startup.is_some() {
                 egui::CentralPanel::no_frame().show(ui, |ui| {
-                    ui.centered_and_justified(|ui| ui.spinner());
+                    ui.centered_and_justified(eframe::egui::Ui::spinner);
                 });
                 return;
             }
@@ -482,7 +482,10 @@ impl eframe::App for BrickApp {
         if let Some(menu) = &mut self.native_menu {
             // A shortcut being recorded in Settings must reach the dialog,
             // not the menu (K3).
-            let recording = self.app_settings.as_ref().is_some_and(|d| d.recording());
+            let recording = self
+                .app_settings
+                .as_ref()
+                .is_some_and(AppSettingsDialog::recording);
             let keymap = keymap::current(&ctx);
             menu.update(
                 self.project.is_some(),

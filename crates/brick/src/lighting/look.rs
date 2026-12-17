@@ -96,7 +96,7 @@ pub fn hue_of(look: &Look) -> [f32; 3] {
 /// An intensity as shown, a whole percent where it is one.
 pub fn format_intensity(intensity: f32) -> String {
     if (intensity - intensity.round()).abs() < 0.05 {
-        format!("{:.0}%", intensity)
+        format!("{intensity:.0}%")
     } else {
         format!("{intensity:.1}%")
     }

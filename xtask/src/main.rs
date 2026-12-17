@@ -1,5 +1,11 @@
 //! Development tasks for Brick (B1). Run with `cargo xtask <task>`.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "development tasks report a broken setup by panicking"
+)]
+
 mod cameras;
 mod changelog;
 mod check;

@@ -183,7 +183,7 @@ impl Canvas<'_> {
             .zip(layer.as_chunks::<4>().0)
         {
             match src[3] {
-                0 => continue,
+                0 => {}
                 255 => *dst = *src,
                 alpha => {
                     let through = u16::from(255 - alpha);

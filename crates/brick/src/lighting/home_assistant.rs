@@ -325,7 +325,9 @@ impl HomeAssistantSender {
     /// yet.
     pub fn send(&self, entity: &str, call: Call) {
         let (lock, wake) = &*self.shared;
-        let mut shared = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut shared = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         shared.retry.remove(entity);
         shared.pending.insert(entity.to_owned(), call);
         wake.notify_one();
@@ -333,7 +335,11 @@ impl HomeAssistantSender {
 
     /// Whether every request asked for has been made, or failed.
     pub fn settled(&self) -> bool {
-        let shared = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        let shared = self
+            .shared
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         shared.pending.is_empty() && !shared.busy
     }
 
@@ -346,7 +352,9 @@ impl HomeAssistantSender {
 impl Drop for HomeAssistantSender {
     fn drop(&mut self) {
         let (lock, wake) = &*self.shared;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).stop = true;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stop = true;
         wake.notify_one();
     }
 }
@@ -356,7 +364,9 @@ fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender
     let mut failing = false;
     loop {
         let (entity, call) = {
-            let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if state.stop {
                     return;
@@ -372,9 +382,9 @@ fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender
                     .retry
                     .iter()
                     .find(|(_, (_, at))| *at <= now)
-                    .map(|(entity, _)| entity.clone());
-                if let Some(entity) = due {
-                    let (call, _) = state.retry.remove(&entity).expect("just found");
+                    .map(|(entity, _)| entity.clone())
+                    .and_then(|entity| state.retry.remove_entry(&entity));
+                if let Some((entity, (call, _))) = due {
                     state.busy = true;
                     break (entity, call);
                 }
@@ -386,12 +396,14 @@ fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender
                     .unwrap_or(Duration::from_secs(60));
                 state = wake
                     .wait_timeout(state, wait)
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .0;
             }
         };
         let result = server.call(call.service, &call.body);
-        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.busy = false;
         match result {
             Ok(()) => failing = false,

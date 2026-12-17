@@ -129,8 +129,7 @@ pub fn run(formats: &[&str]) -> Result<(), String> {
 /// them. Found the same way `crates/brick-edsdk/build.rs` finds them.
 fn edsdk(root: &Path, arch: &str) -> Option<PathBuf> {
     let sdk = std::env::var_os("BRICK_EDSDK_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("edsdk/windows"));
+        .map_or_else(|| root.join("edsdk/windows"), PathBuf::from);
     let dir = sdk.join(arch).canonicalize().ok()?;
     dir.join("EDSDK.lib").exists().then_some(dir)
 }
