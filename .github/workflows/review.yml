@@ -39,6 +39,8 @@ jobs:
       ACTION: ${{ github.event.action }}
       PULL_REQUEST: ${{ github.event.pull_request.number }}
       HEAD: ${{ github.event.pull_request.head.sha }}
+      BEFORE: ${{ github.event.before }}
+      BASE: ${{ github.event.pull_request.base.ref }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
       TITLE: ${{ github.event.pull_request.title }}
       BODY: ${{ github.event.pull_request.body }}
@@ -76,8 +78,27 @@ jobs:
           if grep -qxF "$LABEL" <<< "$labels"; then
             reviewed=true
           fi
-          # New commits were not part of the review, so they need another.
+          # The pull request's changes, as the diff from where it leaves the
+          # base branch, fingerprinted with patch-id: it ignores line numbers
+          # but not the lines around a change or whitespace. A failed or
+          # empty diff gives nothing, which never matches.
+          changes() {
+            gh api "repos/$GH_REPO/compare/$BASE...$1" -H "Accept: application/vnd.github.diff" 2> /dev/null \
+              | git patch-id --verbatim | cut -d' ' -f1
+          }
+          # New commits were not part of the review, so they need another,
+          # unless they only brought the branch up to date with the base
+          # (Update branch, a merge or a rebase) and its changes are the same.
+          updated=false
           if [ "$ACTION" = synchronize ] && [ "$reviewed" = true ]; then
+            old=$(changes "$BEFORE")
+            new=$(changes "$HEAD")
+            if [ -n "$old" ] && [ "$old" = "$new" ]; then
+              updated=true
+              echo "::notice::the branch was only brought up to date with $BASE, so the $LABEL label stays"
+            fi
+          fi
+          if [ "$ACTION" = synchronize ] && [ "$reviewed" = true ] && [ "$updated" = false ]; then
             gh api -X DELETE "repos/$GH_REPO/issues/$PULL_REQUEST/labels/$(jq -rn --arg l "$LABEL" '$l|@uri')" > /dev/null
             reviewed=false
             echo "::notice::new commits were pushed, so the $LABEL label was taken off"
