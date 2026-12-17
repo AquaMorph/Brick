@@ -173,7 +173,7 @@ impl DirectTab {
 
         egui::Panel::left("direct_tree")
             .resizable(true)
-            .default_size(300.0)
+            .default_size(340.0)
             .min_size(240.0)
             .frame(panel_frame())
             .show(ui, |ui| self.tree(ui, project, &mut actions));
@@ -448,14 +448,14 @@ impl DirectTab {
                     } else {
                         dim(t!("count-shots", count = scene.shots().len()))
                     };
-                    let row = egui::Button::selectable(
-                        selected,
-                        RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong(),
-                    )
-                    .right_text(right)
-                    .truncate()
-                    .min_size(Vec2::new(width, 30.0));
-                    let response = ui.add(row);
+                    let label =
+                        RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
+                    let cut = cut_off(ui, &label, &right, width);
+                    let row = egui::Button::selectable(selected, label)
+                        .right_text(right)
+                        .truncate()
+                        .min_size(Vec2::new(width, 30.0));
+                    let response = full_name_on_hover(ui.add(row), cut, scene.name());
                     if response.clicked() {
                         actions.push(Action::Select(Selection::Scene(scene_index)));
                     }
@@ -495,18 +495,19 @@ impl DirectTab {
                         } else {
                             dim(t!("count-takes", count = shot.takes().len()))
                         };
-                        let label = format!(
+                        let label = RichText::new(format!(
                             "      {}.{}   {}",
                             scene_index + 1,
                             shot_index + 1,
                             shot.name()
-                        );
+                        ));
+                        let cut = cut_off(ui, &label, &right, width);
                         let row = egui::Button::selectable(selected, label)
                             .right_text(right)
                             .truncate()
                             .min_size(Vec2::new(width, 28.0))
                             .sense(Sense::click_and_drag());
-                        let response = ui.add(row);
+                        let response = full_name_on_hover(ui.add(row), cut, shot.name());
                         if response.clicked() {
                             actions.push(Action::Select(Selection::Shot(id)));
                         }
@@ -697,3 +698,33 @@ pub(crate) fn format_duration(frames: usize, fps: u32) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether a scene list row `width` wide cuts its `label` off to fit it
+/// beside its `right` text: the label's width beside the right text's, the
+/// space between them, and the button's padding at each end.
+fn cut_off(ui: &egui::Ui, label: &RichText, right: &RichText, width: f32) -> bool {
+    let measure = |text: &RichText| {
+        egui::WidgetText::from(text.clone())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            )
+            .size()
+            .x
+    };
+    let spacing = ui.spacing();
+    let room = width - 2.0 * spacing.button_padding.x - spacing.icon_spacing;
+    measure(label) + measure(right) > room
+}
+
+/// Shows a scene or shot's full `name` while the pointer is over its row,
+/// when the row is too narrow for it.
+fn full_name_on_hover(response: egui::Response, cut: bool, name: &str) -> egui::Response {
+    if cut {
+        response.on_hover_text(name)
+    } else {
+        response
+    }
+}
