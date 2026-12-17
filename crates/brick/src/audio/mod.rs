@@ -22,7 +22,7 @@ use std::time::Duration;
 #[cfg(test)]
 pub(crate) use decode::tests::wav;
 pub use decode::{decode, decode_bytes, decode_video};
-pub use output::{Player, Segment, Unavailable};
+pub use output::{Clock, Player, Segment, Unavailable};
 
 /// Audio file extensions offered when adding audio (AU2) or picking a sound
 /// effect (F35).

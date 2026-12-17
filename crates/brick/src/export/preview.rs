@@ -317,7 +317,7 @@ impl Preview {
             from: playing.from,
             frames: len - playing.from,
             looping: playing.looped,
-            started,
+            started: started.into(),
         })
     }
 
@@ -690,7 +690,7 @@ impl Preview {
         len: usize,
         thumbs: &mut Vec<PathBuf>,
     ) {
-        let Some(numbers) = project.take(take).map(|t| t.frames()) else {
+        let Some(numbers) = project.take(take).map(crate::project::Take::frames) else {
             return;
         };
         if len == 0 || area.width() <= 0.0 || !painter.clip_rect().intersects(area) {
@@ -809,13 +809,13 @@ fn cover(aspect: f32, cell_aspect: f32) -> Rect {
         let w = cell_aspect / aspect;
         Rect::from_min_max(
             Pos2::new((1.0 - w) / 2.0, 0.0),
-            Pos2::new((1.0 + w) / 2.0, 1.0),
+            Pos2::new(f32::midpoint(1.0, w), 1.0),
         )
     } else {
         let h = aspect / cell_aspect;
         Rect::from_min_max(
             Pos2::new(0.0, (1.0 - h) / 2.0),
-            Pos2::new(1.0, (1.0 + h) / 2.0),
+            Pos2::new(1.0, f32::midpoint(1.0, h)),
         )
     }
 }
@@ -1386,7 +1386,7 @@ mod tests {
         let (_, area) = pass(&mut preview, Vec::new());
         let strip = Strip::new(&plan.parts, plan.frames.len(), area.x_range());
         let y = area.top() + STRIP_HEIGHT / 2.0;
-        let middle = |span: &Span| Pos2::new((span.left + span.right) / 2.0, y);
+        let middle = |span: &Span| Pos2::new(f32::midpoint(span.left, span.right), y);
 
         let [hover, press, release] = crate::ui_test::click(middle(&strip.spans[1]));
         pass(&mut preview, hover);

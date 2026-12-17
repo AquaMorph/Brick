@@ -64,7 +64,7 @@ fn stepping_hears_each_frame() {
     let cue = tab.cue().unwrap();
     assert_eq!((cue.from, cue.frames, cue.looping), (6, 1, false));
     // The frame is heard from its start, however late the output opens.
-    assert!(cue.started > Instant::now());
+    assert_eq!(cue.started.elapsed(), Duration::ZERO);
     tab.run(Command::AudioPrevious, span(30));
     tab.run(Command::AudioPrevious, span(30));
     assert_eq!(tab.cue().unwrap().from, 4);
@@ -105,7 +105,7 @@ fn scrubbing_ends_after_a_while() {
     let mut tab = AudioTab::default();
     tab.hear(3);
     assert!(tab.cue().is_some());
-    tab.scrub = Some((3, Instant::now() - SCRUB_HOLD));
+    tab.scrub = Some((3, Instant::now().checked_sub(SCRUB_HOLD).unwrap()));
     assert!(tab.cue().is_none());
 }
 
@@ -324,7 +324,7 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
         for _ in 0..3 {
             media.update(&ctx, project, &mut errors);
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                tab.ui(ui, project, media, &mut errors, &mut Remembered::default())
+                tab.ui(ui, project, media, &mut errors, &mut Remembered::default());
             });
             output.textures_delta.clear();
             std::thread::sleep(Duration::from_millis(20));
