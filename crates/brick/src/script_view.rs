@@ -398,7 +398,9 @@ pub fn page(ui: &mut egui::Ui, scene: &ScriptScene) {
                     .stroke(Stroke::new(1.0, theme::border()))
                     .inner_margin(egui::Margin::symmetric(36, 28))
                     .show(ui, |ui| {
-                        ui.set_width(width - 72.0);
+                        // Never below zero, which egui panics on, however
+                        // narrow the panels leave the page.
+                        ui.set_width((width - 72.0).max(0.0));
                         ui.vertical(|ui| page_text(ui, scene));
                     });
             });
@@ -447,6 +449,25 @@ fn page_text(ui: &mut egui::Ui, scene: &ScriptScene) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_narrower_than_its_margins_does_not_panic() {
+        let mut scene = ScriptScene::new(Some("1".into()), "INT. KITCHEN - NIGHT".into());
+        scene.body.push(brick_script::Element {
+            kind: ElementKind::Action,
+            text: "A brick falls.".into(),
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(60.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = egui::Context::default().run_ui(input, |ui| page(ui, &scene));
+        // No renderer takes the textures in a test.
+        output.textures_delta.clear();
+    }
 
     #[test]
     fn lengths_are_minutes_and_seconds() {
