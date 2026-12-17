@@ -370,7 +370,8 @@ jobs:
                 | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
                 | crates/brick/src/self_test.rs | crates/brick/src/audio/* \
                 | crates/brick/src/sound_effects.rs | crates/brick-edsdk/* \
-                | crates/brick-avfoundation/* | crates/brick-mediafoundation/* | crates/brick-v4l2/*)
+                | crates/brick-avfoundation/* | crates/brick-folder-icon/* \
+                | crates/brick-mediafoundation/* | crates/brick-v4l2/*)
                 echo "packaging: $file"
                 packaging=true
                 ;;
