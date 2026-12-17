@@ -20,6 +20,8 @@ The logo files are cropped tight to Buddy and have transparent backgrounds. The 
 
 The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon, which the build script draws (R14), the Windows `.ico`, and the macOS `.icns`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2), and for the card of the New Project dialog (P3).
 
+Project folders get their own icon (P17), drawn by [`folder_icon`](../crates/brick/src/folder_icon/mod.rs): the system's folder recolored brick red, with light gray Buddy on its front, as on the app icon. The front of the folder becomes exactly brick red and every other colored part as much lighter or darker than the front as the system drew it, so it keeps the system's shape and shading; white parts, such as the paper in Finder's folders, stay white. Buddy's screen, buttons, and gaps are cut out, so the red shows through them.
+
 ### Usage
 
 - Leave clear space around the logo of at least the height of Buddy's handle.

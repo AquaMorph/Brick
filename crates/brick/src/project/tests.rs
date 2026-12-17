@@ -360,6 +360,32 @@ fn project_dir_names_replace_unsafe_characters() {
 }
 
 #[test]
+fn copy_leaves_out_the_folder_icon() {
+    let (dir, project) = new_project();
+    let root = project.root().to_owned();
+    // Windows cannot name a file `Icon\r`, so a project there never holds
+    // macOS's.
+    let files: Vec<&str> = crate::folder_icon::FILES
+        .into_iter()
+        .filter(|file| cfg!(not(windows)) || *file != crate::folder_icon::MACOS_ICON)
+        .collect();
+    for file in &files {
+        fs::write(root.join(file), "x").unwrap();
+    }
+    fs::write(root.join(".directory"), "[Dolphin]\nViewMode=1\n").unwrap();
+
+    let dest = dir.path().join("Copy");
+    copy_project(&root, &dest, "Copy").unwrap();
+
+    for file in &files {
+        assert!(!dest.join(file).exists(), "{file:?} was copied");
+        assert!(root.join(file).exists());
+    }
+    // The file manager's other settings for the folder go with it.
+    assert!(dest.join(".directory").exists());
+}
+
+#[test]
 fn copy_includes_trash_but_not_cache() {
     let (dir, mut project) = new_project();
     let a = project.add_scene("A").unwrap();

@@ -4,10 +4,14 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::folder_icon;
+
 use super::{CACHE_DIR, Error, LOCK_FILE, PROJECT_CONF, ProjectConf, Result, clean_name, disk};
 
 /// Copies the project in `source` to the new directory `dest` and names the
-/// copy `name`. `.cache/` is left out because it is rebuilt on demand (P9).
+/// copy `name`. `.cache/` is left out because it is rebuilt on demand (P9),
+/// and the folder's icon because the copy gets its own when it is opened
+/// (P17).
 ///
 /// The copy is built in a temporary directory next to `dest` and renamed into
 /// place once every file is flushed, so `dest` never holds a partial project
@@ -83,7 +87,9 @@ fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
     for entry in entries {
         let entry = entry.map_err(|e| Error::io(from, e))?;
         let name = entry.file_name();
-        if is_root && (name == CACHE_DIR || name == LOCK_FILE || disk::is_discard(&entry)) {
+        let icon = || folder_icon::FILES.iter().any(|file| name == *file);
+        if is_root && (name == CACHE_DIR || name == LOCK_FILE || disk::is_discard(&entry) || icon())
+        {
             continue;
         }
         let source = entry.path();

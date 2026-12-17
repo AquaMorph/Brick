@@ -539,6 +539,7 @@ version = "2026.11.0"
 dependencies = [
  "brick-avfoundation",
  "brick-edsdk",
+ "brick-folder-icon",
  "brick-image",
  "brick-mediafoundation",
  "brick-script",
@@ -591,6 +592,17 @@ dependencies = [
 [[package]]
 name = "brick-edsdk"
 version = "2026.11.0"
+
+[[package]]
+name = "brick-folder-icon"
+version = "2026.11.0"
+dependencies = [
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "windows 0.101.0",
+]
 
 [[package]]
 name = "brick-image"
