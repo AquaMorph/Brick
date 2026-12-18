@@ -60,6 +60,7 @@ impl BrickApp {
                         camera_screen: self.settings.camera_screen(),
                         turn_off_stabilizer: self.settings.turn_off_stabilizer(),
                         stabilizer_warning: self.settings.stabilizer_warning(),
+                        low_disk_minutes: self.settings.low_disk_minutes(),
                     },
                     self.settings.estimate(),
                     self.settings.xsheet_titles(),

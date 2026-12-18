@@ -545,7 +545,8 @@ impl eframe::App for BrickApp {
         // The status bar describes the open project, so the project picker
         // goes without it.
         if let (Some(project), Some(film)) = (&self.project, &film) {
-            let disk = self.disk_space.poll(&ctx, project);
+            let low_minutes = self.settings.low_disk_minutes();
+            let disk = self.disk_space.poll(&ctx, project, low_minutes);
             self.disk_space.update_warning(&mut self.errors);
             egui::Panel::bottom("status_bar")
                 .frame(bar_frame())
@@ -747,6 +748,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_reopen_last_project(reopen_last_project))
                     .and_then(|()| self.settings.set_remember_window(remember_window))
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
+                    .and_then(|()| self.settings.set_low_disk_minutes(capture.low_disk_minutes))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
                     .and_then(|()| {
                         self.settings

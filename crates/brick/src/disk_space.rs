@@ -14,9 +14,8 @@ use crate::export::format_bytes;
 
 /// How often the disk is looked at again, as other programs use it too.
 const CHECK_EVERY: Duration = Duration::from_secs(5);
-/// Fewer frames left than play in this many seconds at the project's frame
-/// rate, or less room than [`LOW_BYTES`], is low.
-const LOW_SECONDS: u64 = 5 * 60;
+/// Less room than this is low before the active take has a capture to
+/// judge frames by, unless the warning is turned off (F42).
 const LOW_BYTES: u64 = 2_000_000_000;
 /// Fewer frames than this left, or less room than [`CRITICAL_BYTES`], is
 /// about to run out.
@@ -31,8 +30,9 @@ pub struct Reading {
     /// The bytes the last capture into the active take took, once it has
     /// one.
     pub per_frame: Option<u64>,
-    /// The project's frame rate, which says how long the frames left play.
-    pub fps: u32,
+    /// Fewer frames left than this is low: as many as play in the minutes
+    /// Settings gives at the project's frame rate (F42).
+    pub low_frames: u64,
 }
 
 /// How close the disk is to running out of room for captures.
@@ -55,8 +55,8 @@ impl Reading {
         let frames = self.frames_left();
         if self.free < CRITICAL_BYTES || frames.is_some_and(|f| f < CRITICAL_FRAMES) {
             Level::Critical
-        } else if self.free < LOW_BYTES
-            || frames.is_some_and(|f| f < LOW_SECONDS * u64::from(self.fps))
+        } else if self.low_frames > 0
+            && frames.map_or(self.free < LOW_BYTES, |f| f < self.low_frames)
         {
             Level::Low
         } else {
@@ -110,7 +110,13 @@ impl DiskSpace {
     /// The room on the disk `project` is on, once it has been looked at.
     /// Looked at again every few seconds, and as soon as the active take
     /// gains a capture.
-    pub fn poll(&mut self, ctx: &egui::Context, project: &Project) -> Option<Reading> {
+    /// Fewer frames than play in `low_minutes` is low (F42).
+    pub fn poll(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        low_minutes: u8,
+    ) -> Option<Reading> {
         if let Some(receiver) = &self.working {
             match receiver.try_recv() {
                 Ok(reading) => {
@@ -127,10 +133,11 @@ impl DiskSpace {
             .map(|take| project.last_capture_files(take))
             .unwrap_or_default();
         let question = (project.root().to_owned(), files);
-        let fps = project.frame_rate().fps();
-        // The frame rate can change without the disk being looked at.
+        let low_frames = u64::from(low_minutes) * 60 * u64::from(project.frame_rate().fps());
+        // The setting and frame rate can change without the disk being
+        // looked at.
         if let Some(reading) = &mut self.reading {
-            reading.fps = fps;
+            reading.low_frames = low_frames;
         }
         let changed = self.asked.as_ref() != Some(&question);
         if self
@@ -151,7 +158,7 @@ impl DiskSpace {
             self.working = Some(receiver);
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let _ = sender.send(look(&question, fps));
+                let _ = sender.send(look(&question, low_frames));
                 ctx.request_repaint();
             });
         }
@@ -196,7 +203,7 @@ impl DiskSpace {
 
 /// Looks at the room on the disk `root` is on and the size of the last
 /// capture's `files`, or `None` when the disk cannot say.
-fn look((root, files): &Question, fps: u32) -> Option<Reading> {
+fn look((root, files): &Question, low_frames: u64) -> Option<Reading> {
     let free = fs4::available_space(root).ok()?;
     // A file still being written, or one gone, leaves the size unknown.
     let sizes: Option<Vec<u64>> = files
@@ -209,7 +216,7 @@ fn look((root, files): &Question, fps: u32) -> Option<Reading> {
     Some(Reading {
         free,
         per_frame,
-        fps,
+        low_frames,
     })
 }
 
@@ -221,10 +228,11 @@ mod tests {
     const MB: u64 = 1_000_000;
 
     fn reading(free: u64, per_frame: Option<u64>) -> Reading {
+        // Five minutes at 12 fps.
         Reading {
             free,
             per_frame,
-            fps: 12,
+            low_frames: 3600,
         }
     }
 
@@ -245,13 +253,22 @@ mod tests {
         assert_eq!(reading(10 * GB, Some(30 * MB)).level(), Level::Low);
         // Five minutes is more frames at a higher frame rate.
         let fast = Reading {
-            fps: 24,
+            low_frames: 7200,
             ..reading(150 * GB, Some(30 * MB))
         };
         assert_eq!(fast.level(), Level::Low);
+        // Turned off, it is never low, only about to run out.
+        let off = |free, per_frame| Reading {
+            low_frames: 0,
+            ..reading(free, per_frame)
+        };
+        assert_eq!(off(10 * GB, Some(30 * MB)).level(), Level::Plenty);
+        assert_eq!(off(GB, None).level(), Level::Plenty);
+        assert_eq!(off(GB, Some(30 * MB)).level(), Level::Critical);
         assert_eq!(reading(GB, Some(30 * MB)).level(), Level::Critical);
-        // Small frames still leave the disk itself too full.
-        assert_eq!(reading(GB, Some(100_000)).level(), Level::Low);
+        // Small frames last long on a small disk, until the disk itself is
+        // too full.
+        assert_eq!(reading(GB, Some(100_000)).level(), Level::Plenty);
         assert_eq!(reading(400 * MB, Some(100_000)).level(), Level::Critical);
         // Before a capture, only the bytes free count.
         assert_eq!(reading(10 * GB, None).level(), Level::Plenty);
@@ -287,12 +304,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("000001.cr3");
         std::fs::write(&file, [0; 1000]).unwrap();
-        let read = look(&(dir.path().to_owned(), vec![file.clone(), file]), 12).unwrap();
+        let read = look(&(dir.path().to_owned(), vec![file.clone(), file]), 0).unwrap();
         assert!(read.free > 0);
         assert_eq!(read.per_frame, Some(2000));
-        let none = look(&(dir.path().to_owned(), Vec::new()), 12).unwrap();
+        let none = look(&(dir.path().to_owned(), Vec::new()), 0).unwrap();
         assert_eq!(none.per_frame, None);
-        let gone = look(&(dir.path().to_owned(), vec![dir.path().join("gone")]), 12).unwrap();
+        let gone = look(&(dir.path().to_owned(), vec![dir.path().join("gone")]), 0).unwrap();
         assert_eq!(gone.per_frame, None);
     }
 }

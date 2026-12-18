@@ -38,7 +38,7 @@ A film moves through the tabs from left to right. You can switch tabs at any tim
 | [Animation](../animation-tab/) | Capture frames, play them back, and refine the motion. |
 | [Export](../export-tab/) | Preview the film and write its frames out of the project. |
 
-Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, MOCO, and Animation tabs all work on the active take and its shot, and the status bar always says which one it is. When the disk the project is on has room for less than five minutes of frames, the status bar shows about how many more fit, in red beside the camera, worked out from the size of the last frame captured. Brick tells you when the disk is almost full, so you can make room before a shot is cut short.
+Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, MOCO, and Animation tabs all work on the active take and its shot, and the status bar always says which one it is. When the disk the project is on has room for less than five minutes of frames (you can change this in [Settings](../settings/#capture)), the status bar shows about how many more fit, in red beside the camera, worked out from the size of the last frame captured. Brick tells you when the disk is almost full, so you can make room before a shot is cut short.
 
 ## Capture your first frames
 

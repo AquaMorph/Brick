@@ -33,6 +33,7 @@ use crate::lighting::LightingSettings;
 use crate::lighting::dmx::SerialPort;
 use crate::project_settings::{CARD_MARGIN, card, divider, fps_label, primary, secondary, section};
 use crate::script::Estimate;
+use crate::settings::MAX_LOW_DISK_MINUTES;
 use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
 use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
@@ -135,6 +136,9 @@ pub struct CaptureSettings {
     /// Whether a picture taken with the lens stabilizer on is warned about
     /// (C16, F32).
     pub stabilizer_warning: bool,
+    /// The minutes of frames left below which the room on the project's
+    /// disk is shown (P18, F42).
+    pub low_disk_minutes: u8,
 }
 
 /// What the user asked the dialog to do.
@@ -571,6 +575,26 @@ impl AppSettingsDialog {
                             .suffix(t!("app-settings-seconds-suffix")),
                     )
                     .on_hover_text(t!("app-settings-capture-delay-tooltip"));
+                },
+            );
+        });
+
+        section(ui, &t!("app-settings-disk"));
+        card(ui, |ui| {
+            setting_row(
+                ui,
+                &t!("app-settings-low-disk"),
+                &t!("app-settings-low-disk-detail"),
+                DELAY_WIDTH,
+                |ui| {
+                    ui.add_sized(
+                        Vec2::new(DELAY_WIDTH, SEGMENT_HEIGHT),
+                        egui::DragValue::new(&mut self.capture.low_disk_minutes)
+                            .range(0..=MAX_LOW_DISK_MINUTES)
+                            .speed(0.1)
+                            .suffix(t!("app-settings-minutes-suffix")),
+                    )
+                    .on_hover_text(t!("app-settings-low-disk-tooltip"));
                 },
             );
         });
