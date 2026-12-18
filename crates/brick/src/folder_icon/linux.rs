@@ -15,7 +15,9 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
-use super::{LINUX_ICON as ICON, Place, brand, png};
+use brick_project::folder_icon::LINUX_ICON as ICON;
+
+use super::{Place, brand, png};
 use crate::icon;
 
 /// Where Buddy goes on the folder [`folder_art`] draws: centered on its

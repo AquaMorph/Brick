@@ -1,4 +1,4 @@
-use crate::project::FrameRate;
+use brick_project::FrameRate;
 
 use super::*;
 

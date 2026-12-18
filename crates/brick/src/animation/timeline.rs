@@ -11,9 +11,9 @@ use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::dim;
 use crate::keymap::{self, Command};
-use crate::project::{Preview, Project, Tag, TakeId};
 use crate::theme;
 use brick_audio::Peaks;
+use brick_project::{Preview, Project, Tag, TakeId};
 
 use std::ops::Range;
 
@@ -680,7 +680,7 @@ impl AnimationTab {
         let point = self.capture_point(len);
         let tags = project
             .shot(take.shot_id())
-            .map(crate::project::Shot::xsheet);
+            .map(brick_project::Shot::xsheet);
         let width = f32::from(self.frame_width_drag.unwrap_or(*frame_width));
         let strip = Strip {
             pitch: width + GAP_WIDTH,
@@ -1404,7 +1404,7 @@ mod tests {
     #[test]
     fn dragging_the_live_card_moves_the_capture_point() {
         use crate::camera::{Capture, Original};
-        use crate::project::FrameRate;
+        use brick_project::FrameRate;
         let dir = tempfile::tempdir().unwrap();
         let mut project =
             Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();

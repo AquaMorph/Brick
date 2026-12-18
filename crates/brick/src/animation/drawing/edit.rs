@@ -6,8 +6,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Pos2, Sense};
 
 use crate::camera::Frame;
-use crate::project::{Anchor, Drawing, Kind, Point, Preview, Project, TakeId};
 use crate::track::Quality;
+use brick_project::{Anchor, Drawing, Kind, Point, Preview, Project, TakeId};
 
 use super::AnimationTab;
 use super::follow::{Followed, Setting, Source};

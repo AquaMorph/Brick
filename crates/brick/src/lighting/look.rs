@@ -10,10 +10,10 @@ use eframe::egui::{
 
 use crate::controls::rail_slider;
 use crate::direct::dim;
-use crate::project::{
+use crate::theme;
+use brick_project::{
     Abilities, Color, Ease, Fade, KELVINS, Key, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv,
 };
-use crate::theme;
 
 /// Color gels offered for a light, by their usual names and Lee numbers,
 /// each as near as the light can show it: Clear, then around the wheel
@@ -608,7 +608,7 @@ fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
 
 /// The middle of the light's whites, to the nearest 100 K.
 fn default_kelvin(abilities: Abilities) -> u32 {
-    match crate::project::default_look(abilities).color {
+    match brick_project::default_look(abilities).color {
         Some(Color::Kelvin(kelvin)) => kelvin,
         _ => 5_600,
     }

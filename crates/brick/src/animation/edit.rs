@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use crate::project::{Drawings, Project, TakeId, TrashedImage, XSheet};
+use brick_project::{Drawings, Project, TakeId, TrashedImage, XSheet};
 
 use super::{AnimationTab, View, frame_count, frames_of, take_key};
 
@@ -372,7 +372,7 @@ impl AnimationTab {
         edit: &mut Edit,
         forward: bool,
     ) -> Result<(), Failed> {
-        let saving = |e: crate::project::Error| Failed::Saving(e.to_string());
+        let saving = |e: brick_project::Error| Failed::Saving(e.to_string());
         let (at, before, after, capture_before, capture_after, trashed) = match edit {
             Edit::Frames {
                 at,
@@ -389,7 +389,7 @@ impl AnimationTab {
                     (&*after, &*before)
                 };
                 let shot = take.shot_id();
-                if project.shot(shot).map(crate::project::Shot::drawings) != Some(from) {
+                if project.shot(shot).map(brick_project::Shot::drawings) != Some(from) {
                     self.history = History::default();
                     return Err(Failed::OutOfDate);
                 }
@@ -404,7 +404,7 @@ impl AnimationTab {
                     (&**after, &**before)
                 };
                 let shot = take.shot_id();
-                if project.shot(shot).map(crate::project::Shot::xsheet) != Some(from) {
+                if project.shot(shot).map(brick_project::Shot::xsheet) != Some(from) {
                     self.history = History::default();
                     return Err(Failed::OutOfDate);
                 }
@@ -431,7 +431,7 @@ impl AnimationTab {
         self.halt();
         project.restore_images(take, trashed).map_err(saving)?;
         *trashed = project.set_frames(take, frames).map_err(saving)?;
-        self.history.order_version = project.take(take).map(crate::project::Take::order_version);
+        self.history.order_version = project.take(take).map(brick_project::Take::order_version);
         self.capture_at = capture_at;
         self.view = if len == 0 {
             View::Live
@@ -447,7 +447,7 @@ impl AnimationTab {
 mod tests {
     use super::*;
     use crate::camera::{Capture, Original};
-    use crate::project::{FrameRate, Preview};
+    use brick_project::{FrameRate, Preview};
 
     fn capture() -> Capture {
         Capture {

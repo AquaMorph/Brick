@@ -10,12 +10,12 @@ use eframe::egui::{
 };
 
 use crate::controls::{Icon, ToolButton, segmented};
-use crate::project::{
+use crate::project_settings::{card, divider, primary, row, secondary, section};
+use crate::theme;
+use brick_project::{
     ADDRESSES, Abilities, Channel, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
     MAX_NAME_LEN, Output, Preset, UNIVERSES, default_look,
 };
-use crate::project_settings::{card, divider, primary, row, secondary, section};
-use crate::theme;
 
 use super::home_assistant::{Found, HomeAssistantSettings, Server};
 use super::look::{glow_swatch, look_fields};
@@ -907,7 +907,7 @@ fn explanation(ui: &mut egui::Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Color, MAX_INTENSITY, Rgb};
+    use brick_project::{Color, MAX_INTENSITY, Rgb};
 
     #[test]
     fn looks_without_keys_fit_what_the_light_shows() {

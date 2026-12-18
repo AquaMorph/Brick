@@ -9,8 +9,8 @@ use crate::camera::{Cameras, Connection};
 use crate::cinematography::{placeholder, spinner};
 use crate::controls::{Icon, ToolButton};
 use crate::difference::{self, Difference};
-use crate::project::{Preview, Project, TakeId};
 use crate::theme;
+use brick_project::{Preview, Project, TakeId};
 
 use super::AnimationTab;
 use super::frame_cache::FrameKey;

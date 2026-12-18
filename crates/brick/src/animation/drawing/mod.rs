@@ -17,8 +17,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, Pos2, Shape, Vec2};
 
 use crate::camera::Frame;
-use crate::project::{Anchor, Drawing, Drawings, Ease, Point, Preview, Project, Rgb, TakeId};
 use crate::track::Quality;
+use brick_project::{Anchor, Drawing, Drawings, Ease, Point, Preview, Project, Rgb, TakeId};
 
 use super::{AnimationTab, Shown, View};
 use follow::{Follow, Followed, Setting, live_from};
@@ -251,7 +251,7 @@ impl AnimationTab {
             Some(pending) => Some(pending),
             None => project
                 .shot(take.shot_id())
-                .map(crate::project::Shot::drawings),
+                .map(brick_project::Shot::drawings),
         }
     }
 
@@ -386,7 +386,7 @@ impl AnimationTab {
         picture: &Arc<Frame>,
         setting: Setting,
     ) {
-        let Some(number) = project.take(take).map(crate::project::Take::next_frame) else {
+        let Some(number) = project.take(take).map(brick_project::Take::next_frame) else {
             return;
         };
         let shift = self.drawing.locating_shift;

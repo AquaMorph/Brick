@@ -1,5 +1,5 @@
 use super::*;
-use crate::project::{FrameRate, Project, ScriptLink};
+use brick_project::{FrameRate, Project, ScriptLink};
 
 fn new_project() -> (tempfile::TempDir, Project) {
     let dir = tempfile::tempdir().unwrap();
@@ -15,7 +15,7 @@ fn names(project: &Project) -> Vec<&str> {
     project
         .scenes()
         .iter()
-        .map(crate::project::Scene::name)
+        .map(brick_project::Scene::name)
         .collect()
 }
 
@@ -184,7 +184,7 @@ fn long_headings_are_shortened_at_a_word() {
     let heading =
         "INT. THE VERY LONG AND WINDING CORRIDOR OF THE OLD ABANDONED BRICK FACTORY - CONTINUOUS";
     let name = import::scene_name(heading);
-    assert!(name.chars().count() <= crate::project::MAX_NAME_LEN);
+    assert!(name.chars().count() <= brick_project::MAX_NAME_LEN);
     assert_eq!(
         name,
         "INT. THE VERY LONG AND WINDING CORRIDOR OF THE OLD ABANDONED"

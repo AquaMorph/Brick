@@ -1,7 +1,7 @@
 //! Turning a script's scenes into the project's scene list (DT10, DT11).
 
 use super::ScriptScene;
-use crate::project::{self, MAX_NAME_LEN, Project, ScriptLink};
+use brick_project::{self as project, MAX_NAME_LEN, Project, ScriptLink};
 
 /// What importing does to one scene.
 #[derive(Debug, Clone, PartialEq, Eq)]

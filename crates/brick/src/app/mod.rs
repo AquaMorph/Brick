@@ -27,7 +27,6 @@ use crate::logging;
 use crate::media::ShotMedia;
 use crate::moco::{self, MocoTab, Rig};
 use crate::picker;
-use crate::project::{self, Project, ShotKey};
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
 use crate::script_view::{FilmLength, format_length};
@@ -36,6 +35,7 @@ use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
 use crate::window;
+use brick_project::{self as project, Project, ShotKey};
 
 mod capture;
 mod files;

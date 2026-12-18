@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use eframe::egui;
 
-use crate::project::{Project, ShotAudio, ShotId, ShotKey};
 use crate::reference::{self, Progress, ReferenceView, Video};
 use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound, Source};
+use brick_project::{Project, ShotAudio, ShotId, ShotKey};
 
 /// How often a reference video's progress is redrawn while it is read.
 const PROGRESS_REDRAW: Duration = Duration::from_millis(100);
@@ -713,7 +713,7 @@ fn stage(source: &Path, staged: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Clip, FrameRate};
+    use brick_project::{Clip, FrameRate};
 
     /// A project at 12 fps with an active take, and its shot.
     fn project() -> (tempfile::TempDir, Project, ShotId) {

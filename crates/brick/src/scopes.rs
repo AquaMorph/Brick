@@ -304,7 +304,7 @@ fn luma(r: u8, g: u8, b: u8) -> u8 {
 /// it to (CT4), from 0 to 1 across and down it.
 fn framed(guides: &Guides, aspect: f32) -> Rect {
     let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(aspect, 1.0));
-    guides.place(area, aspect).1
+    crate::guides::place_guided(guides, area, aspect).1
 }
 
 /// What the scopes measure.

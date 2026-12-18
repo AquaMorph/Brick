@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::project::{Light, Look, Output, Project, ShotLighting};
+use brick_project::{Light, Look, Output, Project, ShotLighting};
 
 pub use tab::{DETAILS_WIDTHS, LANE_HEIGHTS, LightingTab, Remembered};
 
@@ -143,7 +143,7 @@ impl Lights {
     /// when they changed. A fixture with no look keeps the values last sent
     /// to its channels, 0 until any were (LT3).
     fn show_dmx(&mut self, lights: &[Light], look: &impl Fn(u32) -> Option<Look>) {
-        let fixtures: Vec<(&Light, &crate::project::Fixture)> = lights
+        let fixtures: Vec<(&Light, &brick_project::Fixture)> = lights
             .iter()
             .filter_map(|light| match &light.output {
                 Output::Dmx(fixture) => Some((light, fixture)),
@@ -221,7 +221,7 @@ impl Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Fixture, Preset};
+    use brick_project::{Fixture, Preset};
 
     fn fixture_light(id: u32, address: u16) -> Light {
         Light {
@@ -276,7 +276,7 @@ mod tests {
                 id: 2,
                 name: "Lamp".into(),
                 rest: None,
-                output: Output::HomeAssistant(crate::project::Entity {
+                output: Output::HomeAssistant(brick_project::Entity {
                     entity: "light.lamp".into(),
                     ..Default::default()
                 }),

@@ -18,7 +18,7 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
 use crate::camera::Orientation;
-use crate::project::{Preview, Project, ShotId, TakeId};
+use brick_project::{Preview, Project, ShotId, TakeId};
 
 /// Quality of frames written as JPEG (EX4).
 const JPEG_QUALITY: u8 = 95;
@@ -137,7 +137,7 @@ impl Plan {
         let mut plan = Plan::default();
         let add_shot = |plan: &mut Plan, id: ShotId| match project
             .shot(id)
-            .and_then(crate::project::Shot::chosen_take)
+            .and_then(brick_project::Shot::chosen_take)
         {
             Some(take) => plan.add_take(project, id.take(take)),
             None => {

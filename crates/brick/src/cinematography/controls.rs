@@ -12,9 +12,9 @@ use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, Icon, ToolButton};
 use crate::countdown;
 use crate::direct::{dim, panel_frame, section_title};
 use crate::keymap::{self, Command};
-use crate::project::Project;
 use crate::scopes::{self, Scope};
 use crate::theme;
+use brick_project::Project;
 
 use super::exposure::ev_text;
 use super::slider::slider_row;
@@ -428,7 +428,7 @@ impl CinematographyTab {
         ui.add_enabled_ui(!self.flicker.running(), |ui| {
             camera_picker(ui, cameras, actions);
         });
-        let active = project.active().map(crate::project::TakeId::shot_id);
+        let active = project.active().map(brick_project::TakeId::shot_id);
         let active_shot = active.and_then(|id| project.shot(id));
 
         let usable = cameras.is_connected() && active_shot.is_some();
@@ -459,7 +459,7 @@ impl CinematographyTab {
 
         // The reference starts as the shot's exposure with this camera.
         let context = active_shot
-            .map(crate::project::Shot::key)
+            .map(brick_project::Shot::key)
             .zip(connected_info(cameras.connection()).map(|info| info.id.clone()));
         if self.reference_for != context {
             self.reference_for = context;
@@ -494,7 +494,7 @@ impl CinematographyTab {
         }
         if cameras.is_connected() {
             let mounted = active_shot
-                .and_then(crate::project::Shot::orientation)
+                .and_then(brick_project::Shot::orientation)
                 .unwrap_or_else(|| cameras.orientation());
             ui.add_enabled_ui(enabled, |ui| orientation(ui, mounted, actions));
         }
@@ -516,7 +516,7 @@ impl CinematographyTab {
                 test_settings(
                     ui,
                     test,
-                    active_shot.map(crate::project::Shot::camera),
+                    active_shot.map(brick_project::Shot::camera),
                     actions,
                 );
             });

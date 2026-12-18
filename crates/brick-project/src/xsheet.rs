@@ -429,7 +429,7 @@ impl XSheet {
 
     /// The titles the shot gives the built-in columns, each empty where the
     /// default is used (AT27).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn titles(&self) -> &Titles {
         &self.titles
     }
@@ -803,7 +803,7 @@ impl XSheet {
 impl Project {
     /// Writes `text` in a cell of a shot's X-sheet, on the row at timeline
     /// position `index` (AT23, AT25).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_xsheet_cell(
         &mut self,
         id: ShotId,
@@ -818,7 +818,7 @@ impl Project {
 
     /// Gives a column of a shot's X-sheet `title`, or its default when
     /// empty (AT27).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_xsheet_title(
         &mut self,
         id: ShotId,
@@ -831,7 +831,7 @@ impl Project {
     }
 
     /// Sets the planned length of a shot's X-sheet, in frames (AT23).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_xsheet_length(&mut self, id: ShotId, length: u32) -> Result<()> {
         let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
         xsheet.set_length(length);
@@ -852,7 +852,7 @@ impl Project {
 /// holds it, then makes the edits the bytes after it say, checking after
 /// each that the sheet is still in order and reads back as it saves (B12).
 #[cfg(feature = "fuzzing")]
-pub(crate) fn fuzz(data: &[u8]) {
+pub fn fuzz(data: &[u8]) {
     let (file, edits) = match data.iter().position(|&b| b == 0) {
         Some(at) => (&data[..at], &data[at + 1..]),
         None => (data, &[][..]),

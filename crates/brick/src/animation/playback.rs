@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use crate::camera::Cameras;
-use crate::project::{Preview, Project, TakeId};
 use brick_audio::Clock;
+use brick_project::{Preview, Project, TakeId};
 
 use super::frame_cache::{FrameCache, FrameKey};
 use super::{AnimationTab, Shown, View};
@@ -288,7 +288,7 @@ impl AnimationTab {
     /// of its first seconds are decoded, and the rest are decoded as it
     /// plays (AT6).
     pub(super) fn play(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
-        let Some(all) = project.take(take).map(crate::project::Take::frames) else {
+        let Some(all) = project.take(take).map(brick_project::Take::frames) else {
             return;
         };
         let selected = match self.view {

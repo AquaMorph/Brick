@@ -415,7 +415,7 @@ impl LightingTab {
             color: template
                 .look
                 .color
-                .or_else(|| crate::project::default_look(abilities).color),
+                .or_else(|| brick_project::default_look(abilities).color),
             ..template.look
         }
         .fitted(abilities);

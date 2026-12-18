@@ -15,9 +15,9 @@ use eframe::egui::{
 use crate::controls::{Icon, ToolButton, segmented};
 use crate::file_dialog;
 use crate::picker::display_path;
-use crate::project::{FrameRate, MAX_NAME_LEN, project_dir_name};
 use crate::project_settings::{fps_label, primary, secondary};
 use crate::{theme, title_card};
+use brick_project::{FrameRate, MAX_NAME_LEN, project_dir_name};
 
 /// Width of the dialog.
 pub(crate) const WIDTH: f32 = 520.0;

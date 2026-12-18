@@ -22,11 +22,11 @@ use super::{BrickApp, Tab};
 use crate::camera::Cameras;
 use crate::file_menu::FileAction;
 use crate::help::HelpAction;
-use crate::project::{self, Column, FrameRate, Project, ShotId};
 use crate::settings::Settings;
 use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_test;
+use brick_project::{self as project, Column, FrameRate, Project, ShotId};
 
 /// The size of the window shown, in points: the size of a laptop's screen,
 /// a little larger than the smallest window (U4).

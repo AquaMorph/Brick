@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::project::{Channel, Color, Fixture, Look};
+use brick_project::{Channel, Color, Fixture, Look};
 
 /// The channels of a universe.
 pub const UNIVERSE_SIZE: usize = 512;
@@ -581,7 +581,7 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Color, Preset, Rgb};
+    use brick_project::{Color, Preset, Rgb};
 
     fn fixture(preset: Preset) -> Fixture {
         Fixture {

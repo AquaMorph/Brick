@@ -31,13 +31,13 @@ use crate::frame_cache::{PLAY_SIDES, play_side_label};
 use crate::keymap::Keymap;
 use crate::lighting::LightingSettings;
 use crate::lighting::dmx::SerialPort;
-use crate::project::{Column, FrameRate, Titles};
 use crate::project_settings::{CARD_MARGIN, card, divider, fps_label, primary, secondary, section};
 use crate::script::Estimate;
 use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
 use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
 use brick_audio as audio;
+use brick_project::{Column, FrameRate, Titles};
 
 /// Width of the list of pages at the left of the dialog.
 const SIDEBAR_WIDTH: f32 = 160.0;

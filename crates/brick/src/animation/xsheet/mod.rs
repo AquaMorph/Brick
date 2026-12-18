@@ -13,10 +13,10 @@ use eframe::egui::{
 
 use crate::controls::ToolButton;
 use crate::direct::{dim, format_duration};
-use crate::project::{
+use crate::theme;
+use brick_project::{
     Block, COLUMN_WIDTHS, Column, ColumnId, Project, ShotId, Tag, TakeId, Titles, XSheet,
 };
-use crate::theme;
 
 use super::edit::Edit;
 use super::transport::{COUNT_SIZE, frame_count_value};
@@ -398,7 +398,7 @@ impl AnimationTab {
                 self.change_xsheet(project, shot, errors, |s| added = Some(s.add_column()));
                 // Named straight away, as one change with adding it.
                 if let Some(column) = added
-                    && let Some(sheet) = project.shot(shot).map(crate::project::Shot::xsheet)
+                    && let Some(sheet) = project.shot(shot).map(brick_project::Shot::xsheet)
                 {
                     self.stop_editing_cell(ui.ctx());
                     self.xsheet_view.title = Some(title_editing(sheet, column));

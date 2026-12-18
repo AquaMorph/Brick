@@ -35,7 +35,6 @@ mod markdown;
 mod media;
 mod moco;
 mod picker;
-mod project;
 mod project_dialog;
 mod project_settings;
 mod reference;

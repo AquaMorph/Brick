@@ -12,11 +12,11 @@ use std::path::PathBuf;
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Vec2};
 
 use crate::file_dialog;
-use crate::project::{self, Project, ShotId, TakeId};
 use crate::script::{self, Estimate};
 use crate::script_view::{self, FilmLength, Lookup, ScriptCopy};
 use crate::take_preview::TakePreview;
 use crate::theme;
+use brick_project::{self as project, Project, ShotId, TakeId};
 
 /// What the details panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -227,7 +227,7 @@ impl DirectTab {
             Selection::Shot(shot) => project
                 .shot(shot)
                 .map_or((None, None), |s| (Some(s.name()), Some(s.notes()))),
-            Selection::Take(take) => (None, project.take(take).map(crate::project::Take::notes)),
+            Selection::Take(take) => (None, project.take(take).map(brick_project::Take::notes)),
         };
         let rename = current_name.is_some_and(|current| current != name);
         let renote = current_notes.is_some_and(|current| current != notes);

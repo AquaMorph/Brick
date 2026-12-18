@@ -311,11 +311,8 @@ mod tests {
 
     #[test]
     fn only_an_exact_shortfall_disables_export() {
-        use crate::{
-            export::ExportTab,
-            project::{FrameRate, Project},
-            ui_test,
-        };
+        use crate::{export::ExportTab, ui_test};
+        use brick_project::{FrameRate, Project};
         let dir = tempfile::tempdir().unwrap();
         let project =
             Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();

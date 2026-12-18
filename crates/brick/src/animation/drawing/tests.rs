@@ -4,7 +4,7 @@ use eframe::egui::{Event, Modifiers, PointerButton, RawInput, Rect};
 
 use super::*;
 use crate::camera::{Capture, Original};
-use crate::project::{FrameRate, Kind, Ticks};
+use brick_project::{FrameRate, Kind, Ticks};
 
 /// The viewer's picture in these tests: 640 by 360 points, at the top
 /// left, so a point of the picture is as many points across as pixels.

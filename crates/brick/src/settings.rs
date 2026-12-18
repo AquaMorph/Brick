@@ -16,12 +16,12 @@ use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
 use crate::moco;
-use crate::project::{self, FrameRate, Titles, disk};
 use crate::scopes::{SCOPE_HEIGHTS, Scope};
 use crate::script::Estimate;
 use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
+use brick_project::{self as project, FrameRate, Titles, disk};
 
 /// How many projects Open Recent and the project picker remember (F5, P2).
 const MAX_RECENT: usize = 10;
@@ -1031,7 +1031,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::Column;
+    use brick_project::Column;
 
     #[test]
     fn recent_projects_are_most_recent_first_and_unique() {

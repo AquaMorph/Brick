@@ -14,8 +14,8 @@ use eframe::egui::{self, Rect, Vec2};
 use crate::animation::{position, until_next};
 use crate::cinematography::fit;
 use crate::images;
-use crate::project::{Preview, Project, TakeId};
 use crate::theme;
+use brick_project::{Preview, Project, TakeId};
 
 /// Longest side of a decoded preview frame, in pixels. The preview only
 /// fills a card, so it stays small.
@@ -269,7 +269,7 @@ mod tests {
 
     use super::*;
     use crate::camera::Capture;
-    use crate::project::FrameRate;
+    use brick_project::FrameRate;
 
     fn jpeg() -> Vec<u8> {
         let mut jpeg = Vec::new();

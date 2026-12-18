@@ -199,7 +199,7 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
     let mut project = Project::create(
         &dir.path().join("p"),
         "P",
-        crate::project::FrameRate::default(),
+        brick_project::FrameRate::default(),
     )
     .unwrap();
     let scene = project.add_scene("Scene").unwrap();
@@ -303,7 +303,7 @@ fn the_audio_ends_where_the_furthest_sound_does() {
 fn a_muted_soloed_sound_still_plays_the_whole_audio() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("p");
-    let mut project = Project::create(&root, "P", crate::project::FrameRate::default()).unwrap();
+    let mut project = Project::create(&root, "P", brick_project::FrameRate::default()).unwrap();
     let scene = project.add_scene("Scene").unwrap();
     let shot = project.add_shot(scene, "Shot").unwrap();
     let take = project.add_take(shot).unwrap();

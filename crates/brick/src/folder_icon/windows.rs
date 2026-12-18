@@ -6,8 +6,9 @@ use std::fs;
 use std::path::Path;
 
 use brick_folder_icon::windows as explorer;
+use brick_project::folder_icon::{WINDOWS_DESKTOP_INI, WINDOWS_ICON};
 
-use super::{Place, WINDOWS_DESKTOP_INI, WINDOWS_ICON, brand, ico, png};
+use super::{Place, brand, ico, png};
 
 /// Where Buddy goes on Explorer's folder: centered on its front.
 pub const PLACE: Place = Place {

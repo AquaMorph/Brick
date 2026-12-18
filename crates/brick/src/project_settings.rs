@@ -10,9 +10,9 @@ use eframe::egui::{self, Align, CornerRadius, Key, Layout, Margin, RichText, Sen
 
 use crate::controls::{Icon, segmented};
 use crate::picker::display_path;
-use crate::project::{FrameRate, Project, Usage};
 use crate::project_dialog::{MARGIN, NOTE_SIZE, SECTION_GAP, WIDTH, caption, name_card};
 use crate::{theme, title_card};
+use brick_project::{FrameRate, Project, Usage};
 
 /// Width of the label column of a settings row.
 pub(crate) const LABEL_WIDTH: f32 = 110.0;

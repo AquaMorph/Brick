@@ -24,11 +24,11 @@ use crate::lane_timeline::{
     self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
     transport_buttons,
 };
-use crate::project::{
+use crate::theme;
+use brick_project::{
     Abilities, Color, Fade, Key, Light, Look, MAX_INTENSITY, Output, Project, ShotId, ShotKey,
     ShotLighting,
 };
-use crate::theme;
 
 mod details;
 mod keys;
@@ -516,7 +516,7 @@ impl LightingTab {
         self.follow = remembered.follow;
         let active = project
             .active()
-            .map(crate::project::TakeId::shot_id)
+            .map(brick_project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let Some((id, shot_key)) = active else {
             self.shot = None;
@@ -839,7 +839,7 @@ impl LightingTab {
         } else {
             (&edit.after, &edit.before)
         };
-        if project.shot(id).map(crate::project::Shot::lighting) != Some(from) {
+        if project.shot(id).map(brick_project::Shot::lighting) != Some(from) {
             self.history = History::default();
             errors.push(t!("error-lighting-history-out-of-date"));
             return;

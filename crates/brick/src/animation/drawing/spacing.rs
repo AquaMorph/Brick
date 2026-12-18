@@ -3,8 +3,8 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
-use crate::project::{Ease, Point};
 use crate::theme;
+use brick_project::{Ease, Point};
 
 /// Height of the graph, its ruler included.
 const GRAPH_HEIGHT: f32 = 164.0;
