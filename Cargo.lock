@@ -540,6 +540,7 @@ dependencies = [
  "brick-avfoundation",
  "brick-edsdk",
  "brick-folder-icon",
+ "brick-i18n",
  "brick-image",
  "brick-mediafoundation",
  "brick-script",
@@ -549,8 +550,6 @@ dependencies = [
  "directories",
  "eframe",
  "egui_extras",
- "fluent-bundle",
- "fluent-syntax",
  "fs4",
  "futures-executor",
  "image",
@@ -566,10 +565,8 @@ dependencies = [
  "serde_json",
  "serialport",
  "symphonia",
- "sys-locale",
  "tempfile",
  "toml",
- "unic-langid",
  "ureq",
  "zbus 6.6.0",
 ]
@@ -602,6 +599,16 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "brick-i18n"
+version = "2026.11.0"
+dependencies = [
+ "fluent-bundle",
+ "fluent-syntax",
+ "sys-locale",
+ "unic-langid",
 ]
 
 [[package]]

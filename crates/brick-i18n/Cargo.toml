@@ -1,0 +1,20 @@
+[package]
+name = "brick-i18n"
+description = "The text Brick shows, in the user's language"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fluent-bundle = "0.16.0"
+sys-locale = "0.3.2"
+unic-langid = "0.9.6"
+
+[dev-dependencies]
+fluent-syntax = "0.12.0"
+
+[lints]
+workspace = true

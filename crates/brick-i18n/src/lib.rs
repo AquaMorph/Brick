@@ -40,14 +40,15 @@ pub fn text(key: &str, args: Option<&FluentArgs>) -> String {
 
 /// Looks up text by key (L1). Values are passed by name for the translation
 /// to place: `t!("count-frames", count = frames.len())`.
+#[macro_export]
 macro_rules! t {
     ($key:literal) => {
-        $crate::i18n::text($key, None)
+        $crate::text($key, None)
     };
     ($key:literal, $($name:ident = $value:expr),+ $(,)?) => {{
-        let mut args = $crate::i18n::Args::new();
+        let mut args = $crate::Args::new();
         $(args.set(stringify!($name), $value);)+
-        $crate::i18n::text($key, Some(&args))
+        $crate::text($key, Some(&args))
     }};
 }
 
@@ -134,10 +135,15 @@ mod tests {
             .collect()
     }
 
-    /// Every `t!("key"` in the program's source.
+    /// Every `t!("key"` in the source of the program's crates.
     fn used_keys() -> BTreeSet<String> {
         let mut used = BTreeSet::new();
-        let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut dirs: Vec<_> = std::fs::read_dir(crates)
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("src"))
+            .filter(|src| src.is_dir())
+            .collect();
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
