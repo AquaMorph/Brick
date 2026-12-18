@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use brick_image::{Options, Sampling};
 
-use super::worker::{Command, Event, Worker};
 use super::{Camera, CameraSettings, Capture, Control, Frame, Orientation, Result, Setting};
+use brick_camera::worker::{Command, Event, Worker};
 
 /// How long a capture may take once the camera has given its image (R15).
 const READY: Duration = Duration::from_millis(100);
@@ -237,7 +237,7 @@ fn dslr_captures_are_ready_in_time() {
     // file holds a little more than an EOS R's does, 0.16 bytes a pixel.
     let full = picture(DSLR_SIZE, 6);
     let jpeg = camera_jpeg(DSLR_SIZE, &full, 95);
-    let raw = crate::raw::cr3(&camera_jpeg(DSLR_SIZE, &full, 90), b"sensor data");
+    let raw = brick_camera::raw::cr3(&camera_jpeg(DSLR_SIZE, &full, 90), b"sensor data");
     drop(full);
     let beside = camera_jpeg(DSLR_BESIDE_SIZE, &picture(DSLR_BESIDE_SIZE, 3), 95);
 
@@ -259,7 +259,7 @@ fn dslr_captures_are_ready_in_time() {
 fn turned_captures_are_ready_in_time() {
     let live = frame(DSLR_LIVE_SIZE, picture(DSLR_LIVE_SIZE, 2));
     let full = picture(DSLR_SIZE, 6);
-    let raw = crate::raw::cr3(&camera_jpeg(DSLR_SIZE, &full, 90), b"sensor data");
+    let raw = brick_camera::raw::cr3(&camera_jpeg(DSLR_SIZE, &full, 90), b"sensor data");
     drop(full);
     let beside = camera_jpeg(DSLR_BESIDE_SIZE, &picture(DSLR_BESIDE_SIZE, 3), 95);
     let files = Arc::new(vec![("IMG_0001.CR3", raw), ("IMG_0001.JPG", beside)]);

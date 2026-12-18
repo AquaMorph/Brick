@@ -325,8 +325,8 @@ fn be_u64(data: &[u8], at: usize) -> Option<u64> {
 
 /// A CR3 file laid out as a Canon camera lays it out, as far as reading its
 /// JPEG goes: its first track holds `jpeg` and a later one `sensor`, the
-/// RAW data. The simulated camera saves its RAW files this way (C9).
-#[cfg(any(test, debug_assertions))]
+/// RAW data. The simulated camera saves its RAW files this way (C9), and
+/// tests of the cameras' backends make them.
 pub fn cr3(jpeg: &[u8], sensor: &[u8]) -> Vec<u8> {
     fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let size = u32::try_from(body.len() + 8).unwrap_or(u32::MAX);

@@ -607,7 +607,7 @@ fn full_image(source: &Source) -> Result<DynamicImage, String> {
         return Ok(turn(image));
     }
     let data = fs::read(full).map_err(|e| read_error(full, &e))?;
-    match crate::raw::embedded_jpeg(&data) {
+    match brick_camera::raw::embedded_jpeg(&data) {
         Some(jpeg) => decode_bytes(full, jpeg).map(turn),
         None => decode(&source.high_res),
     }

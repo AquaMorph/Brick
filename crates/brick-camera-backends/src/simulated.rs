@@ -34,12 +34,12 @@ use brick_simulated::{
 
 use super::Setting;
 use super::canon;
-use super::exposure::thirds;
 use super::webcam::{self, Range};
 use super::{
     Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
     Frame, OFF, ON, Result,
 };
+use brick_camera::exposure::thirds;
 
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
@@ -975,7 +975,7 @@ impl Camera for SimulatedCamera {
             self.preview_still = still;
             let beside = brick_simulated::to_rgb(&beside, width, height)
                 .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
-            let raw = crate::raw::cr3(&jpeg, DSLR_SENSOR);
+            let raw = brick_camera::raw::cr3(&jpeg, DSLR_SENSOR);
             return Capture::from_raw("cr3", raw, Some(encode(&beside)?));
         }
         Capture::from_jpeg(jpeg)
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn trading_keeps_the_brightness() {
-        use super::super::exposure::{Triangle, partner, thirds};
+        use brick_camera::exposure::{Triangle, partner, thirds};
         let camera = SimulatedCamera::new(Scene::Tabletop);
         let triangle = Triangle::new(&camera.controls());
         assert!(triangle.is_complete());
@@ -1139,7 +1139,7 @@ mod tests {
         assert_eq!(camera.settings().resolution.as_deref(), Some("RAW"));
         let capture = camera.capture().unwrap();
         assert_eq!(capture.full.extension, "cr3");
-        let inside = crate::raw::embedded_jpeg(&capture.full.data).unwrap();
+        let inside = brick_camera::raw::embedded_jpeg(&capture.full.data).unwrap();
         assert_eq!(size(inside), DSLR_SIZES[0].1);
         assert_eq!(size(&capture.high_res), DSLR_PREVIEW_SIZE);
 

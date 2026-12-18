@@ -1,0 +1,30 @@
+[package]
+name = "brick-camera-backends"
+description = "The DSLRs, webcams, and simulated camera Brick drives"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-camera = { path = "../brick-camera" }
+brick-edsdk = { path = "../brick-edsdk" }
+brick-i18n = { path = "../brick-i18n" }
+brick-image = { path = "../brick-image" }
+# The simulated camera of development builds (C9).
+brick-simulated = { path = "../brick-simulated" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+brick-avfoundation = { path = "../brick-avfoundation" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+brick-v4l2 = { path = "../brick-v4l2" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+brick-mediafoundation = { path = "../brick-mediafoundation" }
+
+[lints]
+workspace = true
