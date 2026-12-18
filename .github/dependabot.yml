@@ -33,6 +33,13 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    # These stay at the versions egui uses, so each is built once rather
+    # than twice. They move when egui's crates do.
+    ignore:
+      - dependency-name: vello_cpu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: zbus
+        update-types: ["version-update:semver-major"]
     groups:
       # egui's crates are released together and must move together.
       egui:

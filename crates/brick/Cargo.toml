@@ -79,7 +79,9 @@ muda = { version = "0.22.0", default-features = false }
 # that is not LGPL, so OpenH264 is built from its BSD licensed source.
 openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
 re_mp4 = "0.6.0"
-zbus = "6.6.0"
+# At the version accesskit uses, so one D-Bus stack is built (moves when
+# egui's does).
+zbus = "5.19.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # The icon of project folders (P17).
