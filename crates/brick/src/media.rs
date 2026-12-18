@@ -34,7 +34,7 @@ pub enum SoundKey {
 #[derive(Debug, Clone)]
 pub enum Slot<T> {
     Loading {
-        _request: Option<crate::background::Request>,
+        _request: Option<brick_background::Request>,
     },
     Ready(T),
     Failed(String),
@@ -42,7 +42,7 @@ pub enum Slot<T> {
 
 impl<T> Slot<T> {
     /// Loading for as long as the slot keeps `request` queued.
-    pub fn loading(request: crate::background::Request) -> Self {
+    pub fn loading(request: brick_background::Request) -> Self {
         Self::Loading {
             _request: Some(request),
         }
@@ -143,7 +143,7 @@ pub struct ShotMedia {
     generation: u64,
     /// A waveform is being made. Only one is made at a time, so dragging a
     /// volume does not start one for every step.
-    making: Option<crate::background::Request>,
+    making: Option<brick_background::Request>,
     /// The arrangement changed since the waveform being made was asked for.
     remake: bool,
     /// Imports still copying, by shot.
@@ -356,7 +356,7 @@ impl ShotMedia {
             let sender = self.sender.clone();
             let ctx = self.ctx.clone();
             let request = audio::workers().request(move || {
-                let result = crate::background::guarded(
+                let result = brick_background::guarded(
                     || match &sound {
                         SoundKey::Clip(_) => audio::decode(&path),
                         SoundKey::Reference(_) => audio::decode_video(&path),
@@ -478,7 +478,7 @@ impl ShotMedia {
         let ctx = self.ctx.clone();
         self.making = Some(audio::workers().request(move || {
             // An empty waveform still ends the job, so the next one can start.
-            let peaks = crate::background::guarded(|| mix.peaks(), |_| Default::default());
+            let peaks = brick_background::guarded(|| mix.peaks(), |_| Default::default());
             let peaks = Arc::new(peaks);
             let _ = sender.send(Done::Waveform { generation, peaks });
             if let Some(ctx) = ctx {
@@ -625,7 +625,7 @@ impl ShotMedia {
         let ctx = self.ctx.clone();
         audio::workers().submit(move || {
             // A panic must still end the import, or the shot stays busy.
-            let result = crate::background::guarded(
+            let result = brick_background::guarded(
                 || {
                     stage(&source, &staged).and_then(|()| match kind {
                         ImportKind::Audio { .. } => {

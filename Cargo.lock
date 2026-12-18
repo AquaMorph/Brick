@@ -538,6 +538,7 @@ name = "brick"
 version = "2026.11.0"
 dependencies = [
  "brick-avfoundation",
+ "brick-background",
  "brick-edsdk",
  "brick-folder-icon",
  "brick-i18n",
@@ -584,6 +585,13 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-io-kit",
+]
+
+[[package]]
+name = "brick-background"
+version = "2026.11.0"
+dependencies = [
+ "brick-i18n",
 ]
 
 [[package]]
