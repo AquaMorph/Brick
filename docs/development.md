@@ -63,6 +63,22 @@ Debug builds include a simulated camera (C9) beside any real cameras, so every c
 
 DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10). Without it Brick builds with webcam support only (R11). To install it, follow [edsdk.md](edsdk.md): put the downloaded archives in the repository root and run `cargo xtask edsdk`. The next build links it. Never commit the SDK or its archives; both are ignored by git.
 
+## Crates
+
+The program is the `brick` crate in `crates/brick`: the window and every tab, drawn with egui. What does not draw lives in crates of its own beside it, which never depend on egui or on `brick`:
+
+- `brick-project`: projects on disk, from the project down to its frames, X-sheets, drawings, lighting, and motion control.
+- `brick-camera`: what every camera has in common: settings, captures, the camera's worker thread, and reading Canon RAW files.
+- `brick-camera-backends`: the cameras themselves: Canon DSLRs, webcams on each platform, and the simulated camera.
+- `brick-audio`: decoding, mixing, and playing sound.
+- `brick-lighting`: sending looks to DMX fixtures and Home Assistant lights.
+- `brick-background`: worker pools, and captures having the cores first (R15).
+- `brick-i18n`: the text shown to the user, and the `t!` macro that looks it up.
+- `brick-image`, `brick-script`, and `brick-simulated`: capture pictures, script importers, and the simulated camera's pictures.
+- `brick-edsdk`, `brick-avfoundation`, `brick-mediafoundation`, `brick-v4l2`, and `brick-folder-icon`: safe wrappers around system and vendor APIs.
+
+A change to a tab recompiles only `brick`, and each crate's tests build without the window.
+
 ## Development Tasks
 
 Development tasks run through `cargo xtask` (B1). Run it with no arguments to list them.
