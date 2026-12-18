@@ -16,6 +16,7 @@ use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, C
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
 use crate::direct::DirectTab;
+use crate::disk_space::{self, DiskSpace};
 use crate::export::{self, ExportTab};
 use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
@@ -183,6 +184,8 @@ pub struct BrickApp {
     covers: crate::images::Images,
     /// How the last tab switch eases in (U12).
     motion: motion::TabMotion,
+    /// The room left for captures on the project's disk (P18).
+    disk_space: DiskSpace,
 }
 
 impl BrickApp {
@@ -268,6 +271,7 @@ impl BrickApp {
             sound_effects: SoundEffects::new(ctx),
             covers: crate::images::Images::default(),
             motion: motion::TabMotion::default(),
+            disk_space: DiskSpace::default(),
         }
     }
 
@@ -541,10 +545,12 @@ impl eframe::App for BrickApp {
         // The status bar describes the open project, so the project picker
         // goes without it.
         if let (Some(project), Some(film)) = (&self.project, &film) {
+            let disk = self.disk_space.poll(&ctx, project);
+            self.disk_space.update_warning(&mut self.errors);
             egui::Panel::bottom("status_bar")
                 .frame(bar_frame())
                 .show(ui, |ui| {
-                    status_bar(ui, project, film, self.cameras.connection());
+                    status_bar(ui, project, film, self.cameras.connection(), disk);
                 });
         }
 
@@ -1247,7 +1253,13 @@ impl BrickApp {
     }
 }
 
-fn status_bar(ui: &mut egui::Ui, project: &Project, film: &FilmLength, camera: &Connection) {
+fn status_bar(
+    ui: &mut egui::Ui,
+    project: &Project,
+    film: &FilmLength,
+    camera: &Connection,
+    disk: Option<disk_space::Reading>,
+) {
     let take = project.active().and_then(|id| {
         let scene = project.scene(id.scene)?;
         let shot = project.shot(id.shot_id())?;
@@ -1272,6 +1284,18 @@ fn status_bar(ui: &mut egui::Ui, project: &Project, film: &FilmLength, camera: &
         };
         status_item(ui, &t!("status-camera"), &camera);
         ui.separator();
+        // How many more frames fit, in brick red once it runs low (P18).
+        if let Some(disk) = disk {
+            let low = disk.level() != disk_space::Level::Plenty;
+            let label = ui.label(RichText::new(t!("status-disk")).color(theme::text_dim()));
+            let value = if low {
+                RichText::new(disk.text()).color(theme::brick_hover())
+            } else {
+                RichText::new(disk.text())
+            };
+            (label | ui.label(value)).on_hover_text(disk.hint());
+            ui.separator();
+        }
         match &take {
             Some((label, _)) => status_item(ui, &t!("status-active"), label),
             None => status_item(ui, &t!("status-active"), &t!("status-no-take")),

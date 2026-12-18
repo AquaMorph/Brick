@@ -1092,6 +1092,22 @@ impl Project {
         )
     }
 
+    /// The files of the image last captured into a take (P14), or none
+    /// while it has no images, to judge how much room the next capture
+    /// takes.
+    pub fn last_capture_files(&self, id: TakeId) -> Vec<PathBuf> {
+        let Some((number, stored)) = self.take(id).and_then(|take| take.images.last_key_value())
+        else {
+            return Vec::new();
+        };
+        let dir = self.take_path(id);
+        stored
+            .files(*number)
+            .into_iter()
+            .map(|file| dir.join(file))
+            .collect()
+    }
+
     // Scenes
 
     // Shots

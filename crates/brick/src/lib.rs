@@ -17,6 +17,7 @@ mod countdown;
 mod develop;
 mod difference;
 mod direct;
+mod disk_space;
 mod export;
 mod file_dialog;
 mod file_menu;

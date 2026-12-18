@@ -1293,6 +1293,29 @@ fn captures_join_the_take_once_written() {
 }
 
 #[test]
+fn the_last_capture_files_are_those_of_the_newest_image() {
+    let (_dir, mut project, take) = new_take();
+    assert!(project.last_capture_files(take).is_empty());
+    project
+        .add_frame(take, 0, capture(1), Some(vec![9]))
+        .unwrap();
+    project.add_frame(take, 0, capture(2), None).unwrap();
+    saved(&mut project);
+    let dir = project.take_path(take);
+    let mut files = project.last_capture_files(take);
+    files.sort();
+    // Inserted before the first, the second capture is still the newest.
+    assert_eq!(
+        files,
+        [
+            dir.join("frames/full_res/000002.cr3"),
+            dir.join("frames/preview/high_res/000002.jpg"),
+        ]
+    );
+    assert!(files.iter().all(|file| file.is_file()));
+}
+
+#[test]
 fn writer_publishes_the_order_before_waking_the_ui() {
     let (_dir, mut project, take) = new_take();
     let (send, recv) = std::sync::mpsc::channel();
