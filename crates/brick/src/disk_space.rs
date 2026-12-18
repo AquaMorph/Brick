@@ -1,6 +1,6 @@
 //! The room left on the disk the open project is on, and about how many
 //! more frames fit in it, looked at in the background so a slow disk never
-//! holds up the window (P18).
+//! holds up the window. It is shown only once it runs low (P18).
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -14,8 +14,9 @@ use crate::export::format_bytes;
 
 /// How often the disk is looked at again, as other programs use it too.
 const CHECK_EVERY: Duration = Duration::from_secs(5);
-/// Fewer frames than this left, or less room than [`LOW_BYTES`], is low.
-const LOW_FRAMES: u64 = 500;
+/// Fewer frames left than play in this many seconds at the project's frame
+/// rate, or less room than [`LOW_BYTES`], is low.
+const LOW_SECONDS: u64 = 5 * 60;
 const LOW_BYTES: u64 = 2_000_000_000;
 /// Fewer frames than this left, or less room than [`CRITICAL_BYTES`], is
 /// about to run out.
@@ -30,6 +31,8 @@ pub struct Reading {
     /// The bytes the last capture into the active take took, once it has
     /// one.
     pub per_frame: Option<u64>,
+    /// The project's frame rate, which says how long the frames left play.
+    pub fps: u32,
 }
 
 /// How close the disk is to running out of room for captures.
@@ -52,7 +55,9 @@ impl Reading {
         let frames = self.frames_left();
         if self.free < CRITICAL_BYTES || frames.is_some_and(|f| f < CRITICAL_FRAMES) {
             Level::Critical
-        } else if self.free < LOW_BYTES || frames.is_some_and(|f| f < LOW_FRAMES) {
+        } else if self.free < LOW_BYTES
+            || frames.is_some_and(|f| f < LOW_SECONDS * u64::from(self.fps))
+        {
             Level::Low
         } else {
             Level::Plenty
@@ -122,6 +127,11 @@ impl DiskSpace {
             .map(|take| project.last_capture_files(take))
             .unwrap_or_default();
         let question = (project.root().to_owned(), files);
+        let fps = project.frame_rate().fps();
+        // The frame rate can change without the disk being looked at.
+        if let Some(reading) = &mut self.reading {
+            reading.fps = fps;
+        }
         let changed = self.asked.as_ref() != Some(&question);
         if self
             .asked
@@ -141,7 +151,7 @@ impl DiskSpace {
             self.working = Some(receiver);
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let _ = sender.send(look(&question));
+                let _ = sender.send(look(&question, fps));
                 ctx.request_repaint();
             });
         }
@@ -186,7 +196,7 @@ impl DiskSpace {
 
 /// Looks at the room on the disk `root` is on and the size of the last
 /// capture's `files`, or `None` when the disk cannot say.
-fn look((root, files): &Question) -> Option<Reading> {
+fn look((root, files): &Question, fps: u32) -> Option<Reading> {
     let free = fs4::available_space(root).ok()?;
     // A file still being written, or one gone, leaves the size unknown.
     let sizes: Option<Vec<u64>> = files
@@ -196,7 +206,11 @@ fn look((root, files): &Question) -> Option<Reading> {
     let per_frame = sizes
         .filter(|sizes| !sizes.is_empty())
         .map(|sizes| sizes.iter().sum());
-    Some(Reading { free, per_frame })
+    Some(Reading {
+        free,
+        per_frame,
+        fps,
+    })
 }
 
 #[cfg(test)]
@@ -207,7 +221,11 @@ mod tests {
     const MB: u64 = 1_000_000;
 
     fn reading(free: u64, per_frame: Option<u64>) -> Reading {
-        Reading { free, per_frame }
+        Reading {
+            free,
+            per_frame,
+            fps: 12,
+        }
     }
 
     #[test]
@@ -220,9 +238,17 @@ mod tests {
 
     #[test]
     fn the_level_follows_frames_left_and_bytes_free() {
-        assert_eq!(reading(100 * GB, Some(30 * MB)).level(), Level::Plenty);
+        // 5,000 frames play for about seven minutes at 12 fps.
+        assert_eq!(reading(150 * GB, Some(30 * MB)).level(), Level::Plenty);
         // RAW frames run out long before the disk is nearly full.
+        assert_eq!(reading(100 * GB, Some(30 * MB)).level(), Level::Low);
         assert_eq!(reading(10 * GB, Some(30 * MB)).level(), Level::Low);
+        // Five minutes is more frames at a higher frame rate.
+        let fast = Reading {
+            fps: 24,
+            ..reading(150 * GB, Some(30 * MB))
+        };
+        assert_eq!(fast.level(), Level::Low);
         assert_eq!(reading(GB, Some(30 * MB)).level(), Level::Critical);
         // Small frames still leave the disk itself too full.
         assert_eq!(reading(GB, Some(100_000)).level(), Level::Low);
@@ -249,7 +275,7 @@ mod tests {
         at(&mut space, GB, &mut errors);
         assert_eq!(errors.len(), 2);
         // Room made takes it away, leaving other errors.
-        at(&mut space, 100 * GB, &mut errors);
+        at(&mut space, 1000 * GB, &mut errors);
         assert_eq!(errors, ["another"]);
         // Running out again says it again.
         at(&mut space, GB, &mut errors);
@@ -261,12 +287,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("000001.cr3");
         std::fs::write(&file, [0; 1000]).unwrap();
-        let read = look(&(dir.path().to_owned(), vec![file.clone(), file])).unwrap();
+        let read = look(&(dir.path().to_owned(), vec![file.clone(), file]), 12).unwrap();
         assert!(read.free > 0);
         assert_eq!(read.per_frame, Some(2000));
-        let none = look(&(dir.path().to_owned(), Vec::new())).unwrap();
+        let none = look(&(dir.path().to_owned(), Vec::new()), 12).unwrap();
         assert_eq!(none.per_frame, None);
-        let gone = look(&(dir.path().to_owned(), vec![dir.path().join("gone")])).unwrap();
+        let gone = look(&(dir.path().to_owned(), vec![dir.path().join("gone")]), 12).unwrap();
         assert_eq!(gone.per_frame, None);
     }
 }

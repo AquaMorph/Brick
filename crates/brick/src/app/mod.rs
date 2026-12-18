@@ -1284,15 +1284,11 @@ fn status_bar(
         };
         status_item(ui, &t!("status-camera"), &camera);
         ui.separator();
-        // How many more frames fit, in brick red once it runs low (P18).
-        if let Some(disk) = disk {
-            let low = disk.level() != disk_space::Level::Plenty;
+        // How many more frames fit, in brick red, only once it runs low
+        // (P18).
+        if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
             let label = ui.label(RichText::new(t!("status-disk")).color(theme::text_dim()));
-            let value = if low {
-                RichText::new(disk.text()).color(theme::brick_hover())
-            } else {
-                RichText::new(disk.text())
-            };
+            let value = RichText::new(disk.text()).color(theme::brick_hover());
             (label | ui.label(value)).on_hover_text(disk.hint());
             ui.separator();
         }
