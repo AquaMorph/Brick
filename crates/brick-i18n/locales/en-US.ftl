@@ -100,6 +100,7 @@ error-disk-almost-full-no-capture = The disk the project is on is almost full, w
 error-save-frame-rate = Could not save the frame rate: { $error }
 error-rename-project = Could not rename the project: { $error }
 error-empty-trash = Could not empty the trash: { $error }
+error-restore = Could not put it back: { $error }
 error-clear-cache = Could not clear the cache: { $error }
 error-open-bug-report = Could not open the bug report page: { $error }
 error-open-feature-request = Could not open the feature request page: { $error }
@@ -181,6 +182,14 @@ project-settings-usage = { $files ->
 } · { $size }
 project-settings-usage-empty = Empty
 project-settings-usage-unknown = Could not be measured: { $error }
+project-settings-removed = Removed
+project-settings-removed-note = Scenes, shots, and takes removed on the Direct tab stay in the trash until it is emptied, and can be put back.
+project-settings-removed-scene = Scene · { $when }
+project-settings-removed-shot = Shot in { $scene } · { $when }
+project-settings-removed-take = { $scene } / { $shot } · { $when }
+project-settings-removed-take-name = Take { $number }
+project-settings-restore = Restore
+project-settings-restore-hint = Put it back where it was
 project-settings-empty-trash = Empty Trash…
 project-settings-empty-trash-confirm = { $files ->
     [one] Permanently delete 1 file?
@@ -728,7 +737,7 @@ remove-take-body = The take and its { $frames ->
     [one] { $frames } frame
    *[other] { $frames } frames
 } move to the project trash.
-remove-trash-note = Nothing is deleted until the trash is emptied.
+remove-trash-note = Nothing is deleted until the trash is emptied. Until then, it can be put back from Project Settings.
 remove-confirm = Move to trash
 loading = Loading…
 
@@ -1762,6 +1771,10 @@ project-no-shot = No such shot.
 project-no-light = No such light.
 project-no-light-ids = This project has given out every light ID, so no more lights can be added.
 project-no-take = No such take.
+project-restore-gone = This is no longer in the trash.
+project-restore-no-scene = Its scene is gone or was renamed. Put the scene back or rename it first.
+project-restore-no-shot = Its shot is gone or was renamed. Put the shot back or rename it first.
+project-restore-take-exists = The shot already has a take { $number }.
 project-rollback-failed = { $error } Undoing the change also failed: { $cleanup }
 project-frame-saving = A capture is being saved to this take. Try the frame edit again when it appears.
 project-writer-stopped = The capture could not be written because saving stopped.

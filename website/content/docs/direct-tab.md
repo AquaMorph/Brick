@@ -14,7 +14,7 @@ The Direct tab is where a film is planned and managed. Its scene list is on the 
 
 Drag a shot in the scene list to move it: dropped on a scene, it goes to the end of that scene; dropped on a shot, it goes before or after it, depending on which half you drop it on. A shot can also be moved by picking another scene in its details. A moved shot takes its takes, test shots, notes, and camera settings with it.
 
-Removing a scene, shot, or take asks first, and its images go to the [project's trash](../projects/#saving-the-trash-and-the-cache).
+Removing a scene, shot, or take asks first, and its images go to the [project's trash](../projects/#saving-the-trash-and-the-cache). Until the trash is emptied, it can be put back from **File → Project Settings**.
 
 ### The active take
 

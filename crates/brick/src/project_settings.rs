@@ -1,6 +1,7 @@
 //! The Project Settings dialog (F20): the project name, the frame rate (P3),
 //! and what the project trash (P8) and cache (P9) take up on disk, with
-//! actions to empty them. It is kept in the File menu with no shortcut,
+//! actions to empty them, and the scenes, shots, and takes in the trash,
+//! which can be put back from it (P19). It is kept in the File menu with no shortcut,
 //! because changing the frame rate part way through a film changes the
 //! timing of everything already animated. It opens on the brick red card
 //! the New Project dialog has (P3): the name is typed on it, and Buddy hops
@@ -12,7 +13,7 @@ use crate::controls::{Icon, segmented};
 use crate::picker::display_path;
 use crate::project_dialog::{MARGIN, NOTE_SIZE, SECTION_GAP, WIDTH, caption, name_card};
 use crate::{theme, title_card};
-use brick_project::{FrameRate, Project, Usage};
+use brick_project::{FrameRate, Project, Removed, RemovedKind, Usage};
 
 /// Width of the label column of a settings row.
 pub(crate) const LABEL_WIDTH: f32 = 110.0;
@@ -30,6 +31,11 @@ const STORAGE_PADDING: f32 = 12.0;
 const STORAGE_BUTTON: Vec2 = Vec2::new(128.0, 30.0);
 /// Size of the folder icon beside the project's location.
 const LOCATION_ICON: f32 = 14.0;
+/// Height of the list of removed scenes, shots, and takes, which scrolls
+/// when there are more, so the dialog keeps its place on the screen.
+const REMOVED_HEIGHT: f32 = 168.0;
+/// Size of the action that puts back a removed scene, shot, or take.
+const RESTORE_BUTTON: Vec2 = Vec2::new(90.0, 26.0);
 
 /// What the user asked the dialog to do.
 pub enum SettingsAction {
@@ -40,6 +46,8 @@ pub enum SettingsAction {
     },
     /// Permanently delete the trash, which the user has confirmed (R3).
     EmptyTrash,
+    /// Put a removed scene, shot, or take back where it was (P19).
+    Restore(Removed),
     ClearCache,
     Cancel,
 }
@@ -56,6 +64,9 @@ pub struct ProjectSettingsDialog {
     /// What the trash and cache hold, or why it could not be measured.
     trash: Result<Usage, String>,
     cache: Result<Usage, String>,
+    /// The scenes, shots, and takes in the trash, most recently removed
+    /// first.
+    removed: Vec<Removed>,
     /// Whether the user is being asked to confirm emptying the trash.
     confirm_empty: bool,
     error: Option<String>,
@@ -71,6 +82,7 @@ impl ProjectSettingsDialog {
             location: display_path(project.root()),
             trash: Ok(Usage::default()),
             cache: Ok(Usage::default()),
+            removed: Vec::new(),
             confirm_empty: false,
             error: None,
         };
@@ -78,9 +90,11 @@ impl ProjectSettingsDialog {
         dialog
     }
 
-    /// Measures the trash and cache again, after one of them was emptied.
+    /// Measures the trash and cache again, and lists what can be put back,
+    /// after one of them changed.
     pub fn measure(&mut self, project: &Project) {
         self.trash = project.trash_usage().map_err(|e| e.to_string());
+        self.removed = project.removed();
         self.cache = project.cache_usage().map_err(|e| e.to_string());
         self.confirm_empty = false;
     }
@@ -164,6 +178,14 @@ impl ProjectSettingsDialog {
                 action = Some(SettingsAction::ClearCache);
             }
         });
+
+        if !self.removed.is_empty() {
+            ui.add_space(SECTION_GAP);
+            caption(ui, &t!("project-settings-removed"));
+            if let Some(picked) = removed_list(ui, &self.removed) {
+                action = Some(picked);
+            }
+        }
 
         if let Some(error) = &self.error {
             ui.add_space(14.0);
@@ -359,6 +381,109 @@ fn storage_row(
     clicked
 }
 
+/// The scenes, shots, and takes in the trash, each with the action that
+/// puts it back (P19). One that cannot be put back says why on hover.
+fn removed_list(ui: &mut egui::Ui, removed: &[Removed]) -> Option<SettingsAction> {
+    let now = crate::settings::now();
+    let mut action = None;
+    card(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(REMOVED_HEIGHT)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (i, item) in removed.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    if removed_row(ui, item, now) {
+                        action = Some(SettingsAction::Restore(item.clone()));
+                    }
+                }
+            });
+    });
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(t!("project-settings-removed-note"))
+            .size(NOTE_SIZE)
+            .color(theme::text_dim()),
+    );
+    action
+}
+
+/// A removed scene, shot, or take: its name, where it was and when it was
+/// removed, and Restore. Returns whether Restore was clicked.
+fn removed_row(ui: &mut egui::Ui, item: &Removed, now: u64) -> bool {
+    let when = crate::picker::opened_text(now, item.removed_at / 1000);
+    let (name, detail) = removed_text(&item.kind, &when);
+    let mut clicked = false;
+    ui.add_space(8.0);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
+                ui.add_space(3.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(detail)
+                            .size(NOTE_SIZE)
+                            .color(theme::text_dim()),
+                    )
+                    .truncate(),
+                );
+            });
+        },
+        |ui| {
+            let button = egui::Button::new(t!("project-settings-restore")).min_size(RESTORE_BUTTON);
+            let response = ui.add_enabled(item.blocked.is_none(), button);
+            clicked = match &item.blocked {
+                Some(reason) => {
+                    response.on_disabled_hover_text(reason);
+                    false
+                }
+                None => response
+                    .on_hover_text(t!("project-settings-restore-hint"))
+                    .clicked(),
+            };
+        },
+    );
+    ui.add_space(8.0);
+    clicked
+}
+
+/// The name of a removed scene, shot, or take, and where it was and `when`
+/// it was removed.
+fn removed_text(kind: &RemovedKind, when: &str) -> (String, String) {
+    match kind {
+        RemovedKind::Scene { name } => (
+            name.clone(),
+            t!("project-settings-removed-scene", when = when),
+        ),
+        RemovedKind::Shot { scene, name } => (
+            name.clone(),
+            t!(
+                "project-settings-removed-shot",
+                scene = scene.as_str(),
+                when = when
+            ),
+        ),
+        RemovedKind::Take {
+            scene,
+            shot,
+            number,
+        } => (
+            t!("project-settings-removed-take-name", number = *number),
+            t!(
+                "project-settings-removed-take",
+                scene = scene.as_str(),
+                shot = shot.as_str(),
+                when = when
+            ),
+        ),
+    }
+}
+
 /// Where the project is kept, beside a folder, cut short to fit and shown
 /// in full on hover.
 fn location(ui: &mut egui::Ui, path: &str) {
@@ -420,6 +545,98 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_test::{click, named};
+    use eframe::egui::{Pos2, Rect};
+
+    fn context() -> egui::Context {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        ctx
+    }
+
+    fn pass(
+        ctx: &egui::Context,
+        dialog: &mut ProjectSettingsDialog,
+        time: f64,
+        events: Vec<egui::Event>,
+    ) -> (Option<SettingsAction>, egui::FullOutput) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 1000.0))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut action = None;
+        let mut output = ctx.run_ui(input, |ui| action = dialog.show(ui.ctx()));
+        output.textures_delta.clear();
+        (action, output)
+    }
+
+    #[test]
+    fn a_removed_scene_is_listed_and_put_back_with_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
+        let scene = project.add_scene("Opening").unwrap();
+        let shot = project.add_shot(scene, "Wide").unwrap();
+        project.add_shot(scene, "Close").unwrap();
+        project.remove_shot(shot).unwrap();
+        project.remove_scene(scene).unwrap();
+        let mut dialog = ProjectSettingsDialog::new(&project);
+        let ctx = context();
+        // The modal and its list take a few passes to settle on a size.
+        for time in [0.0, 0.05, 0.1] {
+            pass(&ctx, &mut dialog, time, Vec::new());
+        }
+        let (_, shown) = pass(&ctx, &mut dialog, 0.15, Vec::new());
+        // The scene, newest, comes first. Its shot cannot go back without it.
+        let mut restores: Vec<_> = crate::ui_test::drawn(&ctx, &shown)
+            .into_iter()
+            .filter(|d| d.name == t!("project-settings-restore"))
+            .collect();
+        restores.sort_by(|a, b| a.rect.top().total_cmp(&b.rect.top()));
+        assert_eq!(restores.len(), 2);
+        assert!(!restores[0].disabled);
+        assert!(restores[1].disabled);
+        let mut picked = None;
+        for (i, events) in click(restores[0].rect.center()).into_iter().enumerate() {
+            picked = pass(&ctx, &mut dialog, 1.0 + 0.1 * i as f64, events)
+                .0
+                .or(picked);
+        }
+        let Some(SettingsAction::Restore(removed)) = picked else {
+            panic!("Restore was not picked");
+        };
+        project.restore(&removed).unwrap();
+        dialog.measure(&project);
+        assert_eq!(project.scenes()[0].name(), "Opening");
+        // With its scene back, the shot can be put back too.
+        let (_, shown) = pass(&ctx, &mut dialog, 2.0, Vec::new());
+        assert!(!named(&ctx, &shown, &t!("project-settings-restore")).disabled);
+    }
+
+    #[test]
+    fn says_what_was_removed_and_where_it_was() {
+        let take = RemovedKind::Take {
+            scene: "Opening".to_owned(),
+            shot: "Wide".to_owned(),
+            number: 2,
+        };
+        let (name, detail) = removed_text(&take, "Yesterday");
+        assert_eq!(
+            name,
+            t!("project-settings-removed-take-name", number = 2u32)
+        );
+        assert_eq!(
+            detail,
+            t!(
+                "project-settings-removed-take",
+                scene = "Opening",
+                shot = "Wide",
+                when = "Yesterday"
+            )
+        );
+    }
 
     #[test]
     fn sizes_use_the_largest_unit() {

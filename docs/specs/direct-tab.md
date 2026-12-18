@@ -12,7 +12,7 @@
 
 - **DT6** — One take per shot can be marked as the chosen take. Export uses the chosen take by default (EX2).
 
-- **DT7** — Removing a scene, shot, or take requires confirmation and follows P8.
+- **DT7** — Removing a scene, shot, or take requires confirmation and follows P8. The confirmation says that it can be put back from Project Settings until the trash is emptied (P19).
 
 - **DT8** — Hovering the pointer over a take plays a small preview of it in its thumbnail at the project frame rate, looping, using the low resolution previews (P14). The preview lasts at most 5 seconds; a longer take is sampled evenly across its length, so it plays faster than the take. All the preview's frames are decoded before it starts playing (AT6), with a progress bar shown on the thumbnail meanwhile, and they are freed when the pointer leaves the take.
 

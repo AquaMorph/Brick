@@ -823,6 +823,12 @@ impl BrickApp {
                 }
                 dialog.measure(project);
             }
+            Some(SettingsAction::Restore(removed)) => {
+                if let Err(e) = project.restore(&removed) {
+                    dialog.set_error(t!("error-restore", error = e.to_string()));
+                }
+                dialog.measure(project);
+            }
             Some(SettingsAction::ClearCache) => {
                 if let Err(e) = project.clear_cache() {
                     dialog.set_error(t!("error-clear-cache", error = e.to_string()));

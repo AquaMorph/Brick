@@ -15,7 +15,7 @@ use super::Error;
 pub const TRASH_DIR: &str = ".trash";
 
 /// Suffix of a directory caught halfway through a rename by [`sync_dir_names`].
-const MOVING_SUFFIX: &str = ".moving";
+pub(crate) const MOVING_SUFFIX: &str = ".moving";
 
 /// Separates a discarded directory's name from its timestamp.
 const DISCARD_MARK: &str = ".discard-";
@@ -428,9 +428,40 @@ pub fn restore_from_trash(from: &Path, to: &Path) -> Result<(), Error> {
     rename(from, to)
 }
 
+/// Removes `path` and every folder in it, if they hold no files. A folder
+/// holding a file is left, with the folders on the way to it, so nothing
+/// but empty folders is ever removed.
+pub fn remove_empty_dirs(path: &Path) {
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_empty_dirs(&entry.path());
+        }
+    }
+    // Fails, and so leaves it, unless it is now empty.
+    let _ = fs::remove_dir(path);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_empty_folders_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("batch");
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        fs::create_dir_all(root.join("d/e")).unwrap();
+        fs::write(root.join("d/e/keep.jpg"), [0]).unwrap();
+        remove_empty_dirs(&root);
+        assert!(!root.join("a").exists());
+        assert!(root.join("d/e/keep.jpg").is_file());
+        fs::remove_file(root.join("d/e/keep.jpg")).unwrap();
+        remove_empty_dirs(&root);
+        assert!(!root.exists());
+    }
 
     #[test]
     fn level_names_are_upper_case_with_underscores() {
