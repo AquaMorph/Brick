@@ -103,7 +103,7 @@ fn leaving_cinematography_cancels_the_test_shot_countdown() {
 }
 
 #[test]
-fn unavailable_cinematography_controls_are_disabled() {
+fn without_an_active_take_cinematography_has_no_controls() {
     let mut t = TestApp::new();
     t.edit().set_active(None).unwrap();
     t.tab(Tab::Cinematography);
@@ -113,10 +113,30 @@ fn unavailable_cinematography_controls_are_disabled() {
         t!("cine-depth-of-field"),
         t!("cine-capture-test-shot"),
     ] {
-        assert!(t.button(&name).disabled, "{name}");
+        assert!(!t.visible(&name), "{name}");
     }
     t.press(Key::Enter);
     assert!(!t.app.cameras.is_capturing());
+    t.ok();
+}
+
+#[test]
+fn without_an_active_take_the_take_tabs_lead_to_direct() {
+    let mut t = TestApp::with_camera("simulated-moon-base", camera::simulated_backend());
+    t.tab(Tab::Animation);
+    assert!(!t.visible(&t!("no-take-open-direct")));
+    t.edit().set_active(None).unwrap();
+    for tab in [
+        Tab::Audio,
+        Tab::Lighting,
+        Tab::Cinematography,
+        Tab::Moco,
+        Tab::Animation,
+    ] {
+        t.tab(tab);
+        t.click(&t!("no-take-open-direct"));
+        assert_eq!(t.app.tab, Tab::Direct, "{tab:?}");
+    }
     t.ok();
 }
 

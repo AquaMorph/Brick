@@ -12,7 +12,7 @@
 
 - **CT6** — Test shots can be viewed full size and compared side by side with live view.
 
-- **CT7** — Camera settings are saved per shot. When a take is made active, the saved settings for its shot are applied to the camera, so every take of a shot uses the same exposure. Settings a shot has not saved yet are taken from their default in Settings where there is one the camera offers (F27), and otherwise from the camera, and saved when the shot is first used with a camera.
+- **CT7** — Camera settings are saved per shot. When a take is made active, the saved settings for its shot are applied to the camera, so every take of a shot uses the same exposure. Settings a shot has not saved yet are taken from their default in Settings where there is one the camera offers (F27), and otherwise from the camera, and saved when the shot is first used with a camera. With no take active there is no shot to save them or test shots to, so the tab shows only a message saying so (DT4).
 
 - **CT8** — Camera settings can only be changed on this tab. The Animation tab does not show them and cannot change them, so settings are never bumped by accident while animating.
 

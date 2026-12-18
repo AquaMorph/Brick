@@ -679,6 +679,36 @@ pub(crate) fn dim(text: impl Into<String>) -> RichText {
     RichText::new(text).color(theme::text_dim())
 }
 
+/// What a tab that works on the active take shows while none is: why,
+/// in the middle, with a button to this tab, where a take is made active.
+/// The button's click is picked up by [`open_direct_requested`].
+pub(crate) fn no_take(ui: &mut egui::Ui, message: impl Into<String>) {
+    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+        // About the height of the message and its button, so they sit in
+        // the middle.
+        ui.add_space(((ui.available_height() - NO_TAKE_HEIGHT) / 2.0).max(0.0));
+        ui.label(dim(message).size(16.0));
+        ui.add_space(10.0);
+        if ui.button(t!("no-take-open-direct")).clicked() {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(open_direct_id(), true));
+        }
+    });
+}
+
+/// Whether the button of [`no_take`] was clicked since this was last asked.
+pub(crate) fn open_direct_requested(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(open_direct_id()))
+        .unwrap_or(false)
+}
+
+fn open_direct_id() -> egui::Id {
+    egui::Id::unique("no_take_open_direct")
+}
+
+/// The height of [`no_take`]'s message and button together.
+const NO_TAKE_HEIGHT: f32 = 60.0;
+
 pub(crate) fn panel_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::background())

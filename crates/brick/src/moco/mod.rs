@@ -12,7 +12,7 @@ use eframe::egui::{self, Align, Layout, RichText, Vec2};
 use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use crate::camera::Cameras;
 use crate::controls::{Icon, ToolButton};
-use crate::direct::{dim, panel_frame};
+use crate::direct::{dim, no_take, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
     self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
@@ -258,9 +258,7 @@ impl MocoTab {
         let Some((id, shot_key)) = active else {
             self.shot = None;
             self.stop();
-            ui.centered_and_justified(|ui| {
-                ui.label(dim(t!("moco-no-take")).size(16.0));
-            });
+            no_take(ui, t!("moco-no-take"));
             return;
         };
         if self.shot != Some(shot_key) {

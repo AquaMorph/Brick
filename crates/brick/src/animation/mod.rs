@@ -10,7 +10,7 @@ use eframe::egui::{self, Pos2, Rect};
 use crate::camera::Cameras;
 use crate::countdown::{self, Countdown};
 use crate::difference::Difference;
-use crate::direct::dim;
+use crate::direct::no_take;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
@@ -524,9 +524,7 @@ impl AnimationTab {
             // Nothing to capture into.
             self.frames_dialog = None;
             self.start_series = None;
-            ui.centered_and_justified(|ui| {
-                ui.label(dim(t!("anim-no-take")).size(16.0));
-            });
+            no_take(ui, t!("anim-no-take"));
             return;
         };
         let key = take_key(project, take);
