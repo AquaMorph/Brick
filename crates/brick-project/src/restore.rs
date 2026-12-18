@@ -20,6 +20,19 @@ pub struct Removed {
     pub removed_at: u64,
     /// Why it cannot be put back, such as its scene being gone too.
     pub blocked: Option<String>,
+    /// What it holds, to show before it is put back.
+    pub preview: RemovedPreview,
+}
+
+/// What a removed scene, shot, or take holds: how many frames its takes
+/// have, and a picture of the last of them, as the project picker shows a
+/// project (P2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemovedPreview {
+    pub frames: usize,
+    /// The low resolution preview of the last frame of the last take with
+    /// frames (P14), or its high resolution one where it has none.
+    pub cover: Option<PathBuf>,
 }
 
 /// What was removed, named as the project names it now where it can be.
@@ -226,12 +239,14 @@ impl Project {
                 }
             }
         };
+        let preview = preview(&batch.join(&relative));
         Removed {
             batch,
             relative,
             kind,
             removed_at: stamp,
             blocked,
+            preview,
         }
     }
 
@@ -281,6 +296,49 @@ fn find_level(batch: &Path) -> Option<(PathBuf, Found)> {
         }
     }
     None
+}
+
+/// What the scene, shot, or take folder at `path` holds, read from the
+/// config files of its takes.
+fn preview(path: &Path) -> RemovedPreview {
+    let takes = if path.join(TAKE_CONF).is_file() {
+        vec![path.to_owned()]
+    } else if path.join(SHOT_CONF).is_file() {
+        take_dirs(path)
+    } else {
+        subdirs(path)
+            .into_iter()
+            .map(|shot| path.join(shot))
+            .filter(|shot| shot.join(SHOT_CONF).is_file())
+            .flat_map(|shot| take_dirs(&shot))
+            .collect()
+    };
+    let mut preview = RemovedPreview::default();
+    for take in takes {
+        let Ok(conf) = disk::read_config::<TakeConf>(&take.join(TAKE_CONF)) else {
+            continue;
+        };
+        preview.frames += conf.frames.len();
+        if let Some(&last) = conf.frames.last() {
+            let name = image_name(last, "jpg");
+            preview.cover = [LOW_RES_DIR, HIGH_RES_DIR]
+                .into_iter()
+                .map(|dir| take.join(dir).join(&name))
+                .find(|file| file.is_file())
+                .or(preview.cover);
+        }
+    }
+    preview
+}
+
+/// The take folders of the shot folder at `path`, in number order.
+fn take_dirs(path: &Path) -> Vec<PathBuf> {
+    subdirs(path)
+        .into_iter()
+        .filter(|take| disk::dir_number(take).is_some())
+        .map(|take| path.join(take))
+        .filter(|take| take.join(TAKE_CONF).is_file())
+        .collect()
 }
 
 /// The names of the folders in `path`.

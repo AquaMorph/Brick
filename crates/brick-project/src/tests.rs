@@ -2470,3 +2470,29 @@ fn a_scene_put_back_beyond_the_end_goes_last() {
     assert_eq!(outline(&project), ["S2/A", "S2/B"]);
     assert_eq!(dirs(project.root()), [".trash", "0001_S2"]);
 }
+
+#[test]
+fn a_removed_scene_shows_its_frames_and_the_last_of_them() {
+    let (_dir, mut project) = filmed();
+    let shot = ShotId { scene: 0, shot: 1 };
+    let take = project.add_take(shot).unwrap();
+    project.add_frame_now(take, 0, &capture(2), None).unwrap();
+    project.add_frame_now(take, 1, &capture(3), None).unwrap();
+    project.remove_scene(0).unwrap();
+    let preview = &project.removed()[0].preview;
+    // A's take, and B's two takes.
+    assert_eq!(preview.frames, 4);
+    // The last frame of B's second take, which has no low resolution
+    // preview, so its high resolution one.
+    let cover = preview.cover.as_ref().unwrap();
+    assert!(cover.is_file());
+    assert_eq!(std::fs::read(cover).unwrap(), vec![3; 4]);
+}
+
+#[test]
+fn a_removed_take_without_frames_has_no_cover() {
+    let (_dir, mut project) = filmed();
+    let take = project.add_take(ShotId { scene: 0, shot: 0 }).unwrap();
+    project.remove_take(take).unwrap();
+    assert_eq!(project.removed()[0].preview, RemovedPreview::default());
+}

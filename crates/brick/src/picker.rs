@@ -497,7 +497,7 @@ fn paint_cover(
 
 /// The part of an image of `image` size that fills `frame` without
 /// stretching it, the middle of its longer side, in texture coordinates.
-fn cropped_uv(image: Vec2, frame: Vec2) -> Rect {
+pub(crate) fn cropped_uv(image: Vec2, frame: Vec2) -> Rect {
     if image.x <= 0.0 || image.y <= 0.0 || frame.x <= 0.0 || frame.y <= 0.0 {
         return Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     }
