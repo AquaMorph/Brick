@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::audio;
 use crate::project::{FrameRate, Project};
 use crate::sound_effects::Effect;
+use brick_audio as audio;
 
 /// The argument that asks for the self-test.
 pub const ARG: &str = "--self-test";

@@ -368,7 +368,7 @@ jobs:
                 | .cargo/* | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
                 | crates/brick/build.rs | crates/brick/linux/* | crates/brick/macos/* \
                 | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
-                | crates/brick/src/self_test.rs | crates/brick/src/audio/* \
+                | crates/brick/src/self_test.rs | crates/brick-audio/* \
                 | crates/brick/src/sound_effects.rs | crates/brick-edsdk/* \
                 | crates/brick-avfoundation/* | crates/brick-folder-icon/* \
                 | crates/brick-mediafoundation/* | crates/brick-v4l2/*)

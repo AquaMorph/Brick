@@ -5,8 +5,8 @@
 
 use eframe::egui::{self, Rect, Sense, Stroke, Vec2};
 
-use crate::audio::{Peaks, first_column};
 use crate::theme;
+use brick_audio::{Peaks, first_column};
 
 /// The heights the waveform under the timeline's cards can be set to
 /// (AU9).

@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
-use crate::audio::{self, Peaks};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, panel_frame};
@@ -24,6 +23,7 @@ use crate::project::{
     Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
 };
 use crate::theme;
+use brick_audio::{self as audio, Peaks};
 
 mod adding;
 mod details;

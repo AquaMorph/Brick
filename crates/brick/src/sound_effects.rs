@@ -12,7 +12,7 @@ use std::time::Duration;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 
-use crate::audio::{self, Mix, Player, Sound, Source};
+use brick_audio::{self as audio, Mix, Player, Sound, Source};
 
 /// The loudest the sound effects can be set to, in percent: as they were
 /// recorded.

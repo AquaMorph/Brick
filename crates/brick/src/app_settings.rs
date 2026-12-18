@@ -23,7 +23,6 @@ use eframe::egui::{
 };
 
 use crate::animation::column_title;
-use crate::audio;
 use crate::camera::{FRAME_AVERAGING, frame_averaging_label};
 use crate::controls::{SEGMENT_HEIGHT, ToolButton, paint_switch, segmented};
 use crate::countdown::MAX_DELAY;
@@ -38,6 +37,7 @@ use crate::script::Estimate;
 use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
 use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
+use brick_audio as audio;
 
 /// Width of the list of pages at the left of the dialog.
 const SIDEBAR_WIDTH: f32 = 160.0;

@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use eframe::egui;
 
-use crate::audio::{self, Mix, Peaks, Player, Segment, Sound, Source};
 use crate::project::{Project, ShotAudio, ShotId, ShotKey};
 use crate::reference::{self, Progress, ReferenceView, Video};
+use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound, Source};
 
 /// How often a reference video's progress is redrawn while it is read.
 const PROGRESS_REDRAW: Duration = Duration::from_millis(100);
