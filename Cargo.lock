@@ -546,6 +546,7 @@ dependencies = [
  "brick-folder-icon",
  "brick-i18n",
  "brick-image",
+ "brick-lighting",
  "brick-mediafoundation",
  "brick-project",
  "brick-script",
@@ -561,13 +562,9 @@ dependencies = [
  "pulldown-cmark",
  "re_mp4",
  "rfd",
- "rustls-graviola",
  "serde",
- "serde_json",
- "serialport",
  "tempfile",
  "toml",
- "ureq",
  "zbus 6.6.0",
 ]
 
@@ -665,6 +662,19 @@ dependencies = [
  "gungraun",
  "image",
  "rayon",
+]
+
+[[package]]
+name = "brick-lighting"
+version = "2026.11.0"
+dependencies = [
+ "brick-i18n",
+ "brick-project",
+ "rustls-graviola",
+ "serde",
+ "serde_json",
+ "serialport",
+ "ureq",
 ]
 
 [[package]]

@@ -1,0 +1,32 @@
+[package]
+name = "brick-lighting"
+description = "The DMX fixtures and Home Assistant lights Brick sets"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+brick-project = { path = "../brick-project" }
+serde = { version = "1.0.229", features = ["derive"] }
+# Home Assistant's REST API answers in JSON (LT4).
+serde_json = "1.0.154"
+# ENTTEC DMX USB Pro interfaces on a serial port (LT3). Without libudev,
+# which is LGPL (R6); ports are found through sysfs on Linux instead.
+serialport = { version = "4.10.1", default-features = false }
+# Home Assistant's REST API (LT4), over HTTP or HTTPS. Rustls without its
+# default providers, which build C code the lints for other platforms cannot
+# compile (B15): Graviola does its cryptography in Rust, and certificates are
+# checked against the operating system's.
+rustls-graviola = "0.4.6"
+ureq = { version = "3.5.2", default-features = false, features = [
+    "json",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
+
+[lints]
+workspace = true
