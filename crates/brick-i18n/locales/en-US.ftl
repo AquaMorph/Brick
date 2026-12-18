@@ -47,6 +47,14 @@ status-active = Active
 status-active-take = { $scene }  /  { $shot }  /  Take { $take }
 status-no-take = No take active
 status-frames = Frames
+status-disk = Disk
+status-disk-frames = { $frames ->
+    [one] { $frames } frame left
+   *[other] { $frames } frames left
+}
+status-disk-free = { $size } free
+status-disk-hint = { $free } free on the disk the project is on. The last capture took { $frame }, so about { $frames } more fit.
+status-disk-hint-no-capture = { $free } free on the disk the project is on. Once the active take has a capture, this shows about how many more frames fit.
 status-frame-rate = Frame rate
 status-film-complete = Film complete
 status-film-percent = { $percent }%
@@ -87,6 +95,8 @@ error-last-project-missing = The last project, { $path }, no longer exists.
 error-open-last-project = Could not open the last project, { $path }: { $error }
 error-save-recent = Could not save the recent projects: { $error }
 error-open-project-folder = Could not open { $path }: { $error }
+error-disk-almost-full = The disk the project is on is almost full: only about { $frames } more frames fit, with { $free } free. Make room before capturing more.
+error-disk-almost-full-no-capture = The disk the project is on is almost full, with { $free } free. Make room before capturing more.
 error-save-frame-rate = Could not save the frame rate: { $error }
 error-rename-project = Could not rename the project: { $error }
 error-empty-trash = Could not empty the trash: { $error }

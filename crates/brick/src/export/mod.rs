@@ -21,7 +21,8 @@ use crate::file_dialog;
 use crate::theme;
 use brick_project::{Project, Shot, ShotId, TakeId};
 
-use estimate::{Estimate, Size, format_bytes};
+pub(crate) use estimate::format_bytes;
+use estimate::{Estimate, Size};
 use preview::Preview;
 use sequence::{Format, Job, Options, Outcome, Part, Plan, Scope};
 
