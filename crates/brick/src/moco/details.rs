@@ -12,7 +12,7 @@ use crate::cinematography::fit;
 use crate::controls::rail_slider;
 use crate::direct::section_title;
 use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, fade_buttons, field_line};
-use crate::project::SETTLE_TIMES;
+use brick_project::SETTLE_TIMES;
 
 /// The most of the details' height the monitor takes, so the timeline and
 /// the keys stay the tab's focus (MC3).

@@ -25,7 +25,7 @@ fn shot_project() -> (tempfile::TempDir, Project, ShotId, u32) {
     let mut project = Project::create(
         &dir.path().join("Film"),
         "Film",
-        crate::project::FrameRate::default(),
+        brick_project::FrameRate::default(),
     )
     .unwrap();
     let scene = project.add_scene("Scene").unwrap();

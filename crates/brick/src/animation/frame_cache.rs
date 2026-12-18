@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use crate::frame_cache::{self, CacheKey, Priority};
-use crate::project::Preview;
+use brick_project::Preview;
 
 pub(super) use crate::frame_cache::Slot;
 

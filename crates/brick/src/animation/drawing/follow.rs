@@ -34,8 +34,8 @@ use std::thread;
 use eframe::egui;
 
 use crate::camera::Frame;
-use crate::project::{Anchor, Drawing, Point, Preview, Project, TakeId};
 use crate::track::{self, Pyramid, Quality, Reach};
+use brick_project::{Anchor, Drawing, Point, Preview, Project, TakeId};
 
 /// How many frames the background thread keeps ready to compare.
 const KEPT_FRAMES: usize = 10;

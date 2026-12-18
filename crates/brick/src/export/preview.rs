@@ -21,9 +21,9 @@ use crate::direct::{dim, panel_frame};
 use crate::frame_cache::{CacheKey, FrameCache, Slot};
 use crate::keymap::{self, Command, Group};
 use crate::media;
-use crate::project::{Preview as Resolution, Project, ShotId, TakeId};
 use crate::theme;
 use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound};
+use brick_project::{Preview as Resolution, Project, ShotId, TakeId};
 
 use super::Action;
 use super::sequence::{Part, Plan, Scope};
@@ -690,7 +690,7 @@ impl Preview {
         len: usize,
         thumbs: &mut Vec<PathBuf>,
     ) {
-        let Some(numbers) = project.take(take).map(crate::project::Take::frames) else {
+        let Some(numbers) = project.take(take).map(brick_project::Take::frames) else {
             return;
         };
         if len == 0 || area.width() <= 0.0 || !painter.clip_rect().intersects(area) {
@@ -1023,7 +1023,7 @@ impl Strip {
 #[derive(Debug, Clone, PartialEq)]
 struct Placed {
     path: PathBuf,
-    revision: (crate::project::ShotKey, u64),
+    revision: (brick_project::ShotKey, u64),
     /// Where it starts, in frames at [`audio::RATE`] from the first frame
     /// exported.
     offset: i64,
@@ -1080,7 +1080,7 @@ fn arrange(project: &Project, plan: &Plan) -> Vec<Placed> {
 enum Done {
     Sound(
         PathBuf,
-        (crate::project::ShotKey, u64),
+        (brick_project::ShotKey, u64),
         Result<Arc<Sound>, String>,
     ),
     Waveform(u64, Arc<Peaks>),
@@ -1090,7 +1090,7 @@ enum Done {
 /// played with the preview (EX11).
 struct FilmAudio {
     /// Only the current selection owns decoded sounds.
-    revisions: HashMap<PathBuf, (crate::project::ShotKey, u64)>,
+    revisions: HashMap<PathBuf, (brick_project::ShotKey, u64)>,
     sounds: HashMap<PathBuf, media::Slot<Arc<Sound>>>,
     /// The sounds placed, as mixed.
     mixed: Vec<Placed>,
@@ -1335,7 +1335,7 @@ mod tests {
         let mut project = Project::create(
             &dir.path().join("Film"),
             "Film",
-            crate::project::FrameRate::default(),
+            brick_project::FrameRate::default(),
         )
         .unwrap();
         let scene = project.add_scene("One").unwrap();
@@ -1470,7 +1470,7 @@ mod tests {
     #[test]
     fn changing_the_export_selection_finishes_only_the_current_mix() {
         let dir = tempfile::tempdir().unwrap();
-        let rate = crate::project::FrameRate::try_from(12).unwrap();
+        let rate = brick_project::FrameRate::try_from(12).unwrap();
         let mut project = Project::create(&dir.path().join("Film"), "Film", rate).unwrap();
         let scene = project.add_scene("Scene").unwrap();
         for index in 0..4 {
@@ -1518,7 +1518,7 @@ mod tests {
 
     #[test]
     fn each_shots_audio_starts_with_its_take_and_stops_at_its_end() {
-        use crate::project::{Clip, FrameRate};
+        use brick_project::{Clip, FrameRate};
 
         let dir = tempfile::tempdir().unwrap();
         let rate = FrameRate::try_from(12).unwrap();

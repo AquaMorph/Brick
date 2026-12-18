@@ -18,8 +18,8 @@ use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke,
 
 use crate::direct::{dim, format_duration, panel_frame, section_title};
 use crate::file_dialog;
-use crate::project::{Project, Shot, ShotId, TakeId};
 use crate::theme;
+use brick_project::{Project, Shot, ShotId, TakeId};
 
 use estimate::{Estimate, Size, format_bytes};
 use preview::Preview;
@@ -915,7 +915,7 @@ mod tests {
     use eframe::egui::{Pos2, Rect};
 
     use super::*;
-    use crate::project::FrameRate;
+    use brick_project::FrameRate;
 
     #[test]
     fn a_take_picked_from_the_list_is_chosen() {

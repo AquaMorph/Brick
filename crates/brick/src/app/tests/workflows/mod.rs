@@ -1,9 +1,9 @@
 //! Drive real window passes, without a display, audio output or user settings.
 use super::*;
 use crate::camera::{self, Camera};
-use crate::project::TakeId;
 use crate::sound_effects::SoundSettings;
 use crate::ui_test;
+use brick_project::TakeId;
 use egui::{Event, Key, Modifiers};
 
 mod device;

@@ -5,9 +5,9 @@
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Stroke, Vec2};
 
 use crate::markdown;
-use crate::project::{self, Project, ShotId};
 use crate::script_view::{self, Length, Lookup};
 use crate::theme;
+use brick_project::{self as project, Project, ShotId};
 
 use super::{Action, DirectTab, Selection, dim, format_duration, section_title};
 

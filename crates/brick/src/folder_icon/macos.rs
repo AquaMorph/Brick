@@ -9,8 +9,9 @@
 use std::path::Path;
 
 use brick_folder_icon::macos as finder;
+use brick_project::folder_icon::MACOS_ICON;
 
-use super::{MACOS_ICON, Place, brand, premultiply, unpremultiply};
+use super::{Place, brand, premultiply, unpremultiply};
 
 /// Where Buddy goes on Finder's folder: centered on its front, as tall as
 /// the system's marks such as the Movies folder's film strip.

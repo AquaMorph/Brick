@@ -19,11 +19,11 @@ use crate::lane_timeline::{
     transport_buttons,
 };
 use crate::media::{Cue, ShotMedia, Slot, SoundKey};
-use crate::project::{
-    Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
-};
 use crate::theme;
 use brick_audio::{self as audio, Peaks};
+use brick_project::{
+    Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
+};
 
 mod adding;
 mod details;
@@ -292,7 +292,7 @@ impl AudioTab {
     ) {
         let active = project
             .active()
-            .map(crate::project::TakeId::shot_id)
+            .map(brick_project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let tab = ui.max_rect();
         let dropped = dropped_files(ui.ctx());
@@ -569,7 +569,7 @@ impl AudioTab {
         } else {
             (edit.after.clone(), edit.before.clone())
         };
-        if project.shot(id).map(crate::project::Shot::audio) != Some(&from) {
+        if project.shot(id).map(brick_project::Shot::audio) != Some(&from) {
             self.history = History::default();
             return Err(t!("error-audio-history-out-of-date"));
         }

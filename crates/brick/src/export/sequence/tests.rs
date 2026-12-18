@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::camera::{Capture, Original};
 use crate::export::ExportTab;
-use crate::project::FrameRate;
+use brick_project::FrameRate;
 
 fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
     let image = image::RgbImage::from_pixel(width, height, image::Rgb([shade, 40, 20]));

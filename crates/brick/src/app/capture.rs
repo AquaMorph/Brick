@@ -152,8 +152,8 @@ impl BrickApp {
                 let shot = self
                     .project
                     .as_ref()
-                    .and_then(crate::project::Project::active)
-                    .map(crate::project::TakeId::shot_id);
+                    .and_then(brick_project::Project::active)
+                    .map(brick_project::TakeId::shot_id);
                 if let Some(project) = &mut self.project
                     && let Some(shot) = shot
                 {
@@ -188,7 +188,7 @@ impl BrickApp {
                 let Some(take) = project.active() else {
                     return;
                 };
-                let Some(shot) = project.shot(take.shot_id()).map(crate::project::Shot::key) else {
+                let Some(shot) = project.shot(take.shot_id()).map(brick_project::Shot::key) else {
                     return;
                 };
                 // Taken once the lights are set for its frame (LT11).
@@ -517,10 +517,10 @@ impl BrickApp {
         let Some(project) = &mut self.project else {
             return;
         };
-        let Some(id) = project.active().map(crate::project::TakeId::shot_id) else {
+        let Some(id) = project.active().map(brick_project::TakeId::shot_id) else {
             return;
         };
-        let Some(key) = project.shot(id).map(crate::project::Shot::key) else {
+        let Some(key) = project.shot(id).map(brick_project::Shot::key) else {
             return;
         };
         if let Err(e) = project.use_test_settings(id, number) {
@@ -581,7 +581,7 @@ impl BrickApp {
         let Some(project) = &mut self.project else {
             return;
         };
-        let Some(id) = project.active().map(crate::project::TakeId::shot_id) else {
+        let Some(id) = project.active().map(brick_project::TakeId::shot_id) else {
             return;
         };
         let Some(shot) = project.shot(id) else {

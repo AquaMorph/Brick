@@ -547,6 +547,7 @@ dependencies = [
  "brick-i18n",
  "brick-image",
  "brick-mediafoundation",
+ "brick-project",
  "brick-script",
  "directories",
  "eframe",
@@ -671,6 +672,17 @@ name = "brick-mediafoundation"
 version = "2026.11.0"
 dependencies = [
  "windows 0.101.0",
+]
+
+[[package]]
+name = "brick-project"
+version = "2026.11.0"
+dependencies = [
+ "brick-camera",
+ "brick-i18n",
+ "serde",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

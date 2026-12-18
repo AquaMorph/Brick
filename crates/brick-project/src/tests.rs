@@ -1,8 +1,8 @@
 use std::fs;
 
 use super::*;
-use crate::camera::Original;
 use crate::guides::AspectGuide;
+use brick_camera::Original;
 
 fn new_project() -> (tempfile::TempDir, Project) {
     let dir = tempfile::tempdir().unwrap();
@@ -525,7 +525,7 @@ fn a_test_shot_with_a_damaged_config_file_shows_without_settings() {
     let scene = project.add_scene("Scene").unwrap();
     let shot = project.add_shot(scene, "Shot").unwrap();
     let mut settings = CameraSettings::default();
-    settings.set(crate::camera::Setting::Iso, Some("400".into()));
+    settings.set(brick_camera::Setting::Iso, Some("400".into()));
     for byte in [1, 2] {
         project
             .add_test_shot_now(shot, &capture(byte), &settings)

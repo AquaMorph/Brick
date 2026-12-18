@@ -380,8 +380,8 @@ jobs:
           done <<< "$files"
           echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
           echo "The packages are built: $packaging" >> "$GITHUB_STEP_SUMMARY"
-      # The program's suite builds the program, which holds brick-script,
-      # brick-camera, and brick-image, so a change to brick-script fuzzes
+      # The program's suite builds the program, which holds brick-script and
+      # the crates its targets reach, so a change to brick-script fuzzes
       # both. Pushes and releases fuzz both.
       - name: Choose the fuzz suites
         id: fuzz
@@ -405,7 +405,8 @@ jobs:
                 fuzz_script=true
                 fuzz_program=true
                 ;;
-              crates/brick/* | crates/brick-camera/* | crates/brick-image/* | crates/*/Cargo.toml)
+              crates/brick/* | crates/brick-camera/* | crates/brick-image/* \
+                | crates/brick-project/* | crates/*/Cargo.toml)
                 echo "$program: $file"
                 fuzz_program=true
                 ;;

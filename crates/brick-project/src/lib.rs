@@ -6,10 +6,17 @@
 //! order in the background (AT12). A capture joins the project only after
 //! those writes succeed (P7), when [`Project::poll_saved`] reports it.
 
+#[macro_use]
+extern crate brick_i18n;
+
 mod audio;
 mod copy;
-pub(crate) mod disk;
+pub mod disk;
 mod drawings;
+pub mod folder_icon;
+#[cfg(feature = "fuzzing")]
+mod fuzz;
+pub mod guides;
 mod lighting;
 mod moco;
 mod scenes;
@@ -26,7 +33,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::camera::{CameraSettings, Capture, Orientation, Setting};
+use brick_camera::{CameraSettings, Capture, Orientation, Setting};
+
 use crate::guides::Guides;
 
 pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
@@ -43,7 +51,7 @@ pub use lighting::{
 pub use moco::{Axis, AxisKind, MocoKey, SETTLE_TIMES, ShotMoco};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
-pub(crate) use xsheet::fuzz as fuzz_xsheet;
+pub use xsheet::fuzz as fuzz_xsheet;
 pub use xsheet::{Block, COLUMN_WIDTHS, Column, ColumnId, Tag, Titles, XSheet};
 
 use writer::{Step, Writer};
@@ -1376,7 +1384,7 @@ fn load_images(take: &Path) -> Result<(BTreeMap<u32, StoredImage>, u32)> {
     Ok((images, reserved))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Project {
     /// [`Project::add_frame`], waiting for the frame to be written, and
     /// returning its number.
@@ -1418,10 +1426,10 @@ impl Project {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn copy_capture(capture: &Capture) -> Capture {
     Capture {
-        full: crate::camera::Original {
+        full: brick_camera::Original {
             extension: capture.full.extension.clone(),
             data: capture.full.data.clone(),
         },

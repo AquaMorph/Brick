@@ -1,6 +1,6 @@
 //! Capturing a frame again in its place (AT47).
 
-use crate::project::{Project, TakeId};
+use brick_project::{Project, TakeId};
 
 use super::edit::Edit;
 use super::{AnimationTab, View, take_key};
@@ -135,7 +135,7 @@ impl AnimationTab {
             .take()
             .map_or(self.capture_at, |replace| replace.capture_before);
         self.history.order_changed(previous, version);
-        self.history.order_version = project.take(take).map(crate::project::Take::order_version);
+        self.history.order_version = project.take(take).map(brick_project::Take::order_version);
         self.history.push(Edit::Frames {
             at,
             before: vec![old; held],
@@ -155,7 +155,7 @@ impl AnimationTab {
 mod tests {
     use super::*;
     use crate::camera::{Capture, Original};
-    use crate::project::FrameRate;
+    use brick_project::FrameRate;
 
     fn capture() -> Capture {
         Capture {

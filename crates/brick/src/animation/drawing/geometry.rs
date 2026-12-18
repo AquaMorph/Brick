@@ -3,7 +3,7 @@
 
 use eframe::egui::{Pos2, Rect, TextureId, Vec2};
 
-use crate::project::{Kind, Point, Ticks};
+use brick_project::{Kind, Point, Ticks};
 
 /// How many straight pieces a curve is drawn with.
 const CURVE_PIECES: usize = 64;
@@ -226,7 +226,7 @@ pub(super) fn straight_curve(from: Point, to: Point) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::Ease;
+    use brick_project::Ease;
 
     #[test]
     fn placement_goes_to_the_screen_and_back() {

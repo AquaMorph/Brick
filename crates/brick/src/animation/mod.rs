@@ -14,7 +14,7 @@ use crate::direct::dim;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
-use crate::project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
+use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
 
 mod drawing;
 mod edit;

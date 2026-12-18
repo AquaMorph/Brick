@@ -9,7 +9,7 @@ use super::*;
 fn reviewing_a_script_keeps_footage_on_cancel_and_import() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Film");
-    let mut project = Project::create(&root, "Film", crate::project::FrameRate::default()).unwrap();
+    let mut project = Project::create(&root, "Film", brick_project::FrameRate::default()).unwrap();
     let scene = project.add_scene("Opening").unwrap();
     let shot = project.add_shot(scene, "Wide").unwrap();
     let take = project.add_take(shot).unwrap();
@@ -59,7 +59,7 @@ fn edits_are_saved_to_what_is_selected() {
     let mut project = Project::create(
         &dir.path().join("Film"),
         "Film",
-        crate::project::FrameRate::default(),
+        brick_project::FrameRate::default(),
     )
     .unwrap();
     let scene = project.add_scene("Scene").unwrap();

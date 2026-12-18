@@ -3,16 +3,14 @@
 //! center mark, and broadcast safe areas (CT4, AT20).
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use serde::{Deserialize, Serialize};
+
+pub use brick_project::guides::{AspectGuide, DEFAULT_SHADE, Guides};
 
 use crate::cinematography::fit;
 use crate::controls::{Icon, PICK_WIDTH, ToolButton};
 use crate::direct::dim;
 use crate::theme;
 
-/// How dark the bars outside the aspect ratio guide are at first, and after
-/// a double click on their slider.
-pub const DEFAULT_SHADE: f32 = 0.7;
 /// The lines of the guides.
 const LINE: Color32 = Color32::from_rgba_premultiplied(110, 110, 110, 110);
 /// The share of the picture's width and height inside the action safe and
@@ -20,92 +18,11 @@ const LINE: Color32 = Color32::from_rgba_premultiplied(110, 110, 110, 110);
 const ACTION_SAFE: f32 = 0.93;
 const TITLE_SAFE: f32 = 0.90;
 
-/// The aspect ratio the film is framed for, saved with the project (P12).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AspectGuide {
-    #[serde(rename = "4:3")]
-    FourThree,
-    #[serde(rename = "16:9")]
-    SixteenNine,
-    #[serde(rename = "1.85:1")]
-    Flat,
-    #[serde(rename = "2.39:1")]
-    Scope,
-}
-
-impl AspectGuide {
-    pub const ALL: [AspectGuide; 4] = [
-        AspectGuide::FourThree,
-        AspectGuide::SixteenNine,
-        AspectGuide::Flat,
-        AspectGuide::Scope,
-    ];
-
-    /// How the ratio is written. Ratios are not translated (L6).
-    pub fn label(self) -> &'static str {
-        match self {
-            AspectGuide::FourThree => "4:3",
-            AspectGuide::SixteenNine => "16:9",
-            AspectGuide::Flat => "1.85:1",
-            AspectGuide::Scope => "2.39:1",
-        }
-    }
-
-    pub fn ratio(self) -> f32 {
-        match self {
-            AspectGuide::FourThree => 4.0 / 3.0,
-            AspectGuide::SixteenNine => 16.0 / 9.0,
-            AspectGuide::Flat => 1.85,
-            AspectGuide::Scope => 2.39,
-        }
-    }
-}
-
-/// The composition guides, saved with the project (P12) and shared by the
-/// Cinematography and Animation tabs (CT4, AT20).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Guides {
-    /// Whether the guides are shown at all.
-    pub shown: bool,
-    /// The aspect ratio the film is framed for.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub aspect: Option<AspectGuide>,
-    /// How dark the bars outside the aspect ratio guide are, from 0 to 1,
-    /// where they crop the picture (`crops`).
-    pub shade: f32,
-    pub thirds: bool,
-    pub center: bool,
-    /// The action safe and title safe areas.
-    pub safe: bool,
-}
-
-impl Default for Guides {
-    fn default() -> Self {
-        Self {
-            shown: false,
-            aspect: None,
-            shade: DEFAULT_SHADE,
-            // Something shows when the guides are first turned on.
-            thirds: true,
-            center: false,
-            safe: false,
-        }
-    }
-}
-
-impl Guides {
-    /// The aspect ratio guide, while the guides are shown.
-    pub fn framing(&self) -> Option<AspectGuide> {
-        self.aspect.filter(|_| self.shown)
-    }
-
-    /// Where an image `image_aspect` wide for its height is drawn in `area`,
-    /// and the part of it drawn there, cropped to the aspect ratio guide
-    /// while the guides are shown and its bars are opaque (`place`).
-    pub fn place(&self, area: Rect, image_aspect: f32) -> (Rect, Rect) {
-        place(area, image_aspect, self.framing(), self.shade)
-    }
+/// Where an image `image_aspect` wide for its height is drawn in `area`,
+/// and the part of it drawn there, cropped to the aspect ratio guide while
+/// `guides` are shown and its bars are opaque (`place`).
+pub fn place_guided(guides: &Guides, area: Rect, image_aspect: f32) -> (Rect, Rect) {
+    place(area, image_aspect, guides.framing(), guides.shade)
 }
 
 /// The part of `frame` the film is framed for: the largest rect with the
@@ -633,10 +550,10 @@ mod tests {
         };
         let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         assert_eq!(guides.framing(), None);
-        assert_eq!(guides.place(area, 16.0 / 9.0).1, whole);
+        assert_eq!(place_guided(&guides, area, 16.0 / 9.0).1, whole);
         guides.shown = true;
         assert_eq!(guides.framing(), Some(AspectGuide::Scope));
-        assert_ne!(guides.place(area, 16.0 / 9.0).1, whole);
+        assert_ne!(place_guided(&guides, area, 16.0 / 9.0).1, whole);
     }
 
     #[test]
@@ -647,18 +564,5 @@ mod tests {
         assert_eq!(title.size(), Vec2::new(900.0, 450.0));
         assert_eq!(action.center(), composed.center());
         assert_eq!(title.center(), composed.center());
-    }
-
-    #[test]
-    fn aspect_guides_are_saved_as_their_ratio() {
-        #[derive(Serialize, Deserialize)]
-        struct Conf {
-            guide: AspectGuide,
-        }
-        for guide in AspectGuide::ALL {
-            let text = toml::to_string(&Conf { guide }).unwrap();
-            assert_eq!(text.trim(), format!("guide = \"{}\"", guide.label()));
-            assert_eq!(toml::from_str::<Conf>(&text).unwrap().guide, guide);
-        }
     }
 }

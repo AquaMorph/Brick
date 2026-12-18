@@ -13,11 +13,11 @@ use eframe::egui::{
 
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton, color_tile, switch, switch_row};
 use crate::direct::{dim, section_title};
-use crate::project::{
+use crate::theme;
+use brick_project::{
     Drawing, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Project, Rgb, TICK_SIZES, TakeId,
     TickStyle, Ticks,
 };
-use crate::theme;
 
 use super::super::transport::{COUNT_SIZE, frame_count_value};
 use super::super::{AnimationTab, Shown};
@@ -963,7 +963,7 @@ impl AnimationTab {
         let lost = follow.lost(drawing.id, frames);
         // Whether the point was set in live view on the frame the next
         // capture takes.
-        let next = project.take(take).map(crate::project::Take::next_frame);
+        let next = project.take(take).map(brick_project::Take::next_frame);
         let waiting = anchor.is_some_and(|a| a.placed().any(|(frame, _)| Some(frame) == next));
 
         /// How following the point is going, which colors the note.
@@ -1160,7 +1160,7 @@ impl AnimationTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Anchor, Drawings, FrameRate};
+    use brick_project::{Anchor, Drawings, FrameRate};
 
     /// The panel's width, drawn frame after frame in a panel that can be
     /// dragged wider, as beside the viewer (AT26, AT28), at `scale` pixels

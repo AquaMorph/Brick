@@ -6,8 +6,8 @@ use std::path::Path;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::project::{Project, TakeId};
 use crate::theme;
+use brick_project::{Project, TakeId};
 
 use super::{Action, DirectTab, Selection, dim, format_duration, section_title};
 
@@ -197,7 +197,7 @@ impl DirectTab {
         let is_active = project.active() == Some(id);
         let is_chosen = project
             .shot(id.shot_id())
-            .and_then(crate::project::Shot::chosen_take)
+            .and_then(brick_project::Shot::chosen_take)
             == Some(id.take);
 
         let painter = ui.painter_at(rect);

@@ -17,8 +17,8 @@ use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
     self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
 };
-use crate::project::{Axis, AxisKind, Fade, MocoKey, Project, ShotId, ShotKey, ShotMoco};
 use crate::theme;
+use brick_project::{Axis, AxisKind, Fade, MocoKey, Project, ShotId, ShotKey, ShotMoco};
 
 mod details;
 mod lane;
@@ -253,7 +253,7 @@ impl MocoTab {
     ) {
         let active = project
             .active()
-            .map(crate::project::TakeId::shot_id)
+            .map(brick_project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let Some((id, shot_key)) = active else {
             self.shot = None;
@@ -607,7 +607,7 @@ impl MocoTab {
         } else {
             (&edit.after, &edit.before)
         };
-        if project.shot(id).map(crate::project::Shot::moco) != Some(from) {
+        if project.shot(id).map(brick_project::Shot::moco) != Some(from) {
             self.history = History::default();
             errors.push(t!("error-moco-history-out-of-date"));
             return;

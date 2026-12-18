@@ -8,8 +8,8 @@ use eframe::egui::{
 use crate::camera::{CameraSettings, Setting};
 use crate::direct::{dim, section_title};
 use crate::images::Image;
-use crate::project::{Project, ShotId, TestShot};
 use crate::theme;
+use brick_project::{Project, ShotId, TestShot};
 
 use super::{Action, CinematographyTab, THUMB_SIZE, View, fit};
 

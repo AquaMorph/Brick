@@ -4,8 +4,8 @@
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
-use crate::project::{Drawing, Kind, Point, TickStyle, Ticks};
 use crate::theme;
+use brick_project::{Drawing, Kind, Point, TickStyle, Ticks};
 
 use super::follow::Followed;
 use super::geometry::Placement;

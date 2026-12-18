@@ -29,9 +29,9 @@ use crate::direct::{dim, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
-use crate::project::{Project, ShotId, ShotKey, TestShot};
 use crate::scopes::{self, Scope, Scopes};
 use crate::theme;
+use brick_project::{Project, ShotId, ShotKey, TestShot};
 
 /// Magnification steps for checking focus (CT3).
 const ZOOM_LEVELS: [f32; 4] = [1.0, 2.0, 5.0, 10.0];
@@ -233,10 +233,10 @@ impl CinematographyTab {
             self.zoom = 1.0;
             self.focus = Pos2::new(0.5, 0.5);
         }
-        let shot = project.active().map(crate::project::TakeId::shot_id);
+        let shot = project.active().map(brick_project::TakeId::shot_id);
         let key = shot
             .and_then(|id| project.shot(id))
-            .map(crate::project::Shot::key);
+            .map(brick_project::Shot::key);
         if key != self.shot {
             self.shot = key;
             self.compare = Comparison::default();
@@ -530,7 +530,7 @@ impl CinematographyTab {
             } else {
                 self.processors[index] = Default::default();
             }
-            let (mut frame, crop) = guides.place(rect, texture.aspect_ratio());
+            let (mut frame, crop) = guides::place_guided(&guides, rect, texture.aspect_ratio());
             let mut painter = ui.painter_at(rect);
             if mode == Mode::Wipe {
                 frame = *wipe_frame.get_or_insert(frame);
@@ -637,7 +637,11 @@ impl CinematographyTab {
     /// part the aspect ratio guide frames while its bars crop it (CT4).
     fn focus_point(&self, aspect: f32, saved: &Guides) -> (f32, f32) {
         let guides = self.guides.current(*saved);
-        let (_, crop) = guides.place(Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)), aspect);
+        let (_, crop) = guides::place_guided(
+            &guides,
+            Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)),
+            aspect,
+        );
         // Only live view, alone or beside a test shot, is magnified live.
         let magnified = self.zoom > 1.0 && self.visible_test().is_none();
         let shown = if magnified {

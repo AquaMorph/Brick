@@ -7,8 +7,8 @@ use eframe::egui::{self, Color32, FontId, Rect, Sense, Vec2};
 use crate::camera::Cameras;
 use crate::cinematography::{placeholder, spinner};
 use crate::guides;
-use crate::project::{Preview, Project, TakeId};
 use crate::theme;
+use brick_project::{Preview, Project, TakeId};
 
 use super::frame_cache::{FrameKey, Slot};
 use super::playback::{End, frames_to_start, play_range};
@@ -278,9 +278,8 @@ impl AnimationTab {
         texture: &egui::TextureHandle,
         project: &Project,
     ) -> (Rect, Rect) {
-        self.guides
-            .current(project.guides())
-            .place(area, texture.aspect_ratio())
+        let guides = self.guides.current(project.guides());
+        guides::place_guided(&guides, area, texture.aspect_ratio())
     }
 }
 
@@ -301,7 +300,7 @@ mod tests {
     #[test]
     fn live_view_decodes_the_frames_playback_starts_with() {
         use crate::camera::{Capture, Original};
-        use crate::project::FrameRate;
+        use brick_project::FrameRate;
         let dir = tempfile::tempdir().unwrap();
         let mut project =
             Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();

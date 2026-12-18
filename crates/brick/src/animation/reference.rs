@@ -7,8 +7,8 @@ use eframe::egui::{self, Color32, Layout, RichText, Stroke};
 use crate::cinematography::fit;
 use crate::direct::dim;
 use crate::media::{ShotMedia, Slot};
-use crate::project::Project;
 use crate::theme;
+use brick_project::Project;
 
 use super::xsheet::xsheet_frame;
 use super::{AnimationTab, Shown, full_uv};

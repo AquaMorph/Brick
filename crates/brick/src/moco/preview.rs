@@ -10,7 +10,7 @@ use eframe::egui;
 
 use super::rig::Rig;
 use crate::camera::{Cameras, Frame};
-use crate::project::{Axis, ShotMoco};
+use brick_project::{Axis, ShotMoco};
 
 /// The widest a frame is kept, in pixels, so a long move fits in memory.
 const KEPT_WIDTH: u32 = 640;

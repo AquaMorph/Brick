@@ -6,7 +6,7 @@ fn at(playhead: usize) -> LaneTimeline {
     timeline.playhead = playhead;
     timeline
 }
-use crate::project::{Color, Fixture, Preset};
+use brick_project::{Color, Fixture, Preset};
 
 fn key(frame: u32, intensity: f32) -> Key {
     Key {
@@ -36,7 +36,7 @@ fn project_with_lights(count: usize) -> (tempfile::TempDir, Project) {
     let mut project = Project::create(
         &dir.path().join("Film"),
         "Film",
-        crate::project::FrameRate::default(),
+        brick_project::FrameRate::default(),
     )
     .unwrap();
     for _ in 0..count {

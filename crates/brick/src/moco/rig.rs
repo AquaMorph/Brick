@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use crate::camera::{Cameras, Setting};
-use crate::project::{Axis, AxisKind, ShotMoco};
+use brick_project::{Axis, AxisKind, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
 /// percent (MC2). Choices named as percentages, as a webcam's are (CT1),

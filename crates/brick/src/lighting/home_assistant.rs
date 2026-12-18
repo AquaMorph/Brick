@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::project::{Color, Entity, Look};
+use brick_project::{Color, Entity, Look};
 
 /// The longest a request to the server may take.
 const TIMEOUT: Duration = Duration::from_secs(4);
@@ -426,7 +426,7 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
-    use crate::project::Rgb;
+    use brick_project::Rgb;
 
     #[test]
     fn addresses_are_http_or_https() {
