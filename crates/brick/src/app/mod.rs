@@ -1286,17 +1286,17 @@ fn status_bar(
         };
         status_item(ui, &t!("status-camera"), &camera);
         ui.separator();
-        // How many more frames fit, in brick red, only once it runs low
-        // (P18).
-        if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
-            let label = ui.label(RichText::new(t!("status-disk")).color(theme::text_dim()));
-            let value = RichText::new(disk.text()).color(theme::brick_hover());
-            (label | ui.label(value)).on_hover_text(disk.hint());
-            ui.separator();
-        }
         match &take {
             Some((label, _)) => status_item(ui, &t!("status-active"), label),
             None => status_item(ui, &t!("status-active"), &t!("status-no-take")),
+        }
+        // How many more frames fit, in brick red, only once it runs low
+        // (P18).
+        if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
+            ui.separator();
+            let label = ui.label(RichText::new(t!("status-disk")).color(theme::text_dim()));
+            let value = RichText::new(disk.text()).color(theme::brick_hover());
+            (label | ui.label(value)).on_hover_text(disk.hint());
         }
         // Right-to-left layouts place widgets in reverse, so add them last first.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
