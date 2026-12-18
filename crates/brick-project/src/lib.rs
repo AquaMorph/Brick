@@ -50,7 +50,7 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use moco::{Axis, AxisKind, MocoKey, SETTLE_TIMES, ShotMoco};
-pub use restore::{Removed, RemovedKind};
+pub use restore::{Removed, RemovedKind, RemovedPreview};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
 pub use xsheet::fuzz as fuzz_xsheet;

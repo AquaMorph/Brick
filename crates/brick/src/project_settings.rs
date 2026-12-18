@@ -7,13 +7,16 @@
 //! the New Project dialog has (P3): the name is typed on it, and Buddy hops
 //! at the frame rate picked.
 
-use eframe::egui::{self, Align, CornerRadius, Key, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, CornerRadius, Key, Layout, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
+};
 
 use crate::controls::{Icon, segmented};
-use crate::picker::display_path;
+use crate::images::{Image, Images};
+use crate::picker::{cropped_uv, display_path};
 use crate::project_dialog::{MARGIN, NOTE_SIZE, SECTION_GAP, WIDTH, caption, name_card};
 use crate::{theme, title_card};
-use brick_project::{FrameRate, Project, Removed, RemovedKind, Usage};
+use brick_project::{FrameRate, Project, Removed, RemovedKind, RemovedPreview, Usage};
 
 /// Width of the label column of a settings row.
 pub(crate) const LABEL_WIDTH: f32 = 110.0;
@@ -36,6 +39,11 @@ const LOCATION_ICON: f32 = 14.0;
 const REMOVED_HEIGHT: f32 = 168.0;
 /// Size of the action that puts back a removed scene, shot, or take.
 const RESTORE_BUTTON: Vec2 = Vec2::new(90.0, 26.0);
+/// Size of the picture of what a removed scene, shot, or take holds, as
+/// wide as a film frame of 16:9.
+const REMOVED_COVER: Vec2 = Vec2::new(64.0, 36.0);
+/// Width of the picture shown on hovering over one.
+const REMOVED_COVER_LARGE: f32 = 320.0;
 
 /// What the user asked the dialog to do.
 pub enum SettingsAction {
@@ -67,6 +75,8 @@ pub struct ProjectSettingsDialog {
     /// The scenes, shots, and takes in the trash, most recently removed
     /// first.
     removed: Vec<Removed>,
+    /// Their pictures, loaded away from drawing.
+    covers: Images,
     /// Whether the user is being asked to confirm emptying the trash.
     confirm_empty: bool,
     error: Option<String>,
@@ -83,6 +93,7 @@ impl ProjectSettingsDialog {
             trash: Ok(Usage::default()),
             cache: Ok(Usage::default()),
             removed: Vec::new(),
+            covers: Images::default(),
             confirm_empty: false,
             error: None,
         };
@@ -95,6 +106,12 @@ impl ProjectSettingsDialog {
     pub fn measure(&mut self, project: &Project) {
         self.trash = project.trash_usage().map_err(|e| e.to_string());
         self.removed = project.removed();
+        let covers = self
+            .removed
+            .iter()
+            .filter_map(|r| r.preview.cover.clone())
+            .collect();
+        self.covers.retain_thumbnails(&covers);
         self.cache = project.cache_usage().map_err(|e| e.to_string());
         self.confirm_empty = false;
     }
@@ -182,7 +199,7 @@ impl ProjectSettingsDialog {
         if !self.removed.is_empty() {
             ui.add_space(SECTION_GAP);
             caption(ui, &t!("project-settings-removed"));
-            if let Some(picked) = removed_list(ui, &self.removed) {
+            if let Some(picked) = removed_list(ui, &self.removed, &mut self.covers) {
                 action = Some(picked);
             }
         }
@@ -383,7 +400,11 @@ fn storage_row(
 
 /// The scenes, shots, and takes in the trash, each with the action that
 /// puts it back (P19). One that cannot be put back says why on hover.
-fn removed_list(ui: &mut egui::Ui, removed: &[Removed]) -> Option<SettingsAction> {
+fn removed_list(
+    ui: &mut egui::Ui,
+    removed: &[Removed],
+    covers: &mut Images,
+) -> Option<SettingsAction> {
     let now = crate::settings::now();
     let mut action = None;
     card(ui, |ui| {
@@ -395,7 +416,7 @@ fn removed_list(ui: &mut egui::Ui, removed: &[Removed]) -> Option<SettingsAction
                     if i > 0 {
                         divider(ui);
                     }
-                    if removed_row(ui, item, now) {
+                    if removed_row(ui, item, covers, now) {
                         action = Some(SettingsAction::Restore(item.clone()));
                     }
                 }
@@ -410,17 +431,26 @@ fn removed_list(ui: &mut egui::Ui, removed: &[Removed]) -> Option<SettingsAction
     action
 }
 
-/// A removed scene, shot, or take: its name, where it was and when it was
-/// removed, and Restore. Returns whether Restore was clicked.
-fn removed_row(ui: &mut egui::Ui, item: &Removed, now: u64) -> bool {
+/// A removed scene, shot, or take: a picture of what it holds, its name,
+/// where it was, how many frames it has and when it was removed, and
+/// Restore. Returns whether Restore was clicked.
+fn removed_row(ui: &mut egui::Ui, item: &Removed, covers: &mut Images, now: u64) -> bool {
     let when = crate::picker::opened_text(now, item.removed_at / 1000);
-    let (name, detail) = removed_text(&item.kind, &when);
+    let (name, detail) = removed_text(&item.kind, &item.preview, &when);
     let mut clicked = false;
     ui.add_space(8.0);
-    egui::Sides::new().show(
-        ui,
-        |ui| {
-            ui.vertical(|ui| {
+    // The text gets what the picture and Restore leave, cut short to fit,
+    // so a long scene name never widens the dialog.
+    let text_width =
+        (ui.available_width() - REMOVED_COVER.x - RESTORE_BUTTON.x - 2.0 * TILE_GAP).max(0.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = TILE_GAP;
+        removed_cover(ui, &item.preview, covers);
+        ui.allocate_ui_with_layout(
+            Vec2::new(text_width, REMOVED_COVER.y),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_width(text_width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add(egui::Label::new(RichText::new(name).strong()).truncate());
                 ui.add_space(3.0);
@@ -432,39 +462,97 @@ fn removed_row(ui: &mut egui::Ui, item: &Removed, now: u64) -> bool {
                     )
                     .truncate(),
                 );
-            });
-        },
-        |ui| {
-            let button = egui::Button::new(t!("project-settings-restore")).min_size(RESTORE_BUTTON);
-            let response = ui.add_enabled(item.blocked.is_none(), button);
-            clicked = match &item.blocked {
-                Some(reason) => {
-                    response.on_disabled_hover_text(reason);
-                    false
-                }
-                None => response
-                    .on_hover_text(t!("project-settings-restore-hint"))
-                    .clicked(),
-            };
-        },
-    );
+            },
+        );
+        let button = egui::Button::new(t!("project-settings-restore")).min_size(RESTORE_BUTTON);
+        let response = ui.add_enabled(item.blocked.is_none(), button);
+        clicked = match &item.blocked {
+            Some(reason) => {
+                response.on_disabled_hover_text(reason);
+                false
+            }
+            None => response
+                .on_hover_text(t!("project-settings-restore-hint"))
+                .clicked(),
+        };
+    });
     ui.add_space(8.0);
     clicked
 }
 
-/// The name of a removed scene, shot, or take, and where it was and `when`
-/// it was removed.
-fn removed_text(kind: &RemovedKind, when: &str) -> (String, String) {
+/// The last frame a removed scene, shot, or take holds, cropped to fill
+/// its tile as the project picker shows a cover (P2), and larger on hover.
+/// One with no frames shows a film strip in its place.
+fn removed_cover(ui: &mut egui::Ui, preview: &RemovedPreview, covers: &mut Images) {
+    let (rect, response) = ui.allocate_exact_size(REMOVED_COVER, Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::surface());
+    let texture = preview
+        .cover
+        .as_ref()
+        .and_then(|path| match covers.thumbnail(ui.ctx(), path) {
+            Image::Ready(texture) => Some(texture.clone()),
+            Image::Loading | Image::Failed(_) => None,
+        });
+    match &texture {
+        Some(texture) => {
+            let uv = cropped_uv(texture.resolution_vec2(), rect.size());
+            egui::Image::new((texture.id(), rect.size()))
+                .uv(uv)
+                .paint_at(ui, rect);
+        }
+        None => {
+            let icon = Rect::from_center_size(rect.center(), Vec2::splat(rect.height() * 0.5));
+            Icon::Film.paint(ui.painter(), icon, theme::text_dim().gamma_multiply(0.6));
+        }
+    }
+    ui.painter().rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0, theme::border()),
+        StrokeKind::Inside,
+    );
+    // On hover, the picture at the size it was taken, once it is read, and
+    // the small one meanwhile.
+    if let (Some(small), Some(path)) = (texture, &preview.cover) {
+        response.on_hover_ui(|ui| {
+            let texture = match covers.full(ui.ctx(), path) {
+                Image::Ready(full) => full.clone(),
+                Image::Loading | Image::Failed(_) => small,
+            };
+            let size = texture.resolution_vec2();
+            let height = REMOVED_COVER_LARGE * size.y / size.x.max(1.0);
+            ui.add(egui::Image::new((
+                texture.id(),
+                Vec2::new(REMOVED_COVER_LARGE, height),
+            )));
+        });
+    }
+}
+
+/// The name of a removed scene, shot, or take, and where it was, how many
+/// frames it holds, and `when` it was removed.
+fn removed_text(kind: &RemovedKind, preview: &RemovedPreview, when: &str) -> (String, String) {
+    let frames = if preview.frames == 0 {
+        t!("project-settings-removed-no-frames")
+    } else {
+        t!("picker-frames", count = preview.frames)
+    };
+    let frames = frames.as_str();
     match kind {
         RemovedKind::Scene { name } => (
             name.clone(),
-            t!("project-settings-removed-scene", when = when),
+            t!(
+                "project-settings-removed-scene",
+                frames = frames,
+                when = when
+            ),
         ),
         RemovedKind::Shot { scene, name } => (
             name.clone(),
             t!(
                 "project-settings-removed-shot",
                 scene = scene.as_str(),
+                frames = frames,
                 when = when
             ),
         ),
@@ -478,6 +566,7 @@ fn removed_text(kind: &RemovedKind, when: &str) -> (String, String) {
                 "project-settings-removed-take",
                 scene = scene.as_str(),
                 shot = shot.as_str(),
+                frames = frames,
                 when = when
             ),
         ),
@@ -622,19 +711,33 @@ mod tests {
             shot: "Wide".to_owned(),
             number: 2,
         };
-        let (name, detail) = removed_text(&take, "Yesterday");
+        let preview = RemovedPreview {
+            frames: 12,
+            cover: None,
+        };
+        let (name, detail) = removed_text(&take, &preview, "Yesterday");
         assert_eq!(
             name,
             t!("project-settings-removed-take-name", number = 2u32)
         );
+        let frames = t!("picker-frames", count = 12usize);
         assert_eq!(
             detail,
             t!(
                 "project-settings-removed-take",
                 scene = "Opening",
                 shot = "Wide",
+                frames = frames.as_str(),
                 when = "Yesterday"
             )
+        );
+        // A take with no frames says so.
+        let empty = RemovedPreview::default();
+        let no_frames = t!("project-settings-removed-no-frames");
+        assert!(
+            removed_text(&take, &empty, "Yesterday")
+                .1
+                .contains(&no_frames)
         );
     }
 
