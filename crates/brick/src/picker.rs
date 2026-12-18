@@ -50,6 +50,8 @@ const COVER_ASPECT: f32 = 16.0 / 9.0;
 const LINE_GAP: f32 = 3.0;
 /// Size of the captions over the list and of a missing project's mark.
 const CAPTION_SIZE: f32 = 11.0;
+/// Size of the button that removes a project from the list.
+const REMOVE_SIZE: f32 = 24.0;
 
 /// `covers` holds the projects' covers, loaded away from drawing.
 pub fn ui(ui: &mut egui::Ui, recent: &[RecentProject], covers: &mut Images) -> Option<FileAction> {
@@ -256,7 +258,9 @@ fn no_recent(ui: &mut egui::Ui) {
 /// One recent project: its cover beside its name, what it holds, and its
 /// folder, with when it was last opened at the right, ruled off from the row
 /// above it when `ruled`. The whole row is the button; a project no longer
-/// on disk is marked missing and cannot be opened.
+/// on disk is marked missing and cannot be opened. While the pointer is
+/// over it, a button in place of when it was opened removes it from the
+/// list, and a right click offers that, opening it, and opening its folder.
 fn recent_row(
     ui: &mut egui::Ui,
     project: &RecentProject,
@@ -265,13 +269,9 @@ fn recent_row(
     now: u64,
 ) -> Option<FileAction> {
     let exists = project.exists();
-    let sense = if exists {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), sense);
+    // A missing project is clicked only for its menu.
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, exists, &project.name));
     let response = if exists {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -281,8 +281,11 @@ fn recent_row(
     if !ui.is_rect_visible(rect) {
         return None;
     }
+    // The remove button over the row takes the pointer from it, so the row
+    // counts as pointed at while the pointer is anywhere in it.
+    let pointed = ui.rect_contains_pointer(rect);
 
-    let lit = exists && (response.hovered() || response.has_focus());
+    let lit = exists && (pointed || response.has_focus());
     if lit {
         ui.painter().rect_filled(rect, 0.0, theme::surface());
         let mark = Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height()));
@@ -300,8 +303,11 @@ fn recent_row(
     );
     paint_cover(ui, cover, project, covers, exists, lit);
 
-    // At the right: when it was last opened, or that it is missing.
-    let corner = if exists {
+    // At the right: when it was last opened, or that it is missing, or
+    // while the row is pointed at, the button that removes it.
+    let corner = if pointed {
+        None
+    } else if exists {
         project
             .opened
             .map(|opened| (opened_text(now, opened), theme::text_dim()))
@@ -310,6 +316,9 @@ fn recent_row(
     };
     let left = cover.right() + ROW_PADDING;
     let mut text_width = rect.right() - ROW_PADDING - left;
+    if pointed {
+        text_width -= REMOVE_SIZE + ROW_PADDING;
+    }
     let corner = corner.map(|(text, color)| {
         let size = if exists { 13.0 } else { CAPTION_SIZE };
         let galley = ui
@@ -359,6 +368,25 @@ fn recent_row(
         ui.painter().galley(at, galley, color);
     }
 
+    let mut action = None;
+    if pointed {
+        // In line with the name, or in the middle of a missing project's
+        // row, where what it replaces was.
+        let middle = if exists {
+            name_top + name.size().y / 2.0
+        } else {
+            rect.center().y
+        };
+        let at = Rect::from_center_size(
+            Pos2::new(rect.right() - ROW_PADDING - REMOVE_SIZE / 2.0, middle),
+            Vec2::splat(REMOVE_SIZE),
+        );
+        let id = egui::Id::unique(("picker_remove", &project.path));
+        if remove_button(ui, id, at).clicked() {
+            action = Some(FileAction::RemoveRecent(project.path.clone()));
+        }
+    }
+
     let response = if elided {
         let mut full = project.name.clone();
         if let Some(summary) = &project.summary {
@@ -369,9 +397,47 @@ fn recent_row(
         response
     };
 
+    response.context_menu(|ui| {
+        if ui
+            .add_enabled(exists, egui::Button::new(t!("picker-open")))
+            .clicked()
+        {
+            action = Some(FileAction::OpenRecent(project.path.clone()));
+        }
+        if ui
+            .add_enabled(exists, egui::Button::new(t!("picker-open-folder")))
+            .clicked()
+        {
+            action = Some(FileAction::OpenRecentFolder(project.path.clone()));
+        }
+        ui.separator();
+        if ui.button(t!("picker-remove")).clicked() {
+            action = Some(FileAction::RemoveRecent(project.path.clone()));
+        }
+    });
+    if exists && response.clicked() {
+        action = Some(FileAction::OpenRecent(project.path.clone()));
+    }
+    action
+}
+
+/// The button at the right of a pointed at row that removes its project
+/// from the list, a cross lit while the pointer is on it.
+fn remove_button(ui: &mut egui::Ui, id: egui::Id, rect: Rect) -> egui::Response {
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, t!("picker-remove")));
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(t!("picker-remove-hint"));
+    let color = if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect, 0.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        theme::text()
+    } else {
+        theme::text_dim()
+    };
+    Icon::Cross.paint(ui.painter(), rect.shrink(REMOVE_SIZE * 0.25), color);
     response
-        .clicked()
-        .then(|| FileAction::OpenRecent(project.path.clone()))
 }
 
 /// The color of the line saying what a project holds: between the name and
@@ -531,7 +597,7 @@ pub(crate) fn display_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_test::{click, named};
+    use crate::ui_test::{click, drawn, named};
 
     /// A pass at `time` of the picker listing `recent` in a window of the
     /// smallest size (U4), with the events given. Returns what was picked,
@@ -615,6 +681,44 @@ mod tests {
         assert_eq!(clicked("Film"), Some(FileAction::OpenRecent(film.path)));
         // A project no longer on disk cannot be opened.
         assert_eq!(clicked("Gone"), None);
+    }
+
+    #[test]
+    fn a_pointed_at_row_has_a_button_that_removes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = project(dir.path(), "Film", "Film");
+        let gone = dir.path().join("Gone");
+        let recent = [
+            film.clone(),
+            RecentProject {
+                path: gone.clone(),
+                name: "Gone".to_owned(),
+                opened: None,
+                summary: None,
+            },
+        ];
+        let ctx = context();
+        let (_, shown) = pass(&ctx, &recent, 0.0, Vec::new());
+        let remove = t!("picker-remove");
+        // No row is pointed at, so none shows its button.
+        assert!(drawn(&ctx, &shown).iter().all(|d| d.name != remove));
+        // What clicking the remove button of the row named `name` picks.
+        let mut time = 0.0;
+        let mut removed = |name: &str| {
+            time += 1.0;
+            let row = named(&ctx, &shown, name).rect.center();
+            let (_, pointed) = pass(&ctx, &recent, time, vec![egui::Event::PointerMoved(row)]);
+            let at = named(&ctx, &pointed, &remove).rect.center();
+            let mut picked = None;
+            for events in click(at) {
+                time += 0.1;
+                picked = pass(&ctx, &recent, time, events).0.or(picked);
+            }
+            picked
+        };
+        assert_eq!(removed("Film"), Some(FileAction::RemoveRecent(film.path)));
+        // A missing project, which cannot be opened, can still be removed.
+        assert_eq!(removed("Gone"), Some(FileAction::RemoveRecent(gone)));
     }
 
     #[test]
