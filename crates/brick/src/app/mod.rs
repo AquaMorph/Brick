@@ -15,7 +15,7 @@ use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
-use crate::direct::DirectTab;
+use crate::direct::{self, DirectTab};
 use crate::disk_space::{self, DiskSpace};
 use crate::export::{self, ExportTab};
 use crate::file_dialog;
@@ -1124,6 +1124,15 @@ impl BrickApp {
     }
 
     fn tab_content(&mut self, ui: &mut egui::Ui) {
+        self.tab_ui(ui);
+        // A tab that needs an active take leads to the Direct tab without
+        // one.
+        if direct::open_direct_requested(ui.ctx()) {
+            self.show_tab(Tab::Direct);
+        }
+    }
+
+    fn tab_ui(&mut self, ui: &mut egui::Ui) {
         let Some(project) = &mut self.project else {
             return;
         };

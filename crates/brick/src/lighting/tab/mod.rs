@@ -18,7 +18,7 @@ use crate::audio_tab::preview_size;
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
-use crate::direct::{dim, panel_frame};
+use crate::direct::{dim, no_take, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
     self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
@@ -522,9 +522,7 @@ impl LightingTab {
             self.shot = None;
             self.shown = None;
             self.stop();
-            ui.centered_and_justified(|ui| {
-                ui.label(dim(t!("lighting-no-take")).size(16.0));
-            });
+            no_take(ui, t!("lighting-no-take"));
             return;
         };
         if self.shot != Some(shot_key) {

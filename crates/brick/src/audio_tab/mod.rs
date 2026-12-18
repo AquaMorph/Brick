@@ -11,7 +11,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, S
 use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
-use crate::direct::{dim, format_duration, panel_frame};
+use crate::direct::{dim, format_duration, no_take, panel_frame};
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
@@ -302,9 +302,7 @@ impl AudioTab {
             if !dropped.is_empty() {
                 errors.push(t!("error-drop-no-take"));
             }
-            ui.centered_and_justified(|ui| {
-                ui.label(dim(t!("audio-no-take")).size(16.0));
-            });
+            no_take(ui, t!("audio-no-take"));
             return;
         };
         if self.shot != Some(key) {

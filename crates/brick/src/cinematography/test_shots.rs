@@ -99,10 +99,8 @@ impl CinematographyTab {
         keep: &mut std::collections::HashSet<std::path::PathBuf>,
     ) {
         ui.add_space(6.0);
+        // The tab shows no test shots without an active take.
         let Some(shot) = shot else {
-            ui.allocate_ui(Vec2::new(ui.available_width(), THUMB_SIZE.y), |ui| {
-                ui.label(dim(t!("cine-test-shots-no-take")));
-            });
             return;
         };
         if tests.is_empty() {

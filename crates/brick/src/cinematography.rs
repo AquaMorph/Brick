@@ -25,7 +25,7 @@ use eframe::egui::{
 use crate::camera::{Cameras, Connection, Control, FocusDrive, OFF, ON, Orientation, Setting};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::Countdown;
-use crate::direct::{dim, panel_frame, section_title};
+use crate::direct::{dim, no_take, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
@@ -243,6 +243,13 @@ impl CinematographyTab {
             self.flicker = Default::default();
             self.processors = Default::default();
             self.view = View::Live;
+        }
+        // Settings and test shots belong to the active take's shot (CT5,
+        // CT7), so without one there is nothing to show.
+        if key.is_none() {
+            self.cancel_countdown();
+            no_take(ui, t!("cine-no-take"));
+            return;
         }
         let tests = shot
             .and_then(|id| project.shot(id))
