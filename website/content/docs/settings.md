@@ -55,7 +55,7 @@ Every shortcut can be changed. Each command can have up to three shortcuts, or n
 
 ## Project Settings
 
-**File → Project Settings** is the project's own: its name, its frame rate, and how much space its trash and cache take, each with an action to empty it. Emptying the trash asks first, and is the only way Brick ever deletes a captured image for good.
+**File → Project Settings** is the project's own: its name, its frame rate, and how much space its trash and cache take, each with an action to empty it, and the scenes, shots, and takes removed on the Direct tab, each with **Restore** to put it back. Emptying the trash asks first, and is the only way Brick ever deletes a captured image for good.
 
 ## About Brick
 

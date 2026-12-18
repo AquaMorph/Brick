@@ -540,7 +540,7 @@ fn summary_text(summary: &ProjectSummary) -> String {
 /// When a project was last opened, `opened`, as seen at `now`, both in
 /// seconds since the Unix epoch: how long ago for the last month, and its
 /// date before that.
-fn opened_text(now: u64, opened: u64) -> String {
+pub(crate) fn opened_text(now: u64, opened: u64) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;

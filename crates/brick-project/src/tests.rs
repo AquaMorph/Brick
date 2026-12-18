@@ -2303,3 +2303,170 @@ fn reorders_roll_back_when_the_active_position_cannot_be_saved() {
     assert_eq!(reopened.active(), Some(take));
     assert!(reopened.take(take).is_some());
 }
+
+/// A scene "S1" and a scene "S2", each with shots "A" and "B", each with a
+/// take holding one captured frame.
+fn filmed() -> (tempfile::TempDir, Project) {
+    let (dir, mut project) = new_project();
+    for scene_name in ["S1", "S2"] {
+        let scene = project.add_scene(scene_name).unwrap();
+        for shot_name in ["A", "B"] {
+            let shot = project.add_shot(scene, shot_name).unwrap();
+            let take = project.add_take(shot).unwrap();
+            project.add_frame_now(take, 0, &capture(1), None).unwrap();
+        }
+    }
+    (dir, project)
+}
+
+/// The scene and shot names in order, as "S1/A".
+fn outline(project: &Project) -> Vec<String> {
+    project
+        .scenes()
+        .iter()
+        .flat_map(|scene| {
+            scene
+                .shots()
+                .iter()
+                .map(move |shot| format!("{}/{}", scene.name(), shot.name()))
+        })
+        .collect()
+}
+
+#[test]
+fn a_removed_scene_is_put_back_in_its_place() {
+    let (_dir, mut project) = filmed();
+    let before = outline(&project);
+    project.remove_scene(0).unwrap();
+    let removed = project.removed();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(
+        removed[0].kind,
+        RemovedKind::Scene {
+            name: "S1".to_owned()
+        }
+    );
+    assert_eq!(removed[0].blocked, None);
+
+    project.restore(&removed[0]).unwrap();
+    assert_eq!(outline(&project), before);
+    assert_eq!(dirs(project.root()), [".trash", "0001_S1", "0002_S2"]);
+    let take = ShotId { scene: 0, shot: 1 }.take(1);
+    assert_eq!(frames(&project, take), [1]);
+    // Nothing is left in the trash for it, and nothing half moved.
+    assert!(project.removed().is_empty());
+    assert!(trashed(&project).is_empty());
+    assert!(leftovers(project.root()).is_empty());
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(outline(&reopened), before);
+}
+
+#[test]
+fn a_removed_shot_is_put_back_and_the_active_take_follows_it() {
+    let (_dir, mut project) = filmed();
+    let before = outline(&project);
+    let b = ShotId { scene: 1, shot: 1 };
+    project.set_active(Some(b.take(1))).unwrap();
+    project.remove_shot(ShotId { scene: 1, shot: 0 }).unwrap();
+    assert_eq!(project.active(), Some(ShotId { scene: 1, shot: 0 }.take(1)));
+
+    let removed = project.removed();
+    assert_eq!(
+        removed[0].kind,
+        RemovedKind::Shot {
+            scene: "S2".to_owned(),
+            name: "A".to_owned()
+        }
+    );
+    project.restore(&removed[0]).unwrap();
+    assert_eq!(outline(&project), before);
+    // The take that was active is still the active one.
+    assert_eq!(project.active(), Some(b.take(1)));
+    let scene = project.root().join("0002_S2");
+    assert_eq!(dirs(&scene), ["0001_A", "0002_B"]);
+    assert!(leftovers(project.root()).is_empty());
+}
+
+#[test]
+fn a_removed_take_is_put_back_in_number_order() {
+    let (_dir, mut project) = filmed();
+    let shot = ShotId { scene: 0, shot: 0 };
+    let second = project.add_take(shot).unwrap();
+    project.add_frame_now(second, 0, &capture(2), None).unwrap();
+    project.remove_take(shot.take(1)).unwrap();
+
+    let removed = project.removed();
+    assert_eq!(
+        removed[0].kind,
+        RemovedKind::Take {
+            scene: "S1".to_owned(),
+            shot: "A".to_owned(),
+            number: 1
+        }
+    );
+    project.restore(&removed[0]).unwrap();
+    let numbers: Vec<u32> = project
+        .shot(shot)
+        .unwrap()
+        .takes()
+        .iter()
+        .map(Take::number)
+        .collect();
+    assert_eq!(numbers, [1, 2]);
+    assert_eq!(frames(&project, shot.take(1)), [1]);
+    // A take put back gets no new number, and new takes still never reuse
+    // one.
+    assert_eq!(project.add_take(shot).unwrap().take, 3);
+}
+
+#[test]
+fn a_take_cannot_be_put_back_while_its_shot_is_gone() {
+    let (_dir, mut project) = filmed();
+    project
+        .remove_take(ShotId { scene: 0, shot: 1 }.take(1))
+        .unwrap();
+    project.remove_shot(ShotId { scene: 0, shot: 1 }).unwrap();
+
+    let removed = project.removed();
+    assert_eq!(removed.len(), 2);
+    // Most recent first: the shot, then its take.
+    assert!(matches!(removed[0].kind, RemovedKind::Shot { .. }));
+    let take = &removed[1];
+    assert_eq!(take.blocked, Some(t!("project-restore-no-shot")));
+    assert!(project.restore(take).is_err());
+    assert!(project.removed().contains(take));
+
+    // With its shot back, the take can follow.
+    project.restore(&removed[0]).unwrap();
+    let take = project.removed().remove(0);
+    assert_eq!(take.blocked, None);
+    project.restore(&take).unwrap();
+    assert_eq!(frames(&project, ShotId { scene: 0, shot: 1 }.take(1)), [1]);
+}
+
+#[test]
+fn frames_removed_by_a_frame_edit_are_not_listed() {
+    let (_dir, mut project) = filmed();
+    let take = ShotId { scene: 0, shot: 0 }.take(1);
+    project.set_frames(take, Vec::new()).unwrap();
+    assert!(!trashed(&project).is_empty());
+    assert!(project.removed().is_empty());
+}
+
+#[test]
+fn a_scene_put_back_beyond_the_end_goes_last() {
+    let (_dir, mut project) = filmed();
+    project.remove_scene(1).unwrap();
+    project.remove_scene(0).unwrap();
+    let removed = project.removed();
+    // S2 was second, but with S1 still gone it can only be first.
+    let s2 = removed
+        .iter()
+        .find(|r| matches!(&r.kind, RemovedKind::Scene { name } if name == "S2"))
+        .unwrap();
+    project.restore(s2).unwrap();
+    assert_eq!(outline(&project), ["S2/A", "S2/B"]);
+    assert_eq!(dirs(project.root()), [".trash", "0001_S2"]);
+}

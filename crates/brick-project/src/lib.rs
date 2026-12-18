@@ -19,6 +19,7 @@ mod fuzz;
 pub mod guides;
 mod lighting;
 mod moco;
+mod restore;
 mod scenes;
 mod takes;
 mod writer;
@@ -49,6 +50,7 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use moco::{Axis, AxisKind, MocoKey, SETTLE_TIMES, ShotMoco};
+pub use restore::{Removed, RemovedKind};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
 pub use xsheet::fuzz as fuzz_xsheet;
@@ -1264,6 +1266,31 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
     Ok(scene)
 }
 
+fn load_take(take_path: &Path, number: u32) -> Result<Take> {
+    let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
+    let (mut images, reserved) = load_images(take_path)?;
+    for &number in &take.upside_down {
+        if let Some(image) = images.get_mut(&number) {
+            image.orientation.upside_down = true;
+        }
+    }
+    for &number in &take.mirrored {
+        if let Some(image) = images.get_mut(&number) {
+            image.orientation.mirrored = true;
+        }
+    }
+    // Include holes in the order as well as incomplete files on disk (P5).
+    let highest = take.frames.iter().copied().max().unwrap_or(0).max(reserved);
+    Ok(Take {
+        order_version: next_sequence_version(),
+        number,
+        notes: take.notes,
+        frames: take.frames,
+        next_frame: take.next_frame.max(highest + 1),
+        images,
+    })
+}
+
 fn load_shot(path: &Path, dir: String) -> Result<Shot> {
     let mut conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
     conf.xsheet.tidy();
@@ -1297,29 +1324,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         if take_dir != disk::take_dir_name(number) {
             continue;
         }
-        let take_path = path.join(&take_dir);
-        let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
-        let (mut images, reserved) = load_images(&take_path)?;
-        for &number in &take.upside_down {
-            if let Some(image) = images.get_mut(&number) {
-                image.orientation.upside_down = true;
-            }
-        }
-        for &number in &take.mirrored {
-            if let Some(image) = images.get_mut(&number) {
-                image.orientation.mirrored = true;
-            }
-        }
-        // Include holes in the order as well as incomplete files on disk (P5).
-        let highest = take.frames.iter().copied().max().unwrap_or(0).max(reserved);
-        takes.push(Take {
-            order_version: next_sequence_version(),
-            number,
-            notes: take.notes,
-            frames: take.frames,
-            next_frame: take.next_frame.max(highest + 1),
-            images,
-        });
+        takes.push(load_take(&path.join(&take_dir), number)?);
     }
     let highest = takes.iter().map(|t| t.number).max().unwrap_or(0);
     let chosen_take = conf

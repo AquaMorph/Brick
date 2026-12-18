@@ -68,7 +68,7 @@ Image files are never renamed or changed after they're captured. Their order, an
 
 Brick saves every change as you make it. Its files are written to a temporary file first and then put in place, so a crash can never leave a half-written file, and a frame is written to disk before it appears in the timeline. A frame you've seen captured is never lost.
 
-Removing a frame, take, shot, or scene moves its images to the project's `.trash/` folder. Nothing is deleted for good until you empty the trash in **File → Project Settings** and confirm. Brick also keeps thumbnails and other things it can make again in `.cache/`, which you can empty at any time.
+Removing a frame, take, shot, or scene moves its images to the project's `.trash/` folder. Nothing is deleted for good until you empty the trash in **File → Project Settings** and confirm. Until then, a removed scene, shot, or take is listed there under **Removed**, and **Restore** puts it back where it was. A shot or take can only go back while its scene or shot is still there, so put a removed scene back before its shots. Brick also keeps thumbnails and other things it can make again in `.cache/`, which you can empty at any time.
 
 {{< note >}}
 Only one copy of Brick can have a project open at a time. Opening a project that's already open shows an error rather than opening it twice.
@@ -82,7 +82,7 @@ Only one copy of Brick can have a project open at a time. Opening a project that
 | Open Project | {{< kbd "Ctrl+O" >}} | Opens a project folder, one with a `project.conf` in it. |
 | Open Recent | | Lists your recent projects. The list can be cleared, which never touches the projects. |
 | Save Project As | {{< kbd "Ctrl+Shift+S" >}} | Copies the whole project, trash included, to a new folder and opens the copy. The original is left as it was. |
-| Project Settings | | The project's name and frame rate, and the space its trash and cache take. |
+| Project Settings | | The project's name and frame rate, the space its trash and cache take, and the scenes, shots, and takes that can be put back. |
 | Settings | {{< kbd "Ctrl+," >}} | Brick's own [settings](../settings/). On macOS, they're in the Brick menu. |
 | Close Project | {{< kbd "Ctrl+W" >}} | Closes the project and shows the project picker. |
 | Quit | {{< kbd "Ctrl+Q" >}} | Quits Brick. |
