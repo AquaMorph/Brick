@@ -10,6 +10,8 @@ homepage.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Worker pools, and captures having the cores first (R15).
+brick-background = { path = "../brick-background" }
 brick-edsdk = { path = "../brick-edsdk" }
 # Captures shrunk, encoded, and averaged in under 100 ms (R15).
 brick-image = { path = "../brick-image" }

@@ -1,0 +1,15 @@
+[package]
+name = "brick-background"
+description = "Worker pools for Brick's media jobs, which yield to captures"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+
+[lints]
+workspace = true

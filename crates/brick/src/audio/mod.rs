@@ -7,13 +7,13 @@ mod output;
 
 /// Bound simultaneous long-file decodes, including imports and export
 /// previews. Even compact stereo PCM can occupy 220 MiB per file (AU2).
-pub(crate) fn workers() -> &'static crate::background::Pool {
-    static POOL: std::sync::OnceLock<crate::background::Pool> = std::sync::OnceLock::new();
+pub(crate) fn workers() -> &'static brick_background::Pool {
+    static POOL: std::sync::OnceLock<brick_background::Pool> = std::sync::OnceLock::new();
     // Budget the maximum length per worker, even for compressed files
     // whose final size isn't known when they enter the queue.
     const PCM_BUDGET: usize = 512 * 1024 * 1024;
     const MAX_PCM: usize = MAX_LENGTH.as_secs() as usize * RATE as usize * 2 * size_of::<i16>();
-    POOL.get_or_init(|| crate::background::Pool::new((PCM_BUDGET / MAX_PCM).max(1)))
+    POOL.get_or_init(|| brick_background::Pool::new((PCM_BUDGET / MAX_PCM).max(1)))
 }
 
 use std::sync::Arc;

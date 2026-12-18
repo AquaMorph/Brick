@@ -448,7 +448,7 @@ impl Orientation {
         if self.is_upright() {
             return Ok(jpeg);
         }
-        let _priority = crate::images::processing_capture();
+        let _priority = brick_background::processing_capture();
         let decoded = match brick_image::decode(&jpeg) {
             Some(rgba) => rgba,
             None => {
@@ -540,7 +540,7 @@ impl Capture {
     /// rather than from that JPEG, which would have to be decoded again
     /// (R15).
     pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
-        let _priority = crate::images::processing_capture();
+        let _priority = brick_background::processing_capture();
         let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
         let jpeg =
             brick_image::encode(width, height, &rgba, 4, WEBCAM_QUALITY).ok_or_else(unreadable)?;
@@ -565,7 +565,7 @@ impl Capture {
     /// and its preview is shrunk from the average rather than from that
     /// JPEG, which would have to be decoded again (R15).
     pub fn from_sum(mut sum: brick_image::Sum) -> Result<Self> {
-        let _priority = crate::images::processing_capture();
+        let _priority = brick_background::processing_capture();
         let unreadable = || Error::Failed(t!("camera-webcam-unreadable-frame"));
         let (width, height) = sum
             .size()
@@ -595,7 +595,7 @@ impl Capture {
 /// the time decoding it whole would take (R15). Other scan formats go
 /// through a full decode even when no resizing is needed.
 fn high_res(jpeg: &[u8]) -> Result<Vec<u8>> {
-    let _priority = crate::images::processing_capture();
+    let _priority = brick_background::processing_capture();
     if !brick_image::has_scan_end(jpeg) {
         return Err(Error::Failed(t!("camera-incomplete-jpeg")));
     }

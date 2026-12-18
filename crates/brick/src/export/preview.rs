@@ -1102,7 +1102,7 @@ struct FilmAudio {
     waveform: Option<(u64, Arc<Peaks>)>,
     /// The waveform job for the mix of this version. Replaced when the
     /// mix changes, which skips the old job if it has not started yet.
-    making: Option<(u64, crate::background::Request)>,
+    making: Option<(u64, brick_background::Request)>,
     player: Player,
     cue: Option<media::Cue>,
     played: u64,
@@ -1192,7 +1192,7 @@ impl FilmAudio {
             let sender = self.sender.clone();
             let ctx = ctx.clone();
             let request = audio::workers().request(move || {
-                let result = crate::background::guarded(
+                let result = brick_background::guarded(
                     || {
                         if video {
                             audio::decode_video(&path)
@@ -1245,7 +1245,7 @@ impl FilmAudio {
         let ctx = ctx.clone();
         let request = audio::workers().request(move || {
             // An empty waveform still ends the job, so the next mix can start.
-            let peaks = crate::background::guarded(|| mix.peaks(), |_| Default::default());
+            let peaks = brick_background::guarded(|| mix.peaks(), |_| Default::default());
             let _ = sender.send(Done::Waveform(version, Arc::new(peaks)));
             ctx.request_repaint();
         });
