@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::audio::Clock;
 use crate::camera::Cameras;
 use crate::project::{Preview, Project, TakeId};
+use brick_audio::Clock;
 
 use super::frame_cache::{FrameCache, FrameKey};
 use super::{AnimationTab, Shown, View};

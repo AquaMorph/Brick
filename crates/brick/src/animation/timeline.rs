@@ -6,7 +6,6 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
-use crate::audio::Peaks;
 use crate::camera::Cameras;
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
@@ -14,6 +13,7 @@ use crate::direct::dim;
 use crate::keymap::{self, Command};
 use crate::project::{Preview, Project, Tag, TakeId};
 use crate::theme;
+use brick_audio::Peaks;
 
 use std::ops::Range;
 

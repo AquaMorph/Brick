@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(super) use crate::audio::EXTENSIONS as AUDIO_EXTENSIONS;
+pub(super) use brick_audio::EXTENSIONS as AUDIO_EXTENSIONS;
 
 /// Video file extensions offered for a reference video (AU4).
 pub(super) const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "mov", "m4v"];

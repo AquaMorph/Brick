@@ -365,8 +365,8 @@ mod tests {
 
     #[test]
     fn a_videos_audio_is_read() {
-        let sound = crate::audio::decode(&test_video("count.mp4")).unwrap();
-        let seconds = sound.frames() as f64 / f64::from(crate::audio::RATE);
+        let sound = brick_audio::decode(&test_video("count.mp4")).unwrap();
+        let seconds = sound.frames() as f64 / f64::from(brick_audio::RATE);
         assert!((0.9..1.1).contains(&seconds), "{seconds}");
         assert!(sound.peaks().between(0.2, 0.8) > 0.1);
     }

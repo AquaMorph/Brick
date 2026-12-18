@@ -15,7 +15,6 @@ use eframe::egui::{
 use crate::animation::{
     BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame, until_next,
 };
-use crate::audio::{self, Mix, Peaks, Player, Segment, Sound};
 use crate::cinematography::{fit, placeholder, spinner};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, panel_frame};
@@ -24,6 +23,7 @@ use crate::keymap::{self, Command, Group};
 use crate::media;
 use crate::project::{Preview as Resolution, Project, ShotId, TakeId};
 use crate::theme;
+use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound};
 
 use super::Action;
 use super::sequence::{Part, Plan, Scope};
@@ -886,7 +886,7 @@ fn draw_waveform(painter: &egui::Painter, strip: &Strip, peaks: &Peaks, fps: u32
             continue;
         }
         let per_frame = (span.right - span.left) / len as f32;
-        let mut x = crate::audio::first_column(span.left, painter.clip_rect().left(), WAVE_COLUMN);
+        let mut x = brick_audio::first_column(span.left, painter.clip_rect().left(), WAVE_COLUMN);
         let right = span.right.min(painter.clip_rect().right());
         while x < right {
             let along = f64::from((x - span.left) / per_frame);

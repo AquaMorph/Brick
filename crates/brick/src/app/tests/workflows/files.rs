@@ -199,7 +199,7 @@ fn save_as_includes_pending_audio_or_reports_the_failed_import() {
         let source = t.project().root().to_owned();
         let dest = t.dir.path().join("Copy");
         let sound = t.dir.path().join("Line.wav");
-        let data = crate::audio::wav(48_000, 1, &[42; 400]);
+        let data = brick_audio::wav(48_000, 1, &[42; 400]);
         if success {
             fs::write(&sound, &data).unwrap();
         }

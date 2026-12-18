@@ -2,12 +2,15 @@
 //! memory, placed in a shot's audio and mixed as it plays, its waveform, and
 //! playing it (AU1-AU12).
 
+#[macro_use]
+extern crate brick_i18n;
+
 mod decode;
 mod output;
 
 /// Bound simultaneous long-file decodes, including imports and export
 /// previews. Even compact stereo PCM can occupy 220 MiB per file (AU2).
-pub(crate) fn workers() -> &'static brick_background::Pool {
+pub fn workers() -> &'static brick_background::Pool {
     static POOL: std::sync::OnceLock<brick_background::Pool> = std::sync::OnceLock::new();
     // Budget the maximum length per worker, even for compressed files
     // whose final size isn't known when they enter the queue.
@@ -19,9 +22,7 @@ pub(crate) fn workers() -> &'static brick_background::Pool {
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(test)]
-pub(crate) use decode::tests::wav;
-pub use decode::{decode, decode_bytes, decode_video};
+pub use decode::{decode, decode_bytes, decode_video, wav};
 pub use output::{Clock, Player, Segment, Unavailable};
 
 /// Audio file extensions offered when adding audio (AU2) or picking a sound

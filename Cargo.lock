@@ -537,6 +537,7 @@ dependencies = [
 name = "brick"
 version = "2026.11.0"
 dependencies = [
+ "brick-audio",
  "brick-avfoundation",
  "brick-background",
  "brick-edsdk",
@@ -547,7 +548,6 @@ dependencies = [
  "brick-script",
  "brick-simulated",
  "brick-v4l2",
- "cpal",
  "directories",
  "eframe",
  "egui_extras",
@@ -558,18 +558,29 @@ dependencies = [
  "muda",
  "openh264",
  "pulldown-cmark",
- "pulseaudio",
  "re_mp4",
  "rfd",
  "rustls-graviola",
  "serde",
  "serde_json",
  "serialport",
- "symphonia",
  "tempfile",
  "toml",
  "ureq",
  "zbus 6.6.0",
+]
+
+[[package]]
+name = "brick-audio"
+version = "2026.11.0"
+dependencies = [
+ "brick-background",
+ "brick-i18n",
+ "cpal",
+ "futures-executor",
+ "pulseaudio",
+ "symphonia",
+ "tempfile",
 ]
 
 [[package]]
