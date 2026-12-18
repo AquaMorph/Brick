@@ -33,13 +33,135 @@ redundant_closure_for_method_calls = "warn"
 semicolon_if_nothing_returned = "warn"
 uninlined_format_args = "warn"
 
-# Decoding and encoding camera images is far too slow for development without
-# optimizing dependencies.
-[profile.dev.package."*"]
+# Decoding and encoding pictures, sound, and video is far too slow for
+# development without optimizing the dependencies that do it. Only those are
+# optimized: optimizing every dependency (the GUI, wgpu, D-Bus, TLS, PDF)
+# made a first build three times as long for no speed anyone notices.
+
+# Pictures: PNG and JPEG files, their compression, and color profiles.
+[profile.dev.package.image]
 opt-level = 2
 
-# The camera backends convert every live view frame pixel by pixel. The
-# "*" above only covers dependencies outside the workspace.
+[profile.dev.package.zune-core]
+opt-level = 2
+
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.zlib-rs]
+opt-level = 2
+
+[profile.dev.package.adler2]
+opt-level = 2
+
+[profile.dev.package.simd-adler32]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.moxcms]
+opt-level = 2
+
+# The worker pools the pixel loops run on.
+[profile.dev.package.rayon-core]
+opt-level = 2
+
+# Vector drawing: the simulated camera's sets, and egui's own drawing.
+[profile.dev.package.vello_cpu]
+opt-level = 2
+
+[profile.dev.package.vello_common]
+opt-level = 2
+
+[profile.dev.package.fearless_simd]
+opt-level = 2
+
+[profile.dev.package.kurbo]
+opt-level = 2
+
+[profile.dev.package.peniko]
+opt-level = 2
+
+# Text and the shapes of the first frame: reading, shaping, and drawing the
+# fonts and tessellating, which unoptimized take the program's part of
+# launching past half of 100 ms (R14).
+[profile.dev.package.read-fonts]
+opt-level = 2
+
+[profile.dev.package.skrifa]
+opt-level = 2
+
+[profile.dev.package.harfrust]
+opt-level = 2
+
+[profile.dev.package.epaint]
+opt-level = 2
+
+[profile.dev.package.emath]
+opt-level = 2
+
+[profile.dev.package.ecolor]
+opt-level = 2
+
+# Sound files and the audio of a reference video (AU2, AU4).
+[profile.dev.package.symphonia-core]
+opt-level = 2
+
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 2
+
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 2
+
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 2
+
+[profile.dev.package.symphonia-codec-adpcm]
+opt-level = 2
+
+[profile.dev.package.symphonia-codec-alac]
+opt-level = 2
+
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 2
+
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 2
+
+[profile.dev.package.symphonia-format-caf]
+opt-level = 2
+
+[profile.dev.package.symphonia-format-isomp4]
+opt-level = 2
+
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 2
+
+[profile.dev.package.symphonia-format-riff]
+opt-level = 2
+
+# The reference video's H.264 pictures (AU4), built from C source with the
+# same optimization.
+[profile.dev.package.openh264]
+opt-level = 2
+
+[profile.dev.package.openh264-sys2]
+opt-level = 2
+
+# The camera backends convert every live view frame pixel by pixel.
 [profile.dev.package.brick-v4l2]
 opt-level = 2
 

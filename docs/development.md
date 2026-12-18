@@ -53,7 +53,7 @@ Starts with the last opened project, or the project picker on first launch or wh
 cargo run --package brick -- ~/stop-motion/test-project
 ```
 
-Debug builds optimize dependencies (see `[profile.dev.package."*"]` in `Cargo.toml`) because decoding camera images is far too slow otherwise, so the first build takes a while.
+Debug builds optimize the dependencies that decode and encode pictures, sound, and video (see `[profile.dev.package]` in `Cargo.toml`) because they are far too slow otherwise. The rest are left unoptimized so the first build stays short; a dependency added for pixel or sample work goes on that list too.
 
 ### Without a Camera
 
