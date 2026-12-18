@@ -6,7 +6,7 @@ weight: 2
 
 ## The project picker
 
-The project picker opens on Brick's title card, with actions to make a **New Project…** and to **Open Project…**, and a list of your recent projects, most recent first. Click one to open it. A project that's no longer on disk is marked missing.
+The project picker opens on Brick's title card, with actions to make a **New Project…** and to **Open Project…**, and a list of your recent projects, most recent first. Click one to open it. A project that's no longer on disk is marked missing. To take a project off the list, point at it and click the **×** at its right, or right-click it and choose **Remove from recent projects**. The project itself isn't touched. The right-click menu can also open the project's folder in your file manager.
 
 {{< screenshot name="project-picker" alt="The project picker: Brick's title card above New Project and Open Project, and the recent projects" >}}
 

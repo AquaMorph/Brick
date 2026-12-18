@@ -988,6 +988,21 @@ impl Settings {
         self.save()
     }
 
+    /// Forgets the recent project in `path`, leaving the project itself
+    /// untouched (P2). When it was the one the next launch would reopen,
+    /// that launch shows the project picker instead of reopening the one
+    /// after it, which was not the last opened (R9).
+    pub fn remove_recent(&mut self, path: &Path) -> project::Result<()> {
+        let Some(index) = self.file.recent.iter().position(|r| r.path == path) else {
+            return Ok(());
+        };
+        self.file.recent.remove(index);
+        if index == 0 {
+            self.file.project_closed = true;
+        }
+        self.save()
+    }
+
     /// Forgets every recent project. Project data is not touched (F5).
     pub fn clear_recent(&mut self) -> project::Result<()> {
         self.file.recent.clear();
@@ -1051,6 +1066,33 @@ mod tests {
         settings.clear_recent().unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.recent().is_empty());
+    }
+
+    #[test]
+    fn a_removed_recent_project_is_forgotten_and_not_reopened_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+        settings.add_recent(Path::new("/b"), "B").unwrap();
+
+        settings.remove_recent(Path::new("/a")).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        let names: Vec<_> = reloaded.recent().iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["B"]);
+        // Removing one further down leaves the last project to reopen.
+        assert!(!reloaded.project_closed());
+
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+        settings.remove_recent(Path::new("/a")).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.recent().len(), 1);
+        // B was not the last opened, so it is not reopened in A's place.
+        assert!(reloaded.project_closed());
+
+        // A project not listed changes nothing.
+        settings.remove_recent(Path::new("/c")).unwrap();
+        assert_eq!(settings.recent().len(), 1);
     }
 
     #[test]

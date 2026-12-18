@@ -98,6 +98,21 @@ impl BrickApp {
                 self.open_picker = Some(file_dialog::pick_folder(ctx, picker));
             }
             FileAction::OpenRecent(path) => self.open_project(&path),
+            FileAction::OpenRecentFolder(path) => {
+                if let Err(e) = help::open_external(&path.to_string_lossy()) {
+                    self.errors.push(t!(
+                        "error-open-project-folder",
+                        path = path.display().to_string(),
+                        error = e.to_string()
+                    ));
+                }
+            }
+            FileAction::RemoveRecent(path) => {
+                if let Err(e) = self.settings.remove_recent(&path) {
+                    self.errors
+                        .push(t!("error-save-recent", error = e.to_string()));
+                }
+            }
             FileAction::ClearRecent => {
                 if let Err(e) = self.settings.clear_recent() {
                     self.errors

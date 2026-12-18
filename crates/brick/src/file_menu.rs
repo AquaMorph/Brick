@@ -24,6 +24,11 @@ pub enum FileAction {
     New,
     Open,
     OpenRecent(PathBuf),
+    /// Opens a recent project's folder in the file manager, from the project
+    /// picker (P2).
+    OpenRecentFolder(PathBuf),
+    /// Forgets one recent project, from the project picker (P2).
+    RemoveRecent(PathBuf),
     ClearRecent,
     SaveAs,
     /// File > Project Settings (F20).
