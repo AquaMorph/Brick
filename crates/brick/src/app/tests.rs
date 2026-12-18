@@ -350,7 +350,7 @@ const RAW: &str = "raw";
 /// The RAW file [`Raw`] saves: a CR3 file holding a full size JPEG, as a
 /// Canon RAW file does.
 fn raw_file() -> Vec<u8> {
-    crate::raw::cr3(&gray_jpeg(96, 64), b"sensor data")
+    brick_camera::raw::cr3(&gray_jpeg(96, 64), b"sensor data")
 }
 
 /// A camera that saves a RAW file with a smaller JPEG beside it, as a Canon

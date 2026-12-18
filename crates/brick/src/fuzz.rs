@@ -13,8 +13,8 @@ use crate::project::Project;
 /// Reads `data` as a Canon RAW file, for its JPEG and its stabilizer
 /// setting (EX10, C16), and as a JPEG, for the stabilizer setting.
 pub fn raw(data: &[u8]) {
-    let _ = crate::raw::embedded_jpeg(data);
-    let _ = crate::raw::stabilizer(data);
+    let _ = brick_camera::raw::embedded_jpeg(data);
+    let _ = brick_camera::raw::stabilizer(data);
 }
 
 /// Reads `data` as the body of a reference video's cache file (P9).

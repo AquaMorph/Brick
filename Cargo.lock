@@ -540,14 +540,14 @@ dependencies = [
  "brick-audio",
  "brick-avfoundation",
  "brick-background",
+ "brick-camera",
+ "brick-camera-backends",
  "brick-edsdk",
  "brick-folder-icon",
  "brick-i18n",
  "brick-image",
  "brick-mediafoundation",
  "brick-script",
- "brick-simulated",
- "brick-v4l2",
  "directories",
  "eframe",
  "egui_extras",
@@ -603,6 +603,33 @@ name = "brick-background"
 version = "2026.11.0"
 dependencies = [
  "brick-i18n",
+]
+
+[[package]]
+name = "brick-camera"
+version = "2026.11.0"
+dependencies = [
+ "brick-background",
+ "brick-i18n",
+ "brick-image",
+ "image",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "brick-camera-backends"
+version = "2026.11.0"
+dependencies = [
+ "brick-avfoundation",
+ "brick-camera",
+ "brick-edsdk",
+ "brick-i18n",
+ "brick-image",
+ "brick-mediafoundation",
+ "brick-simulated",
+ "brick-v4l2",
+ "image",
 ]
 
 [[package]]

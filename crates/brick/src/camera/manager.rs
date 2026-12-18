@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use super::worker::{Command, Event, Waker, Worker};
 use super::{
     Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, Frame, Orientation, Setting,
 };
+use brick_camera::worker::{Command, Event, Waker, Worker};
 
 /// How often the connected cameras are listed.
 const DETECT_INTERVAL: Duration = Duration::from_secs(2);

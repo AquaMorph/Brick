@@ -38,7 +38,6 @@ mod picker;
 mod project;
 mod project_dialog;
 mod project_settings;
-mod raw;
 mod reference;
 mod scopes;
 mod script;

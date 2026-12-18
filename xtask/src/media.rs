@@ -103,7 +103,7 @@ fn media_is_allowed_only_where_it_is_used() {
         "website/assets/icons/camera.svg",
         "docs/branding/buddy.svg",
         "crates/brick/linux/com.aquamorph.brick.svg",
-        "crates/brick/testdata/progressive.jpg",
+        "crates/brick-camera/testdata/progressive.jpg",
         "crates/brick-image/testdata/frame.png",
         "crates/brick/fuzz/seeds/raw/frame.jpg",
     ] {

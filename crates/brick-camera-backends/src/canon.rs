@@ -368,7 +368,7 @@ impl Camera for Dslr {
         // C16: Canon records the stabilizer with the picture.
         self.stabilizer = files
             .iter()
-            .find_map(|file| crate::raw::stabilizer(&file.data));
+            .find_map(|file| brick_camera::raw::stabilizer(&file.data));
         split_capture(files)
     }
 
@@ -952,8 +952,8 @@ pub(super) const ISOS: [(u32, &str); 38] = [
 
 #[cfg(test)]
 mod tests {
-    use super::super::exposure;
     use super::*;
+    use brick_camera::exposure;
 
     #[test]
     fn sdk_errors_explain_themselves() {
@@ -1128,7 +1128,7 @@ mod tests {
             data,
         };
         let preview = jpeg_file(32, 24);
-        let raw = crate::raw::cr3(&jpeg_file(64, 48), b"sensor");
+        let raw = brick_camera::raw::cr3(&jpeg_file(64, 48), b"sensor");
         let capture = split_capture(vec![
             file("IMG_0001.CR3", raw.clone()),
             file("IMG_0001.JPG", preview.clone()),

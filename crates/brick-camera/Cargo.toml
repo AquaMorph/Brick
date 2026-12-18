@@ -1,0 +1,24 @@
+[package]
+name = "brick-camera"
+description = "What every camera Brick shoots with has in common"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Captures have the cores first (R15).
+brick-background = { path = "../brick-background" }
+brick-i18n = { path = "../brick-i18n" }
+# Captures shrunk, encoded, and averaged in under 100 ms (R15).
+brick-image = { path = "../brick-image" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+toml = "1.2.3"
+
+[lints]
+workspace = true

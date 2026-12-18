@@ -25,7 +25,7 @@ fn capture(shade: u8, raw: bool) -> Capture {
         full: if raw {
             Original {
                 extension: "cr3".to_owned(),
-                data: crate::raw::cr3(&full, &[shade; 16]),
+                data: brick_camera::raw::cr3(&full, &[shade; 16]),
             }
         } else {
             Original {
@@ -570,7 +570,7 @@ fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
             full: if raw {
                 Original {
                     extension: "cr3".to_owned(),
-                    data: crate::raw::cr3(&stored, &[1; 16]),
+                    data: brick_camera::raw::cr3(&stored, &[1; 16]),
                 }
             } else {
                 Original {
