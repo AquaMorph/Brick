@@ -153,6 +153,14 @@ opt-level = 2
 [profile.dev.package.symphonia-format-riff]
 opt-level = 2
 
+# Audio playback (AU8). Unoptimized, the PulseAudio client sends the sound
+# server about three quarters of what plays, so the sound breaks up.
+[profile.dev.package.pulseaudio]
+opt-level = 2
+
+[profile.dev.package.cpal]
+opt-level = 2
+
 # The reference video's H.264 pictures (AU4), built from C source with the
 # same optimization.
 [profile.dev.package.openh264]
