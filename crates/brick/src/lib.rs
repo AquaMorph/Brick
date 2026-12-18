@@ -2,7 +2,7 @@
 //! which `main.rs` runs, so its fuzz targets can reach its code (B12).
 
 #[macro_use]
-mod i18n;
+extern crate brick_i18n;
 
 mod about;
 mod animation;

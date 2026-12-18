@@ -13,7 +13,7 @@ const SELF: &str = "xtask/src/spelling.rs";
 /// follow their own language (L2), and third party files kept as written.
 fn exempt(path: &str) -> bool {
     path == SELF
-        || (path.starts_with("crates/brick/locales/") && path.ends_with(".ftl"))
+        || (path.starts_with("crates/brick-i18n/locales/") && path.ends_with(".ftl"))
         || path.starts_with("crates/brick/fonts/")
         || path.starts_with("website/static/fonts/")
         || path == "crates/brick/third_party_licenses.tsv"

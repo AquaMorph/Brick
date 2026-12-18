@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/brick", "crates/brick-avfoundation", "crates/brick-edsdk", "crates/brick-folder-icon", "crates/brick-image", "crates/brick-mediafoundation", "crates/brick-script", "crates/brick-simulated", "crates/brick-v4l2", "xtask"]
+members = ["crates/brick", "crates/brick-avfoundation", "crates/brick-edsdk", "crates/brick-folder-icon", "crates/brick-i18n", "crates/brick-image", "crates/brick-mediafoundation", "crates/brick-script", "crates/brick-simulated", "crates/brick-v4l2", "xtask"]
 
 [workspace.package]
 version = "2026.11.0"

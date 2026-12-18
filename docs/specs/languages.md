@@ -2,7 +2,7 @@
 
 - **L1** — Every piece of text the program shows, including menus, buttons, labels, tooltips, dialogs, the status bar, and error messages (U5), is looked up by key from a translation file. No user visible text is written in the code.
 
-- **L2** — Translation files use Project Fluent (`.ftl`), one per language, in `crates/brick/locales/` named by the language tag (for example `en-US.ftl`). They are built into the program, so it needs no files beside it.
+- **L2** — Translation files use Project Fluent (`.ftl`), one per language, in `crates/brick-i18n/locales/` named by the language tag (for example `en-US.ftl`). They are built into the program, so it needs no files beside it.
 
 - **L3** — English (`en-US`) is the only translation for now and is the reference: it has every key. Adding a language takes only a new translation file and one line listing it in the program. Tests check that every key the program uses is in the English file and that every translation file is valid.
 
