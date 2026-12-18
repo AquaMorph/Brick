@@ -204,6 +204,11 @@ struct SettingsFile {
     /// (F26). A longer delay than allowed gives the longest.
     #[serde(default)]
     capture_delay: u8,
+    /// The minutes of frames left on the project's disk below which the
+    /// status bar shows the room left (P18, F42). More than allowed gives
+    /// the most.
+    #[serde(default = "default_low_disk_minutes")]
+    low_disk_minutes: u8,
     /// The frames a webcam averages for each capture in a shot that has not
     /// saved its own (C11, F27). A number not offered gives one.
     #[serde(default = "default_frame_averaging")]
@@ -284,6 +289,7 @@ impl Default for SettingsFile {
             reopen_last_project: default_reopen_last_project(),
             remember_window: default_remember_window(),
             capture_delay: 0,
+            low_disk_minutes: default_low_disk_minutes(),
             frame_averaging: default_frame_averaging(),
             camera_screen: false,
             black_while_capturing: default_black_while_capturing(),
@@ -329,6 +335,13 @@ fn default_frame_rate() -> u32 {
 fn default_frame_averaging() -> u16 {
     1
 }
+
+fn default_low_disk_minutes() -> u8 {
+    5
+}
+
+/// The most minutes of frames the low disk warning can be set to (F42).
+pub const MAX_LOW_DISK_MINUTES: u8 = 60;
 
 fn default_keep_awake() -> bool {
     true
@@ -873,6 +886,21 @@ impl Settings {
             return Ok(());
         }
         self.file.capture_delay = seconds;
+        self.save()
+    }
+
+    /// The minutes of frames left below which the room on the project's
+    /// disk is shown (P18, F42). 0 shows it only once the disk is almost
+    /// full.
+    pub fn low_disk_minutes(&self) -> u8 {
+        self.file.low_disk_minutes.min(MAX_LOW_DISK_MINUTES)
+    }
+
+    pub fn set_low_disk_minutes(&mut self, minutes: u8) -> project::Result<()> {
+        if self.file.low_disk_minutes == minutes {
+            return Ok(());
+        }
+        self.file.low_disk_minutes = minutes;
         self.save()
     }
 
@@ -1645,6 +1673,23 @@ mod tests {
         std::fs::write(&path, "theme = \"light\"\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.remember_window());
+    }
+
+    #[test]
+    fn low_disk_minutes_are_remembered_and_kept_in_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.low_disk_minutes(), 5);
+
+        settings.set_low_disk_minutes(0).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.low_disk_minutes(), 0);
+
+        std::fs::write(&path, "low_disk_minutes = 200\n").unwrap();
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.low_disk_minutes(), MAX_LOW_DISK_MINUTES);
     }
 
     #[test]

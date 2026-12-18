@@ -26,6 +26,7 @@ weight: 12
 | Setting | What it does |
 |---|---|
 | Capture delay | 0 to 60 seconds of countdown before each capture, so hands and shadows can leave the set. Capturing again stops the countdown. |
+| Low disk warning | When fewer than this many minutes of frames fit on the project's disk, the status bar shows how many are left, in red. 5 minutes by default; 0 turns it off, though Brick still tells you when the disk is almost full. |
 | Black while capturing | On by default, so the screen doesn't light the set while a picture is taken. |
 | Frames averaged | The webcam averaging new shots start with. |
 | DSLR screen | Whether a DSLR shows live view on its own screen too. Off by default. |
