@@ -45,18 +45,14 @@ const HEADER_WIDTH: f32 = 180.0;
 /// The frames a key can be put on.
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
-/// The MOCO tab's layout and the controller's port, saved with the
-/// application settings (P11, MC3, MC9).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The MOCO tab's layout, saved with the application settings (P11, MC3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Remembered {
     /// The width of the details, within [`DETAILS_WIDTHS`].
     pub details_width: u16,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
     pub side: SidePanel,
-    /// The serial port of the Brick MOCO controller, or `None` for none
-    /// (MC9).
-    pub controller: Option<String>,
 }
 
 impl Default for Remembered {
@@ -64,7 +60,6 @@ impl Default for Remembered {
         Self {
             details_width: 320,
             side: SidePanel::None,
-            controller: None,
         }
     }
 }
@@ -186,10 +181,8 @@ pub struct MocoTab {
     removing: Option<u32>,
     /// An axis's name as it is typed, until typing ends.
     naming: Option<(u32, String)>,
-    /// The serial ports found while the Controller menu is open (MC9).
-    ports: Option<Vec<brick_moco::SerialPort>>,
-    /// The controller's port picked, or none, to be saved (MC9).
-    picked_port: Option<Option<String>>,
+    /// The Controllers dialog, while it is open (MC9, MC11).
+    controllers: Option<controller::Dialog>,
     /// Whether a move that failed may be sent again, as the user asked
     /// for one (MC9).
     retry_rig: bool,
@@ -213,8 +206,7 @@ impl Default for MocoTab {
             move_rig: false,
             removing: None,
             naming: None,
-            ports: None,
-            picked_port: None,
+            controllers: None,
             retry_rig: false,
         }
     }
@@ -460,8 +452,17 @@ impl MocoTab {
         // The rig goes to the playhead's frame when asked, and a preview
         // takes its next frame once the rig is in position there (MC5,
         // MC6).
-        if let Some(port) = self.picked_port.take() {
-            remembered.controller = port;
+        if let Some(dialog) = &mut self.controllers {
+            match dialog.show(ui.ctx(), rig) {
+                Some(controller::DialogAction::Close) => self.controllers = None,
+                // The project's motors stay on the controller renamed.
+                Some(controller::DialogAction::Renamed { from, to }) => {
+                    if let Err(e) = project.rename_controller(&from, &to) {
+                        errors.push(t!("error-save-axis", error = e.to_string()));
+                    }
+                }
+                None => {}
+            }
         }
         if std::mem::take(&mut self.retry_rig) {
             rig.retry();
@@ -495,7 +496,8 @@ impl MocoTab {
         }
         // The controller's positions and connection show as they change.
         if rig.frame().is_some() && !rig.settled(cameras)
-            || rig.snapshot().is_some_and(|s| {
+            || rig.controllers().all().any(|c| {
+                let s = c.snapshot();
                 s.link != brick_moco::Link::Connected
                     || s.motion != brick_moco::protocol::Motion::Idle
             })
@@ -964,7 +966,7 @@ impl MocoTab {
                 changes.push(Change::Remove { axis, frame });
             }
             ui.add_space(12.0);
-            self.controller_menu(ui, movers.rig);
+            self.controllers_button(ui, movers.rig);
             self.timeline.zoom_controls(ui, span.end());
         });
     }

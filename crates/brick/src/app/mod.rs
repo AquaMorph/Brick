@@ -626,8 +626,20 @@ impl eframe::App for BrickApp {
         self.drive_lights();
         // The MOCO rig follows the Animation tab's capture point, and a
         // capture waits for it (MC8).
-        self.rig
-            .configure(self.settings.moco().controller.as_deref());
+        // Controllers are looked for while the project has motors or the
+        // MOCO tab shows, on every USB serial port but the DMX
+        // interface's (MC9).
+        let looking = self.tab == Tab::Moco
+            || self.project.as_ref().is_some_and(|project| {
+                project
+                    .axes()
+                    .iter()
+                    .any(|axis| axis.kind == brick_project::AxisKind::Motor)
+            });
+        let dmx = &self.settings.lighting().dmx;
+        let skip = (dmx.protocol == brick_lighting::dmx::Protocol::UsbPro && !dmx.port.is_empty())
+            .then_some(dmx.port.as_str());
+        self.rig.scan(looking, skip);
         self.drive_moco();
         self.release_capture();
         for error in self.lights.errors().into_iter().chain(self.rig.errors()) {

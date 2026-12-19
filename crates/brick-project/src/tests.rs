@@ -2173,6 +2173,40 @@ fn moco_keys_are_the_shots_and_go_with_their_axes() {
     assert_ne!(again, focus);
 }
 
+/// A motor is an axis of a named controller; motors of two controllers may
+/// share a number, and renaming a controller takes its motors with it
+/// (MC10, MC11).
+#[test]
+fn motors_go_with_their_controllers_name() {
+    let (_dir, mut project) = new_project();
+    let motor = |controller: &str, axis| Axis {
+        motor: Some(Motor::new(controller, axis)),
+        ..Axis::new(AxisKind::Motor, "Motor".into())
+    };
+    let slider = project.add_axis(motor("slider", 1)).unwrap();
+    let pan = project.add_axis(motor("pan", 1)).unwrap();
+    assert!(project.add_axis(motor("pan", 1)).is_err());
+    // Two motors cannot become one.
+    assert!(project.rename_controller("pan", "slider").is_err());
+    assert_eq!(
+        project
+            .axis(pan)
+            .unwrap()
+            .motor
+            .as_ref()
+            .unwrap()
+            .controller,
+        "pan"
+    );
+    project.rename_controller("slider", "dolly").unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    let controller = |id| reopened.axis(id).unwrap().motor.clone().unwrap().controller;
+    assert_eq!(controller(slider), "dolly");
+    assert_eq!(controller(pan), "pan");
+}
+
 #[test]
 fn keys_of_lights_the_project_lacks_are_left_out() {
     let (_dir, mut project) = new_project();

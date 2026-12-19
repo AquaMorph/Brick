@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use crate::camera::{Cameras, Setting};
-use brick_moco::{Controller, Link, MoveState, Snapshot};
-use brick_project::{Axis, AxisKind, ShotMoco};
+use brick_moco::{Controller, Controllers, Link, MoveState, Snapshot};
+use brick_project::{Axis, AxisKind, Motor, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
 /// percent (MC2). Choices named as percentages, as a webcam's are (CT1),
@@ -74,7 +74,7 @@ struct Target {
     settle: Duration,
 }
 
-/// Where the rig last sent its motors, all in one move of the controller
+/// Where the rig last sent one controller's motors, all in one move of it
 /// (MC10).
 #[derive(Debug, Clone, PartialEq)]
 struct Motors {
@@ -113,54 +113,71 @@ pub enum Status {
 }
 
 /// The rig as the program last sent it (MC5, MC8), and the Brick MOCO
-/// controller its motors are on (MC9).
+/// controllers its motors are on, known by their names (MC9).
 #[derive(Default)]
 pub struct Rig {
     /// Each focus axis's last position, by id.
     targets: BTreeMap<u32, Target>,
-    /// Where the motors were last sent.
-    motors: Option<Motors>,
+    /// Where each controller's motors were last sent, by its name.
+    motors: BTreeMap<String, Motors>,
     /// The frame the rig was last sent to, one based.
     frame: Option<u32>,
-    controller: Option<Controller>,
+    controllers: Controllers,
 }
 
 impl Rig {
-    /// Talks to the controller on the serial port `port`, or none, as the
-    /// MOCO tab picks it (MC9).
-    pub fn configure(&mut self, port: Option<&str>) {
-        if self.controller.as_ref().map(Controller::port) == port {
-            return;
-        }
-        self.controller = port.map(Controller::open);
-        self.motors = None;
+    /// Looks through the USB serial ports for controllers while `looking`,
+    /// passing over `skip`, the DMX interface's port; when not looking,
+    /// every controller is let go (MC9).
+    pub fn scan(&mut self, looking: bool, skip: Option<&str>) {
+        self.controllers.scan(looking, skip);
     }
 
-    /// A rig whose motors are on `controller`, as a test's simulated one.
+    /// A rig with `controller`, as a test's simulated one.
     #[cfg(test)]
     pub fn with_controller(controller: Controller) -> Rig {
-        Rig {
-            controller: Some(controller),
-            ..Rig::default()
+        let mut rig = Rig::default();
+        rig.controllers.adopt(controller);
+        rig
+    }
+
+    /// Every controller found.
+    pub fn controllers(&self) -> &Controllers {
+        &self.controllers
+    }
+
+    pub fn controllers_mut(&mut self) -> &mut Controllers {
+        &mut self.controllers
+    }
+
+    /// The connected controller named `name`, or why there is none to
+    /// drive: no name is picked, none is connected by that name, or more
+    /// than one is (MC9).
+    pub fn controller(&self, name: &str) -> Result<&Controller, String> {
+        if name.is_empty() {
+            return Err(t!("moco-error-no-controller"));
+        }
+        match self.controllers.count_named(name) {
+            0 => Err(t!("moco-error-controller-missing", name = name)),
+            1 => self
+                .controllers
+                .named(name)
+                .ok_or_else(|| t!("moco-error-controller-missing", name = name)),
+            _ => Err(t!("moco-error-controller-twice", name = name)),
         }
     }
 
-    /// The controller the motors are on, if one is picked.
-    pub fn controller(&self) -> Option<&Controller> {
-        self.controller.as_ref()
+    /// What is known now of the controller `motor` is on, if it is
+    /// connected.
+    pub fn snapshot(&self, motor: &Motor) -> Option<Snapshot> {
+        self.controller(&motor.controller)
+            .ok()
+            .map(Controller::snapshot)
     }
 
-    /// What is known of the controller now, if one is picked.
-    pub fn snapshot(&self) -> Option<Snapshot> {
-        self.controller.as_ref().map(Controller::snapshot)
-    }
-
-    /// Errors from the controller not taken yet.
+    /// Errors from the controllers not taken yet.
     pub fn errors(&self) -> Vec<String> {
-        self.controller
-            .as_ref()
-            .map(Controller::errors)
-            .unwrap_or_default()
+        self.controllers.errors()
     }
 
     /// Whether the rig can move `axis` now: a camera that sets its focus,
@@ -168,12 +185,14 @@ impl Rig {
     pub fn reachable(&self, axis: &Axis, cameras: &Cameras) -> bool {
         match axis.kind {
             AxisKind::Focus => focus_choices(cameras).is_some(),
-            AxisKind::Motor => self.snapshot().is_some_and(|snapshot| {
-                snapshot.link == Link::Connected
-                    && axis
-                        .motor
-                        .and_then(|motor| snapshot.axes.get(&motor.axis))
-                        .is_some_and(|config| config.ready)
+            AxisKind::Motor => axis.motor.as_ref().is_some_and(|motor| {
+                self.snapshot(motor).is_some_and(|snapshot| {
+                    snapshot.link == Link::Connected
+                        && snapshot
+                            .axes
+                            .get(&motor.axis)
+                            .is_some_and(|config| config.ready)
+                })
             }),
         }
     }
@@ -186,33 +205,38 @@ impl Rig {
                 choice_focus(choices, cameras.settings().get(Setting::Focus)?)
             }
             AxisKind::Motor => {
-                let snapshot = self.snapshot()?;
-                let at = snapshot.positions.get(&axis.motor?.axis)?;
+                let motor = axis.motor.as_ref()?;
+                let at = *self.snapshot(motor)?.positions.get(&motor.axis)?;
                 // Within a float's whole steps (MC10).
-                Some(*at as f32)
+                Some(at as f32)
             }
         }
     }
 
-    /// Lets a move that failed be sent again, as when the user asks for one
+    /// Lets moves that failed be sent again, as when the user asks for one
     /// (MC9).
     pub fn retry(&mut self) {
-        if self
-            .motors
-            .as_ref()
-            .is_some_and(|m| matches!(m.sent, Sent::Failed(_)))
-        {
-            self.motors = None;
-        }
+        self.motors
+            .retain(|_, motors| !matches!(motors.sent, Sent::Failed(_)));
     }
 
-    /// Why the rig cannot get where it was last sent, if it cannot: the
+    /// Why the rig cannot get where it was last sent, if it cannot: a
     /// controller is not connected, or refused or stopped the move (MC9).
     pub fn blocked(&self) -> Option<String> {
-        match &self.motors.as_ref()?.sent {
-            Sent::Unreachable => Some(t!("moco-error-not-connected")),
+        self.motors
+            .iter()
+            .find_map(|(name, motors)| self.why_blocked(name, motors))
+    }
+
+    /// Why one controller's motors cannot get where they were sent.
+    fn why_blocked(&self, name: &str, motors: &Motors) -> Option<String> {
+        match &motors.sent {
+            Sent::Unreachable => Some(match self.controller(name) {
+                Ok(_) => t!("moco-error-not-connected"),
+                Err(why) => why,
+            }),
             Sent::Failed(why) => Some(why.clone()),
-            Sent::Move(id) => match self.controller.as_ref()?.move_state(*id)? {
+            Sent::Move(id) => match self.controller(name).ok()?.move_state(*id)? {
                 MoveState::Failed(why) => Some(why),
                 _ => None,
             },
@@ -220,14 +244,10 @@ impl Rig {
         }
     }
 
-    /// Sends the motors to `targets` in one move, unless they are there or
-    /// on their way already (MC10).
-    fn move_motors(&mut self, targets: BTreeMap<u8, i64>, settle: Duration) {
-        if targets.is_empty() {
-            self.motors = None;
-            return;
-        }
-        let snapshot = self.snapshot();
+    /// Sends the motors of the controller named `name` to `targets` in one
+    /// move, unless they are there or on their way already (MC10).
+    fn move_motors(&mut self, name: &str, targets: BTreeMap<u8, i64>, settle: Duration) {
+        let snapshot = self.controller(name).ok().map(Controller::snapshot);
         let connected = snapshot.as_ref().is_some_and(|s| s.link == Link::Connected);
         let there = connected
             && snapshot.as_ref().is_some_and(|s| {
@@ -235,41 +255,54 @@ impl Rig {
                     .iter()
                     .all(|(axis, at)| s.positions.get(axis) == Some(at))
             });
-        if let Some(motors) = &mut self.motors
-            && motors.targets == targets
+        let state = |motors: &Motors| match motors.sent {
+            Sent::Move(id) => self.controller(name).ok().and_then(|c| c.move_state(id)),
+            _ => None,
+        };
+        // Kept as it is, with what it found out since, or sent again.
+        let keep = self
+            .motors
+            .get(name)
+            .filter(|motors| motors.targets == targets)
+            .and_then(|motors| match &motors.sent {
+                // Still going, or there and not moved since.
+                Sent::Move(_) => match state(motors) {
+                    Some(MoveState::Waiting | MoveState::Running { .. }) => Some(None),
+                    Some(MoveState::Done(_)) => there.then_some(None),
+                    Some(MoveState::Failed(why)) => Some(Some(Sent::Failed(why))),
+                    None => None,
+                },
+                Sent::There => there.then_some(None),
+                Sent::Failed(_) => Some(None),
+                Sent::Unreachable => (!connected).then_some(None),
+            });
+        if let Some(found) = keep
+            && let Some(motors) = self.motors.get_mut(name)
         {
             motors.settle = settle;
-            let keep = match &motors.sent {
-                // Still going, or there and not moved since.
-                Sent::Move(id) => match self.controller.as_ref().and_then(|c| c.move_state(*id)) {
-                    Some(MoveState::Waiting | MoveState::Running { .. }) => true,
-                    Some(MoveState::Done(_)) => there,
-                    Some(MoveState::Failed(why)) => {
-                        motors.sent = Sent::Failed(why);
-                        true
-                    }
-                    None => false,
-                },
-                Sent::There => there,
-                Sent::Failed(_) => true,
-                Sent::Unreachable => !connected,
-            };
-            if keep {
-                return;
+            if let Some(sent) = found {
+                motors.sent = sent;
             }
+            return;
         }
         let sent = if there {
             Sent::There
-        } else if let Some(controller) = self.controller.as_mut().filter(|_| connected) {
+        } else if let Some(controller) = connected
+            .then(|| self.controllers.named_mut(name))
+            .flatten()
+        {
             Sent::Move(controller.move_to(targets.clone()))
         } else {
             Sent::Unreachable
         };
-        self.motors = Some(Motors {
-            targets,
-            settle,
-            sent,
-        });
+        self.motors.insert(
+            name.to_owned(),
+            Motors {
+                targets,
+                settle,
+                sent,
+            },
+        );
     }
 
     /// Sends every axis of `axes` that `moco` keys and the camera can move
@@ -279,8 +312,8 @@ impl Rig {
         self.frame = Some(frame);
         self.targets
             .retain(|id, _| axes.iter().any(|a| a.id == *id));
-        let mut motors = BTreeMap::new();
-        let mut motors_settle = Duration::ZERO;
+        // Each controller's motors, and how long its slowest settles.
+        let mut motors: BTreeMap<String, (BTreeMap<u8, i64>, Duration)> = BTreeMap::new();
         for axis in axes {
             let Some(value) = moco.value(axis.id, frame) else {
                 self.targets.remove(&axis.id);
@@ -289,10 +322,12 @@ impl Rig {
             let settle = Duration::from_secs_f32(axis.settle.max(0.0));
             match axis.kind {
                 AxisKind::Motor => {
-                    if let Some(motor) = axis.motor {
+                    if let Some(motor) = &axis.motor {
+                        let (targets, slowest) =
+                            motors.entry(motor.controller.clone()).or_default();
                         // Keys are whole steps within a float's (MC10).
-                        motors.insert(motor.axis, axis.clamp(value) as i64);
-                        motors_settle = motors_settle.max(settle);
+                        targets.insert(motor.axis, axis.clamp(value) as i64);
+                        *slowest = (*slowest).max(settle);
                     }
                 }
                 AxisKind::Focus => {
@@ -334,7 +369,11 @@ impl Rig {
                 }
             }
         }
-        self.move_motors(motors, motors_settle);
+        // Controllers no longer keyed are left where they are.
+        self.motors.retain(|name, _| motors.contains_key(name));
+        for (name, (targets, settle)) in motors {
+            self.move_motors(&name, targets, settle);
+        }
     }
 
     /// The frame the rig was last sent to, one based.
@@ -376,12 +415,12 @@ impl Rig {
                 total = total.max(target.settle);
             }
         }
-        if let Some(motors) = &self.motors {
-            if self.blocked().is_some() {
-                return Status::Blocked;
-            }
+        if self.blocked().is_some() {
+            return Status::Blocked;
+        }
+        for (name, motors) in &self.motors {
             if let Sent::Move(id) = motors.sent {
-                let state = self.controller.as_ref().and_then(|c| c.move_state(id));
+                let state = self.controller(name).ok().and_then(|c| c.move_state(id));
                 let now = Instant::now();
                 let (motor_left, motor_total) = match state {
                     // Not under way yet: about its time to settle.
@@ -413,7 +452,7 @@ impl Rig {
     /// motors are found where they are when next sent.
     pub fn forget(&mut self) {
         self.targets.clear();
-        self.motors = None;
+        self.motors.clear();
         self.frame = None;
     }
 }
@@ -454,10 +493,13 @@ mod tests {
         assert!(rig.settled(&cameras));
     }
 
+    /// The name the simulated controller is given.
+    const SIMULATOR: &str = "sim";
+
     fn motor(id: u32, number: u8) -> Axis {
         Axis {
             id,
-            motor: Some(brick_project::Motor::new(number)),
+            motor: Some(Motor::new(SIMULATOR, number)),
             ..Axis::new(AxisKind::Motor, "Slider".into())
         }
     }
@@ -498,7 +540,21 @@ mod tests {
         let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
         let mut rig = Rig::with_controller(controller);
         wait(&rig, &cameras, "the controller", |r| {
-            r.controller().is_some_and(Controller::connected)
+            r.controllers().all().all(Controller::connected)
+        });
+        // Unnamed, its motors cannot be told from another's.
+        let axes = [motor(1, 2)];
+        assert!(!rig.reachable(&axes[0], &cameras));
+        let port = rig.controllers().all().next().unwrap().port().to_owned();
+        let setup = rig
+            .controllers_mut()
+            .on_port_mut(&port)
+            .unwrap()
+            .setup(vec![format!("config name={SIMULATOR}")]);
+        wait(&rig, &cameras, "the name", |r| {
+            r.controller(SIMULATOR).is_ok()
+                && r.controllers().on_port(&port).unwrap().setup_state(setup)
+                    == Some(brick_moco::SetupState::Done)
         });
         let mut axes = vec![motor(1, 2)];
         axes[0].settle = 0.2;
@@ -514,18 +570,49 @@ mod tests {
         // Past its limit, the controller refuses it, and the rig says so
         // rather than wait.
         let far = keyed(1, &[(1, 15_000_000.0)]);
-        axes[0].motor = Some(brick_project::Motor {
+        axes[0].motor = Some(Motor {
+            controller: SIMULATOR.into(),
             axis: 2,
             min: 0.0,
             max: 15_000_000.0,
         });
-        rig.controller()
+        rig.controller(SIMULATOR)
             .unwrap()
             .set_positions(BTreeMap::from([(2, 0)]));
         rig.move_to(&mut cameras, &axes, &far, 1);
         wait(&rig, &cameras, "the refusal", |r| r.blocked().is_some());
         assert_eq!(rig.status(&cameras), Status::Blocked);
         assert!(!rig.settled(&cameras));
+    }
+
+    #[test]
+    fn two_controllers_by_one_name_cannot_be_told_apart() {
+        let (Some(first), Some(second)) = (
+            brick_moco::simulator::controller(),
+            brick_moco::simulator::controller(),
+        ) else {
+            return;
+        };
+        let ctx = eframe::egui::Context::default();
+        let cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut rig = Rig::with_controller(first);
+        rig.controllers_mut().adopt(second);
+        wait(&rig, &cameras, "the controllers", |r| {
+            r.controllers().all().filter(|c| c.connected()).count() == 2
+        });
+        let ids: Vec<u64> = rig
+            .controllers_mut()
+            .all_mut()
+            .map(|c| c.setup(vec![format!("config name={SIMULATOR}")]))
+            .collect();
+        wait(&rig, &cameras, "the names", |r| {
+            r.controllers().count_named(SIMULATOR) == 2
+        });
+        assert_eq!(ids.len(), 2);
+        let axis = motor(1, 1);
+        assert!(!rig.reachable(&axis, &cameras));
+        let why = rig.controller(SIMULATOR).err().unwrap();
+        assert_eq!(why, t!("moco-error-controller-twice", name = SIMULATOR));
     }
 
     #[test]

@@ -1,135 +1,724 @@
-//! The Brick MOCO controller on the MOCO tab: picking its serial port and
-//! seeing whether it is connected (MC9), and adding its motors as axes
-//! (MC10).
+//! The Brick MOCO controllers on the MOCO tab: those found on the USB
+//! serial ports, each known by its name (MC9); naming them, and editing,
+//! keeping, and loading their settings (MC11); and adding their motors as
+//! axes (MC10).
 
-use brick_moco::{Link, SerialPort, Snapshot};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use brick_moco::protocol::valid_name;
+use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
 use brick_project::STEPS;
+use eframe::egui::Margin;
 
 use super::*;
+use crate::file_dialog::{self, Pending};
+use crate::project_settings::{card, divider, primary, row, secondary, section};
 
-/// What the Controller button says: none picked, looking, its board, or
-/// that it was not found (MC9).
-fn summary(snapshot: Option<&Snapshot>) -> String {
-    match snapshot {
-        None => t!("moco-controller-none"),
-        Some(snapshot) => match (&snapshot.link, &snapshot.info) {
-            (Link::Connected, Some(info)) => t!(
-                "moco-controller-connected",
-                board = info.name.clone().unwrap_or_else(|| info.board.clone())
-            ),
-            (Link::Failed(_), _) => t!("moco-controller-failed"),
-            _ => t!("moco-controller-finding"),
-        },
+/// The Controllers dialog's width.
+const WIDTH: f32 = 600.0;
+
+/// Settings that are on or off, as `0` or `1` (MF13).
+const SWITCHES: [&str; 3] = ["steplow", "reverse", "enhigh"];
+
+/// Settings that may be left empty, as `-` (MF11, MF13).
+const OPTIONAL: [&str; 3] = ["en", "unit", "name"];
+
+/// The drivers an axis may have (MF13).
+const DRIVERS: [&str; 2] = ["stepdir", "none"];
+
+/// What the Controllers toolbar button says: how many controllers are
+/// connected, or that none is (MC9).
+fn summary(rig: &Rig) -> String {
+    let connected = rig.controllers().all().filter(|c| c.connected()).count();
+    if connected == 0 {
+        t!("moco-controllers-none")
+    } else {
+        t!("moco-controllers-count", count = connected)
     }
 }
 
-impl MocoTab {
-    /// The Controller button, whose menu picks the controller's serial port
-    /// from those found, USB ones first, or none, and says how it is (MC9).
-    pub(super) fn controller_menu(&mut self, ui: &mut egui::Ui, rig: &Rig) {
-        let snapshot = rig.snapshot();
-        let button = ui
-            .add(ToolButton::icon_text(
-                Icon::MocoRig,
-                summary(snapshot.as_ref()),
-            ))
-            .on_hover_text(t!("moco-controller-hint"));
-        let current = rig.controller().map(|c| c.port().to_owned());
-        let popup = egui::Popup::menu(&button).show(|ui| {
-            ui.set_min_width(260.0);
-            let state = match snapshot.as_ref() {
-                None => t!("moco-controller-none-detail"),
-                Some(snapshot) => match (&snapshot.link, &snapshot.info) {
-                    (Link::Connected, Some(info)) => t!(
-                        "moco-controller-connected-detail",
-                        board = info.board.as_str(),
-                        firmware = info.firmware.as_str(),
-                        axes = info.axes
-                    ),
-                    (Link::Failed(why), _) => why.clone(),
-                    _ => t!("moco-controller-finding-detail"),
-                },
-            };
-            ui.add(egui::Label::new(dim(state).size(12.0)).wrap());
-            ui.separator();
-            let ports = self.ports.get_or_insert_with(brick_moco::serial_ports);
-            let mut listed: Vec<SerialPort> = ports.clone();
-            // The port picked is listed while it is unplugged, too.
-            if let Some(path) = &current
-                && !listed.iter().any(|port| &port.path == path)
-            {
-                listed.insert(
-                    0,
-                    SerialPort {
-                        path: path.clone(),
-                        label: t!("moco-controller-missing", port = path.as_str()),
-                    },
+/// How a controller is, for its row in the dialog.
+fn state(controller: &Controller, snapshot: &Snapshot) -> String {
+    match (&snapshot.link, &snapshot.info) {
+        (Link::Connected, Some(info)) => t!(
+            "moco-controller-connected-detail",
+            board = info.board.as_str(),
+            firmware = info.firmware.as_str(),
+            axes = info.axes,
+            port = controller.port()
+        ),
+        (Link::Failed(why), _) => why.clone(),
+        _ => t!("moco-controller-finding-detail", port = controller.port()),
+    }
+}
+
+/// What was sent to the controller shown, until it is done.
+#[derive(Debug, Clone, PartialEq)]
+enum Sent {
+    /// The settings changed.
+    Apply,
+    /// The settings changed, then saved on the board.
+    Save,
+    /// The controller named `to`, from `from` when it had a name.
+    Name { from: Option<String>, to: String },
+}
+
+/// Which settings the dialog shows: the controller's own, or an axis's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Controller,
+    Axis(u8),
+}
+
+/// The Controllers dialog, open (MC9, MC11).
+pub(super) struct Dialog {
+    /// The port of the controller shown.
+    port: Option<String>,
+    page: Page,
+    /// Its name, as typed.
+    name: String,
+    /// Its settings as it had them when the draft was made.
+    base: settings::Settings,
+    /// Its settings as edited.
+    draft: settings::Settings,
+    /// What was sent to it, until it is done.
+    sent: Option<(u64, Sent)>,
+    /// What the last action did, or why it failed.
+    note: Option<Result<String, String>>,
+    export: Option<Pending<PathBuf>>,
+    import: Option<Pending<PathBuf>>,
+}
+
+/// What the dialog asks of the tab.
+pub(super) enum DialogAction {
+    Close,
+    /// A controller's name changed, so the project's motors on it follow.
+    Renamed {
+        from: String,
+        to: String,
+    },
+}
+
+impl Dialog {
+    pub(super) fn new() -> Self {
+        Self {
+            port: None,
+            page: Page::Controller,
+            name: String::new(),
+            base: settings::Settings::default(),
+            draft: settings::Settings::default(),
+            sent: None,
+            note: None,
+            export: None,
+            import: None,
+        }
+    }
+
+    /// Shows the controller on `port`, with its settings as it has them.
+    fn pick(&mut self, port: String, snapshot: &Snapshot) {
+        self.port = Some(port);
+        self.page = Page::Controller;
+        self.name = snapshot.controller.name.clone().unwrap_or_default();
+        self.base = settings::Settings::of(snapshot);
+        self.draft = self.base.clone();
+        self.sent = None;
+        self.note = None;
+    }
+
+    pub(super) fn show(&mut self, ctx: &egui::Context, rig: &mut Rig) -> Option<DialogAction> {
+        let mut action = None;
+        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
+        let modal = egui::Modal::new(egui::Id::unique("moco_controllers"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                ui.label(
+                    RichText::new(t!("moco-controllers-title"))
+                        .size(17.0)
+                        .strong(),
                 );
-            }
-            if ui
-                .selectable_label(current.is_none(), t!("moco-controller-none"))
-                .clicked()
-            {
-                self.picked_port = Some(None);
-                ui.close();
-            }
-            for port in listed {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(dim(t!("moco-controllers-detail"))).wrap());
+                self.list(ui, rig);
+                action = self.body(ui, rig);
+                ui.add_space(18.0);
+                // Kept open while settings are sent, so a name changed
+                // reaches the project's motors.
+                let sending = self.sent.is_some();
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add_enabled(!sending, secondary(&t!("moco-controllers-close")))
+                        .on_disabled_hover_text(t!("moco-settings-sending"))
+                        .clicked()
+                        && action.is_none()
+                    {
+                        action = Some(DialogAction::Close);
+                    }
+                });
+            });
+        if action.is_none() && modal.should_close() && self.sent.is_none() {
+            action = Some(DialogAction::Close);
+        }
+        // Connecting, and settings being sent, show as they go.
+        if rig.controllers().all().any(|c| !c.connected()) || self.sent.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        action
+    }
+
+    /// The controllers found, to pick one, and an action to look through
+    /// the ports again (MC9).
+    fn list(&mut self, ui: &mut egui::Ui, rig: &mut Rig) {
+        ui.horizontal(|ui| {
+            section(ui, &t!("moco-controllers-found"));
+            ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                 if ui
-                    .selectable_label(current.as_ref() == Some(&port.path), port.label)
+                    .button(t!("moco-controller-look-again"))
+                    .on_hover_text(t!("moco-controller-look-again-hint"))
                     .clicked()
                 {
-                    self.picked_port = Some(Some(port.path));
-                    ui.close();
+                    rig.controllers_mut().look_again();
+                }
+            });
+        });
+        let mut picked = None;
+        card(ui, |ui| {
+            let mut first = true;
+            for controller in rig.controllers().all() {
+                if !first {
+                    divider(ui);
+                }
+                first = false;
+                let snapshot = controller.snapshot();
+                let name = controller.name();
+                let title = match &name {
+                    Some(name) => name.clone(),
+                    None if controller.connected() => t!("moco-controller-unnamed"),
+                    None => controller.port().to_owned(),
+                };
+                let twice = name
+                    .as_deref()
+                    .is_some_and(|name| rig.controllers().count_named(name) > 1);
+                let shown = self.port.as_deref() == Some(controller.port());
+                ui.add_space(6.0);
+                let response = ui
+                    .scope(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.selectable_label(shown, RichText::new(title).strong())
+                    })
+                    .inner;
+                let mut detail = state(controller, &snapshot);
+                if twice {
+                    detail = t!("moco-controller-twice-detail", detail = detail);
+                }
+                ui.add(egui::Label::new(dim(detail).size(12.0)).wrap());
+                ui.add_space(6.0);
+                if response.clicked() && !shown && controller.connected() {
+                    picked = Some((controller.port().to_owned(), snapshot));
                 }
             }
-            if ports.is_empty() {
-                ui.label(dim(t!("moco-controller-no-ports")).size(12.0));
-            }
-            ui.separator();
-            if ui.button(t!("moco-controller-look-again")).clicked() {
-                self.ports = Some(brick_moco::serial_ports());
+            if first {
+                ui.add_space(10.0);
+                ui.add(egui::Label::new(dim(t!("moco-controllers-empty"))).wrap());
+                ui.add_space(10.0);
             }
         });
-        // Looked for again each time the menu opens.
-        if popup.is_none() {
-            self.ports = None;
+        if let Some((port, snapshot)) = picked {
+            self.pick(port, &snapshot);
+        }
+        // The first connected is shown until one is picked, and another
+        // once the one shown is unplugged.
+        let shown = self
+            .port
+            .as_deref()
+            .and_then(|port| rig.controllers().on_port(port))
+            .is_some_and(Controller::connected);
+        if !shown {
+            match rig.controllers().all().find(|c| c.connected()) {
+                Some(controller) => {
+                    let (port, snapshot) = (controller.port().to_owned(), controller.snapshot());
+                    self.pick(port, &snapshot);
+                }
+                None => self.port = None,
+            }
+        }
+    }
+
+    /// The controller shown: its name, its settings, and the actions that
+    /// send, keep, and load them (MC11).
+    fn body(&mut self, ui: &mut egui::Ui, rig: &mut Rig) -> Option<DialogAction> {
+        let port = self.port.clone()?;
+        let snapshot = rig.controllers().on_port(&port)?.snapshot();
+        if snapshot.link != Link::Connected {
+            return None;
+        }
+        let action = self.follow(rig, &port, &snapshot);
+        self.take_files(&snapshot);
+
+        let name = self.name.trim().to_owned();
+        let current = snapshot.controller.name.clone();
+        let valid = valid_name(&name);
+        let changed = current.as_deref() != Some(name.as_str());
+        let busy = self.sent.is_some();
+        section(ui, &t!("moco-controller-name"));
+        card(ui, |ui| {
+            row(ui, &t!("moco-controller-name"), |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.name)
+                        .id(name_field())
+                        .char_limit(15)
+                        .hint_text(t!("moco-controller-name-placeholder"))
+                        .desired_width(240.0),
+                )
+                .on_hover_text(t!("moco-controller-name-hint"));
+                if ui
+                    .add_enabled(
+                        valid && changed && !busy,
+                        egui::Button::new(t!("moco-controller-rename")),
+                    )
+                    .on_hover_text(t!("moco-controller-rename-hint"))
+                    .on_disabled_hover_text(if valid || !changed {
+                        t!("moco-controller-rename-hint")
+                    } else {
+                        t!("moco-controller-name-invalid")
+                    })
+                    .clicked()
+                    && let Some(controller) = rig.controllers_mut().on_port_mut(&port)
+                {
+                    let id = controller.setup(vec![format!("config name={name}"), "save".into()]);
+                    let to = name.clone();
+                    let from = current.clone();
+                    self.sent = Some((id, Sent::Name { from, to }));
+                    self.note = None;
+                }
+            });
+        });
+        // Two controllers by one name cannot be told apart.
+        if valid && changed && rig.controllers().count_named(&name) > 0 {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(t!("moco-controller-name-taken", name = name.as_str()))
+                    .size(12.0)
+                    .color(theme::brick_hover()),
+            );
+        }
+
+        section(ui, &t!("moco-controller-settings"));
+        self.pages(ui, &snapshot);
+        card(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| self.fields(ui, &snapshot));
+        });
+
+        ui.add_space(10.0);
+        let requests = self.draft.requests(&snapshot);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if ui
+                .add_enabled(!busy, secondary(&t!("moco-settings-import")))
+                .on_hover_text(t!("moco-settings-import-hint"))
+                .clicked()
+            {
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_title(t!("moco-settings-import-title"))
+                    .add_filter(t!("moco-settings-filter"), &[settings::EXTENSION]);
+                self.import = Some(file_dialog::pick_file(ui.ctx(), dialog));
+            }
+            if ui
+                .add(secondary(&t!("moco-settings-export")))
+                .on_hover_text(t!("moco-settings-export-hint"))
+                .clicked()
+            {
+                let file = format!(
+                    "{}.{}",
+                    current.as_deref().unwrap_or(self.draft.board.as_str()),
+                    settings::EXTENSION
+                );
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_title(t!("moco-settings-export-title"))
+                    .set_file_name(file)
+                    .add_filter(t!("moco-settings-filter"), &[settings::EXTENSION]);
+                self.export = Some(file_dialog::save_file(ui.ctx(), dialog));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Saving keeps every setting through a power cycle, those
+                // changed before as well as these.
+                if ui
+                    .add_enabled(!busy, primary(&t!("moco-settings-save")))
+                    .on_hover_text(t!("moco-settings-save-hint"))
+                    .clicked()
+                    && let Some(controller) = rig.controllers_mut().on_port_mut(&port)
+                {
+                    let mut requests = requests.clone();
+                    requests.push("save".into());
+                    self.sent = Some((controller.setup(requests), Sent::Save));
+                    self.note = None;
+                }
+                if ui
+                    .add_enabled(
+                        !busy && !requests.is_empty(),
+                        secondary(&t!("moco-settings-apply")),
+                    )
+                    .on_hover_text(t!("moco-settings-apply-hint"))
+                    .on_disabled_hover_text(t!("moco-settings-unchanged"))
+                    .clicked()
+                    && let Some(controller) = rig.controllers_mut().on_port_mut(&port)
+                {
+                    self.sent = Some((controller.setup(requests.clone()), Sent::Apply));
+                    self.note = None;
+                }
+                if ui
+                    .add_enabled(
+                        !busy && self.draft != self.base,
+                        secondary(&t!("moco-settings-revert")),
+                    )
+                    .on_hover_text(t!("moco-settings-revert-hint"))
+                    .clicked()
+                {
+                    self.draft = self.base.clone();
+                    self.note = None;
+                }
+            });
+        });
+        ui.add_space(6.0);
+        let note = match (&self.sent, &self.note) {
+            (Some(_), _) => Some(Ok(t!("moco-settings-sending"))),
+            (None, Some(note)) => Some(note.clone()),
+            (None, None) if !requests.is_empty() => Some(Ok(t!("moco-settings-changed"))),
+            (None, None) => None,
+        };
+        if let Some(note) = note {
+            let (text, color) = match note {
+                Ok(text) => (text, theme::text_dim()),
+                Err(text) => (text, theme::brick_hover()),
+            };
+            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).wrap());
+        }
+        action
+    }
+
+    /// Follows what was sent, and takes the board's settings into the
+    /// draft as they change, unless it was edited since.
+    fn follow(&mut self, rig: &Rig, port: &str, snapshot: &Snapshot) -> Option<DialogAction> {
+        let mut action = None;
+        if let Some((id, sent)) = &self.sent {
+            let state = rig
+                .controllers()
+                .on_port(port)
+                .and_then(|c| c.setup_state(*id));
+            match state {
+                Some(SetupState::Running) => {}
+                Some(SetupState::Done) => {
+                    self.note = Some(Ok(match sent {
+                        Sent::Apply => t!("moco-settings-applied"),
+                        Sent::Save => t!("moco-settings-saved"),
+                        Sent::Name { to, .. } => t!("moco-controller-renamed", name = to.as_str()),
+                    }));
+                    if let Sent::Name {
+                        from: Some(from),
+                        to,
+                    } = sent
+                    {
+                        action = Some(DialogAction::Renamed {
+                            from: from.clone(),
+                            to: to.clone(),
+                        });
+                    }
+                    // What it has now, as it read them again.
+                    self.draft = settings::Settings::of(snapshot);
+                    self.sent = None;
+                }
+                Some(SetupState::Failed(why)) => {
+                    self.note = Some(Err(why));
+                    self.sent = None;
+                }
+                None => self.sent = None,
+            }
+        }
+        let board = settings::Settings::of(snapshot);
+        if board != self.base {
+            if self.draft == self.base {
+                self.draft = board.clone();
+            }
+            self.base = board;
+        }
+        action
+    }
+
+    /// Takes a file picked to load settings from or keep them in.
+    fn take_files(&mut self, snapshot: &Snapshot) {
+        if let Some(path) = file_dialog::take(&mut self.import) {
+            match settings::Settings::read(&path) {
+                Ok(loaded) => {
+                    // Onto the settings the board has, for the axes it
+                    // has; its name and board stay its own.
+                    let mut draft = self.base.clone();
+                    draft.controller.extend(
+                        loaded
+                            .controller
+                            .into_iter()
+                            .filter(|(key, _)| key != "name"),
+                    );
+                    for (axis, values) in loaded.axes {
+                        if let Some(has) = draft.axes.get_mut(&axis) {
+                            has.extend(values);
+                        }
+                    }
+                    self.draft = draft;
+                    let same = self.draft.requests(snapshot).is_empty();
+                    self.note = Some(Ok(if same {
+                        t!("moco-settings-imported-same", file = file_name(&path))
+                    } else {
+                        t!("moco-settings-imported", file = file_name(&path))
+                    }));
+                }
+                Err(why) => self.note = Some(Err(why)),
+            }
+        }
+        if let Some(mut path) = file_dialog::take(&mut self.export) {
+            if path.extension().is_none() {
+                path.set_extension(settings::EXTENSION);
+            }
+            self.note = Some(
+                self.draft
+                    .write(&path)
+                    .map(|()| t!("moco-settings-exported", file = file_name(&path))),
+            );
+        }
+    }
+
+    /// The controller's own settings and each axis's, one page at a time.
+    fn pages(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui
+                .selectable_label(
+                    self.page == Page::Controller,
+                    t!("moco-settings-controller"),
+                )
+                .clicked()
+            {
+                self.page = Page::Controller;
+            }
+            for (number, config) in &snapshot.axes {
+                let label = match &config.name {
+                    Some(name) => t!(
+                        "moco-motor-item-named",
+                        number = *number,
+                        name = name.as_str()
+                    ),
+                    None => t!("moco-motor-item", number = *number),
+                };
+                if ui
+                    .selectable_label(self.page == Page::Axis(*number), label)
+                    .clicked()
+                {
+                    self.page = Page::Axis(*number);
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
+
+    /// A row for each setting of the page shown, in the order the
+    /// controller gives them.
+    fn fields(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        let busy = self.sent.is_some();
+        let (order, values): (Vec<&String>, &mut BTreeMap<String, String>) = match self.page {
+            Page::Controller => (
+                snapshot
+                    .controller
+                    .fields
+                    .iter()
+                    .map(|(key, _)| key)
+                    .filter(|key| *key != "name")
+                    .collect(),
+                &mut self.draft.controller,
+            ),
+            Page::Axis(number) => {
+                let Some(config) = snapshot.axes.get(&number) else {
+                    return;
+                };
+                (
+                    config.fields.iter().map(|(key, _)| key).collect(),
+                    self.draft.axes.entry(number.to_string()).or_default(),
+                )
+            }
+        };
+        let mut first = true;
+        for key in order {
+            let Some(value) = values.get_mut(key) else {
+                continue;
+            };
+            if !first {
+                divider(ui);
+            }
+            first = false;
+            let (label, hint) = setting_label(key);
+            row(ui, &label, |ui| {
+                ui.add_enabled_ui(!busy, |ui| setting_field(ui, key, value, &hint));
+            });
         }
     }
 }
 
-/// The controller's motors, each to add as an axis unless one is already
-/// (MC10). Without a controller connected, every motor a controller can
-/// have is offered.
+/// The field the controller's name is typed in.
+pub(super) fn name_field() -> egui::Id {
+    egui::Id::unique("moco_controller_name")
+}
+
+/// A file's name, for a note.
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The control for one setting: a switch, the driver, or its value typed.
+fn setting_field(ui: &mut egui::Ui, key: &str, value: &mut String, hint: &str) {
+    if SWITCHES.contains(&key) {
+        let mut on = value == "1";
+        if ui.checkbox(&mut on, "").on_hover_text(hint).changed() {
+            if on { "1" } else { "0" }.clone_into(value);
+        }
+    } else if key == "driver" {
+        egui::ComboBox::from_id_salt("moco_setting_driver")
+            .selected_text(value.as_str())
+            .show_ui(ui, |ui| {
+                for driver in DRIVERS {
+                    if ui.selectable_label(value == driver, driver).clicked() {
+                        driver.clone_into(value);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(hint);
+    } else {
+        // None is `-` to the controller, and empty here.
+        let optional = OPTIONAL.contains(&key);
+        let mut text = if optional && value == "-" {
+            String::new()
+        } else {
+            value.clone()
+        };
+        let response = ui
+            .add(egui::TextEdit::singleline(&mut text).desired_width(200.0))
+            .on_hover_text(hint);
+        if response.changed() {
+            // A value is one word (MF3).
+            let text: String = text.split_whitespace().collect();
+            *value = if optional && text.is_empty() {
+                "-".to_owned()
+            } else {
+                text
+            };
+        }
+    }
+}
+
+/// A setting's name and what it does, or its key for one this version of
+/// Brick does not know (MF11, MF13).
+fn setting_label(key: &str) -> (String, String) {
+    match key {
+        "jog" => (t!("moco-setting-jog"), t!("moco-setting-jog-hint")),
+        "driver" => (t!("moco-setting-driver"), t!("moco-setting-driver-hint")),
+        "step" => (t!("moco-setting-step"), t!("moco-setting-step-hint")),
+        "dir" => (t!("moco-setting-dir"), t!("moco-setting-dir-hint")),
+        "en" => (t!("moco-setting-en"), t!("moco-setting-en-hint")),
+        "steplow" => (t!("moco-setting-steplow"), t!("moco-setting-steplow-hint")),
+        "reverse" => (t!("moco-setting-reverse"), t!("moco-setting-reverse-hint")),
+        "enhigh" => (t!("moco-setting-enhigh"), t!("moco-setting-enhigh-hint")),
+        "speed" => (t!("moco-setting-speed"), t!("moco-setting-speed-hint")),
+        "accel" => (t!("moco-setting-accel"), t!("moco-setting-accel-hint")),
+        "min" => (t!("moco-setting-min"), t!("moco-setting-min-hint")),
+        "max" => (t!("moco-setting-max"), t!("moco-setting-max-hint")),
+        "scale" => (t!("moco-setting-scale"), t!("moco-setting-scale-hint")),
+        "unit" => (t!("moco-setting-unit"), t!("moco-setting-unit-hint")),
+        "name" => (t!("moco-setting-name"), t!("moco-setting-name-hint")),
+        _ => (key.to_owned(), t!("moco-setting-other-hint", key = key)),
+    }
+}
+
+impl MocoTab {
+    /// The Controllers button, which opens the dialog of those found, and
+    /// says how many are connected (MC9).
+    pub(super) fn controllers_button(&mut self, ui: &mut egui::Ui, rig: &Rig) {
+        if ui
+            .add(ToolButton::icon_text(Icon::MocoRig, summary(rig)))
+            .on_hover_text(t!("moco-controllers-hint"))
+            .clicked()
+        {
+            self.controllers = Some(Dialog::new());
+        }
+    }
+}
+
+/// Each connected controller's motors, under its name, each to add as an
+/// axis unless one is already (MC10). A controller without a name is named
+/// in the Controllers dialog first, as a motor is known by its controller's
+/// name (MC9).
 pub(super) fn add_motor_menu(
     ui: &mut egui::Ui,
     axes: &[Axis],
     rig: &Rig,
     changes: &mut Vec<Change>,
 ) {
-    let snapshot = rig
-        .snapshot()
-        .filter(|snapshot| snapshot.link == Link::Connected);
-    let count = snapshot
-        .as_ref()
-        .and_then(|s| s.info.as_ref())
-        .map_or(*MOTORS.end(), |info| info.axes.min(*MOTORS.end()));
-    if snapshot.is_none() {
+    let connected: Vec<&Controller> = rig.controllers().all().filter(|c| c.connected()).collect();
+    if connected.is_empty() {
         ui.add(egui::Label::new(dim(t!("moco-motor-no-controller")).size(12.0)).wrap());
+        return;
     }
+    for controller in connected {
+        let Some(name) = controller.name() else {
+            ui.add_enabled(
+                false,
+                egui::Button::new(t!("moco-controller-unnamed-on", port = controller.port())),
+            )
+            .on_disabled_hover_text(t!("moco-motor-unnamed"));
+            continue;
+        };
+        if rig.controllers().count_named(&name) > 1 {
+            ui.add_enabled(false, egui::Button::new(name.as_str()))
+                .on_disabled_hover_text(t!("moco-error-controller-twice", name = name.as_str()));
+            continue;
+        }
+        ui.menu_button(name.as_str(), |ui| {
+            motor_items(ui, axes, &name, &controller.snapshot(), changes);
+        });
+    }
+}
+
+/// The motors of the controller named `name`.
+fn motor_items(
+    ui: &mut egui::Ui,
+    axes: &[Axis],
+    name: &str,
+    snapshot: &Snapshot,
+    changes: &mut Vec<Change>,
+) {
+    let count = snapshot
+        .info
+        .as_ref()
+        .map_or(*MOTORS.end(), |info| info.axes.min(*MOTORS.end()));
     for number in *MOTORS.start()..=count {
-        let config = snapshot.as_ref().and_then(|s| s.axes.get(&number));
+        let config = snapshot.axes.get(&number);
         let named = config.and_then(|c| c.name.clone());
         let label = match &named {
-            Some(name) => t!(
+            Some(axis) => t!(
                 "moco-motor-item-named",
                 number = number,
-                name = name.as_str()
+                name = axis.as_str()
             ),
             None => t!("moco-motor-item", number = number),
         };
+        let mut motor = Motor::new(name, number);
         let taken = axes
             .iter()
-            .any(|axis| axis.motor.is_some_and(|motor| motor.axis == number));
+            .any(|axis| axis.motor.as_ref().is_some_and(|m| m.same(&motor)));
         let ready = config.is_none_or(|c| c.ready);
         let response = ui
             .add_enabled(!taken && ready, egui::Button::new(label))
@@ -139,7 +728,6 @@ pub(super) fn add_motor_menu(
                 t!("moco-motor-not-ready")
             });
         if response.clicked() {
-            let mut motor = Motor::new(number);
             // The controller's soft limits make the lane, where set.
             if let Some(config) = config.filter(|c| c.limited()) {
                 let clamp = |steps: i64| (steps as f32).clamp(*STEPS.start(), *STEPS.end());
