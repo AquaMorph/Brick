@@ -6,7 +6,7 @@ weight: 5
 
 The Lighting tab controls the lights on your set, so a light can change from frame to frame as the shot is animated: a fade, a flicker, a sunset. When you capture on the Animation tab, each light is set to how it should look on that frame first.
 
-{{< screenshot name="lighting" alt="The Lighting tab with three lights keyed across the shot, and a key of the key light selected, showing its intensity, color temperature, whites, and gels" >}}
+{{< screenshot name="lighting" alt="The key light dims from 70% to 45% between frames 16 and 34. The timeline shows both handles and a larger intensity curve below the three lights." >}}
 
 The lights belong to the project, the same in every shot. How each light looks on each frame belongs to the shot, shared by its takes.
 
@@ -70,11 +70,28 @@ How a light gets from one key to the next is the first key's **fade**:
 | Slow in | Leaves the first key quickly and settles slowly into the second. |
 | Hold | Stays as the first key until the second's frame, for a cut or a flicker. |
 
-The fade's graph in the key's details has two handles you can drag to bend it into a curve of your own, and **Reverse** turns it around. Colors mix as light does, and whites by their temperature.
+### Editing a curve
+
+Click between two keys to work on that fade. You can also select a key and choose **In** or **Out** on the **Curves** bar below the lanes. **In** edits the fade into the key. **Out** edits the fade to the next key. Brick highlights the interval on the timeline.
+
+- Pull the line up or down to change the brightness at that point. Drag the round handles to shape the start and end of the fade. Hold {{< kbd "Shift" >}} to move a handle in one direction. Dragging a key itself still changes its frame or brightness.
+- Drag the top edge of **Curves** to resize the graph. **Intensity** shows brightness. **Progress** shows how far the fade has gone from the first look to the next. For a color change at constant brightness, Brick opens Progress automatically.
+- Each dot marks a frame. Hover to read the look at a frame or drag the numbers along the bottom to scrub. You can also type the handle coordinates. **Time** is a percentage of the interval between the keys.
+- **Reverse** swaps how the fade starts and ends. Double click the graph to restore **Smooth**. Double clicking the lane still adds a key. For a **Hold**, choose another preset to bring back the handles.
+
+Press {{< kbd "Escape" >}} during a curve drag to cancel it. Releasing the pointer saves the whole drag as one undo step.
+
+Choose **Minimize** for more room on the timeline. The **Curves** bar stays above the playback controls. You can still switch between **In** and **Out** and edit directly in the lane. Click **Show curves** to reopen the graph at its previous height.
+
+{{< screenshot name="lighting-folded" alt="Curves minimized above the playback controls, with In and Out on the left and Show curves on the right. The handles remain on the key light’s lane." >}}
+
+The same curve controls brightness and color. Colors mix in linear light and whites by their temperature.
 
 ### Selecting and changing many keys
 
 {{< kbd "Shift" >}}-click or {{< kbd "Ctrl" >}}-click keys to select several, or drag a box across the lanes. Double click a light's header to select all its keys, and {{< kbd "Ctrl+A" >}} selects every key in the shot. Dragging one selected key moves them all; holding {{< kbd "Shift" >}} keeps the drag to frames or to intensities. A change made in the details goes to every selected key.
+
+**Curves** edits the fade from each selected key to its next key. Time and progress are percentages so the same curve can fit different durations and values. **Mixed** means the fades differ. The graph shows the active key’s fade until you edit it or choose a preset, which applies the new curve to all selected keys. **Reverse** reverses each fade individually.
 
 {{< kbd "Shift+Left" >}} and {{< kbd "Shift+Right" >}} jump to the previous or next key. {{< kbd "Delete" >}} removes the selected keys, and {{< kbd "Alt+Left" >}} and {{< kbd "Alt+Right" >}} move them a frame.
 

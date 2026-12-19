@@ -1,0 +1,29 @@
+{{- /* The selected move in the timeline. drawLane uses the very same
+       handles for this graph and the lane above it. */ -}}
+<div class="curve-editor">
+  <div class="row">
+    <span class="caps">Curves</span><i class="sep"></i>In<span class="btn on">Out</span>
+    <i class="sep"></i><span>Frames {{ .frames }}</span><i class="sep"></i>{{ .name }}
+    <span class="grow"></span>
+    <span class="row expanded"><span class="dim">{{ .values }}</span><span class="btn on">{{ .property }}</span>Progress</span>
+    <span class="dim folded">{{ .fade }}</span><i class="sep"></i>
+    <button type="button" class="btn plain" data-curve-toggle aria-expanded="true">
+      <span class="row expanded">{{ partial "icon.html" "collapse" }}Minimize</span>
+      <span class="row folded">{{ partial "icon.html" "expand" }}Show curves</span>
+    </button>
+  </div>
+  <div class="curve-fields">
+    <div class="row">{{ .fade }}<span class="grow"></span>Reverse</div>
+    {{ partial "app/fades.html" .index }}
+    <div class="handle-grid">
+      <span></span><span>Time</span><span>{{ .property }}</span>
+      {{- range slice .start .end }}
+      <span>{{ index . 0 }}</span>
+      <span class="field num">{{ index . 1 }}%</span>
+      <span class="field num">{{ index . 2 }}%</span>
+      {{- end }}
+    </div>
+    <span class="dim small">Drag the curve or its round handles.</span>
+  </div>
+  <svg data-curve aria-hidden="true" viewBox="0 0 850 204" preserveAspectRatio="none"></svg>
+</div>

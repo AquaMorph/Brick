@@ -32,6 +32,7 @@
     <span class="row">{{ partial "icon.html" "eye" }}{{ partial "icon.html" "film-light" }}{{ partial "app/lock.html" . }}<span class="grow"></span><span class="dim small" data-light-value="{{ $i }}">{{ $l.value }}</span></span>
   </div>
   {{- end }}
+  {{ partial "app/curves.html" (dict "frames" "16–34" "name" "Key light" "property" "Intensity" "values" "70% · 4100 K   to   45% · 2900 K" "fade" "Smooth" "index" 2 "start" (slice "Start" "33.3" "70.0") "end" (slice "End" "66.7" "45.0")) }}
   <div class="hscroll"><i style="width: 55%"></i></div>
 </div>
 <div class="side light-side">

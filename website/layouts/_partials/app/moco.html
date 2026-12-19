@@ -1,6 +1,6 @@
 {{- /* The MOCO tab (MC1): a focus pull keyed across the Moon Base's shot.
        main.js draws its fades, and playing it pulls the live view's focus.
-       Keys: [frame, percent, fade]. */ -}}
+       Keys: [frame, percent, no color, fade]. */ -}}
 <div class="toolbar">
   <span class="btn plain">{{ partial "icon.html" "plus" }}Add Axis</span>
   <span class="btn plain">{{ partial "icon.html" "keyframe" }}Add Key</span>
@@ -12,11 +12,12 @@
   <div class="lane-head ruler-head blank"></div>
   <div class="lanes">
     {{ partial "app/ruler.html" (dict "frames" 76) }}
-    <svg class="axis-lane" data-keys='[[1,25,"hold"],[3,25,"smooth"],[10,80,"smooth"],[16,59,"smooth"]]' data-selected="10"></svg>
+    <svg class="axis-lane" data-keys='[[1,15,null,"hold"],[3,15,null,"smooth"],[10,80,null,"slow_in"],[16,55,null,"smooth"]]' data-selected="10"></svg>
     <span class="marker" style="left: {{ mul 10 12 }}px">Take: 10 frames</span>
     <div class="playhead" data-playhead style="--frame: 10"><b data-frame-tag>10</b></div>
   </div>
   <div class="lane-head axis-head on"><span>Focus</span><span class="dim" data-focus-value>80%</span></div>
+  {{ partial "app/curves.html" (dict "frames" "10–16" "name" "Focus" "property" "Focus" "values" "80%   to   55%" "fade" "Slow in" "index" 4 "start" (slice "Start" "0.0" "80.0") "end" (slice "End" "58.0" "55.0")) }}
   <div class="hscroll"><i style="width: 58%"></i></div>
 </div>
 <div class="side moco-side">
@@ -31,12 +32,6 @@
   <div class="row"><span class="caps">Key</span><span class="field">Frame 10</span><span class="grow"></span>{{ partial "icon.html" "trash" }}</div>
   <div class="row"><span>Focus</span><span class="grow"></span><span class="field num">80%</span></div>
   <div class="row small"><span class="dim">Near</span><span class="slider red-track"><i style="width: 80%"></i></span><span class="dim">Far</span></div>
-  <span class="caps">Fade</span>
-  <div class="fades">
-    {{- range $i, $d := slice "M3 4V13H14" "M3 13L14 4" "M3 13C9 13 10 4 14 4" "M3 13C7 13 14 9 14 4" "M3 13C3 8 10 4 14 4" }}
-    <span class="{{ if eq $i 4 }}on{{ end }}"><svg viewBox="0 0 17 17" aria-hidden="true"><path d="{{ $d }}"/></svg></span>
-    {{- end }}
-  </div>
 </div>
 <div class="bottom">
   <span class="timecode" data-timecode>00:00:00:09</span><span class="dim frame-of" data-frame-of="16">Frame 10 of 16</span>
