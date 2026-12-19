@@ -55,7 +55,7 @@ impl Overlay {
     pub(super) fn label(self) -> String {
         match self {
             Overlay::Onion => t!("anim-onion"),
-            Overlay::Difference => t!("anim-difference"),
+            Overlay::Difference => t!("difference"),
         }
     }
 

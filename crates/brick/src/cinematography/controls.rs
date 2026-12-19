@@ -45,7 +45,7 @@ const FOCUS_STEPS: [FocusStep; 3] = [FocusStep::Large, FocusStep::Medium, FocusS
 
 /// The camera picker (C5).
 fn camera_picker(ui: &mut egui::Ui, cameras: &Cameras, actions: &mut Vec<Action>) {
-    ui.label(section_title(&t!("cine-camera")));
+    ui.label(section_title(&t!("camera")));
     ui.add_space(4.0);
     let current = cameras.selected();
     let selected = current.map_or_else(|| t!("cine-no-camera"), |info| info.name.clone());
@@ -155,7 +155,7 @@ fn white_balance_rows(
         .cloned()
         .partition(|c| kelvin(c).is_some());
     let on_kelvin = value.is_some_and(|v| kelvin(v).is_some());
-    let color_temperature = t!("cine-color-temperature");
+    let color_temperature = t!("color-temperature");
     let shown = if on_kelvin {
         color_temperature.as_str()
     } else {
@@ -265,7 +265,7 @@ fn lens_focus(ui: &mut egui::Ui, point: Option<(f32, f32)>, actions: &mut Vec<Ac
     // autofocus in the middle, and the steps farther, largest at the ends,
     // between labels saying which way each end drives the lens, and
     // centered in the panel.
-    let (near, far) = (t!("cine-focus-near"), t!("cine-focus-far"));
+    let (near, far) = (t!("focus-near"), t!("focus-far"));
     let font = egui::TextStyle::Body.resolve(ui.style());
     let text_width = |text: &str| {
         ui.painter()
@@ -715,7 +715,7 @@ impl CinematographyTab {
         let label = if let Some(countdown) = &self.countdown {
             t!("capture-countdown", seconds = countdown.left())
         } else if capturing {
-            t!("cine-capturing")
+            t!("capturing")
         } else {
             t!("cine-capture-test-shot")
         };

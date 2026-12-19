@@ -230,11 +230,11 @@ pub fn check_destination(project_root: &Path, dest: &Path) -> Result<(), String>
     }
     if dest.exists() {
         if !dest.is_dir() {
-            return Err(t!("export-error-not-a-folder", path = shown));
+            return Err(t!("error-not-folder", path = shown));
         }
         let entries = fs::read_dir(dest).map_err(|e| {
             t!(
-                "export-error-read-destination",
+                "export-error-read",
                 path = shown.clone(),
                 error = e.to_string()
             )
@@ -242,7 +242,7 @@ pub fn check_destination(project_root: &Path, dest: &Path) -> Result<(), String>
         for entry in entries {
             let entry = entry.map_err(|e| {
                 t!(
-                    "export-error-read-destination",
+                    "export-error-read",
                     path = shown.clone(),
                     error = e.to_string()
                 )

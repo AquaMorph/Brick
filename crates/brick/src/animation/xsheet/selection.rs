@@ -123,8 +123,8 @@ pub(super) fn selection_menu(
             *chosen = Some(choice);
         }
     };
-    item(ui, t!("xsheet-cut"), true, Choice::Cut);
-    item(ui, t!("xsheet-copy"), true, Choice::Copy);
+    item(ui, t!("cut"), true, Choice::Cut);
+    item(ui, t!("copy"), true, Choice::Copy);
     item(ui, t!("xsheet-paste"), can_paste, Choice::Paste);
     item(ui, t!("xsheet-clear"), true, Choice::Clear);
     ui.separator();

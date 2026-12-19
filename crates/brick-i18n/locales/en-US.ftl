@@ -3,13 +3,13 @@
 # This is the reference translation: it holds every key the program uses.
 # A new language is a copy of this file named by its language tag (for
 # example `de-DE.ftl`) with the text after each `=` translated, listed in
-# LANGUAGES in `src/i18n.rs`. Keys a translation leaves out are shown in
+# LANGUAGES in `src/lib.rs`. Keys a translation leaves out are shown in
 # English.
 #
 # Values the program places into text are written `{ $name }`. Plurals use
 # Fluent selectors, for example:
 #
-#     frames = { $count ->
+#     count-frames = { $count ->
 #         [one] { $count } frame
 #        *[other] { $count } frames
 #     }
@@ -26,6 +26,64 @@ cancel = Cancel
 close = Close
 fps = { $fps } fps
 
+## Shared labels and actions
+
+name = Name
+project-location = Location
+frame-rate = Frame rate
+frames = Frames
+no-frames = No frames
+takes = Takes
+disk = Disk
+percent = { $percent }%
+open-folder = Open folder
+error-open-folder = Could not open { $path }: { $error }
+error-not-folder = { $path } is not a folder.
+io-error = { $path }: { $error }
+undo = Undo
+redo = Redo
+copy = Copy
+cut = Cut
+zoom = Zoom
+zoom-fit = Fit
+difference = Difference
+camera = Camera
+live-view = Live view
+no-camera-connected = No camera connected
+capturing = Capturing…
+focus-near = Near
+focus-far = Far
+color-temperature = Color temperature
+home-assistant = Home Assistant
+dmx = DMX
+
+## Playback and timeline controls
+
+play = Play
+volume = Volume
+mute = Mute
+solo = Solo
+frame-number = Frame { $frame }
+frame-position = Frame { $frame } of { $frames }
+show-frame = Show frame { $frame }
+first-frame = First frame
+last-frame = Last frame
+previous-frame = Previous frame
+next-frame = Next frame
+return-to-live-view = Return to live view
+first-frame-hint = Go to the first frame
+step-back-hint = Step back a frame
+step-forward-hint = Step forward a frame
+loop-hint = Loop playback
+mute-shot-hint = Mute shot audio
+unmute-shot-hint = Unmute shot audio
+add-key = Add Key
+remove-key = Remove Key
+remove-key-hint = Remove the selected key
+key-section = Key
+slow-out = Slow out
+slow-in = Slow in
+
 ## Tabs (W2)
 
 tab-direct = Direct
@@ -38,7 +96,6 @@ tab-export = Export
 
 ## Status bar (U3)
 
-status-camera = Camera
 status-camera-none = None connected
 status-camera-connecting = { $name } (connecting…)
 status-camera-connected = { $name } (connected)
@@ -47,8 +104,6 @@ status-active = Active
 status-active-take = { $scene }  /  { $shot }  /  Take { $take }
 status-no-take = No active take
 no-take-open-direct = Go to the Direct tab
-status-frames = Frames
-status-disk = Disk
 status-disk-frames = { $frames ->
     [one] { $frames } frame left
    *[other] { $frames } frames left
@@ -56,9 +111,7 @@ status-disk-frames = { $frames ->
 status-disk-free = { $size } free
 status-disk-hint = { $free } free. At { $frame } per frame, there's room for about { $frames } more.
 status-disk-hint-no-capture = { $free } free. Capture a frame in the active take to see how many more will fit.
-status-frame-rate = Frame rate
 status-film-complete = Film complete
-status-film-percent = { $percent }%
 status-film-percent-unknown = —
 status-film-complete-hint = Percentage of the film recorded so far. Brick uses the actual length of finished scenes and script estimates for the rest.
 status-film-recorded = Shot
@@ -95,7 +148,6 @@ error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
 error-open-last-project = Could not open the last project, { $path }: { $error }
 error-save-recent = Could not save the recent projects list: { $error }
-error-open-project-folder = Could not open { $path }: { $error }
 error-disk-almost-full = Disk almost full. There's room for about { $frames } more frames ({ $free } free). Free up space before you continue.
 error-disk-almost-full-no-capture = Disk almost full ({ $free } free). Free up space before you continue.
 error-save-frame-rate = Could not save the frame rate: { $error }
@@ -126,21 +178,14 @@ error-save-audio = Could not save the shot's audio: { $error }
 
 ## Project picker (P2)
 
-picker-new-project = New Project…
-picker-open-project = Open Project…
 picker-recent = Recent projects
 picker-no-recent = No recent projects
 picker-no-recent-hint = Projects you create or open are listed here.
 picker-missing = Missing
 picker-open = Open
-picker-open-folder = Open folder
 picker-remove = Remove from recent projects
 picker-remove-hint = Remove this project from the list. Its files stay on disk.
 picker-no-frames = No frames yet
-picker-frames = { $count ->
-    [one] { $count } frame
-   *[other] { $count } frames
-}
 # What a recent project holds: its frames, then how much of the film is
 # recorded, such as "312 frames · 0:26 of about 1:40" (P2).
 picker-held = { $frames } · { $length }
@@ -165,12 +210,9 @@ dialog-new-confirm = Create
 dialog-save-as-title = Save Project As
 dialog-save-as-confirm = Save Copy
 dialog-save-as-explanation = Brick opens the copy and leaves the original unchanged.
-dialog-name = Name
 dialog-name-hint = Name your project
-dialog-location = Location
 dialog-browse = Browse…
 dialog-choose-location = Choose a location
-dialog-frame-rate = Frame rate
 project-settings-title = Project Settings
 project-settings-storage = Storage
 project-settings-frame-rate-faster = Existing frames will play faster at { $fps } fps instead of { $was }.
@@ -188,8 +230,6 @@ project-settings-removed-note = You can restore scenes, shots, and takes removed
 project-settings-removed-scene = { $frames } · Scene · { $when }
 project-settings-removed-shot = { $frames } · Shot in { $scene } · { $when }
 project-settings-removed-take = { $frames } · { $scene } / { $shot } · { $when }
-project-settings-removed-take-name = Take { $number }
-project-settings-removed-no-frames = No frames
 project-settings-restore = Restore
 project-settings-restore-hint = Restore to the original location
 project-settings-empty-trash = Empty Trash…
@@ -203,12 +243,9 @@ project-settings-clear-cache = Clear Cache
 project-settings-save = Save
 app-settings-title = Settings
 app-settings-projects = Projects
-app-settings-project-location = Location
 app-settings-project-location-detail = Choose where to save new projects. Leave blank to use the default folder.
 app-settings-capture = Capture
 app-settings-countdown = Countdown
-app-settings-live-view = Live view
-app-settings-disk = Disk
 app-settings-low-disk = Low disk space warning
 app-settings-low-disk-detail = Show the remaining frame count in red when disk space falls below this many minutes of footage. Set to 0 to warn only when the disk is almost full.
 app-settings-low-disk-tooltip = Up to 60 minutes at the project's frame rate.
@@ -227,14 +264,12 @@ app-settings-capture-delay = Delay
 app-settings-capture-delay-tooltip = Delay capture by up to 60 seconds. Set to 0 for immediate capture.
 app-settings-capture-delay-detail = Give yourself time to clear the set before a frame or test shot. Press Capture again to cancel the countdown.
 capture-countdown = Cancel ({ $seconds })
-app-settings-window = Window
 app-settings-remember-window = Remember window position
 app-settings-remember-window-detail = Reopen Brick on the same monitor at the same position and size.
 app-settings-power = Power
 app-settings-keep-awake = Keep awake
 app-settings-on = On
 app-settings-off = Off
-app-settings-audio = Audio
 app-settings-scrub-audio = Hear frames while scrubbing
 app-settings-scrub-audio-detail = Hear each frame as you drag or step through the Audio timeline.
 app-settings-keep-awake-detail = Keep the screen and computer awake while a project is open so the camera stays connected. Closing a laptop lid can still put it to sleep.
@@ -250,9 +285,7 @@ app-settings-playback-volume-detail = Set playback volume for project audio and 
 app-settings-sound-effects = Sound effects
 app-settings-sounds-enabled = Play sound effects
 app-settings-sounds-enabled-detail = Play a sound when capture starts and another when it finishes.
-app-settings-sounds-volume = Volume
 app-settings-sounds-volume-detail = Set the volume for all sound effects. The default is 30%. At 100%, sounds play at their recorded volume.
-app-settings-sound-preview = Play
 app-settings-sound-preview-tooltip = Preview this sound
 app-settings-sound-choose = Choose a sound for { $effect }
 app-settings-sound-choose-tooltip = Choose a custom sound
@@ -266,7 +299,6 @@ sound-builtin-unreadable = Could not read the default sound for { $effect }: { $
 sound-unplayable = A sound effect cannot be played: { $error }
 app-settings-reset = Default
 app-settings-reset-tooltip = Use the default location: { $path }
-app-settings-error-no-folder = { $path } is not a folder.
 app-settings-estimates = Script estimates
 app-settings-seconds-per-page = Time per page
 app-settings-seconds-suffix = { " " }s
@@ -275,11 +307,9 @@ app-settings-seconds-per-page-detail = A script page usually runs about a minute
 app-settings-lines-per-page = Lines per page
 app-settings-lines-per-page-detail = A standard screenplay page has about 55 lines. Brick estimates scene lengths in eighths of a page.
 app-settings-estimates-reset-tooltip = Reset to 60 seconds and 55 lines per page
-app-settings-xsheet = X-sheet
 app-settings-xsheet-column = { $column } column
 app-settings-xsheet-reset-tooltip = Use default column titles
 app-settings-xsheet-explanation = Set default X-sheet column titles. Leave a field blank to use Brick's title. To rename a column for one shot, click its title on the Animation tab.
-app-settings-shortcuts = Keyboard Shortcuts
 app-settings-shortcuts-explanation = Assign up to three shortcuts per command. Each can use up to three keys together, plus Ctrl, Cmd, Alt, or Shift. Click a shortcut to remove it.
 app-settings-general = General
 app-settings-shortcut-add-tooltip = Click, then press and release the keys to add a shortcut
@@ -293,8 +323,6 @@ app-settings-shortcuts-search = Search commands or keys
 app-settings-shortcuts-no-match = No matching commands.
 app-settings-shortcut-add = + Add
 app-settings-shortcuts-reset-all-tooltip = Restore default shortcuts for all commands
-app-settings-lighting = Lighting
-app-settings-home-assistant = Home Assistant
 app-settings-ha-address = Server
 app-settings-ha-token = Access token
 app-settings-ha-token-hint = Long-lived access token
@@ -306,7 +334,6 @@ app-settings-ha-answered = { $count ->
    *[other] Connected. Found { $count } lights.
 }
 app-settings-ha-explanation = Enter the Home Assistant URL, including http:// or https:// (for example, http://homeassistant.local:8123). For HTTPS, this computer must trust the server certificate. Create a long-lived access token at the bottom of your Home Assistant profile and paste it here. Brick saves the token on this computer only.
-app-settings-dmx = DMX
 app-settings-dmx-output = Output
 app-settings-dmx-send-to = Send to
 app-settings-dmx-broadcast = Broadcast to the whole network
@@ -346,7 +373,6 @@ menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
 menu-ui-scale = UI Scale
-menu-capture = Capture
 menu-capture-frames = { $count ->
     [one] { $count } Frame
    *[other] { $count } Frames
@@ -369,35 +395,20 @@ theme-light = Light
 theme-high-contrast = High Contrast
 theme-system = Match System
 
-## UI scale (U10)
-
-ui-scale-percent = { $percent }%
-
 ## Keyboard Shortcuts dialog (F13)
 
-shortcuts-title = Keyboard Shortcuts
-shortcuts-file = File
 shortcuts-file-scope = Every tab
-shortcuts-window = Window
 shortcuts-window-scope = Every tab, with a project open
-shortcuts-audio = Audio
 shortcuts-audio-scope = Audio tab
-shortcuts-lighting = Lighting
 shortcuts-lighting-scope = Lighting tab
-shortcuts-cinematography = Cinematography
 shortcuts-cinematography-scope = Cinematography tab
-shortcuts-moco = MOCO
 shortcuts-moco-scope = MOCO tab
-shortcuts-animation = Animation
 shortcuts-animation-scope = Animation tab
-shortcuts-export = Export
 shortcuts-export-scope = Export tab
 shortcut-new-project = New project
 shortcut-open-project = Open project
 shortcut-save-project-as = Save project as
 shortcut-close-project = Close project
-shortcut-quit = Quit
-shortcut-settings = Settings
 shortcut-switch-tab = Go to the { $tab } tab
 shortcuts-none = No shortcut
 shortcuts-or = or
@@ -449,11 +460,6 @@ shortcut-capture-frames = Capture { $count } frames
 shortcut-capture-custom = Capture a number of frames
 shortcut-capture-test-shot = Capture test shot
 shortcut-play-stop = Play / stop
-shortcut-previous-frame = Previous frame
-shortcut-next-frame = Next frame
-shortcut-first-frame = First frame
-shortcut-last-frame = Last frame
-shortcut-live-view = Return to live view
 shortcut-remove-frame = Remove selected frame
 shortcut-remove-previous-frame = Remove previous frame (press twice)
 shortcut-replace-frame = Start or cancel frame replacement
@@ -468,7 +474,6 @@ shortcut-drawing = Show or hide the drawing panel
 shortcut-notes = Show or hide the notes
 shortcut-mute = Mute or unmute playback
 shortcut-play-audio = Play / stop the shot's audio
-shortcut-audio-first = First frame
 shortcut-audio-last = End of the audio
 shortcut-audio-remove = Remove the selected sound
 shortcut-audio-earlier = Move the selected sound a frame earlier
@@ -486,10 +491,7 @@ shortcut-lighting-previous-key = Go to the previous key
 shortcut-lighting-next-key = Go to the next key
 shortcut-play-moco = Play / stop the timeline
 shortcut-moco-add-key = Add a key for the selected axis at the playhead
-shortcut-moco-remove = Remove the selected key
 shortcut-moco-deselect = Cancel a drag, or deselect the key
-shortcut-undo = Undo
-shortcut-redo = Redo
 
 ## Counts and names shared by several tabs
 
@@ -519,8 +521,6 @@ default-scene-name = Scene { $number }
 default-shot-name = Shot { $number }
 direct-scenes = Scenes
 direct-shots = Shots
-direct-takes = Takes
-direct-frames = Frames
 direct-add-scene = Add scene
 direct-add-shot = Add shot
 direct-add-shot-disabled = Select a scene to add a shot.
@@ -529,7 +529,6 @@ direct-no-scenes = This project has no scenes yet.
 direct-no-shots = This scene has no shots yet.
 direct-no-takes = This shot has no takes yet.
 direct-select-shot = Select a shot to see its takes.
-direct-no-frames = No frames
 direct-badge-active = ACTIVE
 direct-badge-chosen = CHOSEN
 direct-make-active = Make active
@@ -542,16 +541,13 @@ direct-chosen-hint = Export uses the chosen take of each shot.
 direct-chosen-take = Chosen take
 direct-none = None
 direct-project = Project
-direct-frame-rate = Frame rate
-direct-location = Location
 direct-select-something = Select a scene, shot, or take to edit it.
-direct-scene-number = Scene { $number }
 direct-shot-number = Shot { $scene }.{ $shot }
 direct-duration = Duration
 direct-notes = Notes
-direct-notes-hint-scene = Add scene notes about the set, props, or lighting.
-direct-notes-hint-shot = Add shot notes about framing or movement.
-direct-notes-hint-take = What worked? What would you change next time?
+direct-notes-hint-scene = Click here and type scene notes about the set, props, or lighting.
+direct-notes-hint-shot = Click here and type shot notes about framing or movement.
+direct-notes-hint-take = Click here and type take notes about what worked and what to change.
 direct-notes-tutorial =
     Notes are Markdown, styled as you type:
     ## Hashes start a heading
@@ -627,9 +623,7 @@ script-change-new = NEW
 script-change-renamed = RENAMED
 script-change-not-in-script = NOT IN SCRIPT
 script-renamed-from = Was “{ $name }”
-script-scene-number = Scene { $number }
 script-read-stopped = Reading the script stopped unexpectedly.
-script-io-error = { $path }: { $error }
 script-unsupported = .{ $extension } files cannot be imported. Supported script formats: { $supported }
 script-unreadable = The file could not be read as a script: { $error }
 script-no-content = the file contains no script text
@@ -639,18 +633,15 @@ error-save-changes = Could not save changes: { $error }
 
 ## Export tab (EX1-EX10)
 
-export-what = Export
 export-film = Whole film
 export-no-chosen = NO CHOSEN TAKE
 export-title = Exporting
 export-chosen-explanation = Export the chosen take of each shot.
 export-take-explanation = Export only this take, even if another take is chosen.
-export-frames = Frames
 export-skipped = { $count ->
     [one] This shot has no chosen take. Export will skip it.
    *[other] These { $count } shots have no chosen take. Export will skip them.
 }
-export-takes = Takes
 export-takes-hint = Select a take for each shot. It becomes the chosen take for that shot. Click a shot to open it on the Direct tab.
 export-no-chosen-option = No chosen take
 export-no-takes = No takes yet
@@ -676,20 +667,16 @@ export-done = { $count ->
     [one] Exported { $count } frame to { $path }.
    *[other] Exported { $count } frames to { $path }.
 }
-export-open-folder = Open folder
 export-canceled = Export canceled. Brick removed the exported frames.
 export-error-nothing = There are no frames to export.
 export-error-no-destination = Choose a folder to export to.
 export-error-relative-destination = The destination must be a full path.
 export-error-inside-project = { $path } is inside the project. Export to a folder outside it.
-export-error-not-a-folder = { $path } is not a folder.
 export-error-not-empty = { $path } isn't empty. Choose an empty folder.
-export-error-read-destination = Could not read { $path }: { $error }
 export-error-read = Could not read { $path }: { $error }
 export-error-write = Could not write { $path }: { $error }
 export-error-stopped = The export stopped unexpectedly.
 export-error-failed = Could not export: { $error }
-export-error-open-folder = Could not open { $path }: { $error }
 export-error-sound = Could not read the sound { $path }: { $error }
 # How much room an export takes (EX13).
 export-size = Size
@@ -705,19 +692,12 @@ export-warning-no-room = Export may exceed the available space. Estimated size i
 
 ## The Export tab's preview (EX11, EX12)
 
-export-position = Frame { $frame } of { $frames }
 export-preview-empty = Nothing to play
 export-preview-empty-detail = Capture frames for these shots to see them here.
 export-preview-empty-skipped = Click a shot in the filmstrip to choose a take on the Direct tab.
 export-preview-unreadable = This frame could not be read
 export-play-hint = Play the export with audio. At the end, click to replay.
-export-first-hint = Go to the first frame
-export-previous-hint = Step back a frame
-export-next-hint = Step forward a frame
 export-last-hint = Go to the last frame
-export-loop-hint = Loop playback
-export-mute-hint = Mute shot audio
-export-unmute-hint = Unmute shot audio
 export-reading-sound = Reading the shots' audio…
 # A shot left out of the export, in the filmstrip, for example
 # "1.3  Opening / Wide shot".
@@ -791,7 +771,6 @@ setting-frame-averaging-in-sentence = frames averaged
 
 ## Cinematography tab (CT1-CT11)
 
-cine-live-view = Live view
 cine-compare = Compare
 cine-compare-hint = Compare the selected test shot with live view or another test.
 cine-source-test = Test { $number }
@@ -801,7 +780,6 @@ cine-source-show = Show picture { $letter }
 cine-side = Side by side
 cine-wipe = Wipe
 cine-wipe-hint = Drag across the picture to move the divider.
-cine-difference = Difference
 cine-flip = Flip
 cine-flip-hint = Click picture A or B to switch between them
 cine-difference-hint = Matching pixels appear black. Brighter areas show larger changes.
@@ -830,7 +808,6 @@ cine-flicker-range = Range
 cine-flicker-luma = Luma
 cine-flicker-mean = Mean luma
 cine-flicker-samples = { $count } pictures
-cine-flicker-rate = { $fps } fps
 cine-flicker-range-hint = Difference between the highest and lowest mean luma values (0–255).
 cine-flicker-point = Picture { $number } · Mean luma { $luma } / 255
 cine-flicker-local = Local RGB range · { $value } / 255
@@ -840,12 +817,9 @@ cine-flicker-stop = Stop playback
 cine-flicker-map-hint = Warmer colors show more variation. Each area shows the largest change in any RGB channel (0–255).
 cine-flicker-clear = Clear results
 cine-compare-disabled = Select a test shot to compare it with live view or another test.
-cine-zoom = Zoom
-cine-zoom-fit = Fit
 cine-zoom-level = { $level }×
 cine-depth-of-field = Depth of field
 cine-depth-of-field-hint = Preview focus at the capture aperture. The usual wide-open view is brighter but shows less depth of field.
-cine-depth-of-field-disabled = This camera cannot preview the depth of field.
 guides = Guides
 guides-pick = Choose the aspect ratio and guides
 guides-aspect = Aspect ratio
@@ -864,8 +838,6 @@ cine-test-shots-none = Take a test shot to check lighting and exposure. Test sho
 cine-unreadable = Unreadable
 cine-camera-settings = Camera settings
 cine-scopes = Scopes
-cine-scopes-live = Live view
-cine-scopes-test = Test shot { $number }
 cine-scopes-none = No picture
 cine-scopes-hide = Collapse scopes
 cine-scopes-hide-hint = Hide scopes and pause measurement
@@ -885,14 +857,12 @@ cine-scopes-blown = Blown { $percent }
 cine-scopes-blown-hint = Percentage of pixels with at least one color channel at full brightness.
 cine-settings-no-camera = Connect a camera to change its settings.
 cine-image = Image
-cine-capture-settings = Capture
 cine-lens = Lens
 cine-orientation = Orientation
 cine-upside-down = Upside down
 cine-upside-down-hint = Rotate live view and captured frames 180° for an upside-down camera. Original files stay unchanged.
 cine-mirrored = Mirrored
 cine-mirrored-hint = Flip live view and captured frames horizontally when shooting through a mirror. Original files stay unchanged.
-cine-color-temperature = Color temperature
 cine-lens-focus = Lens focus
 cine-lens-focus-disabled = Use live view to adjust lens focus.
 cine-focus-small = a small step
@@ -900,15 +870,12 @@ cine-focus-medium = a medium step
 cine-focus-large = a large step
 cine-focus-nearer = Focus nearer by { $step }
 cine-focus-farther = Focus farther by { $step }
-cine-focus-near = Near
-cine-focus-far = Far
 cine-autofocus = AF
 cine-autofocus-hint = Focus once at the center of the image or zoomed area. Capture never triggers autofocus.
 cine-slider-default = Double-click to reset to { $value }.
 cine-frame-averaging-hint = Average webcam frames to reduce noise. Anything that moves during capture will blur.
 cine-no-take = Activate a take on the Direct tab to adjust camera settings and take test shots.
 cine-test-shot = Test shot
-cine-capturing = Capturing…
 cine-capture-test-shot = Capture Test Shot
 cine-capture-test-shot-disabled = Connect a camera and activate a take.
 cine-iso-value = ISO { $value }
@@ -925,7 +892,6 @@ cine-ruler-step-right = Move { $first } and { $second } one step right at the sa
 cine-ruler-auto = Auto
 cine-lock = Lock { $setting } to adjust the other two settings at a constant exposure
 cine-unlock = Unlock { $setting }
-cine-camera = Camera
 cine-no-camera = No camera
 cine-no-cameras = No cameras detected
 cine-choose-camera = Choose a camera
@@ -940,7 +906,6 @@ cine-use-settings-hint = Apply these settings to the shot and camera.
 cine-use-settings-disabled = The shot already uses these settings.
 cine-setting-value = { $setting }: { $value }
 cine-pane-test = TEST { $number }
-cine-live-no-camera = No camera connected
 cine-live-no-camera-detail = Choose a camera from the list on the right.
 cine-live-lost = { $name } is disconnected
 cine-live-lost-detail = { $reason } Brick reconnects when the camera is available.
@@ -1004,7 +969,6 @@ camera-simulated-wrong-size = The simulated image has the wrong size.
 
 canon-not-installed = This build of Brick has no Canon DSLR support.
 canon-stopped = The Canon SDK stopped: { $reason }.
-canon-timeout = The camera did not respond in time.
 canon-busy = The camera is busy.
 canon-in-use = The camera is in use by another program, such as EOS Utility or Image Capture.
 canon-focus-failed = The camera could not focus.
@@ -1021,15 +985,9 @@ canon-sdk-error = Canon SDK error { $code }.
 
 anim-no-take = Activate a take on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
-anim-first-hint = First frame
-anim-previous-hint = Previous frame
 anim-play-hint = Play or stop
-anim-next-hint = Next frame
-anim-last-frame-hint = Last frame
 anim-live = Live
-anim-live-hint = Return to live view
 anim-loop = Loop
-anim-loop-hint = Loop playback
 # A toggle that plays only the most recent frames. How many is set in the
 # menu beside it and given in its hint.
 anim-last = Last
@@ -1038,7 +996,6 @@ anim-last-hint = { $count ->
    *[other] Play only the most recent { $count } frames
 }
 anim-last-pick = Set how many recent frames to play
-anim-last-frames = Frames
 anim-last-frames-hint = Number of recent frames to play
 anim-last-black = End on black
 anim-last-black-hint = End playback on a black frame and keep it on screen
@@ -1048,7 +1005,6 @@ anim-onion = Onion skin
 anim-onion-hint = Show earlier frames over live view
 anim-onion-frames-hint = How many earlier frames to show
 anim-opacity-hint = Adjust the opacity of earlier frames over live view. Double-click to reset
-anim-difference = Difference
 anim-difference-hint = Show only what changed since the previous frame
 anim-overlay-pick = Choose the overlay and set up onion skinning
 anim-onion-opacity = Opacity
@@ -1062,7 +1018,6 @@ anim-timecode = { $hours }:{ $minutes }:{ $seconds }:{ $frames }
 anim-ruler-live = LIVE
 anim-ruler-seconds = { $seconds }s
 anim-capture = Capture
-anim-capturing = Capturing…
 anim-capture-replace = Replace { $frame }
 anim-capture-waiting-rig = Waiting for rig { $seconds } s
 anim-rig-moving = MOCO rig moving · { $seconds } s
@@ -1110,9 +1065,7 @@ anim-hide-timeline = Collapse timeline
 anim-hide-timeline-hint = Collapse the timeline to give the viewer more room
 anim-show-timeline = Expand timeline
 anim-show-timeline-hint = Show timeline frames
-anim-show-xsheet = Show X-sheet
 anim-show-xsheet-hint = Plan the shot frame by frame beside the viewer
-anim-hide-xsheet = Hide X-sheet
 anim-hide-xsheet-hint = Hide the X-sheet to give the viewer more room
 xsheet-show = Show X-sheet
 xsheet-show-hint = Plan the shot frame by frame beside the details
@@ -1140,17 +1093,12 @@ anim-reference-beside = Beside the viewer
 anim-reference-beside-hint = Show the reference video in place of the X-sheet
 anim-reference-window = In its own window
 anim-reference-window-hint = Open the reference video in a separate window you can move to another screen
-anim-mute = Mute
-anim-mute-hint = Mute shot audio
 anim-unmute = Unmute
-anim-unmute-hint = Unmute shot audio
 anim-hide-waveform = Hide waveform
 anim-hide-waveform-hint = Hide the waveform to give the viewer more room
 anim-show-waveform = Show waveform
 anim-show-waveform-hint = Show the audio waveform below the frames
 anim-waveform-resize-hint = Drag to resize the waveform. Double-click to reset its height
-anim-undo = Undo
-anim-redo = Redo
 anim-hold = Hold
 anim-hold-hint = Hold this image for one more frame without copying it
 anim-move-left = Move left
@@ -1160,7 +1108,6 @@ anim-move-right-hint = Move this frame and its holds one place later
 anim-remove = Remove
 anim-replace = Replace
 anim-replace-hint = Recapture this frame and keep its holds. Live view first shows the set with the lights and rig set for this frame.
-anim-replace-cancel = Cancel
 anim-replace-cancel-hint = Cancel replacement and restore the capture point
 anim-replacing = Replacing frame { $frame }
 anim-remove-hint = Move this frame to the project trash
@@ -1182,7 +1129,6 @@ error-undo = Could not undo: { $error }
 error-redo = Could not redo: { $error }
 error-history-out-of-date = the take changed outside the undo history.
 error-audio-history-out-of-date = the shot's audio changed outside the undo history.
-error-drop-no-take = Activate a take on the Direct tab to add audio to the shot.
 error-drop-not-audio = { $file } isn't an audio or video file.
 error-drop-videos = Drop one video at a time. Each shot can have one reference video.
 
@@ -1192,32 +1138,24 @@ audio-no-take = Activate a take on the Direct tab to add audio to the shot.
 audio-empty = Add audio or a reference video. You can also drop files here.
 audio-drop = Drop audio to start at frame { $frame } or drop a reference video
 audio-add = Add Audio…
-audio-undo = Undo
-audio-redo = Redo
 audio-add-hint = Add audio at the playhead
 audio-add-title = Add Audio
 audio-files = Audio files
 audio-set-reference = Set Reference Video…
 audio-replace-reference = Replace Reference Video…
 audio-reference-hint = Choose a reference video. Brick moves the previous video to the project trash.
-audio-reference-title = Reference Video
 audio-videos = Videos
 audio-importing = { $count ->
     [one] Adding 1 file…
    *[other] Adding { $count } files…
 }
-audio-play = Play
 audio-stop = Stop
 audio-play-hint = Play audio from the playhead. At the end, click to replay.
 audio-stop-hint = Stop without moving the playhead
-audio-first-hint = Go to the first frame
 audio-previous-hint = Step back a frame and hear it
 audio-next-hint = Step forward a frame and hear it
 audio-last-hint = Go to the last frame of the audio
-audio-position = Frame { $frame } of { $frames }
-audio-fit = Fit
 audio-fit-hint = Zoom to show the whole shot
-audio-zoom = Zoom
 audio-zoom-hint = Pinch or hold Ctrl (Cmd on macOS) and scroll to zoom at the pointer. Double-click to reset.
 audio-ruler-hint = Click to move the playhead or drag to hear each frame
 audio-lane-hint = Drag to change the start frame
@@ -1232,7 +1170,6 @@ audio-planned-end = Planned: { $count ->
     [one] 1 frame
    *[other] { $count } frames
 }
-audio-frame = Frame { $frame }
 audio-select-hint = Select audio or a reference video on the timeline to edit it.
 audio-length = { $length } ({ $frames ->
     [one] 1 frame
@@ -1246,7 +1183,6 @@ audio-starts = Starts on frame
 audio-starts-hint = Set the start frame. Values below 1 start playback partway through the clip.
 audio-ends = Ends on frame
 audio-ends-hint = The last audible frame. Change the start frame to shift the end.
-audio-volume = Volume
 audio-volume-hint = 100% is the recorded volume. Double-click to reset
 audio-header-volume-hint = 100% is the recorded volume. Drag or click to enter a value
 audio-volume-left-out-hint = Include this clip in the mix to adjust its volume
@@ -1254,10 +1190,8 @@ audio-its-audio = Video sound
 audio-its-audio-hint = Include the video's audio in the shot
 audio-heard = In the mix
 audio-heard-hint = Include this audio in the mix on every tab
-audio-mute = Mute
 audio-mute-hint = Mute this clip on every tab
 audio-unmute-hint = Click to unmute
-audio-solo = Solo
 audio-solo-hint = Play only soloed clips on the Audio tab
 audio-header-hint = Click to select. Drag the bottom edge to resize all lanes. Double-click the edge to reset.
 audio-reference-silent = Could not play this audio: { $error }
@@ -1278,7 +1212,6 @@ lighting-no-take = Activate a take on the Direct tab to light the shot.
 lighting-empty = Use Add Light to connect a DMX fixture or Home Assistant light.
 lighting-add-light = Add Light…
 lighting-add-light-hint = Add a light you can key in any shot
-lighting-add-key = Add Key
 lighting-add-key-hint = Key the selected light's current settings at the playhead
 lighting-add-key-disabled = Select a light on the timeline first
 lighting-add-key-keyed = The light already has a key on this frame
@@ -1289,8 +1222,6 @@ lighting-ruler-hint = Click or drag to move the playhead
 lighting-lane-hint = Click to select a light and move the playhead. Double-click to add a key. Drag to select keys. Hold Shift or Ctrl to add to the selection. Right-click for more.
 lighting-lane-rest = No keys. Using the default look.
 lighting-lane-left = No keys. Light unchanged.
-lighting-mute = Mute
-lighting-solo = Solo
 lighting-lock = Lock
 lighting-unmute-hint = Unmute this light in the preview
 lighting-unlock-hint = Unlock this light and its keys for editing
@@ -1306,15 +1237,12 @@ lighting-key-tooltip = Frame { $frame }: { $look } · { $fade }
 lighting-drag-tooltip = Frame { $frame } at { $intensity }
 lighting-drag-many-tooltip = { $count } keys: { $frames } frames, { $intensity }%
 lighting-play-hint = Play lighting from the playhead. At the end, click to replay.
-lighting-previous-hint = Step back a frame
-lighting-next-hint = Step forward a frame
 lighting-previous-key-hint = Go to the previous key for the selected light, or any light if none is selected
 lighting-next-key-hint = Go to the next key for the selected light, or any light if none is selected
 lighting-last-hint = Go to the end of the shot
 lighting-follow = Lights follow
 lighting-follow-on-hint = Lights follow playback, scrubbing, and key edits. Click to edit without changing the lights.
 lighting-follow-off-hint = Lights stay unchanged as you edit. Click to make them follow the playhead.
-lighting-no-camera = No camera connected
 lighting-camera-starting = Starting live view…
 lighting-edit-light = Edit Light…
 lighting-edit-light-hint = Edit the light's name, connection, and default look
@@ -1329,7 +1257,6 @@ lighting-remove-detail = This also removes its keys from every shot. You can't u
 lighting-dmx-summary = DMX universe { $universe }, addresses { $first }–{ $last }
 lighting-dmx-short = DMX { $universe } · { $first }–{ $last }
 lighting-ha-summary = Home Assistant { $entity }
-lighting-dmx-badge = DMX
 lighting-dmx-place = U{ $universe } · { $first }–{ $last }
 lighting-ha-badge = HA
 lighting-dims = Dims
@@ -1339,7 +1266,6 @@ lighting-white = White
 lighting-kelvin-range = { $warm }–{ $cool } K
 lighting-look-kelvin = { $intensity } · { $kelvin } K
 lighting-look-color = { $intensity } · { $color }
-lighting-key-section = Key
 lighting-playhead-section = At the playhead
 lighting-frame = Frame
 lighting-frame-hint = Set the key's frame. Each light can have one key per frame.
@@ -1397,9 +1323,7 @@ lighting-fade-linear = Linear
 lighting-fade-linear-hint = Change at a constant rate between keys
 lighting-fade-hold = Hold
 lighting-fade-hold-hint = Hold the first value until the next key
-lighting-fade-slow-out = Slow out
 lighting-fade-slow-out-hint = Start slowly and speed up
-lighting-fade-slow-in = Slow in
 lighting-fade-slow-in-hint = Start quickly and slow down
 lighting-fade-curve = Custom curve
 lighting-fade-curve-hint = Draw your own transition between keys
@@ -1428,7 +1352,6 @@ curve-ruler-hint = Drag to preview a frame between these keys
 curve-lane-hint = Drag a handle or pull the curve up or down. Open Curves for fine adjustments.
 lighting-fade-reverse = Reverse
 lighting-fade-reverse-hint = Reverse the timing of the fade
-lighting-fade-menu = Fade
 lighting-fade-menu-hint = Set the highlighted fade or the fade from each selected key to the next
 lighting-fade-menu-disabled = Select a key, or put the playhead between two keys of the selected light
 lighting-keys-selected = { $count } keys selected
@@ -1438,13 +1361,10 @@ lighting-keys-section = { $count } keys · { $lights ->
 }
 lighting-keys-hint = Each edit applies to all selected keys that support that setting. Other settings stay unchanged.
 lighting-remove-keys = Remove Keys
-lighting-copy-keys = Copy
-lighting-cut-keys = Cut
 lighting-paste-keys = Paste Here
 lighting-paste-keys-hint = Paste copied keys at this frame. Ctrl+V pastes from the clipboard at the playhead.
 lighting-add-key-here = Add Key on Frame { $frame }
 lighting-select-light-keys = Select All Keys of This Light
-lighting-remove-key = Remove Key
 lighting-remove-key-hint = Remove this key from the light
 lighting-preset-custom = Custom
 lighting-preset-dimmer = Dimmer
@@ -1454,23 +1374,18 @@ lighting-preset-rgbw = RGBW
 lighting-preset-dimmer-rgb = Dimmer and RGB
 lighting-preset-dimmer-rgbw = Dimmer and RGBW
 lighting-preset-dimmer-temperature = Dimmer and color temperature
-lighting-channel-intensity = Intensity
 lighting-channel-intensity-fine = Intensity, fine
 lighting-channel-red = Red
 lighting-channel-green = Green
 lighting-channel-blue = Blue
 lighting-channel-white = White
-lighting-channel-temperature = Color temperature
 lighting-channel-fixed = Fixed value
 lighting-dialog-add-title = Add Light
 lighting-dialog-edit-title = Edit Light
 lighting-dialog-add = Add
 lighting-dialog-light = Light
 lighting-dialog-fixture = Fixture
-lighting-dialog-name = Name
 lighting-dialog-name-hint = Key light
-lighting-dialog-dmx = DMX
-lighting-dialog-home-assistant = Home Assistant
 lighting-dialog-universe = Universe
 lighting-dialog-universe-hint = DMX universe, starting at 1
 lighting-dialog-address = Address
@@ -1526,12 +1441,9 @@ moco-add-axis-hint = Add a rig axis with its own timeline lane in every shot
 moco-axis-focus = Focus
 moco-axis-focus-hint = Key focus from near to far on cameras with digital focus control
 moco-axis-added = The rig already has this axis
-moco-add-key = Add Key
 moco-add-key-hint = Set a key at the playhead using the selected axis's current position
 moco-add-key-disabled = Select an axis on the timeline first
 moco-add-key-no-axis = Add an axis first
-moco-remove-key = Remove Key
-moco-remove-key-hint = Remove the selected key
 moco-remove-key-disabled = Select a key on the timeline first
 moco-play-hint = Play from the playhead using preview frames where available
 moco-previous-key-hint = Go to the previous key and select it
@@ -1551,7 +1463,6 @@ moco-drag-tooltip = Frame { $frame } at { $value }
 moco-axis-unkeyed = Not keyed
 moco-axis-unreachable = Camera can't control this axis
 moco-axis-section = Axis
-moco-axis-name = Name
 moco-axis-settle = Settle time
 moco-axis-settle-hint = Set how long to wait for the axis to settle after the camera accepts a move. This applies to previews and captures.
 moco-remove-axis = Remove Axis
@@ -1564,14 +1475,9 @@ moco-focus-relative = This camera can move focus nearer or farther but doesn't r
 moco-focus-unsupported = This camera lacks the digital focus control needed to follow focus keys.
 moco-select-axis = Select an axis on the timeline to see its keys.
 moco-add-axis-first = Use Add Axis to put a rig control on the timeline.
-moco-key-section = Key
-moco-playhead-section = Frame { $frame }
 moco-playhead-hint = Change this value to set a key on the current frame.
 moco-focus-field-hint = Drag or enter a focus position from 0% (nearest) to 100% (farthest)
 moco-value-hint = Drag to adjust. Double-click to center
-moco-near = Near
-moco-far = Far
-moco-monitor-live = Live view
 moco-monitor-preview = Preview · frame { $frame }
 moco-rig-idle = The rig moves only when you use Move Rig Here, preview a move, or capture on the Animation tab.
 moco-rig-moving = Moving to frame { $frame }. About { $seconds } s left.
@@ -1656,8 +1562,6 @@ xsheet-tag-none = No tag
 xsheet-tag-key-letter = K
 xsheet-tag-breakdown-letter = B
 xsheet-tag-inbetween-letter = I
-xsheet-copy = Copy
-xsheet-cut = Cut
 xsheet-paste = Paste
 xsheet-paste-hint = Paste the last X-sheet selection you copied. Ctrl+V pastes from the clipboard.
 xsheet-clear = Clear
@@ -1674,7 +1578,6 @@ xsheet-lasts = { $count ->
     [one] Lasts 1 more frame
    *[other] Lasts { $count } more frames
 }
-xsheet-frame-hint = Show frame { $frame }
 xsheet-live-hint = Live view. The next capture is frame { $frame }.
 error-save-xsheet = Could not save the X-sheet: { $error }
 
@@ -1712,7 +1615,6 @@ drawing-remove-hint = Remove this drawing. You can undo this.
 drawing-select-hint = Select a drawing to add ticks or track a point in the image.
 drawing-ticks = Ticks
 drawing-ticks-hint = Mark each frame along the path with a tick
-drawing-spaces = Frames
 drawing-spaces-hint = Set the duration in frames. Each space between ticks represents one frame.
 drawing-numbers = Numbers
 drawing-tick-lines = Lines
@@ -1727,16 +1629,13 @@ drawing-tick-size = Size
 drawing-tick-size-hint = Double-click to reset tick size
 # How large ticks are as a share of their usual size, with one decimal.
 drawing-tick-size-value = { $size }×
-drawing-tick-color = Color
 drawing-numbers-hint = Number each tick by its frame
 drawing-reverse = Reverse direction
 drawing-reverse-hint = Start the frame count and spacing at the other end of the path
 drawing-spacing = Spacing
 drawing-spacing-even = Even
 drawing-spacing-even-hint = The same distance between every tick
-drawing-spacing-slow-out = Slow out
 drawing-spacing-slow-out-hint = Start with close spacing and widen it toward the last key
-drawing-spacing-slow-in = Slow in
 drawing-spacing-slow-in-hint = Start with wide spacing and narrow it toward the last key
 drawing-spacing-slow-in-out = Slow in and out
 drawing-spacing-slow-in-out-hint = Space ticks closer at both keys and farther apart in the middle
@@ -1764,13 +1663,11 @@ drawing-lost = { $count ->
 drawing-follows-next-capture = Tracking a point in live view. Tracking continues with the next capture.
 drawing-anchor-missing = The frames with tracking points are no longer in this take. Pick a new point.
 drawing-follow-hint = If tracking drifts, drag the target back into place. Brick also tracks from the corrected position.
-drawing-show-lost = Show frame { $frame }
 drawing-show-lost-hint = Go to the next frame where tracking failed so you can reposition the target
 drawing-uncorrect = Remove correction
 drawing-uncorrect-hint = Remove the manual correction and track this frame again
 drawing-clear-corrections = Clear corrections
 drawing-clear-corrections-hint = Clear all manual corrections and track again from the original point
-drawing-trail-frame = Frame { $frame }
 drawing-trail-frame-lost = Frame { $frame }: the point is lost
 drawing-trail-frame-placed = Frame { $frame }: placed by hand
 drawing-follows-other-take = Tracking a point in take { $take }. Pick a point for this take too.
@@ -1792,7 +1689,6 @@ error-save-drawings = Could not save the drawings: { $error }
 
 ## Project errors (P1-P16)
 
-project-io-error = { $path }: { $error }
 project-invalid-config = { $path } is not a valid config file: { $error }
 project-unsupported-fps = Unsupported frame rate of { $fps } fps. Choose from { $supported }
 project-exists = { $path } already contains a project

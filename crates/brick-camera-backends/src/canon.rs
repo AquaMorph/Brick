@@ -485,7 +485,7 @@ fn error(e: edsdk::Error) -> Error {
         edsdk::Error::Disconnected => return Error::Disconnected(t!("camera-disconnected")),
         edsdk::Error::NotInstalled => t!("canon-not-installed"),
         edsdk::Error::Stopped(reason) => t!("canon-stopped", reason = reason),
-        edsdk::Error::Timeout => t!("canon-timeout"),
+        edsdk::Error::Timeout => t!("camera-reply-timeout"),
         edsdk::Error::Sdk(code) => sdk_message(code),
     };
     Error::Failed(message)

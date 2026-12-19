@@ -538,18 +538,18 @@ impl AnimationTab {
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            let undo = ToolButton::icon(Icon::Undo, t!("anim-undo"));
+            let undo = ToolButton::icon(Icon::Undo, t!("undo"));
             if ui
                 .add_enabled(!self.history.undo.is_empty(), undo)
-                .on_hover_text(keymap::hint(ui.ctx(), Command::Undo, t!("anim-undo")))
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Undo, t!("undo")))
                 .clicked()
             {
                 self.undo(project, take, errors);
             }
-            let redo = ToolButton::icon(Icon::Redo, t!("anim-redo"));
+            let redo = ToolButton::icon(Icon::Redo, t!("redo"));
             if ui
                 .add_enabled(!self.history.redo.is_empty(), redo)
-                .on_hover_text(keymap::hint(ui.ctx(), Command::Redo, t!("anim-redo")))
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Redo, t!("redo")))
                 .clicked()
             {
                 self.redo(project, take, errors);
@@ -643,7 +643,7 @@ impl AnimationTab {
                     ui.add_space(10.0);
                     let taken = self.replacing.is_some_and(|r| r.taken);
                     if ui
-                        .add_enabled(!taken, ToolButton::text(t!("anim-replace-cancel")))
+                        .add_enabled(!taken, ToolButton::text(t!("cancel")))
                         .on_hover_text(t!("anim-replace-cancel-hint"))
                         .clicked()
                     {

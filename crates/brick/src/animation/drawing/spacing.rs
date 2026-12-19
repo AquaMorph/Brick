@@ -31,12 +31,12 @@ pub(super) fn presets() -> [(Ease, String, String); 4] {
         ),
         (
             Ease::SLOW_OUT,
-            t!("drawing-spacing-slow-out"),
+            t!("slow-out"),
             t!("drawing-spacing-slow-out-hint"),
         ),
         (
             Ease::SLOW_IN,
-            t!("drawing-spacing-slow-in"),
+            t!("slow-in"),
             t!("drawing-spacing-slow-in-hint"),
         ),
         (

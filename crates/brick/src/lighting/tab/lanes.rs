@@ -401,10 +401,7 @@ impl LightingTab {
             self.fade_menu(ui, lighting, changes);
             ui.separator();
         }
-        for (label, clip) in [
-            (t!("lighting-copy-keys"), Clip::Copy),
-            (t!("lighting-cut-keys"), Clip::Cut),
-        ] {
+        for (label, clip) in [(t!("copy"), Clip::Copy), (t!("cut"), Clip::Cut)] {
             if ui.button(label).clicked() {
                 self.clips.push(clip);
                 ui.ctx().request_repaint();
@@ -414,7 +411,7 @@ impl LightingTab {
         let remove = if self.picked.len() > 1 {
             t!("lighting-remove-keys")
         } else {
-            t!("lighting-remove-key")
+            t!("remove-key")
         };
         if ui.button(remove).clicked() {
             changes.push(Change::Keys {
@@ -834,7 +831,7 @@ impl LightingTab {
             } else {
                 (Icon::Eye, t!("lighting-mute-hint"))
             };
-            if button(ui, 0, icon, muted, t!("lighting-mute"), hint) && !self.muted.remove(&id) {
+            if button(ui, 0, icon, muted, t!("mute"), hint) && !self.muted.remove(&id) {
                 self.muted.insert(id);
             }
             if button(
@@ -842,7 +839,7 @@ impl LightingTab {
                 1,
                 Icon::FilmLight,
                 self.solo.contains(&id),
-                t!("lighting-solo"),
+                t!("solo"),
                 t!("lighting-solo-hint"),
             ) && !self.solo.remove(&id)
             {

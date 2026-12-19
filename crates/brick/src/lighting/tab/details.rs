@@ -97,7 +97,7 @@ impl LightingTab {
             }
             None => {
                 let text = match cameras.connection() {
-                    Connection::None => t!("lighting-no-camera"),
+                    Connection::None => t!("no-camera-connected"),
                     Connection::Lost(info, _) => t!("cine-live-lost", name = info.name.as_str()),
                     Connection::Connecting(_) | Connection::Connected(_) => {
                         t!("lighting-camera-starting")
@@ -175,7 +175,7 @@ impl LightingTab {
                 {
                     self.dialog = Some(LightDialog::edit(light, server.clone()));
                 }
-                let add = t!("lighting-add-key");
+                let add = t!("add-key");
                 if ui
                     .add_enabled(
                         lighting.key(light.id, frame).is_none(),
@@ -242,7 +242,7 @@ impl LightingTab {
         let mut edited = key;
         ui.horizontal(|ui| {
             ui.set_min_height(BUTTON_HEIGHT);
-            ui.label(section_title(&t!("lighting-key-section")));
+            ui.label(section_title(&t!("key-section")));
             ui.add_space(4.0);
             ui.add_sized(
                 [VALUE_WIDTH + 20.0, VALUE_HEIGHT],
@@ -425,7 +425,7 @@ impl LightingTab {
         let remove = if keys.len() > 1 {
             t!("lighting-remove-keys")
         } else {
-            t!("lighting-remove-key")
+            t!("remove-key")
         };
         let hint = keymap::hint(
             ui.ctx(),
@@ -464,7 +464,7 @@ pub fn output_summary(light: &Light) -> String {
 pub(super) fn output_parts(light: &Light) -> (String, String) {
     match &light.output {
         Output::Dmx(fixture) => (
-            t!("lighting-dmx-badge"),
+            t!("dmx"),
             t!(
                 "lighting-dmx-place",
                 universe = fixture.universe,

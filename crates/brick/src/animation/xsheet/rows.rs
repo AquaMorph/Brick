@@ -231,7 +231,7 @@ impl AnimationTab {
             let hint = if live {
                 t!("xsheet-live-hint", frame = index + 1)
             } else {
-                t!("xsheet-frame-hint", frame = index + 1)
+                t!("show-frame", frame = index + 1)
             };
             response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)

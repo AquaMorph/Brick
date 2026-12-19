@@ -32,7 +32,7 @@ impl UiScale {
     }
 
     pub fn label(self) -> String {
-        t!("ui-scale-percent", percent = self.0)
+        t!("percent", percent = self.0)
     }
 }
 

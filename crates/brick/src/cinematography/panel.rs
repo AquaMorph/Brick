@@ -123,7 +123,7 @@ pub(super) fn section(
     body: impl FnOnce(&mut Ui, &mut Vec<Action>),
 ) {
     let name = match group {
-        ImageGroup::Capture => t!("cine-capture-settings"),
+        ImageGroup::Capture => t!("app-settings-capture"),
         ImageGroup::Image => t!("cine-image"),
         ImageGroup::Lens => t!("cine-lens"),
     };

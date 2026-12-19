@@ -421,8 +421,8 @@ impl Scopes {
                     return;
                 }
                 let label = match &source {
-                    Some(Source::Live) => t!("cine-scopes-live"),
-                    Some(Source::Test(n, _)) => t!("cine-scopes-test", number = *n),
+                    Some(Source::Live) => t!("live-view"),
+                    Some(Source::Test(n, _)) => t!("cine-test-shot-number", number = *n),
                     None => return,
                 };
                 ui.label(dim(label).size(11.0));

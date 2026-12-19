@@ -412,7 +412,7 @@ impl LaneTimeline {
     pub fn zoom_controls(&mut self, ui: &mut egui::Ui, frames: usize) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
-                .add_enabled(frames > 0, ToolButton::text(t!("audio-fit")))
+                .add_enabled(frames > 0, ToolButton::text(t!("zoom-fit")))
                 .on_hover_text(t!("audio-fit-hint"))
                 .clicked()
             {
@@ -438,7 +438,7 @@ impl LaneTimeline {
                 self.zoom = before;
                 self.zoom_to(zoom, anchor);
             }
-            ui.label(dim(t!("audio-zoom")));
+            ui.label(dim(t!("zoom")));
         });
     }
 }
@@ -463,13 +463,13 @@ pub fn transport_bar<T>(
     let bar = ui.max_rect();
     let readout_end = readout(ui.painter(), bar, fps, playhead, READOUT_SIZE);
     let position = if end > 0 {
-        t!("audio-position", frame = playhead + 1, frames = end)
+        t!("frame-position", frame = playhead + 1, frames = end)
     } else {
-        t!("audio-frame", frame = playhead + 1)
+        t!("frame-number", frame = playhead + 1)
     };
     // As wide as the longest position the shot can have, so the controls
     // beside it never move as the playhead does.
-    let widest = t!("audio-position", frame = end.max(1), frames = end.max(1));
+    let widest = t!("frame-position", frame = end.max(1), frames = end.max(1));
     let width = ui
         .painter()
         .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
@@ -567,8 +567,8 @@ pub fn history_buttons(
     ui.spacing_mut().item_spacing.x = 2.0;
     let mut clicked = None;
     for (icon, label, command, enabled) in [
-        (Icon::Redo, t!("audio-redo"), redo, can_redo),
-        (Icon::Undo, t!("audio-undo"), undo, can_undo),
+        (Icon::Redo, t!("redo"), redo, can_redo),
+        (Icon::Undo, t!("undo"), undo, can_undo),
     ] {
         let hint = keymap::hint(ui.ctx(), command, label.clone());
         if ui

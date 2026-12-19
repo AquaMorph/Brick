@@ -186,7 +186,7 @@ impl ProjectDialog {
             );
             ui.add_space(SECTION_GAP);
         }
-        caption(ui, &t!("dialog-location"));
+        caption(ui, &t!("project-location"));
         self.location_field(ui);
         ui.add_space(8.0);
         let dest = self.dest();
@@ -194,7 +194,7 @@ impl ProjectDialog {
 
         if self.kind == DialogKind::New {
             ui.add_space(SECTION_GAP);
-            caption(ui, &t!("dialog-frame-rate"));
+            caption(ui, &t!("frame-rate"));
             let rates: Vec<(FrameRate, String)> = FrameRate::SUPPORTED
                 .into_iter()
                 .filter_map(|fps| FrameRate::try_from(fps).ok())
@@ -271,7 +271,7 @@ impl ProjectDialog {
                 .align(egui::Align2::LEFT_CENTER)
                 .desired_width(row.available_width() - BROWSE_WIDTH - FIELD_PADDING),
         );
-        accessible_name(&row, &edit, &t!("dialog-location"));
+        accessible_name(&row, &edit, &t!("project-location"));
         if edit.changed() {
             self.error = None;
         }
@@ -394,7 +394,7 @@ pub(crate) fn name_card(
             .char_limit(MAX_NAME_LEN)
             .desired_width(f32::INFINITY),
     );
-    accessible_name(ui, &field, &t!("dialog-name"));
+    accessible_name(ui, &field, &t!("name"));
     if focus(ui) {
         field.request_focus();
     }
@@ -542,8 +542,8 @@ mod tests {
         pass(&ctx, &mut dialog, 0.0, Vec::new());
         let (_, shown) = pass(&ctx, &mut dialog, 0.1, typed("Moon Rabbit"));
         // Screen readers are told what each field is for.
-        named(&ctx, &shown, &t!("dialog-name"));
-        named(&ctx, &shown, &t!("dialog-location"));
+        named(&ctx, &shown, &t!("name"));
+        named(&ctx, &shown, &t!("project-location"));
         let (picked, _) = pass(&ctx, &mut dialog, 0.2, enter());
         assert_eq!(
             picked,

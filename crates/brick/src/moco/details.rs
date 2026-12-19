@@ -86,7 +86,7 @@ impl MocoTab {
             ui.label(section_title(&if previewed.is_some() {
                 t!("moco-monitor-preview", frame = playhead + 1)
             } else {
-                t!("moco-monitor-live")
+                t!("live-view")
             }));
         });
         ui.add_space(4.0);
@@ -120,7 +120,7 @@ impl MocoTab {
             }
             None => {
                 let text = match cameras.connection() {
-                    Connection::None => t!("lighting-no-camera"),
+                    Connection::None => t!("no-camera-connected"),
                     Connection::Lost(info, _) => t!("cine-live-lost", name = info.name.as_str()),
                     Connection::Connecting(_) | Connection::Connected(_) => {
                         t!("lighting-camera-starting")
@@ -201,7 +201,7 @@ impl MocoTab {
             _ => axis.name.clone(),
         };
         let mut done = false;
-        field_line(ui, &t!("moco-axis-name"), |ui| {
+        field_line(ui, &t!("name"), |ui| {
             let response = ui.add_sized(
                 [2.0 * VALUE_WIDTH, VALUE_HEIGHT],
                 egui::TextEdit::singleline(&mut name),
@@ -266,7 +266,7 @@ impl MocoTab {
     ) {
         let mut edited = key;
         ui.horizontal(|ui| {
-            ui.label(section_title(&t!("moco-key-section")));
+            ui.label(section_title(&t!("key-section")));
             ui.add_space(4.0);
             ui.add_sized(
                 [VALUE_WIDTH + 20.0, VALUE_HEIGHT],
@@ -274,8 +274,8 @@ impl MocoTab {
             )
             .on_hover_text(t!("lighting-frame-hint"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("moco-remove-key-hint"));
-                let remove = t!("moco-remove-key");
+                let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("remove-key-hint"));
+                let remove = t!("remove-key");
                 if ui
                     .add(ToolButton::icon(Icon::Trash, remove.clone()))
                     .on_hover_text(format!("{remove}\n{hint}"))
@@ -306,7 +306,7 @@ impl MocoTab {
         cameras: &Cameras,
     ) {
         let frame = self.playhead_frame();
-        ui.label(section_title(&t!("moco-playhead-section", frame = frame)));
+        ui.label(section_title(&t!("frame-number", frame = frame)));
         ui.add_space(8.0);
         let keyed = moco.key(axis.id, frame).copied();
         let value = axis.kind.clamp(
@@ -336,8 +336,8 @@ fn value_field(ui: &mut egui::Ui, kind: AxisKind, value: &mut f32) {
     let (label, near, far, hint) = match kind {
         AxisKind::Focus => (
             t!("moco-axis-focus"),
-            t!("moco-near"),
-            t!("moco-far"),
+            t!("focus-near"),
+            t!("focus-far"),
             t!("moco-focus-field-hint"),
         ),
     };

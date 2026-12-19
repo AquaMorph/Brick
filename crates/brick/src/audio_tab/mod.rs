@@ -307,7 +307,7 @@ impl AudioTab {
             self.shot = None;
             self.stop();
             if !dropped.is_empty() {
-                errors.push(t!("error-drop-no-take"));
+                errors.push(t!("audio-no-take"));
             }
             no_take(ui, t!("audio-no-take"));
             return;
@@ -758,7 +758,7 @@ impl AudioTab {
                 && self.picking.is_none()
             {
                 let picker = rfd::AsyncFileDialog::new()
-                    .set_title(t!("audio-reference-title"))
+                    .set_title(t!("reference-window-title"))
                     .add_filter(t!("audio-videos"), &VIDEO_EXTENSIONS);
                 self.picking = Some(Picking::Reference {
                     shot: key,
@@ -807,14 +807,14 @@ impl AudioTab {
         let buttons: [TransportButton; 5] = [
             (
                 Icon::First,
-                t!("shortcut-audio-first"),
-                t!("audio-first-hint"),
+                t!("first-frame"),
+                t!("first-frame-hint"),
                 Command::AudioFirst,
                 moves,
             ),
             (
                 Icon::Previous,
-                t!("shortcut-previous-frame"),
+                t!("previous-frame"),
                 t!("audio-previous-hint"),
                 Command::AudioPrevious,
                 moves,
@@ -830,7 +830,7 @@ impl AudioTab {
             } else {
                 (
                     Icon::Play,
-                    t!("audio-play"),
+                    t!("play"),
                     t!("audio-play-hint"),
                     Command::PlayAudio,
                     span.end > 0,
@@ -838,7 +838,7 @@ impl AudioTab {
             },
             (
                 Icon::Next,
-                t!("shortcut-next-frame"),
+                t!("next-frame"),
                 t!("audio-next-hint"),
                 Command::AudioNext,
                 moves,

@@ -267,7 +267,7 @@ impl ShortcutsDialog {
                 |ui| {
                     ui.set_min_width(width - SEARCH_WIDTH);
                     ui.label(
-                        egui::RichText::new(t!("shortcuts-title"))
+                        egui::RichText::new(t!("menu-keyboard-shortcuts"))
                             .size(17.0)
                             .strong(),
                     );
