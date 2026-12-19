@@ -79,9 +79,10 @@ tasks:
                        that hold them (B40): the website, docs/branding,
                        the Linux app icon, and test and fuzz data. A
                        screenshot of a change goes in its pull request,
-                       uploaded to GitHub. With --staged, read only the
-                       files staged for the next commit. Run by the
-                       pre-commit hook.
+                       uploaded to GitHub. Also fail on a file that
+                       .gitattributes keeps in Git LFS committed without it
+                       (B41). With --staged, read only the files staged for
+                       the next commit. Run by the pre-commit hook.
   package [FORMAT...]  Build the installers for this platform into dist/
                        (R1, B5). On Linux these are a deb, an rpm, an
                        AppImage, and a Flatpak; name deb, rpm, appimage, or
