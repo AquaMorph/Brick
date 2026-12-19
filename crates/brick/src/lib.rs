@@ -14,6 +14,7 @@ mod camera;
 mod cinematography;
 mod controls;
 mod countdown;
+mod curves;
 mod develop;
 mod difference;
 mod direct;

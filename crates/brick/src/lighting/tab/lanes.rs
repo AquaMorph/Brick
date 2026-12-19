@@ -102,10 +102,9 @@ impl LightingTab {
             self.drag_keys(ui, project, saved, changes);
             self.drag_marquee(ui, &marks);
 
-            let hovered = self
-                .timeline
-                .hovered(ui, clip, left)
-                .filter(|_| self.drag.is_none() && self.marquee.is_none());
+            let hovered = self.timeline.hovered(ui, clip, left).filter(|_| {
+                self.drag.is_none() && self.marquee.is_none() && !self.curves.dragging()
+            });
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
@@ -181,7 +180,7 @@ impl LightingTab {
         let index_at = |x: f32| ((x - left) / zoom).max(0.0).floor() as usize;
         let key_x = |frame: u32| left + (frame as f32 - 0.5) * zoom;
 
-        // The fade the details show, from key to key, tinted behind the
+        // The fade the editor shows, from key to key, tinted behind the
         // band and bracketed under it (LT7).
         let gap = self.shown_gap(lighting).filter(|gap| gap.light == light.id);
         let span = gap.map(|gap| key_x(gap.from.frame)..=key_x(gap.to.frame));
@@ -193,36 +192,23 @@ impl LightingTab {
             );
         }
 
-        // The light's look on every frame in view, as a band and a line
-        // along its top.
         let keys = lighting.keys(light.id);
         let keyed = !keys.is_empty();
-        let first = index_at(clip.left().max(lane.left()));
-        let last = index_at(clip.right()) + 1;
-        let mut line = Vec::new();
-        for index in first..=last {
-            let frame = u32::try_from(index + 1).unwrap_or(u32::MAX);
-            let Some(look) = lighting.look(light.id, frame).or(light.rest) else {
-                continue;
-            };
-            let x0 = left + index as f32 * zoom;
-            let top = y(look.intensity);
-            let alpha = if keyed { 0.55 } else { 0.22 };
+        let center = |key: &Key| Pos2::new(key_x(key.frame), y(key.look.intensity));
+        curves::paint_track(
+            &painter,
+            graph.bottom(),
+            keys.iter().map(|key| (center(key), key.fade, key.look)),
+            |a, b, t| color32(hue_of(&a.mix(&b, t))).gamma_multiply(0.55),
+        );
+        if !keyed && let Some(rest) = light.rest {
+            let top = y(rest.intensity);
             painter.rect_filled(
-                Rect::from_x_y_ranges(x0..=x0 + zoom, top..=graph.bottom()),
+                Rect::from_x_y_ranges(lane.x_range(), top..=graph.bottom()),
                 0.0,
-                color32(hue_of(&look)).gamma_multiply(alpha),
+                color32(hue_of(&rest)).gamma_multiply(0.22),
             );
-            line.push(Pos2::new(x0, top));
-            line.push(Pos2::new(x0 + zoom, top));
-        }
-        if line.len() > 1 {
-            let color = if keyed {
-                theme::text()
-            } else {
-                theme::text_dim()
-            };
-            painter.add(Shape::line(line, Stroke::new(1.2, color)));
+            painter.hline(lane.x_range(), top, Stroke::new(1.2, theme::text_dim()));
         }
         if let Some(span) = span {
             let y = lane.bottom() - LANE_PADDING / 2.0;
@@ -253,6 +239,22 @@ impl LightingTab {
         }
 
         let locked = self.locked.contains(&light.id);
+        let mut on_curve = false;
+        if !locked && let Some(gap) = gap {
+            let plot = curves::Plot {
+                start: center(&gap.from),
+                end: center(&gap.to),
+            };
+            let mut fade = gap.from.fade;
+            on_curve = self.curves.lane(ui, &background, &painter, plot, &mut fade);
+            // Keep the playhead on this interval until the drag threshold is met.
+            if on_curve && background.is_pointer_button_down_on() {
+                self.timeline.playing = None;
+            }
+            if fade != gap.from.fade {
+                self.hold(light.id, gap.from.frame, Key { fade, ..gap.from });
+            }
+        }
         let modifiers = ui.input(|i| i.modifiers);
         let adding = modifiers.shift || modifiers.command;
         if background.clicked()
@@ -272,7 +274,8 @@ impl LightingTab {
             self.timeline.playhead = index_at(pointer.x);
             changes.push(self.new_key(light, lighting));
         }
-        if background.drag_started()
+        if !self.curves.dragging()
+            && background.drag_started_by(egui::PointerButton::Primary)
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         {
             self.marquee = Some(Marquee {
@@ -295,13 +298,13 @@ impl LightingTab {
         if !locked {
             background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
         }
-        background
-            .on_hover_cursor(egui::CursorIcon::Default)
-            .on_hover_text(if locked {
-                t!("lighting-locked")
-            } else {
-                t!("lighting-lane-hint")
-            });
+        background.on_hover_text(if on_curve {
+            t!("curve-lane-hint")
+        } else if locked {
+            t!("lighting-locked")
+        } else {
+            t!("lighting-lane-hint")
+        });
 
         // The keys in view, over the band.
         let reach = KEY_SIZE * 2.0;
@@ -311,7 +314,7 @@ impl LightingTab {
             .flat_map(|d| d.moved.iter().map(|(l, k)| (*l, k.frame)))
             .collect();
         for key in keys {
-            let center = Pos2::new(key_x(key.frame), y(key.look.intensity));
+            let center = center(key);
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
                 continue;
             }

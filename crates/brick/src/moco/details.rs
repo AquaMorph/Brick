@@ -11,7 +11,7 @@ use crate::camera::Connection;
 use crate::cinematography::fit;
 use crate::controls::rail_slider;
 use crate::direct::section_title;
-use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, fade_buttons, field_line};
+use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, field_line};
 use brick_project::SETTLE_TIMES;
 
 /// The most of the details' height the monitor takes, so the timeline and
@@ -254,7 +254,7 @@ impl MocoTab {
         ui.add(egui::Label::new(dim(reach).size(12.0)).wrap());
     }
 
-    /// The selected key: its frame, its position, its fade to the next key,
+    /// The selected key: its frame, its position,
     /// and an action to remove it (MC4).
     fn key_details(
         &mut self,
@@ -290,14 +290,6 @@ impl MocoTab {
         });
         ui.add_space(8.0);
         value_field(ui, axis.kind, &mut edited.value);
-        ui.add_space(14.0);
-        ui.label(section_title(&t!("lighting-fade")));
-        ui.add_space(6.0);
-        if moco.keys(axis.id).iter().any(|k| k.frame > key.frame) {
-            fade_buttons(ui, &mut edited.fade);
-        } else {
-            ui.add(egui::Label::new(dim(t!("moco-fade-last")).size(12.0)).wrap());
-        }
         if edited != key {
             self.hold(moco, axis.id, key.frame, edited);
         }

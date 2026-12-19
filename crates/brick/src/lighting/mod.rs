@@ -9,5 +9,5 @@ pub use brick_lighting::*;
 pub use tab::{DETAILS_WIDTHS, LANE_HEIGHTS, LightingTab, Remembered};
 
 // Shared with the MOCO tab, whose keys fade as a light's do (MC4).
-pub(crate) use look::{VALUE_HEIGHT, VALUE_WIDTH, fade_buttons, fade_label, field_line};
+pub(crate) use look::{VALUE_HEIGHT, VALUE_WIDTH, field_line};
 pub(crate) use tab::{KEY_SIZE, paint_key};

@@ -247,3 +247,129 @@ fn key_commands_step_between_keys_and_select_them() {
     assert_eq!(tab.timeline.playhead, 23);
     assert_eq!(changes, [Change::Remove { axis: 1, frame: 3 }]);
 }
+
+#[test]
+fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
+    use crate::ui_test::{click, named};
+    use egui::{Event, Pos2, Rect};
+    let (_dir, mut project, shot, axis) = shot_project();
+    let mut saved = ShotMoco::default();
+    saved.set_key(axis, key(2, 0.0));
+    saved.set_key(axis, key(14, 100.0));
+    saved.set_key(axis, key(20, 50.0));
+    project.set_moco(shot, saved.clone()).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut cameras = no_camera();
+    let mut rig = Rig::default();
+    let mut remembered = Remembered::default();
+    let mut tab = MocoTab::default();
+    let mut pass = |tab: &mut MocoTab, project: &mut Project, events| {
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::MIN_WINDOW_SIZE)),
+            events,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(2.0);
+        let mut errors = Vec::new();
+        let mut output = ctx.run_ui(input, |ui| {
+            tab.ui(
+                ui,
+                project,
+                &mut cameras,
+                &mut rig,
+                &mut errors,
+                &mut remembered,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(errors.is_empty(), "{errors:?}");
+        output
+    };
+    pass(&mut tab, &mut project, Vec::new());
+    tab.select(axis, 14);
+    // Edit the incoming interval, even after folding and restoring the dock.
+    let mut activate = |tab: &mut MocoTab, name: String| {
+        let output = pass(tab, &mut project, Vec::new());
+        for events in click(named(&ctx, &output, &name).rect.center()) {
+            pass(tab, &mut project, events);
+        }
+        pass(tab, &mut project, Vec::new())
+    };
+    let open = activate(&mut tab, t!("lighting-fade-in"));
+    assert_eq!(tab.side, Side::In);
+    let bounds = named(&ctx, &open, &t!("curve-graph")).rect;
+    let preset = named(&ctx, &open, &t!("lighting-fade-smooth")).rect;
+    assert!(preset.right() < bounds.left());
+    let folded = activate(&mut tab, t!("curve-collapse"));
+    assert!(
+        !crate::ui_test::drawn(&ctx, &folded)
+            .iter()
+            .any(|w| w.name == t!("curve-graph") || w.name == t!("lighting-fade-smooth"))
+    );
+    let show = named(&ctx, &folded, &t!("curve-expand"));
+    assert!(show.rect.top() > bounds.center().y);
+    let restored = activate(&mut tab, t!("curve-expand"));
+    assert_eq!(named(&ctx, &restored, &t!("curve-graph")).rect, bounds);
+    assert_eq!(
+        named(&ctx, &restored, &t!("lighting-fade-in")).on,
+        Some(true)
+    );
+    assert_eq!(tab.key, Some(14));
+    assert!(tab.history.undo.is_empty());
+    let output = pass(&mut tab, &mut project, Vec::new());
+    let graph = named(&ctx, &output, &t!("curve-graph")).rect;
+    let middle = graph.center() + Vec2::new(15.0, 0.0);
+    let end = middle - Vec2::new(0.0, 25.0);
+    for cancel in [true, false] {
+        let [hover, press, _] = click(middle);
+        pass(&mut tab, &mut project, hover);
+        pass(&mut tab, &mut project, press);
+        for pos in [middle.lerp(end, 0.5), end] {
+            pass(&mut tab, &mut project, vec![Event::PointerMoved(pos)]);
+            assert!(tab.curves.dragging());
+            assert!(tab.holding(&saved).value(axis, 8).unwrap() > 50.0);
+            assert_eq!(project.shot(shot).unwrap().moco(), &saved);
+        }
+        if cancel {
+            tab.commands.push(Command::MocoDeselect);
+            pass(&mut tab, &mut project, Vec::new());
+            assert!(tab.held.is_none());
+        }
+        pass(&mut tab, &mut project, click(end)[2].clone());
+        assert_eq!(tab.key, Some(14));
+        assert!(!tab.curves.dragging());
+        assert_eq!(tab.history.undo.len(), usize::from(!cancel));
+    }
+    let moved = project.shot(shot).unwrap().moco().clone();
+    assert!(matches!(moved.key(axis, 2).unwrap().fade, Fade::Curve(_)));
+    assert_eq!(moved.key(axis, 14), saved.key(axis, 14));
+    assert_eq!(moved.keys(axis).len(), 3);
+    tab.commands.push(Command::MocoUndo);
+    pass(&mut tab, &mut project, Vec::new());
+    assert_eq!(project.shot(shot).unwrap().moco(), &saved);
+    tab.commands.push(Command::MocoRedo);
+    pass(&mut tab, &mut project, Vec::new());
+    assert_eq!(project.shot(shot).unwrap().moco(), &moved);
+
+    // A pending field edit loses focus on press, before a curve drag starts.
+    tab.commands.push(Command::MocoUndo);
+    pass(&mut tab, &mut project, Vec::new());
+    tab.select(axis, 14);
+    tab.side = Side::In;
+    let [hover, press, _] = click(middle);
+    pass(&mut tab, &mut project, hover);
+    tab.hold(&saved, axis, 14, key(14, 90.0));
+    pass(&mut tab, &mut project, press);
+    pass(&mut tab, &mut project, vec![Event::PointerMoved(end)]);
+    assert!(tab.curves.dragging());
+    tab.commands.push(Command::MocoDeselect);
+    pass(&mut tab, &mut project, click(end)[2].clone());
+    saved.set_key(axis, key(14, 90.0));
+    assert_eq!(project.shot(shot).unwrap().moco(), &saved);
+    assert_eq!(tab.history.undo.len(), 1);
+}

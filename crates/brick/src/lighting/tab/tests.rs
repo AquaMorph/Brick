@@ -629,3 +629,151 @@ fn lock_excludes_keys_from_edits_and_preserves_history() {
     assert!(!tab.can_step(true));
     assert!(errors.is_empty());
 }
+
+#[test]
+fn bending_an_incoming_fade_in_the_lane_does_not_move_or_select_keys() {
+    use crate::ui_test::click;
+    let mut saved = ShotLighting::default();
+    let light = light(1);
+    let from = Key {
+        fade: Fade::Smooth,
+        ..key(2, 90.0)
+    };
+    let to = key(22, 10.0);
+    saved.set_key(1, from);
+    saved.set_key(1, to);
+    let ctx = egui::Context::default();
+    let mut tab = LightingTab::default();
+    tab.select_only(1, to.frame);
+    let zoom = tab.timeline.zoom;
+    let lane = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(460.0, 118.0));
+    let pass = |tab: &mut LightingTab, events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let shown = tab.holding(&saved);
+                let mut changes = Vec::new();
+                let out = tab.light_lane(ui, lane, &light, &shown, lane.left(), &mut changes);
+                assert!(out.grabbed.is_none() && changes.is_empty());
+            },
+        );
+        output.textures_delta.clear();
+    };
+    pass(&mut tab, Vec::new());
+    // The middle of a descending curve, pulled down. The endpoint values
+    // and the selected destination stay put.
+    let start = Pos2::new(lane.left() + 11.5 * zoom, lane.center().y);
+    let [hover, press, _] = click(start);
+    pass(&mut tab, hover);
+    tab.timeline.play_stop(24);
+    assert!(tab.timeline.playing.is_some());
+    pass(&mut tab, press);
+    assert!(tab.timeline.playing.is_none());
+    let end = start + Vec2::new(0.0, 16.0);
+    pass(&mut tab, vec![egui::Event::PointerMoved(end)]);
+    assert!(tab.curves.dragging());
+    assert!(tab.marquee.is_none());
+    let edited = tab.holding(&saved);
+    let changed = edited.key(1, 2).unwrap();
+    assert!((changed.fade.progress(0.5) - 0.7).abs() < 0.001);
+    assert_eq!(changed.look, from.look);
+    assert_eq!(edited.key(1, 22), Some(&to));
+    assert_eq!(tab.picked, BTreeSet::from([(1, 22)]));
+    pass(&mut tab, vec![egui::Event::PointerMoved(start)]);
+    assert_eq!(tab.holding(&saved), saved);
+    pass(&mut tab, click(start)[2].clone());
+    tab.curves.end_drag();
+
+    // The same gesture is read-only under a lock.
+    tab.toggle_lock(1);
+    tab.timeline.playhead = 11;
+    let [hover, press, _] = click(start);
+    pass(&mut tab, hover);
+    pass(&mut tab, press);
+    pass(&mut tab, vec![egui::Event::PointerMoved(end)]);
+    assert!(!tab.curves.dragging());
+    assert_eq!(tab.holding(&saved), saved);
+}
+
+#[test]
+fn the_timeline_editor_applies_a_preset_to_mixed_keys_in_one_edit() {
+    use crate::ui_test::{click, named};
+    let (_dir, mut project) = project_with_lights(2);
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let a = project.lights()[0].id;
+    let b = project.lights()[1].id;
+    let mut saved = ShotLighting::default();
+    saved.set_key(a, key(2, 20.0));
+    saved.set_key(a, key(10, 70.0));
+    saved.set_key(
+        b,
+        Key {
+            fade: Fade::SlowIn,
+            ..key(4, 90.0)
+        },
+    );
+    saved.set_key(b, key(20, 50.0));
+    project.set_lighting(shot, saved.clone()).unwrap();
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+    let mut remembered = Remembered {
+        details_width: *DETAILS_WIDTHS.end(),
+        ..Default::default()
+    };
+    let mut tab = LightingTab::default();
+    let mut pass = |tab: &mut LightingTab, project: &mut Project, events| {
+        let mut errors = Vec::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::MIN_WINDOW_SIZE)),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            tab.ui(
+                ui,
+                project,
+                &mut cameras,
+                &HomeAssistantSettings::default(),
+                &mut errors,
+                &mut remembered,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(errors.is_empty(), "{errors:?}");
+        output
+    };
+    pass(&mut tab, &mut project, Vec::new());
+    tab.select_keys(BTreeSet::from([(a, 2), (b, 4)]));
+    let output = pass(&mut tab, &mut project, Vec::new());
+    let graph = named(&ctx, &output, &t!("curve-graph")).rect;
+    assert!(graph.right() < crate::MIN_WINDOW_SIZE.x - f32::from(*DETAILS_WIDTHS.end()));
+    let linear = named(&ctx, &output, &t!("lighting-fade-linear"));
+    assert_eq!(linear.on, Some(false));
+    // A deliberate choice of the active key's own preset must also set the other key.
+    for events in click(linear.rect.center()) {
+        pass(&mut tab, &mut project, events);
+    }
+    let mut expected = saved.clone();
+    expected.set_key(b, key(4, 90.0));
+    assert_eq!(project.shot(shot).unwrap().lighting(), &expected);
+    assert_eq!(tab.history.undo.len(), 1);
+    tab.commands.push(Command::LightingUndo);
+    pass(&mut tab, &mut project, Vec::new());
+    assert_eq!(project.shot(shot).unwrap().lighting(), &saved);
+
+    tab.select_only(a, 2);
+    tab.timeline.go_to(1);
+    tab.toggle_lock(a);
+    let output = pass(&mut tab, &mut project, Vec::new());
+    assert!(named(&ctx, &output, &t!("curve-graph")).disabled);
+    assert!(named(&ctx, &output, &t!("lighting-fade-smooth")).disabled);
+    assert!(!named(&ctx, &output, &t!("curve-collapse")).disabled);
+}
