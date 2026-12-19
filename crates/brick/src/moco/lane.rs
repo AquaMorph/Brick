@@ -2,11 +2,12 @@
 //! its keys, the headers beside them, and dragging keys along them (MC3,
 //! MC4).
 
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::*;
+use crate::curves::fade_label;
 use crate::lane_timeline::RULER_HEIGHT;
-use crate::lighting::{KEY_SIZE, fade_label, paint_key};
+use crate::lighting::{KEY_SIZE, paint_key};
 
 /// Height of an axis's lane.
 const LANE_HEIGHT: f32 = 88.0;
@@ -83,7 +84,7 @@ impl MocoTab {
             let hovered = self
                 .timeline
                 .hovered(ui, clip, left)
-                .filter(|_| self.drag.is_none());
+                .filter(|_| self.drag.is_none() && !self.curves.dragging());
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
@@ -169,12 +170,10 @@ impl MocoTab {
             self.timeline.playhead = index_at(pointer.x);
             changes.push(self.new_key(axis, moco, cameras));
         }
-        background
-            .on_hover_cursor(egui::CursorIcon::Default)
-            .on_hover_text(t!("moco-lane-hint"));
 
         let keys = moco.keys(axis.id);
         if keys.is_empty() {
+            background.on_hover_text(t!("moco-lane-hint"));
             painter.text(
                 Pos2::new(clip.left().max(lane.left()) + 8.0, lane.top() + 6.0),
                 Align2::LEFT_TOP,
@@ -185,33 +184,43 @@ impl MocoTab {
             return;
         }
 
-        // Where the axis is on every frame in view, through the middle of
-        // each.
-        let first = index_at(clip.left().max(lane.left()));
-        let last = index_at(clip.right()) + 1;
-        let mut line = Vec::new();
-        for index in first..=last {
-            let frame = u32::try_from(index + 1).unwrap_or(u32::MAX);
-            let Some(value) = moco.value(axis.id, frame) else {
-                continue;
+        let center = |key: &MocoKey| Pos2::new(key_x(key.frame), y(key.value));
+        let fill = theme::brick().gamma_multiply(0.18);
+        curves::paint_track(
+            &painter,
+            graph.bottom(),
+            keys.iter().map(|key| (center(key), key.fade, ())),
+            |_, _, _| fill,
+        );
+        let mut on_curve = false;
+        if let Some([from, to]) = self.interval(moco, axis.id) {
+            let plot = curves::Plot {
+                start: center(&from),
+                end: center(&to),
             };
-            let x0 = left + index as f32 * zoom;
-            let top = y(value);
             painter.rect_filled(
-                Rect::from_x_y_ranges(x0..=x0 + zoom, top..=graph.bottom()),
+                Rect::from_x_y_ranges(plot.start.x..=plot.end.x, lane.y_range()),
                 0.0,
-                theme::brick().gamma_multiply(0.18),
+                theme::brick().gamma_multiply(0.12),
             );
-            line.push(Pos2::new(x0 + zoom / 2.0, top));
+            let mut fade = from.fade;
+            on_curve = self.curves.lane(ui, &background, &painter, plot, &mut fade);
+            // Keep the playhead on this interval until the drag threshold is met.
+            if on_curve && background.is_pointer_button_down_on() {
+                self.timeline.playing = None;
+            }
+            self.hold_fade(axis.id, from, fade);
         }
-        if line.len() > 1 {
-            painter.add(Shape::line(line, Stroke::new(1.5, theme::text())));
-        }
+        background.on_hover_text(if on_curve {
+            t!("curve-lane-hint")
+        } else {
+            t!("moco-lane-hint")
+        });
 
         // The keys in view, over the line.
         let reach = KEY_SIZE * 2.0;
         for key in keys {
-            let center = Pos2::new(key_x(key.frame), y(key.value));
+            let center = center(key);
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
                 continue;
             }

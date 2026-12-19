@@ -18,6 +18,7 @@ use crate::audio_tab::preview_size;
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::curves::{self, FadePick, Side, fade_label, shown_side};
 use crate::direct::{dim, no_take, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
@@ -43,8 +44,8 @@ pub(crate) use lanes::{KEY_SIZE, paint_key};
 use super::dialog::{DialogAction, LightDialog};
 use super::home_assistant::HomeAssistantSettings;
 use super::look::{
-    FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, fade_editor, fade_label, format_intensity,
-    glow_swatch, hue_of, look_fields, look_summary, paint_swatch,
+    FIELD_GAP, VALUE_HEIGHT, VALUE_WIDTH, color32, format_intensity, glow_swatch, hue_of,
+    look_fields, look_summary, paint_swatch,
 };
 
 /// The heights a light's lane can take, room for its header's name and
@@ -104,15 +105,6 @@ struct Held {
     key: Key,
 }
 
-/// Which of a selected key's two fades its details show: the one from the
-/// key before into it, or the one from it to the key after (LT7).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Side {
-    In,
-    #[default]
-    Out,
-}
-
 /// A light's fade from one of its keys to the next: the frames between
 /// them, which the first key's fade carries the light across (LT6).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,16 +134,6 @@ fn key_gaps(lighting: &ShotLighting, light: u32, frame: u32) -> (Option<Gap>, Op
         gap_at(lighting, light, frame.saturating_sub(1)),
         gap_at(lighting, light, frame),
     )
-}
-
-/// The side of a key whose fade shows: the one picked, or the other where
-/// the key has only that one.
-fn shown_side(picked: Side, into: bool, out: bool) -> Side {
-    match picked {
-        Side::In if !into && out => Side::Out,
-        Side::Out if !out && into => Side::In,
-        side => side,
-    }
 }
 
 /// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
@@ -267,6 +249,7 @@ pub struct LightingTab {
     presets_hidden: bool,
     /// Which of the selected key's fades shows (LT7).
     side: Side,
+    curves: curves::Editor,
 }
 
 impl Default for LightingTab {
@@ -296,6 +279,7 @@ impl Default for LightingTab {
             removing: None,
             presets_hidden: !Remembered::default().presets_shown,
             side: Side::default(),
+            curves: curves::Editor::default(),
         }
     }
 }
@@ -339,6 +323,9 @@ impl LightingTab {
         self.timeline.playing = None;
         self.commands.clear();
         self.clips.clear();
+        if self.curves.end_drag() {
+            self.held.clear();
+        }
         self.drag = None;
         self.marquee = None;
     }
@@ -346,6 +333,14 @@ impl LightingTab {
     /// Whether a dialog of the tab is open, which takes the keyboard.
     pub fn dialog_open(&self) -> bool {
         self.dialog.is_some() || self.removing.is_some()
+    }
+
+    /// Look and curve editing start from the same member of a selection.
+    fn template_key(&self, keys: &[(u32, Key)]) -> Option<Key> {
+        keys.iter()
+            .find(|(l, k)| Some(*l) == self.selected && Some(k.frame) == self.key)
+            .or(keys.first())
+            .map(|(_, key)| *key)
     }
 
     /// The frame, one based, and the keys the lights follow, while they
@@ -472,15 +467,18 @@ impl LightingTab {
         }
     }
 
-    /// The fade the details show and the timeline marks (LT7): with a key
+    /// The fade the timeline marks and the editor shows (LT7): with a key
     /// selected alone, the one into it or out of it as picked, or else the
     /// one the playhead is in on the selected light.
     fn shown_gap(&self, lighting: &ShotLighting) -> Option<Gap> {
-        if self.picked.len() > 1 || self.drag.is_some() {
+        if self.picked.len() > 1 {
             return None;
         }
         let light = self.selected?;
-        let Some(frame) = self.key else {
+        // Keep the panel open and the lane under the pointer while a
+        // single key is retimed, including when it passes another key.
+        let moving = self.drag.as_ref().and_then(|drag| drag.moved.first());
+        let Some(frame) = moving.map(|(_, key)| key.frame).or(self.key) else {
             return gap_at(lighting, light, self.playhead_frame());
         };
         let (into, out) = key_gaps(lighting, light, frame);
@@ -501,6 +499,72 @@ impl LightingTab {
             .map(|gap| (gap.light, gap.from))
             .into_iter()
             .collect()
+    }
+
+    fn curve_panel(&mut self, ui: &mut egui::Ui, project: &Project, lighting: &ShotLighting) {
+        if self.picked.len() > 1 {
+            let keys = self
+                .drag
+                .as_ref()
+                .map_or_else(|| self.picked_keys(lighting), |d| d.moved.clone());
+            if let Some(template) = self.template_key(&keys) {
+                let target = curves::Target::Selection {
+                    count: keys.len(),
+                    fade: template.fade,
+                    mixed: keys.iter().any(|(_, k)| k.fade != template.fade),
+                };
+                if let Some(edit) = self.curves.panel(ui, target, &mut self.timeline).edit {
+                    for (light, key) in keys {
+                        let fade = edit.apply(key.fade);
+                        if key.fade != fade {
+                            self.hold(light, key.frame, Key { fade, ..key });
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        let Some(gap) = self.shown_gap(lighting) else {
+            let needs_keys = match self.selected {
+                Some(id) => lighting.keys(id).len() < 2,
+                None => lighting.tracks.iter().all(|track| track.keys.len() < 2),
+            };
+            self.curves
+                .panel(ui, curves::Target::Empty { needs_keys }, &mut self.timeline);
+            return;
+        };
+        let keys = lighting.keys(gap.light);
+        let sides = self.key.map(|frame| curves::Sides {
+            picked: &mut self.side,
+            into: keys.first().is_some_and(|k| k.frame < frame),
+            out: keys.last().is_some_and(|k| k.frame > frame),
+        });
+        let locked = self.locked.contains(&gap.light);
+        let target = curves::Target::Interval {
+            name: project.light(gap.light).map_or("", |light| &light.name),
+            frames: [gap.from.frame, gap.to.frame],
+            sides,
+            values: [gap.from.look.intensity, gap.to.look.intensity],
+            property: t!("lighting-intensity"),
+            summary: &|t| look_summary(&gap.from.look.mix(&gap.to.look, t)),
+            fade: gap.from.fade,
+            locked,
+        };
+        let response = self.curves.panel(ui, target, &mut self.timeline);
+        if let Some(frame) = response.seek {
+            // Keep the same interval in view even at its far endpoint.
+            if self.key.is_none() && !locked {
+                self.select_only(gap.light, gap.from.frame);
+                self.side = Side::Out;
+            }
+            self.timeline.go_to(frame as usize - 1);
+        }
+        if !locked && let Some(edit) = response.edit {
+            let fade = edit.apply(gap.from.fade);
+            if fade != gap.from.fade {
+                self.hold(gap.light, gap.from.frame, Key { fade, ..gap.from });
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -532,6 +596,7 @@ impl LightingTab {
                 follow: self.follow,
                 dialog: self.dialog.take(),
                 copied: self.copied.take(),
+                curves: self.curves.fresh(),
                 ..Self::default()
             };
         }
@@ -548,6 +613,14 @@ impl LightingTab {
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
+        if self.curves.dragging() {
+            if commands.contains(&Command::LightingDeselect) {
+                self.curves.end_drag();
+                self.held.clear();
+            }
+            commands.clear();
+            self.clips.clear();
+        }
         commands.retain(|command| match command {
             Command::LightingUndo => {
                 self.step(project, id, false, errors);
@@ -619,6 +692,10 @@ impl LightingTab {
             .show(ui, |ui| {
                 self.transport_bar(ui, fps, span, &lighting, remembered);
             });
+        // Pressing the curve can end a field edit before the pointer
+        // travels far enough to start a drag. Save the field separately
+        // so Escape during the drag only cancels the curve.
+        let finishing_field = !self.held.is_empty() && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (LT8).
         let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
@@ -639,6 +716,7 @@ impl LightingTab {
             remembered.details_width =
                 (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
         }
+        self.curve_panel(ui, project, &lighting);
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
@@ -652,10 +730,15 @@ impl LightingTab {
             });
         self.show_dialogs(ui.ctx(), project, &mut changes);
 
-        // Keys changed in the details are saved once the slider or field is
-        // let go, or typing in it ends, as one change (LT7, LT10).
-        let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
-        if letting_go && !self.held.is_empty() {
+        // A gesture in the details or on the curve is one edit (LT7, LT10).
+        let released = !ui.input(|i| i.pointer.any_down());
+        if self.curves.dragging() {
+            self.timeline.playing = None;
+            if released {
+                self.curves.end_drag();
+            }
+        }
+        if (released || finishing_field) && !ui.ctx().text_edit_focused() && !self.held.is_empty() {
             let held = std::mem::take(&mut self.held);
             changes.insert(
                 0,
@@ -861,6 +944,7 @@ impl LightingTab {
         // Select the key that changed, when it is still there.
         if let Some((light, frame)) = changed_key(from, to) {
             self.select_only(light, frame);
+            self.side = Side::Out;
             self.timeline.playhead = frame as usize - 1;
             self.timeline.reveal = true;
         }

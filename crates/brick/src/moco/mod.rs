@@ -12,6 +12,7 @@ use eframe::egui::{self, Align, Layout, RichText, Vec2};
 use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
 use crate::camera::Cameras;
 use crate::controls::{Icon, ToolButton};
+use crate::curves::{self, Side, shown_side};
 use crate::direct::{dim, no_take, panel_frame};
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
@@ -143,6 +144,8 @@ pub struct MocoTab {
     /// The selected axis's key whose details show, by its frame.
     key: Option<u32>,
     drag: Option<Drag>,
+    side: Side,
+    curves: curves::Editor,
     held: Option<Held>,
     commands: Vec<Command>,
     history: History,
@@ -167,6 +170,8 @@ impl Default for MocoTab {
             axis: None,
             key: None,
             drag: None,
+            side: Side::default(),
+            curves: curves::Editor::default(),
             held: None,
             commands: Vec::new(),
             history: History::default(),
@@ -202,6 +207,9 @@ impl MocoTab {
     pub fn stop(&mut self) {
         self.timeline.playing = None;
         self.commands.clear();
+        if self.curves.end_drag() {
+            self.held = None;
+        }
         self.drag = None;
         self.move_rig = false;
         if let Some(preview) = &mut self.preview {
@@ -265,6 +273,7 @@ impl MocoTab {
             *self = Self {
                 shot: Some(shot_key),
                 timeline: self.timeline.fresh(),
+                curves: self.curves.fresh(),
                 axis: self.axis,
                 ..Self::default()
             };
@@ -278,6 +287,13 @@ impl MocoTab {
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
+        if self.curves.dragging() {
+            if commands.contains(&Command::MocoDeselect) {
+                self.curves.end_drag();
+                self.held = None;
+            }
+            commands.clear();
+        }
         commands.retain(|command| match command {
             Command::MocoUndo => {
                 self.step(project, id, false, errors);
@@ -347,6 +363,10 @@ impl MocoTab {
             .show(ui, |ui| {
                 self.transport_bar(ui, fps, span, &axes, &moco, cameras);
             });
+        // Pressing the curve can end a field edit before the pointer
+        // travels far enough to start a drag. Save the field separately
+        // so Escape during the drag only cancels the curve.
+        let finishing_field = self.held.is_some() && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
         let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
@@ -366,6 +386,7 @@ impl MocoTab {
             remembered.details_width =
                 (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
         }
+        self.curve_panel(ui, &axes, &moco);
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
@@ -405,10 +426,18 @@ impl MocoTab {
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
 
-        // A key changed in the details is saved once the slider or field is
-        // let go, or typing in it ends, as one change (MC4, MC7).
-        let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
-        if letting_go && let Some(held) = self.held.take() {
+        // A gesture in the details or on the curve is one edit (MC4, MC7).
+        let released = !ui.input(|i| i.pointer.any_down());
+        if self.curves.dragging() {
+            self.timeline.playing = None;
+            if released {
+                self.curves.end_drag();
+            }
+        }
+        if (released || finishing_field)
+            && !ui.ctx().text_edit_focused()
+            && let Some(held) = self.held.take()
+        {
             changes.insert(
                 0,
                 Change::Put {
@@ -419,6 +448,72 @@ impl MocoTab {
             );
         }
         self.apply(project, id, changes, errors);
+    }
+
+    /// A key owns the move to the next key. With no key selected, edit
+    /// the move under the playhead without creating a new key there.
+    fn interval(&self, moco: &ShotMoco, axis: u32) -> Option<[MocoKey; 2]> {
+        if self.axis != Some(axis) {
+            return None;
+        }
+        let keys = moco.keys(axis);
+        let at = self.key.unwrap_or_else(|| self.playhead_frame());
+        let next = keys.partition_point(|k| k.frame <= at);
+        let incoming =
+            self.key.is_some() && shown_side(self.side, next > 1, next < keys.len()) == Side::In;
+        let end = if incoming { next.checked_sub(1)? } else { next };
+        Some([*keys.get(end.checked_sub(1)?)?, *keys.get(end)?])
+    }
+
+    fn curve_panel(&mut self, ui: &mut egui::Ui, axes: &[Axis], moco: &ShotMoco) {
+        if let Some(axis) = axes.iter().find(|a| self.axis == Some(a.id))
+            && let Some([from, to]) = self.interval(moco, axis.id)
+        {
+            let keys = moco.keys(axis.id);
+            let sides = self.key.map(|frame| curves::Sides {
+                picked: &mut self.side,
+                into: keys.first().is_some_and(|k| k.frame < frame),
+                out: keys.last().is_some_and(|k| k.frame > frame),
+            });
+            let target = curves::Target::Interval {
+                name: &axis.name,
+                frames: [from.frame, to.frame],
+                sides,
+                values: [from.value, to.value],
+                property: kind_name(axis.kind),
+                summary: &|t| format_value(axis.kind, egui::lerp(from.value..=to.value, t)),
+                fade: from.fade,
+                locked: false,
+            };
+            let response = self.curves.panel(ui, target, &mut self.timeline);
+            if let Some(frame) = response.seek {
+                if self.key.is_none() {
+                    self.key = Some(from.frame);
+                    self.side = Side::Out;
+                }
+                self.timeline.go_to(frame as usize - 1);
+            }
+            if let Some(edit) = response.edit {
+                self.hold_fade(axis.id, from, edit.apply(from.fade));
+            }
+        } else {
+            let needs_keys = match self.axis {
+                Some(id) => moco.keys(id).len() < 2,
+                None => moco.tracks.iter().all(|track| track.keys.len() < 2),
+            };
+            self.curves
+                .panel(ui, curves::Target::Empty { needs_keys }, &mut self.timeline);
+        }
+    }
+
+    fn hold_fade(&mut self, axis: u32, key: MocoKey, fade: Fade) {
+        if fade != key.fade {
+            self.held = Some(Held {
+                axis,
+                from: key.frame,
+                key: MocoKey { fade, ..key },
+            });
+        }
     }
 
     /// `saved` with the key being changed in the details or dragged.
@@ -504,8 +599,12 @@ impl MocoTab {
                         moco.remove_key(axis, from);
                     }
                     moco.set_key(axis, key);
-                    self.axis = Some(axis);
-                    self.key = Some(key.frame);
+                    // An in-place edit can belong to the previous key
+                    // (In), or the playhead. Keep that selection intact.
+                    if from != Some(key.frame) {
+                        self.axis = Some(axis);
+                        self.key = Some(key.frame);
+                    }
                     keyed = true;
                 }
                 Change::Remove { axis, frame } => {
@@ -626,7 +725,10 @@ impl MocoTab {
             return;
         }
         match changed_key(from, to) {
-            Some((axis, frame)) => self.select(axis, frame),
+            Some((axis, frame)) => {
+                self.side = Side::Out;
+                self.select(axis, frame);
+            }
             None => self.key = None,
         }
         self.known = Some(to.clone());

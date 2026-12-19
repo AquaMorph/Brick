@@ -334,7 +334,7 @@ impl LightingTab {
     }
 
     /// The fades offered by name, and reversing the fade, in the toolbar's
-    /// Fade menu and a key's menu, for the fade the details show, or every
+    /// Fade menu and a key's menu, for the fade the editor shows, or every
     /// selected key's when there are several (LT14).
     pub(super) fn fade_menu(
         &self,

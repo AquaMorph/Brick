@@ -219,9 +219,8 @@ impl LightingTab {
         }
     }
 
-    /// The selected key: its frame, intensity, color, and how it fades to
-    /// the next, or, without one, how the light looks at the playhead and
-    /// how to key it (LT6, LT7).
+    /// The selected key’s frame, intensity and color, or the light at
+    /// the playhead when no key is selected (LT6, LT7).
     pub(super) fn key_details(
         &mut self,
         ui: &mut egui::Ui,
@@ -263,33 +262,6 @@ impl LightingTab {
             look_fields(ui, &mut edited.look, abilities, !self.presets_hidden);
         });
 
-        // The fade into the key or out of it, whichever is picked. The one
-        // out of it is the key's own; the one into it the key's before.
-        ui.add_space(16.0);
-        let (into, out) = key_gaps(lighting, light.id, key.frame);
-        let side = shown_side(self.side, into.is_some(), out.is_some());
-        let mut picked = side;
-        match if side == Side::In { into } else { out } {
-            Some(gap) => {
-                let mut fade = gap.from.fade;
-                let sides = (&mut picked, into.is_some(), out.is_some());
-                fade_section(ui, &gap, &mut fade, Some(sides));
-                if fade != gap.from.fade {
-                    match side {
-                        Side::Out => edited.fade = fade,
-                        Side::In => self.hold(light.id, gap.from.frame, Key { fade, ..gap.from }),
-                    }
-                }
-            }
-            None => {
-                ui.label(section_title(&t!("lighting-fade")));
-                ui.add_space(6.0);
-                ui.label(dim(t!("lighting-fade-none")).size(12.0));
-            }
-        }
-        if picked != side {
-            self.side = picked;
-        }
         self.edit_key(lighting, light.id, key, edited);
     }
 
@@ -344,18 +316,8 @@ impl LightingTab {
         look_card(ui, |ui| {
             look_fields(ui, &mut edited, abilities, !self.presets_hidden);
         });
-        // The fade the playhead is in, held on the key it leaves.
-        if let Some(gap) = gap_at(lighting, light.id, frame) {
-            ui.add_space(16.0);
-            let mut fade = gap.from.fade;
-            fade_section(ui, &gap, &mut fade, None);
-            if fade != gap.from.fade {
-                self.hold(light.id, gap.from.frame, Key { fade, ..gap.from });
-            }
-        }
-
         // A change keys the frame, held until let go as a key's change is,
-        // and selects the key so its card, with its fade, shows from now on.
+        // and selects the key so its card shows from now on.
         if edited != look {
             self.held = vec![Held {
                 light: light.id,
@@ -371,7 +333,7 @@ impl LightingTab {
     }
 
     /// Several keys selected (LT14): how many, of how many lights, with an
-    /// action to remove them, and a look and a fade that change every one
+    /// action to remove them, and a look that changes every one
     /// of them. Only what is changed is given to each, so changing the
     /// intensity keeps each key's color, as each key's light can show it.
     pub(super) fn keys_details(
@@ -382,11 +344,7 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         let keys = self.picked_keys(lighting);
-        let Some(&(template_light, template)) = keys
-            .iter()
-            .find(|(l, k)| Some(*l) == self.selected && Some(k.frame) == self.key)
-            .or(keys.first())
-        else {
+        let Some(template) = self.template_key(&keys) else {
             return;
         };
         let lights: BTreeSet<u32> = keys.iter().map(|(l, _)| *l).collect();
@@ -425,28 +383,9 @@ impl LightingTab {
             ui.add_space(FIELD_GAP);
             look_fields(ui, &mut look, abilities, !self.presets_hidden);
         });
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.set_min_height(BUTTON_HEIGHT);
-            ui.label(section_title(&t!("lighting-fade")));
-            ui.add_space(4.0);
-            ui.label(dim(t!("lighting-fade-each")));
-        });
-        ui.add_space(4.0);
-        let next = lighting
-            .keys(template_light)
-            .iter()
-            .find(|k| k.frame > template.frame)
-            .copied();
-        let mut fade = template.fade;
-        details_card(ui, |ui| {
-            fade_editor(ui, &mut fade, &template, next.as_ref());
-        });
-
         let intensity = look.intensity != base.intensity;
         let color = look.color != base.color;
-        let faded = fade != template.fade;
-        if !(intensity || color || faded) {
+        if !(intensity || color) {
             return;
         }
         self.held = keys
@@ -458,9 +397,6 @@ impl LightingTab {
                 }
                 if color {
                     edited.look.color = look.color;
-                }
-                if faded {
-                    edited.fade = fade;
                 }
                 if let Some(light) = project.light(light) {
                     edited.look = edited.look.fitted(light.abilities());
@@ -614,23 +550,6 @@ pub(super) fn look_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) 
     });
 }
 
-/// A fade picked from a menu: one offered by name, or the fade reversed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum FadePick {
-    To(Fade),
-    Reverse,
-}
-
-impl FadePick {
-    /// `fade` as picked.
-    pub(super) fn apply(self, fade: Fade) -> Fade {
-        match self {
-            FadePick::To(to) => to,
-            FadePick::Reverse => fade.reversed(),
-        }
-    }
-}
-
 /// The fades offered by name, `current` marked where there is one, and
 /// Reverse, as a menu's buttons. Returns the one picked.
 pub(super) fn fade_picks(ui: &mut egui::Ui, current: Option<Fade>) -> Option<FadePick> {
@@ -654,63 +573,6 @@ pub(super) fn fade_picks(ui: &mut egui::Ui, current: Option<Fade>) -> Option<Fad
         ui.close();
     }
     picked
-}
-
-/// A fade from one of a light's keys to the next (LT7): headed by the
-/// frames it goes between and, for a selected key, In and Out picking the
-/// fade into it or out of it, over the fade's editor.
-pub(super) fn fade_section(
-    ui: &mut egui::Ui,
-    gap: &Gap,
-    fade: &mut Fade,
-    sides: Option<(&mut Side, bool, bool)>,
-) {
-    ui.horizontal(|ui| {
-        ui.set_min_height(BUTTON_HEIGHT);
-        ui.label(section_title(&t!("lighting-fade")));
-        ui.add_space(4.0);
-        ui.label(dim(t!(
-            "lighting-fade-span",
-            from = gap.from.frame,
-            to = gap.to.frame
-        )));
-        let Some((side, into, out)) = sides else {
-            return;
-        };
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            // Right to left, so Out is laid out first.
-            for (choice, there, name, hint, none) in [
-                (
-                    Side::Out,
-                    out,
-                    t!("lighting-fade-out"),
-                    t!("lighting-fade-out-hint"),
-                    t!("lighting-fade-out-none"),
-                ),
-                (
-                    Side::In,
-                    into,
-                    t!("lighting-fade-in"),
-                    t!("lighting-fade-in-hint"),
-                    t!("lighting-fade-in-none"),
-                ),
-            ] {
-                if ui
-                    .add_enabled(there, ToolButton::text(name).toggle(*side == choice))
-                    .on_hover_text(hint)
-                    .on_disabled_hover_text(none)
-                    .clicked()
-                {
-                    *side = choice;
-                }
-            }
-        });
-    });
-    ui.add_space(4.0);
-    details_card(ui, |ui| {
-        fade_editor(ui, fade, &gap.from, Some(&gap.to));
-    });
 }
 
 /// A small heading in capitals, as the other tabs' panels have.

@@ -1,8 +1,8 @@
-//! The controls of a light's look and of a key's fade to the next, shared
-//! by the Lighting tab's details and the light dialog (LT6, LT7): its
+//! The controls of a light's look, shared by the Lighting tab's details
+//! and the light dialog (LT6, LT7): its
 //! intensity on a slider and by stops, its color by hue and saturation, hex,
 //! red, green, and blue, or gels, its white by color temperature, named
-//! whites, and gels that warm or cool it, and the timing curve of its fade.
+//! whites, and gels that warm or cool it.
 
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, TextStyle, Vec2,
@@ -11,9 +11,7 @@ use eframe::egui::{
 use crate::controls::rail_slider;
 use crate::direct::dim;
 use crate::theme;
-use brick_project::{
-    Abilities, Color, Ease, Fade, KELVINS, Key, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv,
-};
+use brick_project::{Abilities, Color, KELVINS, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv};
 
 /// Color gels offered for a light, by their usual names and Lee numbers,
 /// each as near as the light can show it: Clear, then around the wheel
@@ -70,18 +68,6 @@ pub const VALUE_WIDTH: f32 = 76.0;
 pub const VALUE_HEIGHT: f32 = 24.0;
 /// Space between the fields of a card in the details.
 pub const FIELD_GAP: f32 = 12.0;
-/// Height of the fade's curve graph.
-const GRAPH_HEIGHT: f32 = 150.0;
-/// Space between the graph's edge and its curve, so handles at its corners
-/// can be grabbed whole.
-const GRAPH_PADDING: f32 = 12.0;
-/// Radius of a handle of the curve, and how near the pointer must be to
-/// grab it.
-const HANDLE_RADIUS: f32 = 5.0;
-const GRAB_RADIUS: f32 = 12.0;
-/// Height of a button picking a named fade.
-const FADE_BUTTON_HEIGHT: f32 = 34.0;
-
 /// A color from 0 to 1 as egui draws it.
 pub fn color32([r, g, b]: [f32; 3]) -> Color32 {
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -122,24 +108,6 @@ pub fn look_summary(look: &Look) -> String {
             color = hex(rgb)
         ),
         None => intensity,
-    }
-}
-
-/// A fade's name, and what it does.
-pub fn fade_label(fade: Fade) -> (String, String) {
-    match fade {
-        Fade::Smooth => (t!("lighting-fade-smooth"), t!("lighting-fade-smooth-hint")),
-        Fade::Linear => (t!("lighting-fade-linear"), t!("lighting-fade-linear-hint")),
-        Fade::Hold => (t!("lighting-fade-hold"), t!("lighting-fade-hold-hint")),
-        Fade::SlowOut => (
-            t!("lighting-fade-slow-out"),
-            t!("lighting-fade-slow-out-hint"),
-        ),
-        Fade::SlowIn => (
-            t!("lighting-fade-slow-in"),
-            t!("lighting-fade-slow-in-hint"),
-        ),
-        Fade::Curve(_) => (t!("lighting-fade-curve"), t!("lighting-fade-curve-hint")),
     }
 }
 
@@ -922,281 +890,6 @@ fn rgb_field(ui: &mut egui::Ui, color: &mut Option<Color>, presets: bool) {
     if rgb != current || !matches!(color, Some(Color::Rgb(_))) {
         *color = Some(Color::Rgb(rgb));
     }
-}
-
-/// Draws a fade's timing curve in `rect`, from the bottom left to the top
-/// right, a hold as a step, for its graph and its button.
-fn paint_curve(painter: &egui::Painter, rect: Rect, fade: Fade, stroke: Stroke) {
-    let to_screen = |x: f32, y: f32| {
-        Pos2::new(
-            rect.left() + x * rect.width(),
-            rect.bottom() - y * rect.height(),
-        )
-    };
-    let points: Vec<Pos2> = match fade.ease() {
-        None => vec![
-            to_screen(0.0, 0.0),
-            to_screen(1.0, 0.0),
-            to_screen(1.0, 1.0),
-        ],
-        Some(ease) => (0..=40)
-            .map(|i| {
-                let t = i as f32 / 40.0;
-                to_screen(t, ease.distance(t))
-            })
-            .collect(),
-    };
-    painter.add(Shape::line(points, stroke));
-}
-
-/// The fade editor's memory between frames: the handle being dragged.
-#[derive(Debug, Clone, Copy, Default)]
-struct GraphDrag(Option<usize>);
-
-/// How a key fades to the next (LT7): the fades offered by name as buttons
-/// drawing their curves, the curve's graph with its two handles to bend it
-/// into one of the user's own and a dot on each frame between the keys,
-/// and its handles typed with a button reversing it. Returns whether
-/// `fade` changed.
-pub fn fade_editor(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&Key>) -> bool {
-    let before = *fade;
-    fade_buttons(ui, fade);
-    ui.add_space(8.0);
-    fade_graph(ui, fade, key, next);
-    if let Some(ease) = fade.ease() {
-        ui.add_space(6.0);
-        let mut values = {
-            let [[x1, y1], [x2, y2]] = ease.handles;
-            [x1, y1, x2, y2]
-        };
-        let typed = values;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let reverse = t!("lighting-fade-reverse");
-            let reverse_width = ui
-                .painter()
-                .layout_no_wrap(
-                    reverse.clone(),
-                    TextStyle::Button.resolve(ui.style()),
-                    Color32::PLACEHOLDER,
-                )
-                .size()
-                .x
-                + 16.0;
-            let width = ((ui.available_width() - reverse_width - 4.0 * 4.0) / 4.0).max(36.0);
-            for (index, value) in values.iter_mut().enumerate() {
-                let name = ["x1", "y1", "x2", "y2"][index];
-                ui.add_sized(
-                    [width, VALUE_HEIGHT],
-                    egui::DragValue::new(value)
-                        .range(0.0..=1.0)
-                        .max_decimals(2)
-                        .min_decimals(2)
-                        .speed(0.005),
-                )
-                .on_hover_text(t!("lighting-fade-handle-hint", handle = name));
-            }
-            if ui
-                .add(crate::controls::ToolButton::text(reverse))
-                .on_hover_text(t!("lighting-fade-reverse-hint"))
-                .clicked()
-            {
-                *fade = fade.reversed();
-            }
-        });
-        if values != typed {
-            let [x1, y1, x2, y2] = values;
-            *fade = Fade::from_ease(Ease::new(x1, y1, x2, y2));
-        }
-    }
-    *fade != before
-}
-
-/// A button for each fade offered by name, drawing its curve, the one the
-/// key has filled; a curve of the user's own fills none.
-pub fn fade_buttons(ui: &mut egui::Ui, fade: &mut Fade) {
-    let count = Fade::NAMED.len() as f32;
-    let gap = 3.0;
-    let width = ((ui.available_width() - gap * (count - 1.0)) / count).max(28.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        for named in Fade::NAMED {
-            let (rect, response) =
-                ui.allocate_exact_size(Vec2::new(width, FADE_BUTTON_HEIGHT), Sense::click());
-            let on = *fade == named;
-            let (fill, color) = if on {
-                (theme::brick(), theme::on_brick())
-            } else if response.hovered() {
-                (ui.visuals().widgets.hovered.weak_bg_fill, theme::text())
-            } else {
-                (theme::background(), theme::text_dim())
-            };
-            let painter = ui.painter();
-            painter.rect_filled(rect, 0.0, fill);
-            painter.rect_stroke(
-                rect,
-                0.0,
-                Stroke::new(1.0, theme::border()),
-                egui::StrokeKind::Inside,
-            );
-            let room = Rect::from_center_size(rect.center(), Vec2::new(22.0, 18.0));
-            paint_curve(painter, room, named, Stroke::new(1.6, color));
-            let (name, hint) = fade_label(named);
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!("{name}\n{hint}"))
-                .clicked()
-            {
-                *fade = named;
-            }
-        }
-    });
-}
-
-/// The graph of a fade's timing curve, from the key at the bottom left to
-/// the next at the top right, with a line up from each frame between them,
-/// a dot where each frame falls on the curve, and, but for a hold, its two
-/// handles, which drag to bend it. A double click returns it to Smooth.
-fn fade_graph(ui: &mut egui::Ui, fade: &mut Fade, key: &Key, next: Option<&Key>) {
-    let size = Vec2::new(ui.available_width(), GRAPH_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let id = response.id;
-    let plot = rect.shrink(GRAPH_PADDING);
-    let to_screen = |[x, y]: [f32; 2]| {
-        Pos2::new(
-            plot.left() + x * plot.width(),
-            plot.bottom() - y * plot.height(),
-        )
-    };
-    let to_curve = |pos: Pos2| {
-        [
-            ((pos.x - plot.left()) / plot.width()).clamp(0.0, 1.0),
-            ((plot.bottom() - pos.y) / plot.height()).clamp(0.0, 1.0),
-        ]
-    };
-    let mut drag = ui.data(|d| d.get_temp::<GraphDrag>(id)).unwrap_or_default();
-    let ease = fade.ease();
-    let handle_at = |pos: Pos2| {
-        let ease = ease?;
-        (0..2)
-            .map(|i| (i, to_screen(ease.handles[i]).distance(pos)))
-            .filter(|(_, d)| *d <= GRAB_RADIUS)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i)
-    };
-    let pointer = response.interact_pointer_pos().or(response.hover_pos());
-    let near = pointer.and_then(handle_at);
-    if response.drag_started() {
-        drag.0 = ui.input(|i| i.pointer.press_origin()).and_then(handle_at);
-    }
-    if response.dragged()
-        && let (Some(handle), Some(pos), Some(mut ease)) = (drag.0, pointer, ease)
-    {
-        ease.handles[handle] = to_curve(pos);
-        *fade = Fade::from_ease(ease);
-    }
-    if response.drag_stopped() {
-        drag.0 = None;
-    }
-    ui.data_mut(|d| d.insert_temp(id, drag));
-    if response.double_clicked() {
-        *fade = Fade::Smooth;
-    }
-    if near.is_some() || drag.0.is_some() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    }
-
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::background());
-    painter.rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0, theme::border()),
-        egui::StrokeKind::Inside,
-    );
-    // A line up from each frame between the keys, where they fit.
-    let span = next.map_or(0, |next| next.frame.saturating_sub(key.frame));
-    let faint = Stroke::new(1.0, theme::border().gamma_multiply(0.5));
-    if (2..=96).contains(&span) {
-        for i in 1..span {
-            let x = plot.left() + plot.width() * i as f32 / span as f32;
-            painter.vline(x, plot.y_range(), faint);
-        }
-    }
-    painter.hline(
-        plot.x_range(),
-        plot.bottom(),
-        Stroke::new(1.0, theme::border()),
-    );
-    painter.hline(
-        plot.x_range(),
-        plot.top(),
-        Stroke::new(1.0, theme::border()),
-    );
-    // The two looks at the ends.
-    let end_look = next.map_or(key.look, |next| next.look);
-    painter.text(
-        Pos2::new(plot.left() + 2.0, plot.bottom() - 4.0),
-        egui::Align2::LEFT_BOTTOM,
-        look_summary(&key.look),
-        FontId::proportional(10.5),
-        theme::text_dim(),
-    );
-    painter.text(
-        Pos2::new(plot.right() - 2.0, plot.top() + 4.0),
-        egui::Align2::RIGHT_TOP,
-        look_summary(&end_look),
-        FontId::proportional(10.5),
-        theme::text_dim(),
-    );
-
-    let accent = theme::brick_hover();
-    if let Some(ease) = fade.ease() {
-        for (corner, handle) in [[0.0, 0.0], [1.0, 1.0]].into_iter().zip(ease.handles) {
-            painter.add(Shape::dashed_line(
-                &[to_screen(corner), to_screen(handle)],
-                Stroke::new(1.0, theme::text_dim()),
-                4.0,
-                3.0,
-            ));
-        }
-    }
-    paint_curve(&painter, plot, *fade, Stroke::new(2.0, theme::text()));
-    // Where each frame between the keys falls on the curve.
-    if (1..=96).contains(&span) {
-        for i in 0..=span {
-            let t = i as f32 / span as f32;
-            let at = to_screen([t, fade.progress(t).max(if i == span { 1.0 } else { 0.0 })]);
-            painter.circle(at, 2.5, accent, Stroke::new(1.0, theme::background()));
-        }
-    }
-    if let Some(ease) = fade.ease() {
-        for (i, handle) in ease.handles.into_iter().enumerate() {
-            let hot = drag.0 == Some(i) || (drag.0.is_none() && near == Some(i));
-            let at = to_screen(handle);
-            if hot {
-                painter.circle_filled(at, HANDLE_RADIUS + 6.0, accent.gamma_multiply(0.2));
-            }
-            painter.circle(
-                at,
-                if hot {
-                    HANDLE_RADIUS + 1.5
-                } else {
-                    HANDLE_RADIUS
-                },
-                theme::background(),
-                Stroke::new(2.0, accent),
-            );
-        }
-    }
-    for corner in [[0.0, 0.0], [1.0, 1.0]] {
-        painter.rect_filled(
-            Rect::from_center_size(to_screen(corner), Vec2::splat(6.0)),
-            0.0,
-            theme::text(),
-        );
-    }
-    response.on_hover_text(t!("lighting-fade-graph-hint"));
 }
 
 #[cfg(test)]
