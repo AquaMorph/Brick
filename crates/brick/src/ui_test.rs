@@ -16,12 +16,13 @@ pub struct Drawn {
 
 /// Every named widget `output` drew. `ctx` must have had AccessKit turned on
 /// ([`egui::Context::enable_accesskit`]) before the pass that drew them.
-pub fn drawn(ctx: &egui::Context, output: &egui::FullOutput) -> Vec<Drawn> {
+pub fn drawn(_ctx: &egui::Context, output: &egui::FullOutput) -> Vec<Drawn> {
     let Some(update) = &output.platform_output.accesskit_update else {
         return Vec::new();
     };
-    let scale = f64::from(ctx.pixels_per_point());
-    let point = |x: f64, y: f64| Pos2::new((x / scale) as f32, (y / scale) as f32);
+    // egui gives AccessKit bounds in points, with the display scale on
+    // the root node. Pointer events take those same points.
+    let point = |x: f64, y: f64| Pos2::new(x as f32, y as f32);
     update
         .nodes
         .iter()
