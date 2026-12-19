@@ -1,8 +1,8 @@
 //! The MOCO rig and how it is keyed on each frame of a shot (MC1-MC4). The
 //! rig's axes are the project's, the same in every shot, and saved in
 //! `project.conf`; a shot's keys are its own, shared by its takes, and saved
-//! in `moco.conf` beside `shot.conf` (P12). For now an axis is the lens's
-//! focus (MC2).
+//! in `moco.conf` beside `shot.conf` (P12). An axis is the lens's focus or
+//! a motor of a Brick MOCO controller (MC2, MC10).
 
 use std::io;
 use std::ops::RangeInclusive;
@@ -15,6 +15,13 @@ use super::{Error, MOCO_CONF, Project, ShotId, clean_name, disk};
 /// The seconds an axis can be given to get into position (MC5).
 pub const SETTLE_TIMES: RangeInclusive<f32> = 0.0..=30.0;
 
+/// The positions a motor can be keyed to, in steps: as far as a key, a
+/// float, holds every whole step (MC10).
+pub const STEPS: RangeInclusive<f32> = -16_000_000.0..=16_000_000.0;
+
+/// The axes of a controller a motor can be (MF2).
+pub const MOTORS: RangeInclusive<u8> = 1..=8;
+
 /// What an axis of the rig moves or sets (MC2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,30 +29,29 @@ pub enum AxisKind {
     /// The lens's focus, as a share of the camera's range in percent, from
     /// nearest at 0 to farthest at 100.
     Focus,
+    /// A stepper motor of a Brick MOCO controller, such as a slider's or a
+    /// pan head's, keyed in steps (MC10).
+    Motor,
 }
 
 impl AxisKind {
     /// Every kind of axis, as offered.
-    pub const ALL: [AxisKind; 1] = [AxisKind::Focus];
+    pub const ALL: [AxisKind; 2] = [AxisKind::Focus, AxisKind::Motor];
 
-    /// The positions a key of the axis can take.
+    /// The positions a key of the axis can take, the widest a motor's
+    /// lane can be set to for a motor (MC10).
     pub fn range(self) -> RangeInclusive<f32> {
         match self {
             AxisKind::Focus => 0.0..=100.0,
+            AxisKind::Motor => STEPS,
         }
-    }
-
-    /// Where a key goes when nothing says otherwise: the middle of its range.
-    pub fn middle(self) -> f32 {
-        let range = self.range();
-        (range.start() + range.end()) / 2.0
     }
 
     /// How long the axis is given to get into position until the user says
     /// otherwise, in seconds (MC5).
     pub fn default_settle(self) -> f32 {
         match self {
-            AxisKind::Focus => 0.5,
+            AxisKind::Focus | AxisKind::Motor => 0.5,
         }
     }
 
@@ -54,6 +60,7 @@ impl AxisKind {
     pub fn single(self) -> bool {
         match self {
             AxisKind::Focus => true,
+            AxisKind::Motor => false,
         }
     }
 
@@ -65,6 +72,58 @@ impl AxisKind {
             value.round().clamp(*range.start(), *range.end())
         } else {
             *range.start()
+        }
+    }
+}
+
+/// Which motor of the controller an axis is, and the steps its lane runs
+/// between (MC10).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Motor {
+    /// The controller's axis, numbered from 1 as it numbers them (MF2).
+    pub axis: u8,
+    /// The lowest and highest positions keyed, in steps, which the lane
+    /// runs between.
+    pub min: f32,
+    pub max: f32,
+}
+
+impl Motor {
+    /// The controller's axis `axis`, with a lane a turn of a motor at 1/16
+    /// microstepping either way of 0.
+    pub fn new(axis: u8) -> Motor {
+        Motor {
+            axis,
+            min: -3200.0,
+            max: 3200.0,
+        }
+    }
+
+    /// Within the axes and steps a controller has, the lane at least a step
+    /// tall, as a file edited by hand may not keep it.
+    fn tidied(self) -> Motor {
+        let step = |value: f32, or: f32| {
+            if value.is_finite() {
+                value.round().clamp(*STEPS.start(), *STEPS.end())
+            } else {
+                or
+            }
+        };
+        let (mut min, mut max) = (step(self.min, -3200.0), step(self.max, 3200.0));
+        if min > max {
+            std::mem::swap(&mut min, &mut max);
+        }
+        if min == max {
+            if max < *STEPS.end() {
+                max += 1.0;
+            } else {
+                min -= 1.0;
+            }
+        }
+        Motor {
+            axis: self.axis.clamp(*MOTORS.start(), *MOTORS.end()),
+            min,
+            max,
         }
     }
 }
@@ -81,21 +140,61 @@ pub struct Axis {
     /// How long, in seconds, the axis takes to get into position after it
     /// is sent one, before a frame is taken there (MC5).
     pub settle: f32,
+    /// The motor, for a motor's axis (MC10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motor: Option<Motor>,
 }
 
 impl Axis {
     /// A new axis of `kind`, named `name`, given its usual time to settle.
+    /// A motor's is the controller's first axis.
     pub fn new(kind: AxisKind, name: String) -> Axis {
         Axis {
             id: 0,
             name,
             kind,
             settle: kind.default_settle(),
+            motor: (kind == AxisKind::Motor).then(|| Motor::new(*MOTORS.start())),
         }
     }
 
-    /// With its time to settle within those offered.
+    /// The positions a key of the axis can take: a focus's 0% to 100%, and
+    /// the steps a motor's lane runs between (MC4, MC10).
+    pub fn range(&self) -> RangeInclusive<f32> {
+        match (self.kind, self.motor) {
+            (AxisKind::Motor, Some(motor)) => motor.min..=motor.max,
+            (kind, _) => kind.range(),
+        }
+    }
+
+    /// Where a key goes when nothing says otherwise: the middle of its
+    /// range, in a whole step.
+    pub fn middle(&self) -> f32 {
+        let range = self.range();
+        f32::midpoint(*range.start(), *range.end()).round()
+    }
+
+    /// A position within the axis's range, in whole steps of it (MC4).
+    pub fn clamp(&self, value: f32) -> f32 {
+        let range = self.range();
+        if value.is_finite() {
+            value.round().clamp(*range.start(), *range.end())
+        } else {
+            *range.start()
+        }
+    }
+
+    /// With its time to settle within those offered, and a motor exactly
+    /// when it is a motor's.
     fn tidied(mut self) -> Axis {
+        self.motor = match self.kind {
+            AxisKind::Focus => None,
+            AxisKind::Motor => Some(
+                self.motor
+                    .unwrap_or_else(|| Motor::new(*MOTORS.start()))
+                    .tidied(),
+            ),
+        };
         self.settle = if self.settle.is_finite() {
             self.settle
                 .clamp(*SETTLE_TIMES.start(), *SETTLE_TIMES.end())
@@ -232,7 +331,7 @@ impl ShotMoco {
                     continue;
                 }
                 tidied[index].keys.push(MocoKey {
-                    value: AxisKind::Focus.clamp(key.value),
+                    value: AxisKind::Motor.clamp(key.value),
                     ..key
                 });
             }
@@ -278,6 +377,9 @@ impl Project {
         if axis.kind.single() && self.axes.iter().any(|a| a.kind == axis.kind) {
             return Err(Error::Invalid(t!("project-axis-exists")));
         }
+        if self.motor_taken(&axis) {
+            return Err(Error::Invalid(t!("project-motor-exists")));
+        }
         let id = self.next_axis;
         // A project edited by hand may have given out the last id.
         let next = id
@@ -303,6 +405,10 @@ impl Project {
             return Err(Error::Invalid(t!("project-no-axis")));
         };
         axis.kind = self.axes[index].kind;
+        let axis = axis.tidied();
+        if self.motor_taken(&axis) {
+            return Err(Error::Invalid(t!("project-motor-exists")));
+        }
         if self.axes[index] == axis {
             return Ok(());
         }
@@ -312,6 +418,16 @@ impl Project {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Whether another axis is `axis`'s motor already: each of the
+    /// controller's is one axis (MC10).
+    fn motor_taken(&self, axis: &Axis) -> bool {
+        axis.motor.is_some_and(|motor| {
+            self.axes
+                .iter()
+                .any(|a| a.id != axis.id && a.motor.is_some_and(|m| m.axis == motor.axis))
+        })
     }
 
     /// Takes an axis off the rig, with its keys in every shot (MC2).
@@ -360,7 +476,7 @@ impl Project {
         for track in &mut moco.tracks {
             if let Some(axis) = self.axes.iter().find(|a| a.id == track.axis) {
                 for key in &mut track.keys {
-                    key.value = axis.kind.clamp(key.value);
+                    key.value = axis.clamp(key.value);
                 }
             }
         }
@@ -381,17 +497,22 @@ impl Project {
     }
 }
 
-/// Axes as a file edited by hand may leave them: each id once, and a kind
-/// that can only be added once only once, with times to settle within
-/// those offered (MC2).
+/// Axes as a file edited by hand may leave them: each id once, a kind that
+/// can only be added once only once, and each motor once, with times to
+/// settle within those offered (MC2, MC10).
 pub(super) fn tidy_axes(axes: Vec<Axis>) -> Vec<Axis> {
     let mut tidied: Vec<Axis> = Vec::new();
     for axis in axes {
-        let taken = tidied
-            .iter()
-            .any(|a| a.id == axis.id || (axis.kind.single() && a.kind == axis.kind));
+        let axis = axis.tidied();
+        let taken = tidied.iter().any(|a| {
+            a.id == axis.id
+                || (axis.kind.single() && a.kind == axis.kind)
+                || axis
+                    .motor
+                    .is_some_and(|motor| a.motor.is_some_and(|m| m.axis == motor.axis))
+        });
         if !taken {
-            tidied.push(axis.tidied());
+            tidied.push(axis);
         }
     }
     tidied
@@ -465,12 +586,14 @@ mod tests {
         )
         .unwrap();
         moco.tidy();
+        // Kept to the widest range an axis has; the project keeps each to
+        // its own axis's.
         assert_eq!(
             moco.keys(1),
             [
-                key(3, 0.0, Fade::Hold),
+                key(3, -4.0, Fade::Hold),
                 key(5, 34.0, Fade::Smooth),
-                key(9, 100.0, Fade::Smooth)
+                key(9, 250.0, Fade::Smooth)
             ]
         );
     }
@@ -499,5 +622,59 @@ mod tests {
         let tidied = tidy_axes(vec![focus(1, 90.0), focus(2, 1.0), focus(1, 1.0)]);
         assert_eq!(tidied, [focus(1, *SETTLE_TIMES.end())]);
         assert_eq!(tidy_axes(vec![focus(3, f32::NAN)])[0].settle, 0.5);
+    }
+
+    #[test]
+    fn a_motor_is_kept_within_a_controller_and_its_lane_a_step_tall() {
+        let motor = |axis, min, max| Axis {
+            motor: Some(Motor { axis, min, max }),
+            ..Axis::new(AxisKind::Motor, "Slider".into())
+        };
+        let tidied = tidy_axes(vec![
+            Axis {
+                id: 1,
+                ..motor(12, 500.4, -20.0)
+            },
+            Axis {
+                id: 2,
+                ..motor(3, 7.0, 7.0)
+            },
+            // Motor 8 is taken.
+            Axis {
+                id: 3,
+                ..motor(8, 0.0, 10.0)
+            },
+        ]);
+        assert_eq!(tidied.len(), 2);
+        assert_eq!(
+            tidied[0].motor,
+            Some(Motor {
+                axis: 8,
+                min: -20.0,
+                max: 500.0
+            })
+        );
+        assert_eq!(
+            tidied[1].motor,
+            Some(Motor {
+                axis: 3,
+                min: 7.0,
+                max: 8.0
+            })
+        );
+        assert_eq!(tidied[0].range(), -20.0..=500.0);
+        assert_eq!(tidied[0].clamp(900.6), 500.0);
+        assert_eq!(tidied[0].middle(), 240.0);
+        // A focus has no motor, and a motor without one is the first.
+        let focus = Axis {
+            motor: Some(Motor::new(3)),
+            ..Axis::new(AxisKind::Focus, "Focus".into())
+        };
+        assert_eq!(focus.tidied().motor, None);
+        let bare = Axis {
+            motor: None,
+            ..Axis::new(AxisKind::Motor, "Pan".into())
+        };
+        assert_eq!(bare.tidied().motor, Some(Motor::new(1)));
     }
 }

@@ -49,7 +49,7 @@ pub use lighting::{
     MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look, hsv_to_rgb,
     rgb_to_hsv,
 };
-pub use moco::{Axis, AxisKind, MocoKey, SETTLE_TIMES, ShotMoco};
+pub use moco::{Axis, AxisKind, MOTORS, MocoKey, Motor, SETTLE_TIMES, STEPS, ShotMoco};
 pub use restore::{Removed, RemovedKind, RemovedPreview};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
@@ -871,6 +871,14 @@ impl Project {
         for shot in project.scenes.iter_mut().flat_map(|s| s.shots.iter_mut()) {
             shot.lighting.retain_lights(|id| lights.contains(&id));
             shot.moco.retain_axes(|id| axes.contains(&id));
+            // Each key within its own axis's range (MC4).
+            for track in &mut shot.moco.tracks {
+                if let Some(axis) = project.axes.iter().find(|a| a.id == track.axis) {
+                    for key in &mut track.keys {
+                        key.value = axis.clamp(key.value);
+                    }
+                }
+            }
         }
         project.active = conf.active.and_then(|a| {
             let id = TakeId {
