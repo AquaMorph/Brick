@@ -5,50 +5,43 @@ headline: Stop motion,
 headlineAccent: with opinions.
 lede: "A fast open source cross platform stop motion program with support for webcams and DSLRs."
 
-tabsFirst: 4 # Animation
+tabsFirst: 5 # Animation
 tabs:
   - key: direct
     name: Direct
     icon: clapperboard
-    screenshot: direct-script
     title: Break the film down
     text: Import your script and Brick divides the scenes, estimates scene length, and shows a completion percentage.
-    alt: The Direct tab showing a film's scenes, its length bar, and the selected scene's part of the script
   - key: audio
     name: Audio
     icon: speaker
-    screenshot: audio
     title: Animate to sound
     text: Add a video reference as well as any additional sound effects or audio references.
-    alt: The Audio tab with a music file's waveform on the shot's timeline
   - key: lighting
     name: Lighting
     icon: film-light
-    screenshot: lighting
     title: Light the scene
     text: Control DMX lights and smart home lights through Home Assistant with keyframes.
-    alt: The Lighting tab with three lights keyed across the shot
   - key: cinematography
     name: Cinematography
     icon: camera
-    screenshot: cinematography
     title: Dial in camera settings
     text: Control all relevant camera settings to dial in the look of the shot..
-    alt: The Cinematography tab with a test shot, a histogram, and the camera's exposure rulers
+  - key: moco
+    name: MOCO
+    icon: moco-rig
+    title: Pull focus a frame at a time
+    text: Key the axes of a motion control rig, starting with the camera's focus, and preview moves at the pace the rig can keep.
   - key: animation
     name: Animation
     icon: bouncing-ball
-    screenshot: animation-onion-skin
     title: Animate
     text: Onion skinning, a difference view, X sheet, on screen draw references, and instant playback that never drops a frame.
-    alt: "The Animation tab with live view of a tabletop set with onion skins, the X-sheet, and the timeline of captured frames"
   - key: export
     name: Export
     icon: export
-    screenshot: export
     title: Send the film to your editor
     text: Preview the whole film with its sound, then write the frames as the camera captured them.
-    alt: The Export tab previewing the whole film with its filmstrip and the export settings
 
 featuresTitle: Your solution from script to editor.
 features:

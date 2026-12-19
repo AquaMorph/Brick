@@ -1,0 +1,49 @@
+{{- /* The Audio tab (AU1): the shot's timeline with the mix and the tune,
+       and the selected clip. Play plays the tune. */ -}}
+{{- $wave := partial "app/wave.html" 0 -}}
+<div class="toolbar">
+  <span class="btn plain">{{ partial "icon.html" "speaker" }}Add Audio…</span>
+  <span class="btn plain">{{ partial "icon.html" "high-res" }}Set Reference Video…</span>
+  <span class="grow"></span>
+  {{ partial "app/zoom.html" . }}
+</div>
+<div class="timeline audio-timeline" style="--lanes-left: 176px">
+  <div class="lane-head ruler-head"></div>
+  <div class="lanes">
+    {{ partial "app/ruler.html" (dict "frames" 76) }}
+    <div class="mix-lane"><svg class="wave red" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none" style="width: {{ mul 56 12 }}px"><path d="{{ $wave.d }}"/></svg></div>
+    <div class="clip on" style="width: {{ mul 56 12 }}px"><svg class="wave" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg></div>
+    <span class="marker" style="left: {{ mul 18 12 }}px">Take: 18 frames</span>
+    <span class="marker" style="left: {{ mul 48 12 }}px">Planned: 48 frames</span>
+    <div class="playhead" data-playhead><b data-frame-tag>1</b></div>
+  </div>
+  <div class="lane-head mix-head">{{ partial "icon.html" "waveform" }}Mix</div>
+  <div class="lane-head track-head on">
+    <span>Clockwork tune.wav</span>
+    <span class="row">{{ partial "icon.html" "speaker" }}{{ partial "icon.html" "headphones" }}<span class="grow"></span><span class="field num">100%</span></span>
+  </div>
+  <div class="hscroll"><i style="width: 58%"></i></div>
+</div>
+<div class="side audio-side">
+  <div class="clip-head">
+    <span class="icon-box">{{ partial "icon.html" "waveform" }}</span>
+    <div><h4>Clockwork tune.wav</h4><span class="row"><span class="tag">WAV</span><span class="dim">4.7 s (56 frames)</span></span></div>
+    <span class="grow"></span>{{ partial "icon.html" "trash" }}
+  </div>
+  <div class="overview"><svg class="wave red" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg><i data-overview-head></i></div>
+  <span class="caps">Placement</span>
+  <div class="box">
+    <div class="row"><span>Starts on frame</span><span class="grow"></span><span class="field num">1</span></div>
+    <div class="row"><span>Ends on frame</span><span class="grow"></span><span class="num">56</span></div>
+  </div>
+  <span class="caps">Level</span>
+  <div class="box">
+    <div class="row"><span>In the mix</span><span class="grow"></span><span class="toggle on"></span></div>
+    <div class="row"><span>Volume</span><span class="grow"></span><span class="slider" style="width: 74px"><i style="width: 37px"></i></span><span class="field num">100%</span></div>
+  </div>
+</div>
+<div class="bottom">
+  <span class="timecode" data-timecode>00:00:00:00</span><span class="dim frame-of" data-frame-of="56">Frame 1 of 56</span>
+  {{ partial "app/transport.html" false }}
+  <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>
+</div>

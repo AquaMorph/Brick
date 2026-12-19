@@ -621,68 +621,21 @@ kbd {
   margin: 0;
 }
 
-/* The six tabs, picked by clicking the tab bar in the screenshot itself. */
+/* The tabs, picked with the tab bar of the program drawn above them
+   (app.css). */
 
 .app-stage {
   position: relative;
 }
 
-.tab-panel[hidden],
 .tab-caption[hidden] {
   display: none;
-}
-
-.app-tabs {
-  position: absolute;
-  inset: 0 0 auto;
-  /* The tab bar's band of the screenshot, inside its 3px frame. */
-  top: calc(3px + 12 / 1800 * (100% - 6px));
-  height: calc(64 / 1800 * (100% - 6px));
-  margin: 0 3px;
-  pointer-events: none;
-}
-
-.app-tab {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: auto;
-  transition: background 0.12s, box-shadow 0.12s;
-}
-
-.app-tab:hover {
-  background: rgb(255 255 255 / 12%);
-}
-
-.app-tab:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 1px;
-}
-
-.app-tab[aria-selected="true"] {
-  background: transparent;
-  cursor: default;
-}
-
-/* Until a tab is picked, a highlight now and then steps across them a
-   drawing at a time, as the playhead steps across frames (main.js). */
-.app-tab.stepped {
-  background: rgb(255 255 255 / 14%);
-  box-shadow: inset 0 -2px 0 #ff7a66;
 }
 
 .app-stage {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.app-stage img {
-  -webkit-user-drag: none;
 }
 
 .tab-panel.sliding {
@@ -788,24 +741,6 @@ kbd {
   font-size: 14px;
   color: var(--muted);
   text-align: center;
-}
-
-.hero-shot .shot {
-  margin: 0;
-}
-
-/* The screenshot stays put under its tab bar's buttons. */
-.hero-shot .shot-frame,
-.hero-shot .shot-frame:hover {
-  transform: none;
-  cursor: default;
-}
-
-.hero-shot .shot-frame {
-  border: 3px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 30px 80px -30px rgb(0 0 0 / 60%);
 }
 
 .lightbox {

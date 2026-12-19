@@ -1,0 +1,10 @@
+{{- /* A timeline's ruler: seconds and every other frame, 12 pixels to a
+       frame at 12 frames a second. Context: dict "frames" and "current". */ -}}
+<div class="ruler">
+  {{- range seq 0 (div .frames 12) }}
+  <span class="sec" style="left: {{ mul . 144 }}px">{{ . }}s</span>
+  {{- end }}
+  {{- range seq 2 2 .frames }}
+  <span class="tick" style="left: {{ sub (mul . 12) 6 }}px">{{ . }}</span>
+  {{- end }}
+</div>

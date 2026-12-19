@@ -1,0 +1,11 @@
+{{- /* The transport's buttons. The play button plays; the others are
+       drawn only. Context: true for the key buttons too. */ -}}
+<div class="transport">
+  <span class="tb">{{ partial "icon.html" "first" }}</span>
+  {{- if . }}<span class="tb">{{ partial "icon.html" "previous-key" }}</span>{{ end }}
+  <span class="tb">{{ partial "icon.html" "previous" }}</span>
+  <button class="tb" type="button" data-play aria-label="Play">{{ partial "icon.html" "play" }}{{ partial "icon.html" "stop" }}</button>
+  <span class="tb">{{ partial "icon.html" "next" }}</span>
+  {{- if . }}<span class="tb">{{ partial "icon.html" "next-key" }}</span>{{ end }}
+  <span class="tb">{{ partial "icon.html" "last" }}</span>
+</div>

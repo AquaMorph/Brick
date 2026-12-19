@@ -1,0 +1,77 @@
+{{- /* The Lighting tab (LT1): the shot's three lights keyed across it, as
+       `cargo xtask screenshots` keys them, and the selected key. main.js
+       draws each light's fades from its keys, and plays them on the
+       preview: [frame, intensity, kelvin or color, fade]. */ -}}
+{{- $lights := slice
+  (dict "name" "Key light" "value" "70% · 4100 K" "swatch" "#f0c8a0" "keys" `[[1,90,5600,"smooth"],[16,70,4100,"smooth"],[34,45,2900,"linear"],[48,30,2700,"hold"]]`)
+  (dict "name" "Neon sign" "value" "80% · #D74EBD" "swatch" "#d74ebd" "keys" `[[1,80,"#ff288c","hold"],[9,20,"#ff288c","hold"],[11,85,"#ff288c","linear"],[26,70,"#3c78ff","hold"],[30,10,"#3c78ff","hold"],[32,75,"#3c78ff","smooth"]]`)
+  (dict "name" "Fill" "value" "43.8% · 4274 K" "swatch" "#d2a882" "keys" `[[1,30,5600,"slow_in"],[40,55,3200,"smooth"]]`)
+-}}
+<div class="toolbar">
+  <span class="btn plain">{{ partial "icon.html" "film-light" }}Add Light…</span>
+  <span class="btn plain">{{ partial "icon.html" "keyframe" }}Add Key</span>
+  <span class="btn plain">Fade</span>
+  <span class="grow"></span>
+  {{ partial "app/zoom.html" . }}
+</div>
+<div class="timeline light-timeline" style="--lanes-left: 204px">
+  <div class="lane-head ruler-head dim">Lights</div>
+  <div class="lanes">
+    {{ partial "app/ruler.html" (dict "frames" 72) }}
+    <div class="fade-pick"></div>
+    {{- range $i, $l := $lights }}
+    <svg class="light-lane" style="top: {{ add 40 (mul $i 64) }}px" data-keys="{{ $l.keys }}" data-lane="{{ $i }}" {{ if eq $i 0 }}data-selected="16"{{ end }}></svg>
+    {{- end }}
+    <span class="marker" style="left: {{ mul 18 12 }}px">Take: 18 frames</span>
+    <span class="marker" style="left: {{ mul 48 12 }}px">Planned: 48 frames</span>
+    <div class="playhead" data-playhead style="--frame: 16"><b data-frame-tag>16</b></div>
+  </div>
+  {{- range $i, $l := $lights }}
+  <div class="lane-head light-head{{ if eq $i 0 }} on{{ end }}" style="top: {{ add 40 (mul $i 64) }}px">
+    <span class="row"><span>{{ $l.name }}</span><span class="grow"></span><i class="swatch" style="background: {{ $l.swatch }}"></i></span>
+    <span class="row">{{ partial "icon.html" "eye" }}{{ partial "icon.html" "film-light" }}{{ partial "app/lock.html" . }}<span class="grow"></span><span class="dim small" data-light-value="{{ $i }}">{{ $l.value }}</span></span>
+  </div>
+  {{- end }}
+  <div class="hscroll"><i style="width: 55%"></i></div>
+</div>
+<div class="side light-side">
+  <div class="preview"><img src="{{ .preview }}" alt="" loading="lazy" decoding="async" data-lit><i class="neon" data-neon></i></div>
+  <div class="light-card">
+    <i class="swatch big" style="background: #f0c8a0"></i>
+    <div>
+      <h4>Key light</h4>
+      <span class="row"><span class="tag">HA</span><span class="dim">light.key_light</span></span>
+      <span class="row"><span class="tag dot">Dims</span><span class="tag dot">2700–6500 K</span></span>
+    </div>
+    <span class="grow"></span><span class="dim">{{ partial "icon.html" "keyframe" }}</span>{{ partial "icon.html" "pencil" }}{{ partial "icon.html" "trash" }}
+  </div>
+  <div class="row key-row"><span class="caps">Key</span><span class="field">Frame 16</span><span class="tb on">{{ partial "icon.html" "tiles" }}</span><span class="grow"></span>{{ partial "icon.html" "trash" }}</div>
+  <div class="box look">
+    <div class="row"><span>Intensity</span><span class="grow"></span><span class="slider warm" style="width: 94px"><i style="width: 66px"></i></span><span class="field num">70%</span></div>
+    <div class="row small"><span class="dim">Stops</span><span class="grow"></span><span class="dim">⅔ below full</span></div>
+    <div class="chips stops">
+      {{- range $i, $s := slice (slice "−2" 18) (slice "−1" 35) (slice "−⅔" 44) (slice "−⅓" 56) (slice "" 70) (slice "+⅓" 88) (slice "+⅔" 100) (slice "+1" 100) (slice "+2" 100) }}
+      <span class="chip{{ if eq $i 4 }} on{{ end }}" style="--l: {{ index $s 1 }}%"><small>{{ index $s 0 }}</small>{{ index $s 1 }}</span>
+      {{- end }}
+    </div>
+    <div class="row"><span>Temperature</span><span class="grow"></span><span class="slider kelvin" style="width: 94px"><i style="width: 35px"></i></span><span class="field num">4100 K</span></div>
+    <div class="row small"><span class="dim">Whites</span></div>
+    <div class="chips whites">
+      {{- range $i, $w := slice (slice "" "2700 K" "#ffa94d") (slice "Tungsten" "3200 K" "#ffbf75") (slice "" "4100 K" "#ffd8b0") (slice "Daylight" "5600 K" "#fff3e6") (slice "Overcast" "6500 K" "#fff") }}
+      <span class="chip{{ if eq $i 2 }} on{{ end }}" style="background: {{ index $w 2 }}">{{ with index $w 0 }}<small>{{ . }}</small>{{ end }}{{ index $w 1 }}</span>
+      {{- end }}
+    </div>
+    <div class="row small"><span class="dim">Gels</span><span class="grow"></span><span class="dim">Warmer · Cooler</span></div>
+    <div class="chips gels">
+      {{- range $i, $g := slice (slice "CTO" "2.7K" "#ffa94d") (slice "½ CTO" "3.1K" "#ffbf75") (slice "¼ CTO" "3.5K" "#ffcc94") (slice "¼ CTB" "4.7K" "#ffe2c6") (slice "½ CTB" "5.7K" "#fff3e6") (slice "CTB" "6.5K" "#fff") }}
+      <span class="chip" style="background: {{ index $g 2 }}"><small>{{ index $g 0 }}</small>{{ index $g 1 }}</span>
+      {{- end }}
+    </div>
+  </div>
+</div>
+<div class="bottom">
+  <span class="timecode" data-timecode>00:00:01:03</span><span class="dim frame-of" data-frame-of="48">Frame 16 of 48</span>
+  {{ partial "app/transport.html" true }}
+  <span class="btn brick follow">{{ partial "icon.html" "film-light" }}Lights follow</span>
+  <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>
+</div>

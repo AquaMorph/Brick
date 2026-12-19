@@ -1,0 +1,7 @@
+{{- /* The addresses of a take's frames, as a list. Context: slice folder
+       count width. */ -}}
+{{- $urls := slice -}}
+{{- range seq (index . 1) -}}
+  {{- $urls = $urls | append (partial "app/img.html" (slice (printf "%s/%02d.jpg" (index $ 0) .) (index $ 2))) -}}
+{{- end -}}
+{{- return $urls -}}

@@ -1,0 +1,54 @@
+{{- /* The Cinematography tab (CT1): a test shot, its scopes, and the
+       camera's settings. The zoom, the guides, the scopes, and the test
+       shots work; main.js reads the scopes from the test shot itself. */ -}}
+<div class="toolbar">
+  <span class="btn plain">Live view</span><span class="btn plain">Compare</span><i class="sep"></i>
+  <span class="dim">Zoom</span>
+  {{- range $i, $z := slice "Fit" "2×" "5×" "10×" }}
+  <button class="btn plain{{ if eq $i 0 }} on{{ end }}" type="button" data-zoom-to="{{ index (slice 1 2 5 10) $i }}">{{ $z }}</button>
+  {{- end }}
+  <i class="sep"></i><span class="btn plain">Depth of field</span><i class="sep"></i>
+  <button class="btn plain" type="button" data-guides>{{ partial "icon.html" "guides" }}Guides</button><span class="tb chev">{{ partial "icon.html" "collapse" }}</span><i class="sep"></i>
+  <span class="btn plain">{{ partial "icon.html" "eye-closed" }}Monitor</span><span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
+</div>
+<div class="viewer cine-viewer">
+  <div class="zoomed" data-zoomed>
+    <img src="{{ index .tests 1 }}" alt="" loading="lazy" decoding="async" data-test-shot>
+    <div class="thirds"></div>
+  </div>
+  <span class="tag over">TEST <span data-test-no>2</span></span>
+</div>
+<div class="tests">
+  <span class="caps">Test shots&ensp;2</span>
+  <div class="row">
+    {{- range $i, $t := .testThumbs }}
+    <button class="test{{ if eq $i 1 }} on{{ end }}" type="button" data-test="{{ index $.tests $i }}" aria-label="Test shot {{ add $i 1 }}"><img src="{{ $t }}" alt="" loading="lazy" decoding="async"><b>{{ add $i 1 }}</b></button>
+    {{- end }}
+  </div>
+</div>
+<div class="side cine-side">
+  <span class="caps">Camera</span>
+  <span class="field drop">Simulated camera</span>
+  <div class="row"><span class="caps">Scopes</span><span class="grow"></span><span class="dim small">Test shot <span data-test-no>2</span></span>{{ partial "icon.html" "collapse" }}</div>
+  <div class="seg" role="group" aria-label="Scope">
+    <button class="on" type="button" data-scope="histogram">Histogram</button><button type="button" data-scope="waveform">Waveform</button><button type="button" data-scope="parade">Parade</button>
+  </div>
+  <canvas class="scope" width="512" height="272" data-scope-canvas></canvas>
+  <div class="row small"><i class="led"></i><span class="dim" data-crushed>Crushed 0.0%</span><span class="grow"></span><span class="red" data-blown>Blown 13.4%</span><i class="led red"></i></div>
+  <div class="row settings-head"><h3>Camera settings</h3><span class="grow"></span><span class="field ev">+0 EV</span></div>
+  {{- range $i, $s := slice (slice "Shutter speed" "1/60" "30" "60" "125") (slice "Aperture" "f/5.6" "8" "5.6" "4") (slice "ISO" "400" "800" "400" "200") }}
+  <div class="exposure">
+    <div><span class="small">{{ index $s 0 }}</span><b>{{ index $s 1 }}</b></div>
+    {{ partial "icon.html" "collapse" }}
+    <div class="dial"><span>{{ index $s 2 }}</span><b>{{ index $s 3 }}</b><span>{{ index $s 4 }}</span></div>
+    {{ partial "app/lock.html" . }}
+  </div>
+  {{- if lt $i 2 }}<div class="link"><i></i><svg viewBox="0 0 20 10" aria-hidden="true"><rect x="1" y="1.5" width="10" height="7" rx="3.5"/><rect x="9" y="1.5" width="10" height="7" rx="3.5"/></svg><i></i></div>{{ end }}
+  {{- end }}
+  <div class="row image-head"><h3>Image</h3>{{ partial "icon.html" "collapse" }}</div>
+  {{- range slice (slice "Resolution" "RAW") (slice "Picture style" "Standard") (slice "Drive mode" "Single shooting") (slice "White balance" "Color temperature") }}
+  <div class="row prop"><span>{{ index . 0 }}</span><span class="grow"></span><span class="field drop">{{ index . 1 }}</span></div>
+  {{- end }}
+  <span class="mono wb">5600 K</span>
+  <span class="wb-slider"><i style="left: 40%"></i></span>
+</div>

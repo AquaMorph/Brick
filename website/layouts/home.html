@@ -10,10 +10,8 @@
       </div>
     </div>
   </div>
-  {{- /* The screenshots' own tab bar picks the tab: each button lies over
-         its tab, placed in fractions of the 2880x1800 screenshots, whose
-         tabs sit at these left edges and widths. */}}
-  {{- $bar := slice (slice 16 280) (slice 300 280) (slice 584 280) (slice 868 301) (slice 1173 267) (slice 1444 280) }}
+  {{- /* The program itself, drawn in HTML (layouts/_partials/app/), whose
+         tab bar picks the tab. */}}
   {{- $first := .Params.tabsFirst | default 0 }}
   <div class="hero-shot" data-tabs>
     <div class="hero-buddy">
@@ -26,16 +24,7 @@
       {{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 120) }}
     </div>
     <div class="app-stage">
-      {{ range $i, $t := .Params.tabs }}
-      <div class="tab-panel" role="tabpanel" id="panel-{{ $t.key }}" aria-labelledby="tab-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}>
-        {{ partial "screenshot.html" (dict "name" $t.screenshot "alt" $t.alt "eager" (eq $i $first) "zoom" false) }}
-      </div>
-      {{ end }}
-      <div class="app-tabs" role="tablist" aria-label="Brick's tabs">
-        {{ range $i, $t := .Params.tabs }}{{ $at := index $bar $i }}
-        <button class="app-tab" role="tab" id="tab-{{ $t.key }}" aria-controls="panel-{{ $t.key }}" aria-selected="{{ eq $i $first }}" tabindex="{{ cond (eq $i $first) 0 -1 }}" title="{{ $t.name }}" style="left: {{ div (index $at 0) 28.8 }}%; width: {{ div (index $at 1) 28.8 }}%"><span class="visually-hidden">{{ $t.name }}</span></button>
-        {{ end }}
-      </div>
+      {{ partial "app/window.html" . }}
     </div>
     <div class="tab-captions">
       <button class="tab-step" type="button" data-step="-1" aria-label="Previous tab">{{ partial "icon.html" "previous" }}</button>

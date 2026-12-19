@@ -1,7 +1,9 @@
 // The website's small delights (B21): Buddy hops as on About Brick, the
-// tabs of the home page's screenshot switch it, screenshots open full size,
+// home page's drawing of the program works, screenshots open full size,
 // the download page finds the visitor's computer, and the footer counts
 // the frames spent on the page.
+
+import { startApp } from "./app.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -112,7 +114,8 @@ function startOuttakes() {
   });
 }
 
-// The home page's tabs, picked as the program's tab bar picks them.
+// The home page's tabs, picked with the tab bar of its drawing of the
+// program, as the program's tab bar picks them.
 function startTabs() {
   document.querySelectorAll("[data-tabs]").forEach((root) => {
     const tabs = [...root.querySelectorAll('[role="tab"]')];
@@ -144,13 +147,14 @@ function startTabs() {
     root.querySelectorAll("[data-step]").forEach((button) =>
       button.addEventListener("click", () => step(Number(button.dataset.step))),
     );
-    // Sliding the screenshot sideways, by touch or by dragging, steps a tab.
+    // Sliding the drawing sideways, by touch or by dragging, steps a tab.
     const stage = root.querySelector(".app-stage");
     if (stage) {
       let start = null;
       let slid = false;
       stage.addEventListener("pointerdown", (e) => {
-        if (e.button) return;
+        // The program's own controls take their clicks.
+        if (e.button || e.target.closest("button, input")) return;
         start = { x: e.clientX, y: e.clientY };
         slid = false;
       });
@@ -196,7 +200,7 @@ function startTabs() {
   });
 }
 
-// Until a tab of the screenshot is picked, a highlight steps across the
+// Until a tab of the drawing is picked, a highlight steps across the
 // tab bar now and then, two drawings a tab at 12 drawings a second, and
 // Buddy hops when it reaches the end, to show the tabs can be clicked.
 function startTabHints() {
@@ -356,6 +360,7 @@ function startToc() {
   document.querySelectorAll(".prose h2[id], .prose h3[id]").forEach((h) => seen.observe(h));
 }
 
+startApp();
 startBuddies();
 startOuttakes();
 startTabs();
