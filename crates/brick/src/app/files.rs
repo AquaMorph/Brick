@@ -102,7 +102,7 @@ impl BrickApp {
             FileAction::OpenRecentFolder(path) => {
                 if let Err(e) = help::open_external(&path.to_string_lossy()) {
                     self.errors.push(t!(
-                        "error-open-project-folder",
+                        "error-open-folder",
                         path = path.display().to_string(),
                         error = e.to_string()
                     ));

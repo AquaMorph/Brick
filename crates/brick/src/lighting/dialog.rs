@@ -262,8 +262,8 @@ impl LightDialog {
     fn page(&mut self, ui: &mut egui::Ui) {
         ui.add_space(16.0);
         let options = [
-            (Kind::HomeAssistant, t!("lighting-dialog-home-assistant")),
-            (Kind::Dmx, t!("lighting-dialog-dmx")),
+            (Kind::HomeAssistant, t!("home-assistant")),
+            (Kind::Dmx, t!("dmx")),
         ];
         if segmented(ui, ui.available_width(), &mut self.kind, &options)
             && self.kind == Kind::HomeAssistant
@@ -284,7 +284,7 @@ impl LightDialog {
     fn details(&mut self, ui: &mut egui::Ui) {
         section(ui, &t!("lighting-dialog-light"));
         card(ui, |ui| {
-            row(ui, &t!("lighting-dialog-name"), |ui| {
+            row(ui, &t!("name"), |ui| {
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut self.name)
                         .char_limit(MAX_NAME_LEN)
@@ -704,13 +704,13 @@ fn preset_label(preset: Preset) -> String {
 
 fn channel_label(channel: Channel) -> String {
     match channel {
-        Channel::Intensity => t!("lighting-channel-intensity"),
+        Channel::Intensity => t!("lighting-intensity"),
         Channel::IntensityFine => t!("lighting-channel-intensity-fine"),
         Channel::Red => t!("lighting-channel-red"),
         Channel::Green => t!("lighting-channel-green"),
         Channel::Blue => t!("lighting-channel-blue"),
         Channel::White => t!("lighting-channel-white"),
-        Channel::Temperature => t!("lighting-channel-temperature"),
+        Channel::Temperature => t!("color-temperature"),
         Channel::Fixed(_) => t!("lighting-channel-fixed"),
     }
 }

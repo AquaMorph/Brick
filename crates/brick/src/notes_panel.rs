@@ -173,7 +173,7 @@ impl NotesPanel {
         let fields = [
             (
                 Owner::Scene(take.scene),
-                t!("direct-scene-number", number = take.scene + 1),
+                t!("default-scene-name", number = take.scene + 1),
                 scene_name,
                 t!("notes-placeholder-scene"),
             ),

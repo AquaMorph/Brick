@@ -1212,9 +1212,9 @@ impl BrickApp {
         let mut remembered = self.settings.animation();
         let shown = remembered.sidebar() == Sidebar::XSheet;
         let (name, hint) = if shown {
-            (t!("anim-hide-xsheet"), t!("anim-hide-xsheet-hint"))
+            (t!("xsheet-hide"), t!("anim-hide-xsheet-hint"))
         } else {
-            (t!("anim-show-xsheet"), t!("anim-show-xsheet-hint"))
+            (t!("xsheet-show"), t!("anim-show-xsheet-hint"))
         };
         let hint = keymap::hint(ui.ctx(), Command::XSheet, hint);
         let button = ToolButton::icon(Icon::XSheet, name)
@@ -1596,7 +1596,7 @@ fn status_bar(
             Connection::Connected(info) => t!("status-camera-connected", name = info.name.as_str()),
             Connection::Lost(info, _) => t!("status-camera-lost", name = info.name.as_str()),
         };
-        status_item(ui, &t!("status-camera"), &camera);
+        status_item(ui, &t!("camera"), &camera);
         ui.separator();
         match &take {
             Some((label, _)) => status_item(ui, &t!("status-active"), label),
@@ -1606,17 +1606,17 @@ fn status_bar(
         // (P18).
         if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
             ui.separator();
-            let label = ui.label(RichText::new(t!("status-disk")).color(theme::text_dim()));
+            let label = ui.label(RichText::new(t!("disk")).color(theme::text_dim()));
             let value = RichText::new(disk.text()).color(theme::brick_hover());
             (label | ui.label(value)).on_hover_text(disk.hint());
         }
         // Right-to-left layouts place widgets in reverse, so add them last first.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let frames = take.as_ref().map_or(0, |(_, frames)| *frames);
-            status_item_reversed(ui, &t!("status-frames"), &frames.to_string());
+            status_item_reversed(ui, &t!("frames"), &frames.to_string());
             ui.separator();
             let fps = t!("fps", fps = project.frame_rate().fps());
-            status_item_reversed(ui, &t!("status-frame-rate"), &fps);
+            status_item_reversed(ui, &t!("frame-rate"), &fps);
             ui.separator();
             status_item_reversed(
                 ui,
@@ -1626,7 +1626,7 @@ fn status_bar(
             .on_hover_text(t!("status-film-recorded-hint"));
             ui.separator();
             let percent = match film.percent() {
-                Some(percent) => t!("status-film-percent", percent = percent),
+                Some(percent) => t!("percent", percent = percent),
                 None => t!("status-film-percent-unknown"),
             };
             status_item_reversed(ui, &t!("status-film-complete"), &percent)

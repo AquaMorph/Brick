@@ -35,7 +35,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&match self {
             Error::Io { path, source } => t!(
-                "script-io-error",
+                "io-error",
                 path = path.display().to_string(),
                 error = source.to_string()
             ),

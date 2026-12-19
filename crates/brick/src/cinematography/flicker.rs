@@ -552,7 +552,7 @@ impl Flicker {
                         .size(11.0),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(dim(t!("cine-flicker-rate", fps = fps)).size(11.0));
+                        ui.label(dim(t!("fps", fps = fps)).size(11.0));
                     });
                 },
             );

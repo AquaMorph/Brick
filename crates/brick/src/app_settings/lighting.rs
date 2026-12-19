@@ -24,7 +24,7 @@ impl AppSettingsDialog {
     /// The Home Assistant server, with a test of whether it answers, and the
     /// DMX output (F31).
     pub(super) fn lighting(&mut self, ui: &mut egui::Ui) {
-        section(ui, &t!("app-settings-home-assistant"));
+        section(ui, &t!("home-assistant"));
         card(ui, |ui| {
             row(ui, &t!("app-settings-ha-address"), |ui| {
                 let field = egui::TextEdit::singleline(&mut self.lighting.home_assistant.url)
@@ -78,7 +78,7 @@ impl AppSettingsDialog {
         ui.add_space(6.0);
         explanation(ui, &t!("app-settings-ha-explanation"));
 
-        section(ui, &t!("app-settings-dmx"));
+        section(ui, &t!("dmx"));
         card(ui, |ui| {
             row(ui, &t!("app-settings-dmx-output"), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;

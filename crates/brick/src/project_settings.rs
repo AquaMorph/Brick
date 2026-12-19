@@ -154,7 +154,7 @@ impl ProjectSettingsDialog {
         location(ui, &self.location);
 
         ui.add_space(SECTION_GAP);
-        caption(ui, &t!("dialog-frame-rate"));
+        caption(ui, &t!("frame-rate"));
         let rates: Vec<(FrameRate, String)> = FrameRate::SUPPORTED
             .into_iter()
             .filter_map(|fps| FrameRate::try_from(fps).ok())
@@ -533,9 +533,9 @@ fn removed_cover(ui: &mut egui::Ui, preview: &RemovedPreview, covers: &mut Image
 /// frames it holds, and `when` it was removed.
 fn removed_text(kind: &RemovedKind, preview: &RemovedPreview, when: &str) -> (String, String) {
     let frames = if preview.frames == 0 {
-        t!("project-settings-removed-no-frames")
+        t!("no-frames")
     } else {
-        t!("picker-frames", count = preview.frames)
+        t!("count-frames", count = preview.frames)
     };
     let frames = frames.as_str();
     match kind {
@@ -561,7 +561,7 @@ fn removed_text(kind: &RemovedKind, preview: &RemovedPreview, when: &str) -> (St
             shot,
             number,
         } => (
-            t!("project-settings-removed-take-name", number = *number),
+            t!("take-name", number = *number),
             t!(
                 "project-settings-removed-take",
                 scene = scene.as_str(),
@@ -716,11 +716,8 @@ mod tests {
             cover: None,
         };
         let (name, detail) = removed_text(&take, &preview, "Yesterday");
-        assert_eq!(
-            name,
-            t!("project-settings-removed-take-name", number = 2u32)
-        );
-        let frames = t!("picker-frames", count = 12usize);
+        assert_eq!(name, t!("take-name", number = 2u32));
+        let frames = t!("count-frames", count = 12usize);
         assert_eq!(
             detail,
             t!(
@@ -733,7 +730,7 @@ mod tests {
         );
         // A take with no frames says so.
         let empty = RemovedPreview::default();
-        let no_frames = t!("project-settings-removed-no-frames");
+        let no_frames = t!("no-frames");
         assert!(
             removed_text(&take, &empty, "Yesterday")
                 .1

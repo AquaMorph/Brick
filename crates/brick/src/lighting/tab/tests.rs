@@ -522,13 +522,9 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
         output.textures_delta.clear();
         output
     };
-    for (index, name) in [
-        t!("lighting-mute"),
-        t!("lighting-solo"),
-        t!("lighting-lock"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, name) in [t!("mute"), t!("solo"), t!("lighting-lock")]
+        .into_iter()
+        .enumerate()
     {
         let output = pass(&mut tab, vec![]);
         let label = format!("Key · {name}");

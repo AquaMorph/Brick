@@ -137,7 +137,7 @@ impl DirectTab {
                 ui.add_space(12.0);
                 stat(
                     ui,
-                    &t!("direct-frame-rate"),
+                    &t!("frame-rate"),
                     &t!("fps", fps = project.frame_rate().fps()),
                 );
                 stat(
@@ -146,7 +146,7 @@ impl DirectTab {
                     &project.scenes().len().to_string(),
                 );
                 ui.add_space(8.0);
-                ui.label(dim(t!("direct-location")));
+                ui.label(dim(t!("project-location")));
                 ui.label(project.root().display().to_string());
                 ui.add_space(16.0);
                 ui.label(dim(t!("direct-select-something")));
@@ -155,10 +155,7 @@ impl DirectTab {
                 let Some(scene) = project.scene(index) else {
                     return;
                 };
-                ui.label(section_title(&t!(
-                    "direct-scene-number",
-                    number = index + 1
-                )));
+                ui.label(section_title(&t!("default-scene-name", number = index + 1)));
                 self.name_field(ui, actions);
                 stat(ui, &t!("direct-shots"), &scene.shots().len().to_string());
                 if let Some(link) = scene.script() {
@@ -192,7 +189,7 @@ impl DirectTab {
                     shot = id.shot + 1
                 )));
                 self.name_field(ui, actions);
-                stat(ui, &t!("direct-takes"), &shot.takes().len().to_string());
+                stat(ui, &t!("takes"), &shot.takes().len().to_string());
                 let chosen = shot
                     .chosen_take()
                     .map_or_else(|| t!("direct-none"), |n| t!("take-name", number = n));
@@ -222,7 +219,7 @@ impl DirectTab {
                 );
                 ui.add_space(12.0);
                 let frames = take.frames().len();
-                stat(ui, &t!("direct-frames"), &frames.to_string());
+                stat(ui, &t!("frames"), &frames.to_string());
                 stat(
                     ui,
                     &t!("direct-duration"),

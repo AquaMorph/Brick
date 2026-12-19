@@ -423,11 +423,11 @@ impl Preview {
         let bar = ui.max_rect();
         let readout_end = readout(ui.painter(), bar, fps, self.position, READOUT_SIZE);
         let position = t!(
-            "export-position",
+            "frame-position",
             frame = (self.position + 1).min(len),
             frames = len
         );
-        let widest = t!("export-position", frame = len.max(1), frames = len.max(1));
+        let widest = t!("frame-position", frame = len.max(1), frames = len.max(1));
         let width = ui
             .painter()
             .layout_no_wrap(
@@ -494,14 +494,14 @@ impl Preview {
         let buttons = [
             (
                 Icon::First,
-                t!("shortcut-first-frame"),
-                t!("export-first-hint"),
+                t!("first-frame"),
+                t!("first-frame-hint"),
                 Command::ExportFirst,
             ),
             (
                 Icon::Previous,
-                t!("shortcut-previous-frame"),
-                t!("export-previous-hint"),
+                t!("previous-frame"),
+                t!("step-back-hint"),
                 Command::ExportPrevious,
             ),
             (
@@ -512,13 +512,13 @@ impl Preview {
             ),
             (
                 Icon::Next,
-                t!("shortcut-next-frame"),
-                t!("export-next-hint"),
+                t!("next-frame"),
+                t!("step-forward-hint"),
                 Command::ExportNext,
             ),
             (
                 Icon::Last,
-                t!("shortcut-last-frame"),
+                t!("last-frame"),
                 t!("export-last-hint"),
                 Command::ExportLast,
             ),
@@ -549,9 +549,9 @@ impl Preview {
         ui.spacing_mut().item_spacing.x = 2.0;
         if self.audio.has_sound() {
             let (icon, name, hint) = if self.muted {
-                (Icon::Muted, t!("anim-unmute"), t!("export-unmute-hint"))
+                (Icon::Muted, t!("anim-unmute"), t!("unmute-shot-hint"))
             } else {
-                (Icon::Speaker, t!("anim-mute"), t!("export-mute-hint"))
+                (Icon::Speaker, t!("mute"), t!("mute-shot-hint"))
             };
             if ui
                 .add(ToolButton::icon(icon, name).toggle(!self.muted))
@@ -566,11 +566,7 @@ impl Preview {
                 .on_hover_text(t!("export-reading-sound"));
         }
         let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
-        if ui
-            .add(looping)
-            .on_hover_text(t!("export-loop-hint"))
-            .clicked()
-        {
+        if ui.add(looping).on_hover_text(t!("loop-hint")).clicked() {
             self.looping = !self.looping;
         }
     }

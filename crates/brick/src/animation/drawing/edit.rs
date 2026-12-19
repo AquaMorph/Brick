@@ -194,7 +194,7 @@ impl AnimationTab {
                 } else if followed.lost {
                     t!("drawing-trail-frame-lost", frame = frame)
                 } else {
-                    t!("drawing-trail-frame", frame = frame)
+                    t!("frame-number", frame = frame)
                 };
                 response.clone().on_hover_text_at_pointer(text);
             }

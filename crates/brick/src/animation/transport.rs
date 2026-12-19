@@ -254,7 +254,7 @@ impl AnimationTab {
                 seconds = format!("{:.1}", rig.left.as_secs_f32())
             )
         } else if cameras.is_capturing() {
-            t!("anim-capturing")
+            t!("capturing")
         } else if let Some(frame) = self.replacing_frame() {
             t!("anim-capture-replace", frame = frame)
         } else {
@@ -334,7 +334,7 @@ impl AnimationTab {
             .num_columns(2)
             .spacing(Vec2::new(8.0, 6.0))
             .show(ui, |ui| {
-                ui.label(t!("anim-last-frames"));
+                ui.label(t!("frames"));
                 let count = ui
                     .add_sized(
                         COUNT_SIZE,
@@ -375,14 +375,14 @@ impl AnimationTab {
         let steps = [
             (
                 Icon::First,
-                t!("shortcut-first-frame"),
-                t!("anim-first-hint"),
+                t!("first-frame"),
+                t!("first-frame"),
                 Command::First,
             ),
             (
                 Icon::Previous,
-                t!("shortcut-previous-frame"),
-                t!("anim-previous-hint"),
+                t!("previous-frame"),
+                t!("previous-frame"),
                 Command::Previous,
             ),
             (
@@ -393,14 +393,14 @@ impl AnimationTab {
             ),
             (
                 Icon::Next,
-                t!("shortcut-next-frame"),
-                t!("anim-next-hint"),
+                t!("next-frame"),
+                t!("next-frame"),
                 Command::Next,
             ),
             (
                 Icon::Last,
-                t!("shortcut-last-frame"),
-                t!("anim-last-frame-hint"),
+                t!("last-frame"),
+                t!("last-frame"),
                 Command::Last,
             ),
         ];
@@ -425,7 +425,11 @@ impl AnimationTab {
         let live = matches!(shown, Shown::Live(_)) && !playing;
         if ui
             .add(ToolButton::text(t!("anim-live")).toggle(live))
-            .on_hover_text(keymap::hint(ui.ctx(), Command::Live, t!("anim-live-hint")))
+            .on_hover_text(keymap::hint(
+                ui.ctx(),
+                Command::Live,
+                t!("return-to-live-view"),
+            ))
             .clicked()
         {
             *command = Some(Command::Live);
@@ -446,7 +450,7 @@ impl AnimationTab {
         let looping = ToolButton::icon(Icon::Loop, t!("anim-loop")).toggle(self.looping);
         if ui
             .add(looping)
-            .on_hover_text(keymap::hint(ui.ctx(), Command::Loop, t!("anim-loop-hint")))
+            .on_hover_text(keymap::hint(ui.ctx(), Command::Loop, t!("loop-hint")))
             .clicked()
         {
             *command = Some(Command::Loop);
@@ -493,9 +497,9 @@ impl AnimationTab {
         if let Some(muted) = muted {
             ui.add_space(4.0);
             let (icon, name, hint) = if muted {
-                (Icon::Muted, t!("anim-unmute"), t!("anim-unmute-hint"))
+                (Icon::Muted, t!("anim-unmute"), t!("unmute-shot-hint"))
             } else {
-                (Icon::Speaker, t!("anim-mute"), t!("anim-mute-hint"))
+                (Icon::Speaker, t!("mute"), t!("mute-shot-hint"))
             };
             // On while the audio is heard.
             let button = ToolButton::icon(icon, name).toggle(!muted);

@@ -870,7 +870,7 @@ impl MocoTab {
             if ui
                 .add_enabled(
                     target.is_some(),
-                    ToolButton::icon_text(Icon::Keyframe, t!("moco-add-key")),
+                    ToolButton::icon_text(Icon::Keyframe, t!("add-key")),
                 )
                 .on_hover_text(hint)
                 .on_disabled_hover_text(if axes.is_empty() {
@@ -883,11 +883,11 @@ impl MocoTab {
             {
                 changes.push(self.new_key(axis, moco, cameras));
             }
-            let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("moco-remove-key-hint"));
+            let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("remove-key-hint"));
             if ui
                 .add_enabled(
                     self.key.is_some(),
-                    ToolButton::icon_text(Icon::Trash, t!("moco-remove-key")),
+                    ToolButton::icon_text(Icon::Trash, t!("remove-key")),
                 )
                 .on_hover_text(hint)
                 .on_disabled_hover_text(t!("moco-remove-key-disabled"))
@@ -982,8 +982,8 @@ impl MocoTab {
         let buttons: [TransportButton; 7] = [
             (
                 Icon::First,
-                t!("shortcut-first-frame"),
-                t!("audio-first-hint"),
+                t!("first-frame"),
+                t!("first-frame-hint"),
                 Command::MocoFirst,
                 moves,
             ),
@@ -996,8 +996,8 @@ impl MocoTab {
             ),
             (
                 Icon::Previous,
-                t!("shortcut-previous-frame"),
-                t!("lighting-previous-hint"),
+                t!("previous-frame"),
+                t!("step-back-hint"),
                 Command::MocoPrevious,
                 moves,
             ),
@@ -1012,7 +1012,7 @@ impl MocoTab {
             } else {
                 (
                     Icon::Play,
-                    t!("audio-play"),
+                    t!("play"),
                     t!("moco-play-hint"),
                     Command::PlayMoco,
                     end > 0,
@@ -1020,8 +1020,8 @@ impl MocoTab {
             },
             (
                 Icon::Next,
-                t!("shortcut-next-frame"),
-                t!("lighting-next-hint"),
+                t!("next-frame"),
+                t!("step-forward-hint"),
                 Command::MocoNext,
                 moves,
             ),

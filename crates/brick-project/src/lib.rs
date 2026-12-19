@@ -127,7 +127,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io { path, source } => f.write_str(&t!(
-                "project-io-error",
+                "io-error",
                 path = path.display().to_string(),
                 error = source.to_string()
             )),

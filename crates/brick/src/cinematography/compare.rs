@@ -104,7 +104,7 @@ impl Comparison {
             (
                 Mode::Difference,
                 Icon::Difference,
-                t!("cine-difference"),
+                t!("difference"),
                 t!("cine-difference-hint"),
             ),
             (
@@ -167,7 +167,7 @@ fn source(
 ) -> bool {
     let letter = if exclude.is_some() { "B" } else { "A" };
     let label = |n| t!("cine-source-test", number = n);
-    let name = selected.map_or_else(|| t!("cine-live-view"), label);
+    let name = selected.map_or_else(|| t!("live-view"), label);
     let pick = t!("cine-source-pick", letter = letter);
     let title = t!("cine-source", letter = letter, source = &name);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, BUTTON_HEIGHT), Sense::hover());
@@ -267,7 +267,7 @@ fn source(
                 .show(ui, |ui| {
                     if exclude.is_some()
                         && ui
-                            .selectable_value(selected, None, t!("cine-live-view"))
+                            .selectable_value(selected, None, t!("live-view"))
                             .clicked()
                     {
                         clicked = true;

@@ -149,7 +149,7 @@ fn escape_returns_from_test_comparison_to_live_view() {
     t.click(&t!("cine-compare"));
     assert_eq!(t.button(&t!("cine-compare")).on, Some(true));
     t.press(Key::Escape);
-    assert_eq!(t.button(&t!("cine-live-view")).on, Some(true));
+    assert_eq!(t.button(&t!("live-view")).on, Some(true));
     assert!(t.button(&t!("cine-compare")).disabled);
     t.ok();
 }
@@ -275,7 +275,7 @@ fn compare_two_tests_with_monitoring_enabled() {
     t.click(&t!("cine-source-pick", letter = "B"));
     t.click(&t!("cine-source-test", number = 1));
     t.click(&t!("cine-wipe"));
-    t.click(&t!("cine-difference"));
+    t.click(&t!("difference"));
     t.click(&t!("cine-flip"));
     let source = |letter: &str, n: u32| {
         t!(

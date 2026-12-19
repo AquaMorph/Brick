@@ -48,14 +48,8 @@ pub fn fade_label(fade: Fade) -> (String, String) {
         Fade::Smooth => (t!("lighting-fade-smooth"), t!("lighting-fade-smooth-hint")),
         Fade::Linear => (t!("lighting-fade-linear"), t!("lighting-fade-linear-hint")),
         Fade::Hold => (t!("lighting-fade-hold"), t!("lighting-fade-hold-hint")),
-        Fade::SlowOut => (
-            t!("lighting-fade-slow-out"),
-            t!("lighting-fade-slow-out-hint"),
-        ),
-        Fade::SlowIn => (
-            t!("lighting-fade-slow-in"),
-            t!("lighting-fade-slow-in-hint"),
-        ),
+        Fade::SlowOut => (t!("slow-out"), t!("lighting-fade-slow-out-hint")),
+        Fade::SlowIn => (t!("slow-in"), t!("lighting-fade-slow-in-hint")),
         Fade::Curve(_) => (t!("lighting-fade-curve"), t!("lighting-fade-curve-hint")),
     }
 }

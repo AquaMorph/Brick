@@ -102,7 +102,7 @@ impl DirectTab {
 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(section_title(&t!("direct-takes")));
+                ui.label(section_title(&t!("takes")));
                 ui.label(
                     RichText::new(format!("{}  /  {}", scene.name(), shot.name()))
                         .size(18.0)
@@ -217,7 +217,7 @@ impl DirectTab {
                 painter.text(
                     thumb_rect.center(),
                     Align2::CENTER_CENTER,
-                    t!("direct-no-frames"),
+                    t!("no-frames"),
                     FontId::proportional(13.0),
                     theme::text_dim(),
                 );

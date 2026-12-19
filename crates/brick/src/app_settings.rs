@@ -114,8 +114,8 @@ impl Page {
             Page::General => t!("app-settings-general"),
             Page::Capture => t!("app-settings-capture"),
             Page::Sounds => t!("app-settings-sounds"),
-            Page::Lighting => t!("app-settings-lighting"),
-            Page::Shortcuts => t!("app-settings-shortcuts"),
+            Page::Lighting => t!("tab-lighting"),
+            Page::Shortcuts => t!("menu-keyboard-shortcuts"),
         }
     }
 }
@@ -483,7 +483,7 @@ impl AppSettingsDialog {
             );
         });
 
-        section(ui, &t!("app-settings-window"));
+        section(ui, &t!("menu-window"));
         card(ui, |ui| {
             switch_row(
                 ui,
@@ -521,7 +521,7 @@ impl AppSettingsDialog {
             );
         });
 
-        section(ui, &t!("app-settings-audio"));
+        section(ui, &t!("tab-audio"));
         card(ui, |ui| {
             switch_row(
                 ui,
@@ -544,7 +544,7 @@ impl AppSettingsDialog {
 
         if section_with_default(
             ui,
-            &t!("app-settings-xsheet"),
+            &t!("xsheet-title"),
             !self.xsheet_titles.is_empty(),
             &t!("app-settings-xsheet-reset-tooltip"),
         ) {
@@ -579,7 +579,7 @@ impl AppSettingsDialog {
             );
         });
 
-        section(ui, &t!("app-settings-disk"));
+        section(ui, &t!("disk"));
         card(ui, |ui| {
             setting_row(
                 ui,
@@ -599,7 +599,7 @@ impl AppSettingsDialog {
             );
         });
 
-        section(ui, &t!("app-settings-live-view"));
+        section(ui, &t!("live-view"));
         card(ui, |ui| {
             switch_row(
                 ui,
@@ -688,7 +688,7 @@ impl AppSettingsDialog {
             ui.add_enabled_ui(enabled, |ui| {
                 setting_row(
                     ui,
-                    &t!("app-settings-sounds-volume"),
+                    &t!("volume"),
                     &t!("app-settings-sounds-volume-detail"),
                     VOLUME_WIDTH,
                     |ui| {
@@ -757,7 +757,7 @@ impl AppSettingsDialog {
                     }
                     self.choosing_sound = Some((effect, file_dialog::pick_file(ui.ctx(), picker)));
                 }
-                let play = egui::Button::new(t!("app-settings-sound-preview")).min_size(size);
+                let play = egui::Button::new(t!("play")).min_size(size);
                 if ui
                     .add(play)
                     .on_hover_text(t!("app-settings-sound-preview-tooltip"))
@@ -778,7 +778,7 @@ impl AppSettingsDialog {
             .unwrap_or_default();
         stacked_row(
             ui,
-            &t!("app-settings-project-location"),
+            &t!("project-location"),
             &t!("app-settings-project-location-detail"),
             |ui| {
                 let browse_width = 90.0;
@@ -824,7 +824,7 @@ impl AppSettingsDialog {
     fn frame_rate_row(&mut self, ui: &mut egui::Ui) {
         setting_row(
             ui,
-            &t!("dialog-frame-rate"),
+            &t!("frame-rate"),
             &t!("app-settings-frame-rate-detail"),
             FRAME_RATE_WIDTH,
             |ui| {
@@ -1159,10 +1159,7 @@ fn parse_location(text: &str) -> Result<Option<PathBuf>, String> {
         return Err(t!("dialog-error-relative-location"));
     }
     if !path.is_dir() {
-        return Err(t!(
-            "app-settings-error-no-folder",
-            path = path.display().to_string()
-        ));
+        return Err(t!("error-not-folder", path = path.display().to_string()));
     }
     Ok(Some(path.to_owned()))
 }

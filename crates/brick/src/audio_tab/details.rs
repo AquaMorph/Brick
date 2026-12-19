@@ -85,7 +85,7 @@ impl AudioTab {
                     }
                 }
             }
-            ui.label(dim(t!("audio-frame", frame = self.timeline.playhead + 1)));
+            ui.label(dim(t!("frame-number", frame = self.timeline.playhead + 1)));
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(6.0);
@@ -324,7 +324,7 @@ impl AudioTab {
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(format!(
                                 "{}\n{}",
-                                t!("audio-frame", frame = index + 1),
+                                t!("frame-number", frame = index + 1),
                                 t!("audio-overview-hint")
                             ));
                     }
@@ -568,7 +568,7 @@ fn level(
         {
             *heard = !on;
         }
-        row(ui, t!("audio-volume"), on, |ui| {
+        row(ui, t!("volume"), on, |ui| {
             ui.add_enabled_ui(on, |ui| volume_slider(ui, volume));
         });
     });

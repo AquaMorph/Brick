@@ -151,7 +151,7 @@ fn planned_row(ui: &mut egui::Ui, index: usize, planned: &script::PlannedScene) 
                 badge.on_hover_text(t!("script-renamed-from", name = from.as_str()));
             }
             if let Some(number) = planned.script.as_ref().and_then(|s| s.number.as_deref()) {
-                ui.label(dim(t!("script-scene-number", number = number)).size(11.0));
+                ui.label(dim(t!("default-scene-name", number = number)).size(11.0));
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add(egui::Label::new(planned.name.as_str()).truncate());

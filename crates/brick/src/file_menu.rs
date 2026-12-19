@@ -190,7 +190,7 @@ pub fn menu_bar(
                     }
                 });
             });
-            ui.menu_button(t!("menu-capture"), |ui| {
+            ui.menu_button(t!("app-settings-capture"), |ui| {
                 ui.set_min_width(220.0);
                 let enabled = can_capture(has_project, tab);
                 for count in CAPTURE_MENU {
@@ -497,7 +497,7 @@ mod native {
                     )
                 })
                 .collect();
-            let capture = Submenu::new(t!("menu-capture"), true);
+            let capture = Submenu::new(t!("app-settings-capture"), true);
             for item in &captures {
                 capture.append(item)?;
             }

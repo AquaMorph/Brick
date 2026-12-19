@@ -116,11 +116,11 @@ fn actions(ui: &mut egui::Ui) -> Option<FileAction> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = BUTTON_GAP;
         let size = Vec2::new((ui.available_width() - BUTTON_GAP) / 2.0, BUTTON_HEIGHT);
-        let new = t!("picker-new-project");
+        let new = t!("menu-new-project");
         if action_button(ui, size, Icon::Plus, &new, Command::NewProject, true).clicked() {
             action = Some(FileAction::New);
         }
-        let open = t!("picker-open-project");
+        let open = t!("menu-open-project");
         if action_button(ui, size, Icon::Folder, &open, Command::OpenProject, false).clicked() {
             action = Some(FileAction::Open);
         }
@@ -405,7 +405,7 @@ fn recent_row(
             action = Some(FileAction::OpenRecent(project.path.clone()));
         }
         if ui
-            .add_enabled(exists, egui::Button::new(t!("picker-open-folder")))
+            .add_enabled(exists, egui::Button::new(t!("open-folder")))
             .clicked()
         {
             action = Some(FileAction::OpenRecentFolder(project.path.clone()));
@@ -521,7 +521,7 @@ fn summary_text(summary: &ProjectSummary) -> String {
     if summary.frames == 0 {
         return t!("picker-no-frames");
     }
-    let frames = t!("picker-frames", count = summary.frames);
+    let frames = t!("count-frames", count = summary.frames);
     if summary.total > 0.0 {
         t!(
             "picker-held",
@@ -676,8 +676,8 @@ mod tests {
             }
             picked
         };
-        assert_eq!(clicked(&t!("picker-new-project")), Some(FileAction::New));
-        assert_eq!(clicked(&t!("picker-open-project")), Some(FileAction::Open));
+        assert_eq!(clicked(&t!("menu-new-project")), Some(FileAction::New));
+        assert_eq!(clicked(&t!("menu-open-project")), Some(FileAction::Open));
         assert_eq!(clicked("Film"), Some(FileAction::OpenRecent(film.path)));
         // A project no longer on disk cannot be opened.
         assert_eq!(clicked("Gone"), None);
@@ -770,7 +770,7 @@ mod tests {
         assert!(painted(&shown, &t!("picker-opened-days", count = 3u64)));
         let held = t!(
             "picker-held",
-            frames = t!("picker-frames", count = 312usize),
+            frames = t!("count-frames", count = 312usize),
             length = t!("picker-length", recorded = "0:26", total = "1:40")
         );
         assert!(painted(&shown, &held));
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(summary_text(&summary), t!("picker-no-frames"));
         summary.frames = 1;
         // Without a film length, only the frames.
-        assert_eq!(summary_text(&summary), t!("picker-frames", count = 1usize));
+        assert_eq!(summary_text(&summary), t!("count-frames", count = 1usize));
         summary.total = 60.0;
         assert!(summary_text(&summary).ends_with(&t!(
             "picker-length",

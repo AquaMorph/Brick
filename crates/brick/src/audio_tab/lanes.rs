@@ -507,7 +507,7 @@ impl AudioTab {
         } else {
             (Icon::Muted, t!("audio-unmute-hint"))
         };
-        let mute = ToolButton::icon(mute_icon, t!("audio-mute")).toggle(!heard);
+        let mute = ToolButton::icon(mute_icon, t!("mute")).toggle(!heard);
         if ui.put(mute_rect, mute).on_hover_text(mute_hint).clicked() {
             match item {
                 Item::Reference => {
@@ -567,7 +567,7 @@ impl AudioTab {
                 }
             }
         }
-        let solo = ToolButton::icon(Icon::Headphones, t!("audio-solo")).toggle(soloed);
+        let solo = ToolButton::icon(Icon::Headphones, t!("solo")).toggle(soloed);
         if ui
             .put(lane_timeline::header_button(row, 1), solo)
             .on_hover_text(t!("audio-solo-hint"))

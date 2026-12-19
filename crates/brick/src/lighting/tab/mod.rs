@@ -1030,7 +1030,7 @@ impl LightingTab {
             if ui
                 .add_enabled(
                     light.is_some_and(|l| !self.locked.contains(&l.id)),
-                    ToolButton::icon_text(Icon::Keyframe, t!("lighting-add-key")),
+                    ToolButton::icon_text(Icon::Keyframe, t!("add-key")),
                 )
                 .on_hover_text(hint)
                 .on_disabled_hover_text(if light.is_some() {
@@ -1046,7 +1046,7 @@ impl LightingTab {
             let count = self.picked.len();
             let fades = !self.fade_targets(lighting).is_empty();
             let button = ui
-                .add_enabled(fades, ToolButton::text(t!("lighting-fade-menu")))
+                .add_enabled(fades, ToolButton::text(t!("lighting-fade")))
                 .on_hover_text(t!("lighting-fade-menu-hint"))
                 .on_disabled_hover_text(t!("lighting-fade-menu-disabled"));
             egui::Popup::menu(&button).show(|ui| {
@@ -1112,8 +1112,8 @@ impl LightingTab {
         let buttons: [TransportButton; 7] = [
             (
                 Icon::First,
-                t!("shortcut-first-frame"),
-                t!("audio-first-hint"),
+                t!("first-frame"),
+                t!("first-frame-hint"),
                 Command::LightingFirst,
                 moves,
             ),
@@ -1126,8 +1126,8 @@ impl LightingTab {
             ),
             (
                 Icon::Previous,
-                t!("shortcut-previous-frame"),
-                t!("lighting-previous-hint"),
+                t!("previous-frame"),
+                t!("step-back-hint"),
                 Command::LightingPrevious,
                 moves,
             ),
@@ -1142,7 +1142,7 @@ impl LightingTab {
             } else {
                 (
                     Icon::Play,
-                    t!("audio-play"),
+                    t!("play"),
                     t!("lighting-play-hint"),
                     Command::PlayLighting,
                     end > 0,
@@ -1150,8 +1150,8 @@ impl LightingTab {
             },
             (
                 Icon::Next,
-                t!("shortcut-next-frame"),
-                t!("lighting-next-hint"),
+                t!("next-frame"),
+                t!("step-forward-hint"),
                 Command::LightingNext,
                 moves,
             ),

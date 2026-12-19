@@ -389,7 +389,7 @@ impl CinematographyTab {
             // The same buttons as the guides' toggle, so the bar is one
             // height.
             let test = self.view.test();
-            let live = ToolButton::text(t!("cine-live-view")).toggle(self.view == View::Live);
+            let live = ToolButton::text(t!("live-view")).toggle(self.view == View::Live);
             if ui.add(live).clicked() {
                 self.view = View::Live;
             }
@@ -411,7 +411,7 @@ impl CinematographyTab {
             ui.separator();
             let zoom_label = |level: f32| {
                 if level == 1.0 {
-                    t!("cine-zoom-fit")
+                    t!("zoom-fit")
                 } else {
                     t!("cine-zoom-level", level = level)
                 }
@@ -427,9 +427,9 @@ impl CinematographyTab {
                         }
                     })
                     .response
-                    .on_hover_text(t!("cine-zoom"));
+                    .on_hover_text(t!("zoom"));
             } else {
-                ui.label(dim(t!("cine-zoom")));
+                ui.label(dim(t!("zoom")));
                 for level in ZOOM_LEVELS {
                     let button = ToolButton::text(zoom_label(level)).toggle(zoom == level);
                     if ui.add(button).clicked() {
@@ -450,7 +450,7 @@ impl CinematographyTab {
             let preview = ui
                 .add_enabled(usable, preview)
                 .on_hover_text(t!("cine-depth-of-field-hint"))
-                .on_disabled_hover_text(t!("cine-depth-of-field-disabled"));
+                .on_disabled_hover_text(t!("camera-depth-of-field-unsupported"));
             if preview.clicked() {
                 self.depth_of_field = !self.depth_of_field;
             }
@@ -761,7 +761,7 @@ fn live_placeholder(ui: &mut egui::Ui, rect: Rect, connection: &Connection) {
         Connection::None => placeholder(
             ui,
             rect,
-            &t!("cine-live-no-camera"),
+            &t!("no-camera-connected"),
             &t!("cine-live-no-camera-detail"),
         ),
         Connection::Connecting(_) | Connection::Connected(_) => spinner(ui, rect),

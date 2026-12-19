@@ -216,7 +216,7 @@ impl ExportTab {
     /// Returns a take chosen or cleared from a take's menu (EX14).
     fn tree(&mut self, ui: &mut egui::Ui, project: &Project) -> Option<Action> {
         let mut action = None;
-        ui.label(section_title(&t!("export-what")));
+        ui.label(section_title(&t!("tab-export")));
         ui.add_space(8.0);
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -330,11 +330,11 @@ impl ExportTab {
         let frames = plan.frames.len();
         let fps = project.frame_rate().fps();
         let mut stats = vec![
-            (t!("export-frames"), frames.to_string()),
+            (t!("frames"), frames.to_string()),
             (t!("direct-duration"), format_duration(frames, fps)),
         ];
         if !matches!(self.scope, Scope::Take(_)) {
-            stats.push((t!("direct-takes"), plan.takes.len().to_string()));
+            stats.push((t!("takes"), plan.takes.len().to_string()));
         }
         let size = self.estimate.size(ui.ctx(), plan, self.options);
         let size = match size {
@@ -363,7 +363,7 @@ impl ExportTab {
     /// changed here, or for a single take, a button to choose it. Returns a
     /// take chosen or a shot whose name was clicked.
     fn takes(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Plan) -> Option<Action> {
-        ui.label(section_title(&t!("export-takes")));
+        ui.label(section_title(&t!("takes")));
         ui.add_space(4.0);
         if let Scope::Take(id) = self.scope {
             let shot = project.shot(id.shot_id())?;
@@ -591,15 +591,12 @@ impl ExportTab {
                     ));
                     ui.add_space(8.0);
                     open = ui
-                        .add(
-                            egui::Button::new(t!("export-open-folder"))
-                                .min_size(Vec2::new(0.0, 26.0)),
-                        )
+                        .add(egui::Button::new(t!("open-folder")).min_size(Vec2::new(0.0, 26.0)))
                         .clicked();
                 });
                 if open && let Err(e) = crate::help::open_external(&dest.to_string_lossy()) {
                     errors.push(t!(
-                        "export-error-open-folder",
+                        "error-open-folder",
                         path = dest.display().to_string(),
                         error = e.to_string()
                     ));

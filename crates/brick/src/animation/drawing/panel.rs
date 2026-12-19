@@ -781,7 +781,7 @@ impl AnimationTab {
         shown: Shown,
     ) {
         ui.horizontal(|ui| {
-            row_label(ui, t!("drawing-spaces"));
+            row_label(ui, t!("frames"));
             let mut spaces = settings.spaces as usize;
             let response = ui
                 .add_sized(
@@ -876,12 +876,8 @@ impl AnimationTab {
             settings.style = TickStyle::ALL[i];
         }
         ui.add_space(4.0);
-        if let Some(color) = color_row(
-            ui,
-            t!("drawing-tick-color"),
-            settings.color,
-            Some(drawing.color),
-        ) {
+        if let Some(color) = color_row(ui, t!("drawing-color"), settings.color, Some(drawing.color))
+        {
             settings.color = color;
         }
         ui.horizontal(|ui| {
@@ -1124,8 +1120,7 @@ impl AnimationTab {
                 let count = buttons as f32;
                 let width = ((ui.available_width() - TILE_GAP * (count - 1.0)) / count).floor();
                 if let Some(at) = next_lost {
-                    let show =
-                        ToolButton::icon_text(Icon::Next, t!("drawing-show-lost", frame = at + 1));
+                    let show = ToolButton::icon_text(Icon::Next, t!("show-frame", frame = at + 1));
                     if boxed_button(ui, show, width, self.playback.is_none())
                         .on_hover_text(t!("drawing-show-lost-hint"))
                         .clicked()
