@@ -110,7 +110,8 @@ tasks:
                        simulated camera and the program is shown on each tab
                        and dialog, drawn off screen. Needs a graphics card.
                        The program's icons are drawn into website/assets/icons
-                       as SVG files too.
+                       as SVG files too, and the film's frames and tune are
+                       copied into website/assets/film for the home page.
   screenshots --compare BEFORE AFTER OUT
                        Say which screenshots changed between two folders of
                        them, drawn on one machine, writing each that changed,

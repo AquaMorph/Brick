@@ -114,7 +114,7 @@ pub fn run(out: &Path, work: &Path) -> Result<(), String> {
     session.animation(&film)?;
     session.export(&film)?;
     session.dialogs()?;
-    Ok(())
+    keep_film(&film, out)
 }
 
 /// The film the screenshots are taken of, by its folder.
@@ -811,6 +811,85 @@ fn tune() -> Vec<u8> {
         wav.extend_from_slice(&sample.to_le_bytes());
     }
     wav
+}
+
+/// How many peaks of the tune the website keeps a second, a whole number
+/// of the tune's samples to each.
+const PEAKS_A_SECOND: usize = 100;
+
+/// Copies the frames the camera captured and the tune beside the
+/// screenshots, into `website/assets/film`, for the home page's drawing of
+/// the program (B21), which plays them as the program does. The tune's
+/// peaks are written as `tune.json`, so its waveforms are drawn without
+/// reading the WAV file.
+fn keep_film(film: &Film, out: &Path) -> Result<(), String> {
+    let dest = out.with_file_name("film");
+    if dest.exists() {
+        fs::remove_dir_all(&dest).map_err(|e| format!("cannot empty {}: {e}", dest.display()))?;
+    }
+    let plain = film
+        .root
+        .join("0001_EXT__CHECKERBOARD_PLAIN___SUNSET/0001_BALL_ROLLS_IN");
+    let city = film
+        .root
+        .join("0002_EXT__NEON_CITY___NIGHT/0001_HOVER_CAR/0001_TAKE");
+    let mut copies = Vec::new();
+    for (take, folder, count) in [(plain.join("0002_TAKE"), "plain", 18), (city, "city", 12)] {
+        for n in 1..=count {
+            copies.push((
+                take.join(format!("frames/preview/low_res/{n:06}.jpg")),
+                format!("{folder}/{n:02}.jpg"),
+            ));
+        }
+    }
+    for n in 1..=2 {
+        copies.push((
+            plain.join(format!("tests/{n:06}.jpg")),
+            format!("tests/{n}.jpg"),
+        ));
+    }
+    copies.push((
+        film.root
+            .join("0003_EXT__MOON_BASE___NIGHT/0001_MONORAIL/0001_TAKE/frames/full_res/000001.jpg"),
+        "moon.jpg".to_owned(),
+    ));
+    copies.push((
+        plain.join("audio/Clockwork tune.wav"),
+        "tune.wav".to_owned(),
+    ));
+    for (from, to) in copies {
+        let to = dest.join(to);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+        fs::copy(&from, &to).map_err(|e| format!("cannot copy {}: {e}", from.display()))?;
+    }
+
+    // The loudest sample of each slice, from 0 to 1.
+    let wav = tune();
+    let samples: Vec<f32> = wav[44..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from(i16::from_le_bytes(*b)) / f32::from(i16::MAX))
+        .collect();
+    let slice = 44_100 / PEAKS_A_SECOND;
+    let peaks: Vec<String> = samples
+        .chunks(slice)
+        .map(|c| {
+            let peak = c.iter().fold(0f32, |m, s| m.max(s.abs()));
+            format!("{peak:.3}")
+        })
+        .collect();
+    let json = format!(
+        "{{\"perSecond\":{PEAKS_A_SECOND},\"peaks\":[{}]}}\n",
+        peaks.join(",")
+    );
+    let path = dest.join("tune.json");
+    fs::write(&path, json).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    eprintln!("wrote {}", dest.display());
+    Ok(())
 }
 
 /// The screenshot without its alpha channel, which the window never has.
