@@ -1,0 +1,4 @@
+# PlatformIO build output
+/.pio/
+# A virtual environment for PlatformIO, as the README sets up
+/.venv/

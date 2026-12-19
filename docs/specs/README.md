@@ -18,6 +18,7 @@ New specs take the next free number of their prefix and go in that prefix's file
 | LT | Lighting Tab | [lighting-tab.md](lighting-tab.md) |
 | CT | Cinematography Tab | [cinematography-tab.md](cinematography-tab.md) |
 | MC | MOCO Tab | [moco-tab.md](moco-tab.md) |
+| MF | MOCO Firmware | [moco-firmware.md](moco-firmware.md) |
 | AT | Animation Tab | [animation-tab.md](animation-tab.md) |
 | EX | Export | [export.md](export.md) |
 | K | Keyboard | [keyboard.md](keyboard.md) |
