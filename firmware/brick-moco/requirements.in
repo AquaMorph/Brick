@@ -1,0 +1,2 @@
+# PlatformIO, which builds and tests the firmware (MF17). See requirements.txt.
+platformio==6.2.0
