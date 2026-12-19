@@ -1,0 +1,22 @@
+[package]
+name = "brick-moco"
+description = "Talks to Brick MOCO controllers, the firmware for DIY motion control rigs"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+# Controllers are on a serial port (MF3). Without libudev, which is LGPL
+# (R6); ports are found through sysfs on Linux instead.
+serialport = { version = "4.10.1", default-features = false }
+
+[features]
+# The firmware's simulator as a controller, for tests (MF17).
+simulator = []
+
+[lints]
+workspace = true

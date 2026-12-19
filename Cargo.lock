@@ -548,6 +548,7 @@ dependencies = [
  "brick-image",
  "brick-lighting",
  "brick-mediafoundation",
+ "brick-moco",
  "brick-project",
  "brick-script",
  "directories",
@@ -682,6 +683,14 @@ name = "brick-mediafoundation"
 version = "2026.11.0"
 dependencies = [
  "windows 0.101.0",
+]
+
+[[package]]
+name = "brick-moco"
+version = "2026.11.0"
+dependencies = [
+ "brick-i18n",
+ "serialport",
 ]
 
 [[package]]
