@@ -277,6 +277,10 @@ pub struct AnimationTab {
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
+    /// When the panel at the right of the viewer last switched from one
+    /// panel to another, in seconds of egui's clock, so the new one fades
+    /// in.
+    sidebar_switched: f64,
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
@@ -331,6 +335,7 @@ impl Default for AnimationTab {
             xsheet_copied: None,
             xsheet_clips: Vec::new(),
             sidebar_drawn: Sidebar::XSheet,
+            sidebar_switched: f64::NEG_INFINITY,
             drawing: DrawingView::default(),
             replacing: None,
             rig: None,
@@ -357,6 +362,18 @@ const PANEL_MARGIN: i8 = 14;
 /// The most seconds between the two presses that remove the previous frame
 /// (AT39).
 const DOUBLE_TAP: f64 = 0.5;
+
+/// Seconds a panel taking another's place beside the viewer takes to fade
+/// in, as long as a tab switch (U12).
+const SIDEBAR_SWITCH: f32 = 0.15;
+
+/// How opaque the panel beside the viewer is at `now`, having taken another
+/// panel's place at `since`: it fades in, quick at first and slowing to a
+/// stop (U12).
+fn switch_opacity(since: f64, now: f64) -> f32 {
+    let t = ((now - since) as f32 / SIDEBAR_SWITCH).clamp(0.0, 1.0);
+    egui::emath::easing::cubic_out(t)
+}
 
 /// Identifies a take by its shot's key and its take number, which stay the
 /// same while shots are renamed or reordered.
@@ -698,8 +715,18 @@ impl AnimationTab {
         // viewer, above the transport bar, slides in and out as the
         // timeline does (AT26, AU10).
         let sidebar = remembered.sidebar();
+        let now = ui.input(|i| i.time);
+        // One panel taking another's place, while the sidebar is open,
+        // fades in as a tab does (U12).
+        if sidebar != Sidebar::None && sidebar != self.sidebar_drawn && self.xsheet_drawn > 0.0 {
+            self.sidebar_switched = now;
+        }
         if sidebar != Sidebar::None {
             self.sidebar_drawn = sidebar;
+        }
+        let fade = switch_opacity(self.sidebar_switched, now);
+        if fade < 1.0 {
+            ui.ctx().request_repaint();
         }
         let drawing = self.sidebar_drawn;
         let hidden = egui::Panel::right("animation_xsheet_hidden")
@@ -721,6 +748,7 @@ impl AnimationTab {
                 if !expanded {
                     return;
                 }
+                ui.multiply_opacity(fade);
                 match drawing {
                     Sidebar::Reference => self.reference_panel(ui, project, media, shown),
                     Sidebar::Drawing => {
@@ -1183,6 +1211,15 @@ mod tests {
         remembered.toggle_drawing();
         remembered.show_reference_in(true);
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
+    }
+
+    #[test]
+    fn a_panel_taking_anothers_place_fades_in() {
+        assert_eq!(switch_opacity(f64::NEG_INFINITY, 0.0), 1.0);
+        assert_eq!(switch_opacity(10.0, 10.0), 0.0);
+        let halfway = switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH) / 2.0);
+        assert!(halfway > 0.5 && halfway < 1.0, "eases out: {halfway}");
+        assert_eq!(switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH)), 1.0);
     }
 
     #[test]
