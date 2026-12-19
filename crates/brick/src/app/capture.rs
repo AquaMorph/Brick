@@ -193,6 +193,8 @@ impl BrickApp {
                 };
                 // Taken once the lights are set for its frame (LT11).
                 if self.held_capture.is_none() {
+                    // A move that failed is tried again for it (MC9).
+                    self.rig.retry();
                     self.held_capture = Some(HeldCapture {
                         shot,
                         take: take.take,
@@ -271,6 +273,15 @@ impl BrickApp {
         {
             self.rig
                 .move_to(&mut self.cameras, project.axes(), shot.moco(), frame);
+        }
+        // A rig that cannot get there leaves the frame uncaptured at once,
+        // saying why (MC9).
+        if let Some(why) = self.rig.blocked() {
+            self.held_capture = None;
+            self.errors
+                .push(t!("error-moco-rig-blocked", frame = held.at + 1, why = why));
+            self.animation.stop_series();
+            return;
         }
         let rig_settled = self.rig.settled(&self.cameras);
         if !rig_settled && held.since.elapsed() >= RIG_TIMEOUT {

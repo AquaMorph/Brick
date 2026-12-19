@@ -160,6 +160,8 @@ fn fade_buttons(ui: &mut egui::Ui, current: Option<Fade>) -> Option<FadePick> {
 struct Scale {
     label: String,
     ends: [f32; 2],
+    /// What follows a value: `%`, or nothing for a count such as steps.
+    suffix: &'static str,
 }
 
 impl Scale {
@@ -167,6 +169,7 @@ impl Scale {
         Self {
             label: t!("curve-progress"),
             ends: [0.0, 100.0],
+            suffix: "%",
         }
     }
 
@@ -185,6 +188,7 @@ fn fields(ui: &mut egui::Ui, fade: &mut Fade, scale: &Scale) {
     let time = Scale {
         label: t!("curve-time"),
         ends: [0.0, 100.0],
+        suffix: "%",
     };
     let axes = [&time, scale];
     let mut changed = false;
@@ -216,7 +220,7 @@ fn fields(ui: &mut egui::Ui, fade: &mut Fade, scale: &Scale) {
                     [width, 24.0],
                     egui::DragValue::new(&mut percent)
                         .range(a.min(b)..=a.max(b))
-                        .suffix("%")
+                        .suffix(axis.suffix)
                         .speed((b - a).abs() / 400.0)
                         .max_decimals(if (b - a).abs() < 10.0 { 2 } else { 1 }),
                 );
@@ -269,6 +273,9 @@ pub enum Target<'a> {
         sides: Option<Sides<'a>>,
         property: String,
         values: [f32; 2],
+        /// What follows a value: `%`, or nothing for a count such as a
+        /// motor's steps.
+        suffix: &'static str,
         summary: &'a dyn Fn(f32) -> String,
         fade: Fade,
         locked: bool,
@@ -511,6 +518,7 @@ impl Editor {
             Target::Interval {
                 values,
                 property,
+                suffix,
                 frames,
                 fade,
                 locked,
@@ -525,6 +533,7 @@ impl Editor {
                     Scale {
                         label: property.clone(),
                         ends: *values,
+                        suffix,
                     }
                 };
                 (*fade, false, scale, Some((*frames, playhead)))
@@ -596,6 +605,7 @@ mod tests {
                         frames: [10, 20],
                         property: t!("lighting-intensity"),
                         values: [20.0, 60.0],
+                        suffix: "%",
                         summary: &|t| format!("{t:.2}"),
                         fade: Fade::Linear,
                         locked: false,

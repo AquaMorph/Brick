@@ -1,6 +1,7 @@
 //! The MOCO tab's details at the right: a small monitor of live view, or of
 //! the preview at the playhead, where the rig is, and under them the
-//! selected axis and its key, or where it is at the playhead (MC2-MC6).
+//! selected axis and its key, or where it is at the playhead (MC2-MC6),
+//! and for a motor, jogging it and saying where it is (MC10).
 
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke};
 
@@ -12,7 +13,8 @@ use crate::cinematography::fit;
 use crate::controls::rail_slider;
 use crate::direct::section_title;
 use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, field_line};
-use brick_project::SETTLE_TIMES;
+use brick_moco::Link;
+use brick_project::{MOTORS, SETTLE_TIMES, STEPS};
 
 /// The most of the details' height the monitor takes, so the timeline and
 /// the keys stay the tab's focus (MC3).
@@ -54,12 +56,16 @@ impl MocoTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.axis_details(ui, &axis, cameras, changes);
+                self.axis_details(ui, &axis, cameras, rig, changes);
+                if axis.kind == AxisKind::Motor {
+                    ui.add_space(12.0);
+                    motor_controls(ui, &axis, rig);
+                }
                 ui.add_space(16.0);
                 let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
                 match selected {
                     Some(key) => self.key_details(ui, &axis, moco, key, changes),
-                    None => self.playhead_details(ui, &axis, moco, cameras),
+                    None => self.playhead_details(ui, &axis, moco, Movers { cameras, rig }),
                 }
             });
     }
@@ -166,6 +172,11 @@ impl MocoTab {
                     seconds = format!("{:.1}", left.as_secs_f32())
                 ),
                 (Status::InPosition, Some(frame)) => t!("moco-rig-in-position", frame = frame),
+                (Status::Blocked, Some(frame)) => t!(
+                    "moco-rig-blocked",
+                    frame = frame,
+                    why = rig.blocked().unwrap_or_default()
+                ),
                 _ => t!("moco-rig-idle"),
             },
         };
@@ -179,6 +190,7 @@ impl MocoTab {
         ui: &mut egui::Ui,
         axis: &Axis,
         cameras: &Cameras,
+        rig: &Rig,
         changes: &mut Vec<Change>,
     ) {
         ui.horizontal(|ui| {
@@ -237,10 +249,14 @@ impl MocoTab {
                 ..axis.clone()
             }));
         }
+        if let Some(motor) = axis.motor {
+            motor_settings(ui, axis, motor, changes);
+        }
         ui.add_space(4.0);
         let reach = match axis.kind {
+            AxisKind::Motor => motor_reach(axis, rig),
             AxisKind::Focus => {
-                if rig::reachable(axis.kind, cameras) {
+                if rig.reachable(axis, cameras) {
                     t!("moco-focus-digital")
                 } else if !cameras.is_connected() {
                     t!("moco-no-camera")
@@ -289,7 +305,7 @@ impl MocoTab {
             });
         });
         ui.add_space(8.0);
-        value_field(ui, axis.kind, &mut edited.value);
+        value_field(ui, axis, &mut edited.value);
         if edited != key {
             self.hold(moco, axis.id, key.frame, edited);
         }
@@ -303,19 +319,19 @@ impl MocoTab {
         ui: &mut egui::Ui,
         axis: &Axis,
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
     ) {
         let frame = self.playhead_frame();
         ui.label(section_title(&t!("frame-number", frame = frame)));
         ui.add_space(8.0);
         let keyed = moco.key(axis.id, frame).copied();
-        let value = axis.kind.clamp(
+        let value = axis.clamp(
             moco.value(axis.id, frame)
-                .or_else(|| rig::current(axis.kind, cameras))
-                .unwrap_or_else(|| axis.kind.middle()),
+                .or_else(|| movers.rig.current(axis, movers.cameras))
+                .unwrap_or_else(|| axis.middle()),
         );
         let mut edited = value;
-        value_field(ui, axis.kind, &mut edited);
+        value_field(ui, axis, &mut edited);
         ui.add_space(8.0);
         ui.add(egui::Label::new(dim(t!("moco-playhead-hint"))).wrap());
         if edited != value {
@@ -331,24 +347,35 @@ impl MocoTab {
 
 /// A position on a slider across the axis's range, which a double click
 /// returns to the middle, and typed beside it, in whole steps (MC4).
-fn value_field(ui: &mut egui::Ui, kind: AxisKind, value: &mut f32) {
-    let range = kind.range();
-    let (label, near, far, hint) = match kind {
+fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32) {
+    let range = axis.range();
+    let (label, near, far, hint, suffix) = match axis.kind {
         AxisKind::Focus => (
             t!("moco-axis-focus"),
             t!("focus-near"),
             t!("focus-far"),
             t!("moco-focus-field-hint"),
+            "%".to_owned(),
+        ),
+        AxisKind::Motor => (
+            t!("moco-motor-position"),
+            format_value(axis, *range.start()),
+            format_value(axis, *range.end()),
+            t!("moco-motor-field-hint"),
+            String::new(),
         ),
     };
+    // A motor's range may be thousands of steps, dragged across in a few
+    // hundred points.
+    let speed = ((range.end() - range.start()) / 200.0).max(0.5);
     field_line(ui, &label, |ui| {
         ui.add_sized(
             [VALUE_WIDTH, VALUE_HEIGHT],
             egui::DragValue::new(value)
                 .range(range.clone())
                 .max_decimals(0)
-                .speed(0.5)
-                .suffix("%"),
+                .speed(speed)
+                .suffix(suffix),
         )
         .on_hover_text(hint);
     });
@@ -361,9 +388,142 @@ fn value_field(ui: &mut egui::Ui, kind: AxisKind, value: &mut f32) {
                 .interact(Sense::click())
                 .on_hover_text(t!("moco-value-hint"));
             if response.double_clicked() {
-                *value = kind.middle();
+                *value = axis.middle();
             }
         });
     });
-    *value = kind.clamp(*value);
+    *value = axis.clamp(*value);
+}
+
+/// A motor's axis of the controller and the steps its lane runs between
+/// (MC10).
+fn motor_settings(ui: &mut egui::Ui, axis: &Axis, motor: Motor, changes: &mut Vec<Change>) {
+    let mut edited = motor;
+    field_line(ui, &t!("moco-motor-number"), |ui| {
+        ui.add_sized(
+            [VALUE_WIDTH, VALUE_HEIGHT],
+            egui::DragValue::new(&mut edited.axis).range(MOTORS),
+        )
+        .on_hover_text(t!("moco-motor-number-hint"));
+    });
+    // Right to left, as a field's values are laid out: the highest last.
+    field_line(ui, &t!("moco-motor-lane"), |ui| {
+        let speed = ((motor.max - motor.min) / 200.0).max(1.0);
+        ui.add_sized(
+            [VALUE_WIDTH, VALUE_HEIGHT],
+            egui::DragValue::new(&mut edited.max)
+                .range(motor.min + 1.0..=*STEPS.end())
+                .max_decimals(0)
+                .speed(speed),
+        )
+        .on_hover_text(t!("moco-motor-lane-hint"));
+        ui.label(dim(t!("moco-motor-lane-to")));
+        ui.add_sized(
+            [VALUE_WIDTH, VALUE_HEIGHT],
+            egui::DragValue::new(&mut edited.min)
+                .range(*STEPS.start()..=motor.max - 1.0)
+                .max_decimals(0)
+                .speed(speed),
+        )
+        .on_hover_text(t!("moco-motor-lane-hint"));
+    });
+    if edited != motor {
+        changes.push(Change::SetAxis(Axis {
+            motor: Some(edited),
+            ..axis.clone()
+        }));
+    }
+}
+
+/// Whether the controller can move a motor, and where it is (MC10).
+fn motor_reach(axis: &Axis, rig: &Rig) -> String {
+    let Some(snapshot) = rig.snapshot() else {
+        return t!("moco-motor-no-controller-detail");
+    };
+    if snapshot.link != Link::Connected {
+        return t!("moco-motor-not-connected");
+    }
+    let Some(motor) = axis.motor else {
+        return String::new();
+    };
+    let config = snapshot.axes.get(&motor.axis);
+    if !config.is_some_and(|c| c.ready) {
+        return t!("moco-motor-not-ready-detail", number = motor.axis);
+    }
+    let Some(at) = snapshot.positions.get(&motor.axis) else {
+        return String::new();
+    };
+    // In the controller's units, where it has them (MF11).
+    match config.and_then(|c| Some((c.unit.as_deref()?, c.scale))) {
+        Some((unit, scale)) => t!(
+            "moco-motor-at-unit",
+            number = motor.axis,
+            steps = at.to_string(),
+            value = format!("{:.2}", *at as f64 / scale),
+            unit = unit
+        ),
+        None => t!("moco-motor-at", number = motor.axis, steps = at.to_string()),
+    }
+}
+
+/// Jogging a motor while a button is held, calling where it is 0, and
+/// stopping the rig (MC10).
+fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
+    let Some(motor) = axis.motor else {
+        return;
+    };
+    let snapshot = rig.snapshot();
+    let config = snapshot
+        .as_ref()
+        .filter(|s| s.link == Link::Connected)
+        .and_then(|s| s.axes.get(&motor.axis))
+        .filter(|c| c.ready);
+    let controller = rig.controller().filter(|_| config.is_some());
+    let moving = snapshot
+        .as_ref()
+        .is_some_and(|s| s.motion != brick_moco::protocol::Motion::Idle);
+    // A quarter of its top speed, to line it up by eye.
+    let speed = config.map_or(0, |c| i32::try_from(c.speed / 4).unwrap_or(i32::MAX).max(1));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let mut jog = 0;
+        for (icon, name, direction) in [
+            (Icon::Previous, t!("moco-jog-back"), -1),
+            (Icon::Next, t!("moco-jog-on"), 1),
+        ] {
+            let response = ui
+                .add_enabled(controller.is_some(), ToolButton::icon_text(icon, name))
+                .on_hover_text(t!("moco-jog-hint"))
+                .on_disabled_hover_text(t!("moco-motor-not-connected"));
+            if response.is_pointer_button_down_on() {
+                jog = direction * speed;
+            }
+        }
+        if let Some(controller) = controller
+            && jog != 0
+        {
+            controller.jog(std::collections::BTreeMap::from([(motor.axis, jog)]));
+            ui.ctx().request_repaint();
+        }
+        if ui
+            .add_enabled(
+                controller.is_some() && !moving,
+                ToolButton::text(t!("moco-motor-zero")),
+            )
+            .on_hover_text(t!("moco-motor-zero-hint"))
+            .clicked()
+            && let Some(controller) = controller
+        {
+            controller.set_positions(std::collections::BTreeMap::from([(motor.axis, 0)]));
+        }
+        if moving
+            && let Some(controller) = rig.controller()
+            && ui
+                .add(ToolButton::icon_text(Icon::Stop, t!("moco-stop-rig")))
+                .on_hover_text(t!("moco-stop-rig-hint"))
+                .clicked()
+        {
+            controller.stop();
+        }
+    });
 }

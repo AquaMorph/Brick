@@ -54,7 +54,7 @@ impl MocoTab {
         saved: &ShotMoco,
         moco: &ShotMoco,
         axes: &[Axis],
-        cameras: &Cameras,
+        movers: Movers<'_>,
         fps: u32,
         span: Span,
         changes: &mut Vec<Change>,
@@ -75,7 +75,7 @@ impl MocoTab {
                     Pos2::new(left, top),
                     Vec2::new(width - HEADER_WIDTH, LANE_HEIGHT),
                 );
-                self.lane(ui, lane, axis, saved, moco, cameras, left, changes);
+                self.lane(ui, lane, axis, saved, moco, movers, left, changes);
                 rows.push((axis, lane));
                 top += LANE_HEIGHT + LANE_GAP;
             }
@@ -105,7 +105,7 @@ impl MocoTab {
                 .on_hover_text(t!("lighting-ruler-hint"));
             for (axis, lane) in rows {
                 if lane.bottom() > ruler.bottom() {
-                    self.header(ui, lane, axis, moco, cameras);
+                    self.header(ui, lane, axis, moco, movers);
                 }
             }
         });
@@ -125,7 +125,7 @@ impl MocoTab {
         axis: &Axis,
         saved: &ShotMoco,
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
         left: f32,
         changes: &mut Vec<Change>,
     ) {
@@ -142,7 +142,7 @@ impl MocoTab {
                 egui::StrokeKind::Inside,
             );
         }
-        let range = axis.kind.range();
+        let range = axis.range();
         let graph = lane.shrink2(Vec2::new(0.0, LANE_PADDING));
         let y = |value: f32| {
             let share = (value - range.start()) / (range.end() - range.start());
@@ -168,7 +168,7 @@ impl MocoTab {
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.timeline.playhead = index_at(pointer.x);
-            changes.push(self.new_key(axis, moco, cameras));
+            changes.push(self.new_key(axis, moco, movers));
         }
 
         let keys = moco.keys(axis.id);
@@ -258,7 +258,7 @@ impl MocoTab {
             let tooltip = t!(
                 "moco-key-tooltip",
                 frame = key.frame,
-                value = format_value(axis.kind, key.value),
+                value = format_value(axis, key.value),
                 fade = fade_label(key.fade).0
             );
             response
@@ -282,7 +282,7 @@ impl MocoTab {
         let Some(drag) = self.drag.as_mut() else {
             return;
         };
-        let Some(kind) = axes.iter().find(|a| a.id == drag.axis).map(|a| a.kind) else {
+        let Some(axis) = axes.iter().find(|a| a.id == drag.axis) else {
             self.drag = None;
             return;
         };
@@ -296,7 +296,7 @@ impl MocoTab {
                 }
             }
             let by = (delta.x / zoom).round() as i64;
-            let range = kind.range();
+            let range = axis.range();
             let graph = LANE_HEIGHT - 2.0 * LANE_PADDING;
             let lift = -delta.y / graph * (range.end() - range.start());
             let frame = (i64::from(drag.key.frame) + by)
@@ -306,7 +306,7 @@ impl MocoTab {
             if frame == drag.key.frame || saved.key(drag.axis, frame).is_none() {
                 drag.moved.frame = frame;
             }
-            drag.moved.value = kind.clamp(drag.key.value + lift);
+            drag.moved.value = axis.clamp(drag.key.value + lift);
         }
         let drag = *drag;
         self.key = Some(drag.moved.frame);
@@ -333,7 +333,7 @@ impl MocoTab {
             ui.label(t!(
                 "moco-drag-tooltip",
                 frame = drag.moved.frame,
-                value = format_value(kind, drag.moved.value)
+                value = format_value(axis, drag.moved.value)
             ));
         });
     }
@@ -347,7 +347,7 @@ impl MocoTab {
         lane: Rect,
         axis: &Axis,
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
     ) {
         let row = Rect::from_min_size(
             Pos2::new(ui.clip_rect().left(), lane.top()),
@@ -388,7 +388,7 @@ impl MocoTab {
             theme::text(),
         );
         let at = match moco.value(axis.id, self.playhead_frame()) {
-            Some(value) => format_value(axis.kind, value),
+            Some(value) => format_value(axis, value),
             None => t!("moco-axis-unkeyed"),
         };
         painter.text(
@@ -398,11 +398,14 @@ impl MocoTab {
             FontId::proportional(12.0),
             theme::text_dim(),
         );
-        if !rig::reachable(axis.kind, cameras) {
+        if !movers.rig.reachable(axis, movers.cameras) {
             painter.text(
                 Pos2::new(row.left() + 12.0, name_y + 42.0),
                 Align2::LEFT_CENTER,
-                t!("moco-axis-unreachable"),
+                match axis.kind {
+                    AxisKind::Focus => t!("moco-axis-unreachable"),
+                    AxisKind::Motor => t!("moco-motor-unreachable"),
+                },
                 FontId::proportional(11.0),
                 theme::text_dim(),
             );

@@ -626,9 +626,11 @@ impl eframe::App for BrickApp {
         self.drive_lights();
         // The MOCO rig follows the Animation tab's capture point, and a
         // capture waits for it (MC8).
+        self.rig
+            .configure(self.settings.moco().controller.as_deref());
         self.drive_moco();
         self.release_capture();
-        for error in self.lights.errors() {
+        for error in self.lights.errors().into_iter().chain(self.rig.errors()) {
             if !self.errors.contains(&error) {
                 self.errors.push(error);
             }
