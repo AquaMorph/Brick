@@ -81,7 +81,11 @@ pub fn controller() -> Option<Controller> {
         eprintln!("the firmware simulator is not built; skipped");
         return None;
     };
-    Some(Controller::start("simulator", move || {
-        Simulator::start(&path).map(|s| Box::new(s) as Box<dyn Transport>)
-    }))
+    // Each on a port of its own, as controllers plugged in are.
+    static STARTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    Some(Controller::start(
+        &format!("simulator {number}"),
+        move || Simulator::start(&path).map(|s| Box::new(s) as Box<dyn Transport>),
+    ))
 }

@@ -4,13 +4,13 @@
 //! through a [`Controller`] and reads what is known from it, never waiting
 //! on the port.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::protocol::{self, AxisConfig, Info, Line, Motion, PROTOCOL, Refusal};
+use crate::protocol::{self, AxisConfig, ControllerConfig, Info, Line, Motion, PROTOCOL, Refusal};
 
 /// How long a port that could not be used waits before it is tried again,
 /// so a controller can be plugged in while the program runs.
@@ -18,6 +18,10 @@ const REOPEN: Duration = Duration::from_secs(2);
 /// How long a controller is given to say who it is: opening the port
 /// resets an Uno or a Mega, which takes a second or two (MF18).
 const FIND: Duration = Duration::from_millis(3500);
+/// How long a port looked through is tried before it is let go as one
+/// that cannot be opened: longer than a controller let go of while it was
+/// still finding the board takes to close it.
+const PROBE_OPEN: Duration = Duration::from_secs(5);
 /// How often `info` is asked while finding it, as a board starting up
 /// drops what it is sent.
 const ASK_EVERY: Duration = Duration::from_millis(500);
@@ -100,6 +104,9 @@ pub enum Link {
     /// It could not be found or was lost, for the reason given; it is
     /// looked for again every few seconds.
     Failed(String),
+    /// Nothing on a port looked through answered as a controller, so it is
+    /// let go (MC9).
+    Absent,
 }
 
 /// What is known of the controller, as last read.
@@ -108,6 +115,8 @@ pub struct Snapshot {
     pub link: Link,
     /// Who it is, once found.
     pub info: Option<Info>,
+    /// Its own settings, such as its name (MF11).
+    pub controller: ControllerConfig,
     /// Its axes' settings, by number from 1.
     pub axes: BTreeMap<u8, AxisConfig>,
     /// Where each ready axis is, in steps, as last read (MF5).
@@ -128,9 +137,22 @@ pub enum MoveState {
     Failed(String),
 }
 
+/// How a change to the controller's settings is going (MC11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupState {
+    /// Waiting for the rig to be at rest, or being sent.
+    Running,
+    /// Every request was taken, and the settings read again.
+    Done,
+    /// A request was refused, for the reason given, and those after it
+    /// not sent; the settings were read again.
+    Failed(String),
+}
+
 /// What the program asks of the controller.
 enum Order {
     Move { id: u64, targets: BTreeMap<u8, i64> },
+    Setup { id: u64, requests: Vec<String> },
     Jog(BTreeMap<u8, i32>),
     Stop,
     Halt,
@@ -142,6 +164,8 @@ struct Shared {
     snapshot: Snapshot,
     /// The moves asked for that are still followed, by id.
     moves: BTreeMap<u64, MoveState>,
+    /// The changes to its settings asked for, by id.
+    setups: BTreeMap<u64, SetupState>,
     errors: Vec<String>,
 }
 
@@ -161,6 +185,11 @@ impl Shared {
                 *state = MoveState::Failed(why.to_owned());
             }
         }
+        for state in self.setups.values_mut() {
+            if *state == SetupState::Running {
+                *state = SetupState::Failed(why.to_owned());
+            }
+        }
     }
 }
 
@@ -177,13 +206,26 @@ pub struct Controller {
     orders: mpsc::Sender<Order>,
     shared: Arc<Mutex<Shared>>,
     next_move: u64,
+    next_setup: u64,
 }
 
 impl Controller {
-    /// Starts looking for a controller on the serial port at `path`.
+    /// Starts looking for a controller on the serial port at `path`, and
+    /// keeps looking while it is not there.
     pub fn open(path: &str) -> Controller {
         let owned = path.to_owned();
-        Controller::start(path, move || {
+        Controller::begin(path, false, move || {
+            Serial::open(&owned).map(|serial| Box::new(serial) as Box<dyn Transport>)
+        })
+    }
+
+    /// Asks whether a controller is on the serial port at `path`, as when
+    /// looking through the ports (MC9): when none answers, it is let go,
+    /// [`Link::Absent`], and only a controller found is looked for again
+    /// once lost.
+    pub fn probe(path: &str) -> Controller {
+        let owned = path.to_owned();
+        Controller::begin(path, true, move || {
             Serial::open(&owned).map(|serial| Box::new(serial) as Box<dyn Transport>)
         })
     }
@@ -195,12 +237,20 @@ impl Controller {
         port: &str,
         connect: impl FnMut() -> Result<Box<dyn Transport>, String> + Send + 'static,
     ) -> Controller {
+        Controller::begin(port, false, connect)
+    }
+
+    fn begin(
+        port: &str,
+        probing: bool,
+        connect: impl FnMut() -> Result<Box<dyn Transport>, String> + Send + 'static,
+    ) -> Controller {
         let (orders, received) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let theirs = Arc::clone(&shared);
         let spawned = thread::Builder::new()
             .name("moco controller".into())
-            .spawn(move || run(connect, &received, &theirs));
+            .spawn(move || run(connect, &received, &theirs, probing));
         if let Err(e) = spawned {
             let mut shared = lock(&shared);
             shared.snapshot.link = Link::Failed(e.to_string());
@@ -210,6 +260,7 @@ impl Controller {
             orders,
             shared,
             next_move: 0,
+            next_setup: 0,
         }
     }
 
@@ -243,6 +294,39 @@ impl Controller {
             shared.set_move(id, MoveState::Failed(t!("moco-error-not-connected")));
         }
         id
+    }
+
+    /// Its name, once found, if it has one (MC9).
+    pub fn name(&self) -> Option<String> {
+        let shared = lock(&self.shared);
+        (shared.snapshot.link == Link::Connected)
+            .then(|| shared.snapshot.controller.name.clone())
+            .flatten()
+    }
+
+    /// Sends `requests`, such as `config 2 speed=6000` and `save`, in turn
+    /// once the rig is at rest, stopping at one refused, then reads the
+    /// settings again (MC11). Returns the change's id, to follow it with
+    /// [`Controller::setup_state`].
+    pub fn setup(&mut self, requests: Vec<String>) -> u64 {
+        self.next_setup += 1;
+        let id = self.next_setup;
+        let mut shared = lock(&self.shared);
+        if shared.snapshot.link == Link::Connected {
+            shared.setups.insert(id, SetupState::Running);
+            drop(shared);
+            let _ = self.orders.send(Order::Setup { id, requests });
+        } else {
+            shared
+                .setups
+                .insert(id, SetupState::Failed(t!("moco-error-not-connected")));
+        }
+        id
+    }
+
+    /// How the change to its settings with `id` is going.
+    pub fn setup_state(&self, id: u64) -> Option<SetupState> {
+        lock(&self.shared).setups.get(&id).cloned()
     }
 
     /// How the move with `id` is going, while it is followed.
@@ -288,13 +372,40 @@ enum Ended {
     Lost(String),
 }
 
+/// Why a controller was not found.
+enum Unfound {
+    /// Nothing there answers as one.
+    NotController,
+    /// One is there but cannot be driven, or the port failed.
+    Failed(String),
+}
+
+impl From<String> for Unfound {
+    fn from(why: String) -> Unfound {
+        Unfound::Failed(why)
+    }
+}
+
 fn run(
     mut connect: impl FnMut() -> Result<Box<dyn Transport>, String>,
     orders: &mpsc::Receiver<Order>,
     shared: &Mutex<Shared>,
+    probing: bool,
 ) {
     // The reason last told, so a failure is said once until it changes.
     let mut told: Option<String> = None;
+    // Whether a controller was found on the port, so it is looked for
+    // again once lost though the port was only being looked through.
+    let mut found = false;
+    let opening = Instant::now();
+    let absent = || {
+        let mut shared = lock(shared);
+        shared.fail_moves(&t!("moco-error-not-connected"));
+        shared.snapshot = Snapshot {
+            link: Link::Absent,
+            ..Snapshot::default()
+        };
+    };
     loop {
         let ended = match connect() {
             Ok(transport) => {
@@ -303,10 +414,25 @@ fn run(
                 match session.find() {
                     Ok(()) => {
                         told = None;
+                        found = true;
                         session.run(orders)
                     }
-                    Err(why) => Ended::Lost(why),
+                    Err(Unfound::NotController) if probing && !found => return absent(),
+                    Err(Unfound::NotController) => Ended::Lost(t!("moco-error-not-found")),
+                    Err(Unfound::Failed(why)) => Ended::Lost(why),
                 }
+            }
+            // A port that cannot be opened, as one another program has, is
+            // let go when only looked through, once it has stayed so a
+            // while: a controller let go of just before may still hold it.
+            Err(_) if probing && !found => {
+                if opening.elapsed() >= PROBE_OPEN {
+                    return absent();
+                }
+                if !wait(Duration::from_millis(100), orders, shared) {
+                    return;
+                }
+                continue;
             }
             Err(why) => Ended::Lost(why),
         };
@@ -354,6 +480,11 @@ fn wait(time: Duration, orders: &mpsc::Receiver<Order>, shared: &Mutex<Shared>) 
             Ok(Order::Move { id, .. }) => {
                 lock(shared).set_move(id, MoveState::Failed(t!("moco-error-not-connected")));
             }
+            Ok(Order::Setup { id, .. }) => {
+                lock(shared)
+                    .setups
+                    .insert(id, SetupState::Failed(t!("moco-error-not-connected")));
+            }
             Ok(_) => {}
             Err(mpsc::RecvTimeoutError::Timeout) => return true,
             Err(mpsc::RecvTimeoutError::Disconnected) => return false,
@@ -368,6 +499,17 @@ enum Asked {
     Move(u64),
     Jog,
     Position,
+    /// One of a change's requests, by the change's id.
+    Setup(u64),
+    /// Reading the controller's settings, or an axis's, again.
+    Read(Option<u8>),
+}
+
+/// A step of a change to the settings (MC11).
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    Send(String),
+    Read(Option<u8>),
 }
 
 struct Session<'a> {
@@ -393,6 +535,11 @@ struct Session<'a> {
     jog_time: Duration,
     /// Positions to set once the rig is at rest (MF5).
     positions: Option<BTreeMap<u8, i64>>,
+    /// Changes to the settings waiting, the first under way, each with its
+    /// steps left and why it failed, if it did (MC11).
+    setups: VecDeque<(u64, VecDeque<Step>, Option<String>)>,
+    /// How many axes it has.
+    axes: u8,
     last_poll: Instant,
 }
 
@@ -413,6 +560,8 @@ impl<'a> Session<'a> {
             jog_sent: now,
             jog_time: Duration::from_secs(1),
             positions: None,
+            setups: VecDeque::new(),
+            axes: 0,
             last_poll: now,
         }
     }
@@ -427,6 +576,16 @@ impl<'a> Session<'a> {
         let id = self.next_id;
         self.port
             .write_line(&protocol::request(id, command, values))
+            .map_err(|e| Session::lost(&e))?;
+        Ok(id)
+    }
+
+    /// Sends `request`, a whole request without its id, under a new id.
+    fn send_line(&mut self, request: &str) -> Result<u32, String> {
+        self.next_id = self.next_id.wrapping_add(1) % 2_000_000_000;
+        let id = self.next_id;
+        self.port
+            .write_line(&format!("#{id} {request}"))
             .map_err(|e| Session::lost(&e))?;
         Ok(id)
     }
@@ -457,12 +616,12 @@ impl<'a> Session<'a> {
     }
 
     /// Finds the controller and learns its axes (MF18).
-    fn find(&mut self) -> Result<(), String> {
+    fn find(&mut self) -> Result<(), Unfound> {
         let started = Instant::now();
         let mut asked: Option<(u32, Instant)> = None;
         let info = loop {
             if started.elapsed() > FIND {
-                return Err(t!("moco-error-not-found"));
+                return Err(Unfound::NotController);
             }
             if asked.is_none_or(|(_, at)| at.elapsed() >= ASK_EVERY) {
                 let id = self.send("info", &BTreeMap::new())?;
@@ -484,16 +643,17 @@ impl<'a> Session<'a> {
                 }) if asked.is_some_and(|(asked, _)| asked == id) => match answer {
                     Ok(words) => match Info::parse(&words) {
                         Some(info) => break info,
-                        None => return Err(t!("moco-error-not-found")),
+                        None => return Err(Unfound::NotController),
                     },
-                    Err(_) => return Err(t!("moco-error-not-found")),
+                    Err(_) => return Err(Unfound::NotController),
                 },
                 _ => {}
             }
         };
         if info.proto > PROTOCOL {
-            return Err(t!("moco-error-newer", proto = info.proto));
+            return Err(Unfound::Failed(t!("moco-error-newer", proto = info.proto)));
         }
+        self.axes = info.axes;
         let controller = self.ask("config")?;
         if let Some(jog) = protocol::field(&controller, "jog").and_then(|j| j.parse().ok()) {
             self.jog_time = Duration::from_millis(jog);
@@ -510,6 +670,7 @@ impl<'a> Session<'a> {
         shared.snapshot = Snapshot {
             link: Link::Connected,
             info: Some(info),
+            controller: ControllerConfig::parse(&controller),
             axes,
             positions: protocol::by_axis(&status),
             motion: protocol::field(&status, "state")
@@ -578,6 +739,12 @@ impl<'a> Session<'a> {
                     self.send(command, &BTreeMap::new())?;
                 }
                 Ok(Order::Position(positions)) => self.positions = Some(positions),
+                Ok(Order::Setup { id, requests }) => {
+                    let mut steps: VecDeque<Step> = requests.into_iter().map(Step::Send).collect();
+                    steps.push_back(Step::Read(None));
+                    steps.extend((1..=self.axes).map(|axis| Step::Read(Some(axis))));
+                    self.setups.push_back((id, steps, None));
+                }
                 Err(mpsc::TryRecvError::Empty) => return Ok(true),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     // A rig left moving would run on with no one watching.
@@ -630,6 +797,35 @@ impl<'a> Session<'a> {
                 self.pending = Some((id, Asked::Jog, Instant::now()));
                 return Ok(());
             }
+        }
+        // Settings change only at rest (MF11), and no jog is held then.
+        if motion == Motion::Idle
+            && self.wanted.is_none()
+            && self.jogging.is_empty()
+            && let Some((id, steps, _)) = self.setups.front_mut()
+        {
+            let id = *id;
+            match steps.pop_front() {
+                Some(Step::Send(request)) => {
+                    let sent = self.send_line(&request)?;
+                    self.pending = Some((sent, Asked::Setup(id), Instant::now()));
+                }
+                Some(Step::Read(axis)) => {
+                    let request = match axis {
+                        Some(axis) => format!("config {axis}"),
+                        None => "config".to_owned(),
+                    };
+                    let sent = self.send_line(&request)?;
+                    self.pending = Some((sent, Asked::Read(axis), Instant::now()));
+                }
+                None => {
+                    if let Some((id, _, failed)) = self.setups.pop_front() {
+                        let state = failed.map_or(SetupState::Done, SetupState::Failed);
+                        lock(self.shared).setups.insert(id, state);
+                    }
+                }
+            }
+            return Ok(());
         }
         if motion == Motion::Idle
             && let Some(positions) = self.positions.take()
@@ -738,6 +934,29 @@ impl<'a> Session<'a> {
                 }
             }
             (Asked::Status, Err(_)) => {}
+            (Asked::Setup(id), Err(refusal)) => {
+                // The rest of its requests are not sent; its settings are
+                // still read again.
+                if let Some((_, steps, failed)) =
+                    self.setups.iter_mut().find(|(setup, ..)| *setup == id)
+                {
+                    steps.retain(|step| matches!(step, Step::Read(_)));
+                    *failed = Some(refused(&refusal));
+                }
+            }
+            (Asked::Setup(_), Ok(_)) => {}
+            (Asked::Read(None), Ok(words)) => {
+                if let Some(jog) = protocol::field(&words, "jog").and_then(|j| j.parse().ok()) {
+                    self.jog_time = Duration::from_millis(jog);
+                }
+                shared.snapshot.controller = ControllerConfig::parse(&words);
+            }
+            (Asked::Read(Some(axis)), Ok(words)) => {
+                if let Some(config) = AxisConfig::parse(&words) {
+                    shared.snapshot.axes.insert(axis, config);
+                }
+            }
+            (Asked::Read(_), Err(_)) => {}
         }
     }
 

@@ -7,11 +7,14 @@
 extern crate brick_i18n;
 
 pub mod protocol;
+mod scan;
 mod session;
+pub mod settings;
 #[cfg(any(test, feature = "simulator"))]
 pub mod simulator;
 
-pub use session::{Controller, Link, MoveState, Snapshot, Transport};
+pub use scan::Controllers;
+pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
 
 /// A serial port a controller may be on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +26,14 @@ pub struct SerialPort {
 
 /// The serial ports found, USB ones first, as a controller is on one (MC9).
 pub fn serial_ports() -> Vec<SerialPort> {
+    serial_ports_with_usb()
+        .into_iter()
+        .map(|(_, port)| port)
+        .collect()
+}
+
+/// The serial ports found, each with whether it is a USB one.
+pub(crate) fn serial_ports_with_usb() -> Vec<(bool, SerialPort)> {
     // Without libudev, ports are read from sysfs, which a sandbox may hide.
     if cfg!(target_os = "linux") && !std::path::Path::new("/sys/class/tty").is_dir() {
         return Vec::new();
@@ -60,5 +71,5 @@ pub fn serial_ports() -> Vec<SerialPort> {
         })
         .collect();
     ports.sort_by(|(a_usb, a), (b_usb, b)| b_usb.cmp(a_usb).then_with(|| a.path.cmp(&b.path)));
-    ports.into_iter().map(|(_, port)| port).collect()
+    ports
 }

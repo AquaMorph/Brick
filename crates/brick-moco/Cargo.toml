@@ -10,6 +10,9 @@ rust-version.workspace = true
 
 [dependencies]
 brick-i18n = { path = "../brick-i18n" }
+# A controller's settings kept in a file (MC11).
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
 # Controllers are on a serial port (MF3). Without libudev, which is LGPL
 # (R6); ports are found through sysfs on Linux instead.
 serialport = { version = "4.10.1", default-features = false }

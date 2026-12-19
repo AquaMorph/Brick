@@ -690,7 +690,9 @@ name = "brick-moco"
 version = "2026.11.0"
 dependencies = [
  "brick-i18n",
+ "serde",
  "serialport",
+ "toml",
 ]
 
 [[package]]

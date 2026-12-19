@@ -181,9 +181,6 @@ struct SettingsFile {
     /// Whether the MOCO tab shows the X-sheet (AT48).
     #[serde(default)]
     moco_xsheet_shown: bool,
-    /// The serial port of the Brick MOCO controller (MC9).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    moco_controller: Option<String>,
     /// Whether the Audio, Lighting, Cinematography, MOCO, and Animation
     /// tabs show the notes (DT16).
     #[serde(default)]
@@ -312,7 +309,6 @@ impl Default for SettingsFile {
             lighting_xsheet_shown: false,
             moco_details_width: default_moco_details_width(),
             moco_xsheet_shown: false,
-            moco_controller: None,
             audio_notes_shown: false,
             lighting_notes_shown: false,
             cinematography_notes_shown: false,
@@ -785,8 +781,8 @@ impl Settings {
     }
 
     /// What the MOCO tab keeps here: the width of its details, kept within
-    /// those offered (MC3), whether it shows the X-sheet (AT48) or the
-    /// notes (DT16), and the controller's serial port (MC9).
+    /// those offered (MC3), and whether it shows the X-sheet (AT48) or the
+    /// notes (DT16).
     pub fn moco(&self) -> moco::Remembered {
         moco::Remembered {
             details_width: self
@@ -794,11 +790,6 @@ impl Settings {
                 .moco_details_width
                 .clamp(*moco::DETAILS_WIDTHS.start(), *moco::DETAILS_WIDTHS.end()),
             side: side(self.file.moco_xsheet_shown, self.file.moco_notes_shown),
-            controller: self
-                .file
-                .moco_controller
-                .clone()
-                .filter(|port| !port.trim().is_empty()),
         }
     }
 
@@ -809,7 +800,6 @@ impl Settings {
         self.file.moco_details_width = remembered.details_width;
         self.file.moco_xsheet_shown = remembered.side == SidePanel::XSheet;
         self.file.moco_notes_shown = remembered.side == SidePanel::Notes;
-        self.file.moco_controller = remembered.controller;
         self.save()
     }
 
@@ -1393,9 +1383,8 @@ mod tests {
         let changed = moco::Remembered {
             details_width: 480,
             side: SidePanel::Notes,
-            controller: Some("/dev/ttyACM0".into()),
         };
-        settings.set_moco(changed.clone()).unwrap();
+        settings.set_moco(changed).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.moco(), changed);
         // A width edited by hand is kept within those offered.
