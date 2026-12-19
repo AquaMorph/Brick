@@ -764,6 +764,9 @@ pub struct ToolButton {
     name: String,
     kind: Kind,
     min_width: f32,
+    /// Whether a toggle that is on fills itself, rather than its caller
+    /// painting the fill under it.
+    on_fill: bool,
 }
 
 impl ToolButton {
@@ -776,6 +779,7 @@ impl ToolButton {
             name: name.into(),
             kind: Kind::Plain,
             min_width: BUTTON_HEIGHT,
+            on_fill: true,
         }
     }
 
@@ -787,6 +791,7 @@ impl ToolButton {
             text: Some(text),
             kind: Kind::Plain,
             min_width: 0.0,
+            on_fill: true,
         }
     }
 
@@ -800,6 +805,13 @@ impl ToolButton {
     /// Shows the button as a toggle that is on or off.
     pub fn toggle(mut self, on: bool) -> Self {
         self.kind = Kind::Toggle(on);
+        self
+    }
+
+    /// Leaves a toggle that is on unfilled, for a highlight painted under
+    /// it that moves between buttons (U12).
+    pub fn on_fill(mut self, fill: bool) -> Self {
+        self.on_fill = fill;
         self
     }
 
@@ -854,8 +866,8 @@ impl Widget for ToolButton {
             _ if !enabled => (Color32::TRANSPARENT, theme::text_dim().gamma_multiply(0.6)),
             _ if pressed => (visuals.widgets.active.weak_bg_fill, theme::text()),
             _ if hovered => (visuals.widgets.hovered.weak_bg_fill, theme::text()),
-            Kind::Toggle(true) => (visuals.selection.bg_fill, theme::text()),
-            Kind::Toggle(false) | Kind::Plain => (Color32::TRANSPARENT, theme::text()),
+            Kind::Toggle(true) if self.on_fill => (visuals.selection.bg_fill, theme::text()),
+            Kind::Toggle(_) | Kind::Plain => (Color32::TRANSPARENT, theme::text()),
         };
         let painter = ui.painter();
         painter.rect_filled(rect, 0.0, fill);
