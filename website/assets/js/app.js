@@ -131,9 +131,10 @@ function drawLane(svg, { frames, height, top, scale, colored }) {
  * Plays a tab's frames: the play button starts and stops it, and each
  * frame is handed to `show`. Stepping frames waits for none to load.
  */
-function player(panel, { count, start = 1, show, done, sound }) {
+function player(panel, { count, start = 1, show, done, sound, ready }) {
   let frame = start;
   let timer = null;
+  let waiting = false;
   const button = panel.querySelector("[data-play]");
   const loop = panel.querySelector("[data-loop]");
   const stop = () => {
@@ -145,8 +146,18 @@ function player(panel, { count, start = 1, show, done, sound }) {
     sound?.stop();
     done?.();
   };
-  const play = () => {
+  const play = async () => {
     if (timer) return stop();
+    if (waiting) return;
+    // The first play waits for every frame to be decoded, so none shows
+    // blank while it loads.
+    if (ready) {
+      waiting = true;
+      button?.setAttribute("aria-busy", "true");
+      await ready();
+      button?.removeAttribute("aria-busy");
+      waiting = false;
+    }
     if (frame >= count) frame = 0;
     panel.classList.add("playing");
     button?.setAttribute("aria-label", "Stop");
@@ -193,13 +204,24 @@ function tune(app) {
   });
 }
 
-/** Loads a list of frames ahead of playing them. */
-function preload(urls) {
-  urls.forEach((url) => {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = url;
-  });
+/**
+ * Loads and decodes a list of frames ahead of playing them, once, keeping
+ * the decoded pictures so showing each is instant. Resolves when all are
+ * ready, or failed to load.
+ */
+function preloader(urls) {
+  let ready;
+  return () =>
+    (ready ??= Promise.all(
+      urls.map((url) => {
+        const image = new Image();
+        image.src = url;
+        return image.decode().then(
+          () => image,
+          () => null,
+        );
+      }),
+    ));
 }
 
 function setFrame(panel, frame, count) {
@@ -402,8 +424,10 @@ function animation(panel) {
     mark(0);
     setFrame(panel, frames.length + 1, frames.length);
   };
+  const ready = preloader(frames);
   const play = player(panel, {
     count: frames.length,
+    ready,
     show(frame) {
       shown.src = frames[frame - 1];
       mark(frame);
@@ -445,7 +469,7 @@ function animation(panel) {
     flash.classList.add("go");
   });
   live();
-  return { stop: play.stop, shown: () => preload(frames) };
+  return { stop: play.stop, shown: ready };
 }
 
 function exportTab(panel, app) {
@@ -456,8 +480,10 @@ function exportTab(panel, app) {
   const crumb = panel.querySelector(".crumb");
   const first = crumb.innerHTML;
   const sound = Number(box.dataset.soundFrames);
+  const ready = preloader(frames);
   const play = player(panel, {
     count: frames.length,
+    ready,
     sound: tune(app)(0, sound),
     show(frame) {
       shown.src = frames[frame - 1];
@@ -475,7 +501,7 @@ function exportTab(panel, app) {
       panel.querySelector('[data-format-view="scaled"]').hidden = original;
     }),
   );
-  return { stop: play.stop, shown: () => preload(frames) };
+  return { stop: play.stop, shown: ready };
 }
 
 /** The window keeps the program's proportions at any width. */
