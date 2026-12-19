@@ -554,7 +554,31 @@ fn drive_a_controller(controller: brick_moco::Controller) {
     // The last switch on a motor page and the footer fit even at the
     // smallest window size. Reverting a draft sends nothing (MC11).
     d.press(&t!("moco-controllers-count", count = 1));
-    d.press(&t!("moco-motor-item", number = 2));
+    // The dialog and footer stay put, even on the pass that picks a page.
+    let dialog = || {
+        ctx.memory(|m| m.area_rect(m.top_modal_layer()?.id))
+            .unwrap()
+    };
+    let bounds = dialog();
+    let done = t!("moco-controllers-close");
+    let footer = named(&ctx, &d.last, &done).rect;
+    assert!(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, crate::MIN_WINDOW_SIZE).contains_rect(bounds)
+    );
+    for page in [
+        t!("moco-motor-item", number = 2),
+        t!("moco-settings-controller"),
+        t!("moco-motor-item", number = 5),
+        t!("moco-motor-item", number = 2),
+    ] {
+        let at = named(&ctx, &d.last, &page).rect.center();
+        for events in click(at) {
+            d.pass(events);
+            assert_eq!(dialog(), bounds);
+            assert_eq!(named(&ctx, &d.last, &done).rect, footer);
+        }
+        assert_eq!(named(&ctx, &d.last, &page).on, Some(true));
+    }
     let output = d.pass(Vec::new());
     let switch = drawn(&ctx, &output)
         .into_iter()
@@ -565,9 +589,11 @@ fn drive_a_controller(controller: brick_moco::Controller) {
     }
     let output = d.pass(Vec::new());
     assert!(!named(&ctx, &output, &t!("moco-settings-apply")).disabled);
+    assert_eq!(dialog(), bounds);
     d.press(&t!("moco-settings-revert"));
     let output = d.pass(Vec::new());
     assert!(named(&ctx, &output, &t!("moco-settings-apply")).disabled);
+    assert_eq!(dialog(), bounds);
     d.press(&t!("moco-controllers-close"));
     assert!(d.tab.controllers.is_none());
     // Add Axis > Motor > brick-test > Motor 2.

@@ -19,6 +19,9 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
+/// Room for the seven rows in two groups in each motor column.
+const PAGE_HEIGHT: f32 = 336.0;
+
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
 
@@ -140,7 +143,7 @@ impl Dialog {
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
-                // Let the scroll area grow past the previous page's height.
+                // Leave room for the frame even when the list needs to scroll.
                 ui.set_max_height(ctx.content_rect().height() - 64.0);
                 ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, theme::border());
                 ui.horizontal(|ui| {
@@ -299,10 +302,14 @@ impl Dialog {
         let current = snapshot.controller.name.as_deref();
         ui.add_space(16.0);
         self.pages(ui, &snapshot);
-        match self.page {
-            Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
-            Page::Axis(number) => self.fields(ui, &snapshot, number),
-        }
+        // Keep the centered dialog and its buttons still as the page changes.
+        ui.push_id((&port, self.page), |ui| {
+            ui.set_min_height(PAGE_HEIGHT);
+            match self.page {
+                Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
+                Page::Axis(number) => self.fields(ui, &snapshot, number),
+            }
+        });
 
         let busy = self.sent.is_some();
         ui.add_space(18.0);
@@ -384,14 +391,18 @@ impl Dialog {
             (None, None) if !requests.is_empty() => Some(Ok(t!("moco-settings-changed"))),
             (None, None) => None,
         };
-        if let Some(note) = note {
-            ui.add_space(6.0);
-            let (text, color) = match note {
-                Ok(text) => (text, theme::text_dim()),
-                Err(text) => (text, theme::brick_hover()),
-            };
-            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).wrap());
-        }
+        ui.add_space(6.0);
+        ui.scope(|ui| {
+            // Reserve one line, with room to wrap longer messages.
+            ui.set_min_height(16.0);
+            if let Some(note) = note {
+                let (text, color) = match note {
+                    Ok(text) => (text, theme::text_dim()),
+                    Err(text) => (text, theme::brick_hover()),
+                };
+                ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).wrap());
+            }
+        });
         action.or(close)
     }
 
@@ -492,12 +503,19 @@ impl Dialog {
             pages.push((Page::Axis(number), t!("moco-motor-item", number = number)));
         }
         // Keep even eight motors on one line, with their names on hover.
-        segmented_with_hints(ui, ui.available_width(), &mut self.page, &pages, |page| {
-            let Page::Axis(number) = page else {
-                return None;
-            };
-            let name = snapshot.axes.get(&number)?.name.as_deref()?;
-            Some(t!("moco-motor-item-named", number = number, name = name))
+        ui.scope(|ui| {
+            // Keep the selected page distinct from the one under the pointer.
+            ui.visuals_mut().widgets.hovered.weak_bg_fill = theme::brick().gamma_multiply(0.28);
+            if segmented_with_hints(ui, ui.available_width(), &mut self.page, &pages, |page| {
+                let Page::Axis(number) = page else {
+                    return None;
+                };
+                let name = snapshot.axes.get(&number)?.name.as_deref()?;
+                Some(t!("moco-motor-item-named", number = number, name = name))
+            }) {
+                ui.ctx()
+                    .request_discard("show the selected page and its highlight together");
+            }
         });
     }
 
@@ -592,39 +610,37 @@ impl Dialog {
         };
         let values = self.draft.axes.entry(number.to_string()).or_default();
         let mut keys: Vec<&str> = config.fields.iter().map(|(key, _)| key.as_str()).collect();
-        ui.push_id((&self.port, self.page), |ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_enabled_ui(self.sent.is_none(), |ui| {
-                ui.columns_const(|[left, right]| {
-                    let mut group = |ui: &mut egui::Ui, title, order: &[&str]| {
-                        let found: Vec<_> = order
-                            .iter()
-                            .copied()
-                            .filter(|key| keys.contains(key))
-                            .collect();
-                        keys.retain(|key| !order.contains(key));
-                        setting_group(ui, title, &found, values);
-                    };
-                    group(
-                        left,
-                        t!("moco-settings-motion"),
-                        &["speed", "accel", "min", "max"],
-                    );
-                    group(
-                        left,
-                        t!("moco-settings-display"),
-                        &["name", "unit", "scale"],
-                    );
-                    group(
-                        right,
-                        t!("moco-settings-wiring"),
-                        &["driver", "step", "dir", "en"],
-                    );
-                    group(right, t!("moco-settings-signals"), &SWITCHES);
-                });
-                setting_group(ui, t!("moco-settings-other"), &keys, values);
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_enabled_ui(self.sent.is_none(), |ui| {
+            ui.columns_const(|[left, right]| {
+                let mut group = |ui: &mut egui::Ui, title, order: &[&str]| {
+                    let found: Vec<_> = order
+                        .iter()
+                        .copied()
+                        .filter(|key| keys.contains(key))
+                        .collect();
+                    keys.retain(|key| !order.contains(key));
+                    setting_group(ui, title, &found, values);
+                };
+                group(
+                    left,
+                    t!("moco-settings-motion"),
+                    &["speed", "accel", "min", "max"],
+                );
+                group(
+                    left,
+                    t!("moco-settings-display"),
+                    &["name", "unit", "scale"],
+                );
+                group(
+                    right,
+                    t!("moco-settings-wiring"),
+                    &["driver", "step", "dir", "en"],
+                );
+                group(right, t!("moco-settings-signals"), &SWITCHES);
             });
+            setting_group(ui, t!("moco-settings-other"), &keys, values);
         });
     }
 }
