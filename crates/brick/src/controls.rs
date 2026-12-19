@@ -61,6 +61,9 @@ pub enum Icon {
     /// A sheet ruled in rows, with a column at its left, for the X-sheet
     /// (AT26).
     XSheet,
+    /// A page with a folded corner and lines of writing, for the notes
+    /// panel (DT16).
+    Notes,
     /// A clapperboard whose board is a toy brick, for the Direct tab (W3).
     Clapperboard,
     /// A camera body with a lens, for the Cinematography tab (W4).
@@ -302,6 +305,28 @@ impl Icon {
                         [Pos2::new(sheet.left(), y), Pos2::new(sheet.right(), y)],
                         thin,
                     );
+                }
+            }
+            Icon::Notes => {
+                let thin = Stroke::new(stroke.width * 0.6, color);
+                let (left, top, right, bottom, fold) = (-0.3, -0.4, 0.3, 0.4, 0.18);
+                let page = vec![
+                    p(left, top),
+                    p(right - fold, top),
+                    p(right, top + fold),
+                    p(right, bottom),
+                    p(left, bottom),
+                ];
+                painter.add(Shape::closed_line(page, thin));
+                // The folded corner.
+                let corner = vec![
+                    p(right - fold, top),
+                    p(right - fold, top + fold),
+                    p(right, top + fold),
+                ];
+                painter.add(Shape::line(corner, thin));
+                for (y, end) in [(0.0, 0.16), (0.14, 0.16), (0.28, 0.02)] {
+                    painter.line_segment([p(-0.16, y), p(end, y)], thin);
                 }
             }
             Icon::Clapperboard => {

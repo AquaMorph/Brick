@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
-use crate::animation::{self, AnimationTab, Sidebar};
+use crate::animation::{self, AnimationTab, SidePanel, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
@@ -27,6 +27,7 @@ use crate::lighting::{self, LightingTab, Lights};
 use crate::logging;
 use crate::media::ShotMedia;
 use crate::moco::{self, MocoTab, Rig};
+use crate::notes_panel::NotesPanel;
 use crate::picker;
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
@@ -55,6 +56,23 @@ const TAB_TEXT: f32 = 15.0;
 const TAB_ICON: f32 = 16.0;
 /// Space between each tab's icon and its title.
 const TAB_ICON_GAP: f32 = 8.0;
+
+/// The button in the tab bar that shows and hides the notes in the panel
+/// beside the tab's details or viewer, with `command`, its shortcut (DT16).
+/// The highlight that slides between the panels' buttons fills it.
+fn notes_button(ui: &mut egui::Ui, shown: bool, command: Command) -> egui::Response {
+    let (name, hint) = if shown {
+        (t!("notes-hide"), t!("notes-hide-hint"))
+    } else {
+        (t!("notes-show"), t!("notes-show-hint"))
+    };
+    let hint = keymap::hint(ui.ctx(), command, hint);
+    let button = ToolButton::icon(Icon::Notes, name)
+        .min_width(BUTTON_HEIGHT)
+        .toggle(shown)
+        .on_fill(false);
+    ui.add(button).on_hover_text(hint)
+}
 
 /// The stages of a project, in the order the user moves through them (W2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -133,6 +151,9 @@ pub struct BrickApp {
     moco: MocoTab,
     animation: AnimationTab,
     export: ExportTab,
+    /// The notes of the active take's scene, shot, and take, beside the
+    /// tabs that show them (DT16).
+    notes: NotesPanel,
     /// The lights on the set, set as the Lighting tab keys them (LT3, LT4).
     lights: Lights,
     /// The MOCO rig, as the program last sent it (MC5, MC8).
@@ -241,6 +262,7 @@ impl BrickApp {
             tab: Tab::Direct,
             project: None,
             direct: DirectTab::default(),
+            notes: NotesPanel::with_split(settings.notes_split()),
             audio: AudioTab::default(),
             lighting: LightingTab::default(),
             cinematography: CinematographyTab::default(),
@@ -651,6 +673,7 @@ impl eframe::App for BrickApp {
         self.finish_capture();
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
+            self.notes.commit(project, &mut self.errors);
         }
         self.summarize_project();
         self.log_errors();
@@ -874,6 +897,17 @@ impl BrickApp {
     /// Shows `tab` and remembers it for the next time a project is opened
     /// (W10).
     fn show_tab(&mut self, tab: Tab) {
+        // The notes being edited are written first, so the tab shown next
+        // shows them as they are (DT3, DT16).
+        if let Some(project) = &mut self.project {
+            if self.tab == Tab::Direct && tab != Tab::Direct {
+                self.direct.commit_edits(project, &mut self.errors);
+            }
+            self.notes.commit(project, &mut self.errors);
+            if tab == Tab::Direct && self.tab != Tab::Direct {
+                self.direct.reload_edits(project);
+            }
+        }
         self.tab = tab;
         if let Err(e) = self.settings.set_tab(tab) {
             self.errors
@@ -989,61 +1023,128 @@ impl BrickApp {
             if self.motion.moving(now) {
                 ui.ctx().request_repaint();
             }
-            if self.tab == Tab::Animation {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // The highlight of the panel beside the viewer goes
-                    // under the buttons, and slides between them as the
-                    // tabs' does (U12).
-                    let under = ui.painter().add(egui::Shape::Noop);
-                    let xsheet = self.xsheet_button(ui);
-                    ui.add_space(4.0);
-                    let drawing = self.drawing_button(ui);
-                    ui.add_space(4.0);
-                    let reference = self.reference_button(ui);
-                    let buttons = [
-                        (Sidebar::XSheet, xsheet),
-                        (Sidebar::Drawing, drawing),
-                        (Sidebar::Reference, reference),
-                    ];
-                    let sidebar = self.settings.animation().sidebar();
-                    self.sidebar_motion
-                        .show(Some(sidebar).filter(|s| *s != Sidebar::None), now);
-                    if let Some(rect) = self.sidebar_motion.highlight(&buttons, now) {
-                        let fill = ui.visuals().selection.bg_fill;
-                        ui.painter()
-                            .set(under, egui::Shape::rect_filled(rect, 0.0, fill));
-                    }
-                    if self.sidebar_motion.moving(now) {
-                        ui.ctx().request_repaint();
-                    }
-                });
-            } else if self.beside_xsheet().is_some() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.beside_xsheet_button(ui);
-                });
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.tab == Tab::Animation {
+                    self.sidebar_buttons(ui, now);
+                } else if self.side().is_some() {
+                    self.side_buttons(ui, now);
+                }
+            });
         });
     }
 
-    /// Whether the tab shown, other than the Animation tab, shows the
-    /// X-sheet beside its details, with its command that shows and hides
-    /// it, or `None` on a tab that has no X-sheet (AT48).
-    fn beside_xsheet(&self) -> Option<(bool, Command)> {
+    /// The buttons at the right of the tab bar that pick the panel beside
+    /// the Animation tab's viewer (AT26, AT28, AU10, DT16).
+    fn sidebar_buttons(&mut self, ui: &mut egui::Ui, now: f64) {
+        // The highlight of the panel beside the viewer goes under the
+        // buttons, and slides between them as the tabs' does (U12).
+        let under = ui.painter().add(egui::Shape::Noop);
+        // The notes' button at the far right, where it is on every tab
+        // (DT16).
+        let mut remembered = self.settings.animation();
+        let shown = remembered.sidebar() == Sidebar::Notes;
+        let notes = notes_button(ui, shown, Command::Notes);
+        if notes.clicked() {
+            remembered.toggle_notes();
+            self.save_animation(remembered);
+        }
+        ui.add_space(4.0);
+        let xsheet = self.xsheet_button(ui);
+        ui.add_space(4.0);
+        let drawing = self.drawing_button(ui);
+        ui.add_space(4.0);
+        let reference = self.reference_button(ui);
+        let buttons = [
+            (Sidebar::XSheet, xsheet),
+            (Sidebar::Drawing, drawing),
+            (Sidebar::Reference, reference),
+            (Sidebar::Notes, notes.rect),
+        ];
+        let sidebar = self.settings.animation().sidebar();
+        self.slide_highlight(ui, under, sidebar, &buttons, now);
+    }
+
+    /// Paints the highlight under the button of the panel shown, `under`
+    /// them, sliding between them as the tabs' does (U12).
+    fn slide_highlight(
+        &mut self,
+        ui: &egui::Ui,
+        under: egui::layers::ShapeIdx,
+        shown: Sidebar,
+        buttons: &[(Sidebar, egui::Rect)],
+        now: f64,
+    ) {
+        self.sidebar_motion
+            .show(Some(shown).filter(|s| *s != Sidebar::None), now);
+        if let Some(rect) = self.sidebar_motion.highlight(buttons, now) {
+            let fill = ui.visuals().selection.bg_fill;
+            ui.painter()
+                .set(under, egui::Shape::rect_filled(rect, 0.0, fill));
+        }
+        if self.sidebar_motion.moving(now) {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// What the panel beside the details of the tab shown shows: the
+    /// X-sheet (AT48) or the notes (DT16), or `None` on a tab that has no
+    /// such panel. The Cinematography tab's shows only the notes.
+    fn side(&self) -> Option<SidePanel> {
         match self.tab {
-            Tab::Audio => Some((self.settings.audio().xsheet_shown, Command::AudioXSheet)),
-            Tab::Lighting => Some((
-                self.settings.lighting_tab().xsheet_shown,
-                Command::LightingXSheet,
-            )),
-            Tab::Moco => Some((self.settings.moco().xsheet_shown, Command::MocoXSheet)),
+            Tab::Audio => Some(self.settings.audio().side),
+            Tab::Lighting => Some(self.settings.lighting_tab().side),
+            Tab::Moco => Some(self.settings.moco().side),
+            Tab::Cinematography => Some(if self.settings.cinematography().notes_shown {
+                SidePanel::Notes
+            } else {
+                SidePanel::None
+            }),
             _ => None,
+        }
+    }
+
+    /// Shows `side` beside the details of the tab shown (AT48, DT16).
+    fn set_side(&mut self, side: SidePanel) {
+        let error = match self.tab {
+            Tab::Audio => {
+                let mut remembered = self.settings.audio();
+                remembered.side = side;
+                self.settings
+                    .set_audio(remembered)
+                    .map_err(|e| t!("error-save-audio-layout", error = e.to_string()))
+            }
+            Tab::Lighting => {
+                let mut remembered = self.settings.lighting_tab();
+                remembered.side = side;
+                self.settings
+                    .set_lighting_tab(remembered)
+                    .map_err(|e| t!("error-save-lighting-layout", error = e.to_string()))
+            }
+            Tab::Moco => {
+                let mut remembered = self.settings.moco();
+                remembered.side = side;
+                self.settings
+                    .set_moco(remembered)
+                    .map_err(|e| t!("error-save-moco-layout", error = e.to_string()))
+            }
+            Tab::Cinematography => {
+                let mut remembered = self.settings.cinematography();
+                remembered.notes_shown = side == SidePanel::Notes;
+                self.settings
+                    .set_cinematography(remembered)
+                    .map_err(|e| t!("error-save-cinematography", error = e.to_string()))
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = error {
+            self.errors.push(e);
         }
     }
 
     /// The shortcuts that clear and let go of the X-sheet's selection on
     /// the tab shown, while it shows the X-sheet beside its details (AT48).
     fn xsheet_keys(&self) -> Option<(Command, Command)> {
-        self.beside_xsheet().filter(|(shown, _)| *shown)?;
+        self.side().filter(|side| *side == SidePanel::XSheet)?;
         match self.tab {
             Tab::Audio => Some((Command::AudioRemove, Command::AudioDeselect)),
             Tab::Lighting => Some((Command::LightingRemove, Command::LightingDeselect)),
@@ -1052,52 +1153,57 @@ impl BrickApp {
         }
     }
 
-    /// The button at the right of the tab bar that shows and hides the
-    /// X-sheet beside the details of the Audio, Lighting, or MOCO tab
-    /// (AT48).
-    fn beside_xsheet_button(&mut self, ui: &mut egui::Ui) {
-        let Some((shown, command)) = self.beside_xsheet() else {
+    /// The buttons at the right of the tab bar that pick the panel beside
+    /// the details of the Audio, Lighting, MOCO, or Cinematography tab
+    /// (AT48, DT16).
+    fn side_buttons(&mut self, ui: &mut egui::Ui, now: f64) {
+        let Some(mut side) = self.side() else {
             return;
         };
-        let (name, hint) = if shown {
-            (t!("xsheet-hide"), t!("xsheet-hide-hint"))
-        } else {
-            (t!("xsheet-show"), t!("xsheet-show-hint"))
+        let (xsheet, notes) = match self.tab {
+            Tab::Audio => (Some(Command::AudioXSheet), Command::AudioNotes),
+            Tab::Lighting => (Some(Command::LightingXSheet), Command::LightingNotes),
+            Tab::Moco => (Some(Command::MocoXSheet), Command::MocoNotes),
+            _ => (None, Command::CinematographyNotes),
         };
-        let hint = keymap::hint(ui.ctx(), command, hint);
-        let button = ToolButton::icon(Icon::XSheet, name)
-            .min_width(BUTTON_HEIGHT)
-            .toggle(shown);
-        if !ui.add(button).on_hover_text(hint).clicked() {
-            return;
+        let under = ui.painter().add(egui::Shape::Noop);
+        let mut buttons = Vec::new();
+        let before = side;
+        // The notes' button at the far right, where it is on every tab
+        // (DT16).
+        let response = notes_button(ui, side == SidePanel::Notes, notes);
+        if response.clicked() {
+            side.toggle(SidePanel::Notes);
         }
-        let error = match self.tab {
-            Tab::Audio => {
-                let mut remembered = self.settings.audio();
-                remembered.xsheet_shown = !shown;
-                self.settings
-                    .set_audio(remembered)
-                    .map_err(|e| t!("error-save-audio-layout", error = e.to_string()))
+        buttons.push((Sidebar::Notes, response.rect));
+        if let Some(command) = xsheet {
+            ui.add_space(4.0);
+            let shown = side == SidePanel::XSheet;
+            let (name, hint) = if shown {
+                (t!("xsheet-hide"), t!("xsheet-hide-hint"))
+            } else {
+                (t!("xsheet-show"), t!("xsheet-show-hint"))
+            };
+            let hint = keymap::hint(ui.ctx(), command, hint);
+            let button = ToolButton::icon(Icon::XSheet, name)
+                .min_width(BUTTON_HEIGHT)
+                .toggle(shown)
+                .on_fill(false);
+            let response = ui.add(button).on_hover_text(hint);
+            if response.clicked() {
+                side.toggle(SidePanel::XSheet);
             }
-            Tab::Lighting => {
-                let mut remembered = self.settings.lighting_tab();
-                remembered.xsheet_shown = !shown;
-                self.settings
-                    .set_lighting_tab(remembered)
-                    .map_err(|e| t!("error-save-lighting-layout", error = e.to_string()))
-            }
-            Tab::Moco => {
-                let mut remembered = self.settings.moco();
-                remembered.xsheet_shown = !shown;
-                self.settings
-                    .set_moco(remembered)
-                    .map_err(|e| t!("error-save-moco-layout", error = e.to_string()))
-            }
-            _ => Ok(()),
+            buttons.push((Sidebar::XSheet, response.rect));
+        }
+        if side != before {
+            self.set_side(side);
+        }
+        let shown = match side {
+            SidePanel::None => Sidebar::None,
+            SidePanel::XSheet => Sidebar::XSheet,
+            SidePanel::Notes => Sidebar::Notes,
         };
-        if let Err(e) = error {
-            self.errors.push(e);
-        }
+        self.slide_highlight(ui, under, shown, &buttons, now);
     }
 
     /// The button at the right of the tab bar that shows and hides the
@@ -1257,9 +1363,26 @@ impl BrickApp {
     }
 
     fn tab_ui(&mut self, ui: &mut egui::Ui) {
+        self.tab_contents(ui);
+        // Where the lines between the notes are dragged to, saved once let
+        // go (DT16).
+        let split = self.notes.split();
+        if split != self.settings.notes_split()
+            && !ui.input(|i| i.pointer.any_down())
+            && let Err(e) = self.settings.set_notes_split(split)
+        {
+            self.errors
+                .push(t!("error-save-notes-layout", error = e.to_string()));
+        }
+    }
+
+    fn tab_contents(&mut self, ui: &mut egui::Ui) {
         let Some(project) = &mut self.project else {
             return;
         };
+        // Notes whose field lost its focus while not drawn are written
+        // (DT16).
+        self.notes.settle(ui.ctx(), project, &mut self.errors);
         match self.tab {
             Tab::Direct => {
                 let estimate = self.settings.estimate();
@@ -1271,8 +1394,11 @@ impl BrickApp {
                 // The X-sheet beside its details, as wide as the Animation
                 // tab's (AT48).
                 let mut animation = self.settings.animation();
-                let mut xsheet =
-                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
+                let mut xsheet = animation::Beside::new(
+                    &mut self.animation,
+                    &mut animation.xsheet_width,
+                    &mut self.notes,
+                );
                 self.audio.ui(
                     ui,
                     project,
@@ -1296,8 +1422,11 @@ impl BrickApp {
                 let mut remembered = self.settings.lighting_tab();
                 let server = self.settings.lighting().home_assistant.clone();
                 let mut animation = self.settings.animation();
-                let mut xsheet =
-                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
+                let mut xsheet = animation::Beside::new(
+                    &mut self.animation,
+                    &mut animation.xsheet_width,
+                    &mut self.notes,
+                );
                 self.lighting.ui(
                     ui,
                     project,
@@ -1320,13 +1449,27 @@ impl BrickApp {
                 let mut actions = Vec::new();
                 // Monitor settings and layout follow the user across projects (P11).
                 let mut remembered = self.settings.cinematography();
+                // The notes beside the viewer, as wide as the Animation
+                // tab's X-sheet (DT16).
+                let mut animation = self.settings.animation();
+                let mut beside = animation::Beside::new(
+                    &mut self.animation,
+                    &mut animation.xsheet_width,
+                    &mut self.notes,
+                );
                 self.cinematography.ui(
                     ui,
                     project,
                     &mut self.cameras,
+                    &mut beside,
                     &mut remembered,
+                    &mut self.errors,
                     &mut actions,
                 );
+                if let Err(e) = self.settings.set_animation(animation) {
+                    self.errors
+                        .push(t!("error-save-animation", error = e.to_string()));
+                }
                 if let Err(e) = self.settings.set_cinematography(remembered) {
                     self.errors
                         .push(t!("error-save-cinematography", error = e.to_string()));
@@ -1340,8 +1483,11 @@ impl BrickApp {
                 // the application settings (P11).
                 let mut remembered = self.settings.moco();
                 let mut animation = self.settings.animation();
-                let mut xsheet =
-                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
+                let mut xsheet = animation::Beside::new(
+                    &mut self.animation,
+                    &mut animation.xsheet_width,
+                    &mut self.notes,
+                );
                 self.moco.ui(
                     ui,
                     project,
@@ -1388,6 +1534,7 @@ impl BrickApp {
                     project,
                     &mut self.cameras,
                     &mut self.media,
+                    &mut self.notes,
                     &mut self.errors,
                     &mut actions,
                     &mut remembered,

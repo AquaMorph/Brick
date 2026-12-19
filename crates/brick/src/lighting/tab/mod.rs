@@ -13,7 +13,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
-use crate::animation::{BAR_MARGIN, Beside, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
 use crate::audio_tab::preview_size;
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::fit;
@@ -78,8 +78,9 @@ pub struct Remembered {
     pub follow: bool,
     /// Whether the stops, whites, and gels show in a key's card.
     pub presets_shown: bool,
-    /// Whether the X-sheet is shown beside the details (AT48).
-    pub xsheet_shown: bool,
+    /// What the panel beside the details shows: the X-sheet (AT48) or
+    /// the notes (DT16).
+    pub side: SidePanel,
 }
 
 impl Default for Remembered {
@@ -89,7 +90,7 @@ impl Default for Remembered {
             lane_height: 58,
             follow: true,
             presets_shown: true,
-            xsheet_shown: false,
+            side: SidePanel::None,
         }
     }
 }
@@ -635,7 +636,11 @@ impl LightingTab {
                 false
             }
             Command::LightingXSheet => {
-                remembered.xsheet_shown = !remembered.xsheet_shown;
+                remembered.side.toggle(SidePanel::XSheet);
+                false
+            }
+            Command::LightingNotes => {
+                remembered.side.toggle(SidePanel::Notes);
                 false
             }
             _ => true,
@@ -704,7 +709,7 @@ impl LightingTab {
         // as on the Animation tab, its frame numbers moving the playhead
         // (AT48).
         let playhead = self.timeline.playhead;
-        let shown = &mut remembered.xsheet_shown;
+        let shown = &mut remembered.side;
         if let Some(row) = xsheet.show(ui, "lighting_xsheet", project, playhead, shown, errors) {
             self.timeline.go_to(row);
         }

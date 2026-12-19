@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::animation::{BAR_MARGIN, Beside, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, no_take, panel_frame};
@@ -60,8 +60,9 @@ pub struct Remembered {
     pub details_width: u16,
     /// The height of the lanes, within [`LANE_HEIGHTS`].
     pub lane_height: u16,
-    /// Whether the X-sheet is shown beside the details (AT48).
-    pub xsheet_shown: bool,
+    /// What the panel beside the details shows: the X-sheet (AT48) or
+    /// the notes (DT16).
+    pub side: SidePanel,
 }
 
 impl Default for Remembered {
@@ -69,7 +70,7 @@ impl Default for Remembered {
         Self {
             details_width: 340,
             lane_height: 58,
-            xsheet_shown: false,
+            side: SidePanel::None,
         }
     }
 }
@@ -344,7 +345,11 @@ impl AudioTab {
                 false
             }
             Command::AudioXSheet => {
-                remembered.xsheet_shown = !remembered.xsheet_shown;
+                remembered.side.toggle(SidePanel::XSheet);
+                false
+            }
+            Command::AudioNotes => {
+                remembered.side.toggle(SidePanel::Notes);
                 false
             }
             _ => true,
@@ -404,7 +409,7 @@ impl AudioTab {
         // as on the Animation tab, its frame numbers moving the playhead
         // (AT48).
         let playhead = self.timeline.playhead;
-        let shown = &mut remembered.xsheet_shown;
+        let shown = &mut remembered.side;
         if let Some(row) = xsheet.show(ui, "audio_xsheet", project, playhead, shown, errors) {
             self.timeline.playing = None;
             self.resume = false;

@@ -1,55 +1,126 @@
-//! The X-sheet on the Audio, Lighting, and MOCO tabs: beside their details,
-//! with the row of their playhead marked, and its frame numbers moving the
-//! playhead (AT48). It is the Animation tab's X-sheet, edited as there, its
-//! changes undone with the Animation tab's frame edits (AT44).
+//! The panel beside the details of the Audio, Lighting, and MOCO tabs, and
+//! beside the Cinematography tab's viewer: the X-sheet, with the row of the
+//! tab's playhead marked and its frame numbers moving the playhead (AT48),
+//! or the notes of the active take's scene, shot, and take in its place
+//! (DT16). The X-sheet is the Animation tab's, edited as there, its changes
+//! undone with the Animation tab's frame edits (AT44).
 
 use eframe::egui;
 
 use crate::keymap::{self, Command};
+use crate::notes_panel::NotesPanel;
 use brick_project::Project;
 
 use super::xsheet::{XSHEET_WIDTHS, xsheet_frame};
-use super::{AnimationTab, Shown, take_clips, take_key};
+use super::{AnimationTab, Shown, slid, switch_opacity, take_clips, take_key};
 
-/// What the Animation tab keeps about the X-sheet another tab shows.
-#[derive(Debug, Default)]
+/// What the panel beside a tab's details shows (AT48, DT16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidePanel {
+    #[default]
+    None,
+    XSheet,
+    Notes,
+}
+
+impl SidePanel {
+    /// Shows `side`, in the place of what is shown, or hides it when it is
+    /// the one shown.
+    pub fn toggle(&mut self, side: SidePanel) {
+        *self = if *self == side { SidePanel::None } else { side };
+    }
+
+    /// Where its button is in the tab bar, from the left (U3).
+    fn place(self) -> i8 {
+        match self {
+            SidePanel::None => 0,
+            SidePanel::XSheet => 1,
+            SidePanel::Notes => 2,
+        }
+    }
+}
+
+/// What the Animation tab keeps about the panel another tab shows beside
+/// its details.
+#[derive(Debug)]
 pub(super) struct Host {
     /// Whether another tab is drawing the X-sheet, so a frame number
     /// clicked moves its playhead rather than the Animation tab's view.
     pub drawing: bool,
     /// The row whose frame number was clicked, for the playhead to go to.
     pub picked: Option<usize>,
-    /// The X-sheet's width as last drawn, so it is saved only once it stops
+    /// The panel's width as last drawn, so it is saved only once it stops
     /// changing, not while it slides in or out (AT26).
     pub drawn: f32,
+    /// What the panel showed last, kept in it while it slides away.
+    side_drawn: SidePanel,
+    /// When one panel last took another's place, and the one it took it
+    /// from, for it to slide and fade in (U12).
+    switched: f64,
+    from: SidePanel,
 }
 
-/// The X-sheet as another tab shows it, at the X-sheet's width, which it
-/// shares with the Animation tab (AT26, AT48).
+impl Default for Host {
+    fn default() -> Self {
+        Self {
+            drawing: false,
+            picked: None,
+            drawn: 0.0,
+            side_drawn: SidePanel::XSheet,
+            switched: f64::NEG_INFINITY,
+            from: SidePanel::XSheet,
+        }
+    }
+}
+
+/// The panel beside another tab's details, at the X-sheet's width, which
+/// it shares with the Animation tab (AT26, AT48, DT16).
 pub struct Beside<'a> {
     tab: &'a mut AnimationTab,
     width: &'a mut u16,
+    notes: &'a mut NotesPanel,
 }
 
 impl<'a> Beside<'a> {
-    pub fn new(tab: &'a mut AnimationTab, width: &'a mut u16) -> Self {
-        Self { tab, width }
+    pub fn new(tab: &'a mut AnimationTab, width: &'a mut u16, notes: &'a mut NotesPanel) -> Self {
+        Self { tab, width, notes }
     }
 
-    /// Draws the X-sheet at the right of what is left of `ui`, under `id`,
-    /// sliding in and out as `shown` changes, with the row at `playhead`
-    /// marked and kept in sight. Dragged shut, it is hidden. Returns the row
-    /// whose frame number was clicked, for the playhead to go to.
+    /// Draws the panel at the right of what is left of `ui`, under `id`,
+    /// showing `side` and sliding in and out as it changes, with the
+    /// X-sheet's row at `playhead` marked and kept in sight. Dragged shut,
+    /// it is hidden. Returns the row whose frame number was clicked, for
+    /// the playhead to go to.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         id: &str,
         project: &mut Project,
         playhead: usize,
-        shown: &mut bool,
+        side: &mut SidePanel,
         errors: &mut Vec<String>,
     ) -> Option<usize> {
         let tab = &mut *self.tab;
+        let notes = &mut *self.notes;
+        let shown = *side;
+        // One panel taking another's place, while the panel is open, slides
+        // in from the side of its button and fades in, as a tab does (U12).
+        let now = ui.input(|i| i.time);
+        let host = &mut tab.beside;
+        if shown != SidePanel::None && shown != host.side_drawn && host.drawn > 0.0 {
+            host.switched = now;
+            host.from = host.side_drawn;
+        }
+        if shown != SidePanel::None {
+            host.side_drawn = shown;
+        }
+        let fade = switch_opacity(host.switched, now);
+        let direction = f32::from((host.side_drawn.place() - host.from.place()).signum());
+        let slide = direction * super::SIDEBAR_SLIDE * (1.0 - fade);
+        if fade < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        let drawing = host.side_drawn;
         let hidden = egui::Panel::right(egui::IdSalt::new((id, "hidden")))
             .resizable(false)
             .show_separator_line(false)
@@ -63,14 +134,19 @@ impl<'a> Beside<'a> {
             .default_size(f32::from(*self.width))
             .size_range(widths.clone())
             .frame(xsheet_frame());
-        let open = *shown;
+        let open = shown != SidePanel::None;
         let mut still_open = open;
         tab.beside.drawing = true;
         let drawn =
             egui::Panel::show_switched(ui, &mut still_open, hidden, full, |ui, expanded| {
-                if expanded {
-                    tab.xsheet_beside(ui, project, playhead, errors);
+                if !expanded {
+                    return;
                 }
+                ui.multiply_opacity(fade);
+                slid(ui, slide, |ui| match drawing {
+                    SidePanel::Notes => notes.contents(ui, project, errors),
+                    _ => tab.xsheet_beside(ui, project, playhead, errors),
+                });
             })
             .response
             .rect
@@ -78,9 +154,9 @@ impl<'a> Beside<'a> {
         tab.beside.drawing = false;
         // Dragged shut.
         if open && !still_open {
-            *shown = false;
+            *side = SidePanel::None;
         }
-        if !open {
+        if shown != SidePanel::XSheet {
             tab.reset_xsheet();
             tab.stop_xsheet();
         }

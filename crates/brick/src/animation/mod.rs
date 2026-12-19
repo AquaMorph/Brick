@@ -14,6 +14,7 @@ use crate::direct::no_take;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
+use crate::notes_panel::NotesPanel;
 use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
 
 mod beside;
@@ -32,7 +33,7 @@ mod viewer;
 mod waveform;
 mod xsheet;
 
-pub use beside::Beside;
+pub use beside::{Beside, SidePanel};
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use rig::RigMove;
@@ -82,6 +83,8 @@ pub struct Remembered {
     pub waveform_height: u16,
     /// Whether the drawing panel is shown in the X-sheet's place (AT28).
     pub drawing_shown: bool,
+    /// Whether the notes are shown in the X-sheet's place (DT16).
+    pub notes_shown: bool,
 }
 
 impl Default for Remembered {
@@ -98,6 +101,7 @@ impl Default for Remembered {
             waveform_shown: true,
             waveform_height: DEFAULT_WAVE_HEIGHT,
             drawing_shown: false,
+            notes_shown: false,
         }
     }
 }
@@ -109,17 +113,20 @@ pub enum Sidebar {
     XSheet,
     Reference,
     Drawing,
+    Notes,
 }
 
 impl Remembered {
     /// What the panel at the right of the viewer shows. The reference
-    /// video, while it is not in its own window, and the drawing panel take
-    /// the X-sheet's place (AT28, AU10).
+    /// video, while it is not in its own window, the drawing panel, and the
+    /// notes take the X-sheet's place (AT28, AU10, DT16).
     pub fn sidebar(&self) -> Sidebar {
         if self.reference_shown && !self.reference_window {
             Sidebar::Reference
         } else if self.drawing_shown {
             Sidebar::Drawing
+        } else if self.notes_shown {
+            Sidebar::Notes
         } else if self.xsheet_shown {
             Sidebar::XSheet
         } else {
@@ -134,6 +141,7 @@ impl Remembered {
         self.xsheet_shown = shown;
         if shown {
             self.drawing_shown = false;
+            self.notes_shown = false;
             if self.sidebar() == Sidebar::Reference {
                 self.reference_shown = false;
             }
@@ -147,6 +155,7 @@ impl Remembered {
         self.drawing_shown = shown;
         if shown {
             self.xsheet_shown = false;
+            self.notes_shown = false;
             if self.sidebar() == Sidebar::Reference {
                 self.reference_shown = false;
             }
@@ -160,6 +169,21 @@ impl Remembered {
         if self.reference_shown && !self.reference_window {
             self.xsheet_shown = false;
             self.drawing_shown = false;
+            self.notes_shown = false;
+        }
+    }
+
+    /// Shows or hides the notes, in the place of the X-sheet, the drawing
+    /// panel, or the reference video if one is there (DT16).
+    pub fn toggle_notes(&mut self) {
+        let shown = self.sidebar() != Sidebar::Notes;
+        self.notes_shown = shown;
+        if shown {
+            self.xsheet_shown = false;
+            self.drawing_shown = false;
+            if self.sidebar() == Sidebar::Reference {
+                self.reference_shown = false;
+            }
         }
     }
 
@@ -172,6 +196,7 @@ impl Remembered {
         if !window {
             self.xsheet_shown = false;
             self.drawing_shown = false;
+            self.notes_shown = false;
         }
     }
 }
@@ -400,6 +425,7 @@ impl Sidebar {
             Sidebar::Reference => 1,
             Sidebar::Drawing => 2,
             Sidebar::XSheet => 3,
+            Sidebar::Notes => 4,
         }
     }
 }
@@ -613,6 +639,7 @@ impl AnimationTab {
         project: &mut Project,
         cameras: &mut Cameras,
         media: &mut ShotMedia,
+        notes: &mut NotesPanel,
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
         remembered: &mut Remembered,
@@ -663,6 +690,10 @@ impl AnimationTab {
             }
             if command == Command::Drawing {
                 remembered.toggle_drawing();
+                continue;
+            }
+            if command == Command::Notes {
+                remembered.toggle_notes();
                 continue;
             }
             // While the drawing panel is shown, the selected drawing is
@@ -841,6 +872,7 @@ impl AnimationTab {
                         let live_ready = cameras.live_frame().is_some();
                         self.drawing_panel(ui, project, take, shown, live_ready);
                     }
+                    Sidebar::Notes => notes.contents(ui, project, errors),
                     _ => self.xsheet(ui, project, take, shown, errors),
                 });
             })
@@ -852,6 +884,7 @@ impl AnimationTab {
             match sidebar {
                 Sidebar::Reference => remembered.reference_shown = false,
                 Sidebar::Drawing => remembered.drawing_shown = false,
+                Sidebar::Notes => remembered.notes_shown = false,
                 _ => remembered.xsheet_shown = false,
             }
         }
@@ -1292,6 +1325,18 @@ mod tests {
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
         assert!(!remembered.reference_shown);
         remembered.toggle_drawing();
+        assert_eq!(remembered.sidebar(), Sidebar::None);
+        remembered.toggle_notes();
+        assert_eq!(remembered.sidebar(), Sidebar::Notes);
+        assert!(!remembered.drawing_shown);
+        remembered.toggle_xsheet();
+        assert_eq!(remembered.sidebar(), Sidebar::XSheet);
+        assert!(!remembered.notes_shown);
+        remembered.toggle_reference();
+        remembered.toggle_notes();
+        assert_eq!(remembered.sidebar(), Sidebar::Notes);
+        assert!(!remembered.reference_shown && !remembered.xsheet_shown);
+        remembered.toggle_notes();
         assert_eq!(remembered.sidebar(), Sidebar::None);
         // A reference video in its own window leaves the drawing panel be.
         remembered.toggle_drawing();

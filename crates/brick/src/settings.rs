@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, WAVE_HEIGHTS, XSHEET_WIDTHS};
+use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, SidePanel, WAVE_HEIGHTS, XSHEET_WIDTHS};
 use crate::app::Tab;
 use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
@@ -16,6 +16,7 @@ use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
 use crate::moco;
+use crate::notes_panel::{DEFAULT_SPLIT, valid_split};
 use crate::scopes::{SCOPE_HEIGHTS, Scope};
 use crate::script::Estimate;
 use crate::sound_effects::SoundSettings;
@@ -180,6 +181,22 @@ struct SettingsFile {
     /// Whether the MOCO tab shows the X-sheet (AT48).
     #[serde(default)]
     moco_xsheet_shown: bool,
+    /// Whether the Audio, Lighting, Cinematography, MOCO, and Animation
+    /// tabs show the notes (DT16).
+    #[serde(default)]
+    audio_notes_shown: bool,
+    #[serde(default)]
+    lighting_notes_shown: bool,
+    #[serde(default)]
+    cinematography_notes_shown: bool,
+    #[serde(default)]
+    moco_notes_shown: bool,
+    #[serde(default)]
+    notes_shown: bool,
+    /// Where the lines between the notes of the scene, shot, and take are,
+    /// as shares of their height (DT16).
+    #[serde(default = "default_notes_split")]
+    notes_split: [f32; 2],
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -292,6 +309,12 @@ impl Default for SettingsFile {
             lighting_xsheet_shown: false,
             moco_details_width: default_moco_details_width(),
             moco_xsheet_shown: false,
+            audio_notes_shown: false,
+            lighting_notes_shown: false,
+            cinematography_notes_shown: false,
+            moco_notes_shown: false,
+            notes_shown: false,
+            notes_split: DEFAULT_SPLIT,
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -322,6 +345,22 @@ fn default_turn_off_stabilizer() -> bool {
 
 fn default_stabilizer_warning() -> bool {
     true
+}
+
+/// What the panel beside a tab's details shows, saved as whether it shows
+/// the X-sheet (AT48) and whether it shows the notes (DT16) in its place.
+fn side(xsheet: bool, notes: bool) -> SidePanel {
+    if notes {
+        SidePanel::Notes
+    } else if xsheet {
+        SidePanel::XSheet
+    } else {
+        SidePanel::None
+    }
+}
+
+fn default_notes_split() -> [f32; 2] {
+    DEFAULT_SPLIT
 }
 
 fn default_xsheet_width() -> u16 {
@@ -603,6 +642,7 @@ impl Settings {
                 .waveform_height
                 .clamp(*WAVE_HEIGHTS.start(), *WAVE_HEIGHTS.end()),
             drawing_shown: self.file.drawing_shown,
+            notes_shown: self.file.notes_shown,
         }
     }
 
@@ -621,6 +661,22 @@ impl Settings {
         self.file.waveform_shown = remembered.waveform_shown;
         self.file.waveform_height = remembered.waveform_height;
         self.file.drawing_shown = remembered.drawing_shown;
+        self.file.notes_shown = remembered.notes_shown;
+        self.save()
+    }
+
+    /// Where the lines between the notes of the scene, shot, and take are,
+    /// as shares of their height, the default for a split that cannot be
+    /// drawn (DT16).
+    pub fn notes_split(&self) -> [f32; 2] {
+        valid_split(self.file.notes_split)
+    }
+
+    pub fn set_notes_split(&mut self, split: [f32; 2]) -> project::Result<()> {
+        if self.notes_split() == split {
+            return Ok(());
+        }
+        self.file.notes_split = split;
         self.save()
     }
 
@@ -639,6 +695,7 @@ impl Settings {
                 .file
                 .controls_width
                 .clamp(*CONTROLS_WIDTHS.start(), *CONTROLS_WIDTHS.end()),
+            notes_shown: self.file.cinematography_notes_shown,
         }
     }
 
@@ -654,12 +711,13 @@ impl Settings {
         self.file.scopes_collapsed = remembered.scopes_collapsed;
         self.file.scopes_height = remembered.scopes_height;
         self.file.controls_width = remembered.controls_width;
+        self.file.cinematography_notes_shown = remembered.notes_shown;
         self.save()
     }
 
     /// What the Audio tab keeps here: the width of its details and the
     /// height of its lanes, kept within those offered (AU17), and whether
-    /// it shows the X-sheet (AT48).
+    /// it shows the X-sheet (AT48) or the notes (DT16).
     pub fn audio(&self) -> audio_tab::Remembered {
         audio_tab::Remembered {
             details_width: self
@@ -670,7 +728,7 @@ impl Settings {
                 .file
                 .audio_lane_height
                 .clamp(*LANE_HEIGHTS.start(), *LANE_HEIGHTS.end()),
-            xsheet_shown: self.file.audio_xsheet_shown,
+            side: side(self.file.audio_xsheet_shown, self.file.audio_notes_shown),
         }
     }
 
@@ -680,14 +738,16 @@ impl Settings {
         }
         self.file.audio_details_width = remembered.details_width;
         self.file.audio_lane_height = remembered.lane_height;
-        self.file.audio_xsheet_shown = remembered.xsheet_shown;
+        self.file.audio_xsheet_shown = remembered.side == SidePanel::XSheet;
+        self.file.audio_notes_shown = remembered.side == SidePanel::Notes;
         self.save()
     }
 
     /// What the Lighting tab keeps here: the width of its details and the
     /// height of its lanes, kept within those offered, and whether the
     /// lights follow its playhead (LT8), whether a key's card shows the
-    /// stops, whites, and gels, and whether it shows the X-sheet (AT48).
+    /// stops, whites, and gels, and whether it shows the X-sheet (AT48) or
+    /// the notes (DT16).
     pub fn lighting_tab(&self) -> lighting::Remembered {
         lighting::Remembered {
             details_width: self.file.lighting_details_width.clamp(
@@ -700,7 +760,10 @@ impl Settings {
             ),
             follow: self.file.lights_follow,
             presets_shown: self.file.lighting_presets_shown,
-            xsheet_shown: self.file.lighting_xsheet_shown,
+            side: side(
+                self.file.lighting_xsheet_shown,
+                self.file.lighting_notes_shown,
+            ),
         }
     }
 
@@ -712,19 +775,21 @@ impl Settings {
         self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
         self.file.lighting_presets_shown = remembered.presets_shown;
-        self.file.lighting_xsheet_shown = remembered.xsheet_shown;
+        self.file.lighting_xsheet_shown = remembered.side == SidePanel::XSheet;
+        self.file.lighting_notes_shown = remembered.side == SidePanel::Notes;
         self.save()
     }
 
     /// What the MOCO tab keeps here: the width of its details, kept within
-    /// those offered (MC3), and whether it shows the X-sheet (AT48).
+    /// those offered (MC3), and whether it shows the X-sheet (AT48) or the
+    /// notes (DT16).
     pub fn moco(&self) -> moco::Remembered {
         moco::Remembered {
             details_width: self
                 .file
                 .moco_details_width
                 .clamp(*moco::DETAILS_WIDTHS.start(), *moco::DETAILS_WIDTHS.end()),
-            xsheet_shown: self.file.moco_xsheet_shown,
+            side: side(self.file.moco_xsheet_shown, self.file.moco_notes_shown),
         }
     }
 
@@ -733,7 +798,8 @@ impl Settings {
             return Ok(());
         }
         self.file.moco_details_width = remembered.details_width;
-        self.file.moco_xsheet_shown = remembered.xsheet_shown;
+        self.file.moco_xsheet_shown = remembered.side == SidePanel::XSheet;
+        self.file.moco_notes_shown = remembered.side == SidePanel::Notes;
         self.save()
     }
 
@@ -1263,6 +1329,7 @@ mod tests {
             waveform_shown: false,
             waveform_height: 96,
             drawing_shown: true,
+            notes_shown: true,
         };
         settings.set_animation(changed).unwrap();
         assert!(
@@ -1287,11 +1354,19 @@ mod tests {
         let changed = audio_tab::Remembered {
             details_width: 520,
             lane_height: 120,
-            xsheet_shown: true,
+            side: SidePanel::XSheet,
         };
         settings.set_audio(changed).unwrap();
-        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.audio(), changed);
+        // The notes take the X-sheet's place.
+        let notes = audio_tab::Remembered {
+            side: SidePanel::Notes,
+            ..changed
+        };
+        reloaded.set_audio(notes).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.audio(), notes);
         // Sizes edited by hand are kept within those offered.
         std::fs::write(&path, "audio_details_width = 1\naudio_lane_height = 9000\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
@@ -1307,7 +1382,7 @@ mod tests {
         assert_eq!(settings.moco(), moco::Remembered::default());
         let changed = moco::Remembered {
             details_width: 480,
-            xsheet_shown: true,
+            side: SidePanel::Notes,
         };
         settings.set_moco(changed).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
@@ -1316,6 +1391,21 @@ mod tests {
         std::fs::write(&path, "moco_details_width = 9000\n").unwrap();
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.moco().details_width, *moco::DETAILS_WIDTHS.end());
+    }
+
+    #[test]
+    fn notes_split_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.notes_split(), DEFAULT_SPLIT);
+        settings.set_notes_split([0.5, 0.75]).unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.notes_split(), [0.5, 0.75]);
+        // One edited by hand that cannot be drawn gives the default.
+        std::fs::write(&path, "notes_split = [0.9, 0.1]\n").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.notes_split(), DEFAULT_SPLIT);
     }
 
     #[test]
@@ -1337,7 +1427,7 @@ mod tests {
             lane_height: 120,
             follow: false,
             presets_shown: false,
-            xsheet_shown: true,
+            side: SidePanel::XSheet,
         };
         settings.set_lighting_tab(tab).unwrap();
         let mut lighting = LightingSettings::default();
@@ -1420,6 +1510,7 @@ mod tests {
             scopes_collapsed: true,
             scopes_height: 260,
             controls_width: 420,
+            notes_shown: true,
         };
         settings.set_cinematography(changed).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

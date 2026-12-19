@@ -36,6 +36,7 @@ mod logging;
 mod markdown;
 mod media;
 mod moco;
+mod notes_panel;
 mod picker;
 mod project_dialog;
 mod project_settings;

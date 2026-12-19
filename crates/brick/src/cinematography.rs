@@ -22,6 +22,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
+use crate::animation::{Beside, SidePanel};
 use crate::camera::{Cameras, Connection, Control, FocusDrive, OFF, ON, Orientation, Setting};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::Countdown;
@@ -81,6 +82,8 @@ pub struct Remembered {
     /// The width of the camera controls panel, within `CONTROLS_WIDTHS`
     /// (CT14).
     pub controls_width: u16,
+    /// Whether the notes are shown beside the viewer (DT16).
+    pub notes_shown: bool,
 }
 
 impl Default for Remembered {
@@ -91,6 +94,7 @@ impl Default for Remembered {
             scopes_collapsed: false,
             scopes_height: scopes::DEFAULT_SCOPE_HEIGHT,
             controls_width: *CONTROLS_WIDTHS.start(),
+            notes_shown: false,
         }
     }
 }
@@ -150,6 +154,9 @@ pub struct CinematographyTab {
     scopes: Scopes,
     /// The capture key was pressed this frame (CT15).
     capture_key: bool,
+    /// Whether the shortcut that shows and hides the notes was pressed
+    /// (DT16).
+    notes_key: bool,
     /// The seconds a test shot waits, picked in Settings (F26).
     capture_delay: u8,
     /// A test shot waiting for its delay to run out (F26).
@@ -182,14 +189,23 @@ impl CinematographyTab {
     /// has focus, or while a menu is open so its own keys keep working.
     pub fn read_keys(&mut self, ctx: &egui::Context) {
         self.capture_key = false;
+        self.notes_key = false;
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let keymap = keymap::current(ctx);
         let found = ctx.input_mut(|input| {
-            keymap.consume(input, |command, _| command == Command::CaptureTestShot)
+            keymap.consume(input, |command, _| {
+                command == Command::CaptureTestShot || command == Command::CinematographyNotes
+            })
         });
-        self.capture_key = found.iter().any(|(_, repeat)| !repeat);
+        let pressed = |wanted| {
+            found
+                .iter()
+                .any(|&(command, repeat)| command == wanted && !repeat)
+        };
+        self.capture_key = pressed(Command::CaptureTestShot);
+        self.notes_key = pressed(Command::CinematographyNotes);
     }
 
     /// The seconds a test shot waits before it is taken (F26).
@@ -221,12 +237,15 @@ impl CinematographyTab {
         self.view = View::Test(number);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
-        project: &Project,
+        project: &mut Project,
         cameras: &mut Cameras,
+        beside: &mut Beside<'_>,
         remembered: &mut Remembered,
+        errors: &mut Vec<String>,
         actions: &mut Vec<Action>,
     ) {
         if self.zoom < 1.0 {
@@ -251,9 +270,11 @@ impl CinematographyTab {
             no_take(ui, t!("cine-no-take"));
             return;
         }
+        // A copy, as the notes beside the controls change the project.
         let tests = shot
             .and_then(|id| project.shot(id))
-            .map_or(&[][..], |s| s.tests());
+            .map_or_else(Vec::new, |s| s.tests().to_vec());
+        let tests = &tests[..];
         if self
             .view
             .test()
@@ -272,6 +293,18 @@ impl CinematographyTab {
             self.stop_flicker();
         }
         self.flicker.poll(ui.ctx());
+        // The notes at the far right, past the camera controls, as on the
+        // other tabs (DT16).
+        if std::mem::take(&mut self.notes_key) {
+            remembered.notes_shown = !remembered.notes_shown;
+        }
+        let mut side = if remembered.notes_shown {
+            SidePanel::Notes
+        } else {
+            SidePanel::None
+        };
+        beside.show(ui, "cinematography_notes", project, 0, &mut side, errors);
+        remembered.notes_shown = side == SidePanel::Notes;
         let scope = &mut remembered.scope;
         let collapsed = &mut remembered.scopes_collapsed;
         let height = &mut remembered.scopes_height;

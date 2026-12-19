@@ -366,6 +366,14 @@ impl DirectTab {
         self.load_edits(project);
     }
 
+    /// Reads the name and notes being edited again from the project, as
+    /// another tab may have changed the notes since (DT16).
+    pub fn reload_edits(&mut self, project: &Project) {
+        if self.started {
+            self.load_edits(project);
+        }
+    }
+
     /// Fills the edit buffers from the current selection.
     fn load_edits(&mut self, project: &Project) {
         let (name, notes) = match self.selection {

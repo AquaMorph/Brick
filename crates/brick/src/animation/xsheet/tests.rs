@@ -724,13 +724,14 @@ fn beside_frame(
             crate::keymap::Command::AudioDeselect,
         );
         let mut width = *XSHEET_WIDTHS.start();
-        let mut shown = true;
-        picked = crate::animation::Beside::new(tab, &mut width).show(
+        let mut side = crate::animation::SidePanel::XSheet;
+        let mut notes = crate::notes_panel::NotesPanel::default();
+        picked = crate::animation::Beside::new(tab, &mut width, &mut notes).show(
             ui,
             "test_xsheet",
             project,
             playhead,
-            &mut shown,
+            &mut side,
             &mut errors,
         );
     });
