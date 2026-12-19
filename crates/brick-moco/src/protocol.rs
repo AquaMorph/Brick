@@ -1,0 +1,325 @@
+//! The lines a Brick MOCO controller and its host send each other (MF3 to
+//! MF14): reading what the controller sends, and writing requests.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+/// The newest protocol this host knows (MF14). A controller with a newer
+/// one is not driven.
+pub const PROTOCOL: u32 = 1;
+
+/// The lowest and highest position, in steps, a controller takes (MF5).
+pub const POSITIONS: std::ops::RangeInclusive<i64> = -1_000_000_000..=1_000_000_000;
+
+/// A line the controller sent (MF3).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    /// The one reply to a request: `ok` or `err`, with the request's id.
+    Reply {
+        id: Option<u32>,
+        answer: Result<Vec<String>, Refusal>,
+    },
+    /// Something the controller says by itself, such as `! idle`.
+    Event {
+        name: String,
+        id: Option<u32>,
+        words: Vec<String>,
+    },
+}
+
+/// Why a request was refused (MF6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// What the host acts on, such as `busy` or `range`.
+    pub code: String,
+    /// What a person is shown.
+    pub message: String,
+}
+
+/// Reads a line the controller sent, or `None` for one that is neither a
+/// reply nor an event, such as noise as a board starts.
+pub fn parse(line: &str) -> Option<Line> {
+    let mut words = line.split_ascii_whitespace();
+    let first = words.next()?;
+    let mut rest: Vec<&str> = words.collect();
+    let id = rest
+        .first()
+        .and_then(|word| word.strip_prefix('#'))
+        .and_then(|id| id.parse().ok());
+    if id.is_some() {
+        rest.remove(0);
+    }
+    let owned = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    match first {
+        "ok" => Some(Line::Reply {
+            id,
+            answer: Ok(owned(&rest)),
+        }),
+        "err" => {
+            let code = rest.first().map_or_else(String::new, |c| (*c).to_owned());
+            let message = rest.get(1..).unwrap_or_default().join(" ");
+            Some(Line::Reply {
+                id,
+                answer: Err(Refusal { code, message }),
+            })
+        }
+        "!" => {
+            // An event's id comes after its name: `! idle #7 why=done`.
+            let name = (*rest.first()?).to_owned();
+            let mut words = rest.get(1..).unwrap_or_default().to_vec();
+            let id = words
+                .first()
+                .and_then(|word| word.strip_prefix('#'))
+                .and_then(|id| id.parse().ok());
+            if id.is_some() {
+                words.remove(0);
+            }
+            Some(Line::Event {
+                name,
+                id,
+                words: owned(&words),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The value of the field `key` in `words`, found by its key (MF14).
+pub fn field<'a>(words: &'a [String], key: &str) -> Option<&'a str> {
+    words.iter().find_map(|word| {
+        let (k, value) = word.split_once('=')?;
+        (k == key).then_some(value)
+    })
+}
+
+/// A text field, with `-` for none (MF3).
+fn text(words: &[String], key: &str) -> Option<String> {
+    field(words, key)
+        .filter(|value| *value != "-")
+        .map(str::to_owned)
+}
+
+/// The fields keyed by an axis's number, such as positions: `1=3200`.
+pub fn by_axis(words: &[String]) -> BTreeMap<u8, i64> {
+    words
+        .iter()
+        .filter_map(|word| {
+            let (axis, value) = word.split_once('=')?;
+            Some((axis.parse().ok()?, value.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Who a controller is, from `info` (MF4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Info {
+    /// The protocol's version (MF14).
+    pub proto: u32,
+    /// The firmware's version, such as `1.0.0`.
+    pub firmware: String,
+    /// The board, such as `teensy40` (MF2).
+    pub board: String,
+    /// How many axes it has, numbered from 1.
+    pub axes: u8,
+    /// The fastest an axis can step, in steps a second.
+    pub rate: u32,
+    /// Its name, to tell two apart (MF11).
+    pub name: Option<String>,
+}
+
+impl Info {
+    /// Reads `info`'s reply, or `None` when it is not from Brick MOCO.
+    pub fn parse(words: &[String]) -> Option<Info> {
+        if words.first().map(String::as_str) != Some("brick-moco") {
+            return None;
+        }
+        Some(Info {
+            proto: field(words, "proto")?.parse().ok()?,
+            firmware: field(words, "fw").unwrap_or_default().to_owned(),
+            board: field(words, "board").unwrap_or_default().to_owned(),
+            axes: field(words, "axes")?.parse().ok()?,
+            rate: field(words, "rate")
+                .and_then(|r| r.parse().ok())
+                .unwrap_or(0),
+            name: text(words, "name"),
+        })
+    }
+}
+
+/// An axis's settings, from `config 1` (MF11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisConfig {
+    pub axis: u8,
+    /// Whether its driver started, so it can move.
+    pub ready: bool,
+    /// Its top speed, in steps a second.
+    pub speed: u32,
+    /// Its soft limits, in steps.
+    pub min: i64,
+    pub max: i64,
+    /// How many steps make a unit, and the unit's name, for showing
+    /// positions.
+    pub scale: f64,
+    pub unit: Option<String>,
+    pub name: Option<String>,
+}
+
+impl AxisConfig {
+    pub fn parse(words: &[String]) -> Option<AxisConfig> {
+        let number = |key: &str| field(words, key).and_then(|v| v.parse::<i64>().ok());
+        Some(AxisConfig {
+            axis: field(words, "axis")?.parse().ok()?,
+            ready: field(words, "ready") == Some("1"),
+            speed: number("speed")
+                .and_then(|s| u32::try_from(s).ok())
+                .unwrap_or(0),
+            min: number("min").unwrap_or(*POSITIONS.start()),
+            max: number("max").unwrap_or(*POSITIONS.end()),
+            scale: field(words, "scale")
+                .and_then(|s| s.parse().ok())
+                .filter(|s: &f64| s.is_finite() && *s > 0.0)
+                .unwrap_or(1.0),
+            unit: text(words, "unit"),
+            name: text(words, "name"),
+        })
+    }
+
+    /// Whether its soft limits were set, rather than left as wide as they
+    /// go.
+    pub fn limited(&self) -> bool {
+        self.min > *POSITIONS.start() || self.max < *POSITIONS.end()
+    }
+}
+
+/// What the controller is doing (MF5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Motion {
+    #[default]
+    Idle,
+    Moving,
+    Jogging,
+    Stopping,
+}
+
+impl Motion {
+    pub fn parse(state: &str) -> Option<Motion> {
+        Some(match state {
+            "idle" => Motion::Idle,
+            "moving" => Motion::Moving,
+            "jogging" => Motion::Jogging,
+            "stopping" => Motion::Stopping,
+            _ => return None,
+        })
+    }
+}
+
+/// A request with its id and words: `#7 move 1=3200 2=-1600`.
+pub fn request(id: u32, command: &str, values: &BTreeMap<u8, i64>) -> String {
+    let mut line = format!("#{id} {command}");
+    for (axis, value) in values {
+        let _ = write!(line, " {axis}={value}");
+    }
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn replies_carry_their_ids_and_fields() {
+        assert_eq!(
+            parse("ok #2 ms=1300\r"),
+            Some(Line::Reply {
+                id: Some(2),
+                answer: Ok(words("ms=1300")),
+            })
+        );
+        assert_eq!(
+            parse("ok state=idle 1=0 2=5"),
+            Some(Line::Reply {
+                id: None,
+                answer: Ok(words("state=idle 1=0 2=5")),
+            })
+        );
+        assert_eq!(
+            parse("err #7 range axis 1 target is past its min or max"),
+            Some(Line::Reply {
+                id: Some(7),
+                answer: Err(Refusal {
+                    code: "range".into(),
+                    message: "axis 1 target is past its min or max".into(),
+                }),
+            })
+        );
+        assert_eq!(
+            parse("err long"),
+            Some(Line::Reply {
+                id: None,
+                answer: Err(Refusal {
+                    code: "long".into(),
+                    message: String::new(),
+                }),
+            })
+        );
+    }
+
+    #[test]
+    fn events_carry_the_id_of_what_started_them() {
+        assert_eq!(
+            parse("! idle #3 why=done 1=3200 2=-1600"),
+            Some(Line::Event {
+                name: "idle".into(),
+                id: Some(3),
+                words: words("why=done 1=3200 2=-1600"),
+            })
+        );
+        let Some(Line::Event { name, id, words }) = parse("! limit 1=1000000") else {
+            panic!("an event");
+        };
+        assert_eq!((name.as_str(), id), ("limit", None));
+        assert_eq!(by_axis(&words), BTreeMap::from([(1, 1_000_000)]));
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("\u{0}garbage"), None);
+    }
+
+    #[test]
+    fn info_says_whether_it_is_brick_moco() {
+        let info = Info::parse(&words(
+            "brick-moco proto=1 fw=1.0.0 board=teensy40 axes=8 rate=49800 line=120 name=-",
+        ))
+        .unwrap();
+        assert_eq!(info.proto, 1);
+        assert_eq!(info.board, "teensy40");
+        assert_eq!(info.axes, 8);
+        assert_eq!(info.name, None);
+        assert_eq!(Info::parse(&words("something proto=1 axes=8")), None);
+    }
+
+    #[test]
+    fn an_axis_config_is_read_by_its_keys() {
+        let config = AxisConfig::parse(&words(
+            "axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 \
+             speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan",
+        ))
+        .unwrap();
+        assert_eq!(config.axis, 1);
+        assert!(config.ready);
+        assert_eq!(config.speed, 4000);
+        assert!(!config.limited());
+        assert!((config.scale - 17.7778).abs() < 1e-9);
+        assert_eq!(config.unit.as_deref(), Some("deg"));
+        assert_eq!(config.name.as_deref(), Some("pan"));
+    }
+
+    #[test]
+    fn requests_name_axes_in_order() {
+        let values = BTreeMap::from([(2, -1600), (1, 3200)]);
+        assert_eq!(request(4, "move", &values), "#4 move 1=3200 2=-1600");
+        assert_eq!(request(5, "status", &BTreeMap::new()), "#5 status");
+    }
+}
