@@ -549,6 +549,7 @@ impl LightingTab {
             frames: [gap.from.frame, gap.to.frame],
             sides,
             values: [gap.from.look.intensity, gap.to.look.intensity],
+            suffix: "%",
             property: t!("lighting-intensity"),
             summary: &|t| look_summary(&gap.from.look.mix(&gap.to.look, t)),
             fade: gap.from.fade,

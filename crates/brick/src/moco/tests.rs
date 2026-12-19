@@ -49,7 +49,14 @@ fn a_new_key_moves_nothing_until_it_is_changed() {
     tab.timeline.playhead = 4;
     // Without keys or a camera, the middle of the range.
     assert_eq!(
-        tab.new_key(&axis, &moco, &cameras),
+        tab.new_key(
+            &axis,
+            &moco,
+            Movers {
+                cameras: &cameras,
+                rig: &Rig::default()
+            }
+        ),
         Change::Put {
             axis: 1,
             from: None,
@@ -64,7 +71,7 @@ fn a_new_key_moves_nothing_until_it_is_changed() {
     moco.set_key(1, key(1, 0.0));
     moco.set_key(1, key(11, 100.0));
     assert!(matches!(
-        tab.new_key(&axis, &moco, &cameras),
+        tab.new_key(&axis, &moco, Movers { cameras: &cameras, rig: &Rig::default() }),
         Change::Put { key, .. } if key.value == 40.0
     ));
 }
@@ -191,7 +198,7 @@ fn axes_are_added_once_and_removed_with_their_keys() {
     tab.apply(
         &mut project,
         shot,
-        vec![Change::AddAxis(AxisKind::Focus)],
+        vec![Change::AddAxis(Axis::new(AxisKind::Focus, "Focus".into()))],
         &mut errors,
     );
     assert_eq!(project.axes().len(), 1);
@@ -234,7 +241,18 @@ fn key_commands_step_between_keys_and_select_them() {
         planned: 24,
     };
     let mut run = |tab: &mut MocoTab, command| {
-        tab.run(command, span, &axes, &moco, &cameras, &mut changes);
+        let rig = Rig::default();
+        tab.run(
+            command,
+            span,
+            &axes,
+            &moco,
+            Movers {
+                cameras: &cameras,
+                rig: &rig,
+            },
+            &mut changes,
+        );
     };
     run(&mut tab, Command::MocoNextKey);
     assert_eq!((tab.key, tab.timeline.playhead), (Some(3), 2));
@@ -379,4 +397,201 @@ fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
     saved.set_key(axis, key(14, 90.0));
     assert_eq!(project.shot(shot).unwrap().moco(), &saved);
     assert_eq!(tab.history.undo.len(), 1);
+}
+
+/// The MOCO tab drawn pass by pass with a rig on a controller, clicked as
+/// the user does.
+struct Driver {
+    ctx: egui::Context,
+    cameras: Cameras,
+    rig: Rig,
+    tab: MocoTab,
+    project: Project,
+    remembered: Remembered,
+}
+
+impl Driver {
+    fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                crate::MIN_WINDOW_SIZE,
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut errors = Vec::new();
+        let mut output = self.ctx.run_ui(input, |ui| {
+            self.tab.ui(
+                ui,
+                &mut self.project,
+                &mut self.cameras,
+                &mut self.rig,
+                &mut Beside::new(
+                    &mut AnimationTab::default(),
+                    &mut 400,
+                    &mut NotesPanel::default(),
+                ),
+                &mut errors,
+                &mut self.remembered,
+            );
+        });
+        output.textures_delta.clear();
+        assert!(errors.is_empty(), "{errors:?}");
+        output
+    }
+
+    /// Draws passes until `done`, at most 15 seconds.
+    fn until(&mut self, what: &str, done: impl Fn(&Driver) -> bool) -> egui::FullOutput {
+        let started = std::time::Instant::now();
+        loop {
+            let output = self.pass(Vec::new());
+            if done(self) {
+                return output;
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(15),
+                "waited for {what}: {:?}",
+                self.rig.snapshot()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// Clicks the widget named `name`.
+    fn press(&mut self, name: &str) {
+        let output = self.pass(Vec::new());
+        let at = crate::ui_test::named(&self.ctx, &output, name)
+            .rect
+            .center();
+        for events in crate::ui_test::click(at) {
+            self.pass(events);
+        }
+        self.pass(Vec::new());
+    }
+
+    /// Where the controller has motor `number`.
+    fn at(&self, number: u8) -> Option<i64> {
+        self.rig.snapshot()?.positions.get(&number).copied()
+    }
+}
+
+/// The tab driving a Brick MOCO controller as the user does: a motor added
+/// from Add Axis, keyed, sent there with Move Rig Here, jogged while On is
+/// held, and called 0 (MC9, MC10). On the firmware's simulator, or on a
+/// real controller with [`a_real_controller_follows_the_tab`].
+fn drive_a_controller(controller: brick_moco::Controller) {
+    use crate::ui_test::{click, drawn, named};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        brick_project::FrameRate::default(),
+    )
+    .unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut d = Driver {
+        ctx: ctx.clone(),
+        cameras: no_camera(),
+        rig: Rig::with_controller(controller),
+        tab: MocoTab::default(),
+        project,
+        remembered: Remembered::default(),
+    };
+    let output = d.until("the controller", |d| {
+        d.rig
+            .controller()
+            .is_some_and(brick_moco::Controller::connected)
+    });
+    let snapshot = d.rig.snapshot().unwrap();
+    let info = snapshot.info.unwrap();
+    named(
+        &ctx,
+        &output,
+        &t!(
+            "moco-controller-connected",
+            board = info.name.unwrap_or(info.board)
+        ),
+    );
+    // Add Axis > Motor > Motor 2.
+    d.press(&t!("moco-add-axis"));
+    d.press(&t!("moco-axis-motor"));
+    let motor = match snapshot.axes[&2].name.as_deref() {
+        Some(name) => t!("moco-motor-item-named", number = 2, name = name),
+        None => t!("moco-motor-item", number = 2),
+    };
+    d.press(&motor);
+    let axis = d.project.axes()[0].clone();
+    assert_eq!(axis.motor.map(|m| m.axis), Some(2));
+    assert_eq!(d.tab.axis, Some(axis.id));
+    // Where it is now is 0, and keyed elsewhere on frame 1.
+    d.rig
+        .controller()
+        .unwrap()
+        .set_positions(std::collections::BTreeMap::from([(2, 0)]));
+    d.until("position 0", |d| d.at(2) == Some(0));
+    let mut errors = Vec::new();
+    d.tab.apply(
+        &mut d.project,
+        shot,
+        vec![Change::Put {
+            axis: axis.id,
+            from: None,
+            key: key(1, 600.0),
+        }],
+        &mut errors,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    d.press(&t!("moco-move-rig"));
+    d.until("the rig in position", |d| d.rig.settled(&d.cameras));
+    assert_eq!(d.at(2), Some(600));
+    // On, held, jogs it on; let go, it stops.
+    let output = d.pass(Vec::new());
+    let on = named(&ctx, &output, &t!("moco-jog-on")).rect.center();
+    let [hover, down, up] = click(on);
+    d.pass(hover);
+    d.pass(down);
+    let held = Instant::now();
+    while held.elapsed() < Duration::from_millis(400) {
+        d.pass(Vec::new());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    d.pass(up);
+    d.until("the jog to stop", |d| {
+        let s = d.rig.snapshot().unwrap();
+        s.motion == brick_moco::protocol::Motion::Idle && s.positions[&2] > 600
+    });
+    // Called 0 where it stopped.
+    d.press(&t!("moco-motor-zero"));
+    d.until("position 0 again", |d| d.at(2) == Some(0));
+    let output = d.pass(vec![egui::Event::PointerGone]);
+    assert!(
+        drawn(&ctx, &output)
+            .iter()
+            .all(|w| w.name != t!("moco-stop-rig")),
+        "Stop Rig shows only while it moves"
+    );
+    assert!(d.rig.errors().is_empty());
+}
+
+#[test]
+fn the_tab_drives_the_simulated_controller() {
+    if let Some(controller) = brick_moco::simulator::controller() {
+        drive_a_controller(controller);
+    }
+}
+
+/// A real controller, on the port `BRICK_MOCO_PORT` names. It moves motor
+/// 2, so run it with nothing wired to it, or a motor free to turn.
+#[test]
+#[ignore = "needs a controller on BRICK_MOCO_PORT"]
+fn a_real_controller_follows_the_tab() {
+    let port = std::env::var("BRICK_MOCO_PORT").expect("BRICK_MOCO_PORT");
+    drive_a_controller(brick_moco::Controller::open(&port));
 }

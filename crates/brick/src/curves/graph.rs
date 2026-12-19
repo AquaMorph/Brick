@@ -44,11 +44,11 @@ impl Graph {
             painter.hline(plot.x_range(), y, if i % 2 == 0 { line } else { faint });
             let value = egui::lerp(a.min(b)..=a.max(b), t);
             let text = if (a - b).abs() < 1.0 {
-                format!("{value:.2}%")
+                format!("{value:.2}{}", scale.suffix)
             } else if value.fract() != 0.0 {
-                format!("{value:.1}%")
+                format!("{value:.1}{}", scale.suffix)
             } else {
-                format!("{value:.0}%")
+                format!("{value:.0}{}", scale.suffix)
             };
             label(Pos2::new(plot.left() - 10.0, y), Align2::RIGHT_CENTER, text);
         }
@@ -253,6 +253,7 @@ mod tests {
                     fade,
                     property: t!("lighting-intensity"),
                     values: [65.0, 65.0],
+                    suffix: "%",
                     summary: &|t| format!("{t:.2}"),
                 };
                 let response = editor.panel(ui, segment, &mut timeline);

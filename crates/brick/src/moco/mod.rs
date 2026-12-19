@@ -1,9 +1,9 @@
 //! The MOCO tab: motion control. The rig's axes, which the user adds, each
 //! with a lane of keys on a timeline of the active shot, a small monitor of
 //! live view, moving the rig to a frame and previewing a move at the pace
-//! the rig can keep, and undo for changes to the keys (W11, MC1-MC8). For
-//! now an axis is the lens's focus where the camera sets it digitally
-//! (MC2).
+//! the rig can keep, and undo for changes to the keys (W11, MC1-MC10). An
+//! axis is the lens's focus where the camera sets it digitally (MC2), or a
+//! motor of a Brick MOCO controller (MC9, MC10).
 
 use std::ops::RangeInclusive;
 
@@ -19,8 +19,11 @@ use crate::lane_timeline::{
     self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
 };
 use crate::theme;
-use brick_project::{Axis, AxisKind, Fade, MocoKey, Project, ShotId, ShotKey, ShotMoco};
+use brick_project::{
+    Axis, AxisKind, Fade, MOTORS, MocoKey, Motor, Project, ShotId, ShotKey, ShotMoco,
+};
 
+mod controller;
 mod details;
 mod lane;
 mod preview;
@@ -28,6 +31,7 @@ mod rig;
 
 pub use rig::{Rig, Status as RigStatus};
 
+use controller::add_motor_menu;
 use lane::Drag;
 use preview::Preview;
 
@@ -41,14 +45,18 @@ const HEADER_WIDTH: f32 = 180.0;
 /// The frames a key can be put on.
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
-/// The MOCO tab's layout, saved with the application settings (P11, MC3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The MOCO tab's layout and the controller's port, saved with the
+/// application settings (P11, MC3, MC9).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remembered {
     /// The width of the details, within [`DETAILS_WIDTHS`].
     pub details_width: u16,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
     pub side: SidePanel,
+    /// The serial port of the Brick MOCO controller, or `None` for none
+    /// (MC9).
+    pub controller: Option<String>,
 }
 
 impl Default for Remembered {
@@ -56,22 +64,34 @@ impl Default for Remembered {
         Self {
             details_width: 320,
             side: SidePanel::None,
+            controller: None,
         }
     }
 }
 
-/// A position as the tab shows it: a focus such as `45%`.
-pub fn format_value(kind: AxisKind, value: f32) -> String {
-    match kind {
+/// A position as the tab shows it: a focus such as `45%`, or a motor's
+/// steps.
+pub fn format_value(axis: &Axis, value: f32) -> String {
+    match axis.kind {
         AxisKind::Focus => format!("{}%", value.round()),
+        AxisKind::Motor => t!("moco-steps", steps = (value.round() as i64).to_string()),
     }
 }
 
-/// The name an axis of `kind` is given when it is added.
+/// What an axis of `kind` is called.
 fn kind_name(kind: AxisKind) -> String {
     match kind {
         AxisKind::Focus => t!("moco-axis-focus"),
+        AxisKind::Motor => t!("moco-axis-motor"),
     }
+}
+
+/// What moves the rig: the camera, for its focus, and the controller, for
+/// its motors (MC2, MC9).
+#[derive(Clone, Copy)]
+struct Movers<'a> {
+    cameras: &'a Cameras,
+    rig: &'a Rig,
 }
 
 /// An axis's key, by the axis's id and the key's frame.
@@ -92,7 +112,7 @@ enum Change {
         axis: u32,
         frame: u32,
     },
-    AddAxis(AxisKind),
+    AddAxis(Axis),
     SetAxis(Axis),
     RemoveAxis(u32),
 }
@@ -166,6 +186,13 @@ pub struct MocoTab {
     removing: Option<u32>,
     /// An axis's name as it is typed, until typing ends.
     naming: Option<(u32, String)>,
+    /// The serial ports found while the Controller menu is open (MC9).
+    ports: Option<Vec<brick_moco::SerialPort>>,
+    /// The controller's port picked, or none, to be saved (MC9).
+    picked_port: Option<Option<String>>,
+    /// Whether a move that failed may be sent again, as the user asked
+    /// for one (MC9).
+    retry_rig: bool,
 }
 
 impl Default for MocoTab {
@@ -186,6 +213,9 @@ impl Default for MocoTab {
             move_rig: false,
             removing: None,
             naming: None,
+            ports: None,
+            picked_port: None,
+            retry_rig: false,
         }
     }
 }
@@ -354,7 +384,8 @@ impl MocoTab {
         };
         let mut changes = Vec::new();
         for command in commands {
-            self.run(command, span, &axes, &moco, cameras, &mut changes);
+            let movers = Movers { cameras, rig };
+            self.run(command, span, &axes, &moco, movers, &mut changes);
         }
         if self.preview.as_ref().is_some_and(Preview::taking) {
             self.timeline.playing = None;
@@ -368,7 +399,8 @@ impl MocoTab {
                     .inner_margin(egui::Margin::symmetric(14, 10)),
             )
             .show(ui, |ui| {
-                self.toolbar(ui, &axes, &moco, cameras, span, &mut changes);
+                let movers = Movers { cameras, rig };
+                self.toolbar(ui, &axes, &moco, movers, span, &mut changes);
             });
         egui::Panel::bottom("moco_transport")
             .resizable(false)
@@ -376,7 +408,8 @@ impl MocoTab {
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                self.transport_bar(ui, fps, span, &axes, &moco, cameras);
+                let movers = Movers { cameras, rig };
+                self.transport_bar(ui, fps, span, &axes, &moco, movers);
             });
         // The X-sheet at the right of the details, above the transport bar
         // as on the Animation tab, its frame numbers moving the playhead
@@ -418,7 +451,8 @@ impl MocoTab {
                         ui.label(dim(t!("moco-empty")).size(16.0));
                     });
                 } else {
-                    self.lanes(ui, &saved, &moco, &axes, cameras, fps, span, &mut changes);
+                    let movers = Movers { cameras, rig };
+                    self.lanes(ui, &saved, &moco, &axes, movers, fps, span, &mut changes);
                 }
             });
         self.confirm_removal(ui.ctx(), project, &mut changes);
@@ -426,8 +460,23 @@ impl MocoTab {
         // The rig goes to the playhead's frame when asked, and a preview
         // takes its next frame once the rig is in position there (MC5,
         // MC6).
+        if let Some(port) = self.picked_port.take() {
+            remembered.controller = port;
+        }
+        if std::mem::take(&mut self.retry_rig) {
+            rig.retry();
+        }
         if std::mem::take(&mut self.move_rig) {
+            rig.retry();
             rig.move_to(cameras, &axes, &moco, self.playhead_frame());
+        }
+        // A preview the rig cannot keep up with stops, saying why (MC9).
+        if let Some(preview) = &mut self.preview
+            && preview.taking()
+            && let Some(why) = rig.blocked()
+        {
+            preview.stop();
+            errors.push(why);
         }
         if let Some(preview) = &mut self.preview
             && preview.taking()
@@ -444,7 +493,13 @@ impl MocoTab {
                 self.timeline.play_from(from, end);
             }
         }
-        if rig.frame().is_some() && !rig.settled(cameras) {
+        // The controller's positions and connection show as they change.
+        if rig.frame().is_some() && !rig.settled(cameras)
+            || rig.snapshot().is_some_and(|s| {
+                s.link != brick_moco::Link::Connected
+                    || s.motion != brick_moco::protocol::Motion::Idle
+            })
+        {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -503,8 +558,12 @@ impl MocoTab {
                 frames: [from.frame, to.frame],
                 sides,
                 values: [from.value, to.value],
+                suffix: match axis.kind {
+                    AxisKind::Focus => "%",
+                    AxisKind::Motor => "",
+                },
                 property: kind_name(axis.kind),
-                summary: &|t| format_value(axis.kind, egui::lerp(from.value..=to.value, t)),
+                summary: &|t| format_value(axis, egui::lerp(from.value..=to.value, t)),
                 fade: from.fade,
                 locked: false,
             };
@@ -573,12 +632,12 @@ impl MocoTab {
     /// where it is now when the shot has no keys for it, or else in the
     /// middle of its range, so adding it moves nothing until it is changed
     /// (MC4).
-    fn new_key(&self, axis: &Axis, moco: &ShotMoco, cameras: &Cameras) -> Change {
+    fn new_key(&self, axis: &Axis, moco: &ShotMoco, movers: Movers<'_>) -> Change {
         let frame = self.playhead_frame();
         let value = moco
             .value(axis.id, frame)
-            .or_else(|| rig::current(axis.kind, cameras))
-            .unwrap_or_else(|| axis.kind.middle());
+            .or_else(|| movers.rig.current(axis, movers.cameras))
+            .unwrap_or_else(|| axis.middle());
         let fade = moco
             .key(axis.id, frame)
             .map_or(Fade::default(), |key| key.fade);
@@ -587,7 +646,7 @@ impl MocoTab {
             from: None,
             key: MocoKey {
                 frame,
-                value: axis.kind.clamp(value),
+                value: axis.clamp(value),
                 fade,
             },
         }
@@ -636,7 +695,7 @@ impl MocoTab {
                         self.key = None;
                     }
                 }
-                Change::AddAxis(kind) => match project.add_axis(Axis::new(kind, kind_name(kind))) {
+                Change::AddAxis(axis) => match project.add_axis(axis) {
                     Ok(axis) => {
                         self.axis = Some(axis);
                         self.key = None;
@@ -769,7 +828,7 @@ impl MocoTab {
         span: Span,
         axes: &[Axis],
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
         changes: &mut Vec<Change>,
     ) {
         let end = span.end();
@@ -789,7 +848,7 @@ impl MocoTab {
             Command::MocoNextKey => return self.go_to_key(axes, moco, true),
             Command::MocoAddKey => {
                 if let Some(axis) = self.target_axis(axes) {
-                    changes.push(self.new_key(axis, moco, cameras));
+                    changes.push(self.new_key(axis, moco, movers));
                 }
                 return;
             }
@@ -840,7 +899,7 @@ impl MocoTab {
         ui: &mut egui::Ui,
         axes: &[Axis],
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
         span: Span,
         changes: &mut Vec<Change>,
     ) {
@@ -851,17 +910,25 @@ impl MocoTab {
                 .on_hover_text(t!("moco-add-axis-hint"));
             egui::Popup::menu(&button).show(|ui| {
                 for kind in AxisKind::ALL {
-                    let taken = kind.single() && axes.iter().any(|axis| axis.kind == kind);
-                    let (name, hint) = match kind {
-                        AxisKind::Focus => (t!("moco-axis-focus"), t!("moco-axis-focus-hint")),
-                    };
-                    if ui
-                        .add_enabled(!taken, egui::Button::new(name))
-                        .on_hover_text(hint)
-                        .on_disabled_hover_text(t!("moco-axis-added"))
-                        .clicked()
-                    {
-                        changes.push(Change::AddAxis(kind));
+                    match kind {
+                        AxisKind::Focus => {
+                            let taken = axes.iter().any(|axis| axis.kind == kind);
+                            if ui
+                                .add_enabled(!taken, egui::Button::new(t!("moco-axis-focus")))
+                                .on_hover_text(t!("moco-axis-focus-hint"))
+                                .on_disabled_hover_text(t!("moco-axis-added"))
+                                .clicked()
+                            {
+                                changes.push(Change::AddAxis(Axis::new(kind, kind_name(kind))));
+                            }
+                        }
+                        AxisKind::Motor => {
+                            ui.menu_button(t!("moco-axis-motor"), |ui| {
+                                add_motor_menu(ui, axes, movers.rig, changes);
+                            })
+                            .response
+                            .on_hover_text(t!("moco-axis-motor-hint"));
+                        }
                     }
                 }
             });
@@ -881,7 +948,7 @@ impl MocoTab {
                 .clicked()
                 && let Some(axis) = target
             {
-                changes.push(self.new_key(axis, moco, cameras));
+                changes.push(self.new_key(axis, moco, movers));
             }
             let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("remove-key-hint"));
             if ui
@@ -896,6 +963,8 @@ impl MocoTab {
             {
                 changes.push(Change::Remove { axis, frame });
             }
+            ui.add_space(12.0);
+            self.controller_menu(ui, movers.rig);
             self.timeline.zoom_controls(ui, span.end());
         });
     }
@@ -911,10 +980,14 @@ impl MocoTab {
         span: Span,
         axes: &[Axis],
         moco: &ShotMoco,
-        cameras: &Cameras,
+        movers: Movers<'_>,
     ) {
         let playhead = self.timeline.playhead;
-        let reachable = cameras.is_connected() && !moco.is_empty();
+        // A preview needs live view; moving the rig, an axis it can move.
+        let movable = axes.iter().any(|axis| {
+            !moco.keys(axis.id).is_empty() && movers.rig.reachable(axis, movers.cameras)
+        });
+        let previewable = movable && movers.cameras.is_connected();
         lane_timeline::transport_bar(
             ui,
             self,
@@ -939,7 +1012,7 @@ impl MocoTab {
                     }
                 } else if ui
                     .add_enabled(
-                        reachable && span.end() > 0,
+                        previewable && span.end() > 0,
                         ToolButton::icon_text(Icon::Film, t!("moco-preview")),
                     )
                     .on_hover_text(t!("moco-preview-hint"))
@@ -953,11 +1026,12 @@ impl MocoTab {
                         tab.timeline.playhead
                     };
                     tab.timeline.playing = None;
+                    tab.retry_rig = true;
                     tab.preview = Some(Preview::start(from, end, moco, axes));
                 }
                 if ui
                     .add_enabled(
-                        reachable && !taking,
+                        movable && !taking,
                         ToolButton::icon_text(Icon::MocoRig, t!("moco-move-rig")),
                     )
                     .on_hover_text(t!("moco-move-rig-hint"))

@@ -24,6 +24,7 @@ brick-i18n = { path = "../brick-i18n" }
 brick-image = { path = "../brick-image" }
 # The lights on the set (LT3, LT4).
 brick-lighting = { path = "../brick-lighting" }
+brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }
 brick-script = { path = "../brick-script" }
@@ -64,6 +65,7 @@ required-features = ["screenshots"]
 workspace = true
 
 [dev-dependencies]
+brick-moco = { path = "../brick-moco", features = ["simulator"] }
 brick-project = { path = "../brick-project", features = ["test-support"] }
 tempfile = "3.27.0"
 

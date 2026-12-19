@@ -146,6 +146,16 @@ Put `#` and a number before a request, as in `#2 move 1=3200`, and its reply car
 
 Positions are in steps and start at 0 when the board starts. There is no homing yet, so line the rig up, then tell the firmware where it is with `pos`.
 
+## Using It With Brick
+
+On Brick's MOCO tab, pick the board's serial port with **Controller** in the toolbar. Then **Add Axis > Motor** adds each motor you key, by its number here. Its details jog it (**Back** and **On**), set where it is as 0 once the rig is lined up (**Call This 0**), and show where it is. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send the motors where the keys put them, and wait for them to get there.
+
+To check that a board answers, with nothing wired to axis 1 or with its motor free to turn, run from the repository root:
+
+```sh
+BRICK_MOCO_PORT=/dev/cu.usbmodem1234 cargo test -p brick-moco real -- --ignored
+```
+
 ## Setting Up Axes
 
 Each axis's settings are read with `config 1` and changed by adding `key=value` words, all in one request or several. On a Teensy, for example:
