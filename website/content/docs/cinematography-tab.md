@@ -87,7 +87,7 @@ Below them, the share of the picture with crushed shadows and blown highlights i
 
 ## Test shots
 
-**Capture Test Shot**, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
+**Capture Test Shot**, at the bottom of the camera controls, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
 
 Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use these settings** makes them the shot's settings and sets the camera to them.
 
