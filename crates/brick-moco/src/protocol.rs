@@ -162,6 +162,9 @@ pub struct AxisConfig {
     pub scale: f64,
     pub unit: Option<String>,
     pub name: Option<String>,
+    /// Every setting as the controller gave it, in its order, `ready` and
+    /// `axis` left out, for editing and keeping them (MC11).
+    pub fields: Vec<(String, String)>,
 }
 
 impl AxisConfig {
@@ -181,6 +184,10 @@ impl AxisConfig {
                 .unwrap_or(1.0),
             unit: text(words, "unit"),
             name: text(words, "name"),
+            fields: fields(words)
+                .into_iter()
+                .filter(|(key, _)| key != "axis" && key != "ready")
+                .collect(),
         })
     }
 
@@ -189,6 +196,77 @@ impl AxisConfig {
     pub fn limited(&self) -> bool {
         self.min > *POSITIONS.start() || self.max < *POSITIONS.end()
     }
+}
+
+/// Every `key=value` field of `words`, in order.
+pub fn fields(words: &[String]) -> Vec<(String, String)> {
+    words
+        .iter()
+        .filter_map(|word| {
+            let (key, value) = word.split_once('=')?;
+            Some((key.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+/// The controller's own settings, from `config` (MF11).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ControllerConfig {
+    /// Its name, which tells it apart from the others (MC9).
+    pub name: Option<String>,
+    /// Every setting as it gave them, `name` and `jog`.
+    pub fields: Vec<(String, String)>,
+}
+
+impl ControllerConfig {
+    pub fn parse(words: &[String]) -> ControllerConfig {
+        ControllerConfig {
+            name: text(words, "name"),
+            fields: fields(words),
+        }
+    }
+}
+
+/// Whether `name` is one a controller takes: up to 15 letters, digits,
+/// `.`, `_`, or `-`, and not `-` alone, which is none (MF11).
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "-"
+        && name.len() <= 15
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The `config` requests that set `values` of the controller, or of
+/// `axis`, each short enough to be taken (MF3): `driver` alone first, as
+/// the driver's own settings follow it (MF11).
+pub fn config_requests(axis: Option<u8>, values: &[(String, String)]) -> Vec<String> {
+    let head = match axis {
+        Some(axis) => format!("config {axis}"),
+        None => "config".to_owned(),
+    };
+    let mut requests = Vec::new();
+    if let Some((_, driver)) = values.iter().find(|(key, _)| key == "driver") {
+        requests.push(format!("{head} driver={driver}"));
+    }
+    let mut line = head.clone();
+    let mut words = 0;
+    for (key, value) in values.iter().filter(|(key, _)| key != "driver") {
+        let word = format!(" {key}={value}");
+        // Room for the id, `#` and ten digits, within 120 characters, and
+        // the axis among the 16 words.
+        if words > 0 && (line.len() + word.len() > 100 || words >= 12) {
+            requests.push(std::mem::replace(&mut line, head.clone()));
+            words = 0;
+        }
+        line.push_str(&word);
+        words += 1;
+    }
+    if words > 0 {
+        requests.push(line);
+    }
+    requests
 }
 
 /// What the controller is doing (MF5).
@@ -314,6 +392,49 @@ mod tests {
         assert!((config.scale - 17.7778).abs() < 1e-9);
         assert_eq!(config.unit.as_deref(), Some("deg"));
         assert_eq!(config.name.as_deref(), Some("pan"));
+    }
+
+    #[test]
+    fn settings_go_in_requests_short_enough_with_the_driver_first() {
+        let values: Vec<(String, String)> = [
+            ("speed", "6000"),
+            ("accel", "12000"),
+            ("min", "-1000000000"),
+            ("max", "1000000000"),
+            ("scale", "17.7778"),
+            ("unit", "deg"),
+            ("name", "pan"),
+            ("driver", "stepdir"),
+            ("step", "22"),
+            ("dir", "23"),
+            ("en", "-"),
+            ("steplow", "0"),
+            ("reverse", "1"),
+            ("enhigh", "0"),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        let requests = config_requests(Some(2), &values);
+        assert_eq!(requests[0], "config 2 driver=stepdir");
+        assert!(requests.len() >= 3, "{requests:?}");
+        for request in &requests {
+            assert!(request.len() <= 100, "{request}");
+            assert!(request.starts_with("config 2 "), "{request}");
+        }
+        let all = requests.join(" ");
+        for (key, value) in &values {
+            assert!(all.contains(&format!("{key}={value}")), "{key}");
+        }
+        assert_eq!(
+            config_requests(None, &[("name".into(), "slider".into())]),
+            ["config name=slider"]
+        );
+        assert!(config_requests(Some(1), &[]).is_empty());
+        assert!(valid_name("slider-2.b_"));
+        assert!(!valid_name("-"));
+        assert!(!valid_name("two words"));
+        assert!(!valid_name("abcdefghijklmnop"));
     }
 
     #[test]

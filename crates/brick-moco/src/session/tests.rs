@@ -218,5 +218,81 @@ fn a_real_controller_moves_and_jogs() {
     let id = controller.move_to(BTreeMap::from([(1, start)]));
     assert!(matches!(ended(&controller, id), MoveState::Done(_)));
     assert_eq!(controller.snapshot().positions[&1], start);
-    assert!(controller.errors().is_empty());
+    let errors = controller.errors();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn a_port_looked_through_with_no_controller_is_let_go() {
+    let controller = Controller::begin("scripted", true, || {
+        Ok(Box::new(Scripted {
+            answer: |line| Some(format!("err {} unknown no command", id(line))),
+            queued: Vec::new(),
+        }) as Box<dyn Transport>)
+    });
+    until(&controller, "it to be let go", |c| {
+        c.snapshot().link == Link::Absent
+    });
+    assert!(controller.errors().is_empty(), "nothing is said of it");
+}
+
+/// A port held a moment longer, as by a controller just let go of, is
+/// tried again rather than passed over.
+#[test]
+fn a_port_busy_for_a_moment_is_looked_through_again() {
+    let mut tries = 0;
+    let controller = Controller::begin("scripted", true, move || {
+        tries += 1;
+        if tries < 4 {
+            return Err("Device or resource busy".into());
+        }
+        Ok(Box::new(Scripted {
+            // Says it is a controller of a newer protocol, so it is found
+            // and refused rather than let go.
+            answer: |line| {
+                line.ends_with(" info").then(|| {
+                    format!(
+                        "ok {} brick-moco proto=9 fw=9.0.0 board=uno axes=4 rate=9800",
+                        id(line)
+                    )
+                })
+            },
+            queued: Vec::new(),
+        }) as Box<dyn Transport>)
+    });
+    until(&controller, "it to be found", |c| {
+        matches!(c.snapshot().link, Link::Failed(_))
+    });
+}
+
+#[test]
+fn settings_change_in_turn_and_are_read_again() {
+    let Some(mut controller) = simulated() else {
+        return;
+    };
+    let id = controller.setup(vec![
+        "config name=slider".into(),
+        "config 2 speed=6000 accel=12000 unit=mm".into(),
+    ]);
+    until(&controller, "the change", |c| {
+        c.setup_state(id) != Some(SetupState::Running)
+    });
+    assert_eq!(controller.setup_state(id), Some(SetupState::Done));
+    let snapshot = controller.snapshot();
+    assert_eq!(controller.name().as_deref(), Some("slider"));
+    assert_eq!(snapshot.axes[&2].speed, 6000);
+    assert_eq!(snapshot.axes[&2].unit.as_deref(), Some("mm"));
+    // One refused stops the rest, and says why.
+    let id = controller.setup(vec![
+        "config 3 speed=999999999".into(),
+        "config 3 name=never".into(),
+    ]);
+    until(&controller, "the refusal", |c| {
+        c.setup_state(id) != Some(SetupState::Running)
+    });
+    let Some(SetupState::Failed(why)) = controller.setup_state(id) else {
+        panic!("refused: {:?}", controller.setup_state(id));
+    };
+    assert!(why.contains("(arg)"), "{why}");
+    assert_eq!(controller.snapshot().axes[&3].name, None);
 }
