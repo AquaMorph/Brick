@@ -1,5 +1,6 @@
 use super::*;
 use crate::animation::{AnimationTab, Beside};
+use crate::notes_panel::NotesPanel;
 
 /// A timeline with the playhead on `playhead`.
 fn at(playhead: usize) -> LaneTimeline {
@@ -229,7 +230,11 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
                 ui,
                 project,
                 &mut media,
-                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
+                &mut Beside::new(
+                    &mut AnimationTab::default(),
+                    &mut 400,
+                    &mut NotesPanel::default(),
+                ),
                 &mut errors,
                 &mut Remembered::default(),
             );
@@ -330,7 +335,11 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
                     ui,
                     project,
                     media,
-                    &mut Beside::new(&mut AnimationTab::default(), &mut 400),
+                    &mut Beside::new(
+                        &mut AnimationTab::default(),
+                        &mut 400,
+                        &mut NotesPanel::default(),
+                    ),
                     &mut errors,
                     &mut Remembered::default(),
                 );

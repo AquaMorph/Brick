@@ -452,3 +452,201 @@ fn a_camera_mounted_upside_down_turns_the_shot() {
         upside_down
     );
 }
+
+/// Types `text` in the `index`th notes field of the notes panel, from the
+/// top: the scene's, the shot's, then the take's (DT16).
+fn type_in_notes(t: &mut TestApp, index: usize, text: &str) {
+    // The panel has slid in.
+    for _ in 0..4 {
+        thread::sleep(Duration::from_millis(100));
+        t.step(vec![]);
+    }
+    let mut fields: Vec<_> = t
+        .inputs
+        .iter()
+        .filter(|(role, _)| *role == Role::MultilineTextInput)
+        .map(|(_, at)| *at)
+        .collect();
+    assert_eq!(
+        fields.len(),
+        3,
+        "expected three notes fields: {:?}",
+        t.inputs
+    );
+    fields.sort_by(|a, b| a.y.total_cmp(&b.y));
+    t.click_at(fields[index]);
+    assert!(t.app.ctx.text_edit_focused());
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text(text.into())]);
+}
+
+#[test]
+fn notes_written_beside_a_tab_are_kept_by_the_direct_tab() {
+    let mut t = TestApp::new();
+    // The Direct tab has the take's notes loaded before they change.
+    t.tab(Tab::Direct);
+    for tab in [
+        Tab::Audio,
+        Tab::Lighting,
+        Tab::Cinematography,
+        Tab::Moco,
+        Tab::Animation,
+    ] {
+        t.tab(tab);
+        assert!(
+            !t.inputs
+                .iter()
+                .any(|(role, _)| *role == Role::MultilineTextInput)
+        );
+        t.click(&t!("notes-show"));
+        t.step(vec![]);
+        assert!(t.visible(&t!("notes-hide")));
+    }
+    t.tab(Tab::Animation);
+    type_in_notes(&mut t, 0, "Golden hour");
+    type_in_notes(&mut t, 1, "Track in slowly");
+    type_in_notes(&mut t, 2, "The cape snagged");
+    // Written as the take's field lost its focus to the tab switch.
+    t.tab(Tab::Direct);
+    t.ok();
+    assert_eq!(
+        t.project().take(t.take).unwrap().notes(),
+        "The cape snagged"
+    );
+    // Closing writes what the Direct tab holds, which must be the new notes.
+    t.reopen();
+    let take = t.take;
+    assert_eq!(
+        t.project().scene(take.scene).unwrap().notes(),
+        "Golden hour"
+    );
+    assert_eq!(
+        t.project().shot(take.shot_id()).unwrap().notes(),
+        "Track in slowly"
+    );
+    assert_eq!(t.project().take(take).unwrap().notes(), "The cape snagged");
+}
+
+#[test]
+fn notes_written_on_the_direct_tab_show_beside_another_tab() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Direct);
+    t.row("1.1   Wide");
+    t.type_in(Role::MultilineTextInput, "Hold for four frames".into());
+    t.tab(Tab::Lighting);
+    t.ok();
+    let shot = t.take.shot_id();
+    assert_eq!(
+        t.project().shot(shot).unwrap().notes(),
+        "Hold for four frames"
+    );
+    t.click(&t!("notes-show"));
+    type_in_notes(&mut t, 1, "Hold for six frames");
+    t.click(&t!("notes-hide"));
+    t.step(vec![]);
+    t.ok();
+    assert_eq!(
+        t.project().shot(shot).unwrap().notes(),
+        "Hold for six frames"
+    );
+    // The Direct tab shows the shot's notes as changed.
+    t.tab(Tab::Direct);
+    t.reopen();
+    assert_eq!(
+        t.project().shot(shot).unwrap().notes(),
+        "Hold for six frames"
+    );
+}
+
+#[test]
+fn notes_take_the_place_of_the_other_panels() {
+    let mut t = TestApp::new();
+    // On the Animation tab, beside the viewer.
+    t.press(Key::X);
+    assert_eq!(t.app.settings.animation().sidebar(), Sidebar::XSheet);
+    t.click(&t!("notes-show"));
+    assert_eq!(t.app.settings.animation().sidebar(), Sidebar::Notes);
+    assert!(!t.app.settings.animation().xsheet_shown);
+    t.press(Key::D);
+    assert_eq!(t.app.settings.animation().sidebar(), Sidebar::Drawing);
+    t.press(Key::N);
+    assert_eq!(t.app.settings.animation().sidebar(), Sidebar::Notes);
+    t.press(Key::N);
+    assert_eq!(t.app.settings.animation().sidebar(), Sidebar::None);
+
+    // Beside the Audio tab's details, in the X-sheet's place.
+    t.tab(Tab::Audio);
+    t.click(&t!("xsheet-show"));
+    assert_eq!(t.app.settings.audio().side, SidePanel::XSheet);
+    t.click(&t!("notes-show"));
+    assert_eq!(t.app.settings.audio().side, SidePanel::Notes);
+    t.press(Key::X);
+    assert_eq!(t.app.settings.audio().side, SidePanel::XSheet);
+    t.press(Key::N);
+    assert_eq!(t.app.settings.audio().side, SidePanel::Notes);
+
+    // The Cinematography tab has only the notes there.
+    t.tab(Tab::Cinematography);
+    assert!(!t.visible(&t!("xsheet-show")));
+    t.press(Key::N);
+    assert!(t.app.settings.cinematography().notes_shown);
+    t.step(vec![]);
+    assert!(t.visible(&t!("notes-hide")));
+    t.ok();
+}
+
+#[test]
+fn the_lines_between_the_notes_are_dragged_and_remembered() {
+    let mut t = TestApp::new();
+    t.press(Key::N);
+    // The panel has slid in.
+    for _ in 0..4 {
+        thread::sleep(Duration::from_millis(100));
+        t.step(vec![]);
+    }
+    let fields = |t: &TestApp| {
+        let mut fields: Vec<_> = t
+            .inputs
+            .iter()
+            .filter(|(role, _)| *role == Role::MultilineTextInput)
+            .map(|(_, at)| at.y)
+            .collect();
+        fields.sort_by(f32::total_cmp);
+        fields
+    };
+    let before = fields(&t);
+    assert_eq!(
+        t.app.settings.notes_split(),
+        crate::notes_panel::DEFAULT_SPLIT
+    );
+    // The line between the shot's and the take's notes, under the shot's
+    // field, dragged up by 100 points. The fields are as tall as each
+    // other, so the room between their middles is a field, a line, and a
+    // title.
+    use crate::notes_panel::{DIVIDER_HEIGHT, TITLE_HEIGHT};
+    let field = before[2] - before[1] - DIVIDER_HEIGHT - TITLE_HEIGHT;
+    let x = t.inputs[0].1.x;
+    let from = egui::pos2(x, before[1] + field / 2.0 + DIVIDER_HEIGHT / 2.0);
+    let to = from - egui::vec2(0.0, 100.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    t.step(vec![Event::PointerMoved(from)]);
+    t.step(vec![button(from, true)]);
+    for step in 1..=5 {
+        t.step(vec![Event::PointerMoved(from.lerp(to, step as f32 / 5.0))]);
+    }
+    t.step(vec![button(to, false)]);
+    t.step(vec![Event::PointerGone]);
+    t.ok();
+    let split = t.app.settings.notes_split();
+    assert!(split[1] < crate::notes_panel::DEFAULT_SPLIT[1], "{split:?}");
+    assert!((split[0] - crate::notes_panel::DEFAULT_SPLIT[0]).abs() < 1e-6);
+    // The shot's field is shorter and the take's taller, so its middle
+    // moved up.
+    let after = fields(&t);
+    assert!(after[2] < before[2] - 40.0, "{before:?} {after:?}");
+}

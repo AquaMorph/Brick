@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
-use crate::animation::{BAR_MARGIN, Beside, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
 use crate::camera::Cameras;
 use crate::controls::{Icon, ToolButton};
 use crate::curves::{self, Side, shown_side};
@@ -46,15 +46,16 @@ const FRAMES: RangeInclusive<u32> = 1..=99_999;
 pub struct Remembered {
     /// The width of the details, within [`DETAILS_WIDTHS`].
     pub details_width: u16,
-    /// Whether the X-sheet is shown beside the details (AT48).
-    pub xsheet_shown: bool,
+    /// What the panel beside the details shows: the X-sheet (AT48) or
+    /// the notes (DT16).
+    pub side: SidePanel,
 }
 
 impl Default for Remembered {
     fn default() -> Self {
         Self {
             details_width: 320,
-            xsheet_shown: false,
+            side: SidePanel::None,
         }
     }
 }
@@ -310,7 +311,11 @@ impl MocoTab {
                 false
             }
             Command::MocoXSheet => {
-                remembered.xsheet_shown = !remembered.xsheet_shown;
+                remembered.side.toggle(SidePanel::XSheet);
+                false
+            }
+            Command::MocoNotes => {
+                remembered.side.toggle(SidePanel::Notes);
                 false
             }
             _ => true,
@@ -377,7 +382,7 @@ impl MocoTab {
         // as on the Animation tab, its frame numbers moving the playhead
         // (AT48).
         let playhead = self.timeline.playhead;
-        let shown = &mut remembered.xsheet_shown;
+        let shown = &mut remembered.side;
         if let Some(row) = xsheet.show(ui, "moco_xsheet", project, playhead, shown, errors) {
             self.timeline.go_to(row);
         }

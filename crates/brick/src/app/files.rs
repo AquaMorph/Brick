@@ -229,10 +229,12 @@ impl BrickApp {
         self.finish_capture();
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
+            self.notes.commit(project, &mut self.errors);
         }
         self.summarize_project();
         self.project = None;
         self.direct = DirectTab::default();
+        self.notes.forget();
         self.audio = AudioTab::default();
         self.lighting = LightingTab::default();
         self.lights.forget();
@@ -257,6 +259,7 @@ impl BrickApp {
         };
         let errors = self.errors.len();
         self.direct.commit_edits(project, &mut self.errors);
+        self.notes.commit(project, &mut self.errors);
         if self.errors.len() == errors {
             self.copy = Some(CopyJob {
                 dest,

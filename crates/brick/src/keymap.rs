@@ -120,6 +120,8 @@ pub enum Command {
     AudioDeselect,
     /// Show or hide the X-sheet beside the Audio tab's details (AT48).
     AudioXSheet,
+    /// Show or hide the notes beside the Audio tab's details (DT16).
+    AudioNotes,
     /// Play or stop the lighting on the Lighting tab (LT9).
     PlayLighting,
     /// Move the Lighting tab's playhead to the first frame, a frame back, a
@@ -147,6 +149,8 @@ pub enum Command {
     LightingNextKey,
     /// Show or hide the X-sheet beside the Lighting tab's details (AT48).
     LightingXSheet,
+    /// Show or hide the notes beside the Lighting tab's details (DT16).
+    LightingNotes,
     /// Play or stop the keys on the MOCO tab (MC6).
     PlayMoco,
     /// Move the MOCO tab's playhead to the first frame, a frame back, a
@@ -168,8 +172,13 @@ pub enum Command {
     MocoNextKey,
     /// Show or hide the X-sheet beside the MOCO tab's details (AT48).
     MocoXSheet,
+    /// Show or hide the notes beside the MOCO tab's details (DT16).
+    MocoNotes,
     /// Capture a test shot on the Cinematography tab (CT15).
     CaptureTestShot,
+    /// Show or hide the notes beside the Cinematography tab's viewer
+    /// (DT16).
+    CinematographyNotes,
     Capture,
     /// Capture this many frames one after another, 2 to 10, as the Capture
     /// menu does (F40, AT45).
@@ -200,6 +209,8 @@ pub enum Command {
     Reference,
     /// Show or hide the drawing panel (AT28).
     Drawing,
+    /// Show or hide the notes beside the viewer (DT16).
+    Notes,
     /// Mute or unmute the audio of playback (AU8).
     Mute,
     Undo,
@@ -216,7 +227,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 91] = [
+    pub const ALL: [Command; 96] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -242,6 +253,7 @@ impl Command {
         Command::AudioLater,
         Command::AudioDeselect,
         Command::AudioXSheet,
+        Command::AudioNotes,
         Command::PlayLighting,
         Command::LightingFirst,
         Command::LightingPrevious,
@@ -258,6 +270,7 @@ impl Command {
         Command::LightingPreviousKey,
         Command::LightingNextKey,
         Command::LightingXSheet,
+        Command::LightingNotes,
         Command::PlayMoco,
         Command::MocoFirst,
         Command::MocoPrevious,
@@ -271,7 +284,9 @@ impl Command {
         Command::MocoPreviousKey,
         Command::MocoNextKey,
         Command::MocoXSheet,
+        Command::MocoNotes,
         Command::CaptureTestShot,
+        Command::CinematographyNotes,
         Command::Capture,
         Command::CaptureFrames(2),
         Command::CaptureFrames(3),
@@ -300,6 +315,7 @@ impl Command {
         Command::XSheet,
         Command::Reference,
         Command::Drawing,
+        Command::Notes,
         Command::Mute,
         Command::Undo,
         Command::Redo,
@@ -330,7 +346,8 @@ impl Command {
             | Command::AudioEarlier
             | Command::AudioLater
             | Command::AudioDeselect
-            | Command::AudioXSheet => Group::Audio,
+            | Command::AudioXSheet
+            | Command::AudioNotes => Group::Audio,
             Command::PlayLighting
             | Command::LightingFirst
             | Command::LightingPrevious
@@ -346,7 +363,8 @@ impl Command {
             | Command::LightingSelectAll
             | Command::LightingPreviousKey
             | Command::LightingNextKey
-            | Command::LightingXSheet => Group::Lighting,
+            | Command::LightingXSheet
+            | Command::LightingNotes => Group::Lighting,
             Command::PlayMoco
             | Command::MocoFirst
             | Command::MocoPrevious
@@ -359,8 +377,9 @@ impl Command {
             | Command::MocoDeselect
             | Command::MocoPreviousKey
             | Command::MocoNextKey
-            | Command::MocoXSheet => Group::Moco,
-            Command::CaptureTestShot => Group::Cinematography,
+            | Command::MocoXSheet
+            | Command::MocoNotes => Group::Moco,
+            Command::CaptureTestShot | Command::CinematographyNotes => Group::Cinematography,
             Command::ExportPlay
             | Command::ExportFirst
             | Command::ExportPrevious
@@ -443,6 +462,11 @@ impl Command {
             | Command::MocoXSheet => t!("shortcut-xsheet"),
             Command::Reference => t!("shortcut-reference"),
             Command::Drawing => t!("shortcut-drawing"),
+            Command::Notes
+            | Command::AudioNotes
+            | Command::LightingNotes
+            | Command::CinematographyNotes
+            | Command::MocoNotes => t!("shortcut-notes"),
             Command::Mute => t!("shortcut-mute"),
             Command::Undo => t!("shortcut-undo"),
             Command::Redo => t!("shortcut-redo"),
@@ -483,6 +507,7 @@ impl Command {
             Command::AudioLater => "audio-later",
             Command::AudioDeselect => "audio-deselect",
             Command::AudioXSheet => "audio-xsheet",
+            Command::AudioNotes => "audio-notes",
             Command::PlayLighting => "play-lighting",
             Command::LightingFirst => "lighting-first-frame",
             Command::LightingPrevious => "lighting-previous-frame",
@@ -499,6 +524,7 @@ impl Command {
             Command::LightingPreviousKey => "lighting-previous-key",
             Command::LightingNextKey => "lighting-next-key",
             Command::LightingXSheet => "lighting-xsheet",
+            Command::LightingNotes => "lighting-notes",
             Command::PlayMoco => "play-moco",
             Command::MocoFirst => "moco-first-frame",
             Command::MocoPrevious => "moco-previous-frame",
@@ -512,7 +538,9 @@ impl Command {
             Command::MocoPreviousKey => "moco-previous-key",
             Command::MocoNextKey => "moco-next-key",
             Command::MocoXSheet => "moco-xsheet",
+            Command::MocoNotes => "moco-notes",
             Command::CaptureTestShot => "capture-test-shot",
+            Command::CinematographyNotes => "cinematography-notes",
             Command::Capture => "capture",
             Command::CaptureFrames(count) => match count {
                 2 => "capture-2-frames",
@@ -543,6 +571,7 @@ impl Command {
             Command::XSheet => "xsheet",
             Command::Reference => "reference",
             Command::Drawing => "drawing",
+            Command::Notes => "notes",
             Command::Mute => "mute",
             Command::Undo => "undo",
             Command::Redo => "redo",
@@ -689,6 +718,11 @@ impl Command {
             | Command::MocoXSheet => vec![key(Key::X)],
             Command::Reference => vec![key(Key::V)],
             Command::Drawing => vec![key(Key::D)],
+            Command::Notes
+            | Command::AudioNotes
+            | Command::LightingNotes
+            | Command::CinematographyNotes
+            | Command::MocoNotes => vec![key(Key::N)],
             Command::Mute => vec![key(Key::M)],
             Command::Undo | Command::AudioUndo | Command::LightingUndo | Command::MocoUndo => {
                 vec![command(Key::Z)]
