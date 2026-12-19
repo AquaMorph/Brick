@@ -548,7 +548,26 @@ export function startApp() {
     if (entries.some((e) => e.isIntersecting)) {
       update();
       visible.disconnect();
+      warmOtherTabs(app);
     }
   });
   visible.observe(app);
+}
+
+/**
+ * Fetches the pictures of the tabs not shown yet, once the page has
+ * loaded and the browser is idle, so a tab picked later shows at once
+ * rather than blank while its pictures load. Their frames for playing are
+ * still only decoded when their tab is shown.
+ */
+function warmOtherTabs(app) {
+  const idle = window.requestIdleCallback || ((run) => setTimeout(run, 200));
+  const warm = () =>
+    idle(() =>
+      app.querySelectorAll('img[loading="lazy"]').forEach((image) => {
+        image.loading = "eager";
+      }),
+    );
+  if (document.readyState === "complete") warm();
+  else window.addEventListener("load", warm, { once: true });
 }
