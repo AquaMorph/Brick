@@ -1,4 +1,5 @@
 use super::*;
+use crate::animation::{AnimationTab, Beside};
 
 /// A timeline with the playhead on `playhead`.
 fn at(playhead: usize) -> LaneTimeline {
@@ -92,6 +93,7 @@ fn key_changes_are_undone_and_redone_in_turn() {
                 project,
                 &mut cameras,
                 &HomeAssistantSettings::default(),
+                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
                 &mut errors,
                 &mut remembered,
             );
@@ -444,6 +446,7 @@ fn the_follow_button_turns_following_on_and_off() {
                 &mut project,
                 &mut cameras,
                 &HomeAssistantSettings::default(),
+                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
                 &mut errors,
                 remembered,
             );
@@ -742,6 +745,7 @@ fn the_timeline_editor_applies_a_preset_to_mixed_keys_in_one_edit() {
                 project,
                 &mut cameras,
                 &HomeAssistantSettings::default(),
+                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
                 &mut errors,
                 &mut remembered,
             );

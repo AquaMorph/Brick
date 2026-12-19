@@ -16,6 +16,7 @@ use crate::keymap::{self, Command, Group};
 use crate::media::{Cue, ShotMedia};
 use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
 
+mod beside;
 mod drawing;
 mod edit;
 mod frame_cache;
@@ -31,6 +32,7 @@ mod viewer;
 mod waveform;
 mod xsheet;
 
+pub use beside::Beside;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use rig::RigMove;
@@ -274,6 +276,11 @@ pub struct AnimationTab {
     xsheet_copied: Option<(String, Block)>,
     /// Clipboard commands for the X-sheet (AT40).
     xsheet_clips: Vec<Clip>,
+    /// Whether the X-sheet's selected cells are to be cleared, from another
+    /// tab's shortcut (AT48).
+    xsheet_clear: bool,
+    /// The X-sheet as another tab shows it beside its details (AT48).
+    beside: beside::Host,
     /// What the panel at the right of the viewer showed last, kept in it
     /// while it slides away.
     sidebar_drawn: Sidebar,
@@ -337,6 +344,8 @@ impl Default for AnimationTab {
             xsheet_before: None,
             xsheet_copied: None,
             xsheet_clips: Vec::new(),
+            xsheet_clear: false,
+            beside: beside::Host::default(),
             sidebar_drawn: Sidebar::XSheet,
             sidebar_switched: f64::NEG_INFINITY,
             sidebar_from: Sidebar::XSheet,
@@ -430,6 +439,22 @@ fn slid<R>(ui: &mut egui::Ui, dx: f32, add_contents: impl FnOnce(&mut egui::Ui) 
     inner
 }
 
+/// Takes the clipboard commands out of `input`, for the X-sheet (AT40).
+fn take_clips(input: &mut egui::InputState) -> Vec<Clip> {
+    let mut clips = Vec::new();
+    input.events.retain(|event| {
+        let clip = match event {
+            egui::Event::Copy => Clip::Copy,
+            egui::Event::Cut => Clip::Cut,
+            egui::Event::Paste(text) => Clip::Paste(text.clone()),
+            _ => return true,
+        };
+        clips.push(clip);
+        false
+    });
+    clips
+}
+
 /// Identifies a take by its shot's key and its take number, which stay the
 /// same while shots are renamed or reordered.
 fn take_key(project: &Project, take: TakeId) -> Option<(ShotKey, u32)> {
@@ -467,18 +492,7 @@ impl AnimationTab {
         let (found, clips) = ctx.input_mut(|input| {
             let found = keymap.consume(input, |command, _| command.group() == Group::Animation);
             // The clipboard's, for the X-sheet (AT40).
-            let mut clips = Vec::new();
-            input.events.retain(|event| {
-                let clip = match event {
-                    egui::Event::Copy => Clip::Copy,
-                    egui::Event::Cut => Clip::Cut,
-                    egui::Event::Paste(text) => Clip::Paste(text.clone()),
-                    _ => return true,
-                };
-                clips.push(clip);
-                false
-            });
-            (found, clips)
+            (found, take_clips(input))
         });
         self.xsheet_clips.extend(clips);
         let now = ctx.input(|input| input.time);
@@ -523,18 +537,32 @@ impl AnimationTab {
     }
 
     /// Stops playback, and a capture counting down, for example when
-    /// another tab is shown (F9, F26).
+    /// another tab is shown (F9, F26), and lets go of the X-sheet's cell
+    /// being edited.
     pub fn stop(&mut self) {
+        self.stop_playing();
+        self.stop_xsheet();
+    }
+
+    /// Stops playback and a capture counting down, leaving the X-sheet as
+    /// it is, for another tab that shows it (F9, F26, AT48).
+    pub fn stop_playing(&mut self) {
         self.halt();
         self.commands.clear();
-        self.xsheet_clips.clear();
         self.remove_tap = None;
         self.countdown = None;
         self.series = None;
         self.start_series = None;
         self.capture_press = None;
-        self.stop_editing_xsheet();
         self.drawing.cancel();
+    }
+
+    /// Lets go of the X-sheet's cell being edited, keeping what is typed
+    /// in it, and of the clipboard commands waiting for it.
+    pub fn stop_xsheet(&mut self) {
+        self.xsheet_clips.clear();
+        self.xsheet_clear = false;
+        self.stop_editing_xsheet();
     }
 
     /// The seconds a capture waits before it is taken (F26).

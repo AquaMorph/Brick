@@ -410,8 +410,14 @@ impl AnimationTab {
 
     /// Shows what the row at `index`, whose number was clicked, stands for:
     /// live view on the capture point's row, or the frame on it. A row past
-    /// the take's frames leaves the viewer as it is (AT24).
+    /// the take's frames leaves the viewer as it is (AT24). On another tab
+    /// it is the frame its playhead goes to (AT48).
     fn show_row(&mut self, index: usize, point: usize, len: usize) {
+        // On another tab, its playhead goes to the row (AT48).
+        if self.beside.drawing {
+            self.beside.picked = Some(index);
+            return;
+        }
         self.halt();
         if index == point {
             self.view = View::Live;
@@ -517,7 +523,7 @@ impl AnimationTab {
 
     /// Whether a cell or column title of the X-sheet is being edited, so
     /// the tab's shortcuts are off (AT25, AT27, K1).
-    pub(super) fn editing_xsheet(&self) -> bool {
+    pub fn editing_xsheet(&self) -> bool {
         self.xsheet_view.editing.is_some() || self.xsheet_view.title.is_some()
     }
 

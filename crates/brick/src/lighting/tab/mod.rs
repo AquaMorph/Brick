@@ -13,7 +13,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
-use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, TRANSPORT_HEIGHT, transport_frame};
 use crate::audio_tab::preview_size;
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::fit;
@@ -78,6 +78,8 @@ pub struct Remembered {
     pub follow: bool,
     /// Whether the stops, whites, and gels show in a key's card.
     pub presets_shown: bool,
+    /// Whether the X-sheet is shown beside the details (AT48).
+    pub xsheet_shown: bool,
 }
 
 impl Default for Remembered {
@@ -87,6 +89,7 @@ impl Default for Remembered {
             lane_height: 58,
             follow: true,
             presets_shown: true,
+            xsheet_shown: false,
         }
     }
 }
@@ -574,6 +577,7 @@ impl LightingTab {
         project: &mut Project,
         cameras: &mut Cameras,
         server: &HomeAssistantSettings,
+        xsheet: &mut Beside<'_>,
         errors: &mut Vec<String>,
         remembered: &mut Remembered,
     ) {
@@ -628,6 +632,10 @@ impl LightingTab {
             }
             Command::LightingRedo => {
                 self.step(project, id, true, errors);
+                false
+            }
+            Command::LightingXSheet => {
+                remembered.xsheet_shown = !remembered.xsheet_shown;
                 false
             }
             _ => true,
@@ -692,6 +700,14 @@ impl LightingTab {
             .show(ui, |ui| {
                 self.transport_bar(ui, fps, span, &lighting, remembered);
             });
+        // The X-sheet at the right of the details, above the transport bar
+        // as on the Animation tab, its frame numbers moving the playhead
+        // (AT48).
+        let playhead = self.timeline.playhead;
+        let shown = &mut remembered.xsheet_shown;
+        if let Some(row) = xsheet.show(ui, "lighting_xsheet", project, playhead, shown, errors) {
+            self.timeline.go_to(row);
+        }
         // Pressing the curve can end a field edit before the pointer
         // travels far enough to start a drag. Save the field separately
         // so Escape during the drag only cancels the curve.

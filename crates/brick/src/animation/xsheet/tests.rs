@@ -697,3 +697,122 @@ fn differences_are_found_on_their_row() {
     b.set_lasts(3, Column::Action, 2);
     assert_eq!(first_difference(&a, &b), Some(3));
 }
+
+/// Draws the X-sheet as another tab does, beside its details, with `events`
+/// read first as the app reads them (AT48).
+fn beside_frame(
+    ctx: &egui::Context,
+    tab: &mut AnimationTab,
+    project: &mut Project,
+    playhead: usize,
+    events: Vec<egui::Event>,
+) -> Option<usize> {
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            Vec2::new(1280.0, 720.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut errors = Vec::new();
+    let mut picked = None;
+    let mut output = ctx.run_ui(input, |ui| {
+        tab.read_xsheet_keys(
+            ui.ctx(),
+            crate::keymap::Command::AudioRemove,
+            crate::keymap::Command::AudioDeselect,
+        );
+        let mut width = *XSHEET_WIDTHS.start();
+        let mut shown = true;
+        picked = crate::animation::Beside::new(tab, &mut width).show(
+            ui,
+            "test_xsheet",
+            project,
+            playhead,
+            &mut shown,
+            &mut errors,
+        );
+    });
+    output.textures_delta.clear();
+    assert!(errors.is_empty(), "{errors:?}");
+    picked
+}
+
+#[test]
+fn another_tab_clears_and_lets_go_of_the_selection_with_its_keys() {
+    let (_dir, mut project, shot, take) = shot();
+    // The other tabs show the active take's shot.
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    let mut tab = AnimationTab::default();
+    let mut start = XSheet::default();
+    start.set_cell(2, Column::Camera, "pan");
+    start.set_cell(5, Column::Action, "hop");
+    project.set_xsheet(shot, start).unwrap();
+    beside_frame(&ctx, &mut tab, &mut project, 0, Vec::new());
+
+    // The tab's Delete clears the selected cells, not what it selected.
+    tab.xsheet_view.selection = Some(Selection::rows_from(2, 3));
+    beside_frame(
+        &ctx,
+        &mut tab,
+        &mut project,
+        0,
+        key(Key::Delete, Modifiers::NONE),
+    );
+    assert_eq!(sheet(&project, shot).cell(2, CAMERA), "");
+    assert_eq!(sheet(&project, shot).cell(5, ACTION), "hop");
+    // Undone with the Animation tab's frame edits (AT44).
+    assert_eq!(tab.history.undo.len(), 1);
+
+    // Its Escape lets go of the selection.
+    tab.xsheet_view.selection = Some(Selection::rows_from(5, 5));
+    beside_frame(
+        &ctx,
+        &mut tab,
+        &mut project,
+        0,
+        key(Key::Escape, Modifiers::NONE),
+    );
+    assert_eq!(tab.xsheet_view.selection, None);
+    assert_eq!(sheet(&project, shot).cell(5, ACTION), "hop");
+
+    // Without a selection the keys are left for the tab.
+    tab.xsheet_view.anchor = Some((5, 0));
+    let mut events = key(Key::Delete, Modifiers::NONE);
+    events.push(egui::Event::Cut);
+    beside_frame(&ctx, &mut tab, &mut project, 0, events);
+    assert_eq!(sheet(&project, shot).cell(5, ACTION), "hop");
+}
+
+#[test]
+fn a_frame_number_on_another_tab_moves_its_playhead() {
+    let mut tab = AnimationTab::default();
+    tab.beside.drawing = true;
+    tab.show_row(7, 0, 3);
+    assert_eq!(tab.beside.picked, Some(7));
+    // The Animation tab's viewer is left as it was.
+    assert_eq!(tab.view, View::Live);
+
+    tab.beside.drawing = false;
+    tab.beside.picked = None;
+    tab.show_row(1, 0, 3);
+    assert_eq!(tab.beside.picked, None);
+    assert_eq!(tab.view, View::Frame(1));
+}
+
+#[test]
+fn another_tab_marks_its_playhead_row() {
+    let (_dir, mut project, _, take) = shot();
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    let mut tab = AnimationTab::default();
+    beside_frame(&ctx, &mut tab, &mut project, 12, Vec::new());
+    assert_eq!(tab.xsheet_view.followed, Some(12));
+    // Picking nothing moves nothing.
+    assert_eq!(
+        beside_frame(&ctx, &mut tab, &mut project, 12, Vec::new()),
+        None
+    );
+}

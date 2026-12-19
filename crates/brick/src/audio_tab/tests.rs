@@ -1,4 +1,5 @@
 use super::*;
+use crate::animation::{AnimationTab, Beside};
 
 /// A timeline with the playhead on `playhead`.
 fn at(playhead: usize) -> LaneTimeline {
@@ -228,6 +229,7 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
                 ui,
                 project,
                 &mut media,
+                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
                 &mut errors,
                 &mut Remembered::default(),
             );
@@ -324,7 +326,14 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
         for _ in 0..3 {
             media.update(&ctx, project, &mut errors);
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                tab.ui(ui, project, media, &mut errors, &mut Remembered::default());
+                tab.ui(
+                    ui,
+                    project,
+                    media,
+                    &mut Beside::new(&mut AnimationTab::default(), &mut 400),
+                    &mut errors,
+                    &mut Remembered::default(),
+                );
             });
             output.textures_delta.clear();
             std::thread::sleep(Duration::from_millis(20));
