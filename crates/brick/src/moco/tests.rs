@@ -1,4 +1,5 @@
 use super::*;
+use crate::animation::{AnimationTab, Beside};
 
 fn key(frame: u32, value: f32) -> MocoKey {
     MocoKey {
@@ -282,6 +283,7 @@ fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
                 project,
                 &mut cameras,
                 &mut rig,
+                &mut Beside::new(&mut AnimationTab::default(), &mut 400),
                 &mut errors,
                 &mut remembered,
             );

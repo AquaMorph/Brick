@@ -409,15 +409,21 @@ impl eframe::App for BrickApp {
                 && self.tab == Tab::Cinematography
                 && self.cinematography.depth_of_field_preview(),
         );
-        if self.project.is_some()
-            && self.tab == Tab::Animation
-            && !self.dialog_open()
-            && !self.busy()
-        {
+        let keys_open = self.project.is_some() && !self.dialog_open() && !self.busy();
+        // Another tab showing the X-sheet takes the keys its selection
+        // needs first (AT48).
+        let xsheet_keys = self.xsheet_keys().filter(|_| keys_open);
+        if keys_open && self.tab == Tab::Animation {
             self.animation.read_keys(&ctx);
+        } else if let Some((remove, deselect)) = xsheet_keys {
+            self.animation.stop_playing();
+            self.animation.read_xsheet_keys(&ctx, remove, deselect);
         } else {
             self.animation.stop();
         }
+        // While a cell of the X-sheet is edited the keys are its, as on the
+        // Animation tab (AT25, AT48).
+        let xsheet_editing = self.animation.editing_xsheet();
         if self.project.is_some()
             && self.tab == Tab::Cinematography
             && !self.dialog_open()
@@ -427,24 +433,26 @@ impl eframe::App for BrickApp {
         } else {
             self.cinematography.cancel_countdown();
         }
-        if self.project.is_some() && self.tab == Tab::Audio && !self.dialog_open() && !self.busy() {
-            self.audio.read_keys(&ctx);
+        if keys_open && self.tab == Tab::Audio {
+            if !xsheet_editing {
+                self.audio.read_keys(&ctx);
+            }
         } else {
             self.audio.stop();
             // Every sound is heard off the Audio tab (AU15).
             self.media.set_solo(Vec::new());
         }
-        if self.project.is_some()
-            && self.tab == Tab::Lighting
-            && !self.dialog_open()
-            && !self.busy()
-        {
-            self.lighting.read_keys(&ctx);
+        if keys_open && self.tab == Tab::Lighting {
+            if !xsheet_editing {
+                self.lighting.read_keys(&ctx);
+            }
         } else {
             self.lighting.stop();
         }
-        if self.project.is_some() && self.tab == Tab::Moco && !self.dialog_open() && !self.busy() {
-            self.moco.read_keys(&ctx);
+        if keys_open && self.tab == Tab::Moco {
+            if !xsheet_editing {
+                self.moco.read_keys(&ctx);
+            }
         } else {
             self.moco.stop();
         }
@@ -1009,8 +1017,87 @@ impl BrickApp {
                         ui.ctx().request_repaint();
                     }
                 });
+            } else if self.beside_xsheet().is_some() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.beside_xsheet_button(ui);
+                });
             }
         });
+    }
+
+    /// Whether the tab shown, other than the Animation tab, shows the
+    /// X-sheet beside its details, with its command that shows and hides
+    /// it, or `None` on a tab that has no X-sheet (AT48).
+    fn beside_xsheet(&self) -> Option<(bool, Command)> {
+        match self.tab {
+            Tab::Audio => Some((self.settings.audio().xsheet_shown, Command::AudioXSheet)),
+            Tab::Lighting => Some((
+                self.settings.lighting_tab().xsheet_shown,
+                Command::LightingXSheet,
+            )),
+            Tab::Moco => Some((self.settings.moco().xsheet_shown, Command::MocoXSheet)),
+            _ => None,
+        }
+    }
+
+    /// The shortcuts that clear and let go of the X-sheet's selection on
+    /// the tab shown, while it shows the X-sheet beside its details (AT48).
+    fn xsheet_keys(&self) -> Option<(Command, Command)> {
+        self.beside_xsheet().filter(|(shown, _)| *shown)?;
+        match self.tab {
+            Tab::Audio => Some((Command::AudioRemove, Command::AudioDeselect)),
+            Tab::Lighting => Some((Command::LightingRemove, Command::LightingDeselect)),
+            Tab::Moco => Some((Command::MocoRemove, Command::MocoDeselect)),
+            _ => None,
+        }
+    }
+
+    /// The button at the right of the tab bar that shows and hides the
+    /// X-sheet beside the details of the Audio, Lighting, or MOCO tab
+    /// (AT48).
+    fn beside_xsheet_button(&mut self, ui: &mut egui::Ui) {
+        let Some((shown, command)) = self.beside_xsheet() else {
+            return;
+        };
+        let (name, hint) = if shown {
+            (t!("xsheet-hide"), t!("xsheet-hide-hint"))
+        } else {
+            (t!("xsheet-show"), t!("xsheet-show-hint"))
+        };
+        let hint = keymap::hint(ui.ctx(), command, hint);
+        let button = ToolButton::icon(Icon::XSheet, name)
+            .min_width(BUTTON_HEIGHT)
+            .toggle(shown);
+        if !ui.add(button).on_hover_text(hint).clicked() {
+            return;
+        }
+        let error = match self.tab {
+            Tab::Audio => {
+                let mut remembered = self.settings.audio();
+                remembered.xsheet_shown = !shown;
+                self.settings
+                    .set_audio(remembered)
+                    .map_err(|e| t!("error-save-audio-layout", error = e.to_string()))
+            }
+            Tab::Lighting => {
+                let mut remembered = self.settings.lighting_tab();
+                remembered.xsheet_shown = !shown;
+                self.settings
+                    .set_lighting_tab(remembered)
+                    .map_err(|e| t!("error-save-lighting-layout", error = e.to_string()))
+            }
+            Tab::Moco => {
+                let mut remembered = self.settings.moco();
+                remembered.xsheet_shown = !shown;
+                self.settings
+                    .set_moco(remembered)
+                    .map_err(|e| t!("error-save-moco-layout", error = e.to_string()))
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = error {
+            self.errors.push(e);
+        }
     }
 
     /// The button at the right of the tab bar that shows and hides the
@@ -1181,13 +1268,23 @@ impl BrickApp {
             Tab::Audio => {
                 // Its layout, saved with the application settings (P11).
                 let mut remembered = self.settings.audio();
+                // The X-sheet beside its details, as wide as the Animation
+                // tab's (AT48).
+                let mut animation = self.settings.animation();
+                let mut xsheet =
+                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
                 self.audio.ui(
                     ui,
                     project,
                     &mut self.media,
+                    &mut xsheet,
                     &mut self.errors,
                     &mut remembered,
                 );
+                if let Err(e) = self.settings.set_animation(animation) {
+                    self.errors
+                        .push(t!("error-save-animation", error = e.to_string()));
+                }
                 if let Err(e) = self.settings.set_audio(remembered) {
                     self.errors
                         .push(t!("error-save-audio-layout", error = e.to_string()));
@@ -1198,14 +1295,22 @@ impl BrickApp {
                 // application settings (P11).
                 let mut remembered = self.settings.lighting_tab();
                 let server = self.settings.lighting().home_assistant.clone();
+                let mut animation = self.settings.animation();
+                let mut xsheet =
+                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
                 self.lighting.ui(
                     ui,
                     project,
                     &mut self.cameras,
                     &server,
+                    &mut xsheet,
                     &mut self.errors,
                     &mut remembered,
                 );
+                if let Err(e) = self.settings.set_animation(animation) {
+                    self.errors
+                        .push(t!("error-save-animation", error = e.to_string()));
+                }
                 if let Err(e) = self.settings.set_lighting_tab(remembered) {
                     self.errors
                         .push(t!("error-save-lighting-layout", error = e.to_string()));
@@ -1234,14 +1339,22 @@ impl BrickApp {
                 // Its layout and whether the camera follows it, saved with
                 // the application settings (P11).
                 let mut remembered = self.settings.moco();
+                let mut animation = self.settings.animation();
+                let mut xsheet =
+                    animation::Beside::new(&mut self.animation, &mut animation.xsheet_width);
                 self.moco.ui(
                     ui,
                     project,
                     &mut self.cameras,
                     &mut self.rig,
+                    &mut xsheet,
                     &mut self.errors,
                     &mut remembered,
                 );
+                if let Err(e) = self.settings.set_animation(animation) {
+                    self.errors
+                        .push(t!("error-save-animation", error = e.to_string()));
+                }
                 if let Err(e) = self.settings.set_moco(remembered) {
                     self.errors
                         .push(t!("error-save-moco-layout", error = e.to_string()));

@@ -156,6 +156,9 @@ struct SettingsFile {
     /// The height of the Audio tab's lanes (AU17).
     #[serde(default = "default_audio_lane_height")]
     audio_lane_height: u16,
+    /// Whether the Audio tab shows the X-sheet (AT48).
+    #[serde(default)]
+    audio_xsheet_shown: bool,
     /// The width of the Lighting tab's details (LT8).
     #[serde(default = "default_lighting_details_width")]
     lighting_details_width: u16,
@@ -168,9 +171,15 @@ struct SettingsFile {
     /// Whether the Lighting tab shows the stops, whites, and gels.
     #[serde(default = "default_lighting_presets_shown")]
     lighting_presets_shown: bool,
+    /// Whether the Lighting tab shows the X-sheet (AT48).
+    #[serde(default)]
+    lighting_xsheet_shown: bool,
     /// The width of the MOCO tab's details (MC3).
     #[serde(default = "default_moco_details_width")]
     moco_details_width: u16,
+    /// Whether the MOCO tab shows the X-sheet (AT48).
+    #[serde(default)]
+    moco_xsheet_shown: bool,
     /// The folder New Project offers to save projects in, picked in
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -275,11 +284,14 @@ impl Default for SettingsFile {
             controls_width: default_controls_width(),
             audio_details_width: default_audio_details_width(),
             audio_lane_height: default_audio_lane_height(),
+            audio_xsheet_shown: false,
             lighting_details_width: default_lighting_details_width(),
             lighting_lane_height: default_lighting_lane_height(),
             lights_follow: default_lights_follow(),
             lighting_presets_shown: default_lighting_presets_shown(),
+            lighting_xsheet_shown: false,
             moco_details_width: default_moco_details_width(),
+            moco_xsheet_shown: false,
             project_location: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
@@ -646,7 +658,8 @@ impl Settings {
     }
 
     /// What the Audio tab keeps here: the width of its details and the
-    /// height of its lanes, kept within those offered (AU17).
+    /// height of its lanes, kept within those offered (AU17), and whether
+    /// it shows the X-sheet (AT48).
     pub fn audio(&self) -> audio_tab::Remembered {
         audio_tab::Remembered {
             details_width: self
@@ -657,6 +670,7 @@ impl Settings {
                 .file
                 .audio_lane_height
                 .clamp(*LANE_HEIGHTS.start(), *LANE_HEIGHTS.end()),
+            xsheet_shown: self.file.audio_xsheet_shown,
         }
     }
 
@@ -666,13 +680,14 @@ impl Settings {
         }
         self.file.audio_details_width = remembered.details_width;
         self.file.audio_lane_height = remembered.lane_height;
+        self.file.audio_xsheet_shown = remembered.xsheet_shown;
         self.save()
     }
 
     /// What the Lighting tab keeps here: the width of its details and the
     /// height of its lanes, kept within those offered, and whether the
-    /// lights follow its playhead (LT8), and whether a key's card shows
-    /// the stops, whites, and gels.
+    /// lights follow its playhead (LT8), whether a key's card shows the
+    /// stops, whites, and gels, and whether it shows the X-sheet (AT48).
     pub fn lighting_tab(&self) -> lighting::Remembered {
         lighting::Remembered {
             details_width: self.file.lighting_details_width.clamp(
@@ -685,6 +700,7 @@ impl Settings {
             ),
             follow: self.file.lights_follow,
             presets_shown: self.file.lighting_presets_shown,
+            xsheet_shown: self.file.lighting_xsheet_shown,
         }
     }
 
@@ -696,17 +712,19 @@ impl Settings {
         self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
         self.file.lighting_presets_shown = remembered.presets_shown;
+        self.file.lighting_xsheet_shown = remembered.xsheet_shown;
         self.save()
     }
 
     /// What the MOCO tab keeps here: the width of its details, kept within
-    /// those offered (MC3).
+    /// those offered (MC3), and whether it shows the X-sheet (AT48).
     pub fn moco(&self) -> moco::Remembered {
         moco::Remembered {
             details_width: self
                 .file
                 .moco_details_width
                 .clamp(*moco::DETAILS_WIDTHS.start(), *moco::DETAILS_WIDTHS.end()),
+            xsheet_shown: self.file.moco_xsheet_shown,
         }
     }
 
@@ -715,6 +733,7 @@ impl Settings {
             return Ok(());
         }
         self.file.moco_details_width = remembered.details_width;
+        self.file.moco_xsheet_shown = remembered.xsheet_shown;
         self.save()
     }
 
@@ -1268,6 +1287,7 @@ mod tests {
         let changed = audio_tab::Remembered {
             details_width: 520,
             lane_height: 120,
+            xsheet_shown: true,
         };
         settings.set_audio(changed).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
@@ -1285,7 +1305,10 @@ mod tests {
         let path = dir.path().join("brick/settings.toml");
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(settings.moco(), moco::Remembered::default());
-        let changed = moco::Remembered { details_width: 480 };
+        let changed = moco::Remembered {
+            details_width: 480,
+            xsheet_shown: true,
+        };
         settings.set_moco(changed).unwrap();
         let (reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.moco(), changed);
@@ -1314,6 +1337,7 @@ mod tests {
             lane_height: 120,
             follow: false,
             presets_shown: false,
+            xsheet_shown: true,
         };
         settings.set_lighting_tab(tab).unwrap();
         let mut lighting = LightingSettings::default();
