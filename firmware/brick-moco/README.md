@@ -148,12 +148,16 @@ Positions are in steps and start at 0 when the board starts. There is no homing 
 
 ## Using It With Brick
 
-On Brick's MOCO tab, pick the board's serial port with **Controller** in the toolbar. Then **Add Axis > Motor** adds each motor you key, by its number here. Its details jog it (**Back** and **On**), set where it is as 0 once the rig is lined up (**Call This 0**), and show where it is. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send the motors where the keys put them, and wait for them to get there.
+Plug the board into a USB port. Brick finds every board running Brick MOCO on its USB serial ports by itself, while a project has motors or the MOCO tab shows, so there is no port to pick. It passes over the DMX interface's port picked in Settings.
+
+Each board is known by its name, so a rig of several boards, or one moved to another computer or USB port, is found again. Open **Controllers** in the MOCO tab's toolbar, pick the board, type a name such as `slider`, and click **Name It**, which saves it on the board. Give every board its own name. The same dialog changes the board's settings, such as each motor's top speed, acceleration, pins, and soft limits: **Apply** sends those changed, and **Save to Board** sends them and saves every setting so the board starts with them. **Export…** keeps them in a file and **Import…** loads one, to set up a replacement board as the old one was.
+
+Then **Add Axis > Motor** lists each named board, and under it the motors you can key, by their numbers here. A motor's details jog it (**Back** and **On**), set where it is as 0 once the rig is lined up (**Call This 0**), and show where it is. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send each board's motors where the keys put them, and wait for them all to get there.
 
 To check that a board answers, with nothing wired to axis 1 or with its motor free to turn, run from the repository root:
 
 ```sh
-BRICK_MOCO_PORT=/dev/cu.usbmodem1234 cargo test -p brick-moco real -- --ignored
+BRICK_MOCO_PORT=/dev/cu.usbmodem1234 cargo test -p brick-moco real -- --ignored --test-threads=1
 ```
 
 ## Setting Up Axes

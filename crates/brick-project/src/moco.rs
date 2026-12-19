@@ -76,10 +76,14 @@ impl AxisKind {
     }
 }
 
-/// Which motor of the controller an axis is, and the steps its lane runs
+/// Which controller's motor an axis is, and the steps its lane runs
 /// between (MC10).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Motor {
+    /// The name of the controller it is on, which tells it apart from the
+    /// others (MC9).
+    #[serde(default)]
+    pub controller: String,
     /// The controller's axis, numbered from 1 as it numbers them (MF2).
     pub axis: u8,
     /// The lowest and highest positions keyed, in steps, which the lane
@@ -89,19 +93,34 @@ pub struct Motor {
 }
 
 impl Motor {
-    /// The controller's axis `axis`, with a lane a turn of a motor at 1/16
-    /// microstepping either way of 0.
-    pub fn new(axis: u8) -> Motor {
+    /// The axis `axis` of the controller named `controller`, with a lane a
+    /// turn of a motor at 1/16 microstepping either way of 0.
+    pub fn new(controller: &str, axis: u8) -> Motor {
         Motor {
+            controller: controller.to_owned(),
             axis,
             min: -3200.0,
             max: 3200.0,
         }
     }
 
+    /// Whether it is the same motor as `other`: the same axis of the same
+    /// controller.
+    pub fn same(&self, other: &Motor) -> bool {
+        self.axis == other.axis && self.controller == other.controller
+    }
+
     /// Within the axes and steps a controller has, the lane at least a step
     /// tall, as a file edited by hand may not keep it.
     fn tidied(self) -> Motor {
+        // A name a controller takes (MF11), or none.
+        let controller: String = self
+            .controller
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            .take(15)
+            .collect();
         let step = |value: f32, or: f32| {
             if value.is_finite() {
                 value.round().clamp(*STEPS.start(), *STEPS.end())
@@ -121,6 +140,7 @@ impl Motor {
             }
         }
         Motor {
+            controller,
             axis: self.axis.clamp(*MOTORS.start(), *MOTORS.end()),
             min,
             max,
@@ -147,21 +167,21 @@ pub struct Axis {
 
 impl Axis {
     /// A new axis of `kind`, named `name`, given its usual time to settle.
-    /// A motor's is the controller's first axis.
+    /// A motor's is the first axis of a controller not named yet.
     pub fn new(kind: AxisKind, name: String) -> Axis {
         Axis {
             id: 0,
             name,
             kind,
             settle: kind.default_settle(),
-            motor: (kind == AxisKind::Motor).then(|| Motor::new(*MOTORS.start())),
+            motor: (kind == AxisKind::Motor).then(|| Motor::new("", *MOTORS.start())),
         }
     }
 
     /// The positions a key of the axis can take: a focus's 0% to 100%, and
     /// the steps a motor's lane runs between (MC4, MC10).
     pub fn range(&self) -> RangeInclusive<f32> {
-        match (self.kind, self.motor) {
+        match (self.kind, &self.motor) {
             (AxisKind::Motor, Some(motor)) => motor.min..=motor.max,
             (kind, _) => kind.range(),
         }
@@ -191,7 +211,7 @@ impl Axis {
             AxisKind::Focus => None,
             AxisKind::Motor => Some(
                 self.motor
-                    .unwrap_or_else(|| Motor::new(*MOTORS.start()))
+                    .unwrap_or_else(|| Motor::new("", *MOTORS.start()))
                     .tidied(),
             ),
         };
@@ -420,13 +440,46 @@ impl Project {
         Ok(())
     }
 
+    /// Says the controller named `from` is now named `to`, so its motors'
+    /// axes stay on it (MC11).
+    pub fn rename_controller(&mut self, from: &str, to: &str) -> super::Result<()> {
+        if from == to || from.is_empty() {
+            return Ok(());
+        }
+        let previous = self.axes.clone();
+        for axis in &mut self.axes {
+            if let Some(motor) = &mut axis.motor
+                && motor.controller == from
+            {
+                to.clone_into(&mut motor.controller);
+            }
+        }
+        if self.axes == previous {
+            return Ok(());
+        }
+        // Two motors cannot become one.
+        let mut seen: Vec<&Motor> = Vec::new();
+        for motor in self.axes.iter().filter_map(|a| a.motor.as_ref()) {
+            if seen.iter().any(|m| m.same(motor)) {
+                self.axes = previous;
+                return Err(Error::Invalid(t!("project-motor-exists")));
+            }
+            seen.push(motor);
+        }
+        if let Err(e) = self.save_project_conf() {
+            self.axes = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// Whether another axis is `axis`'s motor already: each of the
     /// controller's is one axis (MC10).
     fn motor_taken(&self, axis: &Axis) -> bool {
-        axis.motor.is_some_and(|motor| {
+        axis.motor.as_ref().is_some_and(|motor| {
             self.axes
                 .iter()
-                .any(|a| a.id != axis.id && a.motor.is_some_and(|m| m.axis == motor.axis))
+                .any(|a| a.id != axis.id && a.motor.as_ref().is_some_and(|m| m.same(motor)))
         })
     }
 
@@ -509,7 +562,8 @@ pub(super) fn tidy_axes(axes: Vec<Axis>) -> Vec<Axis> {
                 || (axis.kind.single() && a.kind == axis.kind)
                 || axis
                     .motor
-                    .is_some_and(|motor| a.motor.is_some_and(|m| m.axis == motor.axis))
+                    .as_ref()
+                    .is_some_and(|motor| a.motor.as_ref().is_some_and(|m| m.same(motor)))
         });
         if !taken {
             tidied.push(axis);
@@ -627,7 +681,12 @@ mod tests {
     #[test]
     fn a_motor_is_kept_within_a_controller_and_its_lane_a_step_tall() {
         let motor = |axis, min, max| Axis {
-            motor: Some(Motor { axis, min, max }),
+            motor: Some(Motor {
+                controller: "slider".into(),
+                axis,
+                min,
+                max,
+            }),
             ..Axis::new(AxisKind::Motor, "Slider".into())
         };
         let tidied = tidy_axes(vec![
@@ -649,6 +708,7 @@ mod tests {
         assert_eq!(
             tidied[0].motor,
             Some(Motor {
+                controller: "slider".into(),
                 axis: 8,
                 min: -20.0,
                 max: 500.0
@@ -657,6 +717,7 @@ mod tests {
         assert_eq!(
             tidied[1].motor,
             Some(Motor {
+                controller: "slider".into(),
                 axis: 3,
                 min: 7.0,
                 max: 8.0
@@ -667,7 +728,7 @@ mod tests {
         assert_eq!(tidied[0].middle(), 240.0);
         // A focus has no motor, and a motor without one is the first.
         let focus = Axis {
-            motor: Some(Motor::new(3)),
+            motor: Some(Motor::new("pan", 3)),
             ..Axis::new(AxisKind::Focus, "Focus".into())
         };
         assert_eq!(focus.tidied().motor, None);
@@ -675,6 +736,25 @@ mod tests {
             motor: None,
             ..Axis::new(AxisKind::Motor, "Pan".into())
         };
-        assert_eq!(bare.tidied().motor, Some(Motor::new(1)));
+        assert_eq!(bare.tidied().motor, Some(Motor::new("", 1)));
+        // The same motor number of another controller is another motor.
+        let other = Axis {
+            id: 4,
+            motor: Some(Motor::new("pan", 8)),
+            ..Axis::new(AxisKind::Motor, "Pan".into())
+        };
+        let kept = tidy_axes(vec![
+            Axis {
+                id: 1,
+                ..motor(8, 0.0, 10.0)
+            },
+            other,
+        ]);
+        assert_eq!(kept.len(), 2);
+        let named = Axis {
+            motor: Some(Motor::new(" my rig!", 2)),
+            ..Axis::new(AxisKind::Motor, "Tilt".into())
+        };
+        assert_eq!(named.tidied().motor.unwrap().controller, "myrig");
     }
 }

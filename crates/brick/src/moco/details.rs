@@ -249,8 +249,8 @@ impl MocoTab {
                 ..axis.clone()
             }));
         }
-        if let Some(motor) = axis.motor {
-            motor_settings(ui, axis, motor, changes);
+        if let Some(motor) = &axis.motor {
+            motor_settings(ui, axis, motor, rig, changes);
         }
         ui.add_space(4.0);
         let reach = match axis.kind {
@@ -395,10 +395,47 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32) {
     *value = axis.clamp(*value);
 }
 
-/// A motor's axis of the controller and the steps its lane runs between
-/// (MC10).
-fn motor_settings(ui: &mut egui::Ui, axis: &Axis, motor: Motor, changes: &mut Vec<Change>) {
-    let mut edited = motor;
+/// A motor's controller, which of its axes it is, and the steps its lane
+/// runs between (MC9, MC10).
+fn motor_settings(
+    ui: &mut egui::Ui,
+    axis: &Axis,
+    motor: &Motor,
+    rig: &Rig,
+    changes: &mut Vec<Change>,
+) {
+    let mut edited = motor.clone();
+    field_line(ui, &t!("moco-motor-controller"), |ui| {
+        // The controllers connected by name, and the one it is on.
+        let mut names: Vec<String> = rig
+            .controllers()
+            .all()
+            .filter_map(brick_moco::Controller::name)
+            .collect();
+        if !motor.controller.is_empty() {
+            names.push(motor.controller.clone());
+        }
+        names.sort();
+        names.dedup();
+        let shown = if motor.controller.is_empty() {
+            t!("moco-motor-controller-none")
+        } else {
+            motor.controller.clone()
+        };
+        egui::ComboBox::from_id_salt(("moco_motor_controller", axis.id))
+            .selected_text(shown)
+            .width(VALUE_WIDTH * 2.0)
+            .show_ui(ui, |ui| {
+                for name in names {
+                    let picked = edited.controller == name;
+                    if ui.selectable_label(picked, name.as_str()).clicked() {
+                        edited.controller = name;
+                    }
+                }
+            })
+            .response
+            .on_hover_text(t!("moco-motor-controller-hint"));
+    });
     field_line(ui, &t!("moco-motor-number"), |ui| {
         ui.add_sized(
             [VALUE_WIDTH, VALUE_HEIGHT],
@@ -427,7 +464,7 @@ fn motor_settings(ui: &mut egui::Ui, axis: &Axis, motor: Motor, changes: &mut Ve
         )
         .on_hover_text(t!("moco-motor-lane-hint"));
     });
-    if edited != motor {
+    if edited != *motor {
         changes.push(Change::SetAxis(Axis {
             motor: Some(edited),
             ..axis.clone()
@@ -437,15 +474,19 @@ fn motor_settings(ui: &mut egui::Ui, axis: &Axis, motor: Motor, changes: &mut Ve
 
 /// Whether the controller can move a motor, and where it is (MC10).
 fn motor_reach(axis: &Axis, rig: &Rig) -> String {
-    let Some(snapshot) = rig.snapshot() else {
-        return t!("moco-motor-no-controller-detail");
-    };
-    if snapshot.link != Link::Connected {
-        return t!("moco-motor-not-connected");
-    }
-    let Some(motor) = axis.motor else {
+    let Some(motor) = &axis.motor else {
         return String::new();
     };
+    let snapshot = match rig.controller(&motor.controller) {
+        Ok(controller) => controller.snapshot(),
+        Err(why) => return t!("moco-motor-not-connected", why = why),
+    };
+    if snapshot.link != Link::Connected {
+        return t!(
+            "moco-motor-not-connected",
+            why = t!("moco-error-not-connected")
+        );
+    }
     let config = snapshot.axes.get(&motor.axis);
     if !config.is_some_and(|c| c.ready) {
         return t!("moco-motor-not-ready-detail", number = motor.axis);
@@ -469,19 +510,25 @@ fn motor_reach(axis: &Axis, rig: &Rig) -> String {
 /// Jogging a motor while a button is held, calling where it is 0, and
 /// stopping the rig (MC10).
 fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
-    let Some(motor) = axis.motor else {
+    let Some(motor) = &axis.motor else {
         return;
     };
-    let snapshot = rig.snapshot();
+    let snapshot = rig.snapshot(motor);
     let config = snapshot
         .as_ref()
         .filter(|s| s.link == Link::Connected)
         .and_then(|s| s.axes.get(&motor.axis))
         .filter(|c| c.ready);
-    let controller = rig.controller().filter(|_| config.is_some());
-    let moving = snapshot
-        .as_ref()
-        .is_some_and(|s| s.motion != brick_moco::protocol::Motion::Idle);
+    let controller = rig
+        .controller(&motor.controller)
+        .ok()
+        .filter(|_| config.is_some());
+    // Any controller's motors.
+    let moving: Vec<&brick_moco::Controller> = rig
+        .controllers()
+        .all()
+        .filter(|c| c.snapshot().motion != brick_moco::protocol::Motion::Idle)
+        .collect();
     // A quarter of its top speed, to line it up by eye.
     let speed = config.map_or(0, |c| i32::try_from(c.speed / 4).unwrap_or(i32::MAX).max(1));
     ui.horizontal(|ui| {
@@ -494,7 +541,7 @@ fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
             let response = ui
                 .add_enabled(controller.is_some(), ToolButton::icon_text(icon, name))
                 .on_hover_text(t!("moco-jog-hint"))
-                .on_disabled_hover_text(t!("moco-motor-not-connected"));
+                .on_disabled_hover_text(motor_reach(axis, rig));
             if response.is_pointer_button_down_on() {
                 jog = direction * speed;
             }
@@ -507,7 +554,7 @@ fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
         }
         if ui
             .add_enabled(
-                controller.is_some() && !moving,
+                controller.is_some() && moving.is_empty(),
                 ToolButton::text(t!("moco-motor-zero")),
             )
             .on_hover_text(t!("moco-motor-zero-hint"))
@@ -516,14 +563,15 @@ fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
         {
             controller.set_positions(std::collections::BTreeMap::from([(motor.axis, 0)]));
         }
-        if moving
-            && let Some(controller) = rig.controller()
+        if !moving.is_empty()
             && ui
                 .add(ToolButton::icon_text(Icon::Stop, t!("moco-stop-rig")))
                 .on_hover_text(t!("moco-stop-rig-hint"))
                 .clicked()
         {
-            controller.stop();
+            for controller in moving {
+                controller.stop();
+            }
         }
     });
 }

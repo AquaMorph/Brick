@@ -66,6 +66,11 @@ pub fn pick_file(ctx: &egui::Context, dialog: AsyncFileDialog) -> Pending<PathBu
     Pending::spawn(ctx, async move { picked.await.map(path) })
 }
 
+pub fn save_file(ctx: &egui::Context, dialog: AsyncFileDialog) -> Pending<PathBuf> {
+    let picked = dialog.save_file();
+    Pending::spawn(ctx, async move { picked.await.map(path) })
+}
+
 pub fn pick_files(ctx: &egui::Context, dialog: AsyncFileDialog) -> Pending<Vec<PathBuf>> {
     let picked = dialog.pick_files();
     Pending::spawn(ctx, async move {

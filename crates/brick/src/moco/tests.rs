@@ -408,6 +408,8 @@ struct Driver {
     tab: MocoTab,
     project: Project,
     remembered: Remembered,
+    /// What the last pass drew.
+    last: egui::FullOutput,
 }
 
 impl Driver {
@@ -438,6 +440,7 @@ impl Driver {
         });
         output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
+        self.last = output.clone();
         output
     }
 
@@ -452,7 +455,11 @@ impl Driver {
             assert!(
                 started.elapsed() < std::time::Duration::from_secs(15),
                 "waited for {what}: {:?}",
-                self.rig.snapshot()
+                self.rig
+                    .controllers()
+                    .all()
+                    .map(brick_moco::Controller::snapshot)
+                    .collect::<Vec<_>>()
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -470,9 +477,43 @@ impl Driver {
         self.pass(Vec::new());
     }
 
+    /// The one controller.
+    fn controller(&self) -> &brick_moco::Controller {
+        self.rig.controllers().all().next().expect("a controller")
+    }
+
     /// Where the controller has motor `number`.
     fn at(&self, number: u8) -> Option<i64> {
-        self.rig.snapshot()?.positions.get(&number).copied()
+        self.controller().snapshot().positions.get(&number).copied()
+    }
+
+    /// Names the controller `name` in the Controllers dialog, as the user
+    /// does, and closes it (MC9, MC11).
+    fn name_controller(&mut self, name: &str) {
+        self.press(&t!("moco-controllers-count", count = 1));
+        self.ctx
+            .memory_mut(|m| m.request_focus(controller::name_field()));
+        self.pass(Vec::new());
+        let key = |pressed| egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        self.pass(vec![key(true), key(false)]);
+        self.pass(vec![egui::Event::Text(name.to_owned())]);
+        self.press(&t!("moco-controller-rename"));
+        // Done is offered again once the controller took the name.
+        let done = t!("moco-controllers-close");
+        self.until("the name", |d| {
+            d.controller().name().as_deref() == Some(name)
+                && crate::ui_test::drawn(&d.ctx, &d.last)
+                    .iter()
+                    .any(|w| w.name == done && !w.disabled)
+        });
+        self.press(&t!("moco-controllers-close"));
+        assert!(self.tab.controllers.is_none());
     }
 }
 
@@ -503,37 +544,28 @@ fn drive_a_controller(controller: brick_moco::Controller) {
         tab: MocoTab::default(),
         project,
         remembered: Remembered::default(),
+        last: egui::FullOutput::default(),
     };
-    let output = d.until("the controller", |d| {
-        d.rig
-            .controller()
-            .is_some_and(brick_moco::Controller::connected)
-    });
-    let snapshot = d.rig.snapshot().unwrap();
-    let info = snapshot.info.unwrap();
-    named(
-        &ctx,
-        &output,
-        &t!(
-            "moco-controller-connected",
-            board = info.name.unwrap_or(info.board)
-        ),
-    );
-    // Add Axis > Motor > Motor 2.
+    d.until("the controller", |d| d.controller().connected());
+    let before = d.controller().name();
+    // Named, so its motors can be told from another's.
+    d.name_controller("brick-test");
+    let snapshot = d.controller().snapshot();
+    // Add Axis > Motor > brick-test > Motor 2.
     d.press(&t!("moco-add-axis"));
     d.press(&t!("moco-axis-motor"));
+    d.press("brick-test");
     let motor = match snapshot.axes[&2].name.as_deref() {
         Some(name) => t!("moco-motor-item-named", number = 2, name = name),
         None => t!("moco-motor-item", number = 2),
     };
     d.press(&motor);
     let axis = d.project.axes()[0].clone();
-    assert_eq!(axis.motor.map(|m| m.axis), Some(2));
+    assert_eq!(axis.motor.as_ref().map(|m| m.axis), Some(2));
+    assert_eq!(axis.motor.as_ref().unwrap().controller, "brick-test");
     assert_eq!(d.tab.axis, Some(axis.id));
     // Where it is now is 0, and keyed elsewhere on frame 1.
-    d.rig
-        .controller()
-        .unwrap()
+    d.controller()
         .set_positions(std::collections::BTreeMap::from([(2, 0)]));
     d.until("position 0", |d| d.at(2) == Some(0));
     let mut errors = Vec::new();
@@ -564,7 +596,7 @@ fn drive_a_controller(controller: brick_moco::Controller) {
     }
     d.pass(up);
     d.until("the jog to stop", |d| {
-        let s = d.rig.snapshot().unwrap();
+        let s = d.controller().snapshot();
         s.motion == brick_moco::protocol::Motion::Idle && s.positions[&2] > 600
     });
     // Called 0 where it stopped.
@@ -577,7 +609,27 @@ fn drive_a_controller(controller: brick_moco::Controller) {
             .all(|w| w.name != t!("moco-stop-rig")),
         "Stop Rig shows only while it moves"
     );
+    // Renamed, the project's motor follows it.
+    d.name_controller("brick-test-2");
+    let renamed = d.project.axis(axis.id).unwrap().motor.clone().unwrap();
+    assert_eq!(renamed.controller, "brick-test-2");
+    assert!(
+        d.rig
+            .reachable(d.project.axis(axis.id).unwrap(), &d.cameras)
+    );
     assert!(d.rig.errors().is_empty());
+    // A real controller gets its name back.
+    let name = before.unwrap_or_else(|| "-".into());
+    let id = d
+        .rig
+        .controllers_mut()
+        .all_mut()
+        .next()
+        .unwrap()
+        .setup(vec![format!("config name={name}"), "save".into()]);
+    d.until("the name back", |d| {
+        d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
+    });
 }
 
 #[test]
