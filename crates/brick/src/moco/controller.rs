@@ -9,14 +9,21 @@ use std::path::{Path, PathBuf};
 use brick_moco::protocol::valid_name;
 use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
 use brick_project::STEPS;
-use eframe::egui::Margin;
+use eframe::egui::{Margin, Rect, Sense, Stroke};
 
 use super::*;
+use crate::controls::{segmented_with_hints, switch_sized};
 use crate::file_dialog::{self, Pending};
-use crate::project_settings::{card, divider, primary, row, secondary, section};
+use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, section};
 
 /// The Controllers dialog's width.
-const WIDTH: f32 = 600.0;
+const WIDTH: f32 = 756.0;
+
+/// Width of the controller's name and jog time, beside Name It.
+const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
+
+/// Width of a value in a motor's settings, leaving room for its unit.
+const FIELD_WIDTH: f32 = 140.0;
 
 /// Settings that are on or off, as `0` or `1` (MF13).
 const SWITCHES: [&str; 3] = ["steplow", "reverse", "enhigh"];
@@ -65,7 +72,7 @@ enum Sent {
 }
 
 /// Which settings the dialog shows: the controller's own, or an axis's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
     Controller,
     Axis(u8),
@@ -133,29 +140,40 @@ impl Dialog {
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
-                ui.label(
-                    RichText::new(t!("moco-controllers-title"))
-                        .size(17.0)
-                        .strong(),
-                );
-                ui.add_space(4.0);
-                ui.add(egui::Label::new(dim(t!("moco-controllers-detail"))).wrap());
-                self.list(ui, rig);
-                action = self.body(ui, rig);
-                ui.add_space(18.0);
-                // Kept open while settings are sent, so a name changed
-                // reaches the project's motors.
-                let sending = self.sent.is_some();
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_enabled(!sending, secondary(&t!("moco-controllers-close")))
-                        .on_disabled_hover_text(t!("moco-settings-sending"))
-                        .clicked()
-                        && action.is_none()
-                    {
-                        action = Some(DialogAction::Close);
-                    }
+                // Let the scroll area grow past the previous page's height.
+                ui.set_max_height(ctx.content_rect().height() - 64.0);
+                ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, theme::border());
+                ui.horizontal(|ui| {
+                    ui.set_min_height(30.0);
+                    ui.label(
+                        RichText::new(t!("moco-controllers-title"))
+                            .size(17.0)
+                            .strong(),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(secondary(&t!("moco-controller-look-again")))
+                            .on_hover_text(t!("moco-controller-look-again-hint"))
+                            .clicked()
+                        {
+                            rig.controllers_mut().look_again();
+                        }
+                    });
                 });
+                ui.add_space(10.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        self.list(ui, rig);
+                        if self.port.is_some() {
+                            action = self.body(ui, rig);
+                        } else {
+                            ui.add_space(16.0);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                action = self.done(ui);
+                            });
+                        }
+                    });
             });
         if action.is_none() && modal.should_close() && self.sent.is_none() {
             action = Some(DialogAction::Close);
@@ -167,21 +185,20 @@ impl Dialog {
         action
     }
 
-    /// The controllers found, to pick one, and an action to look through
-    /// the ports again (MC9).
+    /// Kept open while settings are sent, so a name changed reaches the
+    /// project's motors.
+    fn done(&self, ui: &mut egui::Ui) -> Option<DialogAction> {
+        ui.add_enabled(
+            self.sent.is_none(),
+            secondary(&t!("moco-controllers-close")),
+        )
+        .on_disabled_hover_text(t!("moco-settings-sending"))
+        .clicked()
+        .then_some(DialogAction::Close)
+    }
+
+    /// The controllers found, to pick one (MC9).
     fn list(&mut self, ui: &mut egui::Ui, rig: &mut Rig) {
-        ui.horizontal(|ui| {
-            section(ui, &t!("moco-controllers-found"));
-            ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
-                if ui
-                    .button(t!("moco-controller-look-again"))
-                    .on_hover_text(t!("moco-controller-look-again-hint"))
-                    .clicked()
-                {
-                    rig.controllers_mut().look_again();
-                }
-            });
-        });
         let mut picked = None;
         card(ui, |ui| {
             let mut first = true;
@@ -201,19 +218,42 @@ impl Dialog {
                     .as_deref()
                     .is_some_and(|name| rig.controllers().count_named(name) > 1);
                 let shown = self.port.as_deref() == Some(controller.port());
-                ui.add_space(6.0);
-                let response = ui
-                    .scope(|ui| {
-                        ui.set_width(ui.available_width());
-                        ui.selectable_label(shown, RichText::new(title).strong())
-                    })
-                    .inner;
                 let mut detail = state(controller, &snapshot);
                 if twice {
                     detail = t!("moco-controller-twice-detail", detail = detail);
                 }
-                ui.add(egui::Label::new(dim(detail).size(12.0)).wrap());
-                ui.add_space(6.0);
+                let response = ui
+                    .horizontal(|ui| {
+                        ui.set_min_size(Vec2::new(ui.available_width(), 40.0));
+                        ui.allocate_ui(Vec2::new(152.0, 20.0), |ui| {
+                            ui.set_width(152.0);
+                            ui.add(egui::Label::new(RichText::new(&title).strong()).truncate());
+                        });
+                        ui.add(egui::Label::new(dim(detail).size(12.0)).wrap());
+                    })
+                    .response
+                    .interact(Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        controller.connected(),
+                        shown,
+                        &title,
+                    )
+                });
+                if shown || response.hovered() && controller.connected() {
+                    let start = response.rect.min - Vec2::new(f32::from(CARD_MARGIN), 0.0);
+                    let bar = Rect::from_min_size(start, Vec2::new(3.0, response.rect.height()));
+                    ui.painter().rect_filled(
+                        bar,
+                        0.0,
+                        if shown {
+                            theme::brick()
+                        } else {
+                            theme::text_dim()
+                        },
+                    );
+                }
                 if response.clicked() && !shown && controller.connected() {
                     picked = Some((controller.port().to_owned(), snapshot));
                 }
@@ -256,65 +296,18 @@ impl Dialog {
         let action = self.follow(rig, &port, &snapshot);
         self.take_files(&snapshot);
 
-        let name = self.name.trim().to_owned();
-        let current = snapshot.controller.name.clone();
-        let valid = valid_name(&name);
-        let changed = current.as_deref() != Some(name.as_str());
-        let busy = self.sent.is_some();
-        section(ui, &t!("moco-controller-name"));
-        card(ui, |ui| {
-            row(ui, &t!("moco-controller-name"), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.name)
-                        .id(name_field())
-                        .char_limit(15)
-                        .hint_text(t!("moco-controller-name-placeholder"))
-                        .desired_width(240.0),
-                )
-                .on_hover_text(t!("moco-controller-name-hint"));
-                if ui
-                    .add_enabled(
-                        valid && changed && !busy,
-                        egui::Button::new(t!("moco-controller-rename")),
-                    )
-                    .on_hover_text(t!("moco-controller-rename-hint"))
-                    .on_disabled_hover_text(if valid || !changed {
-                        t!("moco-controller-rename-hint")
-                    } else {
-                        t!("moco-controller-name-invalid")
-                    })
-                    .clicked()
-                    && let Some(controller) = rig.controllers_mut().on_port_mut(&port)
-                {
-                    let id = controller.setup(vec![format!("config name={name}"), "save".into()]);
-                    let to = name.clone();
-                    let from = current.clone();
-                    self.sent = Some((id, Sent::Name { from, to }));
-                    self.note = None;
-                }
-            });
-        });
-        // Two controllers by one name cannot be told apart.
-        if valid && changed && rig.controllers().count_named(&name) > 0 {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(t!("moco-controller-name-taken", name = name.as_str()))
-                    .size(12.0)
-                    .color(theme::brick_hover()),
-            );
+        let current = snapshot.controller.name.as_deref();
+        ui.add_space(16.0);
+        self.pages(ui, &snapshot);
+        match self.page {
+            Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
+            Page::Axis(number) => self.fields(ui, &snapshot, number),
         }
 
-        section(ui, &t!("moco-controller-settings"));
-        self.pages(ui, &snapshot);
-        card(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(300.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| self.fields(ui, &snapshot));
-        });
-
-        ui.add_space(10.0);
+        let busy = self.sent.is_some();
+        ui.add_space(18.0);
         let requests = self.draft.requests(&snapshot);
+        let mut close = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if ui
@@ -334,7 +327,7 @@ impl Dialog {
             {
                 let file = format!(
                     "{}.{}",
-                    current.as_deref().unwrap_or(self.draft.board.as_str()),
+                    current.unwrap_or(self.draft.board.as_str()),
                     settings::EXTENSION
                 );
                 let dialog = rfd::AsyncFileDialog::new()
@@ -344,6 +337,8 @@ impl Dialog {
                 self.export = Some(file_dialog::save_file(ui.ctx(), dialog));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close = self.done(ui);
+                ui.add_space(6.0);
                 // Saving keeps every setting through a power cycle, those
                 // changed before as well as these.
                 if ui
@@ -383,7 +378,6 @@ impl Dialog {
                 }
             });
         });
-        ui.add_space(6.0);
         let note = match (&self.sent, &self.note) {
             (Some(_), _) => Some(Ok(t!("moco-settings-sending"))),
             (None, Some(note)) => Some(note.clone()),
@@ -391,13 +385,14 @@ impl Dialog {
             (None, None) => None,
         };
         if let Some(note) = note {
+            ui.add_space(6.0);
             let (text, color) = match note {
                 Ok(text) => (text, theme::text_dim()),
                 Err(text) => (text, theme::brick_hover()),
             };
             ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).wrap());
         }
-        action
+        action.or(close)
     }
 
     /// Follows what was sent, and takes the board's settings into the
@@ -492,77 +487,196 @@ impl Dialog {
 
     /// The controller's own settings and each axis's, one page at a time.
     fn pages(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if ui
-                .selectable_label(
-                    self.page == Page::Controller,
-                    t!("moco-settings-controller"),
-                )
-                .clicked()
-            {
-                self.page = Page::Controller;
+        let mut pages = vec![(Page::Controller, t!("moco-settings-controller"))];
+        for &number in snapshot.axes.keys() {
+            pages.push((Page::Axis(number), t!("moco-motor-item", number = number)));
+        }
+        // Keep even eight motors on one line, with their names on hover.
+        segmented_with_hints(ui, ui.available_width(), &mut self.page, &pages, |page| {
+            let Page::Axis(number) = page else {
+                return None;
+            };
+            let name = snapshot.axes.get(&number)?.name.as_deref()?;
+            Some(t!("moco-motor-item-named", number = number, name = name))
+        });
+    }
+
+    /// The name is saved separately from the settings draft (MC11).
+    fn controller_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        rig: &mut Rig,
+        port: &str,
+        snapshot: &Snapshot,
+    ) {
+        let current = &snapshot.controller.name;
+        ui.add_space(16.0);
+        card(ui, |ui| {
+            let taken = ui
+                .horizontal(|ui| {
+                    ui.set_min_height(60.0);
+                    controller_label(
+                        ui,
+                        &t!("moco-controller-name"),
+                        &t!("moco-controllers-detail"),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.name)
+                            .id(name_field())
+                            .char_limit(15)
+                            .hint_text(t!("moco-controller-name-placeholder"))
+                            .margin(Margin::symmetric(8, 6))
+                            .desired_width(CONTROLLER_FIELD_WIDTH),
+                    )
+                    .on_hover_text(t!("moco-controller-name-hint"));
+                    let name = self.name.trim();
+                    let valid = valid_name(name);
+                    let changed = current.as_deref() != Some(name);
+                    let taken = valid && changed && rig.controllers().count_named(name) > 0;
+                    if ui
+                        .add_enabled(
+                            valid && changed && self.sent.is_none(),
+                            secondary(&t!("moco-controller-rename")),
+                        )
+                        .on_hover_text(t!("moco-controller-rename-hint"))
+                        .on_disabled_hover_text(if valid || !changed {
+                            t!("moco-controller-rename-hint")
+                        } else {
+                            t!("moco-controller-name-invalid")
+                        })
+                        .clicked()
+                        && let Some(controller) = rig.controllers_mut().on_port_mut(port)
+                    {
+                        let id =
+                            controller.setup(vec![format!("config name={name}"), "save".into()]);
+                        let to = name.to_owned();
+                        let from = current.clone();
+                        self.sent = Some((id, Sent::Name { from, to }));
+                        self.note = None;
+                    }
+                    taken
+                })
+                .inner;
+            if taken {
+                let name = self.name.trim();
+                ui.label(
+                    RichText::new(t!("moco-controller-name-taken", name = name))
+                        .size(12.0)
+                        .color(theme::brick_hover()),
+                );
+                ui.add_space(6.0);
             }
-            for (number, config) in &snapshot.axes {
-                let label = match &config.name {
-                    Some(name) => t!(
-                        "moco-motor-item-named",
-                        number = *number,
-                        name = name.as_str()
-                    ),
-                    None => t!("moco-motor-item", number = *number),
-                };
-                if ui
-                    .selectable_label(self.page == Page::Axis(*number), label)
-                    .clicked()
+            for (key, _) in &snapshot.controller.fields {
+                if key != "name"
+                    && let Some(value) = self.draft.controller.get_mut(key)
                 {
-                    self.page = Page::Axis(*number);
+                    divider(ui);
+                    let (label, hint) = setting_label(key);
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(60.0);
+                        controller_label(ui, &label, &hint);
+                        ui.add_enabled_ui(self.sent.is_none(), |ui| {
+                            setting_field(ui, key, value, &label, &hint, CONTROLLER_FIELD_WIDTH);
+                        });
+                    });
                 }
             }
         });
-        ui.add_space(6.0);
     }
 
-    /// A row for each setting of the page shown, in the order the
-    /// controller gives them.
-    fn fields(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        let busy = self.sent.is_some();
-        let (order, values): (Vec<&String>, &mut BTreeMap<String, String>) = match self.page {
-            Page::Controller => (
-                snapshot
-                    .controller
-                    .fields
-                    .iter()
-                    .map(|(key, _)| key)
-                    .filter(|key| *key != "name")
-                    .collect(),
-                &mut self.draft.controller,
-            ),
-            Page::Axis(number) => {
-                let Some(config) = snapshot.axes.get(&number) else {
-                    return;
-                };
-                (
-                    config.fields.iter().map(|(key, _)| key).collect(),
-                    self.draft.axes.entry(number.to_string()).or_default(),
-                )
-            }
+    /// A motor's settings, grouped by what they do. A setting added in
+    /// newer firmware still appears under its own key (MC11).
+    fn fields(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, number: u8) {
+        let Some(config) = snapshot.axes.get(&number) else {
+            return;
         };
-        let mut first = true;
-        for key in order {
+        let values = self.draft.axes.entry(number.to_string()).or_default();
+        let mut keys: Vec<&str> = config.fields.iter().map(|(key, _)| key.as_str()).collect();
+        ui.push_id((&self.port, self.page), |ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_enabled_ui(self.sent.is_none(), |ui| {
+                ui.columns_const(|[left, right]| {
+                    let mut group = |ui: &mut egui::Ui, title, order: &[&str]| {
+                        let found: Vec<_> = order
+                            .iter()
+                            .copied()
+                            .filter(|key| keys.contains(key))
+                            .collect();
+                        keys.retain(|key| !order.contains(key));
+                        setting_group(ui, title, &found, values);
+                    };
+                    group(
+                        left,
+                        t!("moco-settings-motion"),
+                        &["speed", "accel", "min", "max"],
+                    );
+                    group(
+                        left,
+                        t!("moco-settings-display"),
+                        &["name", "unit", "scale"],
+                    );
+                    group(
+                        right,
+                        t!("moco-settings-wiring"),
+                        &["driver", "step", "dir", "en"],
+                    );
+                    group(right, t!("moco-settings-signals"), &SWITCHES);
+                });
+                setting_group(ui, t!("moco-settings-other"), &keys, values);
+            });
+        });
+    }
+}
+
+/// A controller setting has room to explain what it does below its label.
+fn controller_label(ui: &mut egui::Ui, label: &str, hint: &str) {
+    let width =
+        ui.available_width() - CONTROLLER_FIELD_WIDTH - 90.0 - 2.0 * ui.spacing().item_spacing.x;
+    let height = ui.text_style_height(&egui::TextStyle::Body) + 14.0 + ui.spacing().item_spacing.y;
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, height),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.set_width(width);
+            ui.label(label);
+            ui.label(dim(hint).size(12.0));
+        },
+    );
+}
+
+fn setting_group(
+    ui: &mut egui::Ui,
+    title: String,
+    keys: &[&str],
+    values: &mut BTreeMap<String, String>,
+) {
+    if keys.is_empty() {
+        return;
+    }
+    section(ui, &title);
+    card(ui, |ui| {
+        for (index, &key) in keys.iter().enumerate() {
             let Some(value) = values.get_mut(key) else {
                 continue;
             };
-            if !first {
+            if index > 0 {
                 divider(ui);
             }
-            first = false;
             let (label, hint) = setting_label(key);
-            row(ui, &label, |ui| {
-                ui.add_enabled_ui(!busy, |ui| setting_field(ui, key, value, &hint));
+            ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
+                    ui.set_width(124.0);
+                    ui.add(egui::Label::new(&label).truncate())
+                        .on_hover_text(&hint);
+                });
+                ui.spacing_mut().interact_size.y = 23.0;
+                setting_field(ui, key, value, &label, &hint, FIELD_WIDTH);
             });
         }
-    }
+    });
 }
 
 /// The field the controller's name is typed in.
@@ -579,14 +693,25 @@ fn file_name(path: &Path) -> String {
 }
 
 /// The control for one setting: a switch, the driver, or its value typed.
-fn setting_field(ui: &mut egui::Ui, key: &str, value: &mut String, hint: &str) {
+fn setting_field(
+    ui: &mut egui::Ui,
+    key: &str,
+    value: &mut String,
+    label: &str,
+    hint: &str,
+    width: f32,
+) {
     if SWITCHES.contains(&key) {
-        let mut on = value == "1";
-        if ui.checkbox(&mut on, "").on_hover_text(hint).changed() {
-            if on { "1" } else { "0" }.clone_into(value);
+        let on = value == "1";
+        if switch_sized(ui, Vec2::new(38.0, 20.0), on, label.to_owned())
+            .on_hover_text(hint)
+            .clicked()
+        {
+            if on { "0" } else { "1" }.clone_into(value);
         }
     } else if key == "driver" {
         egui::ComboBox::from_id_salt("moco_setting_driver")
+            .width(width)
             .selected_text(value.as_str())
             .show_ui(ui, |ui| {
                 for driver in DRIVERS {
@@ -606,8 +731,22 @@ fn setting_field(ui: &mut egui::Ui, key: &str, value: &mut String, hint: &str) {
             value.clone()
         };
         let response = ui
-            .add(egui::TextEdit::singleline(&mut text).desired_width(200.0))
+            .add(
+                egui::TextEdit::singleline(&mut text)
+                    .margin(Margin::symmetric(8, 4))
+                    .desired_width(width),
+            )
             .on_hover_text(hint);
+        let unit = match key {
+            "speed" => Some(t!("moco-setting-speed-unit")),
+            "accel" => Some(t!("moco-setting-accel-unit")),
+            "min" | "max" => Some(t!("moco-setting-steps")),
+            "jog" => Some(t!("moco-setting-ms")),
+            _ => None,
+        };
+        if let Some(unit) = unit {
+            ui.label(dim(unit).size(12.0));
+        }
         if response.changed() {
             // A value is one word (MF3).
             let text: String = text.split_whitespace().collect();

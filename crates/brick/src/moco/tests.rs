@@ -551,6 +551,25 @@ fn drive_a_controller(controller: brick_moco::Controller) {
     // Named, so its motors can be told from another's.
     d.name_controller("brick-test");
     let snapshot = d.controller().snapshot();
+    // The last switch on a motor page and the footer fit even at the
+    // smallest window size. Reverting a draft sends nothing (MC11).
+    d.press(&t!("moco-controllers-count", count = 1));
+    d.press(&t!("moco-motor-item", number = 2));
+    let output = d.pass(Vec::new());
+    let switch = drawn(&ctx, &output)
+        .into_iter()
+        .find(|w| w.name == t!("moco-setting-enhigh") && w.on.is_some())
+        .unwrap();
+    for events in click(switch.rect.center()) {
+        d.pass(events);
+    }
+    let output = d.pass(Vec::new());
+    assert!(!named(&ctx, &output, &t!("moco-settings-apply")).disabled);
+    d.press(&t!("moco-settings-revert"));
+    let output = d.pass(Vec::new());
+    assert!(named(&ctx, &output, &t!("moco-settings-apply")).disabled);
+    d.press(&t!("moco-controllers-close"));
+    assert!(d.tab.controllers.is_none());
     // Add Axis > Motor > brick-test > Motor 2.
     d.press(&t!("moco-add-axis"));
     d.press(&t!("moco-axis-motor"));

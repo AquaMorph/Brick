@@ -1120,6 +1120,17 @@ pub fn segmented<T: PartialEq + Copy>(
     value: &mut T,
     options: &[(T, String)],
 ) -> bool {
+    segmented_with_hints(ui, width, value, options, |_| None)
+}
+
+/// A segmented control with an optional hint for each choice.
+pub fn segmented_with_hints<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    width: f32,
+    value: &mut T,
+    options: &[(T, String)],
+    hint: impl Fn(T) -> Option<String>,
+) -> bool {
     let id = ui.next_auto_id();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, SEGMENT_HEIGHT), Sense::hover());
     let each = width / options.len().max(1) as f32;
@@ -1153,6 +1164,11 @@ pub fn segmented<T: PartialEq + Copy>(
         } else {
             (Color32::TRANSPARENT, theme::text_dim())
         };
+        if response.hovered()
+            && let Some(text) = hint(*option)
+        {
+            response.on_hover_text(text);
+        }
         let painter = ui.painter();
         painter.rect_filled(segment.shrink(1.0), 0.0, fill);
         if index > 0 {
