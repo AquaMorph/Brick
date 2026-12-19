@@ -26,3 +26,4 @@ website/**/*.ico filter=lfs diff=lfs merge=lfs -text
 website/**/*.svg filter=lfs diff=lfs merge=lfs -text
 website/**/*.ttf filter=lfs diff=lfs merge=lfs -text
 website/**/*.woff2 filter=lfs diff=lfs merge=lfs -text
+website/**/*.wav filter=lfs diff=lfs merge=lfs -text

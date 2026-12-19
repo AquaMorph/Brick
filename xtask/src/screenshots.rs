@@ -2,7 +2,8 @@
 //! and its icons into `website/assets/icons` with the program's
 //! `screenshots` example, which draws the icons with the program's own
 //! code, stages a film with the simulated camera (C9), and shows the program
-//! on each tab and dialog.
+//! on each tab and dialog. The film's frames and tune are copied into
+//! `website/assets/film`, beside the screenshots.
 
 use std::path::PathBuf;
 use std::process::Command;
