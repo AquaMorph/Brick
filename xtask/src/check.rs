@@ -3,8 +3,9 @@
 //! (with cargo-nextest when it is installed, B29),
 //! the license check (R6), the lints for the other platforms, and the
 //! minimum supported Rust version when that toolchain is installed, the
-//! dependency check (B25) when cargo-deny is installed, and the workflow
-//! checks (B24) when actionlint and zizmor are installed.
+//! dependency check (B25) when cargo-deny is installed, the workflow
+//! checks (B24) when actionlint and zizmor are installed, and the MOCO
+//! firmware's build and tests (MF17) when PlatformIO is installed.
 
 use std::process::Command;
 
@@ -127,6 +128,16 @@ pub fn run() -> Result<(), String> {
         });
     } else {
         eprintln!("skipping the dependency check: install cargo-deny to run it (B25)");
+    }
+    if found("pio") {
+        steps.push(Step {
+            name: "MOCO firmware (MF17)",
+            toolchain: None,
+            program: None,
+            args: vec!["xtask", "firmware"],
+        });
+    } else {
+        eprintln!("skipping the MOCO firmware: install PlatformIO to build it (MF17)");
     }
     for (name, program, args) in [
         ("workflows (actionlint)", "actionlint", vec![]),

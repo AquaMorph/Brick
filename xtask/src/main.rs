@@ -12,6 +12,7 @@ mod check;
 mod commit_msg;
 mod cross;
 mod edsdk;
+mod firmware;
 mod fuzz;
 mod licenses;
 mod media;
@@ -40,8 +41,9 @@ tasks:
                        read from the conventional commit messages.
   check                Run every check CI runs (B15): formatting, clippy and
                        the tests with warnings as errors, licenses, the lints
-                       for the other platforms, and the minimum supported
-                       Rust version when its toolchain is installed.
+                       for the other platforms, the minimum supported Rust
+                       version when its toolchain is installed, and the
+                       MOCO firmware when PlatformIO is installed.
   commit-msg FILE      Check the commit message in FILE against
                        the commit rules (B11). Run by the commit-msg hook.
   commit-msg --range REVS
@@ -54,6 +56,10 @@ tasks:
   edsdk [ZIP...]       Install the Canon EDSDK from its download archives into
                        edsdk/ (R10, B2). Without arguments, every EDSDK*.zip in
                        the workspace root is used. See docs/edsdk.md.
+  firmware             Build the MOCO firmware for every board it runs on and
+                       run its tests on the simulated board (MF17). Needs
+                       PlatformIO's pio on the PATH, installed as
+                       firmware/brick-moco/README.md says.
   fuzz [--seconds N] [--jobs N] [--minimize] [TARGET|SUITE...]
                        Fuzz the script importers (DT10), one target for each
                        format, and the program's project, RAW, and reference
@@ -138,6 +144,7 @@ fn main() -> ExitCode {
         ["commit-msg", path] => commit_msg::run(path),
         ["cross"] => cross::run(),
         ["edsdk", archives @ ..] => edsdk::run(archives),
+        ["firmware"] => firmware::run(),
         ["fuzz", args @ ..] => fuzz::run(args),
         ["hooks"] => commit_msg::install(),
         ["licenses"] => licenses::run(false),

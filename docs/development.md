@@ -85,7 +85,11 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 ## Checks
 
-`cargo xtask check` runs the checks CI runs (B15). CI runs the tests with [cargo-nextest](https://nexte.st) (B29), and so does `cargo xtask check` when it is installed: `cargo install cargo-nextest --locked`, or `brew install cargo-nextest`. It checks the dependencies too when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed (B25), and the workflows when [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) are installed (B24), for example with `brew install cargo-deny actionlint zizmor`. Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
+`cargo xtask check` runs the checks CI runs (B15). CI runs the tests with [cargo-nextest](https://nexte.st) (B29), and so does `cargo xtask check` when it is installed: `cargo install cargo-nextest --locked`, or `brew install cargo-nextest`. It checks the dependencies too when [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) is installed (B25), the workflows when [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) are installed (B24), for example with `brew install cargo-deny actionlint zizmor`, and the MOCO firmware when PlatformIO is (MF17). Tests that need a real Canon camera are opt in, see [edsdk.md](edsdk.md#building).
+
+## MOCO Firmware
+
+The firmware for do-it-yourself motion control rigs is in `firmware/brick-moco` (MF1): C++ for Arduino and Teensy boards, built with [PlatformIO](https://platformio.org) rather than cargo. Its [README](../firmware/brick-moco/README.md) says how to install PlatformIO, build and upload the firmware, and run its tests and a simulator without a board. `cargo xtask firmware` builds it for every board and runs its tests, as its workflow does in CI (MF17).
 
 ## Fuzzing
 
