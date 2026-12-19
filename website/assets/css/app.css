@@ -999,6 +999,38 @@
   background: #333;
 }
 
+/* The fitted graph below the Lighting and MOCO lanes. */
+.app .curve-editor {
+  position: absolute;
+  inset: 447px 0 auto;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 204px 1fr;
+  gap: 6px 16px;
+  padding-top: 10px;
+}
+.app .curve-editor > .row { grid-column: 1 / -1; height: 28px; }
+.app .curve-editor > svg { width: 100%; height: 204px; border: 1px solid var(--border); }
+.app .curve-fields > .row { height: 30px; }
+.app .handle-grid {
+  display: grid;
+  grid-template-columns: 42px 1fr 1fr;
+  align-items: center;
+  gap: 5px;
+  color: var(--dim);
+  font-size: 11px;
+  margin: 14px 0;
+}
+.app .handle-grid > span:nth-child(-n+3) { text-align: center; }
+.app .handle-grid .field { color: var(--text); font-size: 12px; height: 24px; }
+.app .curve-editor ~ .hscroll { top: 425px; }
+.app .curve-editor:not(.minimized) .folded,
+.app .curve-editor.minimized .expanded,
+.app .curve-editor.minimized .curve-fields,
+.app .curve-editor.minimized > svg { display: none; }
+.app .curve-editor.minimized { top: 667px; padding-top: 6px; }
+.app .curve-editor.minimized ~ .hscroll { top: 645px; }
+
 /* MOCO */
 
 .panel-moco .axis-lane {
@@ -1033,10 +1065,10 @@
 .panel-moco .field.name { width: 152px; }
 .panel-moco .red-track { flex: 1; background: #3a3a3a; }
 .panel-moco .red-track i { background: #a83222; }
-.panel-moco .fades { display: flex; gap: 2px; }
-.panel-moco .fades span { flex: 1; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); }
-.panel-moco .fades span.on { background: var(--brick-hover); }
-.panel-moco .fades svg { width: 26px; height: 26px; fill: none; stroke: #ddd; stroke-width: 1.2; }
+.app .fades { display: flex; gap: 2px; }
+.app .fades span { flex: 1; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); }
+.app .fades span.on { background: var(--brick-hover); }
+.app .fades svg { width: 26px; height: 26px; fill: none; stroke: #ddd; stroke-width: 1.2; }
 .panel-moco .rig { font-size: 13px; }
 .panel-moco .bottom .rig:first-of-type { margin-left: auto; }
 .panel-moco .undo { margin-left: 16px; }

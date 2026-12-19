@@ -1,0 +1,5 @@
+<div class="fades">
+  {{- range $i, $d := slice "M3 4V13H14" "M3 13L14 4" "M3 13C9 13 10 4 14 4" "M3 13C7 13 14 9 14 4" "M3 13C3 8 10 4 14 4" }}
+  <span class="{{ if eq $i $ }}on{{ end }}"><svg viewBox="0 0 17 17" aria-hidden="true"><path d="{{ $d }}"/></svg></span>
+  {{- end }}
+</div>

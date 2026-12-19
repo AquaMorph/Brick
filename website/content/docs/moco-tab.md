@@ -8,6 +8,8 @@ The MOCO tab is for motion control: keying how the rig moves and sets the camera
 
 The timeline is empty until you add an axis. The axes belong to the project, the same in every shot. How each one is keyed belongs to the shot, shared by its takes, and moves with the shot.
 
+{{< screenshot name="moco" alt="The Focus lane with a move from 80% to 55% selected and a fitted graph of the move between frames 10 and 16" >}}
+
 ## Adding axes
 
 **Add Axis** adds a part of the rig, with a lane of its own on the timeline. **Focus** keys the lens's focus where the camera sets it digitally: a webcam's focus, as a share of its range from 0% to 100%, as the Cinematography tab shows it. A Canon DSLR's lens can only be driven nearer or farther, because the camera doesn't say where the lens is, so it can't follow focus keys yet.
@@ -18,8 +20,14 @@ Select an axis to change its name and its **settle time**: how long it takes to 
 
 - **Add Key**, or {{< kbd "K" >}}, keys the selected axis at the playhead where it is there. A double click on a lane adds a key there.
 - Click a key to select it. Drag it along the lane to another frame, or up and down to another position. Hold {{< kbd "Shift" >}} to drag only one way.
-- The details at the right hold the selected key's frame, its position, and how it goes to the next key: **Hold**, **Linear**, **Smooth**, **Slow out**, or **Slow in**, as a light's key does on the [Lighting tab](../lighting-tab/).
+- The details at the right hold the selected key's frame and position.
 - With no key selected, the details hold where the axis is at the playhead. Changing it keys the axis on that frame.
+
+### Shaping a move
+
+Click between two keys, or select a key and pick **In** or **Out** on the **Curves** bar below the lanes. Pull the line up or down on the timeline or drag the round handles to adjust how the move starts and finishes. The key positions stay fixed.
+
+**Curves** fits the move to a larger graph below the lanes. Choose **Focus** to see the lens position or **Progress** to see how far the move has gone. Drag the frame numbers beneath the graph to scrub without moving the rig. Choose **Minimize** for more space on the timeline. Click **Show curves** on the bar above the playback controls to restore the graph. The [curve controls](../lighting-tab/#editing-a-curve) work the same way as in Lighting.
 
 ## Moving the rig and previewing a move
 

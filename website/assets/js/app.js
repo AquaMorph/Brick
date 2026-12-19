@@ -97,6 +97,45 @@ function keyMark(svg, x, y, fade, fill, selected) {
   }
 }
 
+/** The fitted curve and its frame ruler for the selected pair. */
+function drawCurve(lane, start, end, y) {
+  const svg = lane.closest(".timeline").querySelector("[data-curve]");
+  const [from, a, , fade] = start;
+  const [to, b] = end;
+  const [x1, y1, x2, y2] = EASES[fade];
+  const x = (t) => 52 + 776 * t;
+  const height = (t) => 13 + 157 * (a > b ? t : 1 - t);
+  const point = (t, v) => `${x(t)} ${height(v)}`;
+  const label = (x, y, text, anchor = "middle") => {
+    svgEl("text", { x, y, "text-anchor": anchor, "font-size": 11, fill: "#828282" }, svg).textContent = text;
+  };
+  svgEl("rect", { x: 0, y: 182, width: 850, height: 22, fill: "#0e0e0e" }, svg);
+  for (let i = 0; i <= 4; i++) {
+    const p = i / 4;
+    svgEl("path", { d: `M52 ${height(p)}H828`, stroke: "#262626" }, svg);
+    label(42, height(p) + 4, `${Math.round((a + (b - a) * p) * 10) / 10}%`, "end");
+  }
+  for (let f = from; f <= to; f++) {
+    const t = (f - from) / (to - from);
+    svgEl("path", { d: `M${x(t)} 13V170`, stroke: "#1a1a1a" }, svg);
+    label(x(t), 197, f);
+    svgEl("circle", { cx: x(t), cy: height(ease(fade, t)), r: 2.7, fill: "#ddd" }, svg);
+  }
+  svgEl("path", { d: `M${point(0, 0)}L${point(1, 1)}`, stroke: "#444", "stroke-dasharray": "4 4" }, svg);
+  svgEl("path", { d: `M${point(0, 0)}C${point(x1, y1)} ${point(x2, y2)} ${point(1, 1)}`, fill: "none", stroke: "#ddd", "stroke-width": 2 }, svg);
+  svgEl("path", { d: "M0 13V182", stroke: "#b23828", "stroke-width": 1.5, "data-curve-head": "", "data-from": from, "data-to": to, transform: "translate(52 0)" }, svg);
+  for (const [t, v, anchor] of [[x1, y1, 0], [x2, y2, 1]]) {
+    svgEl("path", { d: `M${point(anchor, anchor)}L${point(t, v)}`, stroke: "#b23828" }, svg);
+    svgEl("circle", { cx: x(t), cy: height(v), r: 5, stroke: "#ddd", "stroke-width": 2 }, svg);
+    const side = (from + anchor * (to - from) - 0.5) * 12;
+    const at = (from + t * (to - from) - 0.5) * 12;
+    if (Math.abs(side - at) < 14) continue;
+    const top = y(a + (b - a) * v);
+    svgEl("path", { d: `M${side} ${y(anchor ? b : a)}L${at} ${top}`, stroke: "#b23828" }, lane);
+    svgEl("circle", { cx: at, cy: top, r: 4, stroke: "#ddd", "stroke-width": 2 }, lane);
+  }
+}
+
 /** Draws a lane's fades from its keys, 12 points to a frame. */
 function drawLane(svg, { frames, height, top, scale, colored }) {
   const keys = JSON.parse(svg.dataset.keys);
@@ -121,6 +160,7 @@ function drawLane(svg, { frames, height, top, scale, colored }) {
   }
   svgEl("path", { d: line, fill: "none", stroke: colored ? "rgb(255 255 255 / 45%)" : "#ddd", "stroke-width": 1.5 }, svg);
   keys.forEach(([frame, v, c, fade], i) => {
+    if (frame === selected && keys[i + 1]) drawCurve(svg, keys[i], keys[i + 1], y);
     const fill = colored ? (i === 0 ? "#f4f4f4" : css(colorOf(c))) : "#9a9a9a";
     keyMark(svg, (frame - 0.5) * 12, y(v), fade, fill, frame === selected);
   });
@@ -228,6 +268,12 @@ function setFrame(panel, frame, count) {
   panel.querySelectorAll("[data-timecode]").forEach((el) => (el.textContent = timecode(frame)));
   panel.querySelectorAll("[data-frame-of]").forEach((el) => (el.textContent = `Frame ${frame} of ${count}`));
   panel.querySelectorAll("[data-playhead]").forEach((el) => el.style.setProperty("--frame", frame));
+  const curve = panel.querySelector("[data-curve-head]");
+  if (curve) {
+    const t = (frame - curve.dataset.from) / (curve.dataset.to - curve.dataset.from);
+    curve.setAttribute("visibility", t < 0 || t > 1 ? "hidden" : "visible");
+    curve.setAttribute("transform", `translate(${52 + t * 776} 0)`);
+  }
   panel.querySelectorAll("[data-frame-tag]").forEach((el) => (el.textContent = frame));
 }
 
@@ -516,6 +562,12 @@ export function startApp() {
   const app = document.querySelector("[data-app]");
   if (!app) return;
   zoomToFit(app);
+  app.querySelectorAll("[data-curve-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const minimized = button.closest(".curve-editor").classList.toggle("minimized");
+      button.setAttribute("aria-expanded", String(!minimized));
+    });
+  });
   const tabs = {
     direct: direct,
     audio: audio,

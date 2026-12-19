@@ -380,7 +380,10 @@ impl Session {
         }
         self.step(Vec::new());
         self.press_with(Key::ArrowRight, Modifiers::SHIFT);
-        self.shoot("lighting")
+        self.shoot("lighting")?;
+        self.click(&t!("curve-collapse"))?;
+        self.shoot("lighting-folded")?;
+        self.click(&t!("curve-expand"))
     }
 
     /// The Cinematography tab with its scopes and a test shot (CT9, CT12).
