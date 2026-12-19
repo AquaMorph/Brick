@@ -1,6 +1,7 @@
 //! How a tab switch eases rather than snaps (U12): the brick red highlight
 //! in the tab bar slides from the old tab to the new one, and the new tab
-//! fades in.
+//! fades in. The highlight of the buttons that pick the panel beside the
+//! Animation tab's viewer slides the same way.
 
 use eframe::egui::{Rect, emath::easing};
 
@@ -9,11 +10,12 @@ use super::Tab;
 /// Seconds a tab switch takes to settle.
 pub const TAB_SWITCH: f32 = 0.15;
 
-/// Where a tab switch is, in step with the frames shown.
-#[derive(Debug, Default)]
-pub struct TabMotion {
+/// Where a tab switch is, in step with the frames shown. `T` names what is
+/// switched between: the tabs, or the panels beside the viewer.
+#[derive(Debug)]
+pub struct TabMotion<T = Tab> {
     /// The tab shown, if any: none while no project is open.
-    shown: Option<Tab>,
+    shown: Option<T>,
     /// When `shown` was switched to, in seconds of egui's clock.
     since: f64,
     /// Where the highlight was when the switch began, if it was showing.
@@ -22,9 +24,20 @@ pub struct TabMotion {
     highlight: Option<Rect>,
 }
 
-impl TabMotion {
+impl<T> Default for TabMotion<T> {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            since: 0.0,
+            from: None,
+            highlight: None,
+        }
+    }
+}
+
+impl<T: Copy + PartialEq> TabMotion<T> {
     /// Follows the tab shown at `now`, starting a switch when it changed.
-    pub fn show(&mut self, tab: Option<Tab>, now: f64) {
+    pub fn show(&mut self, tab: Option<T>, now: f64) {
         if tab == self.shown {
             return;
         }
@@ -53,7 +66,7 @@ impl TabMotion {
 
     /// Where to paint the highlight at `now`, over the shown tab's button
     /// among `buttons`, each tab's as laid out.
-    pub fn highlight(&mut self, buttons: &[(Tab, Rect)], now: f64) -> Option<Rect> {
+    pub fn highlight(&mut self, buttons: &[(T, Rect)], now: f64) -> Option<Rect> {
         let (_, to) = buttons.iter().find(|(tab, _)| Some(*tab) == self.shown)?;
         let rect = match self.from {
             Some(from) => {

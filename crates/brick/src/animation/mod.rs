@@ -281,6 +281,9 @@ pub struct AnimationTab {
     /// panel to another, in seconds of egui's clock, so the new one fades
     /// in.
     sidebar_switched: f64,
+    /// The panel whose place the panel beside the viewer last took, which
+    /// says the side it slides in from.
+    sidebar_from: Sidebar,
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
@@ -336,6 +339,7 @@ impl Default for AnimationTab {
             xsheet_clips: Vec::new(),
             sidebar_drawn: Sidebar::XSheet,
             sidebar_switched: f64::NEG_INFINITY,
+            sidebar_from: Sidebar::XSheet,
             drawing: DrawingView::default(),
             replacing: None,
             rig: None,
@@ -373,6 +377,57 @@ const SIDEBAR_SWITCH: f32 = 0.15;
 fn switch_opacity(since: f64, now: f64) -> f32 {
     let t = ((now - since) as f32 / SIDEBAR_SWITCH).clamp(0.0, 1.0);
     egui::emath::easing::cubic_out(t)
+}
+
+/// Points a panel beside the viewer slides in from as it takes another's
+/// place.
+const SIDEBAR_SLIDE: f32 = 24.0;
+
+impl Sidebar {
+    /// Where the panel's button is in the tab bar, from the left (U3).
+    fn place(self) -> i8 {
+        match self {
+            Sidebar::None => 0,
+            Sidebar::Reference => 1,
+            Sidebar::Drawing => 2,
+            Sidebar::XSheet => 3,
+        }
+    }
+}
+
+/// How far across the panel beside the viewer is drawn, `progress` of the
+/// way through taking the place of `from`: it comes in from the side its
+/// button is on, from `from`'s, as the tab bar's highlight moves (U12).
+fn switch_offset(from: Sidebar, to: Sidebar, progress: f32) -> f32 {
+    let side = f32::from((to.place() - from.place()).signum());
+    side * SIDEBAR_SLIDE * (1.0 - progress)
+}
+
+/// Draws `add_contents` moved `dx` points across, kept within where it would
+/// have been drawn. Only what is drawn moves, not where it is laid out or
+/// clicked, which a slide this short and quick never shows.
+fn slid<R>(ui: &mut egui::Ui, dx: f32, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    use egui::layers::ShapeIdx;
+    let layer = ui.layer_id();
+    let bounds = ui.clip_rect();
+    let start = ui.ctx().graphics(|g| {
+        g.get(layer)
+            .map_or(ShapeIdx(0), egui::layers::PaintList::next_idx)
+    });
+    let inner = add_contents(ui);
+    if dx != 0.0 {
+        let move_by = egui::emath::TSTransform::from_translation(egui::vec2(dx, 0.0));
+        ui.ctx().graphics_mut(|g| {
+            let list = g.entry(layer);
+            for i in start.0..list.next_idx().0 {
+                list.mutate_shape(ShapeIdx(i), |shape| {
+                    shape.transform(move_by);
+                    shape.clip_rect = shape.clip_rect.intersect(bounds);
+                });
+            }
+        });
+    }
+    inner
 }
 
 /// Identifies a take by its shot's key and its take number, which stay the
@@ -717,14 +772,17 @@ impl AnimationTab {
         let sidebar = remembered.sidebar();
         let now = ui.input(|i| i.time);
         // One panel taking another's place, while the sidebar is open,
-        // fades in as a tab does (U12).
+        // slides in from the side of its button and fades in, as a tab
+        // does (U12).
         if sidebar != Sidebar::None && sidebar != self.sidebar_drawn && self.xsheet_drawn > 0.0 {
             self.sidebar_switched = now;
+            self.sidebar_from = self.sidebar_drawn;
         }
         if sidebar != Sidebar::None {
             self.sidebar_drawn = sidebar;
         }
         let fade = switch_opacity(self.sidebar_switched, now);
+        let slide = switch_offset(self.sidebar_from, self.sidebar_drawn, fade);
         if fade < 1.0 {
             ui.ctx().request_repaint();
         }
@@ -749,14 +807,14 @@ impl AnimationTab {
                     return;
                 }
                 ui.multiply_opacity(fade);
-                match drawing {
+                slid(ui, slide, |ui| match drawing {
                     Sidebar::Reference => self.reference_panel(ui, project, media, shown),
                     Sidebar::Drawing => {
                         let live_ready = cameras.live_frame().is_some();
                         self.drawing_panel(ui, project, take, shown, live_ready);
                     }
                     _ => self.xsheet(ui, project, take, shown, errors),
-                }
+                });
             })
             .response
             .rect
@@ -1220,6 +1278,18 @@ mod tests {
         let halfway = switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH) / 2.0);
         assert!(halfway > 0.5 && halfway < 1.0, "eases out: {halfway}");
         assert_eq!(switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH)), 1.0);
+    }
+
+    #[test]
+    fn a_panel_slides_in_from_the_side_of_its_button() {
+        // The drawing panel's button is left of the X-sheet's.
+        let from_left = switch_offset(Sidebar::XSheet, Sidebar::Drawing, 0.0);
+        assert_eq!(from_left, -SIDEBAR_SLIDE);
+        let from_right = switch_offset(Sidebar::Reference, Sidebar::XSheet, 0.0);
+        assert_eq!(from_right, SIDEBAR_SLIDE);
+        let halfway = switch_offset(Sidebar::Reference, Sidebar::XSheet, 0.5);
+        assert_eq!(halfway, SIDEBAR_SLIDE / 2.0);
+        assert_eq!(switch_offset(Sidebar::XSheet, Sidebar::Drawing, 1.0), 0.0);
     }
 
     #[test]

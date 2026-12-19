@@ -184,6 +184,9 @@ pub struct BrickApp {
     covers: crate::images::Images,
     /// How the last tab switch eases in (U12).
     motion: motion::TabMotion,
+    /// How the highlight of the buttons that pick the panel beside the
+    /// Animation tab's viewer slides between them (U12).
+    sidebar_motion: motion::TabMotion<Sidebar>,
     /// The room left for captures on the project's disk (P18).
     disk_space: DiskSpace,
 }
@@ -271,6 +274,7 @@ impl BrickApp {
             sound_effects: SoundEffects::new(ctx),
             covers: crate::images::Images::default(),
             motion: motion::TabMotion::default(),
+            sidebar_motion: motion::TabMotion::default(),
             disk_space: DiskSpace::default(),
         }
     }
@@ -979,11 +983,31 @@ impl BrickApp {
             }
             if self.tab == Tab::Animation {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.xsheet_button(ui);
+                    // The highlight of the panel beside the viewer goes
+                    // under the buttons, and slides between them as the
+                    // tabs' does (U12).
+                    let under = ui.painter().add(egui::Shape::Noop);
+                    let xsheet = self.xsheet_button(ui);
                     ui.add_space(4.0);
-                    self.drawing_button(ui);
+                    let drawing = self.drawing_button(ui);
                     ui.add_space(4.0);
-                    self.reference_button(ui);
+                    let reference = self.reference_button(ui);
+                    let buttons = [
+                        (Sidebar::XSheet, xsheet),
+                        (Sidebar::Drawing, drawing),
+                        (Sidebar::Reference, reference),
+                    ];
+                    let sidebar = self.settings.animation().sidebar();
+                    self.sidebar_motion
+                        .show(Some(sidebar).filter(|s| *s != Sidebar::None), now);
+                    if let Some(rect) = self.sidebar_motion.highlight(&buttons, now) {
+                        let fill = ui.visuals().selection.bg_fill;
+                        ui.painter()
+                            .set(under, egui::Shape::rect_filled(rect, 0.0, fill));
+                    }
+                    if self.sidebar_motion.moving(now) {
+                        ui.ctx().request_repaint();
+                    }
                 });
             }
         });
@@ -991,7 +1015,7 @@ impl BrickApp {
 
     /// The button at the right of the tab bar that shows and hides the
     /// Animation tab's X-sheet (AT26).
-    fn xsheet_button(&mut self, ui: &mut egui::Ui) {
+    fn xsheet_button(&mut self, ui: &mut egui::Ui) -> egui::Rect {
         let mut remembered = self.settings.animation();
         let shown = remembered.sidebar() == Sidebar::XSheet;
         let (name, hint) = if shown {
@@ -1002,16 +1026,19 @@ impl BrickApp {
         let hint = keymap::hint(ui.ctx(), Command::XSheet, hint);
         let button = ToolButton::icon(Icon::XSheet, name)
             .min_width(BUTTON_HEIGHT)
-            .toggle(shown);
-        if ui.add(button).on_hover_text(hint).clicked() {
+            .toggle(shown)
+            .on_fill(false);
+        let response = ui.add(button).on_hover_text(hint);
+        if response.clicked() {
             remembered.toggle_xsheet();
             self.save_animation(remembered);
         }
+        response.rect
     }
 
     /// The button beside the X-sheet's that shows and hides the Animation
     /// tab's drawing panel (AT28).
-    fn drawing_button(&mut self, ui: &mut egui::Ui) {
+    fn drawing_button(&mut self, ui: &mut egui::Ui) -> egui::Rect {
         let mut remembered = self.settings.animation();
         let shown = remembered.sidebar() == Sidebar::Drawing;
         let (name, hint) = if shown {
@@ -1022,24 +1049,32 @@ impl BrickApp {
         let hint = keymap::hint(ui.ctx(), Command::Drawing, hint);
         let button = ToolButton::icon(Icon::Pencil, name)
             .min_width(BUTTON_HEIGHT)
-            .toggle(shown);
-        if ui.add(button).on_hover_text(hint).clicked() {
+            .toggle(shown)
+            .on_fill(false);
+        let response = ui.add(button).on_hover_text(hint);
+        if response.clicked() {
             remembered.toggle_drawing();
             self.save_animation(remembered);
         }
+        response.rect
     }
 
     /// The button beside the drawing panel's that shows and hides the
     /// reference video, with the arrow beside it opening a menu that picks whether it
     /// shows in the X-sheet's place or in a window of its own (AU10, AU11).
-    fn reference_button(&mut self, ui: &mut egui::Ui) {
+    /// Returns where it is, arrow and all.
+    fn reference_button(&mut self, ui: &mut egui::Ui) -> egui::Rect {
         let mut remembered = self.settings.animation();
         let shown = remembered.reference_shown;
+        // Beside the viewer, the highlight that slides between the panels'
+        // buttons fills it.
+        let own_fill = remembered.reference_window;
         // The right to left layout puts the arrow first.
         ui.spacing_mut().item_spacing.x = 0.0;
         let pick = ToolButton::icon(Icon::Collapse, t!("anim-reference-pick"))
             .min_width(PICK_WIDTH)
-            .toggle(shown);
+            .toggle(shown)
+            .on_fill(own_fill);
         let pick = ui.add(pick).on_hover_text(t!("anim-reference-pick"));
         let (name, hint) = if shown {
             (t!("anim-hide-reference"), t!("anim-hide-reference-hint"))
@@ -1049,7 +1084,8 @@ impl BrickApp {
         let hint = keymap::hint(ui.ctx(), Command::Reference, hint);
         let toggle = ToolButton::icon(Icon::Film, name)
             .min_width(BUTTON_HEIGHT)
-            .toggle(shown);
+            .toggle(shown)
+            .on_fill(own_fill);
         let toggle = ui.add(toggle).on_hover_text(hint);
         if toggle.clicked() {
             remembered.toggle_reference();
@@ -1082,6 +1118,7 @@ impl BrickApp {
                 }
             });
         self.save_animation(remembered);
+        button
     }
 
     /// Saves what the Animation tab keeps in the application settings
