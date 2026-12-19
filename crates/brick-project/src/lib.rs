@@ -524,6 +524,11 @@ impl Shot {
         &self.tests
     }
 
+    /// The number the next test shot will be given (CT5).
+    pub fn next_test(&self) -> u32 {
+        self.next_test
+    }
+
     pub fn test(&self, number: u32) -> Option<&TestShot> {
         self.tests.iter().find(|t| t.number == number)
     }

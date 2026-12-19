@@ -276,17 +276,25 @@ impl CinematographyTab {
         let collapsed = &mut remembered.scopes_collapsed;
         let height = &mut remembered.scopes_height;
         controls_panel(ui, &mut remembered.controls_width, |ui| {
+            // The test shot button is docked below the settings, so it is
+            // in reach however far they scroll (CT5).
+            self.capture_dock(ui, project, cameras, actions);
             // A solid bar in a strip of its own, so it never covers the
             // controls it scrolls. The controls keep the theme's own widget
             // colors, which the bar's colors would otherwise replace.
-            let visuals = ui.visuals().clone();
-            theme::scroll_bars(ui);
+            // In a child of the room left, so settings a little too wide
+            // cannot widen the panel beside the dock.
+            let rest = ui.available_rect_before_wrap();
+            let mut settings = ui.new_child(egui::UiBuilder::new().max_rect(rest));
+            let visuals = settings.visuals().clone();
+            theme::scroll_bars(&mut settings);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| {
+                .show(&mut settings, |ui| {
                     *ui.visuals_mut() = visuals;
                     self.controls(ui, project, cameras, scope, collapsed, height, actions);
                 });
+            ui.allocate_rect(rest, Sense::hover());
         });
 
         // The strip and the comparison menus share a thumbnail cache.

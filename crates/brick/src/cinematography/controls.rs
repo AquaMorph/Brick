@@ -1,7 +1,7 @@
 //! The panel of camera controls at the right of the tab, under the scopes,
 //! which can be dragged wider (CT1, CT7, CT14).
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Stroke, Vec2};
 
 use crate::camera::exposure::Triangle;
 use crate::camera::{
@@ -411,6 +411,10 @@ pub(super) fn controls_panel(
     }
 }
 
+/// Space under the test shot button, where a countdown's track is drawn
+/// (F26).
+const COUNTDOWN_TRACK: f32 = 6.0;
+
 impl CinematographyTab {
     /// The camera picker, settings, and test shot button (C5, CT1, CT5, CT7,
     /// CT9, CT10, CT21).
@@ -494,17 +498,6 @@ impl CinematographyTab {
                 .unwrap_or_else(|| cameras.orientation());
             ui.add_enabled_ui(enabled, |ui| orientation(ui, mounted, actions));
         }
-
-        ui.add_space(20.0);
-        ui.label(section_title(&t!("cine-test-shot")));
-        ui.add_space(4.0);
-        let capturing = cameras.is_capturing();
-        if self.flicker.running() {
-            self.flicker.progress(ui);
-        } else {
-            self.capture_button(ui, usable, capturing, actions);
-        }
-        self.flicker.advance(usable && !capturing, actions);
 
         if let Some(test) = self.view.test().and_then(|n| active_shot?.test(n)) {
             ui.add_space(20.0);
@@ -644,6 +637,73 @@ impl CinematographyTab {
         }
     }
 
+    /// The test shot button docked at the foot of the controls, or the
+    /// flicker test's progress while it runs (CT5, CT15, F26). It is outside
+    /// the scrolling settings, so it is always in reach.
+    pub(super) fn capture_dock(
+        &mut self,
+        ui: &mut egui::Ui,
+        project: &Project,
+        cameras: &Cameras,
+        actions: &mut Vec<Action>,
+    ) {
+        let active_shot = project
+            .active()
+            .map(brick_project::TakeId::shot_id)
+            .and_then(|id| project.shot(id));
+        let usable = cameras.is_connected() && active_shot.is_some();
+        let capturing = cameras.is_capturing();
+        let next = active_shot
+            .filter(|_| usable)
+            .map(brick_project::Shot::next_test);
+        egui::Panel::bottom("cinematography_capture")
+            .resizable(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin {
+                top: 14,
+                ..Default::default()
+            }))
+            .show(ui, |ui| {
+                // Laid out in a child of a fixed width, so a row a little
+                // too long cannot widen the panel, as the settings, which
+                // scroll, never do (CT14).
+                let width = ui.available_width();
+                let area = Rect::from_min_size(ui.cursor().min, Vec2::new(width, f32::INFINITY));
+                let mut dock = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                self.dock_contents(&mut dock, next, usable, capturing, actions);
+                ui.allocate_space(Vec2::new(width, dock.min_rect().height()));
+            });
+        self.flicker.advance(usable && !capturing, actions);
+    }
+
+    /// The dock's title, with the test shot taken next, and its button.
+    fn dock_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        next: Option<u32>,
+        usable: bool,
+        capturing: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(section_title(&t!("cine-test-shot")));
+            // The test shot the button takes, as the scopes name the
+            // picture they read.
+            if let Some(number) = next {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(dim(t!("cine-test-shot-number", number = number)).size(11.0));
+                });
+            }
+        });
+        ui.add_space(4.0);
+        if self.flicker.running() {
+            self.flicker.progress(ui);
+        } else {
+            self.capture_button(ui, usable, capturing, actions);
+        }
+        // Room for the countdown's track, kept so nothing moves.
+        ui.add_space(COUNTDOWN_TRACK);
+    }
+
     fn capture_button(
         &mut self,
         ui: &mut egui::Ui,
@@ -693,6 +753,22 @@ impl CinematographyTab {
                 },
             )
             .inner;
+        // The delay left, drawn under the button as the flicker test draws
+        // its progress (F26).
+        if let Some(countdown) = &self.countdown {
+            let button = capture.rect.union(arrow.rect);
+            let track = Rect::from_min_max(
+                button.left_bottom() + Vec2::new(0.0, COUNTDOWN_TRACK - 2.0),
+                button.right_bottom() + Vec2::new(0.0, COUNTDOWN_TRACK),
+            );
+            ui.painter().rect_filled(track, 0.0, theme::border());
+            ui.painter().rect_filled(
+                track.split_left_right_at_fraction(countdown.remaining()).0,
+                0.0,
+                theme::brick_hover(),
+            );
+            ui.ctx().request_repaint();
+        }
         self.flicker.menu(&arrow, capture.rect.union(arrow.rect));
         if !self.flicker.running()
             && (capture.clicked() || (std::mem::take(&mut self.capture_key) && ready))

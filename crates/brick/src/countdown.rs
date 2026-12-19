@@ -28,6 +28,8 @@ pub fn press(countdown: &mut Option<Countdown>, delay: u8) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub struct Countdown {
     ends: Instant,
+    /// The whole delay, so the share of it left can be drawn.
+    total: Duration,
 }
 
 impl Countdown {
@@ -36,9 +38,25 @@ impl Countdown {
     }
 
     fn from(now: Instant, seconds: u8) -> Self {
+        let total = Duration::from_secs(u64::from(seconds));
         Self {
-            ends: now + Duration::from_secs(u64::from(seconds)),
+            ends: now + total,
+            total,
         }
+    }
+
+    /// The share of the delay still to run, from 1 when it starts down to
+    /// 0 when the capture is taken.
+    pub fn remaining(&self) -> f32 {
+        self.remaining_at(Instant::now())
+    }
+
+    fn remaining_at(&self, now: Instant) -> f32 {
+        if self.total.is_zero() {
+            return 0.0;
+        }
+        let left = self.ends.saturating_duration_since(now);
+        (left.as_secs_f32() / self.total.as_secs_f32()).clamp(0.0, 1.0)
     }
 
     /// Whole seconds left, counting the one under way, as a countdown
@@ -112,5 +130,14 @@ mod tests {
         assert_eq!(countdown.left_at(now + Duration::from_millis(2500)), 1);
         assert_eq!(countdown.left_at(now + Duration::from_secs(3)), 0);
         assert_eq!(countdown.left_at(now + Duration::from_secs(9)), 0);
+    }
+
+    #[test]
+    fn the_share_left_runs_from_one_to_zero() {
+        let now = Instant::now();
+        let countdown = Countdown::from(now, 4);
+        assert!((countdown.remaining_at(now) - 1.0).abs() < 1e-6);
+        assert!((countdown.remaining_at(now + Duration::from_secs(1)) - 0.75).abs() < 1e-6);
+        assert!(countdown.remaining_at(now + Duration::from_secs(9)).abs() < 1e-6);
     }
 }
