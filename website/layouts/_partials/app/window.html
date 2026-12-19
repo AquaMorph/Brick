@@ -1,0 +1,50 @@
+{{- /* The program drawn in HTML (B21): its window at 1440x900 points, as
+       the screenshots show it (B22), scaled to fit by main.js. Each tab is
+       a partial beside this one, and shows the film `cargo xtask
+       screenshots` stages, with the frames its camera captured. The tab
+       bar is the page's tab list. Context: the home page. */ -}}
+{{- $first := .Params.tabsFirst | default 0 -}}
+{{- $film := dict
+  "city" (partial "app/frames.html" (slice "city" 12 960))
+  "cityThumbs" (partial "app/frames.html" (slice "city" 12 240))
+  "plain" (partial "app/frames.html" (slice "plain" 18 960))
+  "plainThumbs" (partial "app/frames.html" (slice "plain" 18 120))
+  "cityStrip" (partial "app/frames.html" (slice "city" 12 120))
+  "tests" (slice (partial "app/img.html" (slice "tests/1.jpg" 1280)) (partial "app/img.html" (slice "tests/2.jpg" 1280)))
+  "testThumbs" (slice (partial "app/img.html" (slice "tests/1.jpg" 300)) (partial "app/img.html" (slice "tests/2.jpg" 300)))
+  "preview" (partial "app/img.html" (slice "tests/2.jpg" 640))
+  "moon" (partial "app/img.html" (slice "moon.jpg" 600))
+  "tune" (resources.Get "film/tune.wav").RelPermalink
+-}}
+<div class="app-window">
+  <div class="app" data-app data-tune="{{ $film.tune }}">
+    <div class="app-bar">
+      <div class="app-tabs" role="tablist" aria-label="Brick's tabs">
+        {{- range $i, $t := .Params.tabs }}
+        <button class="app-tab" type="button" role="tab" id="tab-{{ $t.key }}" aria-controls="panel-{{ $t.key }}" aria-selected="{{ eq $i $first }}" tabindex="{{ cond (eq $i $first) 0 -1 }}">{{ partial "icon.html" $t.icon }}<span>{{ $t.name }}</span></button>
+        {{- end }}
+      </div>
+      <div class="bar-extras" data-for="animation">
+        <span class="tb">{{ partial "icon.html" "high-res" }}</span>
+        <span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
+        <span class="tb">{{ partial "icon.html" "pencil" }}</span>
+        <span class="tb on">{{ partial "icon.html" "x-sheet" }}</span>
+      </div>
+    </div>
+    {{- range $i, $t := .Params.tabs }}
+    <div class="tab-panel app-panel panel-{{ $t.key }}" role="tabpanel" id="panel-{{ $t.key }}" aria-labelledby="tab-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}>
+      {{ partial (printf "app/%s.html" $t.key) $film }}
+    </div>
+    {{- end }}
+    <div class="app-status">
+      <span class="dim">Camera</span><span>Simulated camera (connected)</span><i></i>
+      <span class="dim">Active</span><span>EXT. CHECKERBOARD PLAIN - SUNSET&ensp;/&ensp;Ball rolls in&ensp;/&ensp;Take 2</span><i></i>
+      <span class="dim">Disk</span><span class="red">3498 frames left</span>
+      <span class="grow"></span>
+      <span class="dim">Film complete</span><span>10%</span>
+      <span class="dim">Shot</span><span>0:03</span>
+      <span class="dim">Frame rate</span><span>12 fps</span>
+      <span class="dim">Frames</span><span>18</span>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,12 @@
+{{- /* The address of one of the film's pictures in website/assets/film,
+       which `cargo xtask screenshots` copies from the film it stages
+       (B22), as WebP at a width. Context: slice path width. */ -}}
+{{- $path := printf "film/%s" (index . 0) -}}
+{{- with resources.Get $path -}}
+  {{- if hasPrefix .Content "version https://git-lfs" -}}
+    {{- errorf "%s is a Git LFS pointer: run `git lfs pull`" $path -}}
+  {{- end -}}
+  {{- return (.Resize (printf "%dx webp" (index $ 1))).RelPermalink -}}
+{{- else -}}
+  {{- errorf "no %s: run `cargo xtask screenshots`" $path -}}
+{{- end -}}

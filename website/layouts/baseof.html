@@ -19,6 +19,10 @@
   <link rel="preload" href="{{ "fonts/Fredoka.ttf" | relURL }}" as="font" type="font/ttf" crossorigin>
   {{- $css := resources.Get "css/main.css" | minify | fingerprint }}
   <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+  {{- if .IsHome }}
+  {{- $app := resources.Get "css/app.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $app.RelPermalink }}" integrity="{{ $app.Data.Integrity }}">
+  {{- end }}
   {{- $js := resources.Get "js/main.js" | js.Build (dict "minify" true) | fingerprint }}
   <script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
 </head>

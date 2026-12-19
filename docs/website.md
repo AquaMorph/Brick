@@ -29,7 +29,8 @@ The download page reads the latest release from GitHub's API as the site is buil
 | Path | What it holds |
 |---|---|
 | `hugo.toml` | The site's settings, menus, and the folders it mounts: `docs/branding/` for Buddy and the wordmark, and the app icon, so the site never keeps copies of them. |
-| `content/_index.md` | The home page's words, in its front matter: the headline, the six tabs, and the features. |
+| `content/_index.md` | The home page's words, in its front matter: the headline, the program's tabs, and the features. |
+| `layouts/_partials/app/` | The home page's drawing of the program in HTML: `window.html` draws its window, tab bar, and status bar, and a partial for each tab draws that tab. |
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
 | `content/docs/` | The documentation, a page for each area, ordered by `weight`. |
 | `layouts/docs/section.json` | The search index, generated from the documentation and its heading links. |
@@ -37,9 +38,11 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
+| `assets/css/app.css`, `assets/js/app.js` | The home page's drawing of the program: its styles, and the parts that work, from playing frames and sound to the scopes. |
+| `assets/film/` | The frames, test shots, and tune of the film the screenshots stage, which the drawing of the program shows. |
 | `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
 | `assets/icons/` | The program's icons as SVG files, drawn by the same task from the program's own code. |
-| `static/fonts/` | Fredoka, the headline typeface, with its license. |
+| `static/fonts/` | Fredoka, the headline typeface, and the program's own faces for its drawing, Ubuntu and Hack, with their licenses. |
 
 ## Writing a Post
 
@@ -84,6 +87,14 @@ It builds the program's `screenshots` example, which stages a short film, The Cl
 It also draws every one of the program's icons into `website/assets/icons/` as an SVG file, with the same code that draws them in the program (`Icon::paint`), so the website's icons are exactly the program's and change when they do. Use one in a template with `{{ partial "icon.html" "film-light" }}`; it takes the color of the text around it. The website uses no other icons, apart from GitHub's mark for links to the repository; where the program has no icon for something, the website shows none.
 
 The screenshots are PNG files at 2880x1800 pixels, a 1440x900 window at two pixels to the point. Hugo makes the WebP sizes the site serves. Commit the new files, which Git LFS takes.
+
+It also copies the frames the simulated camera captured, its test shots, and the film's tune into `website/assets/film/`, with the tune's peaks in `tune.json`, for the home page.
+
+### The Drawing of the Program
+
+The home page shows the program drawn in HTML rather than in screenshots, at the program's own 1440x900 points, zoomed to fit the page. Its tab bar is the page's tab list, and it works where that is cheap: playing frames and the tune, onion skins, drawings, guides, zoom, scopes read from the test shot itself, and picking scenes and formats. Each tab's partial in `layouts/_partials/app/` copies the program's screenshot of that tab, with the same film: when a tab changes in the program, change its partial to match. The text is the program's own words, from `crates/brick-i18n/locales/en-US.ftl`.
+
+The typefaces are subsets of egui's Ubuntu Light and Hack and of the program's Ubuntu Bold, as WOFF2 files.
 
 ### Adding a Screenshot
 

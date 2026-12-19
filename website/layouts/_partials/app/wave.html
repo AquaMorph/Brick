@@ -1,0 +1,12 @@
+{{- /* The tune's waveform as an SVG path, a line from each peak to its
+       mirror, one unit of x to each hundredth of a second. Context: the
+       number of frames to draw, at 12 a second, or 0 for all of it. */ -}}
+{{- $tune := (resources.Get "film/tune.json").Content | transform.Unmarshal -}}
+{{- $peaks := $tune.peaks -}}
+{{- $count := len $peaks -}}
+{{- if gt . 0 }}{{ $count = math.Min $count (div (mul . $tune.perSecond) 12) | int }}{{ end -}}
+{{- $d := "" -}}
+{{- range $i, $p := first $count $peaks -}}
+  {{- $d = printf "%sM%d.5 %.3fV%.3f" $d $i (sub 0 (math.Max $p 0.02)) (math.Max $p 0.02) -}}
+{{- end -}}
+{{- return (dict "d" $d "width" $count) -}}
