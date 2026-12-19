@@ -1,0 +1,50 @@
+name: Firmware
+
+# MF17: builds the MOCO firmware for every board it runs on, and runs its
+# tests on the simulated board, when a change touches it.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - firmware/**
+      - .github/workflows/firmware.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+# A pull request's newer push cancels its older run, but every commit pushed
+# to the default branch is checked in full.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    # About four minutes from nothing, downloading every board's toolchain
+    # (B29).
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: firmware/brick-moco
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # B24: PlatformIO and each package it needs are pinned and checked
+      # against their SHA-256; PlatformIO checks the boards' toolchains and
+      # frameworks it downloads, at the versions platformio.ini pins, against
+      # its registry's.
+      - name: Install PlatformIO
+        run: |
+          python3 -m venv "$RUNNER_TEMP/platformio"
+          "$RUNNER_TEMP/platformio/bin/pip" install --require-hashes --no-deps -r requirements.txt
+          echo "$RUNNER_TEMP/platformio/bin" >> "$GITHUB_PATH"
+      - name: Build for every board
+        run: pio run
+      - name: Test on the simulated board
+        run: pio test -e test
