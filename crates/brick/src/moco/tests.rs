@@ -579,6 +579,13 @@ fn drive_a_controller(controller: brick_moco::Controller) {
         }
         assert_eq!(named(&ctx, &d.last, &page).on, Some(true));
     }
+    // Follow the last slide through to rest before editing the motor.
+    // The headless context advances by 1/60 s per pass.
+    for _ in 0..12 {
+        d.pass(Vec::new());
+        assert_eq!(dialog(), bounds);
+        assert_eq!(named(&ctx, &d.last, &done).rect, footer);
+    }
     let output = d.pass(Vec::new());
     let switch = drawn(&ctx, &output)
         .into_iter()

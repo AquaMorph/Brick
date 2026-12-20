@@ -43,7 +43,7 @@ mod capture;
 mod files;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod icons;
-mod motion;
+pub(crate) mod motion;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod screenshots;
 
@@ -1023,7 +1023,7 @@ impl BrickApp {
                     egui::FontId::proportional(TAB_TEXT),
                     theme::text(),
                 );
-                paint_lit(ui.painter(), highlight, |painter, color| {
+                paint_lit(ui.painter(), highlight, theme::text(), |painter, color| {
                     if let Some(rect) = icon {
                         tab.icon().paint(painter, rect, color);
                     }
@@ -1664,13 +1664,14 @@ fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Re
 /// Paints what `paint` draws in the tab bar's text color beside the
 /// highlight, and in the color on brick red where it is over it, so a title
 /// the highlight is passing is lit only where it is under it (U12).
-fn paint_lit(
+pub(crate) fn paint_lit(
     painter: &egui::Painter,
     highlight: Option<egui::Rect>,
+    unlit: egui::Color32,
     paint: impl Fn(&egui::Painter, egui::Color32),
 ) {
     let Some(lit) = highlight else {
-        paint(painter, theme::text());
+        paint(painter, unlit);
         return;
     };
     let clip = painter.clip_rect();
@@ -1679,7 +1680,7 @@ fn paint_lit(
         egui::Rect::from_x_y_ranges(lit.right()..=clip.right(), clip.y_range()),
     ];
     for side in beside.into_iter().filter(|side| side.width() > 0.0) {
-        paint(&painter.with_clip_rect(side), theme::text());
+        paint(&painter.with_clip_rect(side), unlit);
     }
     paint(&painter.with_clip_rect(lit), theme::on_brick());
 }

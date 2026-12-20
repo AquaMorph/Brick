@@ -1120,7 +1120,7 @@ pub fn segmented<T: PartialEq + Copy>(
     value: &mut T,
     options: &[(T, String)],
 ) -> bool {
-    segmented_with_hints(ui, width, value, options, |_| None)
+    segmented_with_hints(ui, width, value, options, None, |_| None)
 }
 
 /// A segmented control with an optional hint for each choice.
@@ -1129,6 +1129,7 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
     width: f32,
     value: &mut T,
     options: &[(T, String)],
+    motion: Option<&mut crate::app::motion::TabMotion<T>>,
     hint: impl Fn(T) -> Option<String>,
 ) -> bool {
     let id = ui.next_auto_id();
@@ -1138,11 +1139,31 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
     let font = TextStyle::Button.resolve(ui.style());
     let mut changed = false;
     ui.painter().rect_filled(rect, 0.0, theme::background());
-    for (index, (option, label)) in options.iter().enumerate() {
-        let segment = Rect::from_min_size(
-            rect.min + Vec2::new(each * index as f32, 0.0),
+    // Track the highlight relative to the strip so it follows scrolling.
+    let origin = rect.min.to_vec2();
+    let local_rect = |index: usize| {
+        Rect::from_min_size(
+            egui::pos2(each * index as f32, 0.0),
             Vec2::new(each, SEGMENT_HEIGHT),
-        );
+        )
+    };
+    let highlight = motion.and_then(|motion| {
+        let buttons: Vec<_> = options
+            .iter()
+            .enumerate()
+            .map(|(index, (option, _))| (*option, local_rect(index)))
+            .collect();
+        let now = ui.input(|i| i.time);
+        motion.show(Some(*value), now);
+        if motion.moving(now) {
+            ui.ctx().request_repaint();
+        }
+        motion
+            .highlight(&buttons, now)
+            .map(|r| r.translate(origin).shrink(1.0))
+    });
+    for (index, (option, label)) in options.iter().enumerate() {
+        let segment = local_rect(index).translate(origin);
         let response = ui
             .interact(segment, id.with(index), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1170,7 +1191,9 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
             response.on_hover_text(text);
         }
         let painter = ui.painter();
-        painter.rect_filled(segment.shrink(1.0), 0.0, fill);
+        if highlight.is_none() || !on {
+            painter.rect_filled(segment.shrink(1.0), 0.0, fill);
+        }
         if index > 0 {
             painter.vline(
                 segment.left(),
@@ -1179,7 +1202,21 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
             );
         }
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), color);
-        painter.galley(segment.center() - galley.size() / 2.0, galley, color);
+        let at = segment.center() - galley.size() / 2.0;
+        if let Some(lit) = highlight {
+            let painter = painter.with_clip_rect(segment);
+            painter.rect_filled(lit, 0.0, if on { fill } else { theme::brick() });
+            crate::app::paint_lit(
+                &painter,
+                Some(lit),
+                if on { theme::text_dim() } else { color },
+                |p, color| {
+                    p.galley_with_override_text_color(at, galley.clone(), color);
+                },
+            );
+        } else {
+            painter.galley(at, galley, color);
+        }
     }
     ui.painter().rect_stroke(
         rect,

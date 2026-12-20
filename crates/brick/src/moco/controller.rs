@@ -19,8 +19,8 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the seven rows in two groups in each motor column.
-const PAGE_HEIGHT: f32 = 336.0;
+/// Room for the eight rows in the taller motor column, including settle time.
+const PAGE_HEIGHT: f32 = 368.0;
 
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
@@ -75,7 +75,7 @@ enum Sent {
 }
 
 /// Which settings the dialog shows: the controller's own, or an axis's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Page {
     Controller,
     Axis(u8),
@@ -86,6 +86,10 @@ pub(super) struct Dialog {
     /// The port of the controller shown.
     port: Option<String>,
     page: Page,
+    outgoing: Option<(Page, f64)>,
+    frame: Vec<egui::epaint::ClippedShape>,
+    previous: Vec<egui::epaint::ClippedShape>,
+    motion: crate::app::motion::TabMotion<Page>,
     /// Its name, as typed.
     name: String,
     /// Its settings as it had them when the draft was made.
@@ -115,6 +119,10 @@ impl Dialog {
         Self {
             port: None,
             page: Page::Controller,
+            outgoing: None,
+            frame: Vec::new(),
+            previous: Vec::new(),
+            motion: Default::default(),
             name: String::new(),
             base: settings::Settings::default(),
             draft: settings::Settings::default(),
@@ -129,6 +137,10 @@ impl Dialog {
     fn pick(&mut self, port: String, snapshot: &Snapshot) {
         self.port = Some(port);
         self.page = Page::Controller;
+        self.outgoing = None;
+        self.frame.clear();
+        self.previous.clear();
+        self.motion = Default::default();
         self.name = snapshot.controller.name.clone().unwrap_or_default();
         self.base = settings::Settings::of(snapshot);
         self.draft = self.base.clone();
@@ -302,14 +314,18 @@ impl Dialog {
         let current = snapshot.controller.name.as_deref();
         ui.add_space(16.0);
         self.pages(ui, &snapshot);
-        // Keep the centered dialog and its buttons still as the page changes.
-        ui.push_id((&port, self.page), |ui| {
+        let layer = ui.layer_id();
+        let start = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
+        let page = ui.push_id((&port, self.page), |ui| {
             ui.set_min_height(PAGE_HEIGHT);
             match self.page {
                 Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
                 Page::Axis(number) => self.fields(ui, &snapshot, number),
             }
         });
+        if !ui.ctx().will_discard() {
+            self.slide(ui, page.response.rect, start);
+        }
 
         let busy = self.sent.is_some();
         ui.add_space(18.0);
@@ -496,6 +512,60 @@ impl Dialog {
         }
     }
 
+    // Keep layout stationary and slide the painted pages. A second click
+    // takes the visible composite as its starting point, even mid-slide.
+    fn slide(&mut self, ui: &mut egui::Ui, bounds: Rect, start: egui::layers::ShapeIdx) {
+        let layer = ui.layer_id();
+        let clip = bounds.intersect(ui.clip_rect());
+        let origin = bounds.min.to_vec2();
+        let translate = |x| egui::emath::TSTransform::from_translation(Vec2::new(x, 0.0));
+        if let Some((previous, since)) = self.outgoing {
+            let t = (ui.input(|i| i.time) - since) / 0.175;
+            if t < 1.0 {
+                let progress = egui::emath::easing::quadratic_in_out(t as f32);
+                let direction = if self.page > previous { 1.0 } else { -1.0 };
+                let distance = direction * (bounds.width() + 16.0);
+                ui.interact(
+                    bounds,
+                    ui.scope_id().with("sliding"),
+                    Sense::click_and_drag(),
+                );
+                ui.ctx().request_repaint();
+                ui.ctx().graphics_mut(|g| {
+                    let list = g.entry(layer);
+                    for i in start.0..list.next_idx().0 {
+                        list.mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                            s.transform(translate(distance * (1.0 - progress)));
+                            s.clip_rect = s.clip_rect.intersect(clip);
+                        });
+                    }
+                    for mut s in self.previous.iter().cloned() {
+                        s.transform(egui::emath::TSTransform::from_translation(
+                            origin - Vec2::new(distance * progress, 0.0),
+                        ));
+                        let rect = s.clip_rect.intersect(clip);
+                        if rect.is_positive() {
+                            list.add(rect, s.shape);
+                        }
+                    }
+                });
+            } else {
+                self.outgoing = None;
+                self.previous.clear();
+            }
+        }
+        self.frame.clear();
+        ui.ctx().graphics_mut(|g| {
+            for mut s in g.entry(layer).all_entries().skip(start.0).cloned() {
+                s.clip_rect = s.clip_rect.intersect(clip);
+                if s.clip_rect.is_positive() {
+                    s.transform(egui::emath::TSTransform::from_translation(-origin));
+                    self.frame.push(s);
+                }
+            }
+        });
+    }
+
     /// The controller's own settings and each axis's, one page at a time.
     fn pages(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         let mut pages = vec![(Page::Controller, t!("moco-settings-controller"))];
@@ -506,15 +576,25 @@ impl Dialog {
         ui.scope(|ui| {
             // Keep the selected page distinct from the one under the pointer.
             ui.visuals_mut().widgets.hovered.weak_bg_fill = theme::brick().gamma_multiply(0.28);
-            if segmented_with_hints(ui, ui.available_width(), &mut self.page, &pages, |page| {
-                let Page::Axis(number) = page else {
-                    return None;
-                };
-                let name = snapshot.axes.get(&number)?.name.as_deref()?;
-                Some(t!("moco-motor-item-named", number = number, name = name))
-            }) {
+            let previous = self.page;
+            if segmented_with_hints(
+                ui,
+                ui.available_width(),
+                &mut self.page,
+                &pages,
+                Some(&mut self.motion),
+                |page| {
+                    let Page::Axis(number) = page else {
+                        return None;
+                    };
+                    let name = snapshot.axes.get(&number)?.name.as_deref()?;
+                    Some(t!("moco-motor-item-named", number = number, name = name))
+                },
+            ) {
+                self.previous = std::mem::take(&mut self.frame);
+                self.outgoing = Some((previous, ui.input(|i| i.time)));
                 ui.ctx()
-                    .request_discard("show the selected page and its highlight together");
+                    .request_discard("refresh selected controller page accessibility state");
             }
         });
     }
