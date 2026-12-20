@@ -180,7 +180,7 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
     pull(&mut t, 0.1);
     t.tab(Tab::Moco);
     let started = Instant::now();
-    t.click("Preview Move");
+    t.click("Record Preview");
     t.until("preview taken", |a| {
         a.moco.preview_progress() == Some((3, 3))
     });
@@ -189,6 +189,11 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
     assert!(started.elapsed() >= Duration::from_millis(200));
     assert_eq!(focus(&t), Some("100%"));
     assert!(t.visible("Stop") || t.visible("Play"));
+    t.click("Loop Preview");
+    assert!(t.visible("Stop Loop"));
+    t.click("Stop Loop");
+    assert!(t.visible("Loop Preview"));
+    assert_eq!(focus(&t), Some("100%"));
     t.ok();
 }
 

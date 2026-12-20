@@ -403,6 +403,9 @@ impl MocoTab {
             .as_ref()
             .is_some_and(|preview| !preview.is_of(&moco, &axes))
         {
+            if self.preview.as_ref().and_then(|p| p.replay) == self.timeline.playing {
+                self.timeline.playing = None;
+            }
             self.preview = None;
         }
         let span = Span {
@@ -423,7 +426,9 @@ impl MocoTab {
         if self.preview.as_ref().is_some_and(Preview::taking) {
             self.timeline.playing = None;
         }
-        self.timeline.advance(ui.ctx(), fps);
+        let looping = self.timeline.playing.is_some()
+            && self.preview.as_ref().and_then(|p| p.replay) == self.timeline.playing;
+        self.timeline.advance_playback(ui.ctx(), fps, looping);
 
         egui::Panel::top("moco_toolbar")
             .frame(
