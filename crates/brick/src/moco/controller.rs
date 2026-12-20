@@ -96,6 +96,7 @@ pub(super) struct Dialog {
     base: settings::Settings,
     /// Its settings as edited.
     draft: settings::Settings,
+    measurements: BTreeMap<u8, Measurement>,
     /// What was sent to it, until it is done.
     sent: Option<(u64, Sent)>,
     /// What the last action did, or why it failed.
@@ -126,6 +127,7 @@ impl Dialog {
             name: String::new(),
             base: settings::Settings::default(),
             draft: settings::Settings::default(),
+            measurements: BTreeMap::new(),
             sent: None,
             note: None,
             export: None,
@@ -135,6 +137,7 @@ impl Dialog {
 
     /// Shows the controller on `port`, with its settings as it has them.
     fn pick(&mut self, port: String, snapshot: &Snapshot) {
+        self.measurements.clear();
         self.port = Some(port);
         self.page = Page::Controller;
         self.outgoing = None;
@@ -323,7 +326,7 @@ impl Dialog {
             ui.set_min_height(PAGE_HEIGHT);
             match self.page {
                 Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
-                Page::Axis(number) => self.fields(ui, &snapshot, number),
+                Page::Axis(number) => self.fields(ui, &snapshot, number, rig, &port),
             }
         });
         if !ui.ctx().will_discard() {
@@ -687,7 +690,14 @@ impl Dialog {
 
     /// A motor's settings, grouped by what they do. A setting added in
     /// newer firmware still appears under its own key (MC11).
-    fn fields(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, number: u8) {
+    fn fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        snapshot: &Snapshot,
+        number: u8,
+        rig: &mut Rig,
+        port: &str,
+    ) {
         let Some(config) = snapshot.axes.get(&number) else {
             return;
         };
@@ -716,15 +726,267 @@ impl Dialog {
                     t!("moco-settings-display"),
                     &["name", "unit", "scale"],
                 );
-                group(
-                    right,
-                    t!("moco-settings-wiring"),
-                    &["driver", "step", "dir", "en"],
-                );
-                group(right, t!("moco-settings-signals"), &SWITCHES);
+                let measurement = self.measurements.entry(number).or_default();
+                let supported = config.fields.iter().any(|(key, _)| key == "scale")
+                    && config.fields.iter().any(|(key, _)| key == "unit");
+                if supported && measurement.open {
+                    keys.retain(|key| {
+                        !["driver", "step", "dir", "en"].contains(key) && !SWITCHES.contains(key)
+                    });
+                    if let Some(controller) = rig.controllers_mut().on_port_mut(port)
+                        && measurement.show(right, values, controller, snapshot, config)
+                    {
+                        rig.forget();
+                    }
+                } else {
+                    group(
+                        right,
+                        t!("moco-settings-wiring"),
+                        &["driver", "step", "dir", "en"],
+                    );
+                    group(right, t!("moco-settings-signals"), &SWITCHES);
+                    if supported {
+                        right.add_space(10.0);
+                        if right.add(secondary(&t!("moco-calibrate"))).clicked() {
+                            *measurement = Measurement {
+                                open: true,
+                                ..Default::default()
+                            };
+                        }
+                    }
+                }
             });
             setting_group(ui, t!("moco-settings-other"), &keys, values);
         });
+    }
+}
+
+/// Travel measured over a known motor move. Only the draft changes here.
+#[derive(Default)]
+struct Measurement {
+    steps: String,
+    travel: String,
+    open: bool,
+    origin: Option<i64>,
+    manual: bool,
+    pending: Option<u64>,
+}
+
+impl Measurement {
+    fn scale(&self) -> Option<String> {
+        let steps = self.steps.trim().parse::<u64>().ok()?;
+        let travel = self.travel.trim().parse::<f64>().ok()?;
+        let scale = steps as f64 / travel;
+        // Firmware reports scale to four decimal places (MF11).
+        (0.0001..=1_000_000.0)
+            .contains(&scale)
+            .then(|| format!("{scale:.4}"))
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        values: &mut BTreeMap<String, String>,
+        controller: &mut Controller,
+        snapshot: &Snapshot,
+        config: &brick_moco::protocol::AxisConfig,
+    ) -> bool {
+        use brick_moco::{MoveState, protocol::Motion};
+        let mut moved = false;
+        let axis = config.axis;
+        let at = snapshot.positions.get(&axis).copied();
+        if let Some(id) = self.pending
+            && !matches!(
+                controller.move_state(id),
+                Some(MoveState::Waiting | MoveState::Running { .. })
+            )
+        {
+            self.pending = None;
+        }
+        let idle = self.pending.is_none() && snapshot.motion == Motion::Idle;
+        let ready = idle && config.ready && at.is_some();
+        if !idle {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(30));
+        }
+        // Wait for the first idle position if opened during a move.
+        if ready && !self.manual && self.origin.is_none() {
+            self.origin = at;
+        }
+        if let (Some(start), Some(position)) = (self.origin, at) {
+            self.steps = position.abs_diff(start).to_string();
+        }
+        let current = values.get("unit").cloned();
+        let unit = current.as_deref().filter(|u| !u.is_empty() && *u != "-");
+        section(ui, &t!("moco-calibrate"));
+        card(ui, |ui| {
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width() - 100.0, 54.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.label(dim(t!("moco-calibrate-steps")).size(12.0));
+                        ui.add_space(4.0);
+                        if self.origin.is_some() {
+                            ui.label(egui::RichText::new(&self.steps).size(16.0));
+                        } else {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.steps)
+                                    .desired_width(154.0)
+                                    .margin(Margin::symmetric(8, 6)),
+                            );
+                        }
+                    },
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if !idle {
+                        if ui.add(secondary(&t!("moco-stop-rig"))).clicked() {
+                            controller.stop();
+                        }
+                    } else {
+                        if ui
+                            .add_enabled(ready, secondary(&t!("moco-count-reset")))
+                            .clicked()
+                        {
+                            self.manual = false;
+                            self.origin = at;
+                            self.steps = "0".into();
+                            self.travel.clear();
+                        }
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            if self.origin.is_some() {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(32.0);
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    let width = (ui.available_width() - 25.0) / 6.0;
+                    for delta in [-1000, -100, -1, 1, 100, 1000] {
+                        if delta == 1 {
+                            ui.add_space(10.0);
+                        }
+                        let target = at
+                            .and_then(|p| p.checked_add(delta))
+                            .filter(|p| (config.min..=config.max).contains(p));
+                        let button = egui::Button::new(format!("{delta:+}"))
+                            .min_size(Vec2::new(width, 32.0));
+                        if ui
+                            .add_enabled(ready && target.is_some(), button)
+                            .on_hover_text(t!("moco-nudge-hint", steps = format!("{delta:+}")))
+                            .clicked()
+                            && let Some(target) = target
+                        {
+                            self.pending =
+                                Some(controller.move_to(BTreeMap::from([(axis, target)])));
+                            self.travel.clear();
+                            moved = true;
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                });
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.set_min_height(24.0);
+                ui.label(dim(t!("moco-calibrate-help")).size(12.0));
+                if self.origin.is_some() {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                idle,
+                                egui::Button::new(t!("moco-count-manual")).frame(false),
+                            )
+                            .clicked()
+                        {
+                            self.manual = true;
+                            self.origin = None;
+                        }
+                    });
+                }
+            });
+            ui.add_space(10.0);
+            divider(ui);
+            ui.horizontal(|ui| {
+                ui.set_min_height(58.0);
+                ui.label(t!("moco-calibrate-travel"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(dim(unit.unwrap_or("—")));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.travel)
+                            .id(travel_field())
+                            .hint_text("0.00")
+                            .desired_width(108.0)
+                            .margin(Margin::symmetric(8, 6)),
+                    );
+                });
+            });
+            divider(ui);
+            let scale = self.scale();
+            ui.horizontal(|ui| {
+                ui.set_min_height(48.0);
+                ui.label(dim(t!("moco-setting-scale")));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let (Some(unit), Some(value)) = (unit, scale.as_deref()) {
+                        let value = value.trim_end_matches('0').trim_end_matches('.');
+                        ui.label(
+                            egui::RichText::new(t!(
+                                "moco-calibrate-result",
+                                value = value,
+                                unit = unit
+                            ))
+                            .strong()
+                            .size(16.0),
+                        );
+                    } else {
+                        ui.label(dim("—"));
+                    }
+                });
+            });
+            if unit.is_none() {
+                ui.label(dim(t!("moco-calibrate-unit")));
+            } else if scale.is_none() && !self.steps.is_empty() && !self.travel.is_empty() {
+                ui.label(t!("moco-calibrate-invalid"));
+            }
+            ui.add_space(8.0);
+            divider(ui);
+            ui.add_space(12.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), 30.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if ui
+                        .add_enabled(
+                            unit.is_some()
+                                && scale.is_some()
+                                && idle
+                                && !moved
+                                && (self.origin.is_none() || ready),
+                            primary(&t!("moco-calibrate-use")),
+                        )
+                        .clicked()
+                        && let Some(scale) = scale
+                    {
+                        self.origin = None;
+                        values.insert("scale".into(), scale);
+                        self.open = false;
+                    }
+                    if ui
+                        .add_enabled(idle, secondary(&t!("moco-calibrate-back")))
+                        .clicked()
+                    {
+                        self.origin = None;
+                        self.open = false;
+                    }
+                },
+            );
+            ui.add_space(12.0);
+        });
+        moved
     }
 }
 
@@ -781,6 +1043,11 @@ fn setting_group(
 /// The field the controller's name is typed in.
 pub(super) fn name_field() -> egui::Id {
     egui::Id::unique("moco_controller_name")
+}
+
+/// The field the travel measured for a calibration is typed in (MC12).
+pub(super) fn travel_field() -> egui::Id {
+    egui::Id::unique("moco_calibration_travel")
 }
 
 /// A file's name, for a note.
@@ -985,6 +1252,39 @@ fn motor_items(
                 )
             }));
             ui.close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::Measurement;
+
+    #[test]
+    fn measured_travel_respects_controller_precision_and_limits() {
+        let scale = |steps: &str, travel: &str| {
+            Measurement {
+                steps: steps.into(),
+                travel: travel.into(),
+                ..Default::default()
+            }
+            .scale()
+        };
+        assert_eq!(scale(" 3200 ", "180").as_deref(), Some("17.7778"));
+        assert_eq!(scale("500", "12.5").as_deref(), Some("40.0000"));
+        assert_eq!(scale("1", "10000").as_deref(), Some("0.0001"));
+        assert_eq!(scale("1000000", "1").as_deref(), Some("1000000.0000"));
+        for (steps, travel) in [
+            ("0", "1"),
+            ("1.2", "1"),
+            ("1", "0"),
+            ("1", "-1"),
+            ("1", "NaN"),
+            ("1", "inf"),
+            ("1", "10001"),
+            ("1000001", "1"),
+        ] {
+            assert_eq!(scale(steps, travel), None);
         }
     }
 }

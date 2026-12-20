@@ -586,6 +586,82 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         assert_eq!(named(&ctx, &d.last, &done).rect, footer);
     }
     let output = d.pass(Vec::new());
+    assert!(!named(&ctx, &output, &t!("moco-calibrate")).disabled);
+    d.press(&t!("moco-calibrate"));
+    assert!(named(&ctx, &d.last, &t!("moco-calibrate-use")).disabled);
+    assert_eq!(dialog(), bounds);
+    if simulated {
+        let start = d.at(2).unwrap();
+        assert!(!named(&ctx, &d.last, "+100").disabled);
+        d.press(&t!("moco-count-manual"));
+        d.press(&t!("moco-calibrate-back"));
+        d.press(&t!("moco-calibrate"));
+        assert_eq!(dialog(), bounds);
+        for (button, offset) in [("+100", 100), ("-1", 99), ("+1", 100), ("-100", 0)] {
+            d.press(button);
+            d.until(button, |d| {
+                d.at(2) == Some(start + offset)
+                    && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+            });
+        }
+        // Reset marks a new start where the motor is, without moving it.
+        let shows = |d: &Driver, text: &str| {
+            d.last.shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
+            })
+        };
+        d.press("+100");
+        d.until("+100 again", |d| {
+            d.at(2) == Some(start + 100)
+                && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+        });
+        d.pass(Vec::new());
+        assert!(shows(&d, "100"));
+        d.press(&t!("moco-count-reset"));
+        assert_eq!(d.at(2), Some(start + 100));
+        assert!(shows(&d, "0") && !shows(&d, "100"));
+        for target in [200, 300] {
+            d.press("+100");
+            d.until("+100 from the new start", |d| {
+                d.at(2) == Some(start + target)
+                    && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+            });
+        }
+        d.pass(Vec::new());
+        assert!(shows(&d, "200"));
+        // With a unit, 200 steps over 5 deg is 40 steps/deg, put in the
+        // draft only: the motor stays and nothing is sent until Apply.
+        let id = d
+            .rig
+            .controllers_mut()
+            .all_mut()
+            .next()
+            .unwrap()
+            .setup(vec!["config 2 unit=deg".into()]);
+        d.until("a unit", |d| {
+            d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
+        });
+        d.pass(Vec::new());
+        ctx.memory_mut(|m| m.request_focus(controller::travel_field()));
+        d.pass(Vec::new());
+        d.pass(vec![egui::Event::Text("5".into())]);
+        d.pass(Vec::new());
+        assert!(shows(
+            &d,
+            &t!("moco-calibrate-result", value = "40", unit = "deg")
+        ));
+        assert!(!named(&ctx, &d.last, &t!("moco-calibrate-use")).disabled);
+        d.press(&t!("moco-calibrate-use"));
+        assert!(!named(&ctx, &d.last, &t!("moco-settings-apply")).disabled);
+        assert_eq!(d.controller().snapshot().axes[&2].scale, 1.0);
+        assert_eq!(d.at(2), Some(start + 300));
+        assert_eq!(dialog(), bounds);
+        d.press(&t!("moco-settings-revert"));
+        assert!(named(&ctx, &d.last, &t!("moco-settings-apply")).disabled);
+    } else {
+        d.press(&t!("moco-calibrate-back"));
+    }
+    let output = d.pass(Vec::new());
     let switch = drawn(&ctx, &output)
         .into_iter()
         .find(|w| w.name == t!("moco-setting-enhigh") && w.on.is_some())

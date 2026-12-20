@@ -554,13 +554,13 @@ fn motor_reach(axis: &Axis, rig: &Rig) -> String {
         return String::new();
     };
     // In the controller's units, where it has them (MF11).
-    match config.and_then(|c| Some((c.unit.as_deref()?, c.scale))) {
-        Some((unit, scale)) => t!(
+    match MotorUnit::for_axis(axis, rig) {
+        Some(unit) => t!(
             "moco-motor-at-unit",
             number = motor.axis,
             steps = at.to_string(),
-            value = format!("{:.2}", *at as f64 / scale),
-            unit = unit
+            value = unit.number(*at as f64),
+            unit = unit.name.as_str()
         ),
         None => t!("moco-motor-at", number = motor.axis, steps = at.to_string()),
     }
