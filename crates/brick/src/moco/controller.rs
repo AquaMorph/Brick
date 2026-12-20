@@ -19,8 +19,8 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the eight rows in the taller motor column, including settle time.
-const PAGE_HEIGHT: f32 = 368.0;
+/// Room for the nine rows in the taller motor column, including settle time.
+const PAGE_HEIGHT: f32 = 410.0;
 
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
@@ -706,7 +706,7 @@ impl Dialog {
                 group(
                     left,
                     t!("moco-settings-motion"),
-                    &["speed", "accel", "settle", "min", "max"],
+                    &["speed", "accel", "backlash", "settle", "min", "max"],
                 );
                 group(
                     left,
@@ -836,7 +836,7 @@ fn setting_field(
         let unit = match key {
             "speed" => Some(t!("moco-setting-speed-unit")),
             "accel" => Some(t!("moco-setting-accel-unit")),
-            "min" | "max" => Some(t!("moco-setting-steps")),
+            "min" | "max" | "backlash" => Some(t!("moco-setting-steps")),
             "jog" | "settle" => Some(t!("moco-setting-ms")),
             _ => None,
         };
@@ -868,6 +868,10 @@ fn setting_label(key: &str) -> (String, String) {
         "reverse" => (t!("moco-setting-reverse"), t!("moco-setting-reverse-hint")),
         "enhigh" => (t!("moco-setting-enhigh"), t!("moco-setting-enhigh-hint")),
         "speed" => (t!("moco-setting-speed"), t!("moco-setting-speed-hint")),
+        "backlash" => (
+            t!("moco-setting-backlash"),
+            t!("moco-setting-backlash-hint"),
+        ),
         "settle" => (t!("moco-setting-settle"), t!("moco-setting-settle-hint")),
         "accel" => (t!("moco-setting-accel"), t!("moco-setting-accel-hint")),
         "min" => (t!("moco-setting-min"), t!("moco-setting-min-hint")),

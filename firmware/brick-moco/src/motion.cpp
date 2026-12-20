@@ -65,6 +65,41 @@ struct Move {
 
 Move move_;
 
+// Reversing axes take up play together before the coordinated curve.
+// A triangular velocity profile lasts two equal ramps of "half" segments.
+struct Takeup {
+  uint32_t half, elapsed, end;
+  int16_t distance[board::kAxes];
+  int16_t sent[board::kAxes];
+};
+Takeup takeup;
+stepper::Play jogPlay[board::kAxes];
+
+void planTakeup() {
+  Takeup& p = takeup;
+  ++p.elapsed;
+  uint32_t peak = p.end / 2;
+  uint32_t left = p.end - p.elapsed;
+  float x = static_cast<float>(p.elapsed <= peak ? p.elapsed : left) / p.half;
+  float fraction = 0.5f * x * x;
+  if (p.elapsed > peak) {
+    float height = static_cast<float>(peak) / p.half;
+    fraction = height * height - fraction;
+  }
+  stepper::Segment segment = {};
+  for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+    int16_t target = static_cast<int16_t>(lroundf(p.distance[axis] * fraction));
+    int16_t delta = target - p.sent[axis];
+    p.sent[axis] = target;
+    if (delta < 0) {
+      segment.negative |= static_cast<Mask>(1u << axis);
+    }
+    segment.steps[axis] = static_cast<uint16_t>(delta < 0 ? -delta : delta);
+  }
+  stepper::push(segment);
+  queuedAll = move_.stopping && p.elapsed == p.end;
+}
+
 // Each jogging axis's speed now, the speed it was asked for, and the part
 // of a step it has gone beyond its whole steps, all signed.
 // Counted in whole numbers, so a long jog's speed and travel gain no error
@@ -184,6 +219,10 @@ void planMove() {
   Move& m = move_;
   for (uint8_t n = 0; n < kSegmentsAPass && !queuedAll && stepper::room() > 0; n++) {
     hal::keepInput();
+    if (takeup.elapsed < takeup.end) {
+      planTakeup();
+      continue;
+    }
     m.segments++;
     float t = static_cast<float>(m.segments) * kSegment;
     float s;
@@ -311,16 +350,20 @@ void planJog() {
       jogCarry[axis] += speed + next;
       int32_t steps = clamp(jogCarry[axis] / kCarryUnits, -kSegmentSteps, kSegmentSteps);
       int32_t from = positions[axis];
-      int32_t to = from + steps;
+      stepper::Play play = jogPlay[axis];
+      int32_t travel = play.advance(axis, steps);
+      int32_t to = from + travel;
       if ((steps > 0 && to > a.max) || (steps < 0 && to < a.min)) {
         // A last resort that the slowing above leaves only for limits
         // changed while moving: stop at the limit, or where the axis is
         // if it is already past it, and never move toward it.
         to = steps > 0 ? (from > a.max ? from : a.max) : (from < a.min ? from : a.min);
-        steps = to - from;
+        steps -= travel - (to - from);
+        jogPlay[axis].advance(axis, steps);
         next = 0;
         jogCarry[axis] = 0;
       } else {
+        jogPlay[axis] = play;
         jogCarry[axis] -= steps * kCarryUnits;
       }
       positions[axis] = to;
@@ -330,7 +373,7 @@ void planJog() {
       // a limit, or turned back without yet leaving it, does not arrive
       // again. Nothing moves it past, so it rests there. The event waits
       // for this segment to run (MF8).
-      if ((steps > 0 && to >= a.max) || (steps < 0 && to <= a.min)) {
+      if ((to > from && to >= a.max) || (to < from && to <= a.min)) {
         segment.limits |= bit(axis);
       }
       if (steps < 0) {
@@ -405,6 +448,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
   syncPositions();
   Move& m = move_;
   memset(&m, 0, sizeof m);
+  takeup = {};
   // The curve's speed and acceleration are the most every axis allows
   // over its distance.
   float cruise = 0;
@@ -416,6 +460,20 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
     }
     if (settings::current.settleMs[axis] > m.settleMs) {
       m.settleMs = settings::current.settleMs[axis];
+    }
+    int32_t gap = stepper::play(axis).gap(axis, targets[axis] < positions[axis]);
+    if (gap) {
+      takeup.distance[axis] = static_cast<int16_t>(gap);
+      float d = fabsf(static_cast<float>(gap));
+      float ramp = fmaxf(d / topSpeed(axis), sqrtf(d / settings::current.axes[axis].accel));
+      if (ramp > kLongestMove / 2) {
+        return false;
+      }
+      uint32_t half = static_cast<uint32_t>(ceilf(ramp / kSegment));
+      if (half > takeup.half) {
+        takeup.half = half;
+        takeup.end = 2 * half;
+      }
     }
     m.axes |= bit(axis);
     m.start[axis] = positions[axis];
@@ -437,6 +495,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
   // A least time is a whole number of segments, counted in integers, so the
   // move ends on the segment the reply names.
   uint32_t leastSegments = (minMs + kSegmentMs - 1) / kSegmentMs;
+  leastSegments = leastSegments > takeup.end ? leastSegments - takeup.end : 0;
   bool stretched = shape(m, cruise, accel, static_cast<float>(leastSegments) * kSegment);
   // Motion runs in whole segments, so the move takes them all, counted once
   // for the planner, the reply, and the hour, and a stretched move takes
@@ -456,7 +515,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
       m.lastSegment++;
     }
   }
-  if (m.lastSegment > kLongestSegments) {
+  if (m.lastSegment + takeup.end > kLongestSegments) {
     return false;
   }
   kind = Kind::kMove;
@@ -464,7 +523,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
   current = State::kMoving;
   queuedAll = false;
   planMove();
-  ms = m.lastSegment * kSegmentMs + m.settleMs;
+  ms = (m.lastSegment + takeup.end) * kSegmentMs + m.settleMs;
   return true;
 }
 
@@ -472,6 +531,7 @@ void jog(Mask mask, const int32_t* speeds) {
   if (current == State::kIdle) {
     syncPositions();
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+      jogPlay[axis] = stepper::play(axis);
       jogSpeed[axis] = 0;
       jogWant[axis] = 0;
       jogCarry[axis] = 0;
@@ -522,6 +582,17 @@ void stop() {
   }
   if (m.stopping || queuedAll) {
     // Stopping already, or every segment to the targets is queued.
+    return;
+  }
+  if (takeup.elapsed < takeup.end) {
+    // Mirror the acceleration already queued, or finish decelerating.
+    if (takeup.elapsed < takeup.half) {
+      takeup.end = 2 * takeup.elapsed;
+    }
+    queuedAll = takeup.elapsed == takeup.end;
+    m.stopping = true;
+    current = State::kStopping;
+    reason = End::kStop;
     return;
   }
   bool there = true;
@@ -577,6 +648,7 @@ uint32_t remaining() {
   if (left < 0) {
     left = 0;
   }
+  left += static_cast<float>(takeup.end - takeup.elapsed) * kSegment;
   left += static_cast<float>(stepper::queued()) * kSegment;
   return static_cast<uint32_t>(ceilf(left * 1000.0f)) + (m.stopping ? 0 : m.settleMs);
 }

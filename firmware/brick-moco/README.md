@@ -107,7 +107,7 @@ Open a serial monitor at 115200 baud. Each line you send is a request, and each 
 info
 ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-
 config 1 speed=4000 accel=8000 scale=17.7778 unit=deg name=pan
-ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan settle=0
+ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan settle=0 backlash=0
 #2 move 1=3200 2=-1600
 ok #2 ms=1300
 status
@@ -174,6 +174,7 @@ config 2 scale=8.8889 unit=deg name=tilt reverse=1
 - `reverse=1` turns the motor the other way for the same steps, in place of rewiring it.
 - `steplow=1` makes pulses low, for drivers that want that. `enhigh=1` makes the enable pin high to power the motor.
 - `speed` and `accel`: the top speed in steps a second and the acceleration in steps a second squared. Start slow, and raise them until the motor misses steps, then back off.
+- `backlash`: motor steps lost on a reversal (0–32767, default 0). In Brick’s controller settings, enter this under **Motion → Backlash**, or send `config 1 backlash=20` and `save` for 20 steps on axis 1. To measure it, start with compensation off, move in one direction until the axis is engaged, then reverse one step at a time and count the steps before the load starts moving. Repeat to check. After restarting, changing backlash or driver settings (including wiring and direction), or releasing a motor, move in one direction to engage the drive before setting zero. Too high a value can move the load beyond its intended position.
 - `settle`: milliseconds to wait after the last step before reporting idle (0–30000, default 0). Use `config 1 settle=500` and then `save` for half a second on axis 1. A coordinated move waits once for the longest delay among axes that moved. Brick adds any project settle time afterward.
 - `min` and `max`: soft limits in steps that no move or jog passes.
 - `scale` and `unit`: steps to a unit, for hosts to show positions in. A 3200-step turn through a 2:1 belt is 6400 steps a turn, or 17.7778 steps a degree.
@@ -231,7 +232,7 @@ A driver turns an axis's steps into what its motor needs. The firmware has `step
 
 1. Write `src/drivers/<driver>.cpp`, defining a `drivers::Type` (see `src/drivers/driver.h` and `stepdir.cpp`). It keeps its settings for an axis in the axis's 8 bytes of driver data, laid out as it likes.
 2. Declare it in `src/drivers/registry.cpp` and add it at the **end** of `kTypes`. Saved settings name drivers by their place in that list, so never reorder it or take one out.
-3. Give its settings names other than those every axis has: `driver`, `speed`, `accel`, `settle`, `min`, `max`, `scale`, `unit`, and `name`.
+3. Give its settings names other than those every axis has: `driver`, `speed`, `accel`, `backlash`, `settle`, `min`, `max`, `scale`, `unit`, and `name`.
 4. Add tests and describe it in the spec, beside MF13.
 
 A driver for a motor told positions rather than steps, such as a hobby servo or a DC motor with an encoder, needs a hook in the step generator at the end of each segment. MF16 describes it.

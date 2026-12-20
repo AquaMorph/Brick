@@ -191,6 +191,69 @@ void test_a_move_can_be_given_a_least_time() {
   expectLine("ok", request("halt"));
 }
 
+void test_backlash_reversals() {
+  expectStarts("ok", request("config 1 backlash=40"));
+  expectStarts("err", request("config 1 backlash=32768"));
+  expectLine("ok", request("save"));
+  expectLine("saved", field(boot(true), "config"));
+  expectLine("40", field(request("config 1"), "backlash"));
+  expectStarts("ok", request("move 1=100"));
+  waitFor("! idle");
+  expectStarts("ok", request("move 1=110"));
+  waitFor("! idle");
+  TEST_ASSERT_EQUAL_UINT64(110, harness::pin(kStep1).rises);
+  expectStarts("ok", request("move 1=10 2=100"));
+  run(90);
+  expectStarts("ok 1=110 2=0", request("pos"));
+  TEST_ASSERT_GREATER_THAN(110, harness::pin(kStep1).rises);
+  expectStarts("! idle why=done 1=10 2=100", waitFor("! idle"));
+  TEST_ASSERT_EQUAL_UINT64(250, harness::pin(kStep1).rises);
+  TEST_ASSERT_EQUAL_UINT64(100, harness::pin(kStep2).rises);
+  expectNoTimingProblems();
+}
+
+void test_backlash_resets_on_rewire_and_release() {
+  expectStarts("ok", request("config 1 en=40 backlash=20"));
+  expectStarts("ok", request("config 2 en=40 backlash=20"));
+  expectStarts("ok", request("move 1=10 2=10"));
+  waitFor("! idle");
+  expectStarts("ok", request("config 1 reverse=1"));
+  expectStarts("ok", request("config 2 speed=1000"));
+  expectStarts("ok", request("move 1=0 2=0"));
+  waitFor("! idle");
+  TEST_ASSERT_EQUAL_UINT64(20, harness::pin(kStep1).rises);
+  TEST_ASSERT_EQUAL_UINT64(40, harness::pin(kStep2).rises);
+  expectStarts("ok", request("enable 1=0"));
+  expectStarts("ok", request("enable 1=1"));
+  expectStarts("ok", request("move 1=10 2=10"));
+  waitFor("! idle");
+  TEST_ASSERT_EQUAL_UINT64(30, harness::pin(kStep1).rises);
+  TEST_ASSERT_EQUAL_UINT64(50, harness::pin(kStep2).rises);
+}
+
+void test_backlash_interrupted() {
+  expectStarts("ok", request("config 1 backlash=200 min=0 max=100"));
+  expectStarts("ok", request("move 1=100"));
+  waitFor("! idle");
+  expectStarts("ok", request("move 1=0"));
+  run(80);
+  expectLine("ok", request("stop"));
+  expectStarts("! idle why=stop 1=100", waitFor("! idle"));
+  TEST_ASSERT_GREATER_THAN(100, harness::pin(kStep1).rises);
+  expectStarts("ok", request("move 1=0"));
+  run(80);
+  expectLine("ok", request("halt"));
+  expectStarts("! idle why=halt 1=100", waitFor("! idle"));
+  expectStarts("ok", request("jog 1=-800"));
+  expectStarts("! limit 1=0", waitFor("! limit"));
+  TEST_ASSERT_EQUAL_UINT64(400, harness::pin(kStep1).rises);
+  expectLine("ok", request("stop"));
+  waitFor("! idle");
+  expectStarts("ok", request("move 1=1"));
+  expectStarts("! idle why=done 1=1 ", waitFor("! idle"));
+  TEST_ASSERT_EQUAL_UINT64(601, harness::pin(kStep1).rises);
+}
+
 void test_settle_after_motion() {
   expectStarts("ok", request("config 1 settle=500"));
   expectStarts("ok", request("config 2 settle=900"));
@@ -654,11 +717,11 @@ void test_pins_are_checked() {
 void test_axis_settings_read_back() {
   expectLine(
       "ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 "
-      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0",
+      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0 backlash=0",
       request("config 1"));
   expectLine(
       "ok #6 axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=1 enhigh=0 "
-      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan settle=0",
+      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan settle=0 backlash=0",
       request("#6 config 1 reverse=1 speed=9800 accel=10000000 min=-500 max=500 "
               "scale=1777.7778 unit=deg name=pan"));
   expectStarts("ok axis=1", request("config 1 scale=0.5 name=- unit=mm"));
@@ -702,13 +765,13 @@ void test_reverse_and_steplow_change_the_pins() {
 }
 
 // MF12: saved settings come back after a power cycle; damaged ones do not.
-void test_layout_one_settings() {
-  expectStarts("ok", request("config 1 speed=1234 settle=350"));
+void checkLegacySettings(uint8_t layout) {
+  expectStarts("ok", request("config 1 speed=1234 settle=350 backlash=20"));
   expectLine("ok", request("save"));
-  // Recreate the old little-endian header, excluding eight uint16_t delays.
+  // Recreate the old little-endian header, excluding newer fields.
   uint8_t* data = hal::native::storage();
-  uint16_t size = (data[6] | (data[7] << 8)) - 16;
-  data[4] = 1;
+  uint16_t size = (data[6] | (data[7] << 8)) - (layout == 1 ? 32 : 16);
+  data[4] = layout;
   data[6] = size & 255;
   data[7] = size >> 8;
   uint16_t crc = 0xffff;
@@ -722,9 +785,15 @@ void test_layout_one_settings() {
   data[11] = crc >> 8;
   expectLine("saved", field(boot(true), "config"));
   expectLine("1234", field(request("config 1"), "speed"));
-  expectLine("0", field(request("config 1"), "settle"));
+  expectLine(layout == 1 ? "0" : "350", field(request("config 1"), "settle"));
+  expectLine("0", field(request("config 1"), "backlash"));
   expectLine("ok", request("save"));
-  TEST_ASSERT_EQUAL_INT(2, data[4]);
+  TEST_ASSERT_EQUAL_INT(3, data[4]);
+}
+
+void test_legacy_settings() {
+  checkLegacySettings(1);
+  checkLegacySettings(2);
 }
 
 void test_settings_survive_a_power_cycle() {
@@ -734,7 +803,7 @@ void test_settings_survive_a_power_cycle() {
   expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=saved", boot(true));
   expectStarts("ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 "
                "enhigh=0 speed=1234 accel=4000 min=-1000000000 max=1000000000 scale=80 unit=mm "
-               "name=pan settle=350",
+               "name=pan settle=350 backlash=0",
                request("config 1"));
   expectLine("dolly", field(request("info"), "name"));
   // Positions start at 0 after a power cycle, as the rig cannot know.
@@ -802,9 +871,12 @@ int main() {
   RUN_TEST(test_a_move_reaches_its_targets_together);
   RUN_TEST(test_a_move_keeps_to_speed_and_acceleration);
   RUN_TEST(test_a_move_can_be_given_a_least_time);
+  RUN_TEST(test_backlash_reversals);
+  RUN_TEST(test_backlash_resets_on_rewire_and_release);
+  RUN_TEST(test_backlash_interrupted);
   RUN_TEST(test_settle_after_motion);
   RUN_TEST(test_stop_cancels_settle);
-  RUN_TEST(test_layout_one_settings);
+  RUN_TEST(test_legacy_settings);
   RUN_TEST(test_a_move_nowhere_is_done_at_once);
   RUN_TEST(test_bad_moves_are_refused);
   RUN_TEST(test_a_moving_rig_refuses_what_would_upset_it);

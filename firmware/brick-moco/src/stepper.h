@@ -6,7 +6,7 @@
 //   - a step pulse is high for one tick and low for at least one after;
 //   - a DIR pin changes only at the end of a segment, at least one tick
 //     after the last step pulse rose and at least one tick before the next;
-//   - an axis's position counts every pulse sent, so it is exact.
+//   - an axis's position excludes pulses taking up play, so it is exact.
 //
 // Everything here is for pulse drivers; the planner never needs to know
 // which pins an axis has.
@@ -43,6 +43,15 @@ struct Segment {
   // Axes with steps, which push() fills in.
   Mask moving;
 };
+
+// Offset inside the mechanical play, or -1 before the first pulse.
+struct Play {
+  int16_t offset;
+  int32_t gap(uint8_t axis, bool negative) const;
+  int32_t advance(uint8_t axis, int32_t pulses);
+};
+Play play(uint8_t axis);
+void resetPlay(uint8_t axis);
 
 // Starts the tick, with every axis at 0, nothing queued, and no pins.
 void begin();

@@ -57,6 +57,7 @@ struct Settings {
   Axis axes[board::kAxes];
   // Appended so layout 1 can be loaded in place.
   uint16_t settleMs[board::kAxes];
+  uint16_t backlash[board::kAxes];
 };
 
 // The settings the firmware runs with.
