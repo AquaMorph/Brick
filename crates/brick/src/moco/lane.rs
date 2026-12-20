@@ -79,7 +79,7 @@ impl MocoTab {
                 rows.push((axis, lane));
                 top += LANE_HEIGHT + LANE_GAP;
             }
-            self.drag_key(ui, saved, axes, changes);
+            self.drag_key(ui, saved, axes, movers.rig, changes);
 
             let hovered = self
                 .timeline
@@ -217,6 +217,7 @@ impl MocoTab {
             t!("moco-lane-hint")
         });
 
+        let unit = MotorUnit::for_axis(axis, movers.rig);
         // The keys in view, over the line.
         let reach = KEY_SIZE * 2.0;
         for key in keys {
@@ -258,7 +259,7 @@ impl MocoTab {
             let tooltip = t!(
                 "moco-key-tooltip",
                 frame = key.frame,
-                value = format_value(axis, key.value),
+                value = format_value(axis, key.value, unit.as_ref()),
                 fade = fade_label(key.fade).0
             );
             response
@@ -276,6 +277,7 @@ impl MocoTab {
         ui: &egui::Ui,
         saved: &ShotMoco,
         axes: &[Axis],
+        rig: &Rig,
         changes: &mut Vec<Change>,
     ) {
         let zoom = self.timeline.zoom;
@@ -333,7 +335,11 @@ impl MocoTab {
             ui.label(t!(
                 "moco-drag-tooltip",
                 frame = drag.moved.frame,
-                value = format_value(axis, drag.moved.value)
+                value = format_value(
+                    axis,
+                    drag.moved.value,
+                    MotorUnit::for_axis(axis, rig).as_ref()
+                )
             ));
         });
     }
@@ -388,7 +394,9 @@ impl MocoTab {
             theme::text(),
         );
         let at = match moco.value(axis.id, self.playhead_frame()) {
-            Some(value) => format_value(axis, value),
+            Some(value) => {
+                format_value(axis, value, MotorUnit::for_axis(axis, movers.rig).as_ref())
+            }
             None => t!("moco-axis-unkeyed"),
         };
         painter.text(

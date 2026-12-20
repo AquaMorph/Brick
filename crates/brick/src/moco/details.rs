@@ -64,7 +64,7 @@ impl MocoTab {
                 ui.add_space(16.0);
                 let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
                 match selected {
-                    Some(key) => self.key_details(ui, &axis, moco, key, changes),
+                    Some(key) => self.key_details(ui, &axis, moco, key, rig, changes),
                     None => self.playhead_details(ui, &axis, moco, Movers { cameras, rig }),
                 }
             });
@@ -278,6 +278,7 @@ impl MocoTab {
         axis: &Axis,
         moco: &ShotMoco,
         key: MocoKey,
+        rig: &Rig,
         changes: &mut Vec<Change>,
     ) {
         let mut edited = key;
@@ -305,7 +306,7 @@ impl MocoTab {
             });
         });
         ui.add_space(8.0);
-        value_field(ui, axis, &mut edited.value);
+        value_field(ui, axis, &mut edited.value, rig);
         if edited != key {
             self.hold(moco, axis.id, key.frame, edited);
         }
@@ -331,7 +332,7 @@ impl MocoTab {
                 .unwrap_or_else(|| axis.middle()),
         );
         let mut edited = value;
-        value_field(ui, axis, &mut edited);
+        value_field(ui, axis, &mut edited, movers.rig);
         ui.add_space(8.0);
         ui.add(egui::Label::new(dim(t!("moco-playhead-hint"))).wrap());
         if edited != value {
@@ -347,7 +348,8 @@ impl MocoTab {
 
 /// A position on a slider across the axis's range, which a double click
 /// returns to the middle, and typed beside it, in whole steps (MC4).
-fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32) {
+fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, rig: &Rig) {
+    let unit = MotorUnit::for_axis(axis, rig);
     let range = axis.range();
     let (label, near, far, hint, suffix) = match axis.kind {
         AxisKind::Focus => (
@@ -359,8 +361,8 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32) {
         ),
         AxisKind::Motor => (
             t!("moco-motor-position"),
-            format_value(axis, *range.start()),
-            format_value(axis, *range.end()),
+            format_value(axis, *range.start(), unit.as_ref()),
+            format_value(axis, *range.end(), unit.as_ref()),
             t!("moco-motor-field-hint"),
             String::new(),
         ),
@@ -371,11 +373,14 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32) {
     field_line(ui, &label, |ui| {
         ui.add_sized(
             [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(value)
-                .range(range.clone())
-                .max_decimals(0)
-                .speed(speed)
-                .suffix(suffix),
+            MotorUnit::field(
+                unit.as_ref(),
+                egui::DragValue::new(value)
+                    .range(range.clone())
+                    .max_decimals(0)
+                    .speed(speed)
+                    .suffix(suffix),
+            ),
         )
         .on_hover_text(hint);
     });
@@ -405,6 +410,7 @@ fn motor_settings(
     changes: &mut Vec<Change>,
 ) {
     let mut edited = motor.clone();
+    let unit = MotorUnit::for_axis(axis, rig);
     field_line(ui, &t!("moco-motor-controller"), |ui| {
         // The controllers connected by name, and the one it is on.
         let mut names: Vec<String> = rig
@@ -448,19 +454,25 @@ fn motor_settings(
         let speed = ((motor.max - motor.min) / 200.0).max(1.0);
         ui.add_sized(
             [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut edited.max)
-                .range(motor.min + 1.0..=*STEPS.end())
-                .max_decimals(0)
-                .speed(speed),
+            MotorUnit::field(
+                unit.as_ref(),
+                egui::DragValue::new(&mut edited.max)
+                    .range(motor.min + 1.0..=*STEPS.end())
+                    .max_decimals(0)
+                    .speed(speed),
+            ),
         )
         .on_hover_text(t!("moco-motor-lane-hint"));
         ui.label(dim(t!("moco-motor-lane-to")));
         ui.add_sized(
             [VALUE_WIDTH, VALUE_HEIGHT],
-            egui::DragValue::new(&mut edited.min)
-                .range(*STEPS.start()..=motor.max - 1.0)
-                .max_decimals(0)
-                .speed(speed),
+            MotorUnit::field(
+                unit.as_ref(),
+                egui::DragValue::new(&mut edited.min)
+                    .range(*STEPS.start()..=motor.max - 1.0)
+                    .max_decimals(0)
+                    .speed(speed),
+            ),
         )
         .on_hover_text(t!("moco-motor-lane-hint"));
     });

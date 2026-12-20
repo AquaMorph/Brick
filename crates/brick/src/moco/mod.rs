@@ -64,12 +64,53 @@ impl Default for Remembered {
     }
 }
 
-/// A position as the tab shows it: a focus such as `45%`, or a motor's
-/// steps.
-pub fn format_value(axis: &Axis, value: f32) -> String {
-    match axis.kind {
-        AxisKind::Focus => format!("{}%", value.round()),
-        AxisKind::Motor => t!("moco-steps", steps = (value.round() as i64).to_string()),
+struct MotorUnit {
+    name: String,
+    scale: f64,
+}
+
+impl MotorUnit {
+    fn for_axis(axis: &Axis, rig: &Rig) -> Option<Self> {
+        let motor = axis.motor.as_ref()?;
+        let snapshot = rig.snapshot(motor)?;
+        let config = snapshot.axes.get(&motor.axis)?;
+        let name = config.unit.as_deref()?.trim();
+        let scale = config.scale;
+        (axis.kind == AxisKind::Motor && !name.is_empty() && scale.is_finite() && scale > 0.0).then(
+            || Self {
+                name: name.to_owned(),
+                scale,
+            },
+        )
+    }
+
+    fn number(&self, steps: f64) -> String {
+        // Keep enough decimals to distinguish adjacent steps.
+        let decimals = self.scale.log10().ceil().max(2.0) as usize;
+        format!("{:.*}", decimals, steps.round() / self.scale)
+    }
+
+    fn parse(&self, text: &str) -> Option<f64> {
+        let steps = text.trim().replace('−', "-").parse::<f64>().ok()? * self.scale;
+        steps.is_finite().then(|| steps.round())
+    }
+
+    fn field<'a>(unit: Option<&'a Self>, field: egui::DragValue<'a>) -> egui::DragValue<'a> {
+        match unit {
+            Some(u) => field
+                .custom_formatter(move |v, _| u.number(v))
+                .custom_parser(move |s| u.parse(s))
+                .suffix(format!(" {}", u.name)),
+            None => field,
+        }
+    }
+}
+
+fn format_value(axis: &Axis, value: f32, unit: Option<&MotorUnit>) -> String {
+    match (axis.kind, unit) {
+        (AxisKind::Focus, _) => format!("{}%", value.round()),
+        (AxisKind::Motor, Some(u)) => format!("{} {}", u.number(value.into()), u.name),
+        (AxisKind::Motor, None) => t!("moco-steps", steps = (value.round() as i64).to_string()),
     }
 }
 
@@ -434,7 +475,7 @@ impl MocoTab {
             remembered.details_width =
                 (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
         }
-        self.curve_panel(ui, &axes, &moco);
+        self.curve_panel(ui, &axes, &moco, rig);
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
@@ -545,7 +586,7 @@ impl MocoTab {
         Some([*keys.get(end.checked_sub(1)?)?, *keys.get(end)?])
     }
 
-    fn curve_panel(&mut self, ui: &mut egui::Ui, axes: &[Axis], moco: &ShotMoco) {
+    fn curve_panel(&mut self, ui: &mut egui::Ui, axes: &[Axis], moco: &ShotMoco, rig: &Rig) {
         if let Some(axis) = axes.iter().find(|a| self.axis == Some(a.id))
             && let Some([from, to]) = self.interval(moco, axis.id)
         {
@@ -555,17 +596,24 @@ impl MocoTab {
                 into: keys.first().is_some_and(|k| k.frame < frame),
                 out: keys.last().is_some_and(|k| k.frame > frame),
             });
+            let unit = MotorUnit::for_axis(axis, rig);
             let target = curves::Target::Interval {
                 name: &axis.name,
                 frames: [from.frame, to.frame],
                 sides,
-                values: [from.value, to.value],
+                values: [from.value, to.value]
+                    .map(|v| (f64::from(v) / unit.as_ref().map_or(1.0, |u| u.scale)) as f32),
                 suffix: match axis.kind {
                     AxisKind::Focus => "%",
                     AxisKind::Motor => "",
                 },
-                property: kind_name(axis.kind),
-                summary: &|t| format_value(axis, egui::lerp(from.value..=to.value, t)),
+                property: match &unit {
+                    Some(u) => format!("{} ({})", kind_name(axis.kind), u.name),
+                    None => kind_name(axis.kind),
+                },
+                summary: &|t| {
+                    format_value(axis, egui::lerp(from.value..=to.value, t), unit.as_ref())
+                },
                 fade: from.fade,
                 locked: false,
             };
