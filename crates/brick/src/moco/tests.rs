@@ -692,3 +692,21 @@ fn a_real_controller_follows_the_tab() {
     let port = std::env::var("BRICK_MOCO_PORT").expect("BRICK_MOCO_PORT");
     drive_a_controller(brick_moco::Controller::open(&port));
 }
+
+#[test]
+fn motor_units_round_trip_whole_steps() {
+    let axis = Axis::new(AxisKind::Motor, "Pan".into());
+    let mut unit = MotorUnit {
+        name: "deg".into(),
+        scale: 17.7778,
+    };
+    assert_eq!(format_value(&axis, -800.0, Some(&unit)), "-45.00 deg");
+    assert_eq!(unit.parse("1.5"), Some(27.0));
+    assert_eq!(unit.parse("NaN"), None);
+    for scale in [17.7778, 1000.0, 3200.0] {
+        unit.scale = scale;
+        for steps in [-800.0, -1.0, 0.0, 1.0, 12345.0] {
+            assert_eq!(unit.parse(&unit.number(steps)), Some(steps));
+        }
+    }
+}
