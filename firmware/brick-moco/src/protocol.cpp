@@ -454,6 +454,7 @@ void printAxis(const Request& request, uint8_t axis) {
   out.field(TEXT("unit"), a.unit);
   out.field(TEXT("name"), a.name);
   out.fieldUnsigned(TEXT("settle"), settings::current.settleMs[axis]);
+  out.fieldUnsigned(TEXT("backlash"), settings::current.backlash[axis]);
   out.finish();
 }
 
@@ -481,7 +482,7 @@ bool setController(const Request& request, settings::Controller& c, const char* 
 
 // Sets one of an axis's settings that every driver has, or passes it to
 // its driver.
-bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle,
+bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle, uint16_t& backlash,
              const char* key, const char* value) {
   uint32_t number;
   int32_t signedNumber;
@@ -498,6 +499,11 @@ bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle,
     ok = text::parseUnsigned(value, number) && number >= 1 && number <= settings::kAccelMax;
     if (ok) {
       a.accel = number;
+    }
+  } else if (same(key, TEXT("backlash"))) {
+    ok = text::parseUnsigned(value, number) && number <= 32767;
+    if (ok) {
+      backlash = static_cast<uint16_t>(number);
     }
   } else if (same(key, TEXT("settle"))) {
     ok = text::parseUnsigned(value, number) && number <= 30000;
@@ -567,6 +573,7 @@ void configAxis(const Request& request, uint8_t axis) {
     }
     count++;
   }
+  uint16_t backlash = settings::current.backlash[axis];
   uint16_t settle = settings::current.settleMs[axis];
   // The driver first, since the settings after it may be its own.
   for (uint8_t i = 0; i < count; i++) {
@@ -585,7 +592,7 @@ void configAxis(const Request& request, uint8_t axis) {
     }
   }
   for (uint8_t i = 0; i < count; i++) {
-    if (!setAxis(request, next, settle, keys[i], values[i])) {
+    if (!setAxis(request, next, settle, backlash, keys[i], values[i])) {
       return;
     }
   }
@@ -612,6 +619,10 @@ void configAxis(const Request& request, uint8_t axis) {
     case axes::Problem::kPower:
       failPin(request, pin, TEXT("is shared with an axis enabled otherwise; match them first"));
       return;
+  }
+  if (settings::current.backlash[axis] != backlash) {
+    stepper::resetPlay(axis);
+    settings::current.backlash[axis] = backlash;
   }
   settings::current.settleMs[axis] = settle;
   motion::resync();
@@ -670,6 +681,9 @@ void defaults(const Request& request) {
   }
   axes::end();
   settings::defaults(settings::current);
+  for (uint8_t i = 0; i < board::kAxes; i++) {
+    stepper::resetPlay(i);
+  }
   axes::begin();
   motion::resync();
   reply(request);

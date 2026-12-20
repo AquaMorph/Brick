@@ -4,6 +4,7 @@
 
 #include "drivers/driver.h"
 #include "hal/hal.h"
+#include "stepper.h"
 
 namespace axes {
 
@@ -174,6 +175,9 @@ void enable(uint8_t axis, bool on) {
   for (uint8_t other = 0; other < board::kAxes; other++) {
     if (other == axis || tied(axis, other)) {
       power(other, on);
+      if (!on) {
+        stepper::resetPlay(other);
+      }
     }
   }
 }
@@ -206,6 +210,8 @@ Problem apply(uint8_t axis, const settings::Axis& next, uint8_t& pin) {
     settings::current.axes[axis] = previous;
     start(axis, on);
     problem = Problem::kDriver;
+  } else {
+    stepper::resetPlay(axis);
   }
   settle(axis);
   // Pins let go and taken again were driven throughout, so a motor never
