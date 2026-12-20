@@ -16,7 +16,7 @@ namespace {
 constexpr uint32_t kMagic = 0x434F4D42;
 // Raised whenever Settings is laid out differently, so a firmware never
 // reads another's settings as its own (MF12).
-constexpr uint16_t kLayout = 2;
+constexpr uint16_t kLayout = 3;
 
 struct Header {
   uint32_t magic;
@@ -82,6 +82,7 @@ bool load(Settings& settings) {
   }
   hal::storageRead(0, &header, sizeof header);
   bool legacy = header.layout == 1 && header.size == offsetof(Settings, settleMs);
+  legacy |= header.layout == 2 && header.size == offsetof(Settings, backlash);
   bool valid = header.layout == kLayout && header.size == sizeof settings;
   if (header.magic != kMagic || (!legacy && !valid) ||
       header.axes != board::kAxes) {
@@ -89,6 +90,7 @@ bool load(Settings& settings) {
     return false;
   }
   // Read in place: an Uno has no room for a second copy.
+  memset(settings.backlash, 0, sizeof settings.backlash);
   memset(settings.settleMs, 0, sizeof settings.settleMs);
   hal::storageRead(sizeof header, &settings, header.size);
   if (crc16(&settings, header.size) != header.crc) {

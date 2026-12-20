@@ -1,6 +1,7 @@
 #include "stepper.h"
 
 #include "hal/hal.h"
+#include "settings.h"
 
 namespace stepper {
 
@@ -43,6 +44,7 @@ Mask shown = 0;
 
 // The main loop's own: where each axis was when the segment at `freed`
 // started, and the limits reached since asked.
+Play offsets[board::kAxes];
 int32_t bases[board::kAxes];
 Mask limitsReached = 0;
 int32_t limitPositions[board::kAxes];
@@ -128,7 +130,7 @@ void collect() {
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
       Mask b = bit(axis);
       int32_t steps = segment.steps[axis];
-      bases[axis] += (segment.negative & b) != 0 ? -steps : steps;
+      bases[axis] += offsets[axis].advance(axis, (segment.negative & b) != 0 ? -steps : steps);
       if ((segment.limits & b) != 0) {
         limitsReached |= b;
         limitPositions[axis] = bases[axis];
@@ -159,6 +161,29 @@ Progress progress() {
 
 }  // namespace
 
+int32_t Play::gap(uint8_t axis, bool negative) const {
+  if (offset < 0) {
+    return 0;
+  }
+  return negative ? -offset : static_cast<int32_t>(settings::current.backlash[axis]) - offset;
+}
+
+int32_t Play::advance(uint8_t axis, int32_t pulses) {
+  if (!pulses || !settings::current.backlash[axis]) {
+    return pulses;
+  }
+  int32_t lost = gap(axis, pulses < 0);
+  if ((pulses > 0 && pulses < lost) || (pulses < 0 && pulses > lost)) {
+    offset = static_cast<int16_t>(offset + pulses);
+    return 0;
+  }
+  offset = pulses < 0 ? 0 : static_cast<int16_t>(settings::current.backlash[axis]);
+  return pulses - lost;
+}
+
+Play play(uint8_t axis) { return offsets[axis]; }
+void resetPlay(uint8_t axis) { offsets[axis].offset = -1; }
+
 void begin() {
   {
     hal::InterruptLock lock;
@@ -173,6 +198,7 @@ void begin() {
     reversed = 0;
     limitsReached = 0;
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+      resetPlay(axis);
       bases[axis] = 0;
       accumulators[axis] = kSegmentTicks / 2;
     }
@@ -270,7 +296,7 @@ void halt() {
   if (p.active) {
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
       int32_t steps = sent(p.segment, p.ticks, axis);
-      bases[axis] += steps;
+      bases[axis] += offsets[axis].advance(axis, steps);
       // An axis that took every step of a segment taking it to a limit got
       // there, even if the segment is cut short.
       int32_t all = p.segment.steps[axis];
@@ -285,7 +311,7 @@ void halt() {
 void positions(int32_t* out) {
   Progress p = progress();
   for (uint8_t axis = 0; axis < board::kAxes; axis++) {
-    out[axis] = bases[axis] + (p.active ? sent(p.segment, p.ticks, axis) : 0);
+    out[axis] = bases[axis] + (p.active ? play(axis).advance(axis, sent(p.segment, p.ticks, axis)) : 0);
   }
 }
 
