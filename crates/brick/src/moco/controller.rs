@@ -154,7 +154,8 @@ impl Dialog {
         let modal = egui::Modal::new(egui::Id::unique("moco_controllers"))
             .frame(frame)
             .show(ctx, |ui| {
-                ui.set_width(WIDTH);
+                let empty = rig.controllers().all().next().is_none();
+                ui.set_width(if empty { 460.0 } else { WIDTH });
                 // Leave room for the frame even when the list needs to scroll.
                 ui.set_max_height(ctx.content_rect().height() - 64.0);
                 ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, theme::border());
@@ -184,8 +185,10 @@ impl Dialog {
                             action = self.body(ui, rig);
                         } else {
                             ui.add_space(16.0);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                action = self.done(ui);
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    action = self.done(ui);
+                                });
                             });
                         }
                     });
