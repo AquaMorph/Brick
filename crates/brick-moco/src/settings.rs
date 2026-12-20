@@ -134,7 +134,7 @@ mod tests {
             1,
             AxisConfig::parse(&words(
                 "axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 \
-                 speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=-",
+                 speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0",
             ))
             .unwrap(),
         );

@@ -39,6 +39,9 @@ int32_t positions[board::kAxes];
 // axis is at start + s * distance. The curve speeds up at `accel` for
 // `ramp` seconds, cruises at `cruise`, and slows down for the last `ramp`.
 struct Move {
+  uint16_t settleMs;
+  bool settling;
+  uint32_t settledFrom;
   Mask axes;
   int32_t start[board::kAxes];
   int32_t target[board::kAxes];
@@ -411,6 +414,9 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
     if ((mask & bit(axis)) == 0 || targets[axis] == positions[axis]) {
       continue;
     }
+    if (settings::current.settleMs[axis] > m.settleMs) {
+      m.settleMs = settings::current.settleMs[axis];
+    }
     m.axes |= bit(axis);
     m.start[axis] = positions[axis];
     m.target[axis] = targets[axis];
@@ -458,7 +464,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
   current = State::kMoving;
   queuedAll = false;
   planMove();
-  ms = m.lastSegment * kSegmentMs;
+  ms = m.lastSegment * kSegmentMs + m.settleMs;
   return true;
 }
 
@@ -505,6 +511,15 @@ void stop() {
     return;
   }
   Move& m = move_;
+  // Already queued pulses must drain, but a stop cancels the wait afterward.
+  if (!m.stopping && m.settleMs) {
+    m.settleMs = 0;
+    reason = End::kStop;
+    if (m.settling) {
+      finish(reason);
+      return;
+    }
+  }
   if (m.stopping || queuedAll) {
     // Stopping already, or every segment to the targets is queued.
     return;
@@ -553,13 +568,17 @@ uint32_t remaining() {
     return 0;
   }
   const Move& m = move_;
+  if (m.settling) {
+    uint32_t elapsed = hal::millis() - m.settledFrom;
+    return elapsed < m.settleMs ? m.settleMs - elapsed : 0;
+  }
   float end = m.stopping ? m.stopTime + m.stopSpeed / m.accel : m.total;
   float left = end - static_cast<float>(m.segments) * kSegment;
   if (left < 0) {
     left = 0;
   }
   left += static_cast<float>(stepper::queued()) * kSegment;
-  return static_cast<uint32_t>(ceilf(left * 1000.0f));
+  return static_cast<uint32_t>(ceilf(left * 1000.0f)) + (m.stopping ? 0 : m.settleMs);
 }
 
 int32_t planned(uint8_t axis) { return axis < board::kAxes ? positions[axis] : 0; }
@@ -583,6 +602,16 @@ void poll() {
     planJog();
   }
   if (queuedAll && !stepper::busy()) {
+    // Start the delay only once the last queued pulse has been sent.
+    if (kind == Kind::kMove && reason == End::kDone && move_.settleMs) {
+      if (!move_.settling) {
+        move_.settling = true;
+        move_.settledFrom = hal::millis();
+      }
+      if (remaining() > 0) {
+        return;
+      }
+    }
     finish(reason);
   }
 }

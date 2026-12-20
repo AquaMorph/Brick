@@ -63,10 +63,10 @@ void tearDown() {}
 
 // MF4: the controller says who it is when it starts and when asked.
 void test_it_says_who_it_is() {
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot());
-  expectLine("ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-",
+  expectLine("! ready brick-moco proto=1 fw=1.1.0 board=native axes=8 config=defaults", boot());
+  expectLine("ok brick-moco proto=1 fw=1.1.0 board=native axes=8 rate=9800 line=120 name=-",
              request("info"));
-  expectLine("ok #42 brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-",
+  expectLine("ok #42 brick-moco proto=1 fw=1.1.0 board=native axes=8 rate=9800 line=120 name=-",
              request("#42 info"));
 }
 
@@ -189,6 +189,26 @@ void test_a_move_can_be_given_a_least_time() {
   expectStarts("ok axis=1", request("config 1 speed=10 accel=4"));
   expectLine("ok ms=3600000", request("move 1=35975"));
   expectLine("ok", request("halt"));
+}
+
+void test_settle_after_motion() {
+  expectStarts("ok", request("config 1 settle=500"));
+  expectStarts("ok", request("config 2 settle=900"));
+  expectStarts("err", request("config 1 settle=30001"));
+  expectLine("ok ms=600", request("move 1=10 2=0"));
+  run(300);
+  std::string status = request("status");
+  expectLine("10", field(status, "1"));
+  TEST_ASSERT_INT_WITHIN(20, 300, number(field(status, "left")));
+  expectStarts("! idle why=done", waitFor("! idle", 350));
+}
+
+void test_stop_cancels_settle() {
+  expectStarts("ok", request("config 1 settle=30000"));
+  expectLine("ok ms=30100", request("move 1=10"));
+  run(200);
+  expectLine("ok", request("stop"));
+  expectStarts("! idle why=stop 1=10 ", waitFor("! idle", 50));
 }
 
 void test_a_move_nowhere_is_done_at_once() {
@@ -634,11 +654,11 @@ void test_pins_are_checked() {
 void test_axis_settings_read_back() {
   expectLine(
       "ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 "
-      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=-",
+      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0",
       request("config 1"));
   expectLine(
       "ok #6 axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=1 enhigh=0 "
-      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan",
+      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan settle=0",
       request("#6 config 1 reverse=1 speed=9800 accel=10000000 min=-500 max=500 "
               "scale=1777.7778 unit=deg name=pan"));
   expectStarts("ok axis=1", request("config 1 scale=0.5 name=- unit=mm"));
@@ -682,20 +702,45 @@ void test_reverse_and_steplow_change_the_pins() {
 }
 
 // MF12: saved settings come back after a power cycle; damaged ones do not.
+void test_layout_one_settings() {
+  expectStarts("ok", request("config 1 speed=1234 settle=350"));
+  expectLine("ok", request("save"));
+  // Recreate the old little-endian header, excluding eight uint16_t delays.
+  uint8_t* data = hal::native::storage();
+  uint16_t size = (data[6] | (data[7] << 8)) - 16;
+  data[4] = 1;
+  data[6] = size & 255;
+  data[7] = size >> 8;
+  uint16_t crc = 0xffff;
+  for (unsigned i = 12; i < 12u + size; ++i) {
+    crc ^= data[i] << 8;
+    for (int bit = 0; bit < 8; ++bit) {
+      crc = (crc << 1) ^ ((crc & 0x8000) ? 0x1021 : 0);
+    }
+  }
+  data[10] = crc & 255;
+  data[11] = crc >> 8;
+  expectLine("saved", field(boot(true), "config"));
+  expectLine("1234", field(request("config 1"), "speed"));
+  expectLine("0", field(request("config 1"), "settle"));
+  expectLine("ok", request("save"));
+  TEST_ASSERT_EQUAL_INT(2, data[4]);
+}
+
 void test_settings_survive_a_power_cycle() {
-  expectStarts("ok axis=1", request("config 1 speed=1234 scale=80 unit=mm name=pan"));
+  expectStarts("ok axis=1", request("config 1 speed=1234 settle=350 scale=80 unit=mm name=pan"));
   expectStarts("ok name=dolly", request("config name=dolly"));
   expectLine("ok", request("save"));
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=saved", boot(true));
+  expectLine("! ready brick-moco proto=1 fw=1.1.0 board=native axes=8 config=saved", boot(true));
   expectStarts("ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 "
                "enhigh=0 speed=1234 accel=4000 min=-1000000000 max=1000000000 scale=80 unit=mm "
-               "name=pan",
+               "name=pan settle=350",
                request("config 1"));
   expectLine("dolly", field(request("info"), "name"));
   // Positions start at 0 after a power cycle, as the rig cannot know.
   expectStarts("ok 1=0 2=0", request("pos"));
   hal::native::storage()[20] ^= 0xFF;
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot(true));
+  expectLine("! ready brick-moco proto=1 fw=1.1.0 board=native axes=8 config=defaults", boot(true));
   expectLine("2000", field(request("config 1"), "speed"));
 }
 
@@ -757,6 +802,9 @@ int main() {
   RUN_TEST(test_a_move_reaches_its_targets_together);
   RUN_TEST(test_a_move_keeps_to_speed_and_acceleration);
   RUN_TEST(test_a_move_can_be_given_a_least_time);
+  RUN_TEST(test_settle_after_motion);
+  RUN_TEST(test_stop_cancels_settle);
+  RUN_TEST(test_layout_one_settings);
   RUN_TEST(test_a_move_nowhere_is_done_at_once);
   RUN_TEST(test_bad_moves_are_refused);
   RUN_TEST(test_a_moving_rig_refuses_what_would_upset_it);

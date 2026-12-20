@@ -55,6 +55,8 @@ struct Controller {
 struct Settings {
   Controller controller;
   Axis axes[board::kAxes];
+  // Appended so layout 1 can be loaded in place.
+  uint16_t settleMs[board::kAxes];
 };
 
 // The settings the firmware runs with.
