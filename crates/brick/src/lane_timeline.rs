@@ -140,17 +140,26 @@ impl LaneTimeline {
     /// Moves the playhead with playback, by the clock, and stops on the
     /// last frame.
     pub fn advance(&mut self, ctx: &egui::Context, fps: u32) {
+        self.advance_playback(ctx, fps, false);
+    }
+
+    /// Moves the playhead with playback, by the clock; looping starts over
+    /// at the first frame played instead of stopping on the last (MC6).
+    pub fn advance_playback(&mut self, ctx: &egui::Context, fps: u32, looping: bool) {
         let Some((from, started)) = self.playing else {
             return;
         };
         let elapsed = started.elapsed();
         let played = (elapsed.as_secs_f64() * f64::from(fps)).floor() as usize;
-        if played >= self.play_frames {
+        if looping && self.play_frames > 0 {
+            self.playhead = from + played % self.play_frames;
+        } else if played >= self.play_frames {
             self.playing = None;
             self.playhead = from + self.play_frames.saturating_sub(1);
             return;
+        } else {
+            self.playhead = from + played;
         }
-        self.playhead = from + played;
         ctx.request_repaint_after(until_next(elapsed, fps));
     }
 
@@ -622,6 +631,25 @@ mod tests {
 
     fn timeline() -> LaneTimeline {
         LaneTimeline::new(0.0)
+    }
+
+    #[test]
+    fn preview_loops_within_the_recorded_range() {
+        let mut timeline = timeline();
+        let ctx = egui::Context::default();
+        timeline.play_from(7, 10);
+        timeline.playing = Some((
+            7,
+            Instant::now()
+                .checked_sub(std::time::Duration::from_secs(7))
+                .unwrap(),
+        ));
+        timeline.advance_playback(&ctx, 1, true);
+        assert_eq!(timeline.playhead, 8);
+        assert!(timeline.playing.is_some());
+        timeline.advance(&ctx, 1);
+        assert_eq!(timeline.playhead, 9);
+        assert!(timeline.playing.is_none());
     }
 
     #[test]

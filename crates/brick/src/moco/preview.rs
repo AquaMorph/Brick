@@ -27,6 +27,8 @@ pub(super) struct Preview {
     frames: Vec<Arc<Frame>>,
     /// Whether frames are still being taken.
     taking: bool,
+    /// Identifies this replay so ordinary transport playback stays one-shot.
+    pub(super) replay: Option<(usize, std::time::Instant)>,
     /// The live view frame count once the rig was in position for the next
     /// frame, so the frame kept is one shown after it got there.
     settled_at: Option<u64>,
@@ -45,6 +47,7 @@ impl Preview {
             end: end.max(from + 1),
             frames: Vec::new(),
             taking: true,
+            replay: None,
             settled_at: None,
             texture: None,
         }

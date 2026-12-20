@@ -35,6 +35,42 @@ impl MocoTab {
         self.monitor(ui, cameras);
         ui.add_space(6.0);
         self.rig_status(ui, cameras, rig);
+        if let Some(preview) = &mut self.preview
+            && !preview.taking()
+            && preview.at() > preview.from
+        {
+            ui.horizontal(|ui| {
+                let looping = preview.replay.is_some() && preview.replay == self.timeline.playing;
+                let (icon, label, hint) = if looping {
+                    (Icon::Stop, t!("moco-loop-stop"), t!("moco-loop-stop-hint"))
+                } else {
+                    (
+                        Icon::Play,
+                        t!("moco-loop-preview"),
+                        t!("moco-loop-preview-hint"),
+                    )
+                };
+                if ui
+                    .add(ToolButton::icon_text(icon, label))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    if looping {
+                        self.timeline.playing = None;
+                    } else {
+                        self.timeline.play_from(preview.from, preview.at());
+                        self.timeline.reveal = true;
+                    }
+                    preview.replay = self.timeline.playing;
+                    ui.ctx().request_repaint();
+                }
+                ui.label(dim(t!(
+                    "moco-recorded-range",
+                    first = preview.from + 1,
+                    last = preview.at()
+                )));
+            });
+        }
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(6.0);
