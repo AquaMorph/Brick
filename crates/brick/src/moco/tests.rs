@@ -521,9 +521,8 @@ impl Driver {
 /// from Add Axis, keyed, sent there with Move Rig Here, jogged while On is
 /// held, and called 0 (MC9, MC10). On the firmware's simulator, or on a
 /// real controller with [`a_real_controller_follows_the_tab`].
-fn drive_a_controller(controller: brick_moco::Controller) {
+fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     use crate::ui_test::{click, drawn, named};
-    use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().unwrap();
     let mut project = Project::create(
         &dir.path().join("Film"),
@@ -635,22 +634,47 @@ fn drive_a_controller(controller: brick_moco::Controller) {
     d.press(&t!("moco-move-rig"));
     d.until("the rig in position", |d| d.rig.settled(&d.cameras));
     assert_eq!(d.at(2), Some(600));
-    // On, held, jogs it on; let go, it stops.
-    let output = d.pass(Vec::new());
-    let on = named(&ctx, &output, &t!("moco-jog-on")).rect.center();
-    let [hover, down, up] = click(on);
-    d.pass(hover);
-    d.pass(down);
-    let held = Instant::now();
-    while held.elapsed() < Duration::from_millis(400) {
-        d.pass(Vec::new());
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    d.pass(up);
-    d.until("the jog to stop", |d| {
-        let s = d.controller().snapshot();
-        s.motion == brick_moco::protocol::Motion::Idle && s.positions[&2] > 600
+    d.press("+1");
+    d.until("one step forward", |d| {
+        d.at(2) == Some(601)
+            && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
     });
+    d.press(&t!("moco-set-keyframe"));
+    assert_eq!(
+        d.project
+            .shot(shot)
+            .unwrap()
+            .moco()
+            .key(axis.id, 1)
+            .unwrap()
+            .value,
+        601.0
+    );
+    d.press("-1");
+    d.until("one step back", |d| {
+        d.at(2) == Some(600)
+            && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+    });
+    if simulated {
+        let id = d
+            .rig
+            .controllers_mut()
+            .all_mut()
+            .next()
+            .unwrap()
+            .setup(vec!["config 2 scale=40 unit=deg".into()]);
+        d.until("40 steps per degree", |d| {
+            d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
+                && d.controller().snapshot().axes[&2].scale == 40.0
+        });
+        for (button, target) in [("+25%", 610), ("+50%", 630), ("-25%", 620), ("-50%", 600)] {
+            d.press(button);
+            d.until(button, |d| {
+                d.at(2) == Some(target)
+                    && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+            });
+        }
+    }
     // Called 0 where it stopped.
     d.press(&t!("moco-motor-zero"));
     d.until("position 0 again", |d| d.at(2) == Some(0));
@@ -687,7 +711,7 @@ fn drive_a_controller(controller: brick_moco::Controller) {
 #[test]
 fn the_tab_drives_the_simulated_controller() {
     if let Some(controller) = brick_moco::simulator::controller() {
-        drive_a_controller(controller);
+        drive_a_controller(controller, true);
     }
 }
 
@@ -697,7 +721,7 @@ fn the_tab_drives_the_simulated_controller() {
 #[ignore = "needs a controller on BRICK_MOCO_PORT"]
 fn a_real_controller_follows_the_tab() {
     let port = std::env::var("BRICK_MOCO_PORT").expect("BRICK_MOCO_PORT");
-    drive_a_controller(brick_moco::Controller::open(&port));
+    drive_a_controller(brick_moco::Controller::open(&port), false);
 }
 
 #[test]

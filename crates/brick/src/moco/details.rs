@@ -29,7 +29,7 @@ impl MocoTab {
         axes: &[Axis],
         moco: &ShotMoco,
         cameras: &mut Cameras,
-        rig: &Rig,
+        rig: &mut Rig,
         changes: &mut Vec<Change>,
     ) {
         self.monitor(ui, cameras);
@@ -59,7 +59,18 @@ impl MocoTab {
                 self.axis_details(ui, &axis, cameras, rig, changes);
                 if axis.kind == AxisKind::Motor {
                     ui.add_space(12.0);
-                    motor_controls(ui, &axis, rig);
+                    if let Some(value) = motor_controls(ui, &axis, rig) {
+                        let frame = self.playhead_frame();
+                        changes.push(Change::Put {
+                            axis: axis.id,
+                            from: None,
+                            key: MocoKey {
+                                frame,
+                                value,
+                                fade: moco.key(axis.id, frame).map_or(Fade::default(), |k| k.fade),
+                            },
+                        });
+                    }
                 }
                 ui.add_space(16.0);
                 let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
@@ -519,71 +530,99 @@ fn motor_reach(axis: &Axis, rig: &Rig) -> String {
     }
 }
 
-/// Jogging a motor while a button is held, calling where it is 0, and
-/// stopping the rig (MC10).
-fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &Rig) {
-    let Some(motor) = &axis.motor else {
-        return;
-    };
+/// Return the live position when the animator sets a key (MC10).
+fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &mut Rig) -> Option<f32> {
+    let motor = axis.motor.as_ref()?;
     let snapshot = rig.snapshot(motor);
     let config = snapshot
         .as_ref()
         .filter(|s| s.link == Link::Connected)
         .and_then(|s| s.axes.get(&motor.axis))
         .filter(|c| c.ready);
-    let controller = rig
-        .controller(&motor.controller)
-        .ok()
-        .filter(|_| config.is_some());
-    // Any controller's motors.
-    let moving: Vec<&brick_moco::Controller> = rig
+    let moving = rig
         .controllers()
         .all()
-        .filter(|c| c.snapshot().motion != brick_moco::protocol::Motion::Idle)
-        .collect();
-    // A quarter of its top speed, to line it up by eye.
-    let speed = config.map_or(0, |c| i32::try_from(c.speed / 4).unwrap_or(i32::MAX).max(1));
+        .any(|c| c.snapshot().motion != brick_moco::protocol::Motion::Idle);
+    let idle = config.is_some() && !moving;
+    let position = snapshot
+        .as_ref()
+        .and_then(|s| s.positions.get(&motor.axis))
+        .copied();
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let mut jog = 0;
-        for (icon, name, direction) in [
-            (Icon::Previous, t!("moco-jog-back"), -1),
-            (Icon::Next, t!("moco-jog-on"), 1),
-        ] {
-            let response = ui
-                .add_enabled(controller.is_some(), ToolButton::icon_text(icon, name))
-                .on_hover_text(t!("moco-jog-hint"))
-                .on_disabled_hover_text(motor_reach(axis, rig));
-            if response.is_pointer_button_down_on() {
-                jog = direction * speed;
-            }
-        }
-        if let Some(controller) = controller
-            && jog != 0
-        {
-            controller.jog(std::collections::BTreeMap::from([(motor.axis, jog)]));
-            ui.ctx().request_repaint();
-        }
         if ui
-            .add_enabled(
-                controller.is_some() && moving.is_empty(),
-                ToolButton::text(t!("moco-motor-zero")),
-            )
+            .add_enabled(idle, ToolButton::text(t!("moco-motor-zero")))
             .on_hover_text(t!("moco-motor-zero-hint"))
             .clicked()
-            && let Some(controller) = controller
+            && let Ok(controller) = rig.controller(&motor.controller)
         {
             controller.set_positions(std::collections::BTreeMap::from([(motor.axis, 0)]));
+            rig.forget();
         }
-        if !moving.is_empty()
+        if moving
             && ui
                 .add(ToolButton::icon_text(Icon::Stop, t!("moco-stop-rig")))
                 .on_hover_text(t!("moco-stop-rig-hint"))
                 .clicked()
         {
-            for controller in moving {
+            for controller in rig.controllers().all() {
                 controller.stop();
             }
         }
     });
+    ui.add_space(6.0);
+    let mut keyed = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().button_padding.x = 1.0;
+        let width = (ui.available_width() - 12.0) / 9.0;
+        let font = (width / 2.5).clamp(9.0, 13.0);
+        for amount in [-50_i64, -25, -1, 0, 1, 25, 50] {
+            if amount == 0 {
+                let value = position.map(|p| p as f32).filter(|p| axis.clamp(*p) == *p);
+                let button = egui::Button::new(
+                    egui::RichText::new(t!("moco-set-keyframe"))
+                        .size(font)
+                        .strong(),
+                )
+                .min_size(egui::vec2(width * 3.0, 32.0));
+                if ui
+                    .add_enabled(idle && value.is_some(), button)
+                    .on_hover_text(t!("moco-add-key-hint"))
+                    .clicked()
+                {
+                    keyed = value;
+                }
+                continue;
+            }
+            let tick = amount.abs() == 1;
+            let label = if tick {
+                format!("{amount:+}")
+            } else {
+                format!("{amount:+}%")
+            };
+            let steps = if tick {
+                1
+            } else {
+                (config.map_or(1.0, |c| c.scale) * amount.abs() as f64 / 100.0)
+                    .round()
+                    .max(1.0) as i64
+            } * amount.signum();
+            let target = position
+                .and_then(|at| at.checked_add(steps))
+                .filter(|at| config.is_some_and(|c| (c.min..=c.max).contains(at)));
+            let button = egui::Button::new(egui::RichText::new(label).size(font))
+                .min_size(egui::vec2(width, 32.0));
+            if ui
+                .add_enabled(idle && target.is_some(), button)
+                .on_hover_text(t!("moco-nudge-hint", steps = format!("{steps:+}")))
+                .clicked()
+                && let Some(at) = target
+                && let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
+            {
+                controller.move_to(std::collections::BTreeMap::from([(motor.axis, at)]));
+                rig.forget();
+            }
+        }
+    });
+    keyed
 }
