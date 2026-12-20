@@ -1,5 +1,6 @@
 #include "settings.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "drivers/driver.h"
@@ -15,7 +16,7 @@ namespace {
 constexpr uint32_t kMagic = 0x434F4D42;
 // Raised whenever Settings is laid out differently, so a firmware never
 // reads another's settings as its own (MF12).
-constexpr uint16_t kLayout = 1;
+constexpr uint16_t kLayout = 2;
 
 struct Header {
   uint32_t magic;
@@ -80,14 +81,17 @@ bool load(Settings& settings) {
     return false;
   }
   hal::storageRead(0, &header, sizeof header);
-  if (header.magic != kMagic || header.layout != kLayout || header.size != sizeof settings ||
+  bool legacy = header.layout == 1 && header.size == offsetof(Settings, settleMs);
+  bool valid = header.layout == kLayout && header.size == sizeof settings;
+  if (header.magic != kMagic || (!legacy && !valid) ||
       header.axes != board::kAxes) {
     defaults(settings);
     return false;
   }
   // Read in place: an Uno has no room for a second copy.
-  hal::storageRead(sizeof header, &settings, sizeof settings);
-  if (crc16(&settings, sizeof settings) != header.crc) {
+  memset(settings.settleMs, 0, sizeof settings.settleMs);
+  hal::storageRead(sizeof header, &settings, header.size);
+  if (crc16(&settings, header.size) != header.crc) {
     defaults(settings);
     return false;
   }

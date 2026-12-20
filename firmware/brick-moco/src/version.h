@@ -4,4 +4,4 @@
 // breaks the protocol, together with protocol::kVersion (MF14).
 #pragma once
 
-#define BRICK_MOCO_FIRMWARE "1.0.0"
+#define BRICK_MOCO_FIRMWARE "1.1.0"

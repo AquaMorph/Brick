@@ -626,7 +626,7 @@ impl Dialog {
                 group(
                     left,
                     t!("moco-settings-motion"),
-                    &["speed", "accel", "min", "max"],
+                    &["speed", "accel", "settle", "min", "max"],
                 );
                 group(
                     left,
@@ -757,7 +757,7 @@ fn setting_field(
             "speed" => Some(t!("moco-setting-speed-unit")),
             "accel" => Some(t!("moco-setting-accel-unit")),
             "min" | "max" => Some(t!("moco-setting-steps")),
-            "jog" => Some(t!("moco-setting-ms")),
+            "jog" | "settle" => Some(t!("moco-setting-ms")),
             _ => None,
         };
         if let Some(unit) = unit {
@@ -788,6 +788,7 @@ fn setting_label(key: &str) -> (String, String) {
         "reverse" => (t!("moco-setting-reverse"), t!("moco-setting-reverse-hint")),
         "enhigh" => (t!("moco-setting-enhigh"), t!("moco-setting-enhigh-hint")),
         "speed" => (t!("moco-setting-speed"), t!("moco-setting-speed-hint")),
+        "settle" => (t!("moco-setting-settle"), t!("moco-setting-settle-hint")),
         "accel" => (t!("moco-setting-accel"), t!("moco-setting-accel-hint")),
         "min" => (t!("moco-setting-min"), t!("moco-setting-min-hint")),
         "max" => (t!("moco-setting-max"), t!("moco-setting-max-hint")),

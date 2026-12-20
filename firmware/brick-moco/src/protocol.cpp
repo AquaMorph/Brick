@@ -453,6 +453,7 @@ void printAxis(const Request& request, uint8_t axis) {
   out.fieldDecimal(TEXT("scale"), a.scale);
   out.field(TEXT("unit"), a.unit);
   out.field(TEXT("name"), a.name);
+  out.fieldUnsigned(TEXT("settle"), settings::current.settleMs[axis]);
   out.finish();
 }
 
@@ -480,7 +481,8 @@ bool setController(const Request& request, settings::Controller& c, const char* 
 
 // Sets one of an axis's settings that every driver has, or passes it to
 // its driver.
-bool setAxis(const Request& request, settings::Axis& a, const char* key, const char* value) {
+bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle,
+             const char* key, const char* value) {
   uint32_t number;
   int32_t signedNumber;
   bool ok = false;
@@ -496,6 +498,11 @@ bool setAxis(const Request& request, settings::Axis& a, const char* key, const c
     ok = text::parseUnsigned(value, number) && number >= 1 && number <= settings::kAccelMax;
     if (ok) {
       a.accel = number;
+    }
+  } else if (same(key, TEXT("settle"))) {
+    ok = text::parseUnsigned(value, number) && number <= 30000;
+    if (ok) {
+      settle = static_cast<uint16_t>(number);
     }
   } else if (same(key, TEXT("min")) || same(key, TEXT("max"))) {
     ok = text::parseInt(value, signedNumber) && signedNumber >= -settings::kTravel &&
@@ -560,6 +567,7 @@ void configAxis(const Request& request, uint8_t axis) {
     }
     count++;
   }
+  uint16_t settle = settings::current.settleMs[axis];
   // The driver first, since the settings after it may be its own.
   for (uint8_t i = 0; i < count; i++) {
     if (!same(keys[i], TEXT("driver"))) {
@@ -577,7 +585,7 @@ void configAxis(const Request& request, uint8_t axis) {
     }
   }
   for (uint8_t i = 0; i < count; i++) {
-    if (!setAxis(request, next, keys[i], values[i])) {
+    if (!setAxis(request, next, settle, keys[i], values[i])) {
       return;
     }
   }
@@ -605,6 +613,7 @@ void configAxis(const Request& request, uint8_t axis) {
       failPin(request, pin, TEXT("is shared with an axis enabled otherwise; match them first"));
       return;
   }
+  settings::current.settleMs[axis] = settle;
   motion::resync();
   printAxis(request, axis);
 }
