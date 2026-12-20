@@ -60,10 +60,41 @@ pub fn difference(pixels: &mut [u8], [w, h]: [usize; 2], reference: &[u8], [rw, 
     if !valid(w, h, pixels.len()) || !valid(rw, rh, reference.len()) {
         return;
     }
+    if [w, h] == [rw, rh] {
+        difference_same_size(pixels, reference);
+        return;
+    }
     for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let j = ((i / w * rh / h) * rw + (i % w) * rw / w) * 4;
         for c in 0..3 {
             p[c] = p[c].abs_diff(reference[j + c]);
+        }
+    }
+}
+
+/// Compare 16 pixels at a time. Keeping the RGB math separate from restoring
+/// alpha lets the compiler vectorize the byte-wise minimum and maximum.
+fn difference_same_size(pixels: &mut [u8], reference: &[u8]) {
+    let (blocks, tail) = pixels.as_chunks_mut::<64>();
+    let (references, reference_tail) = reference.as_chunks::<64>();
+    for (a, b) in blocks.iter_mut().zip(references) {
+        let mut out = [0u8; 64];
+        for i in 0..64 {
+            out[i] = a[i].max(b[i]).wrapping_sub(a[i].min(b[i]));
+        }
+        for i in (3..64).step_by(4) {
+            out[i] = a[i];
+        }
+        *a = out;
+    }
+    for (a, b) in tail
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(reference_tail.as_chunks::<4>().0)
+    {
+        for c in 0..3 {
+            a[c] = a[c].abs_diff(b[c]);
         }
     }
 }
@@ -108,6 +139,22 @@ mod tests {
         assert_eq!(pixels[3], 0);
         assert_eq!(&pixels[4..8], &[0, 0, 0, 255]);
         assert_eq!(pixels[27], 0);
+    }
+
+    #[test]
+    fn difference_matches_scalar_rgb_across_block_boundaries() {
+        for width in [1, 15, 16, 17, 31, 32, 33] {
+            let mut pixels: Vec<_> = (0..width * 4).map(|i| (i * 71) as u8).collect();
+            let reference: Vec<_> = (0..width * 4).map(|i| 255 - (i * 37) as u8).collect();
+            let mut expected = pixels.clone();
+            for (i, value) in expected.iter_mut().enumerate() {
+                if i % 4 != 3 {
+                    *value = value.abs_diff(reference[i]);
+                }
+            }
+            difference(&mut pixels, [width, 1], &reference, [width, 1]);
+            assert_eq!(pixels, expected, "width {width}");
+        }
     }
 
     #[test]
