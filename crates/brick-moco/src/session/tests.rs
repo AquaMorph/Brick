@@ -184,10 +184,12 @@ fn positions_are_set_without_moving() {
     let Some(controller) = simulated() else {
         return;
     };
+    controller.set_home([4].into_iter());
     controller.set_positions(BTreeMap::from([(4, 1234)]));
     until(&controller, "the position", |c| {
         c.snapshot().positions.get(&4) == Some(&1234)
     });
+    assert_eq!(controller.snapshot().home[&4], 1234);
 }
 
 /// A real controller, on the port `BRICK_MOCO_PORT` names, run with

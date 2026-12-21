@@ -52,12 +52,20 @@ struct Controller {
   uint16_t jogTimeout;
 };
 
+struct References {
+  // Absolute step counters wrap modulo 2^32. Only differences are signed.
+  uint32_t zero[board::kAxes];
+  uint32_t home[board::kAxes];
+  uint8_t mask;
+};
+
 struct Settings {
   Controller controller;
   Axis axes[board::kAxes];
   // Appended so layout 1 can be loaded in place.
   uint16_t settleMs[board::kAxes];
   uint16_t backlash[board::kAxes];
+  References references;
 };
 
 // The settings the firmware runs with.
@@ -76,6 +84,13 @@ bool load(Settings& settings);
 
 // Saves the settings. False when the board's storage is too small.
 bool save(const Settings& settings);
+
+// Home and Zero are saved with the controller settings.
+bool hasPoints();
+void saveReferences();
+bool home(uint8_t axis, int32_t& value);
+void setHome(uint8_t axis);
+void rebase(uint8_t axis, int32_t position);
 
 // Copies a name that is valid: 0 to `length` letters, digits, '.', '_',
 // or '-'. A lone '-' is the empty name. False, leaving `to` alone, for any

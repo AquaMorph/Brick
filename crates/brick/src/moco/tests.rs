@@ -751,6 +751,23 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
             });
         }
     }
+    if simulated {
+        d.press(&t!("moco-set-home"));
+        d.press("-1");
+        d.until("one step short of home", |d| {
+            d.at(2) == Some(599)
+                && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+        });
+        d.press(&t!("moco-set-rig-zero"));
+        d.until("new rig origin", |d| d.at(2) == Some(0));
+        for (button, target) in [(t!("moco-go-home"), 1), (t!("moco-go-zero"), 0)] {
+            d.press(&button);
+            d.until(&button, |d| {
+                d.at(2) == Some(target)
+                    && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+            });
+        }
+    }
     // Called 0 where it stopped.
     d.press(&t!("moco-motor-zero"));
     d.until("position 0 again", |d| d.at(2) == Some(0));

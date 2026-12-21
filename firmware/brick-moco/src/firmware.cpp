@@ -16,7 +16,15 @@ void setup() {
   // then take theirs.
   stepper::begin();
   axes::begin();
+  // Assume the rig was parked at Home. No movement on startup.
+  for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+    int32_t home;
+    if (settings::home(axis, home) && home >= -settings::kTravel && home <= settings::kTravel) {
+      stepper::setPosition(axis, home);
+    }
+  }
   motion::begin();
+  motion::resync();
   protocol::begin(loaded);
   hal::onWait(motion::refill);
 }
