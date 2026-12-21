@@ -227,3 +227,20 @@ fn location_must_be_an_existing_full_path() {
     let missing = dir.path().join("missing").display().to_string();
     assert!(parse_location(&missing).is_err());
 }
+
+/// The folder in use stands while its drive is away, but a new one must be
+/// there (F43).
+#[test]
+fn a_backup_folder_in_use_need_not_be_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let away = dir.path().join("away");
+    let text = away.display().to_string();
+    assert!(parse_backup(&text, None).is_err());
+    assert_eq!(parse_backup(&text, Some(&away)), Ok(Some(away.clone())));
+    assert_eq!(parse_backup(" ", Some(&away)), Ok(None));
+    let there = dir.path().display().to_string();
+    assert_eq!(
+        parse_backup(&there, Some(&away)),
+        Ok(Some(dir.path().to_owned()))
+    );
+}

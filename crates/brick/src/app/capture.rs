@@ -459,6 +459,7 @@ impl BrickApp {
             return;
         };
         for saved in project.poll_saved() {
+            self.backup.changed();
             match saved {
                 project::Saved::Frame {
                     shot,

@@ -12,6 +12,7 @@ use crate::animation::{self, AnimationTab, SidePanel, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
+use crate::backup::Backup;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
@@ -210,6 +211,8 @@ pub struct BrickApp {
     sidebar_motion: motion::TabMotion<Sidebar>,
     /// The room left for captures on the project's disk (P18).
     disk_space: DiskSpace,
+    /// The copy of the open project kept in another folder (P22).
+    backup: Backup,
 }
 
 impl BrickApp {
@@ -298,6 +301,7 @@ impl BrickApp {
             motion: motion::TabMotion::default(),
             sidebar_motion: motion::TabMotion::default(),
             disk_space: DiskSpace::default(),
+            backup: Backup::default(),
         }
     }
 
@@ -408,6 +412,12 @@ impl eframe::App for BrickApp {
         {
             self.open_project(&path);
         }
+        self.backup.update(
+            &ctx,
+            self.project.as_ref().map(Project::root),
+            self.settings.backup_folder(),
+            &mut self.errors,
+        );
         self.keep_awake
             .set(self.project.is_some() && self.settings.keep_awake());
         if let Some(e) = self.keep_awake.error() {
@@ -766,6 +776,7 @@ impl BrickApp {
         let Some(mut dialog) = self.app_settings.take() else {
             return;
         };
+        dialog.set_backup_status(self.backup.status().text());
         match dialog.show(ctx) {
             None => {}
             Some(AppSettingsAction::Cancel) => return,
@@ -774,6 +785,7 @@ impl BrickApp {
             }
             Some(AppSettingsAction::Save {
                 project_location,
+                backup_folder,
                 frame_rate,
                 keep_awake,
                 scrub_audio,
@@ -791,6 +803,7 @@ impl BrickApp {
                 let saved = self
                     .settings
                     .set_project_location(project_location)
+                    .and_then(|()| self.settings.set_backup_folder(backup_folder))
                     .and_then(|()| self.settings.set_frame_rate(frame_rate))
                     .and_then(|()| self.settings.set_keep_awake(keep_awake))
                     .and_then(|()| self.settings.set_scrub_audio(scrub_audio))

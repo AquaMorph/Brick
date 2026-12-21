@@ -201,6 +201,10 @@ struct SettingsFile {
     /// Settings (P3, F22). `None` uses the default (P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project_location: Option<PathBuf>,
+    /// The folder the open project is backed up in, picked in Settings
+    /// (P22, F43). `None` keeps no backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_folder: Option<PathBuf>,
     /// The frame rate New Project starts at, picked in Settings (P3, F24).
     /// A rate that is not supported (W1) gives the default.
     #[serde(default = "default_frame_rate")]
@@ -316,6 +320,7 @@ impl Default for SettingsFile {
             notes_shown: false,
             notes_split: DEFAULT_SPLIT,
             project_location: None,
+            backup_folder: None,
             frame_rate: default_frame_rate(),
             keep_awake: default_keep_awake(),
             scrub_audio: default_scrub_audio(),
@@ -842,6 +847,19 @@ impl Settings {
             return Ok(());
         }
         self.file.project_location = location;
+        self.save()
+    }
+
+    /// The folder the open project is backed up in, if any (P22, F43).
+    pub fn backup_folder(&self) -> Option<&Path> {
+        self.file.backup_folder.as_deref()
+    }
+
+    pub fn set_backup_folder(&mut self, folder: Option<PathBuf>) -> project::Result<()> {
+        if self.file.backup_folder == folder {
+            return Ok(());
+        }
+        self.file.backup_folder = folder;
         self.save()
     }
 
@@ -1634,6 +1652,20 @@ mod tests {
                 .unwrap()
                 .contains("project_location")
         );
+    }
+
+    #[test]
+    fn the_backup_folder_is_remembered_while_its_drive_is_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brick/settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.backup_folder(), None);
+        let drive = dir.path().join("unplugged");
+        settings.set_backup_folder(Some(drive.clone())).unwrap();
+        let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(reloaded.backup_folder(), Some(drive.as_path()));
+        reloaded.set_backup_folder(None).unwrap();
+        assert_eq!(Settings::load_from(Some(path)).0.backup_folder(), None);
     }
 
     #[test]
