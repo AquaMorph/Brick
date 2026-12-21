@@ -4,7 +4,6 @@
 //! in `moco.conf` beside `shot.conf` (P12). An axis is the lens's focus or
 //! a motor of a Brick MOCO controller (MC2, MC10).
 
-use std::io;
 use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
@@ -538,12 +537,9 @@ impl Project {
         }
         let path = self.root.join(self.shot_relative(id)).join(MOCO_CONF);
         if moco.is_empty() {
-            match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
-                _ => {}
-            }
+            disk::remove_config(&path)?;
         } else {
-            disk::write_config(&path, &moco)?;
+            disk::save_config(&path, &moco)?;
         }
         self.scenes[id.scene].shots[id.shot].moco = moco;
         Ok(())

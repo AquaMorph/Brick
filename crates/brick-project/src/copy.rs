@@ -58,7 +58,7 @@ pub fn copy_project(source: &Path, dest: &Path, name: &str) -> Result<()> {
         let conf_path = temp.join(PROJECT_CONF);
         let mut conf: ProjectConf = disk::read_config(&conf_path)?;
         conf.name = name;
-        disk::write_config(&conf_path, &conf)?;
+        disk::save_config(&conf_path, &conf)?;
         disk::rename(&temp, dest)
     });
     if result.is_err() {

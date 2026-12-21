@@ -69,12 +69,25 @@ fn opening_a_corrupt_project_keeps_the_current_project_editable() {
     let bad = t.dir.path().join("Bad");
     drop(Project::create(&bad, "Bad", project::FrameRate::default()).unwrap());
     fs::write(bad.join("project.conf"), b"[").unwrap();
+    fs::write(bad.join("project.conf.bak"), b"[").unwrap();
     assert!(Project::exists(&bad));
     t.file(FileAction::OpenRecent(bad));
     assert_eq!(t.app.errors.len(), 1);
     assert_eq!(t.project().root(), source);
     t.app.errors.clear();
     t.capture();
+}
+
+#[test]
+fn opening_a_repaired_project_says_what_was_done() {
+    let mut t = TestApp::new();
+    let damaged = t.dir.path().join("Damaged");
+    drop(Project::create(&damaged, "Damaged", project::FrameRate::default()).unwrap());
+    fs::write(damaged.join("project.conf"), b"").unwrap();
+    t.file(FileAction::OpenRecent(damaged.clone()));
+    assert_eq!(t.project().root(), damaged);
+    assert_eq!(t.app.errors.len(), 1);
+    assert!(t.app.errors[0].contains("project.conf.damaged"));
 }
 
 #[test]

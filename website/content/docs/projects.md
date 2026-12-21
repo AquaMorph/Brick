@@ -68,6 +68,10 @@ Image files are never renamed or changed after they're captured. Their order, an
 
 Brick saves every change as you make it. Its files are written to a temporary file first and then put in place, so a crash can never leave a half-written file, and a frame is written to disk before it appears in the timeline. A frame you've seen captured is never lost.
 
+Beside each of its text files Brick keeps a copy as it last saved it, such as `take.conf.bak`. If a file is damaged later, by a failing disk or a sync service, Brick puts the copy back when you open the project, tells you, and keeps the damaged file with `.damaged` after its name.
+
+A project saved by a newer version of Brick doesn't open in an older one, which would lose what it doesn't know about. Update Brick to open it.
+
 Removing a frame, take, shot, or scene moves its images to the project's `.trash/` folder. Nothing is deleted for good until you empty the trash in **File → Project Settings** and confirm. Until then, a removed scene, shot, or take is listed there under **Removed**, with its last frame and how many frames it holds, so you can see what you are getting back. Hover over the picture to see it larger, and **Restore** puts it back where it was. A shot or take can only go back while its scene or shot is still there, so put a removed scene back before its shots. Brick also keeps thumbnails and other things it can make again in `.cache/`, which you can empty at any time.
 
 {{< note >}}

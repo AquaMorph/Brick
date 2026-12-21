@@ -105,6 +105,6 @@ fn run(step: Step) -> Result<()> {
         Step::Dir(path) => disk::create_dir(&path),
         Step::Image(path, data) => disk::write_image(&path, &data),
         Step::File(path, data) => disk::write_file(&path, &data),
-        Step::Take(path, conf) => disk::write_config(&path, &conf),
+        Step::Take(path, conf) => disk::save_config(&path, &conf),
     }
 }

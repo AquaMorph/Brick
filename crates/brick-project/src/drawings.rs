@@ -1,8 +1,6 @@
 //! A shot's reference drawings, drawn over the Animation tab's viewer and
 //! saved in `drawings.conf` beside `shot.conf` (AT29-AT36, P12).
 
-use std::io;
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{DRAWINGS_CONF, Error, Project, ShotId, disk};
@@ -585,12 +583,9 @@ impl Project {
         }
         let path = self.root.join(self.shot_relative(id)).join(DRAWINGS_CONF);
         if drawings.is_empty() {
-            match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
-                _ => {}
-            }
+            disk::remove_config(&path)?;
         } else {
-            disk::write_config(&path, &drawings)?;
+            disk::save_config(&path, &drawings)?;
         }
         self.scenes[id.scene].shots[id.shot].drawings = drawings;
         Ok(())

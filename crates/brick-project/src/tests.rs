@@ -463,14 +463,11 @@ fn capture(byte: u8) -> Capture {
     }
 }
 
-/// A config file damaged outside Brick keeps the project from opening, with
-/// an error naming it, rather than being read as empty and then saved over,
-/// losing what it held. Nothing is written to it.
-#[test]
-fn a_damaged_config_file_is_named_and_left_as_it_is() {
-    let damaged = "this is = = not toml [";
+/// Every kind of config file a project has, relative to it, for
+/// [`project_with_every_config`].
+fn every_config() -> [PathBuf; 7] {
     let shot_dir = Path::new("0001_SCENE").join("0001_SHOT");
-    for file in [
+    [
         PathBuf::from(PROJECT_CONF),
         Path::new("0001_SCENE").join(SCENE_CONF),
         shot_dir.join(SHOT_CONF),
@@ -478,43 +475,206 @@ fn a_damaged_config_file_is_named_and_left_as_it_is() {
         shot_dir.join(LIGHTING_CONF),
         shot_dir.join(MOCO_CONF),
         shot_dir.join("0001_TAKE").join(TAKE_CONF),
-    ] {
-        let (_dir, mut project) = new_project();
-        let scene = project.add_scene("Scene").unwrap();
-        let shot = project.add_shot(scene, "Shot").unwrap();
-        project.add_take(shot).unwrap();
-        let drawings = Drawings {
-            hidden: true,
-            items: Vec::new(),
-        };
-        project.set_drawings(shot, drawings).unwrap();
-        let key = project.add_light(dmx_light("Key")).unwrap();
-        let mut lighting = ShotLighting::default();
-        lighting.set_key(key, lit(1, 100.0));
-        project.set_lighting(shot, lighting).unwrap();
-        let focus = project
-            .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
-            .unwrap();
-        let mut moco = ShotMoco::default();
-        moco.set_key(focus, moco_key(1, 40.0));
-        project.set_moco(shot, moco).unwrap();
-        let root = project.root().to_owned();
-        drop(project);
+    ]
+}
 
+/// A closed project whose take holds frames 1, 1, 3, 2, and has the notes
+/// "Good", as saved last.
+fn project_with_every_config() -> (tempfile::TempDir, PathBuf, TakeId) {
+    let (dir, mut project, take) = new_take();
+    let shot = take.shot_id();
+    for byte in 1..=3 {
+        project
+            .add_frame_now(take, 9, &capture(byte), None)
+            .unwrap();
+    }
+    project.set_frames(take, vec![1, 1, 3, 2]).unwrap();
+    project.set_take_notes(take, "Good").unwrap();
+    let drawings = Drawings {
+        hidden: true,
+        items: Vec::new(),
+    };
+    project.set_drawings(shot, drawings).unwrap();
+    let key = project.add_light(dmx_light("Key")).unwrap();
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(key, lit(1, 100.0));
+    project.set_lighting(shot, lighting).unwrap();
+    let focus = project
+        .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
+        .unwrap();
+    let mut moco = ShotMoco::default();
+    moco.set_key(focus, moco_key(1, 40.0));
+    project.set_moco(shot, moco).unwrap();
+    let root = project.root().to_owned();
+    (dir, root, take)
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    PathBuf::from(format!("{}{suffix}", path.display()))
+}
+
+/// What a disk, a sync service, or a slip of the hand leaves of a file.
+const DAMAGE: [&[u8]; 4] = [b"this is = = not toml [", b"", &[0; 64], &[0xff, 0xfe]];
+
+/// A damaged config file is put back as it was last saved, and what was in
+/// it is kept (P21).
+#[test]
+fn a_damaged_config_file_is_restored_from_its_copy() {
+    for file in every_config() {
+        for damage in DAMAGE {
+            let (_dir, root, take) = project_with_every_config();
+            let path = root.join(&file);
+            let saved = fs::read(&path).unwrap();
+            fs::write(&path, damage).unwrap();
+            let mut project = Project::open(&root).unwrap();
+            let errors: Vec<String> = project.recovery_errors().map(|e| e.to_string()).collect();
+            assert_eq!(errors.len(), 1, "{}: {errors:?}", file.display());
+            assert!(errors[0].contains(&file.display().to_string()));
+            assert_eq!(fs::read(&path).unwrap(), saved);
+            assert_eq!(fs::read(with_suffix(&path, ".damaged")).unwrap(), damage);
+            assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
+            drop(project);
+            // Put right for good, not each time it is opened.
+            let mut project = Project::open(&root).unwrap();
+            assert_eq!(project.recovery_errors().count(), 0);
+            assert!(leftovers(&root).is_empty());
+        }
+    }
+}
+
+/// With no copy to restore, the rest of the film still opens, and only what
+/// the damaged file held is lost from it (P21).
+#[test]
+fn a_damaged_config_file_without_a_copy_costs_only_what_it_held() {
+    let damage = DAMAGE[0];
+    for file in every_config() {
+        let (_dir, root, take) = project_with_every_config();
         let path = root.join(&file);
-        assert!(path.is_file(), "{}", file.display());
-        fs::write(&path, damaged).unwrap();
-        let error = match Project::open(&root) {
-            Ok(_) => panic!("opened with {} damaged", file.display()),
-            Err(e) => e.to_string(),
-        };
-        assert!(
-            error.contains(&file.display().to_string()),
-            "{}: {error}",
+        fs::write(&path, damage).unwrap();
+        fs::write(with_suffix(&path, ".bak"), damage).unwrap();
+        if file == Path::new(PROJECT_CONF) {
+            // Its frame rate cannot be guessed, so it is left as it is.
+            let error = Project::open(&root).err().unwrap().to_string();
+            assert!(error.contains(PROJECT_CONF), "{error}");
+            assert_eq!(fs::read(&path).unwrap(), damage);
+            assert!(!with_suffix(&path, ".damaged").exists());
+            continue;
+        }
+        let mut project = Project::open(&root).unwrap();
+        assert_eq!(project.recovery_errors().count(), 1, "{}", file.display());
+        assert_eq!(fs::read(with_suffix(&path, ".damaged")).unwrap(), damage);
+        assert_eq!(project.scenes()[0].dir, "0001_SCENE");
+        assert_eq!(project.shot(take.shot_id()).unwrap().dir, "0001_SHOT");
+        let frames = project.take(take).unwrap().frames().to_vec();
+        if file.ends_with(TAKE_CONF) {
+            assert_eq!(frames, [1, 2, 3]);
+        } else {
+            assert_eq!(frames, [1, 1, 3, 2]);
+        }
+        // Numbers are still never handed out twice (P5, DT2).
+        assert_eq!(project.add_take(take.shot_id()).unwrap().take, 2);
+        assert_eq!(
+            project.add_frame_now(take, 9, &capture(4), None).unwrap(),
+            4
+        );
+        drop(project);
+        assert_eq!(
+            Project::open(&root).unwrap().recovery_errors().count(),
+            0,
+            "{}",
             file.display()
         );
-        assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
     }
+}
+
+/// A level whose config file is gone is not dropped from the film while its
+/// copy is there, but what a user deletes to start over stays deleted.
+#[test]
+fn a_missing_config_file_is_restored_from_its_copy() {
+    for file in every_config() {
+        let (_dir, root, take) = project_with_every_config();
+        let path = root.join(&file);
+        fs::remove_file(&path).unwrap();
+        let optional = [DRAWINGS_CONF, LIGHTING_CONF, MOCO_CONF]
+            .iter()
+            .any(|name| file.ends_with(name));
+        assert!(Project::exists(&root));
+        let mut project = Project::open(&root).unwrap();
+        assert_eq!(project.recovery_errors().count(), usize::from(!optional));
+        assert_eq!(path.is_file(), !optional, "{}", file.display());
+        assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
+    }
+}
+
+/// A project made before copies were kept is given them when it is opened,
+/// and removing what a file held removes its copy.
+#[test]
+fn copies_are_made_on_opening_and_removed_with_their_file() {
+    let (_dir, root, take) = project_with_every_config();
+    for file in every_config() {
+        fs::remove_file(with_suffix(&root.join(file), ".bak")).unwrap();
+    }
+    let mut project = Project::open(&root).unwrap();
+    for file in every_config() {
+        let path = root.join(file);
+        assert_eq!(
+            fs::read(with_suffix(&path, ".bak")).unwrap(),
+            fs::read(&path).unwrap()
+        );
+    }
+    project
+        .set_lighting(take.shot_id(), ShotLighting::default())
+        .unwrap();
+    let path = root.join("0001_SCENE/0001_SHOT").join(LIGHTING_CONF);
+    assert!(!path.exists() && !with_suffix(&path, ".bak").exists());
+}
+
+/// A second damaged file never takes the place of the first one kept.
+#[test]
+fn every_damaged_file_is_kept() {
+    let (_dir, root, take) = project_with_every_config();
+    let path = root.join("0001_SCENE/0001_SHOT/0001_TAKE").join(TAKE_CONF);
+    for text in ["first [", "second ["] {
+        fs::write(&path, text).unwrap();
+        assert!(Project::open(&root).unwrap().take(take).is_some());
+    }
+    let kept = |suffix| fs::read_to_string(with_suffix(&path, suffix)).unwrap();
+    assert_eq!(kept(".damaged"), "first [");
+    assert_eq!(kept(".damaged2"), "second [");
+}
+
+/// The copy says the format too, so a newer project whose file is damaged is
+/// not opened and saved over by an older Brick (P20).
+#[test]
+fn a_damaged_project_of_a_newer_format_is_refused() {
+    let (_dir, root, _) = project_with_every_config();
+    let path = root.join(PROJECT_CONF);
+    fs::write(&path, "[").unwrap();
+    fs::write(
+        with_suffix(&path, ".bak"),
+        format!("format = {}\n", FORMAT + 1),
+    )
+    .unwrap();
+    let error = Project::open(&root).err().unwrap().to_string();
+    assert_eq!(error, t!("project-newer"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "[");
+}
+
+/// A take damaged in the trash can still be listed and restored (P19).
+#[test]
+fn a_damaged_take_comes_back_from_the_trash() {
+    let (_dir, root, take) = project_with_every_config();
+    let mut project = Project::open(&root).unwrap();
+    project.remove_take(take).unwrap();
+    let trash = root.join(disk::TRASH_DIR);
+    let batch = trash.join(&dirs(&trash)[0]);
+    let path = batch.join("0001_SCENE/0001_SHOT/0001_TAKE").join(TAKE_CONF);
+    fs::write(&path, "[").unwrap();
+    let removed = project.removed().remove(0);
+    assert_eq!(removed.preview.frames, 4);
+    project.restore(&removed).unwrap();
+    assert_eq!(project.recovery_errors().count(), 1);
+    assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
 }
 
 /// A test shot whose config file was damaged outside Brick still shows,

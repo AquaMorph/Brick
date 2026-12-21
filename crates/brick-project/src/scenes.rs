@@ -38,7 +38,7 @@ impl Project {
         };
         let path = self.root.join(&scene.dir);
         disk::create_dir(&path)?;
-        disk::write_config(&path.join(SCENE_CONF), &scene.conf())?;
+        disk::save_config(&path.join(SCENE_CONF), &scene.conf())?;
         self.scenes.push(scene);
         self.sequence_version = next_sequence_version();
         Ok(index)
@@ -68,7 +68,7 @@ impl Project {
         let entry = self.scene_mut(scene)?;
         let mut conf = entry.conf();
         notes.clone_into(&mut conf.notes);
-        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        disk::save_config(&path.join(SCENE_CONF), &conf)?;
         entry.notes = conf.notes;
         Ok(())
     }
@@ -82,7 +82,7 @@ impl Project {
         }
         let mut conf = entry.conf();
         conf.script = script;
-        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        disk::save_config(&path.join(SCENE_CONF), &conf)?;
         entry.script = conf.script;
         Ok(())
     }
@@ -100,7 +100,7 @@ impl Project {
         }
         let mut conf = entry.conf();
         conf.done = done;
-        disk::write_config(&path.join(SCENE_CONF), &conf)?;
+        disk::save_config(&path.join(SCENE_CONF), &conf)?;
         entry.done = done;
         Ok(())
     }
@@ -208,7 +208,7 @@ impl Project {
         };
         let path = scene_path.join(&shot.dir);
         disk::create_dir(&path)?;
-        disk::write_config(&path.join(SHOT_CONF), &shot.conf())?;
+        disk::save_config(&path.join(SHOT_CONF), &shot.conf())?;
         entry.shots.push(shot);
         self.sequence_version = next_sequence_version();
         self.undo_incomplete(scene)?;

@@ -11,6 +11,13 @@ use serde::de::DeserializeOwned;
 
 use super::Error;
 
+/// Suffix of the copy kept beside each config file (P21).
+const BACKUP_SUFFIX: &str = ".bak";
+
+/// Suffix of a config file that could not be read, kept when another takes
+/// its place (P21).
+const DAMAGED_SUFFIX: &str = ".damaged";
+
 /// Name of the project trash directory (P8).
 pub const TRASH_DIR: &str = ".trash";
 
@@ -132,10 +139,177 @@ pub fn write_config<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
     write_atomic(path, text.as_bytes()).map_err(|e| Error::io(path, e))
 }
 
+/// `path` with `suffix` after its file name.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// Writes a project's config file as [`write_config`] does, and then the
+/// copy of it that is read should it be damaged (P21).
+pub fn save_config<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
+    write_config(path, value)?;
+    if let Ok(text) = fs::read(path) {
+        write_backup(path, &text);
+    }
+    Ok(())
+}
+
+/// Keeps `text` as the copy of the config file at `path`. The file itself is
+/// already safely on disk, so the copy is not waited for with a flush, and
+/// failing to write it fails nothing.
+fn write_backup(path: &Path, text: &[u8]) {
+    let backup = beside(path, BACKUP_SUFFIX);
+    let tmp = beside(&backup, ".tmp");
+    if fs::write(&tmp, text)
+        .and_then(|()| fs::rename(&tmp, &backup))
+        .is_err()
+    {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// Removes a config file that has nothing left to say, and its copy, so the
+/// copy never brings back what the user removed.
+pub fn remove_config(path: &Path) -> Result<(), Error> {
+    for path in [&beside(path, BACKUP_SUFFIX), path] {
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(path, e)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Whether there is a config file at `path`, or a copy to restore it from.
+pub fn has_config(path: &Path) -> bool {
+    path.is_file() || beside(path, BACKUP_SUFFIX).is_file()
+}
+
+/// Reads a config file Brick saved, with its text. Brick never saves one
+/// with nothing in it, but a disk or a sync service can leave it that way.
+fn read_saved<T: DeserializeOwned>(path: &Path) -> Result<(T, String), Error> {
+    let text = fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    if text.trim().is_empty() {
+        return Err(Error::Config {
+            path: path.to_owned(),
+            message: t!("project-config-empty"),
+        });
+    }
+    let value = toml::from_str(&text).map_err(|e| Error::Config {
+        path: path.to_owned(),
+        message: e.to_string(),
+    })?;
+    Ok((value, text))
+}
+
+/// Whether `error` says the file itself is gone or holds the wrong thing,
+/// rather than that it cannot be reached just now.
+fn is_damage(error: &Error) -> bool {
+    match error {
+        Error::Config { .. } => true,
+        Error::Io { source, .. } => matches!(
+            source.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+        ),
+        Error::Invalid(_) => false,
+    }
+}
+
+/// Reads a config file, or the copy of it when it is damaged, changing
+/// nothing.
+pub fn peek_config<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
+    match read_saved(path) {
+        Ok((value, _)) => Ok(value),
+        Err(e) if is_damage(&e) => read_saved(&beside(path, BACKUP_SUFFIX))
+            .map(|(value, _)| value)
+            .map_err(|_| e),
+        Err(e) => Err(e),
+    }
+}
+
+/// What [`recover_config`] made of a config file.
+pub enum Recovered<T> {
+    /// It was read as it is.
+    Good(T),
+    /// It was damaged or missing and was put back from its copy. The note
+    /// says so to the user.
+    Restored(T, String),
+    /// Neither it nor its copy can be read. Nothing was changed.
+    Lost(Error),
+}
+
+/// Reads a config file, putting it back from its copy when it is damaged
+/// (P21). A file that has no copy yet, as in a project made before copies
+/// were kept, is given one.
+pub fn recover_config<T: DeserializeOwned>(path: &Path) -> Result<Recovered<T>, Error> {
+    let backup = beside(path, BACKUP_SUFFIX);
+    let error = match read_saved(path) {
+        Ok((value, text)) => {
+            if !backup.exists() {
+                write_backup(path, text.as_bytes());
+            }
+            return Ok(Recovered::Good(value));
+        }
+        Err(e) if is_damage(&e) => e,
+        Err(e) => return Err(e),
+    };
+    let Ok((value, text)) = read_saved(&backup) else {
+        return Ok(Recovered::Lost(error));
+    };
+    let kept = keep_damaged(path)?;
+    write_file(path, text.as_bytes())?;
+    let path = path.display().to_string();
+    let note = match kept {
+        Some(kept) => t!(
+            "project-config-restored",
+            path = path,
+            kept = file_name(&kept)
+        ),
+        None => t!("project-config-missing", path = path),
+    };
+    Ok(Recovered::Restored(value, note))
+}
+
+/// Copies a damaged config file aside under a free name before another takes
+/// its place, so nothing typed into it by hand is lost, and returns the
+/// copy. The file stays until it is replaced, since a folder without one is
+/// no longer part of the project (R13). A missing file has nothing to keep.
+pub fn keep_damaged(path: &Path) -> Result<Option<PathBuf>, Error> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let mut kept = beside(path, DAMAGED_SUFFIX);
+    let mut attempt = 1;
+    while kept.exists() {
+        attempt += 1;
+        kept = beside(path, &format!("{DAMAGED_SUFFIX}{attempt}"));
+    }
+    fs::copy(path, &kept).map_err(|e| Error::io(path, e))?;
+    Ok(Some(kept))
+}
+
+/// [`keep_damaged`] for a config file whose copy is no better, returning the
+/// name of what was kept: the file's own, or its copy's when it is missing.
+pub fn keep_lost(path: &Path) -> Result<String, Error> {
+    let kept = match keep_damaged(path)? {
+        Some(kept) => Some(kept),
+        None => keep_damaged(&beside(path, BACKUP_SUFFIX))?,
+    };
+    Ok(kept.map_or_else(String::new, |kept| file_name(&kept)))
+}
+
+/// The file name of `path`, to show the user.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let mut tmp_name = path.file_name().unwrap_or_default().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = path.with_file_name(tmp_name);
+    let tmp = beside(path, ".tmp");
     {
         let mut file = File::create(&tmp)?;
         file.write_all(contents)?;
@@ -259,7 +433,7 @@ pub fn rename_level(
         if old != wanted {
             move_level(parent, current, wanted)?;
         }
-        write_config(&parent.join(&*current).join(config), value)
+        save_config(&parent.join(&*current).join(config), value)
     })();
     if result.is_err() && *current != old {
         move_level(parent, current, old)?;
@@ -305,7 +479,7 @@ pub fn dir_number(name: &str) -> Option<u32> {
     }
 }
 
-/// Subdirectories of `parent` that contain `config`, ordered by the number
+/// Subdirectories of `parent` that contain `config`, or its copy, ordered by the number
 /// their name starts with. Hidden directories (`.trash`, `.cache`) are skipped.
 pub fn level_dirs(parent: &Path, config: &str) -> Result<Vec<String>, Error> {
     let entries = fs::read_dir(parent).map_err(|e| Error::io(parent, e))?;
@@ -315,7 +489,7 @@ pub fn level_dirs(parent: &Path, config: &str) -> Result<Vec<String>, Error> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if name.starts_with('.') || !entry.path().join(config).is_file() {
+        if name.starts_with('.') || !has_config(&entry.path().join(config)) {
             continue;
         }
         dirs.push(name);

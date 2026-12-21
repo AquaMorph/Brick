@@ -32,6 +32,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use brick_camera::{CameraSettings, Capture, Orientation, Setting};
@@ -56,6 +57,7 @@ pub use writer::Waker;
 pub use xsheet::fuzz as fuzz_xsheet;
 pub use xsheet::{Block, COLUMN_WIDTHS, Column, ColumnId, Tag, Titles, XSheet};
 
+use disk::Recovered;
 use writer::{Step, Writer};
 
 /// The version of the project's files this Brick reads and writes (P20). Raise
@@ -798,7 +800,7 @@ impl Project {
     pub fn create(root: &Path, name: &str, frame_rate: FrameRate) -> Result<Self> {
         let name = clean_name(name)?;
         let conf_path = root.join(PROJECT_CONF);
-        if conf_path.exists() {
+        if conf_path.exists() || Self::exists(root) {
             return Err(Error::Invalid(t!(
                 "project-exists",
                 path = root.display().to_string()
@@ -832,7 +834,7 @@ impl Project {
 
     /// Whether `root` holds a project.
     pub fn exists(root: &Path) -> bool {
-        root.join(PROJECT_CONF).is_file()
+        disk::has_config(&root.join(PROJECT_CONF))
     }
 
     /// Opens the project in `root`. Directory names that do not match their
@@ -842,18 +844,27 @@ impl Project {
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock(root)?;
         let conf_path = root.join(PROJECT_CONF);
-        let FormatConf { format } = disk::read_config(&conf_path)?;
+        let FormatConf { format } = disk::peek_config(&conf_path)?;
         if format > FORMAT {
             return Err(Error::Invalid(t!("project-newer")));
         }
-        let conf: ProjectConf = disk::read_config(&conf_path)?;
+        let mut repairs = Vec::new();
+        let conf: ProjectConf = match disk::recover_config(&conf_path)? {
+            Recovered::Good(conf) => conf,
+            Recovered::Restored(conf, note) => {
+                repairs.push(Error::Invalid(note));
+                conf
+            }
+            // How fast the film plays cannot be guessed.
+            Recovered::Lost(e) => return Err(e),
+        };
         let mut scenes = Vec::new();
         for dir in disk::level_dirs(root, SCENE_CONF)? {
-            scenes.push(load_scene(&root.join(&dir), dir)?);
+            scenes.push(load_scene(&root.join(&dir), dir, &mut repairs)?);
         }
         let mut project = Project {
             writer: Writer::default(),
-            recovery_errors: Vec::new(),
+            recovery_errors: repairs,
             writing: None,
             pending: VecDeque::new(),
             saved: Vec::new(),
@@ -932,6 +943,8 @@ impl Project {
         Ok(project)
     }
 
+    /// What was found damaged when the project was opened, or something was
+    /// restored from its trash, and what was done about it (P21).
     pub fn recovery_errors(&mut self) -> impl Iterator<Item = Error> + '_ {
         self.recovery_errors.drain(..)
     }
@@ -1208,7 +1221,7 @@ impl Project {
         let shot = &mut self.scenes[id.scene].shots[id.shot];
         let old = shot.conf();
         change(shot);
-        if let Err(e) = disk::write_config(&path, &shot.conf()) {
+        if let Err(e) = disk::save_config(&path, &shot.conf()) {
             shot.name = old.name;
             shot.notes = old.notes;
             shot.chosen_take = old.chosen_take;
@@ -1242,7 +1255,7 @@ impl Project {
             next_axis: self.next_axis,
             axes: self.axes.clone(),
         };
-        disk::write_config(&self.root.join(PROJECT_CONF), &conf)
+        disk::save_config(&self.root.join(PROJECT_CONF), &conf)
     }
 
     fn sync_scene_dirs(&mut self) -> Result<()> {
@@ -1291,11 +1304,85 @@ fn tidy_lights(lights: Vec<Light>) -> Vec<Light> {
     tidied
 }
 
-fn load_scene(path: &Path, dir: String) -> Result<Scene> {
-    let conf: SceneConf = disk::read_config(&path.join(SCENE_CONF))?;
+/// Reads the config file at `path`. When neither it nor its copy can be read,
+/// `rebuild` gives what takes its place, and the damaged file is kept (P21).
+/// What was done is added to `repairs`.
+fn load_level<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    repairs: &mut Vec<Error>,
+    lost: impl FnOnce(String, String) -> String,
+    rebuild: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    match disk::recover_config(path)? {
+        Recovered::Good(conf) => Ok(conf),
+        Recovered::Restored(conf, note) => {
+            repairs.push(Error::Invalid(note));
+            Ok(conf)
+        }
+        Recovered::Lost(_) => {
+            let conf = rebuild()?;
+            let kept = disk::keep_lost(path)?;
+            disk::save_config(path, &conf)?;
+            repairs.push(Error::Invalid(lost(path.display().to_string(), kept)));
+            Ok(conf)
+        }
+    }
+}
+
+/// Reads one of the config files a shot has only when there is something to
+/// keep in it. One that cannot be read, nor its copy, is kept aside and the
+/// shot goes without (P21).
+fn load_optional<T: Default + DeserializeOwned>(
+    path: &Path,
+    repairs: &mut Vec<Error>,
+) -> Result<T> {
+    // Without the file itself there is nothing to restore: a user may have
+    // deleted it to start over.
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    match disk::recover_config(path)? {
+        Recovered::Good(conf) => Ok(conf),
+        Recovered::Restored(conf, note) => {
+            repairs.push(Error::Invalid(note));
+            Ok(conf)
+        }
+        Recovered::Lost(_) => {
+            let kept = disk::keep_lost(path)?;
+            disk::remove_config(path)?;
+            repairs.push(Error::Invalid(t!(
+                "project-config-lost",
+                path = path.display().to_string(),
+                kept = kept
+            )));
+            Ok(T::default())
+        }
+    }
+}
+
+/// The name of a scene or shot whose config file is lost, from its folder,
+/// which keeps its name in upper case (P13).
+fn name_from_dir(dir: &str) -> String {
+    clean_name(&restore::dir_title(dir)).unwrap_or_else(|_| dir.to_owned())
+}
+
+fn load_scene(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Scene> {
+    let conf = load_level(
+        &path.join(SCENE_CONF),
+        repairs,
+        |path, kept| t!("project-config-lost", path = path, kept = kept),
+        || {
+            Ok(SceneConf {
+                name: name_from_dir(&dir),
+                notes: String::new(),
+                done: false,
+                script: None,
+            })
+        },
+    )?;
     let mut shots = Vec::new();
     for shot_dir in disk::level_dirs(path, SHOT_CONF)? {
-        shots.push(load_shot(&path.join(&shot_dir), shot_dir)?);
+        shots.push(load_shot(&path.join(&shot_dir), shot_dir, repairs)?);
     }
     let mut scene = Scene {
         dir,
@@ -1310,9 +1397,24 @@ fn load_scene(path: &Path, dir: String) -> Result<Scene> {
     Ok(scene)
 }
 
-fn load_take(take_path: &Path, number: u32) -> Result<Take> {
-    let take: TakeConf = disk::read_config(&take_path.join(TAKE_CONF))?;
+fn load_take(take_path: &Path, number: u32, repairs: &mut Vec<Error>) -> Result<Take> {
     let (mut images, reserved) = load_images(take_path)?;
+    let take = load_level(
+        &take_path.join(TAKE_CONF),
+        repairs,
+        |path, kept| t!("project-take-lost", path = path, kept = kept),
+        // Images are numbered as they are captured, and those removed from
+        // the take are in the trash, so this is close to what it was.
+        || {
+            Ok(TakeConf {
+                notes: String::new(),
+                next_frame: reserved + 1,
+                frames: images.keys().copied().collect(),
+                upside_down: Vec::new(),
+                mirrored: Vec::new(),
+            })
+        },
+    )?;
     for &number in &take.upside_down {
         if let Some(image) = images.get_mut(&number) {
             image.orientation.upside_down = true;
@@ -1335,30 +1437,35 @@ fn load_take(take_path: &Path, number: u32) -> Result<Take> {
     })
 }
 
-fn load_shot(path: &Path, dir: String) -> Result<Shot> {
-    let mut conf: ShotConf = disk::read_config(&path.join(SHOT_CONF))?;
+fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot> {
+    let mut conf = load_level(
+        &path.join(SHOT_CONF),
+        repairs,
+        |path, kept| t!("project-config-lost", path = path, kept = kept),
+        || {
+            Ok(ShotConf {
+                name: name_from_dir(&dir),
+                notes: String::new(),
+                chosen_take: None,
+                next_take: 1,
+                next_test: 1,
+                camera: CameraSettings::default(),
+                orientation: None,
+                xsheet: XSheet::default(),
+                audio: ShotAudio::default(),
+            })
+        },
+    )?;
     conf.xsheet.tidy();
     conf.audio.tidy();
     let drawings_path = path.join(DRAWINGS_CONF);
-    let mut drawings: Drawings = if drawings_path.exists() {
-        disk::read_config(&drawings_path)?
-    } else {
-        Drawings::default()
-    };
+    let mut drawings: Drawings = load_optional(&drawings_path, repairs)?;
     drawings.tidy();
     let lighting_path = path.join(LIGHTING_CONF);
-    let mut lighting: ShotLighting = if lighting_path.exists() {
-        disk::read_config(&lighting_path)?
-    } else {
-        ShotLighting::default()
-    };
+    let mut lighting: ShotLighting = load_optional(&lighting_path, repairs)?;
     lighting.tidy();
     let moco_path = path.join(MOCO_CONF);
-    let mut moco: ShotMoco = if moco_path.exists() {
-        disk::read_config(&moco_path)?
-    } else {
-        ShotMoco::default()
-    };
+    let mut moco: ShotMoco = load_optional(&moco_path, repairs)?;
     moco.tidy();
     let mut takes = Vec::new();
     for take_dir in disk::level_dirs(path, TAKE_CONF)? {
@@ -1368,7 +1475,7 @@ fn load_shot(path: &Path, dir: String) -> Result<Shot> {
         if take_dir != disk::take_dir_name(number) {
             continue;
         }
-        takes.push(load_take(&path.join(&take_dir), number)?);
+        takes.push(load_take(&path.join(&take_dir), number, repairs)?);
     }
     let highest = takes.iter().map(|t| t.number).max().unwrap_or(0);
     let chosen_take = conf
