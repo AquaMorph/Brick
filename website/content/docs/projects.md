@@ -78,6 +78,12 @@ Removing a frame, take, shot, or scene moves its images to the project's `.trash
 Only one copy of Brick can have a project open at a time. Opening a project that's already open shows an error rather than opening it twice.
 {{< /note >}}
 
+## Backups
+
+Pick a **Backup folder** in **File → Settings** and Brick keeps a second copy of the open project there, on another drive if you can. Each frame is copied as it's captured, and everything else within a minute. The copy is a whole project, so if the drive you work on fails, copy it to a new drive and open it.
+
+Nothing in a backup is ever deleted. When you remove a frame, or something happens to the project, the backup's copy moves to a `.trash/` folder inside the backup, which you can empty yourself if you need the room. If the backup drive isn't plugged in, Brick tells you and catches up once it is.
+
 ## The File menu
 
 | Command | Shortcut | What it does |

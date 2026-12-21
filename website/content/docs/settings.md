@@ -13,6 +13,7 @@ weight: 12
 | Setting | What it does |
 |---|---|
 | Folder for new projects | Where New Project saves, starting at your videos folder. |
+| Backup folder | A second copy of the open project is kept here, updated as you capture. Off until you pick a folder, ideally on another drive. See [Backups](../projects/#backups). |
 | Frame rate for new projects | 24 fps unless changed. Never changes an existing project. |
 | Reopen the last project | On by default. Off, Brick always starts at the project picker. |
 | Remember the window | On by default, so the window opens where and how big it was. |

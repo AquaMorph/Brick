@@ -78,6 +78,35 @@ fn opening_a_corrupt_project_keeps_the_current_project_editable() {
     t.capture();
 }
 
+/// Frames captured with a backup folder picked are in a project that opens
+/// on its own, with no lock or trash of the first (P22).
+#[test]
+fn captures_are_backed_up_as_they_are_made() {
+    let mut t = TestApp::new();
+    let folder = t.dir.path().join("Drive");
+    fs::create_dir(&folder).unwrap();
+    t.app
+        .settings
+        .set_backup_folder(Some(folder.clone()))
+        .unwrap();
+    t.capture();
+    t.capture();
+    let name = t.project().root().file_name().unwrap().to_owned();
+    let copy = folder.join(name);
+    let last = t.project().frame_path(t.take, 2, project::Preview::High);
+    let last = copy.join(last.strip_prefix(t.project().root()).unwrap());
+    let conf = last.ancestors().nth(4).unwrap().join("take.conf");
+    let listed = |_: &BrickApp| {
+        last.is_file() && fs::read_to_string(&conf).is_ok_and(|c| c.contains("frames = [1, 2]"))
+    };
+    t.until("backup", listed);
+    t.ok();
+    let take = t.take;
+    t.file(FileAction::Close);
+    let backup = Project::open(&copy).unwrap();
+    assert_eq!(backup.take(take).unwrap().frames(), [1, 2]);
+}
+
 #[test]
 fn opening_a_repaired_project_says_what_was_done() {
     let mut t = TestApp::new();

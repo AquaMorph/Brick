@@ -46,7 +46,7 @@ impl BrickApp {
         // (F21).
         if action == FileAction::Settings {
             if !self.dialog_open() && self.copy.is_none() {
-                self.app_settings = Some(AppSettingsDialog::new(
+                let dialog = AppSettingsDialog::new(
                     self.settings.project_location(),
                     self.settings.frame_rate(),
                     self.settings.keep_awake(),
@@ -69,7 +69,8 @@ impl BrickApp {
                     self.settings.playback_volume(),
                     self.settings.play_side(),
                     self.settings.keymap(),
-                ));
+                );
+                self.app_settings = Some(dialog.with_backup_folder(self.settings.backup_folder()));
             }
             return;
         }

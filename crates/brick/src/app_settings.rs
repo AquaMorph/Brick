@@ -151,6 +151,9 @@ pub enum AppSettingsAction {
     /// (F26-F28, F32, F37).
     Save {
         project_location: Option<PathBuf>,
+        /// The folder the open project is backed up in, or `None` for no
+        /// backup (F43).
+        backup_folder: Option<PathBuf>,
         frame_rate: FrameRate,
         keep_awake: bool,
         scrub_audio: bool,
@@ -182,6 +185,14 @@ pub struct AppSettingsDialog {
     location: String,
     /// The system's dialog for choosing the folder, while it is open.
     browsing: Option<file_dialog::Pending<PathBuf>>,
+    /// The backup folder picked when the dialog opened.
+    current_backup: Option<PathBuf>,
+    /// The backup folder as edited in the dialog (F43). Empty means none.
+    backup: String,
+    /// The system's dialog for choosing the backup folder, while it is open.
+    browsing_backup: Option<file_dialog::Pending<PathBuf>>,
+    /// How the open project's backup is doing, if there is one.
+    backup_status: Option<String>,
     /// The frame rate for new projects when the dialog opened.
     current_frame_rate: FrameRate,
     /// The frame rate for new projects as edited in the dialog (F24).
@@ -281,6 +292,10 @@ impl AppSettingsDialog {
             current: project_location.map(Path::to_owned),
             location: project_location.map_or_else(String::new, |p| p.display().to_string()),
             browsing: None,
+            current_backup: None,
+            backup: String::new(),
+            browsing_backup: None,
+            backup_status: None,
             current_frame_rate: frame_rate,
             frame_rate,
             current_keep_awake: keep_awake,
@@ -319,6 +334,18 @@ impl AppSettingsDialog {
         }
     }
 
+    /// The dialog with the backup folder picked before (F43).
+    pub fn with_backup_folder(mut self, folder: Option<&Path>) -> Self {
+        self.current_backup = folder.map(Path::to_owned);
+        self.backup = folder.map_or_else(String::new, |p| p.display().to_string());
+        self
+    }
+
+    /// Says how the open project's backup is doing under its folder.
+    pub fn set_backup_status(&mut self, status: Option<String>) {
+        self.backup_status = status;
+    }
+
     /// Whether the dialog is waiting for a shortcut to be pressed, when every
     /// key must reach it rather than the macOS menu bar (K3, K5).
     #[cfg(any(test, target_os = "macos"))]
@@ -342,6 +369,9 @@ impl AppSettingsDialog {
     pub fn show(&mut self, ctx: &egui::Context) -> Option<AppSettingsAction> {
         if let Some(folder) = file_dialog::take(&mut self.browsing) {
             self.location = folder.display().to_string();
+        }
+        if let Some(folder) = file_dialog::take(&mut self.browsing_backup) {
+            self.backup = folder.display().to_string();
         }
         if let Some((effect, pending)) = &mut self.choosing_sound
             && let Some(answer) = pending.poll()
@@ -472,6 +502,8 @@ impl AppSettingsDialog {
         section(ui, &t!("app-settings-projects"));
         card(ui, |ui| {
             self.location_row(ui);
+            divider(ui);
+            self.backup_row(ui);
             divider(ui);
             self.frame_rate_row(ui);
             divider(ui);
@@ -776,48 +808,45 @@ impl AppSettingsDialog {
         let default = default_project_location()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        stacked_row(
+        folder_row(
             ui,
-            &t!("project-location"),
-            &t!("app-settings-project-location-detail"),
-            |ui| {
-                let browse_width = 90.0;
-                let reset_width = 70.0;
-                let gaps = 2.0 * ui.spacing().item_spacing.x;
-                ui.add_sized(
-                    Vec2::new(
-                        ui.available_width() - browse_width - reset_width - gaps,
-                        SEGMENT_HEIGHT,
-                    ),
-                    egui::TextEdit::singleline(&mut self.location)
-                        .hint_text(&default)
-                        .align(Align2::LEFT_CENTER),
-                );
-                let browse = egui::Button::new(t!("dialog-browse"))
-                    .min_size(Vec2::new(browse_width, SEGMENT_HEIGHT));
-                if ui.add(browse).clicked() && self.browsing.is_none() {
-                    let mut picker =
-                        rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
-                    let start = match self.location.trim() {
-                        "" => default.as_str(),
-                        location => location,
-                    };
-                    if Path::new(start).is_dir() {
-                        picker = picker.set_directory(start);
-                    }
-                    self.browsing = Some(file_dialog::pick_folder(ui.ctx(), picker));
-                }
-                let reset = egui::Button::new(t!("app-settings-reset"))
-                    .min_size(Vec2::new(reset_width, SEGMENT_HEIGHT));
-                if ui
-                    .add_enabled(!self.location.trim().is_empty(), reset)
-                    .on_hover_text(t!("app-settings-reset-tooltip", path = default.as_str()))
-                    .clicked()
-                {
-                    self.location.clear();
-                }
+            FolderRow {
+                title: &t!("project-location"),
+                detail: &t!("app-settings-project-location-detail"),
+                hint: &default,
+                start: &default,
+                clear: &t!("app-settings-reset"),
+                clear_hint: &t!("app-settings-reset-tooltip", path = default.as_str()),
             },
+            &mut self.location,
+            &mut self.browsing,
         );
+    }
+
+    /// The folder the open project is backed up in, and how that is going
+    /// (F43).
+    fn backup_row(&mut self, ui: &mut egui::Ui) {
+        folder_row(
+            ui,
+            FolderRow {
+                title: &t!("app-settings-backup"),
+                detail: &t!("app-settings-backup-detail"),
+                hint: &t!("app-settings-backup-none"),
+                start: "",
+                clear: &t!("app-settings-backup-off"),
+                clear_hint: &t!("app-settings-backup-off-hint"),
+            },
+            &mut self.backup,
+            &mut self.browsing_backup,
+        );
+        // Only the folder in use has anything to say.
+        if parse_backup(&self.backup, self.current_backup.as_deref())
+            .is_ok_and(|folder| folder == self.current_backup)
+            && let Some(status) = &self.backup_status
+        {
+            explanation(ui, status);
+            ui.add_space(SETTING_PADDING);
+        }
     }
 
     /// The frame rate new projects start at (F24).
@@ -915,7 +944,10 @@ impl AppSettingsDialog {
 
     /// Cancel and Save. Save is offered once a setting changed.
     fn footer(&mut self, ui: &mut egui::Ui) -> Option<AppSettingsAction> {
-        let location = parse_location(&self.location);
+        let folders = parse_location(&self.location).and_then(|location| {
+            let backup = parse_backup(&self.backup, self.current_backup.as_deref())?;
+            Ok((location, backup))
+        });
         let changed = self.estimate != self.current_estimate
             || self.xsheet_titles != self.current_xsheet_titles
             || self.frame_rate != self.current_frame_rate
@@ -929,8 +961,10 @@ impl AppSettingsDialog {
             || self.playback_volume != self.current_playback_volume
             || self.play_side != self.current_play_side
             || self.keymap != self.current_keymap
-            || match &location {
-                Ok(location) => *location != self.current,
+            || match &folders {
+                Ok((location, backup)) => {
+                    *location != self.current || *backup != self.current_backup
+                }
                 Err(_) => true,
             };
         let mut action = None;
@@ -939,10 +973,11 @@ impl AppSettingsDialog {
             let enter = ui.input(|i| i.key_pressed(Key::Enter));
             let save = ui.add_enabled(changed, primary(&t!("project-settings-save")));
             if save.clicked() || (enter && changed) {
-                match &location {
-                    Ok(location) => {
+                match &folders {
+                    Ok((location, backup)) => {
                         action = Some(AppSettingsAction::Save {
                             project_location: location.clone(),
+                            backup_folder: backup.clone(),
                             frame_rate: self.frame_rate,
                             keep_awake: self.keep_awake,
                             scrub_audio: self.scrub_audio,
@@ -1067,6 +1102,63 @@ fn stacked_row(ui: &mut egui::Ui, title: &str, detail: &str, control: impl FnOnc
     ui.add_space(SETTING_PADDING);
 }
 
+/// What a [`folder_row`] says.
+struct FolderRow<'a> {
+    title: &'a str,
+    detail: &'a str,
+    /// Shown while no folder is given.
+    hint: &'a str,
+    /// Where Browse starts while no folder is given.
+    start: &'a str,
+    /// The button that empties the field, and its tooltip.
+    clear: &'a str,
+    clear_hint: &'a str,
+}
+
+/// A setting that is a folder, typed or picked with the system's dialog.
+fn folder_row(
+    ui: &mut egui::Ui,
+    row: FolderRow,
+    folder: &mut String,
+    browsing: &mut Option<file_dialog::Pending<PathBuf>>,
+) {
+    stacked_row(ui, row.title, row.detail, |ui| {
+        let browse_width = 90.0;
+        let clear_width = 70.0;
+        let gaps = 2.0 * ui.spacing().item_spacing.x;
+        ui.add_sized(
+            Vec2::new(
+                ui.available_width() - browse_width - clear_width - gaps,
+                SEGMENT_HEIGHT,
+            ),
+            egui::TextEdit::singleline(folder)
+                .hint_text(row.hint)
+                .align(Align2::LEFT_CENTER),
+        );
+        let browse = egui::Button::new(t!("dialog-browse"))
+            .min_size(Vec2::new(browse_width, SEGMENT_HEIGHT));
+        if ui.add(browse).clicked() && browsing.is_none() {
+            let mut picker = rfd::AsyncFileDialog::new().set_title(t!("dialog-choose-location"));
+            let start = match folder.trim() {
+                "" => row.start,
+                folder => folder,
+            };
+            if Path::new(start).is_dir() {
+                picker = picker.set_directory(start);
+            }
+            *browsing = Some(file_dialog::pick_folder(ui.ctx(), picker));
+        }
+        let clear = egui::Button::new(row.clear).min_size(Vec2::new(clear_width, SEGMENT_HEIGHT));
+        if ui
+            .add_enabled(!folder.trim().is_empty(), clear)
+            .on_hover_text(row.clear_hint)
+            .clicked()
+        {
+            folder.clear();
+        }
+    });
+}
+
 /// A section heading above a card, with an action at its right that
 /// returns the section's settings to their defaults, offered while
 /// `changed`. Returns whether it was clicked.
@@ -1162,6 +1254,17 @@ fn parse_location(text: &str) -> Result<Option<PathBuf>, String> {
         return Err(t!("error-not-folder", path = path.display().to_string()));
     }
     Ok(Some(path.to_owned()))
+}
+
+/// The backup folder typed in the dialog, as [`parse_location`] reads it. The
+/// one already in use, `current`, stands while its drive is not plugged in,
+/// so the other settings can still be saved (F43).
+fn parse_backup(text: &str, current: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let typed = Path::new(text.trim());
+    if current == Some(typed) {
+        return Ok(Some(typed.to_owned()));
+    }
+    parse_location(text)
 }
 
 #[cfg(test)]
