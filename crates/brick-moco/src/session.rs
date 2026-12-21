@@ -121,6 +121,9 @@ pub struct Snapshot {
     pub axes: BTreeMap<u8, AxisConfig>,
     /// Where each ready axis is, in steps, as last read (MF5).
     pub positions: BTreeMap<u8, i64>,
+    /// Physical home targets in this connection's step coordinates.
+    pub home: BTreeMap<u8, i64>,
+    pub persistent_points: bool,
     pub motion: Motion,
 }
 
@@ -157,6 +160,7 @@ enum Order {
     Stop,
     Halt,
     Position(BTreeMap<u8, i64>),
+    Home(BTreeMap<u8, i64>),
 }
 
 #[derive(Default)]
@@ -351,6 +355,25 @@ impl Controller {
         let _ = self.orders.send(Order::Halt);
     }
 
+    /// Remember the current positions without changing the coordinate system.
+    pub fn set_home(&self, axes: impl Iterator<Item = u8>) {
+        let snapshot = &mut lock(&self.shared).snapshot;
+        if snapshot.motion != Motion::Idle {
+            return;
+        }
+        if snapshot.persistent_points {
+            let _ = self
+                .orders
+                .send(Order::Home(axes.map(|a| (a, 1)).collect()));
+        } else {
+            for axis in axes {
+                if let Some(&at) = snapshot.positions.get(&axis) {
+                    snapshot.home.insert(axis, at);
+                }
+            }
+        }
+    }
+
     /// Says where axes are, in steps, without moving them, as once the rig
     /// is lined up (MF5).
     pub fn set_positions(&self, positions: BTreeMap<u8, i64>) {
@@ -499,6 +522,7 @@ enum Asked {
     Move(u64),
     Jog,
     Position,
+    Home,
     /// One of a change's requests, by the change's id.
     Setup(u64),
     /// Reading the controller's settings, or an axis's, again.
@@ -534,7 +558,7 @@ struct Session<'a> {
     /// How long a jog runs unless renewed (MF8).
     jog_time: Duration,
     /// Positions to set once the rig is at rest (MF5).
-    positions: Option<BTreeMap<u8, i64>>,
+    points: VecDeque<(Asked, BTreeMap<u8, i64>)>,
     /// Changes to the settings waiting, the first under way, each with its
     /// steps left and why it failed, if it did (MC11).
     setups: VecDeque<(u64, VecDeque<Step>, Option<String>)>,
@@ -559,7 +583,7 @@ impl<'a> Session<'a> {
             jogging: BTreeMap::new(),
             jog_sent: now,
             jog_time: Duration::from_secs(1),
-            positions: None,
+            points: VecDeque::new(),
             setups: VecDeque::new(),
             axes: 0,
             last_poll: now,
@@ -619,7 +643,7 @@ impl<'a> Session<'a> {
     fn find(&mut self) -> Result<(), Unfound> {
         let started = Instant::now();
         let mut asked: Option<(u32, Instant)> = None;
-        let info = loop {
+        let (info, persistent_points) = loop {
             if started.elapsed() > FIND {
                 return Err(Unfound::NotController);
             }
@@ -642,7 +666,7 @@ impl<'a> Session<'a> {
                     answer,
                 }) if asked.is_some_and(|(asked, _)| asked == id) => match answer {
                     Ok(words) => match Info::parse(&words) {
-                        Some(info) => break info,
+                        Some(info) => break (info, protocol::field(&words, "points") == Some("1")),
                         None => return Err(Unfound::NotController),
                     },
                     Err(_) => return Err(Unfound::NotController),
@@ -665,6 +689,11 @@ impl<'a> Session<'a> {
                 axes.insert(axis, config);
             }
         }
+        let home = if persistent_points {
+            protocol::by_axis(&self.ask("home")?)
+        } else {
+            BTreeMap::new()
+        };
         let status = self.ask("status")?;
         let mut shared = lock(self.shared);
         shared.snapshot = Snapshot {
@@ -673,6 +702,8 @@ impl<'a> Session<'a> {
             controller: ControllerConfig::parse(&controller),
             axes,
             positions: protocol::by_axis(&status),
+            home,
+            persistent_points,
             motion: protocol::field(&status, "state")
                 .and_then(Motion::parse)
                 .unwrap_or_default(),
@@ -738,7 +769,10 @@ impl<'a> Session<'a> {
                     self.jog.clear();
                     self.send(command, &BTreeMap::new())?;
                 }
-                Ok(Order::Position(positions)) => self.positions = Some(positions),
+                Ok(Order::Position(positions)) => {
+                    self.points.push_back((Asked::Position, positions));
+                }
+                Ok(Order::Home(axes)) => self.points.push_back((Asked::Home, axes)),
                 Ok(Order::Setup { id, requests }) => {
                     let mut steps: VecDeque<Step> = requests.into_iter().map(Step::Send).collect();
                     steps.push_back(Step::Read(None));
@@ -762,6 +796,14 @@ impl<'a> Session<'a> {
     fn next_request(&mut self) -> Result<(), String> {
         let motion = self.motion();
         let none = BTreeMap::new();
+        if motion == Motion::Idle
+            && let Some((asked, values)) = self.points.pop_front()
+        {
+            let command = if asked == Asked::Home { "home" } else { "pos" };
+            let id = self.send(command, &values)?;
+            self.pending = Some((id, asked, Instant::now()));
+            return Ok(());
+        }
         if let Some((move_id, targets)) = &self.wanted {
             if motion == Motion::Idle {
                 let (move_id, targets) = (*move_id, targets.clone());
@@ -827,13 +869,6 @@ impl<'a> Session<'a> {
             }
             return Ok(());
         }
-        if motion == Motion::Idle
-            && let Some(positions) = self.positions.take()
-        {
-            let id = self.send("pos", &positions)?;
-            self.pending = Some((id, Asked::Position, Instant::now()));
-            return Ok(());
-        }
         let every = if motion == Motion::Idle {
             POLL_IDLE
         } else {
@@ -862,8 +897,7 @@ impl<'a> Session<'a> {
             }
             Line::Event { name, id, words } => match name.as_str() {
                 "idle" => self.ended(id, &words),
-                // It started again, so its positions are 0 and what it was
-                // doing is gone: it is found again.
+                // Re-read settings and restored points after a restart.
                 "ready" => return Some(Ended::Lost(String::new())),
                 _ => {}
             },
@@ -924,8 +958,27 @@ impl<'a> Session<'a> {
                     shared.snapshot.motion = Motion::Jogging;
                 }
             }
-            (Asked::Position, Ok(words)) => shared.snapshot.positions = protocol::by_axis(&words),
-            (Asked::Jog | Asked::Position, Err(refusal)) => {
+            (Asked::Home, Ok(words)) => shared.snapshot.home = protocol::by_axis(&words),
+            (Asked::Position, Ok(words)) => {
+                let snapshot = &mut shared.snapshot;
+                let positions = protocol::by_axis(&words);
+                // Only shift home after the board accepts the new origin.
+                snapshot.home.retain(|axis, home| {
+                    let Some((&old, &new)) = snapshot.positions.get(axis).zip(positions.get(axis))
+                    else {
+                        return false;
+                    };
+                    let Ok(target) =
+                        i64::try_from(i128::from(*home) + i128::from(new) - i128::from(old))
+                    else {
+                        return false;
+                    };
+                    *home = target;
+                    true
+                });
+                snapshot.positions = positions;
+            }
+            (Asked::Jog | Asked::Position | Asked::Home, Err(refusal)) => {
                 if refusal.code == "busy" && asked == Asked::Jog {
                     // Sent again once the rig is free.
                     self.jogging.clear();

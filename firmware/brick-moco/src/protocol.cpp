@@ -242,6 +242,7 @@ void info(const Request& request) {
   identify();
   out.fieldUnsigned(TEXT("rate"), stepper::kMaxRate);
   out.fieldUnsigned(TEXT("line"), kLineLength);
+  if (settings::hasPoints()) out.fieldUnsigned(TEXT("points"), 1);
   out.field(TEXT("name"), settings::current.controller.name);
   out.finish();
 }
@@ -255,6 +256,32 @@ void status(const Request& request) {
     out.fieldUnsigned(TEXT("left"), motion::remaining());
   }
   positions();
+  out.finish();
+}
+
+// home with no arguments reads the saved targets. A 1 selects an axis.
+void home(const Request& request) {
+  if (request.count > 0) {
+    Mask mask;
+    int32_t values[board::kAxes];
+    if (!axisValues(request, mask, values, nullptr) || !axesRun(request, mask) ||
+        !idle(request)) return;
+    for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+      if ((mask & bit(axis)) && values[axis] != 1) {
+        failWith(request, TEXT("arg"), TEXT("home needs axis=1"));
+        return;
+      }
+    }
+    for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+      if (mask & bit(axis)) settings::setHome(axis);
+    }
+    settings::saveReferences();
+  }
+  reply(request);
+  for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+    int32_t value;
+    if (settings::home(axis, value)) out.axis(axis, value);
+  }
   out.finish();
 }
 
@@ -277,10 +304,11 @@ void pos(const Request& request) {
     }
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
       if ((mask & bit(axis)) != 0) {
-        stepper::setPosition(axis, values[axis]);
+        settings::rebase(axis, values[axis]);
       }
     }
     motion::resync();
+    settings::saveReferences();
   }
   reply(request);
   positions();
@@ -693,7 +721,7 @@ void defaults(const Request& request) {
 // help: the commands, for someone typing at a serial monitor.
 void help(const Request& request) {
   reply(request);
-  out.word(TEXT("info status pos move jog stop halt enable config save defaults help"));
+  out.word(TEXT("info status pos home move jog stop halt enable config save defaults help"));
   out.finish();
 }
 
@@ -705,6 +733,8 @@ void dispatch(const Request& request) {
     status(request);
   } else if (same(verb, TEXT("pos"))) {
     pos(request);
+  } else if (same(verb, TEXT("home"))) {
+    home(request);
   } else if (same(verb, TEXT("move"))) {
     move(request);
   } else if (same(verb, TEXT("jog"))) {

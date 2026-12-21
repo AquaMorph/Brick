@@ -35,6 +35,13 @@ impl MocoTab {
         self.monitor(ui, cameras);
         ui.add_space(6.0);
         self.rig_status(ui, cameras, rig);
+        if !self
+            .preview
+            .as_ref()
+            .is_some_and(super::preview::Preview::taking)
+        {
+            rig_points(ui, axes, rig);
+        }
         if let Some(preview) = &mut self.preview
             && !preview.taking()
             && preview.at() > preview.from
@@ -92,9 +99,7 @@ impl MocoTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.axis_details(ui, &axis, cameras, rig, changes);
                 if axis.kind == AxisKind::Motor {
-                    ui.add_space(12.0);
                     if let Some(value) = motor_controls(ui, &axis, rig) {
                         let frame = self.playhead_frame();
                         changes.push(Change::Put {
@@ -107,7 +112,9 @@ impl MocoTab {
                             },
                         });
                     }
+                    ui.add_space(12.0);
                 }
+                self.axis_details(ui, &axis, cameras, rig, changes);
                 ui.add_space(16.0);
                 let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
                 match selected {
@@ -566,6 +573,126 @@ fn motor_reach(axis: &Axis, rig: &Rig) -> String {
     }
 }
 
+/// Send each board one coordinated move, only when every motor can participate.
+fn rig_points(ui: &mut egui::Ui, axes: &[Axis], rig: &mut Rig) {
+    use std::collections::BTreeMap;
+    let mut groups = BTreeMap::new();
+    for motor in axes.iter().filter_map(|a| a.motor.as_ref()) {
+        groups
+            .entry(motor.controller.as_str())
+            .or_insert_with(Vec::new)
+            .push(motor.axis);
+    }
+    if groups.is_empty() {
+        return;
+    }
+    let moving = rig
+        .controllers()
+        .all()
+        .any(|c| c.snapshot().motion != brick_moco::protocol::Motion::Idle);
+    if moving {
+        if ui
+            .add(ToolButton::icon_text(Icon::Stop, t!("moco-stop-rig")))
+            .on_hover_text(t!("moco-stop-rig-hint"))
+            .clicked()
+        {
+            for controller in rig.controllers().all() {
+                controller.stop();
+            }
+            rig.forget();
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(30));
+        return;
+    }
+    let mut ready = true;
+    let mut persistent = true;
+    let mut home_ok = true;
+    let mut zero_ok = true;
+    let mut homes = BTreeMap::new();
+    for (&name, motors) in &groups {
+        let Ok(controller) = rig.controller(name) else {
+            ready = false;
+            break;
+        };
+        let snapshot = controller.snapshot();
+        persistent &= snapshot.persistent_points;
+        let mut targets = BTreeMap::new();
+        for axis in motors {
+            let Some(config) = snapshot.axes.get(axis) else {
+                ready = false;
+                break;
+            };
+            ready &= config.ready && snapshot.positions.contains_key(axis);
+            let range = config.min..=config.max;
+            zero_ok &= range.contains(&0);
+            if let Some(&at) = snapshot.home.get(axis).filter(|at| range.contains(*at)) {
+                targets.insert(*axis, at);
+            } else {
+                home_ok = false;
+            }
+        }
+        homes.insert(name, targets);
+    }
+    if ready && !persistent {
+        ui.label(dim(t!("moco-points-volatile")));
+    }
+    for (home, set, go, hint, valid) in [
+        (
+            true,
+            t!("moco-set-home"),
+            t!("moco-go-home"),
+            t!("moco-set-home-hint"),
+            home_ok,
+        ),
+        (
+            false,
+            t!("moco-set-rig-zero"),
+            t!("moco-go-zero"),
+            t!("moco-set-rig-zero-hint"),
+            zero_ok,
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(ready && (home || valid), ToolButton::text(set))
+                .on_hover_text(hint)
+                .clicked()
+            {
+                for (&name, motors) in &groups {
+                    if let Ok(controller) = rig.controller(name) {
+                        if home {
+                            controller.set_home(motors.iter().copied());
+                        } else {
+                            controller.set_positions(motors.iter().map(|&a| (a, 0)).collect());
+                        }
+                    }
+                }
+                if !home {
+                    rig.forget();
+                }
+            }
+            if ui
+                .add_enabled(ready && valid, ToolButton::text(go))
+                .clicked()
+            {
+                rig.forget();
+                for (&name, motors) in &groups {
+                    if let Some(controller) = rig.controllers_mut().named_mut(name) {
+                        let targets = if home {
+                            homes[name].clone()
+                        } else {
+                            motors.iter().map(|&a| (a, 0)).collect()
+                        };
+                        controller.move_to(targets);
+                    }
+                }
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+}
+
 /// Return the live position when the animator sets a key (MC10).
 fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &mut Rig) -> Option<f32> {
     let motor = axis.motor.as_ref()?;
@@ -593,16 +720,6 @@ fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &mut Rig) -> Option<f32> 
         {
             controller.set_positions(std::collections::BTreeMap::from([(motor.axis, 0)]));
             rig.forget();
-        }
-        if moving
-            && ui
-                .add(ToolButton::icon_text(Icon::Stop, t!("moco-stop-rig")))
-                .on_hover_text(t!("moco-stop-rig-hint"))
-                .clicked()
-        {
-            for controller in rig.controllers().all() {
-                controller.stop();
-            }
         }
     });
     ui.add_space(6.0);

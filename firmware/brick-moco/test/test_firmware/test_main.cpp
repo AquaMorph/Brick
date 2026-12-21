@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../src/hal/hal.h"
+#include "../../src/settings.h"
 #include "harness.h"
 
 using harness::boot;
@@ -64,9 +65,9 @@ void tearDown() {}
 // MF4: the controller says who it is when it starts and when asked.
 void test_it_says_who_it_is() {
   expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot());
-  expectLine("ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-",
+  expectLine("ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-",
              request("info"));
-  expectLine("ok #42 brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-",
+  expectLine("ok #42 brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-",
              request("#42 info"));
 }
 
@@ -77,7 +78,7 @@ void test_requests_are_answered_with_their_ids() {
   expectLine("err syntax an id is # and a whole number", request("#-1 status"));
   expectLine("err #3 unknown no command fly", request("#3 fly"));
   expectLine("err #4 syntax no command", request("#4"));
-  expectLine("ok info status pos move jog stop halt enable config save defaults help",
+  expectLine("ok info status pos home move jog stop halt enable config save defaults help",
              request("help"));
   // Spaces and tabs between words, and a CR LF line end.
   expectLine("ok #8 state=idle 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=0", request("  #8 \t status \r"));
@@ -770,7 +771,9 @@ void checkLegacySettings(uint8_t layout) {
   expectLine("ok", request("save"));
   // Recreate the old little-endian header, excluding newer fields.
   uint8_t* data = hal::native::storage();
-  uint16_t size = (data[6] | (data[7] << 8)) - (layout == 1 ? 32 : 16);
+  uint16_t size = offsetof(settings::Settings, references);
+  if (layout == 1) size = offsetof(settings::Settings, settleMs);
+  if (layout == 2) size = offsetof(settings::Settings, backlash);
   data[4] = layout;
   data[6] = size & 255;
   data[7] = size >> 8;
@@ -786,14 +789,59 @@ void checkLegacySettings(uint8_t layout) {
   expectLine("saved", field(boot(true), "config"));
   expectLine("1234", field(request("config 1"), "speed"));
   expectLine(layout == 1 ? "0" : "350", field(request("config 1"), "settle"));
-  expectLine("0", field(request("config 1"), "backlash"));
+  expectLine(layout == 3 ? "20" : "0", field(request("config 1"), "backlash"));
+  expectLine("ok", request("home"));
   expectLine("ok", request("save"));
-  TEST_ASSERT_EQUAL_INT(3, data[4]);
+  TEST_ASSERT_EQUAL_INT(4, data[4]);
 }
 
 void test_legacy_settings() {
   checkLegacySettings(1);
   checkLegacySettings(2);
+  checkLegacySettings(3);
+}
+
+void test_points_survive_a_power_cycle() {
+  expectLine("ok", request("home"));
+  expectStarts("err arg", request("home 1=1 2=2"));
+  expectLine("ok", request("home"));
+  expectStarts("ok 1=50 2=-10", request("pos 1=50 2=-10"));
+  expectLine("ok 1=50 2=-10", request("home 1=1 2=1"));
+  expectStarts("ok ms=", request("move 1=80"));
+  waitFor("! idle");
+  expectStarts("ok 1=0", request("pos 1=0"));
+  expectStarts("ok ms=", request("move 1=20 2=15"));
+  waitFor("! idle");
+  boot(true);
+  expectStarts("ok 1=-30 2=-10", request("pos"));
+  expectLine("ok 1=-30 2=-10", request("home"));
+  // An automatic point save must leave unrelated controller settings alone.
+  expectStarts("ok axis=1", request("config 1 speed=1234"));
+  expectLine("ok", request("save"));
+  expectStarts("ok axis=1", request("config 1 speed=2345"));
+  expectStarts("ok ms=", request("move 1=20 2=15"));
+  waitFor("! idle");
+  expectLine("ok 1=20 2=15", request("home 1=1 2=1"));
+  expectStarts("ok 1=0 2=0", request("pos 1=0 2=0"));
+  expectStarts("ok ms=", request("move 1=3 2=-5"));
+  waitFor("! idle");
+  boot(true);
+  expectLine("1234", field(request("config 1"), "speed"));
+  expectStarts("ok 1=0 2=0", request("pos"));
+  expectLine("ok 1=0 2=0", request("home"));
+  expectStarts("ok ms=", request("move 1=0 2=0"));
+  expectStarts("! idle why=done 1=0 2=0", waitFor("! idle"));
+}
+
+void test_startup_assumes_home_only_on_axes_with_home() {
+  expectStarts("ok 1=42 2=17", request("pos 1=42 2=17"));
+  expectLine("ok 1=42", request("home 1=1"));
+  expectStarts("ok ms=", request("move 1=84 2=65"));
+  waitFor("! idle");
+  boot(true);
+  expectStarts("ok state=idle 1=42 2=0", request("status"));
+  expectStarts("ok ms=", request("move 1=43"));
+  expectStarts("! idle why=done 1=43 2=0", waitFor("! idle"));
 }
 
 void test_settings_survive_a_power_cycle() {
@@ -806,11 +854,21 @@ void test_settings_survive_a_power_cycle() {
                "name=pan settle=350 backlash=0",
                request("config 1"));
   expectLine("dolly", field(request("info"), "name"));
-  // Positions start at 0 after a power cycle, as the rig cannot know.
+  // No position has been set yet.
   expectStarts("ok 1=0 2=0", request("pos"));
   hal::native::storage()[20] ^= 0xFF;
   expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot(true));
   expectLine("2000", field(request("config 1"), "speed"));
+}
+
+void test_defaults_preserve_rebased_positions() {
+  expectStarts("ok ms=", request("move 1=500 2=-100"));
+  waitFor("! idle");
+  expectStarts("ok 1=0 2=17", request("pos 1=0 2=17"));
+  expectLine("ok 1=0", request("home 1=1"));
+  expectLine("ok", request("defaults"));
+  expectStarts("ok 1=0 2=17", request("pos"));
+  expectLine("ok", request("home"));
 }
 
 void test_defaults_put_the_board_profile_back() {
@@ -900,7 +958,10 @@ int main() {
   RUN_TEST(test_pins_are_checked);
   RUN_TEST(test_axis_settings_read_back);
   RUN_TEST(test_reverse_and_steplow_change_the_pins);
+  RUN_TEST(test_points_survive_a_power_cycle);
+  RUN_TEST(test_startup_assumes_home_only_on_axes_with_home);
   RUN_TEST(test_settings_survive_a_power_cycle);
+  RUN_TEST(test_defaults_preserve_rebased_positions);
   RUN_TEST(test_defaults_put_the_board_profile_back);
   RUN_TEST(test_back_and_forth_keeps_pulses_clean);
   RUN_TEST(test_every_axis_at_top_speed);

@@ -96,7 +96,7 @@ The environments are `uno`, `mega2560`, `teensylc`, `teensy31` (for the 3.1 and 
 
 ### Arduino IDE
 
-Open `brick-moco.ino` in the Arduino IDE, pick the board in **Tools > Board**, and upload. The IDE builds everything in `src/` with it, and the firmware picks the board's settings by itself. For a Teensy, install [Teensyduino](https://www.pjrc.com/teensy/td_download.html) first and keep **Tools > USB Type** at **Serial**. The serial monitor needs **Newline** as its line ending, at 115200 baud.
+For the Uno, use the PlatformIO build above to fit the firmware in flash. For other boards, open `brick-moco.ino` in the Arduino IDE, pick the board in **Tools > Board**, and upload. The IDE builds everything in `src/` with it, and the firmware picks the board's settings by itself. For a Teensy, install [Teensyduino](https://www.pjrc.com/teensy/td_download.html) first and keep **Tools > USB Type** at **Serial**. The serial monitor needs **Newline** as its line ending, at 115200 baud.
 
 ## Talking to It
 
@@ -105,7 +105,7 @@ Open a serial monitor at 115200 baud. Each line you send is a request, and each 
 ```text
 ! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults
 info
-ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 name=-
+ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-
 config 1 speed=4000 accel=8000 scale=17.7778 unit=deg name=pan
 ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan settle=0 backlash=0
 #2 move 1=3200 2=-1600
@@ -133,6 +133,7 @@ err unknown no command fly
 | `info` | Says what the controller is: firmware, board, axes, top speed (MF4). |
 | `status` | Says what the rig is doing and where each axis is (MF5). |
 | `pos`, `pos 1=0 2=0` | Says where the axes are, or tells the firmware where they are without moving them (MF5). |
+| `home`, `home 1=1 2=1` | Reads Home or sets the selected axes’ current positions as Home (MF19). |
 | `move 1=3200 2=-1600 t=5000` | Moves axes to positions in steps, arriving together, taking at least `t` milliseconds (MF7). |
 | `jog 1=500 2=-200` | Runs axes at speeds in steps a second, until given 0 or not renewed within the jog time (MF8). |
 | `stop` | Slows everything to a stop (MF9). |
@@ -144,13 +145,17 @@ err unknown no command fly
 
 Put `#` and a number before a request, as in `#2 move 1=3200`, and its reply carries the same id, as does the `! idle` event that ends a move or jog it started.
 
-Positions are in steps and start at 0 when the board starts. There is no homing yet, so line the rig up, then tell the firmware where it is with `pos`.
+On boards reporting `points=1` in `info`, Home and Zero take effect immediately. The firmware automatically writes these points to EEPROM without saving unrelated settings. On power-up or reset, the board assumes each motor is at its saved Home relative to Zero. Axes without a saved Home start at zero. Startup sends no movement commands. Teensy LC lacks space for persistent settings.
+
+Park the rig at Home before shutting down. If the rig is elsewhere on restart, align it or correct its coordinates before commanding a move. The controller cannot verify the physical position.
 
 ## Using It With Brick
 
 Plug the board into a USB port. Brick finds every board running Brick MOCO on its USB serial ports by itself, while a project has motors or the MOCO tab shows, so there is no port to pick. It passes over the DMX interface's port picked in Settings.
 
 Each board is known by its name, so a rig of several boards, or one moved to another computer or USB port, is found again. Open **Controllers** in the MOCO tab's toolbar, pick the board, type a name such as `slider`, and click **Name It**, which saves it on the board. Give every board its own name. The same dialog changes the board's settings, such as each motor's top speed, acceleration, pins, and soft limits: **Apply** sends those changed, and **Save to Board** sends them and saves every setting so the board starts with them. **Export…** keeps them in a file and **Import…** loads one, to set up a replacement board as the old one was.
+
+In the MOCO details panel, **Set Home** sets the current pose and **Set Rig Zero** sets all project motors to zero without moving them. Both points save automatically on supported boards. Resetting Zero preserves the physical Home location. **Go Home** and **Go to Zero** move the rig to those points. Existing keyframe numbers stay unchanged.
 
 Then **Add Axis > Motor** lists each named board, and under it the motors you can key, by their numbers here. In the motor details, use the buttons on either side of **Set Keyframe** to move backward or forward by one step, 25% of a unit, or 50% of a unit. **Set Keyframe** records the current position at the playhead. **Set Zero** resets the position without moving the motor. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send each board's motors where the keys put them, and wait for them all to get there.
 
