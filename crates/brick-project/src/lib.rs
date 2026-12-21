@@ -58,6 +58,11 @@ pub use xsheet::{Block, COLUMN_WIDTHS, Column, ColumnId, Tag, Titles, XSheet};
 
 use writer::{Step, Writer};
 
+/// The version of the project's files this Brick reads and writes (P20). Raise
+/// it with any change an earlier Brick would lose or misread, a new field in
+/// a config file included, since it leaves out what it does not know when it
+/// saves.
+const FORMAT: u32 = 1;
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";
@@ -236,8 +241,20 @@ impl ShotId {
 
 // Config file formats (P12).
 
+/// The one field of `project.conf` read before the rest, which a newer Brick
+/// may write in a way this one cannot read (P20).
+#[derive(Deserialize)]
+struct FormatConf {
+    #[serde(default = "first_number")]
+    format: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 struct ProjectConf {
+    /// The version of the project's files (P20). Projects made before it was
+    /// kept are version 1.
+    #[serde(default = "first_number")]
+    format: u32,
     name: String,
     frame_rate: FrameRate,
     /// The file name of the imported film script in `script/` (DT12).
@@ -820,10 +837,16 @@ impl Project {
 
     /// Opens the project in `root`. Directory names that do not match their
     /// position and name (P13), for example after a crash part way through a
-    /// reorder, are corrected.
+    /// reorder, are corrected. A project saved by a newer Brick than this one
+    /// understands is refused, unchanged (P20).
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock(root)?;
-        let conf: ProjectConf = disk::read_config(&root.join(PROJECT_CONF))?;
+        let conf_path = root.join(PROJECT_CONF);
+        let FormatConf { format } = disk::read_config(&conf_path)?;
+        if format > FORMAT {
+            return Err(Error::Invalid(t!("project-newer")));
+        }
+        let conf: ProjectConf = disk::read_config(&conf_path)?;
         let mut scenes = Vec::new();
         for dir in disk::level_dirs(root, SCENE_CONF)? {
             scenes.push(load_scene(&root.join(&dir), dir)?);
@@ -898,6 +921,13 @@ impl Project {
             if let Err(e) = project.sync_shot_dirs(scene) {
                 project.recovery_errors.push(e);
             }
+        }
+        // From here on its files are saved in this version, which an older
+        // Brick must not open (P20).
+        if format < FORMAT
+            && let Err(e) = project.save_project_conf()
+        {
+            project.recovery_errors.push(e);
         }
         Ok(project)
     }
@@ -1197,6 +1227,7 @@ impl Project {
 
     fn save_project_conf(&self) -> Result<()> {
         let conf = ProjectConf {
+            format: FORMAT,
             name: self.name.clone(),
             frame_rate: self.frame_rate,
             script: self.script.clone(),

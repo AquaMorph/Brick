@@ -1844,6 +1844,7 @@ error-save-drawings = Could not save the drawings: { $error }
 
 project-invalid-config = { $path } is not a valid config file: { $error }
 project-unsupported-fps = Unsupported frame rate of { $fps } fps. Choose from { $supported }
+project-newer = This project was last saved by a newer version of Brick. Update Brick to open it.
 project-exists = { $path } already contains a project
 project-already-open = { $path } is already open in Brick.
 project-already-exists = already exists
