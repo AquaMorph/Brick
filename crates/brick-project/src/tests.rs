@@ -2530,3 +2530,36 @@ fn a_removed_take_without_frames_has_no_cover() {
     project.remove_take(take).unwrap();
     assert_eq!(project.removed()[0].preview, RemovedPreview::default());
 }
+
+#[test]
+fn projects_of_a_newer_format_are_refused_unchanged() {
+    let (_dir, project, _) = new_take();
+    let root = project.root().to_owned();
+    drop(project);
+    let conf = root.join(PROJECT_CONF);
+    let saved = fs::read_to_string(&conf).unwrap();
+    assert!(saved.starts_with(&format!("format = {FORMAT}\n")));
+    // Even one whose other fields this version cannot read (P20).
+    let newer = format!("format = {}\nname = [\"Film\"]\n", FORMAT + 1);
+    fs::write(&conf, &newer).unwrap();
+    let error = Project::open(&root).err().unwrap().to_string();
+    assert_eq!(error, t!("project-newer"));
+    assert_eq!(fs::read_to_string(&conf).unwrap(), newer);
+}
+
+#[test]
+fn projects_of_an_older_format_are_marked_when_opened() {
+    let (_dir, project, _) = new_take();
+    let root = project.root().to_owned();
+    drop(project);
+    let conf = root.join(PROJECT_CONF);
+    let saved = fs::read_to_string(&conf).unwrap();
+    // Before formats were numbered.
+    let unmarked = saved.replacen(&format!("format = {FORMAT}\n"), "", 1);
+    fs::write(&conf, unmarked).unwrap();
+    assert_eq!(Project::open(&root).unwrap().name(), "Film");
+    fs::write(&conf, saved.replacen("format = 1", "format = 0", 1)).unwrap();
+    let mut project = Project::open(&root).unwrap();
+    assert!(project.recovery_errors().next().is_none());
+    assert_eq!(fs::read_to_string(&conf).unwrap(), saved);
+}
