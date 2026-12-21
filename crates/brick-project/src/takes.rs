@@ -102,7 +102,7 @@ impl Project {
         let take_id = id.take(number);
         let path = self.take_path(take_id);
         disk::create_dir(&path)?;
-        disk::write_config(&path.join(TAKE_CONF), &take.conf())?;
+        disk::save_config(&path.join(TAKE_CONF), &take.conf())?;
         self.scenes[id.scene].shots[id.shot].takes.push(take);
         self.sequence_version = next_sequence_version();
         Ok(take_id)
@@ -121,7 +121,7 @@ impl Project {
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         let mut conf = take.conf();
         notes.clone_into(&mut conf.notes);
-        disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf)?;
+        disk::save_config(&self.take_path(id).join(TAKE_CONF), &conf)?;
         if let Some(take) = self.take_mut(id) {
             take.notes = conf.notes;
         }
@@ -439,7 +439,7 @@ impl Project {
             })
             .collect();
         let conf = TakeConf::new(take, frames, |n| take.orientation(n));
-        if let Err(e) = disk::write_config(&self.take_path(id).join(TAKE_CONF), &conf) {
+        if let Err(e) = disk::save_config(&self.take_path(id).join(TAKE_CONF), &conf) {
             let mut trashed = trashed;
             let _ = self.restore_images(id, &mut trashed);
             return Err(e);

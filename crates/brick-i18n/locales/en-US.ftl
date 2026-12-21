@@ -1844,6 +1844,11 @@ error-save-drawings = Could not save the drawings: { $error }
 
 project-invalid-config = { $path } is not a valid config file: { $error }
 project-unsupported-fps = Unsupported frame rate of { $fps } fps. Choose from { $supported }
+project-config-empty = the file is empty
+project-config-restored = { $path } was damaged. Brick restored its last saved copy and kept the damaged file as { $kept }.
+project-config-missing = { $path } was missing. Brick restored its last saved copy.
+project-config-lost = { $path } was damaged and had no usable copy. Brick reset it to the defaults and kept the damaged file as { $kept }.
+project-take-lost = { $path } was damaged and had no usable copy. Brick put the take's frames back in the order they were captured, without holds, and kept the damaged file as { $kept }.
 project-newer = This project was last saved by a newer version of Brick. Update Brick to open it.
 project-exists = { $path } already contains a project
 project-already-open = { $path } is already open in Brick.

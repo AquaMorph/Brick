@@ -4,7 +4,6 @@
 //! `lighting.conf` beside `shot.conf` (P12).
 
 use std::fmt;
-use std::io;
 use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -879,12 +878,9 @@ impl Project {
         }
         let path = self.root.join(self.shot_relative(id)).join(LIGHTING_CONF);
         if lighting.is_empty() {
-            match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(Error::io(&path, e)),
-                _ => {}
-            }
+            disk::remove_config(&path)?;
         } else {
-            disk::write_config(&path, &lighting)?;
+            disk::save_config(&path, &lighting)?;
         }
         self.scenes[id.scene].shots[id.shot].lighting = lighting;
         Ok(())

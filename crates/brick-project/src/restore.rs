@@ -112,13 +112,15 @@ impl Project {
         let index = position(dir, self.scenes.len());
         let target = disk::staging_name(&self.root, index + 1);
         disk::restore_from_trash(from, &self.root.join(&target))?;
-        let scene = match load_scene(&self.root.join(&target), target.clone()) {
+        let mut repairs = Vec::new();
+        let scene = match load_scene(&self.root.join(&target), target.clone(), &mut repairs) {
             Ok(scene) => scene,
             Err(e) => {
                 let _ = disk::restore_from_trash(&self.root.join(&target), from);
                 return Err(e);
             }
         };
+        self.recovery_errors.append(&mut repairs);
         self.scenes.insert(index, scene);
         if let Some(active) = &mut self.active
             && active.scene >= index
@@ -137,13 +139,15 @@ impl Project {
         let parent = self.scene_path(scene);
         let target = disk::staging_name(&parent, index + 1);
         disk::restore_from_trash(from, &parent.join(&target))?;
-        let shot = match load_shot(&parent.join(&target), target.clone()) {
+        let mut repairs = Vec::new();
+        let shot = match load_shot(&parent.join(&target), target.clone(), &mut repairs) {
             Ok(shot) => shot,
             Err(e) => {
                 let _ = disk::restore_from_trash(&parent.join(&target), from);
                 return Err(e);
             }
         };
+        self.recovery_errors.append(&mut repairs);
         self.scenes[scene].shots.insert(index, shot);
         if let Some(active) = &mut self.active
             && active.scene == scene
@@ -177,13 +181,15 @@ impl Project {
         }
         let target = self.take_path(id.take(number));
         disk::restore_from_trash(from, &target)?;
-        let take = match load_take(&target, number) {
+        let mut repairs = Vec::new();
+        let take = match load_take(&target, number, &mut repairs) {
             Ok(take) => take,
             Err(e) => {
                 let _ = disk::restore_from_trash(&target, from);
                 return Err(e);
             }
         };
+        self.recovery_errors.append(&mut repairs);
         let takes = &mut self.scenes[id.scene].shots[id.shot].takes;
         let at = takes.partition_point(|t| t.number < number);
         takes.insert(at, take);
@@ -275,12 +281,12 @@ impl Project {
 fn find_level(batch: &Path) -> Option<(PathBuf, Found)> {
     for scene in subdirs(batch) {
         let scene_path = batch.join(&scene);
-        if let Ok(conf) = disk::read_config::<SceneConf>(&scene_path.join(SCENE_CONF)) {
+        if let Ok(conf) = disk::peek_config::<SceneConf>(&scene_path.join(SCENE_CONF)) {
             return Some((PathBuf::from(&scene), Found::Scene(conf.name)));
         }
         for shot in subdirs(&scene_path) {
             let shot_path = scene_path.join(&shot);
-            if let Ok(conf) = disk::read_config::<ShotConf>(&shot_path.join(SHOT_CONF)) {
+            if let Ok(conf) = disk::peek_config::<ShotConf>(&shot_path.join(SHOT_CONF)) {
                 let relative = Path::new(&scene).join(&shot);
                 return Some((relative, Found::Shot(scene, conf.name)));
             }
@@ -288,7 +294,7 @@ fn find_level(batch: &Path) -> Option<(PathBuf, Found)> {
                 let Some(number) = disk::dir_number(&take) else {
                     continue;
                 };
-                if shot_path.join(&take).join(TAKE_CONF).is_file() {
+                if disk::has_config(&shot_path.join(&take).join(TAKE_CONF)) {
                     let relative = Path::new(&scene).join(&shot).join(&take);
                     return Some((relative, Found::Take(scene, shot, number)));
                 }
@@ -301,21 +307,21 @@ fn find_level(batch: &Path) -> Option<(PathBuf, Found)> {
 /// What the scene, shot, or take folder at `path` holds, read from the
 /// config files of its takes.
 fn preview(path: &Path) -> RemovedPreview {
-    let takes = if path.join(TAKE_CONF).is_file() {
+    let takes = if disk::has_config(&path.join(TAKE_CONF)) {
         vec![path.to_owned()]
-    } else if path.join(SHOT_CONF).is_file() {
+    } else if disk::has_config(&path.join(SHOT_CONF)) {
         take_dirs(path)
     } else {
         subdirs(path)
             .into_iter()
             .map(|shot| path.join(shot))
-            .filter(|shot| shot.join(SHOT_CONF).is_file())
+            .filter(|shot| disk::has_config(&shot.join(SHOT_CONF)))
             .flat_map(|shot| take_dirs(&shot))
             .collect()
     };
     let mut preview = RemovedPreview::default();
     for take in takes {
-        let Ok(conf) = disk::read_config::<TakeConf>(&take.join(TAKE_CONF)) else {
+        let Ok(conf) = disk::peek_config::<TakeConf>(&take.join(TAKE_CONF)) else {
             continue;
         };
         preview.frames += conf.frames.len();
@@ -337,7 +343,7 @@ fn take_dirs(path: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter(|take| disk::dir_number(take).is_some())
         .map(|take| path.join(take))
-        .filter(|take| take.join(TAKE_CONF).is_file())
+        .filter(|take| disk::has_config(&take.join(TAKE_CONF)))
         .collect()
 }
 
@@ -387,6 +393,6 @@ fn position(dir: &str, len: usize) -> usize {
 
 /// A folder name shown when what it belonged to is gone: its name part with
 /// spaces, such as `EXT PARK`.
-fn dir_title(dir: &str) -> String {
+pub(super) fn dir_title(dir: &str) -> String {
     dir_name_part(dir).replace('_', " ")
 }
