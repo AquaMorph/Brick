@@ -103,9 +103,9 @@ For the Uno, use the PlatformIO build above to fit the firmware in flash. For ot
 Open a serial monitor at 115200 baud. Each line you send is a request, and each gets exactly one reply, `ok` or `err`. Lines starting with `!` are events the firmware sends by itself. Here is a session with the simulator (see [Simulator and Tests](#simulator-and-tests)), which answers as a board does:
 
 ```text
-! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults
+! ready brick-moco proto=1 fw=2026.11.0 board=native axes=8 config=defaults
 info
-ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-
+ok brick-moco proto=1 fw=2026.11.0 board=native axes=8 rate=9800 line=120 points=1 name=-
 config 1 speed=4000 accel=8000 scale=17.7778 unit=deg name=pan
 ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan settle=0 backlash=0
 #2 move 1=3200 2=-1600

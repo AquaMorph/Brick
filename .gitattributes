@@ -27,3 +27,6 @@ website/**/*.svg filter=lfs diff=lfs merge=lfs -text
 website/**/*.ttf filter=lfs diff=lfs merge=lfs -text
 website/**/*.woff2 filter=lfs diff=lfs merge=lfs -text
 website/**/*.wav filter=lfs diff=lfs merge=lfs -text
+
+# The release task compares this generated header byte for byte.
+firmware/brick-moco/src/version.h text eol=lf

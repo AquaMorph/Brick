@@ -9,6 +9,7 @@
 
 #include "../../src/hal/hal.h"
 #include "../../src/settings.h"
+#include "../../src/version.h"
 #include "harness.h"
 
 using harness::boot;
@@ -64,10 +65,10 @@ void tearDown() {}
 
 // MF4: the controller says who it is when it starts and when asked.
 void test_it_says_who_it_is() {
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot());
-  expectLine("ok brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-",
+  expectLine("! ready brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 config=defaults", boot());
+  expectLine("ok brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 name=-",
              request("info"));
-  expectLine("ok #42 brick-moco proto=1 fw=1.0.0 board=native axes=8 rate=9800 line=120 points=1 name=-",
+  expectLine("ok #42 brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 name=-",
              request("#42 info"));
 }
 
@@ -848,7 +849,7 @@ void test_settings_survive_a_power_cycle() {
   expectStarts("ok axis=1", request("config 1 speed=1234 settle=350 scale=80 unit=mm name=pan"));
   expectStarts("ok name=dolly", request("config name=dolly"));
   expectLine("ok", request("save"));
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=saved", boot(true));
+  expectLine("! ready brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 config=saved", boot(true));
   expectStarts("ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 "
                "enhigh=0 speed=1234 accel=4000 min=-1000000000 max=1000000000 scale=80 unit=mm "
                "name=pan settle=350 backlash=0",
@@ -857,7 +858,7 @@ void test_settings_survive_a_power_cycle() {
   // No position has been set yet.
   expectStarts("ok 1=0 2=0", request("pos"));
   hal::native::storage()[20] ^= 0xFF;
-  expectLine("! ready brick-moco proto=1 fw=1.0.0 board=native axes=8 config=defaults", boot(true));
+  expectLine("! ready brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 config=defaults", boot(true));
   expectLine("2000", field(request("config 1"), "speed"));
 }
 

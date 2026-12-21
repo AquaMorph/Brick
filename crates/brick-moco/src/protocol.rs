@@ -115,7 +115,7 @@ pub fn by_axis(words: &[String]) -> BTreeMap<u8, i64> {
 pub struct Info {
     /// The protocol's version (MF14).
     pub proto: u32,
-    /// The firmware's version, such as `1.0.0`.
+    /// The firmware's version, such as `2026.11.0`.
     pub firmware: String,
     /// The board, such as `teensy40` (MF2).
     pub board: String,
@@ -368,10 +368,11 @@ mod tests {
     #[test]
     fn info_says_whether_it_is_brick_moco() {
         let info = Info::parse(&words(
-            "brick-moco proto=1 fw=1.0.0 board=teensy40 axes=8 rate=49800 line=120 name=-",
+            "brick-moco proto=1 fw=2026.11.0 board=teensy40 axes=8 rate=49800 line=120 name=-",
         ))
         .unwrap();
         assert_eq!(info.proto, 1);
+        assert_eq!(info.firmware, "2026.11.0");
         assert_eq!(info.board, "teensy40");
         assert_eq!(info.axes, 8);
         assert_eq!(info.name, None);
