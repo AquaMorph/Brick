@@ -255,6 +255,54 @@ mod tests {
         assert!((left - 0.25).abs() < 1e-3 && (right + 0.25).abs() < 1e-3);
     }
 
+    /// AU2: every kind of file offered is read, so a decoder left out of the
+    /// build is missed here rather than by whoever adds such a file. Each
+    /// holds a fifth of a second of a tone, half loud, at the left alone.
+    #[test]
+    fn every_format_offered_is_read() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
+        let dir = tempfile::tempdir().unwrap();
+        let tone: Vec<i16> = (0..9_600_u16)
+            .flat_map(|i| {
+                let turns = f32::from(i) * 440.0 / RATE as f32;
+                let left = (turns * std::f32::consts::TAU).sin() * 16_384.0;
+                [left as i16, 0]
+            })
+            .collect();
+        std::fs::write(dir.path().join("tone.wav"), wav(RATE, 2, &tone)).unwrap();
+        for extension in crate::EXTENSIONS {
+            // Other names for a kind of file already here.
+            let kind = match extension {
+                "wave" => "wav",
+                "oga" => "ogg",
+                "aif" => "aiff",
+                kind => kind,
+            };
+            let made = if kind == "wav" { dir.path() } else { &folder };
+            let named = dir.path().join(format!("named.{extension}"));
+            std::fs::copy(made.join(format!("tone.{kind}")), &named).unwrap();
+            check(&named);
+        }
+        check(&folder.join("lossless.m4a"));
+
+        fn check(path: &Path) {
+            let name = path.file_name().unwrap().display();
+            let sound = decode(path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Codecs pad to whole blocks, of up to 2048 frames, at each end.
+            let frames = sound.frames();
+            assert!(
+                (9_600..9_600 + 2 * 2_048).contains(&frames),
+                "{name}: {frames}"
+            );
+            let loudest = |channel: usize| {
+                let heard = (0..frames).map(|i| sound.frame(i)[channel].abs());
+                heard.fold(0.0, f32::max)
+            };
+            assert!((loudest(0) - 0.5).abs() < 0.05, "{name}: {}", loudest(0));
+            assert!(loudest(1) < 0.02, "{name}: {}", loudest(1));
+        }
+    }
+
     #[test]
     fn a_file_that_is_not_audio_says_why() {
         let dir = tempfile::tempdir().unwrap();
