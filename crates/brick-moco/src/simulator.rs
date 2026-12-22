@@ -1,5 +1,6 @@
 //! The firmware's simulator (MF17) as a controller's port, for tests here
-//! and in the program, once `pio run -e native` has built it.
+//! and in the program, once `cargo xtask simulator` or `pio run -e native`
+//! has built it.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -18,11 +19,19 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    /// The simulator, once `pio run -e native` has built it (MF17).
+    /// The simulator, once it has been built (MF17). Where
+    /// `BRICK_MOCO_SIMULATOR` is `required`, as in CI, one not built fails
+    /// the test rather than leaving it to pass with nothing checked.
     fn path() -> Option<PathBuf> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../firmware/brick-moco/.pio/build/native/program");
-        path.is_file().then_some(path)
+        let built = path.is_file();
+        let required = std::env::var("BRICK_MOCO_SIMULATOR").is_ok_and(|v| v == "required");
+        assert!(
+            built || !required,
+            "the firmware simulator is not built: run `cargo xtask simulator`"
+        );
+        built.then_some(path)
     }
 
     fn start(path: &PathBuf) -> Result<Simulator, String> {

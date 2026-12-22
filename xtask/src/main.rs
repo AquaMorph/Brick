@@ -124,6 +124,8 @@ tasks:
                        them, drawn on one machine, writing each that changed,
                        before, after, and with its change in red, and a
                        summary.md into OUT (B32).
+  simulator            Build the MOCO firmware's simulator (MF17) with the
+                       computer's C++ compiler, for the tests that drive it.
   specs                Check that every spec is defined once, in the file of
                        its prefix, and that every spec number cited resolves
                        (B14).
@@ -160,6 +162,7 @@ fn main() -> ExitCode {
         ["screenshots", "--compare", before, after, out] => {
             screenshot_diff::run(before.as_ref(), after.as_ref(), out.as_ref())
         }
+        ["simulator"] => firmware::simulator(),
         ["specs"] => specs::run(),
         ["spelling"] => spelling::run(false),
         ["spelling", "--staged"] => spelling::run(true),
