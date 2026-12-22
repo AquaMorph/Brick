@@ -360,3 +360,44 @@ fn delete_takes_a_selected_drawing_before_the_frame() {
     }
     t.ok();
 }
+
+#[test]
+fn a_captured_frame_lands_without_holding_up_the_next() {
+    let mut t = TestApp::new();
+    t.capture();
+    assert!(t.app.animation.is_landing());
+    t.until("the frame in its card", |a| !a.animation.is_landing());
+
+    // The next capture is taken while the last one is still landing.
+    t.capture();
+    assert!(t.app.animation.is_landing());
+    t.capture();
+    assert_eq!(t.frames().len(), 3);
+
+    // Playing shows something else in the viewer, so it is gone at once.
+    assert!(t.app.animation.is_landing());
+    t.press(Key::Space);
+    assert!(!t.app.animation.is_landing());
+    t.press(Key::Space);
+
+    // Nothing to land in while the timeline is collapsed (AT17).
+    t.press(Key::T);
+    for _ in 0..60 {
+        t.step(vec![]);
+    }
+    t.capture();
+    t.step(vec![]);
+    assert!(!t.app.animation.is_landing());
+
+    // Nor does it land late when another tab was shown meanwhile.
+    t.press(Key::T);
+    for _ in 0..60 {
+        t.step(vec![]);
+    }
+    t.capture();
+    assert!(t.app.animation.is_landing());
+    t.tab(Tab::Direct);
+    t.tab(Tab::Animation);
+    assert!(!t.app.animation.is_landing());
+    t.ok();
+}

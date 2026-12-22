@@ -221,6 +221,7 @@ impl AnimationTab {
                     .map(|n| FrameKey::play(*n, Preview::Low)),
             )
             .chain(self.viewed)
+            .chain(self.landing_key())
             .chain(self.black.and_then(|b| b.last))
             .collect();
         if self.kept != keep {
