@@ -137,7 +137,7 @@ fn export_can_be_retried_after_replacing_a_missing_original() {
     t.capture();
     let path = t.project().full_path(t.take, 1).unwrap();
     let bytes = t.original(1);
-    fs::remove_file(&path).unwrap();
+    remove_image(&t);
     let dest = t.destination();
     t.click(&t!("export-start"));
     t.until("failed export", |a| !a.export.is_running());
@@ -164,6 +164,14 @@ fn completed_exports_release_the_project_on_another_tab() {
     t.ok();
 }
 
+/// Removes the first frame's original and the preview that would be exported
+/// instead, so exporting it fails.
+fn remove_image(t: &TestApp) {
+    let preview = t.project().frame_path(t.take, 1, project::Preview::High);
+    fs::remove_file(t.project().full_path(t.take, 1).unwrap()).unwrap();
+    fs::remove_file(preview).unwrap();
+}
+
 fn start_and_leave(t: &mut TestApp) {
     // Leave as soon as the button is released, before the next poll.
     let point = t.button(&t!("export-start")).rect.center();
@@ -179,7 +187,7 @@ fn start_and_leave(t: &mut TestApp) {
 fn a_failed_export_reports_the_error_on_another_tab() {
     let mut t = TestApp::new();
     t.capture();
-    fs::remove_file(t.project().full_path(t.take, 1).unwrap()).unwrap();
+    remove_image(&t);
     let dest = t.destination();
     start_and_leave(&mut t);
     t.until("failed export", |a| !a.busy());
@@ -216,9 +224,26 @@ fn frames_without_an_original_are_warned_about() {
     // Held, it is still one frame.
     t.edit().set_frames(take, vec![1, 2, 2, 3]).unwrap();
     fs::remove_file(t.project().full_path(take, 2).unwrap()).unwrap();
-    t.reopen();
+    // Also one that went missing while the project was open.
+    t.tab(Tab::Direct);
     let dest = t.destination();
     assert!(warned(&t));
     t.export();
     assert_eq!(fs::read_dir(dest).unwrap().count(), 5);
+}
+
+/// EX4: an original that goes missing while the Export tab shows is told of
+/// before the export starts, not once it is written.
+#[test]
+fn an_original_gone_meanwhile_is_warned_about_first() {
+    let mut t = TestApp::new();
+    t.capture();
+    let dest = t.destination();
+    fs::remove_file(t.project().full_path(t.take, 1).unwrap()).unwrap();
+    t.click("Export");
+    assert!(!t.app.busy());
+    assert_eq!(t.app.errors, [t!("export-warning-previews", count = 1)]);
+    t.app.errors.clear();
+    t.export();
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 2);
 }

@@ -203,7 +203,8 @@ impl Plan {
         self.frames
             .extend(take.frames().iter().map(|&number| Source {
                 high_res: project.frame_path(id, number, Preview::High),
-                full: project.full_path(id, number),
+                // One deleted since the project was opened is gone too.
+                full: project.full_path(id, number).filter(|p| p.is_file()),
                 orientation: take.orientation(number),
             }));
     }
@@ -490,7 +491,6 @@ fn write(
     result
 }
 
-/// How many digits frame numbers have, so the files of a long sequence
 /// Makes the folder `dest` and those it is in, and returns the ones made,
 /// the destination last, also when making one failed. One that something
 /// else made meanwhile is not ours to remove.
@@ -507,6 +507,7 @@ fn make_folders(dest: &Path) -> (Vec<&Path>, Result<(), String>) {
     (created, Ok(()))
 }
 
+/// How many digits frame numbers have, so the files of a long sequence
 /// still sort in order (EX1).
 fn digits(count: usize) -> usize {
     MIN_DIGITS.max(count.to_string().len())
