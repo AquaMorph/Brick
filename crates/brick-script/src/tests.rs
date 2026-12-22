@@ -194,14 +194,15 @@ fn highland_and_celtx_archives() {
 fn celtx_paragraphs_are_what_their_class_says() {
     let celtx = zip(&[(
         "script-1.html",
-        "<p class=\"sceneheading\">THE ATTIC<br></p>\
+        "<p class=\"sceneheading\">THE ATTIC<br>AT NIGHT<br></p>\
          <P CLASS='action'>INT. is short for interior.</P>\
          <p id=\"class\" class=character>ANA</p>\
          <p class=\"dialogue\">Who is<br/>there?</p>\
          <p>Loose words.</p>",
     )]);
     let scenes = parse("celtx", &celtx).unwrap();
-    assert_eq!(headings(&scenes), ["THE ATTIC"]);
+    // One over two lines is still one.
+    assert_eq!(headings(&scenes), ["THE ATTIC AT NIGHT"]);
     let elements: Vec<(ElementKind, &str)> = scenes[0]
         .body
         .iter()
