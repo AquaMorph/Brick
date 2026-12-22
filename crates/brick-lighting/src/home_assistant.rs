@@ -130,6 +130,7 @@ impl Server {
             .http_status_as_error(false)
             // Only the server is ever reached (R12).
             .proxy(None)
+            .max_redirects(0)
             .build()
             .into();
         Ok(Self {
@@ -672,5 +673,45 @@ mod tests {
         }
         let errors = sender.errors();
         assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// R12: nothing but the server set up is ever reached, even when it
+    /// sends the program elsewhere, and the token never leaves it.
+    #[test]
+    fn a_redirect_is_an_error_and_never_followed() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let target = elsewhere.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let thread = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: http://{target}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+        let server = Server::new(&HomeAssistantSettings {
+            url,
+            token: "secret".into(),
+        })
+        .unwrap();
+        assert_eq!(server.lights(), Err(t!("error-ha-status", status = 302)));
+        let look = Look {
+            intensity: 100.0,
+            color: None,
+        };
+        let request = call(&entity(true, false, None), &look);
+        assert_eq!(
+            server.call(request.service, &request.body),
+            Err(t!("error-ha-status", status = 302))
+        );
+        thread.join().unwrap();
+        assert!(elsewhere.accept().is_err(), "the redirect was followed");
     }
 }
