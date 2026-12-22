@@ -101,6 +101,9 @@ pub(super) const LIGHTS_TIMEOUT: Duration = Duration::from_secs(5);
 /// its frame, longer than any axis is given to settle (MC5, MC8).
 pub(super) const RIG_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// The longest quitting waits for the MOCO rig to be told to stop (MC9).
+pub(super) const RIG_CLOSE: Duration = Duration::from_millis(500);
+
 /// A frame to capture once the lights are set for it (LT11).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HeldCapture {

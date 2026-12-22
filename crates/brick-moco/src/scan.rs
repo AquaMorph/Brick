@@ -23,6 +23,20 @@ pub struct Controllers {
 }
 
 impl Controllers {
+    /// Lets go of every controller, which stops those moving, and waits
+    /// `time` at most for that to be sent (MC9).
+    pub fn close(&mut self, time: Duration) {
+        let by = Instant::now() + time;
+        // Each is told before any is waited for.
+        let ending: Vec<_> = std::mem::take(&mut self.found)
+            .into_values()
+            .map(Controller::close)
+            .collect();
+        for ended in ending {
+            let _ = ended.recv_timeout(by.saturating_duration_since(Instant::now()));
+        }
+    }
+
     /// Lists the USB serial ports every few seconds, when `looking`, and
     /// asks each new one but `skip` whether a controller is on it, letting
     /// go of the ports unplugged and of those where none answered. When
