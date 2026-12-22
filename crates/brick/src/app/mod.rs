@@ -524,7 +524,7 @@ impl eframe::App for BrickApp {
         self.export.set_play_side(side);
         let events = self.cameras.poll();
         let mut failed = self.camera_events(events);
-        if self.copy.is_none() {
+        if self.copy.is_none() && !self.capturing_elsewhere() {
             self.apply_shot_camera();
             self.follow_shot_orientation();
         }
