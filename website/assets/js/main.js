@@ -37,7 +37,13 @@ function surprise(buddy, names) {
   const fresh = names.filter((name) => name !== buddy.dataset.surprise);
   const name = fresh[Math.floor(Math.random() * fresh.length)];
   buddy.dataset.surprise = name;
-  if (MOVES[name]) return animate(buddy, MOVES[name]());
+  if (MOVES[name]) animate(buddy, MOVES[name]());
+  else perform(buddy, name);
+}
+
+/** Does the act `name`, a drawing at a time. */
+function perform(buddy, name) {
+  if (buddy.dataset.busy) return;
   buddy.dataset.busy = "1";
   const next = startAct(buddy, name);
   const timer = setInterval(() => {
@@ -95,7 +101,8 @@ function startBuddies() {
       else if (clicks % 4 === 0) surprise(buddy, POKED);
       else animate(buddy, hop());
     });
-    if (reducedMotion.matches) return;
+    // The docs search tells its Buddy what to do.
+    if (reducedMotion.matches || buddy.closest(".search-buddy")) return;
     // Hops when it comes into view, and does a surprise after standing
     // still a while.
     const seen = new IntersectionObserver((entries) => {
@@ -400,6 +407,28 @@ function startDocsSearch() {
   const status = dialog.querySelector('[role="status"]');
   const results = dialog.querySelector(".search-results");
   let index;
+
+  // Buddy looks around while the search loads, and shakes its head once
+  // when nothing is found.
+  const helper = dialog.querySelector(".search-buddy");
+  const buddy = helper.querySelector("[data-buddy]");
+  let asked = null;
+  let shook = false;
+  const act = () => {
+    if (!asked || shook || reducedMotion.matches || !buddy.offsetWidth || buddy.dataset.busy) return;
+    shook = asked === "ShakeNo";
+    perform(buddy, asked);
+  };
+  const ask = (name) => {
+    helper.hidden = !name;
+    if (name === asked) return;
+    asked = name;
+    shook = false;
+    act();
+  };
+  buddy.addEventListener("landed", act);
+  dialog.addEventListener("close", () => ask(null));
+
   const normalize = (s) => s.toLowerCase().replace(/[-–\s]+/g, " ").trim();
 
   function search() {
@@ -431,6 +460,7 @@ function startDocsSearch() {
       results.append(link);
     }
     results.scrollTop = 0;
+    ask(matches.length ? null : "ShakeNo");
   }
 
   async function open() {
@@ -438,13 +468,18 @@ function startDocsSearch() {
     input.select();
     if (!index) {
       status.textContent = "Loading documentation…";
+      // Most loads are over before Buddy could turn its head.
+      const slow = setTimeout(() => dialog.open && ask("LookAround"), 250);
       try {
         const response = await fetch(dialog.dataset.index);
         if (!response.ok) throw new Error();
         index = await response.json();
       } catch {
         status.textContent = "Couldn’t load the docs. Close and reopen search to retry.";
+        ask("ShakeNo");
         return;
+      } finally {
+        clearTimeout(slow);
       }
     }
     search();
