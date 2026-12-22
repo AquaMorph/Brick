@@ -725,7 +725,8 @@ pub(crate) fn panel_frame() -> egui::Frame {
 
 /// A take's running time at the project frame rate (DT5).
 pub(crate) fn format_duration(frames: usize, fps: u32) -> String {
-    let seconds = frames as f64 / f64::from(fps);
+    // Rounded as it is shown first, so it is never 60 seconds of a minute.
+    let seconds = (frames as f64 / f64::from(fps) * 10.0).round() / 10.0;
     if seconds < 60.0 {
         t!("duration-seconds", seconds = format!("{seconds:.1}"))
     } else {
