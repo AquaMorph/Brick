@@ -21,6 +21,7 @@ mod beside;
 mod drawing;
 mod edit;
 mod frame_cache;
+mod landing;
 mod overlay;
 mod playback;
 mod reference;
@@ -321,6 +322,11 @@ pub struct AnimationTab {
     drawing: DrawingView,
     /// A frame being captured again in its place (AT47).
     replacing: Option<replace::Replace>,
+    /// The frame just captured, on its way to its card (AT49).
+    landing: Option<landing::Landing>,
+    /// The pass of the window the tab was last drawn in, which tells when
+    /// another tab was shown meanwhile.
+    drawn_pass: u64,
     /// The MOCO rig on its way into position (MC8).
     rig: Option<RigMove>,
 }
@@ -376,6 +382,8 @@ impl Default for AnimationTab {
             sidebar_from: Sidebar::XSheet,
             drawing: DrawingView::default(),
             replacing: None,
+            landing: None,
+            drawn_pass: 0,
             rig: None,
         }
     }
@@ -666,6 +674,7 @@ impl AnimationTab {
         }
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
+        self.landing_drawn(&ctx);
         self.overlay = remembered.overlay;
         // A change to the X-sheet ends when nothing on it is under way, so
         // undo takes it back whole (AT44).
@@ -910,13 +919,18 @@ impl AnimationTab {
         // The drawings are drawn and changed on the viewer while the drawing
         // panel is shown and nothing plays (AT29).
         let editing = sidebar == Sidebar::Drawing && self.playback.is_none() && playing.is_none();
-        egui::CentralPanel::no_frame()
+        let viewer = egui::CentralPanel::no_frame()
             .frame(viewer_frame())
             .show(ui, |ui| {
+                let area = ui.available_rect_before_wrap();
                 self.viewer(ui, project, take, cameras, playing);
                 let live = cameras.live_frame().cloned();
                 self.drawing_overlay(ui, project, take, shown, live.as_ref(), editing);
-            });
+                area
+            })
+            .inner;
+        // Drawn last, over the transport bar it crosses (AT49).
+        self.paint_landing(ui, viewer, project, take, cameras);
         self.save_drawings(&ctx, project, take, errors);
         // The reference video in a window of its own (AU11).
         if remembered.reference_shown && remembered.reference_window {
@@ -945,6 +959,7 @@ impl AnimationTab {
         self.view = View::Live;
         self.capture_at = None;
         self.replacing = None;
+        self.landing = None;
         self.countdown = None;
         self.series = None;
         self.frames_dialog = None;

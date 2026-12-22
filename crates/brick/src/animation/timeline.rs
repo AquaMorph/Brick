@@ -366,7 +366,7 @@ pub(super) fn timeline_frame() -> egui::Frame {
 /// Where a timeline frame's image is drawn in `rect`, and the part of the
 /// image shown there. The image is the size it is in a frame of the widest
 /// width, and a narrower frame crops its sides, keeping its middle (AT21).
-fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
+pub(super) fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
     let widest = Rect::from_center_size(rect.center(), Vec2::new(THUMB_SIZE.x, rect.height()));
     let full = fit(widest, aspect);
     let shown = full.intersect(rect);
@@ -1194,8 +1194,10 @@ impl AnimationTab {
                 THUMB_PRIORITY,
             );
         }
+        // Left empty until the frame just captured reaches it (AT49).
+        let landing = !card.held && self.landing_on(card.number, rect);
         match self.frames.slot(&key) {
-            _ if card.held => {}
+            _ if card.held || landing => {}
             Some(Slot::Ready(texture)) => {
                 let (shown, uv) = cropped(rect, texture.aspect_ratio());
                 painter.image(texture.id(), shown, uv, Color32::WHITE);
