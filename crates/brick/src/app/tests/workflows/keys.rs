@@ -106,16 +106,21 @@ fn the_capture_menu_captures_frames_one_after_another() {
 
 #[test]
 fn capturing_during_a_series_stops_it() {
-    let mut t = TestApp::new();
+    let (mut t, port) = device::connected();
+    let first = port.hold();
     t.file(FileAction::Capture(10));
-    t.step(vec![]);
+    t.until("the first capture", |a| a.cameras.is_capturing());
     t.press(Key::Enter);
+    first.send(Ok(gray_jpeg(80, 60))).unwrap();
     t.app.finish_capture();
     for _ in 0..10 {
         t.step(vec![]);
+        assert!(!t.app.cameras.is_capturing());
     }
     t.app.finish_capture();
-    assert!(t.frames().len() < 10, "{:?}", t.frames());
+    // The frame being taken is kept, and none follows it.
+    assert_eq!(t.frames(), [1]);
+    t.ok();
 }
 
 #[test]
@@ -234,5 +239,124 @@ fn seconds_typed_capture_that_long() {
     t.step(vec![Event::Text("1s".into())]);
     t.press(Key::Enter);
     until_frames(&mut t, fps);
+    t.ok();
+}
+
+/// K1: keys typed in a text field are its text, never a shortcut, and are
+/// shortcuts again once it is left.
+#[test]
+fn typing_in_notes_runs_no_animation_shortcut() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    t.press(Key::N);
+    type_in_notes(&mut t, 2, "ab");
+    let before = format!("{:?}", t.app.settings.animation());
+    for key in [
+        Key::Backspace,
+        Key::Backspace,
+        Key::Enter,
+        Key::Delete,
+        Key::R,
+        Key::O,
+        Key::L,
+        Key::M,
+        Key::T,
+    ] {
+        t.press(key);
+    }
+    assert!(t.app.ctx.text_edit_focused());
+    assert!(!t.app.cameras.is_capturing());
+    assert_eq!(t.frames(), [1, 2]);
+    assert!(t.visible("Capture"));
+    assert_eq!(format!("{:?}", t.app.settings.animation()), before);
+    // Closing the panel leaves the field.
+    t.click(&t!("notes-hide"));
+    t.step(vec![]);
+    t.press(Key::Backspace);
+    t.press(Key::Backspace);
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}
+
+/// AT39: Backspace removes the frame before the capture point only when it
+/// is pressed twice, and undo brings its image back.
+#[test]
+fn backspace_twice_removes_the_last_frame_captured() {
+    let mut t = TestApp::new();
+    t.press(Key::Backspace);
+    t.press(Key::Backspace);
+    t.ok();
+    for _ in 0..3 {
+        t.capture();
+    }
+    // Whichever frame is in the viewer, it is the last captured that goes.
+    t.press(Key::ArrowLeft);
+    t.press(Key::ArrowLeft);
+    t.press(Key::Backspace);
+    assert_eq!(t.frames(), [1, 2, 3]);
+    t.press(Key::Backspace);
+    assert_eq!(t.frames(), [1, 2]);
+    t.press(Key::Backspace);
+    assert_eq!(t.frames(), [1, 2], "one press more removed another");
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1, 2, 3]);
+    assert_eq!(t.original(3), gray_jpeg(96, 64));
+    t.ok();
+}
+
+/// K2: Delete removes the frame in the viewer, and nothing in live view.
+#[test]
+fn delete_removes_only_the_frame_in_the_viewer() {
+    let mut t = TestApp::new();
+    for _ in 0..3 {
+        t.capture();
+    }
+    t.press(Key::Delete);
+    assert_eq!(t.frames(), [1, 2, 3], "removed in live view");
+    t.press(Key::ArrowLeft);
+    t.press(Key::ArrowLeft);
+    t.press(Key::Delete);
+    assert_eq!(t.frames(), [1, 3]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1, 2, 3]);
+    t.ok();
+}
+
+/// AT30, AT40: a drawing or cells of the X-sheet picked last are what
+/// Delete is for, not the frame in the viewer.
+#[test]
+fn delete_takes_a_selected_drawing_before_the_frame() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    let shot = t.take.shot_id();
+    let line = project::Drawing {
+        id: 1,
+        kind: project::Kind::Line,
+        color: project::Rgb([10, 132, 255]),
+        width: 3.0,
+        hidden: false,
+        points: vec![[0.2, 0.2], [0.8, 0.8]],
+        ticks: None,
+        follow: Vec::new(),
+    };
+    let drawings = project::Drawings {
+        hidden: false,
+        items: vec![line],
+    };
+    t.edit().set_drawings(shot, drawings).unwrap();
+    t.press(Key::D);
+    t.press(Key::ArrowLeft);
+    t.app.animation.select_drawing(1);
+    t.press(Key::Delete);
+    let drawings = |t: &TestApp| t.project().shot(shot).unwrap().drawings().items.len();
+    assert_eq!((drawings(&t), t.frames().len()), (0, 2));
+    t.press(Key::Delete);
+    assert_eq!((drawings(&t), t.frames().len()), (0, 1));
+    for left in [(0, 2), (1, 2)] {
+        t.shortcut(Key::Z, Modifiers::COMMAND);
+        assert_eq!((drawings(&t), t.frames().len()), left);
+    }
     t.ok();
 }

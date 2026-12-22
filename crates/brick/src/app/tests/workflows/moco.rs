@@ -358,3 +358,64 @@ fn a_frame_replaced_while_another_waits_is_taken_after_it() {
     t.until("the first replaced", |a| frames(a) == [3, 2]);
     t.ok();
 }
+
+/// MC8: a frame the rig cannot be brought to is not captured, and a series
+/// ends there rather than going on without the rig.
+#[test]
+fn a_capture_the_rig_cannot_reach_is_refused_and_stops_the_series() {
+    let (mut t, lens) = connected();
+    let shot = t.take.shot_id();
+    let axis = t
+        .edit()
+        .add_axis(project::Axis {
+            motor: Some(project::Motor::new("gone", 1)),
+            ..project::Axis::new(project::AxisKind::Motor, "Slider".into())
+        })
+        .unwrap();
+    let mut moco = project::ShotMoco::default();
+    moco.set_key(
+        axis,
+        project::MocoKey {
+            frame: 1,
+            value: 10.0,
+            fade: project::Fade::Linear,
+        },
+    );
+    t.edit().set_moco(shot, moco).unwrap();
+    t.step(vec![]);
+    t.app.errors.clear();
+    t.file(FileAction::Capture(3));
+    t.until("the refusal", |a| !a.errors.is_empty());
+    for _ in 0..10 {
+        t.step(vec![]);
+    }
+    assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
+    let why = t!("error-moco-rig-blocked", frame = 1, why = "");
+    assert!(t.app.errors[0].starts_with(&why), "{:?}", t.app.errors);
+    assert!(t.app.held_capture.is_none());
+    assert!(t.frames().is_empty());
+    assert!(lens.captured.lock().unwrap().is_empty());
+}
+
+/// MC8: a rig that never gets into position is given up on after 45
+/// seconds, without the frame.
+#[test]
+fn a_rig_not_in_position_after_45_seconds_leaves_the_frame_uncaptured() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 30.0);
+    t.press(Key::Enter);
+    let mut waited = |seconds| {
+        let since = Instant::now().checked_sub(Duration::from_secs(seconds));
+        t.app.held_capture.as_mut().unwrap().since = since.unwrap();
+        t.step(vec![]);
+        t.app.held_capture.is_some()
+    };
+    assert!(waited(44));
+    assert!(!waited(45));
+    assert_eq!(
+        t.app.errors,
+        [t!("error-moco-rig-not-in-position", frame = 1)]
+    );
+    assert!(t.frames().is_empty());
+    assert!(lens.captured.lock().unwrap().is_empty());
+}

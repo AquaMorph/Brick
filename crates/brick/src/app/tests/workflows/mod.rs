@@ -265,6 +265,39 @@ impl TestApp {
     }
 }
 
+/// Types `text` in the `index`th notes field of the notes panel, from the
+/// top: the scene's, the shot's, then the take's (DT16).
+fn type_in_notes(t: &mut TestApp, index: usize, text: &str) {
+    // The panel slides in by the clock.
+    for _ in 0..30 {
+        t.step(vec![]);
+    }
+    let mut fields: Vec<_> = t
+        .inputs
+        .iter()
+        .filter(|(role, _)| *role == egui::accesskit::Role::MultilineTextInput)
+        .map(|(_, at)| *at)
+        .collect();
+    assert_eq!(
+        fields.len(),
+        3,
+        "expected three notes fields: {:?}",
+        t.inputs
+    );
+    fields.sort_by(|a, b| a.y.total_cmp(&b.y));
+    t.click_at(fields[index]);
+    assert!(t.app.ctx.text_edit_focused());
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text(text.into())]);
+}
+
+/// The numbers of the active take's frames, as they are now.
+fn taken(app: &BrickApp) -> Vec<u32> {
+    let project = app.project.as_ref().unwrap();
+    let take = project.active().unwrap();
+    project.take(take).unwrap().frames().to_vec()
+}
+
 #[test]
 fn switching_takes_keeps_captures_separate() {
     let mut t = TestApp::new();

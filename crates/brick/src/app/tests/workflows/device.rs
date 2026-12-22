@@ -567,3 +567,67 @@ fn temporary_pair_drag_leaves_the_rulers_independent() {
     );
     t.ok();
 }
+
+/// AT47: a frame whose replacement fails is kept, and can be replaced
+/// again at once.
+#[test]
+fn a_replacement_that_fails_keeps_the_frame_and_can_be_retried() {
+    let (mut t, port) = connected();
+    for _ in 0..3 {
+        t.capture();
+    }
+    t.press(Key::ArrowLeft);
+    t.press(Key::ArrowLeft);
+    t.press(Key::R);
+    port.hold()
+        .send(Err(Error::Failed("shutter busy".into())))
+        .unwrap();
+    t.press(Key::Enter);
+    t.until("the failure", |a| !a.errors.is_empty());
+    assert_eq!(t.frames(), [1, 2, 3]);
+    assert_eq!(t.original(2), gray_jpeg(96, 64));
+    t.app.errors.clear();
+    t.step(vec![]);
+    port.hold().send(Ok(gray_jpeg(80, 60))).unwrap();
+    t.press(Key::Enter);
+    t.until("the replacement", |a| taken(a) == [1, 4, 3]);
+    assert_eq!(t.original(4), gray_jpeg(80, 60));
+    t.capture();
+    assert_eq!(t.frames(), [1, 4, 3, 5]);
+    t.ok();
+}
+
+/// AT45: a series ends with the capture that fails, or with the tab, and
+/// keeps the frames it took.
+#[test]
+fn a_failure_or_another_tab_stops_a_series() {
+    for fails in [true, false] {
+        let (mut t, port) = connected();
+        let first = port.hold();
+        t.file(FileAction::Capture(5));
+        t.until("the first capture", |_| port.next.lock().unwrap().is_none());
+        // The next is held too, as the first is let go.
+        let second = port.hold();
+        first.send(Ok(gray_jpeg(80, 60))).unwrap();
+        t.until("the second capture", |a| {
+            taken(a).len() == 1 && a.cameras.is_capturing()
+        });
+        if fails {
+            second
+                .send(Err(Error::Failed("shutter busy".into())))
+                .unwrap();
+            t.until("the failure", |a| !a.errors.is_empty());
+        } else {
+            t.tab(Tab::Direct);
+            second.send(Ok(gray_jpeg(80, 60))).unwrap();
+            t.until("the capture", |a| !a.cameras.is_capturing());
+            t.tab(Tab::Animation);
+        }
+        for _ in 0..20 {
+            t.step(vec![]);
+            assert!(!t.app.cameras.is_capturing());
+        }
+        t.app.finish_capture();
+        assert_eq!(t.frames().len(), if fails { 1 } else { 2 });
+    }
+}
