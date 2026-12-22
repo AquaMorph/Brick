@@ -26,7 +26,7 @@ tabs:
     name: Cinematography
     icon: camera
     title: Dial in camera settings
-    text: Control all relevant camera settings to dial in the look of the shot..
+    text: Control all relevant camera settings to dial in the look of the shot.
   - key: moco
     name: MOCO
     icon: moco-rig
@@ -47,7 +47,7 @@ featuresTitle: Your solution from script to editor.
 features:
   - icon: camera
     title: Canon DSLRs and Webcams
-    text: Full control of usb class compliant webcams and supported Canon DSRLs.
+    text: Full control of USB class compliant webcams and supported Canon DSLRs.
   - icon: play
     title: Unbelievably Fast
     text: Brick takes performance and resource usage seriously to deliver more time spent animating.
