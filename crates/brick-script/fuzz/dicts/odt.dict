@@ -1,0 +1,11 @@
+# Words of the format, which random changes rarely find (B12).
+"<text:p>"
+"</text:p>"
+"<text:h>"
+"<text:span>"
+"<text:s text:c=\"4294967295\"/>"
+"<text:tab/>"
+"<text:line-break/>"
+"text:style-name=\"Scene_20_Heading\""
+"style:parent-style-name="
+"<office:text>"
