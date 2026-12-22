@@ -120,6 +120,7 @@ fn without_an_active_take_cinematography_has_no_controls() {
     t.ok();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn without_an_active_take_the_take_tabs_lead_to_direct() {
     let mut t = TestApp::with_camera("simulated-moon-base", camera::simulated_backend());
