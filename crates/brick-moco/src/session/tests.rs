@@ -298,3 +298,198 @@ fn settings_change_in_turn_and_are_read_again() {
     assert!(why.contains("(arg)"), "{why}");
     assert_eq!(controller.snapshot().axes[&3].name, None);
 }
+
+/// What a [`Board`] does with each request, given what it was sent before.
+type Answers = Box<dyn FnMut(&str) -> Vec<String> + Send>;
+
+/// A board with one axis named `board`, which keeps every line it is sent.
+/// `answers` replies to what comes after it was found, and other requests
+/// are taken as a rig at rest takes them.
+struct Board {
+    answers: Answers,
+    sent: Arc<Mutex<Vec<String>>>,
+    queued: VecDeque<String>,
+}
+
+impl Transport for Board {
+    fn write_line(&mut self, line: &str) -> io::Result<()> {
+        self.sent.lock().unwrap().push(line.to_owned());
+        let mut replies = (self.answers)(line);
+        if replies.is_empty() {
+            let request = line.split_once(' ').map_or("", |(_, request)| request);
+            let answer = match request {
+                "info" => " brick-moco proto=1 fw=1.0.0 board=native axes=1 rate=9800 line=120",
+                "config" => " name=board jog=1000",
+                "config 1" => " axis=1 ready=1",
+                "status" => " state=idle 1=0",
+                _ => "",
+            };
+            replies.push(format!("ok {}{answer}", id(line)));
+        }
+        self.queued.extend(replies);
+        Ok(())
+    }
+
+    fn read_line(&mut self, wait: Duration) -> io::Result<Option<String>> {
+        if self.queued.is_empty() {
+            thread::sleep(wait);
+        }
+        // `never` is a reply that does not come.
+        Ok(self.queued.pop_front().filter(|line| line != "never"))
+    }
+}
+
+fn board(
+    answers: impl FnMut(&str) -> Vec<String> + Send + 'static,
+) -> (Controller, Arc<Mutex<Vec<String>>>) {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&sent);
+    let mut answers: Option<Answers> = Some(Box::new(answers));
+    let controller = Controller::start("board", move || {
+        let answers = answers.take().ok_or("gone")?;
+        Ok(Box::new(Board {
+            answers,
+            sent: Arc::clone(&log),
+            queued: VecDeque::new(),
+        }) as Box<dyn Transport>)
+    });
+    until(&controller, "the board", Controller::connected);
+    (controller, sent)
+}
+
+/// How many requests of `command` the board was sent.
+fn asked(sent: &Mutex<Vec<String>>, command: &str) -> usize {
+    sent.lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.split(' ').nth(1) == Some(command))
+        .count()
+}
+
+/// MF9: a stop asked for while a move waits for its reply is final, also
+/// when the board says it was too busy for the move and could take it later.
+#[test]
+fn a_stopped_move_is_never_sent_again() {
+    // The board answers the move only once it was told to stop.
+    let mut waiting = None;
+    let (mut controller, sent) = board(move |line| match line.split(' ').nth(1) {
+        Some("move") => {
+            waiting = Some(id(line).to_owned());
+            vec!["never".into()]
+        }
+        Some("stop") => {
+            let mut replies = vec![format!("ok {}", id(line))];
+            if let Some(id) = waiting.take() {
+                replies.push(format!("err {id} busy the rig is moving"));
+                replies.push("! idle why=timeout 1=0".into());
+            }
+            replies
+        }
+        _ => vec![],
+    });
+    let id = controller.move_to(BTreeMap::from([(1, 400)]));
+    until(&controller, "the move to be sent", |_| {
+        asked(&sent, "move") == 1
+    });
+    controller.stop();
+    assert_eq!(
+        ended(&controller, id),
+        MoveState::Failed(t!("moco-error-stopped"))
+    );
+    // Long enough for the next request after the rig is at rest.
+    until(&controller, "the board to be read again", |_| {
+        asked(&sent, "status") >= 2
+    });
+    assert_eq!(asked(&sent, "move"), 1);
+    assert!(controller.errors().is_empty(), "stopping is no error");
+}
+
+/// A move the board was too busy for goes once the rig is at rest.
+#[test]
+fn a_move_refused_as_busy_goes_once_the_rig_is_at_rest() {
+    let mut tries = 0;
+    let (mut controller, sent) = board(move |line| match line.split(' ').nth(1) {
+        Some("move") => {
+            tries += 1;
+            if tries == 1 {
+                return vec![format!("err {} busy the rig is moving", id(line))];
+            }
+            vec![
+                format!("ok {} ms=5", id(line)),
+                format!("! idle {} why=done 1=400", id(line)),
+            ]
+        }
+        Some("stop") => vec![format!("ok {}", id(line)), "! idle why=stop 1=0".into()],
+        _ => vec![],
+    });
+    let id = controller.move_to(BTreeMap::from([(1, 400)]));
+    assert!(matches!(ended(&controller, id), MoveState::Done(_)));
+    assert_eq!(asked(&sent, "move"), 2);
+    assert_eq!(controller.snapshot().positions[&1], 400);
+}
+
+/// A move given up before it went, for a stop or a later move, is said to
+/// have been stopped rather than left waiting.
+#[test]
+fn a_move_given_up_before_it_went_has_ended() {
+    // It is never at rest, so no move goes.
+    let (mut controller, sent) = board(|line| match line.split(' ').nth(1) {
+        Some("status") => vec![format!("ok {} state=jogging 1=0", id(line))],
+        _ => vec![],
+    });
+    let first = controller.move_to(BTreeMap::from([(1, 400)]));
+    let second = controller.move_to(BTreeMap::from([(1, 800)]));
+    let stopped = MoveState::Failed(t!("moco-error-stopped"));
+    assert_eq!(ended(&controller, first), stopped);
+    assert_eq!(controller.move_state(second), Some(MoveState::Waiting));
+    controller.stop();
+    assert_eq!(ended(&controller, second), stopped);
+    assert_eq!(asked(&sent, "move"), 0);
+}
+
+/// MC9: letting go stops a rig that was just sent somewhere, even before it
+/// says it moves, and closing waits until the board was told.
+#[test]
+fn closing_stops_a_rig_just_sent_somewhere() {
+    let (mut controller, sent) = board(|line| match line.split(' ').nth(1) {
+        Some("move") => vec!["never".into()],
+        _ => vec![],
+    });
+    controller.move_to(BTreeMap::from([(1, 400)]));
+    until(&controller, "the move to be sent", |_| {
+        asked(&sent, "move") == 1
+    });
+    let mut controllers = crate::Controllers::default();
+    controllers.adopt(controller);
+    controllers.close(Duration::from_secs(5));
+    assert_eq!(asked(&sent, "stop"), 1);
+    assert!(controllers.all().next().is_none());
+}
+
+/// MC9: a rig at rest is let go of without being told anything.
+#[test]
+fn closing_leaves_a_rig_at_rest_alone() {
+    let (controller, sent) = board(|_| vec![]);
+    let mut controllers = crate::Controllers::default();
+    controllers.adopt(controller);
+    controllers.close(Duration::from_secs(5));
+    assert_eq!(asked(&sent, "stop"), 0);
+}
+
+/// MF18: a board that starts again by itself, or is unplugged, ends the
+/// move under way and is found again.
+#[test]
+fn a_board_that_starts_again_ends_its_move() {
+    let (mut controller, _) = board(|line| match line.split(' ').nth(1) {
+        Some("move") => vec![
+            format!("ok {} ms=60000", id(line)),
+            "! ready brick-moco".into(),
+        ],
+        _ => vec![],
+    });
+    let id = controller.move_to(BTreeMap::from([(1, 400)]));
+    assert_eq!(
+        ended(&controller, id),
+        MoveState::Failed(t!("moco-error-restarted"))
+    );
+}

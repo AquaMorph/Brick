@@ -209,6 +209,8 @@ pub struct Controller {
     port: String,
     orders: mpsc::Sender<Order>,
     shared: Arc<Mutex<Shared>>,
+    /// Hangs up once its thread has ended.
+    ended: mpsc::Receiver<()>,
     next_move: u64,
     next_setup: u64,
 }
@@ -252,9 +254,13 @@ impl Controller {
         let (orders, received) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let theirs = Arc::clone(&shared);
+        let (running, ended) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("moco controller".into())
-            .spawn(move || run(connect, &received, &theirs, probing));
+            .spawn(move || {
+                run(connect, &received, &theirs, probing);
+                drop(running);
+            });
         if let Err(e) = spawned {
             let mut shared = lock(&shared);
             shared.snapshot.link = Link::Failed(e.to_string());
@@ -263,9 +269,17 @@ impl Controller {
             port: port.to_owned(),
             orders,
             shared,
+            ended,
             next_move: 0,
             next_setup: 0,
         }
+    }
+
+    /// Lets go of the controller, which stops it if it is moving (MC9).
+    /// What is returned hangs up once that was sent, for a program about to
+    /// end to wait for, as its threads end with it.
+    pub(crate) fn close(self) -> mpsc::Receiver<()> {
+        self.ended
     }
 
     /// The port it is on.
@@ -549,6 +563,9 @@ struct Session<'a> {
     wanted: Option<(u64, BTreeMap<u8, i64>)>,
     /// Whether the rig was asked to stop so `wanted` could go.
     stopping: bool,
+    /// The move that was waiting for its reply when the rig was stopped,
+    /// so it is not sent again if the reply says the rig was busy.
+    canceled: Option<u64>,
     /// The jog the program asks for, and when it last asked.
     jog: BTreeMap<u8, i32>,
     jog_asked: Instant,
@@ -578,6 +595,7 @@ impl<'a> Session<'a> {
             sent: BTreeMap::new(),
             wanted: None,
             stopping: false,
+            canceled: None,
             jog: BTreeMap::new(),
             jog_asked: now,
             jogging: BTreeMap::new(),
@@ -753,7 +771,10 @@ impl<'a> Session<'a> {
     fn take_orders(&mut self, orders: &mpsc::Receiver<Order>) -> Result<bool, String> {
         loop {
             match orders.try_recv() {
-                Ok(Order::Move { id, targets }) => self.wanted = Some((id, targets)),
+                Ok(Order::Move { id, targets }) => {
+                    self.drop_wanted();
+                    self.wanted = Some((id, targets));
+                }
                 Ok(Order::Jog(speeds)) => {
                     self.jog = speeds;
                     self.jog_asked = Instant::now();
@@ -765,7 +786,11 @@ impl<'a> Session<'a> {
                     } else {
                         "stop"
                     };
-                    self.wanted = None;
+                    self.drop_wanted();
+                    if let Some((_, Asked::Move(id), _)) = self.pending {
+                        self.canceled = Some(id);
+                    }
+                    self.stopping = false;
                     self.jog.clear();
                     self.send(command, &BTreeMap::new())?;
                 }
@@ -781,13 +806,25 @@ impl<'a> Session<'a> {
                 }
                 Err(mpsc::TryRecvError::Empty) => return Ok(true),
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    // A rig left moving would run on with no one watching.
-                    if self.motion() != Motion::Idle {
+                    // A rig left moving would run on with no one watching,
+                    // also one that has not yet said it moves.
+                    if self.motion() != Motion::Idle
+                        || !self.sent.is_empty()
+                        || !self.jogging.is_empty()
+                    {
                         let _ = self.send("stop", &BTreeMap::new());
                     }
                     return Ok(false);
                 }
             }
+        }
+    }
+
+    /// Gives up the move waiting for the rig to be at rest, if there is
+    /// one.
+    fn drop_wanted(&mut self) {
+        if let Some((id, _)) = self.wanted.take() {
+            lock(self.shared).set_move(id, MoveState::Failed(t!("moco-error-stopped")));
         }
     }
 
@@ -940,6 +977,11 @@ impl<'a> Session<'a> {
                     .map(|(request, (_, targets))| (*request, targets.clone()));
                 if let Some((request, targets)) = targets {
                     self.sent.remove(&request);
+                    // The rig was stopped meanwhile, and stays so.
+                    if refusal.code == "busy" && self.canceled == Some(id) {
+                        shared.set_move(id, MoveState::Failed(t!("moco-error-stopped")));
+                        return;
+                    }
                     // The rig was doing something else, such as a jog
                     // timing out: it stops, and the move goes once it has.
                     if refusal.code == "busy" && self.wanted.is_none() {

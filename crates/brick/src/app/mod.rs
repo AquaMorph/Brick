@@ -695,6 +695,8 @@ impl eframe::App for BrickApp {
     fn on_exit(&mut self) {
         self.export.cancel_and_wait(&mut self.errors);
         self.finish_capture();
+        // A rig still moving is told to stop before the program ends (MC9).
+        self.rig.controllers_mut().close(RIG_CLOSE);
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
             self.notes.commit(project, &mut self.errors);
@@ -1541,7 +1543,7 @@ impl BrickApp {
                 // Window layout, saved with the application settings (P11).
                 let mut remembered = self.settings.animation();
                 // How long the MOCO rig has left to settle (MC8).
-                let rig = match self.rig.status(&self.cameras) {
+                let rig = match self.rig.status() {
                     moco::RigStatus::Moving { left, total } => Some(animation::RigMove {
                         left,
                         total,
