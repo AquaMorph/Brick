@@ -193,6 +193,9 @@ pub fn slots(fixture: &Fixture) -> std::ops::Range<usize> {
     start..(start + fixture.channels.len()).min(UNIVERSE_SIZE)
 }
 
+/// Art-Net's last universe (LT3), of the 32,768 its 15 bit addresses reach.
+const ART_NET_UNIVERSES: u16 = 32_768;
+
 /// An ArtDmx packet of `universe`, numbered from 1, so Art-Net's
 /// Port-Address is one less (LT3).
 pub fn art_dmx(universe: u16, sequence: u8, data: &Universe) -> Vec<u8> {
@@ -404,6 +407,14 @@ impl Transport {
                     None => socket.insert(open_art_net(address)?),
                 };
                 for (universe, data) in universes {
+                    // Its number would be sent as another universe's.
+                    if *universe > ART_NET_UNIVERSES {
+                        return Err(t!(
+                            "error-dmx-universe",
+                            universe = *universe,
+                            last = ART_NET_UNIVERSES
+                        ));
+                    }
                     let packet = art_dmx(*universe, next(*universe), data);
                     if let Err(e) = udp.send_to(&packet, *target) {
                         *socket = None;
@@ -778,5 +789,32 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// LT3, LT12: Art-Net's addresses are 15 bits, so a universe past them
+    /// would be sent as another one's and set that one's lights.
+    #[test]
+    fn a_universe_art_net_does_not_have_is_an_error() {
+        let node = UdpSocket::bind("127.0.0.1:0").unwrap();
+        node.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut transport = Transport::ArtNet {
+            address: String::new(),
+            socket: Some((socket, node.local_addr().unwrap())),
+        };
+        let data = Box::new([7; UNIVERSE_SIZE]);
+        let last = BTreeMap::from([(ART_NET_UNIVERSES, data.clone())]);
+        transport.send(&last, &mut BTreeMap::new()).unwrap();
+        let mut packet = [0; 1024];
+        let (length, _) = node.recv_from(&mut packet).unwrap();
+        assert_eq!((length, &packet[14..16]), (530, &[0xff, 0x7f][..]));
+
+        let past = BTreeMap::from([(ART_NET_UNIVERSES + 1, data)]);
+        assert_eq!(
+            transport.send(&past, &mut BTreeMap::new()),
+            Err(t!("error-dmx-universe", universe = 32_769, last = 32_768))
+        );
+        node.set_nonblocking(true).unwrap();
+        assert!(node.recv_from(&mut packet).is_err(), "it was sent");
     }
 }

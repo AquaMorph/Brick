@@ -362,7 +362,9 @@ impl Drop for HomeAssistantSender {
 
 fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender<String>) {
     let (lock, wake) = shared;
-    let mut failing = false;
+    // Why each light failing does, so one is told of again only once it has
+    // worked, and a server out of reach once for all of them (LT12).
+    let mut failing: BTreeMap<String, String> = BTreeMap::new();
     loop {
         let (entity, call) = {
             let mut state = lock
@@ -407,12 +409,15 @@ fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.busy = false;
         match result {
-            Ok(()) => failing = false,
+            Ok(()) => {
+                failing.remove(&entity);
+            }
             Err(error) => {
-                if !failing {
+                let told = failing.contains_key(&entity) || failing.values().any(|e| *e == error);
+                failing.insert(entity.clone(), error.clone());
+                if !told {
                     let _ = report.send(error);
                 }
-                failing = true;
                 if !state.pending.contains_key(&entity) {
                     state.retry.insert(entity, (call, Instant::now() + RETRY));
                 }
@@ -673,6 +678,61 @@ mod tests {
         }
         let errors = sender.errors();
         assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// LT12: a light that keeps failing is told of once, however often the
+    /// lights beside it are set meanwhile.
+    #[test]
+    fn a_light_that_keeps_failing_is_reported_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            while let Ok((stream, _)) = listener.accept() {
+                let mut reader = BufReader::new(&stream);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body = String::from_utf8(body).unwrap();
+                let status = if body.contains("light.bad") { 500 } else { 200 };
+                write!(
+                    &stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+        let token = String::new();
+        let server = Server::new(&HomeAssistantSettings { url, token }).unwrap();
+        let sender = HomeAssistantSender::start(server).unwrap();
+        let look = Look {
+            intensity: 50.0,
+            color: None,
+        };
+        for name in [
+            "light.bad",
+            "light.good",
+            "light.bad",
+            "light.good",
+            "light.bad",
+        ] {
+            sender.send(name, call(&entity_named(name, true, false, None), &look));
+            let started = Instant::now();
+            while !sender.settled() {
+                assert!(started.elapsed() < Duration::from_secs(10));
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert_eq!(sender.errors(), [t!("error-ha-status", status = 500)]);
     }
 
     /// R12: nothing but the server set up is ever reached, even when it

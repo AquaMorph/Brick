@@ -1681,6 +1681,7 @@ error-replace-frame = Could not replace the frame. Brick added the new frame bes
 error-dmx-off = Choose an output in Settings > Lighting to control DMX lights.
 error-dmx-socket = Could not open a network socket for DMX: { $error }
 error-dmx-send = Could not send DMX: { $error }
+error-dmx-universe = Could not send DMX universe { $universe }: Art-Net's last is { $last }.
 error-dmx-address = Could not find the DMX address { $address }.
 error-dmx-no-port = Choose a serial port for the USB interface in Settings > Lighting to control DMX lights.
 error-dmx-open-port = Could not open the DMX interface on { $port }: { $error }
