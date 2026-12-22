@@ -255,15 +255,19 @@ impl BrickApp {
             self.rig.forget();
             return;
         }
-        let target =
-            capturing_frame(project, self.held_capture, self.pending.capture).or_else(|| {
-                if self.tab != Tab::Animation {
-                    return None;
-                }
-                let shot = project.shot(project.active()?.shot_id())?;
-                let index = self.animation.capture_index(project)?;
-                Some((shot, u32::try_from(index + 1).ok()?))
-            });
+        let capturing = capturing_frame(project, self.held_capture, self.pending.capture);
+        // One stopped while the camera takes a frame stays where it is.
+        if capturing.is_some() && self.rig.stopped() {
+            return;
+        }
+        let target = capturing.or_else(|| {
+            if self.tab != Tab::Animation {
+                return None;
+            }
+            let shot = project.shot(project.active()?.shot_id())?;
+            let index = self.animation.capture_index(project)?;
+            Some((shot, u32::try_from(index + 1).ok()?))
+        });
         if let Some((shot, frame)) = target {
             self.rig
                 .move_to(&mut self.cameras, project.axes(), shot.moco(), frame);
@@ -317,6 +321,14 @@ impl BrickApp {
             self.animation.stop_series();
             // A copy waiting for the lights must not omit this capture.
             self.copy = None;
+        }
+    }
+
+    /// Drops the capture waiting for the rig when the user stops the rig,
+    /// which would send it on its way again (MC9).
+    pub(super) fn drop_stopped_capture(&mut self) {
+        if self.rig.stopped() && self.held_capture.take().is_some() {
+            self.animation.stop_series();
         }
     }
 

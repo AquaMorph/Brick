@@ -658,6 +658,7 @@ impl eframe::App for BrickApp {
             .then_some(dmx.port.as_str());
         self.rig.scan(looking, skip);
         self.rig.follow(&self.cameras);
+        self.drop_stopped_capture();
         self.drive_moco();
         self.release_capture();
         for error in self.lights.errors().into_iter().chain(self.rig.errors()) {
