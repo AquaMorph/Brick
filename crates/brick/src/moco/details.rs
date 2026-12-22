@@ -602,10 +602,7 @@ fn rig_points(ui: &mut egui::Ui, axes: &[Axis], rig: &mut Rig) {
             .on_hover_text(t!("moco-stop-rig-hint"))
             .clicked()
         {
-            for controller in rig.controllers().all() {
-                controller.stop();
-            }
-            rig.forget();
+            rig.stop();
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(30));

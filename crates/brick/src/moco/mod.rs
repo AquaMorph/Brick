@@ -523,6 +523,12 @@ impl MocoTab {
             rig.retry();
             rig.move_to(cameras, &axes, &moco, self.playhead_frame());
         }
+        // Stopping the rig stops the preview moving it.
+        if rig.stopped()
+            && let Some(preview) = &mut self.preview
+        {
+            preview.stop();
+        }
         // A preview the rig cannot keep up with stops, saying why (MC9).
         if let Some(preview) = &mut self.preview
             && preview.taking()

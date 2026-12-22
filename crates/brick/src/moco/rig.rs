@@ -122,6 +122,8 @@ pub struct Rig {
     motors: BTreeMap<String, Motors>,
     /// The frame the rig was last sent to, one based.
     frame: Option<u32>,
+    /// Whether the user stopped it, until it is next sent somewhere.
+    stopped: bool,
     controllers: Controllers,
 }
 
@@ -137,6 +139,21 @@ impl Rig {
         if !cfg!(any(test, feature = "screenshots")) {
             self.controllers.scan(looking, skip);
         }
+    }
+
+    /// Stops every controller for the user, who wants nothing to move until
+    /// they ask for it: the rig is sent nowhere until then (MC9).
+    pub fn stop(&mut self) {
+        for controller in self.controllers.all() {
+            controller.stop();
+        }
+        self.forget();
+        self.stopped = true;
+    }
+
+    /// Whether the user stopped the rig and it was sent nowhere since.
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 
     /// A rig with `controller`, as a test's simulated one.
@@ -219,17 +236,14 @@ impl Rig {
         }
     }
 
-    /// Lets moves that failed be sent again, as when the user asks for one
-    /// (MC9).
+    /// Lets moves that failed, or that no controller was there for, be sent
+    /// again, as when the user asks for one (MC9).
     pub fn retry(&mut self) {
+        self.stopped = false;
         let failed: Vec<String> = self
             .motors
             .iter()
-            .filter(|(name, motors)| match motors.sent {
-                Sent::Failed(_) => true,
-                Sent::Move(_) => self.why_blocked(name, motors).is_some(),
-                Sent::There | Sent::Unreachable => false,
-            })
+            .filter(|(name, motors)| self.why_blocked(name, motors).is_some())
             .map(|(name, _)| name.clone())
             .collect();
         for name in failed {
@@ -341,6 +355,7 @@ impl Rig {
     /// sent again. Axes without keys are left where they are (MC4).
     pub fn move_to(&mut self, cameras: &mut Cameras, axes: &[Axis], moco: &ShotMoco, frame: u32) {
         self.frame = Some(frame);
+        self.stopped = false;
         self.targets
             .retain(|id, _| axes.iter().any(|a| a.id == *id));
         // Each controller's motors, and how long its slowest settles.
@@ -461,7 +476,8 @@ impl Rig {
                     Some(MoveState::Done(at)) => {
                         (motors.settle.saturating_sub(at.elapsed()), motors.settle)
                     }
-                    Some(MoveState::Failed(_)) | None => (Duration::ZERO, Duration::ZERO),
+                    // It failed since `blocked` looked.
+                    Some(MoveState::Failed(_)) | None => return Status::Blocked,
                 };
                 if !motor_left.is_zero() {
                     moving = true;
@@ -781,6 +797,24 @@ mod tests {
         assert!(matches!(rig.status(), Status::Moving { .. }));
         wait(&rig, "the rig to settle", Rig::settled);
         assert_eq!(rig.current(&axes[0], &cameras), Some(200.0));
+    }
+
+    /// MC9: a controller that was not there holds nothing up once the user
+    /// asks again.
+    #[test]
+    fn a_missing_controller_is_looked_for_again_once_asked_for() {
+        let ctx = eframe::egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut rig = Rig::default();
+        let axes = [motor(1, 2)];
+        let moco = keyed(1, &[(1, 800.0)]);
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        assert!(rig.blocked().is_some());
+        rig.retry();
+        assert_eq!(rig.blocked(), None);
+        // Still not there, it says so again.
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        assert_eq!(rig.status(), Status::Blocked);
     }
 
     /// MC9: a refused move is sent again the first time the user asks, even
