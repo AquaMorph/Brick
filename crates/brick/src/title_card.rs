@@ -959,6 +959,19 @@ mod tests {
     }
 
     #[test]
+    fn the_website_has_the_same_acts() {
+        let names =
+            |acts: &[Act]| -> Vec<String> { acts.iter().map(|act| format!("{act:?}")).collect() };
+        let mut acts: Vec<Act> = [&IDLE[..], &POKED[..], &[Act::Dizzy]].concat();
+        acts.sort_by_key(|act| format!("{act:?}"));
+        acts.dedup();
+        let routines = acts
+            .iter()
+            .filter_map(|act| Some((format!("{act:?}"), act.routine()?)));
+        buddy::website::check(&names(&IDLE), &names(&POKED), routines);
+    }
+
+    #[test]
     fn does_a_surprise_when_left_standing_a_while() {
         let ctx = context();
         pass(&ctx, 1.0, Vec::new(), &["about"]);

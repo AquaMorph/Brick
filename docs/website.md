@@ -38,6 +38,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
+| `assets/js/buddy.js`, `assets/js/buddy-acts.json` | Buddy's acts, drawn on a canvas, and their poses, written by the program ([below](#buddys-acts)). |
 | `assets/css/app.css`, `assets/js/app.js` | The home page's drawing of the program: its styles, and the parts that work, from playing frames and sound to the scopes. |
 | `assets/film/` | The frames, test shots, and tune of the film the screenshots stage, which the drawing of the program shows. |
 | `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
@@ -95,6 +96,16 @@ It also copies the frames the simulated camera captured, its test shots, and the
 The home page shows the program drawn in HTML rather than in screenshots, at the program's own 1440x900 points, zoomed to fit the page. Its tab bar is the page's tab list, and it works where that is cheap: playing frames and the tune, onion skins, drawings, guides, zoom, scopes read from the test shot itself, and picking scenes and formats. Each tab's partial in `layouts/_partials/app/` copies the program's screenshot of that tab, with the same film: when a tab changes in the program, change its partial to match. The text is the program's own words, from `crates/brick-i18n/locales/en-US.ftl`.
 
 The typefaces are subsets of egui's Ubuntu Light and Hack and of the program's Ubuntu Bold, as WOFF2 files.
+
+### Buddy's Acts
+
+Buddy does the same surprises as in the program (F16). Their poses, drawing by drawing, and which ones Buddy does when left standing or clicked are in `assets/js/buddy-acts.json`, which the program writes. A test fails when they differ from the program's, so after changing an act, write them again:
+
+```sh
+BRICK_WRITE_ACTS=1 cargo test -p brick the_website_has_the_same_acts
+```
+
+`assets/js/buddy.js` draws the poses as `crates/brick/src/buddy/draw.rs` does. When a shape, a prop, or what the screen shows changes there, change it here to match.
 
 ### Adding a Screenshot
 
