@@ -850,17 +850,9 @@ kbd {
   opacity: 0.7;
 }
 
-/* The film strip across the footer's top. */
-.filmstrip {
-  height: 26px;
-  background: radial-gradient(circle, transparent 0 0) 0 0,
-    repeating-linear-gradient(90deg, var(--bg) 0 14px, transparent 14px 30px) 0 6px / 100% 14px no-repeat,
-    var(--ink);
-  border-top: 1px solid var(--line);
-}
-
 .site-footer {
   margin-top: clamp(56px, 8vw, 96px);
+  border-top: 1px solid var(--line);
   background: var(--ink);
   color: #a8a29e;
   font-size: 15px;
