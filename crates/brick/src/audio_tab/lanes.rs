@@ -85,7 +85,8 @@ impl AudioTab {
         let height = RULER_HEIGHT
             + MIX_HEIGHT
             + LANE_GAP
-            + lanes.len() as f32 * (self.lane_height + LANE_GAP);
+            + lanes.len() as f32 * (self.lane_height + LANE_GAP)
+            + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());

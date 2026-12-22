@@ -16,8 +16,8 @@ use crate::empty;
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
-    self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
-    transport_buttons,
+    self, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
+    lane_height_of, transport_buttons,
 };
 use crate::media::{Cue, ShotMedia, Slot, SoundKey};
 use crate::theme;
