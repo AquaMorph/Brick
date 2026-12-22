@@ -22,7 +22,7 @@ Press {{< kbd "Backspace" >}} twice quickly to remove the frame you just capture
 
 ### Replacing a frame
 
-To capture one frame again without redoing the frames after it, such as when a puppet got bumped, select the frame and choose **Replace**, **Replace this frame** in its menu, or press {{< kbd "R" >}}. Live view comes back with the capture point just before the frame, so the lights, the [MOCO rig](../moco-tab/), and onion skins are all as they were for that frame. The next capture takes its place, keeping its holds, and the capture point goes back to where it was. **Undo** puts the old frame back. {{< kbd "Escape" >}} or **Cancel** stops without capturing.
+To capture one frame again without redoing the frames after it, such as when a puppet got bumped, select the frame and choose **Replace**, **Replace This Frame** in its menu, or press {{< kbd "R" >}}. Live view comes back with the capture point just before the frame, so the lights, the [MOCO rig](../moco-tab/), and onion skins are all as they were for that frame. The next capture takes its place, keeping its holds, and the capture point goes back to where it was. **Undo** puts the old frame back. {{< kbd "Escape" >}} or **Cancel** stops without capturing.
 
 ### Waiting for the MOCO rig
 
@@ -70,7 +70,7 @@ Frame edits and captures can be undone with {{< kbd "Ctrl+Z" >}} and redone with
 
 ## The X-sheet
 
-The X-sheet, {{< kbd "X" >}}, is an exposure sheet: it plans the shot frame by frame, as a paper one does. It has a row for each frame, with a heavier line each second, and columns to write in: **Action**, **Audio**, and **Camera** by default. Add columns of your own with **Add column**, such as one for each character.
+The X-sheet, {{< kbd "X" >}}, is an exposure sheet: it plans the shot frame by frame, as a paper one does. It has a row for each frame, with a heavier line each second, and columns to write in: **Action**, **Audio**, and **Camera** by default. Add columns of your own with **Add Column**, such as one for each character.
 
 The X-sheet belongs to the shot, so every take follows the same plan, and what's written stays on its frame number. Set the planned length at its top. It also shows the active take against the plan: a mark beside each row that has a frame, a line down through held frames, and the live view row in brick red.
 
@@ -96,7 +96,7 @@ A line or curve can have **ticks**, like an animator's spacing chart: a key at e
 
 ### Following a point
 
-A drawing can **follow a point** of the picture, so it moves with the puppet it belongs to. Choose **Pick point** and click the picture; a magnifier shows how well the point there can be followed. Brick follows it through the take's frames and live view, even when it's turned, nearer, or partly hidden by a hand. Where it goes astray, drag its target to put it right, and it's followed from there.
+A drawing can **follow a point** of the picture, so it moves with the puppet it belongs to. Choose **Pick Point** and click the picture; a magnifier shows how well the point there can be followed. Brick follows it through the take's frames and live view, even when it's turned, nearer, or partly hidden by a hand. Where it goes astray, drag its target to put it right, and it's followed from there.
 
 ## The reference video
 

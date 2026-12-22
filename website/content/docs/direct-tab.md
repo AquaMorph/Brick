@@ -10,7 +10,7 @@ The Direct tab is where a film is planned and managed. Its scene list is on the 
 
 ## Scenes, shots, and takes
 
-**Add scene** and **Add shot** add to the scene list, and **New take** adds a take to the selected shot. Scenes and shots can be renamed in their details and reordered. Takes are numbered for you.
+**Add Scene** and **Add Shot** add to the scene list, and **New Take** adds a take to the selected shot. Scenes and shots can be renamed in their details and reordered. Takes are numbered for you.
 
 Drag a shot in the scene list to move it: dropped on a scene, it goes to the end of that scene; dropped on a shot, it goes before or after it, depending on which half you drop it on. A shot can also be moved by picking another scene in its details. A moved shot takes its takes, test shots, notes, and camera settings with it.
 
@@ -34,7 +34,7 @@ Scenes, shots, and takes each have a notes field. Notes are written in Markdown 
 
 ## Importing a script
 
-**Import script…** at the bottom of the scene list builds the scene list from your film's script. Brick reads:
+**Import Script…** at the bottom of the scene list builds the scene list from your film's script. Brick reads:
 
 | Format | Files |
 |---|---|
