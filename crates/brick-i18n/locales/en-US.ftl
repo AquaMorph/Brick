@@ -639,7 +639,6 @@ script-unsupported = .{ $extension } files cannot be imported. Supported script 
 script-unreadable = The file could not be read as a script: { $error }
 script-no-content = the file contains no script text
 script-too-large = the file is larger than a script can be
-script-pdf-failed = the PDF is damaged or uses features that cannot be read
 script-no-scenes = No scene headings found. Check for headings like INT. or EXT.
 error-save-changes = Could not save changes: { $error }
 

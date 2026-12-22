@@ -14,6 +14,7 @@
 
 pub mod estimate;
 mod fountain;
+mod pdf;
 mod rtf;
 mod xml;
 
@@ -119,8 +120,6 @@ pub enum Error {
     NoContent,
     /// The script inside the archive is larger than any script is.
     TooLarge,
-    /// The PDF reader failed on the file.
-    PdfFailed,
     /// The script has no scene headings.
     NoScenes,
 }
@@ -174,7 +173,7 @@ pub fn parse(extension: &str, bytes: &[u8]) -> Result<Vec<ScriptScene>> {
             name == "content.xml"
         })?)?),
         "rtf" => from_lines(rtf::text(bytes).lines(), false),
-        "pdf" => from_lines(pdf_text(bytes)?.lines(), true),
+        "pdf" => from_lines(pdf::text(bytes)?.lines(), true),
         other => return Err(Error::Unsupported(other.to_owned())),
     })
 }
@@ -224,52 +223,6 @@ fn zip_entry(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<String> {
         return Err(Error::TooLarge);
     }
     Ok(text(&contents))
-}
-
-/// The text of a PDF, laid out in lines as on the page.
-fn pdf_text(bytes: &[u8]) -> Result<String> {
-    use pdf_extract::{Document, PlainTextOutput};
-
-    // The PDF reader panics on some malformed files; a bad file must only
-    // fail the import.
-    let bytes = bytes.to_owned();
-    std::panic::catch_unwind(move || {
-        let malformed = |e: &dyn fmt::Display| Error::Malformed(e.to_string());
-        let mut doc = Document::load_mem(&bytes).map_err(|e| malformed(&e))?;
-        if doc.is_encrypted() {
-            // Scripts are sometimes locked against editing, with no password
-            // to open them.
-            doc.decrypt("").map_err(|e| malformed(&e))?;
-        }
-        if has_page_tree_cycle(&doc) {
-            return Err(Error::PdfFailed);
-        }
-        let mut text = String::new();
-        pdf_extract::output_doc(&doc, &mut PlainTextOutput::new(&mut text))
-            .map_err(|e| malformed(&e))?;
-        Ok(text)
-    })
-    .map_err(|_| Error::PdfFailed)?
-}
-
-/// Whether a page of a PDF is its own ancestor. The PDF reader looks up the
-/// page tree for settings a page inherits without minding cycles, so it would
-/// never finish reading such a file, or overflow the stack and abort.
-fn has_page_tree_cycle(doc: &pdf_extract::Document) -> bool {
-    doc.page_iter().any(|page| {
-        let mut seen = std::collections::HashSet::from([page]);
-        let mut dict = doc.get_dictionary(page).ok();
-        while let Some(parent) = dict
-            .and_then(|d| d.get(b"Parent").ok())
-            .and_then(|p| p.as_reference().ok())
-        {
-            if !seen.insert(parent) {
-                return true;
-            }
-            dict = doc.get_dictionary(parent).ok();
-        }
-        false
-    })
 }
 
 /// How a format marks a paragraph.

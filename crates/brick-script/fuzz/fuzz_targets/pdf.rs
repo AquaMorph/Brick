@@ -1,3 +1,3 @@
 #![no_main]
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| brick_script_fuzz::pdf(data));
+libfuzzer_sys::fuzz_target!(|data: &[u8]| brick_script_fuzz::file("pdf", data));

@@ -101,6 +101,10 @@ pub fn run(check: bool) -> Result<(), String> {
 const ASSETS: &[(&str, &str, &str)] = &[
     // crates/brick/fonts/Ubuntu-Bold.ttf, with its license in UFL.txt.
     ("Ubuntu Bold font", "0.83", "Ubuntu-font-1.0"),
+    // Inside hayro-font and hayro-cmap, which read PDF scripts (DT10), with
+    // their licenses in the crates' assets folders.
+    ("Foxit fonts from PDFium", "2014", "BSD-3-Clause"),
+    ("Adobe CMap resources", "2023", "BSD-3-Clause"),
 ];
 
 /// Where the list of bundled components is written. The program includes it
