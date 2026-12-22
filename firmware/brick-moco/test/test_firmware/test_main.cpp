@@ -12,7 +12,6 @@
 #include "../../src/version.h"
 #include "harness.h"
 
-using harness::boot;
 using harness::field;
 using harness::request;
 using harness::run;
@@ -48,17 +47,47 @@ void expectNoTimingProblems() {
 
 long number(const std::string& text) { return strtol(text.c_str(), nullptr, 10); }
 
-void watchFirstAxes() {
+// Starts the board as harness::boot does, which forgets the pins watched,
+// and watches the first axes again.
+std::string boot(bool keepStorage = false) {
+  std::string ready = harness::boot(keepStorage);
   harness::watchAxis(kStep1, kDir1);
   harness::watchAxis(kStep2, kDir2);
   harness::watchAxis(kStep3, kDir3);
+  return ready;
+}
+
+// Steps a pin rose from `from` on in each 50 ms, the shortest time the
+// accelerations tested show in.
+std::vector<int> risesPerWindow(uint8_t step, size_t from = 0) {
+  const uint64_t window = 1000;
+  const auto& rises = harness::pin(step).riseTicks;
+  std::vector<int> counts;
+  for (size_t i = from; i < rises.size(); i++) {
+    size_t index = static_cast<size_t>((rises[i] - rises[from]) / window);
+    if (counts.size() <= index) {
+      counts.resize(index + 1, 0);
+    }
+    counts[index]++;
+  }
+  return counts;
+}
+
+// That no window has more steps than `most`, nor differs from the next by
+// more than `change`.
+void expectSmooth(const std::vector<int>& counts, int most, int change) {
+  for (size_t i = 0; i < counts.size(); i++) {
+    TEST_ASSERT_LESS_OR_EQUAL_INT(most, counts[i]);
+    if (i > 0) {
+      TEST_ASSERT_INT_WITHIN(change, counts[i - 1], counts[i]);
+    }
+  }
 }
 
 }  // namespace
 
 void setUp() {
   boot();
-  watchFirstAxes();
 }
 
 void tearDown() {}
@@ -133,22 +162,7 @@ void test_a_move_keeps_to_speed_and_acceleration() {
   TEST_ASSERT_EQUAL_UINT64(10000, rises.size());
   // Steps in each 50 ms: at most 50 at 1000 a second, and changing by at
   // most 5 from one to the next at 2000 a second squared.
-  const uint64_t window = 1000;
-  uint64_t start = rises.front();
-  std::vector<int> counts;
-  for (uint64_t tick : rises) {
-    size_t index = static_cast<size_t>((tick - start) / window);
-    if (counts.size() <= index) {
-      counts.resize(index + 1, 0);
-    }
-    counts[index]++;
-  }
-  for (size_t i = 0; i < counts.size(); i++) {
-    TEST_ASSERT_LESS_OR_EQUAL_INT(51, counts[i]);
-    if (i > 0) {
-      TEST_ASSERT_INT_WITHIN(7, counts[i - 1], counts[i]);
-    }
-  }
+  expectSmooth(risesPerWindow(kStep1), 51, 7);
   // The move took the time it said.
   TEST_ASSERT_UINT64_WITHIN(1000, 210000, rises.back() - rises.front());
   expectNoTimingProblems();
@@ -307,9 +321,14 @@ void test_a_moving_rig_refuses_what_would_upset_it() {
   expectLine("err busy the rig is moving", request("pos 1=0"));
   expectLine("err busy the rig is moving", request("enable 1=1"));
   expectLine("err busy the rig is moving", request("config jog=200"));
+  // Letting go of the pins, or saying where home is, in the middle of a move.
+  expectLine("err busy the rig is moving", request("defaults"));
+  expectLine("err busy the rig is moving", request("home 1=1"));
+  expectLine("err busy the rig is moving", request("enable 1=0"));
   expectStarts("ok state=moving left=", request("status"));
   // Reading settings is fine.
   expectStarts("ok axis=1", request("config 1"));
+  expectStarts("! idle #1 why=done 1=5000 ", waitFor("! idle"));
 }
 
 // MF9: stop slows the move to a stop on its curve.
@@ -922,6 +941,160 @@ void test_every_axis_at_top_speed() {
   expectNoTimingProblems();
 }
 
+// MF7: the axes of a move keep to each one's own speed and acceleration, so
+// the slowest sets the pace whichever it is.
+void test_the_slowest_axis_sets_the_pace() {
+  for (bool swapped : {false, true}) {
+    const char* fast = swapped ? "2" : "1";
+    const char* slow = swapped ? "1" : "2";
+    uint8_t slowPin = swapped ? kStep1 : kStep2;
+    boot();
+    expectStarts("ok", request(std::string("config ") + slow + " speed=300"));
+    expectStarts("ok", request(std::string("config ") + fast + " speed=2000 accel=4000"));
+    std::string reply = request("move 1=1000 2=1000");
+    // 1000 steps at 300 a second.
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(3333, number(field(reply, "ms")));
+    TEST_ASSERT_LESS_OR_EQUAL_INT(3500, number(field(reply, "ms")));
+    expectStarts("! idle why=done 1=1000 2=1000 ", waitFor("! idle"));
+    expectSmooth(risesPerWindow(slowPin), 16, 16);
+
+    boot();
+    expectStarts("ok", request(std::string("config ") + slow + " speed=2000 accel=100"));
+    // Its 100 steps at 100 a second squared take 2 s; the other's 1000
+    // alone take 1.
+    expectLine("ok ms=2000", request(std::string("move ") + fast + "=1000 " + slow + "=100"));
+    expectStarts("! idle why=done ", waitFor("! idle"));
+  }
+}
+
+// MF7, MF11: taking up backlash keeps to the axis's speed and acceleration
+// as a move does, and is part of the time the move says it takes.
+void test_backlash_takeup_keeps_to_speed_and_acceleration() {
+  expectStarts("ok", request("config 1 speed=1000 accel=2000 backlash=200"));
+  expectStarts("ok", request("move 1=500"));
+  waitFor("! idle");
+  size_t before = harness::pin(kStep1).riseTicks.size();
+  TEST_ASSERT_EQUAL_UINT64(500, before);
+  std::string reply = request("move 1=400");
+  uint32_t took = 0;
+  while (harness::pin(kStep1).riseTicks.size() < before + 200 && took < 5000) {
+    expectLine("500", field(request("pos"), "1"));
+    run(1);
+    took++;
+  }
+  std::string idle;
+  while (idle.empty() && took < 5000) {
+    idle = waitFor("! idle", 1);
+    took++;
+  }
+  expectStarts("! idle why=done 1=400 ", idle);
+  TEST_ASSERT_INT_WITHIN(10, number(field(reply, "ms")), took);
+  TEST_ASSERT_EQUAL_UINT64(before + 300, harness::pin(kStep1).rises);
+  expectSmooth(risesPerWindow(kStep1, before), 51, 7);
+  expectNoTimingProblems();
+}
+
+// MF8: a jog speeds up, slows, and turns around no faster than its axis
+// may.
+void test_a_jog_keeps_to_its_acceleration() {
+  expectStarts("ok", request("config 1 speed=2000 accel=4000"));
+  auto jog = [](const char* speed, int ms) {
+    for (int i = 0; i < ms; i += 250) {
+      expectLine("ok", request(std::string("jog 1=") + speed));
+      run(250);
+    }
+  };
+  jog("2000", 1000);
+  // Up to 2000 a second in half a second, and half a second at it, less
+  // what is queued ahead.
+  TEST_ASSERT_INT_WITHIN(120, 1500, static_cast<long>(harness::pin(kStep1).rises));
+  jog("-2000", 1500);
+  expectLine("ok", request("jog 1=0"));
+  expectStarts("! idle why=stop", waitFor("! idle", 1000));
+  // 100 steps in 50 ms at the most, changing by 10 at 4000 a second squared.
+  expectSmooth(risesPerWindow(kStep1), 101, 13);
+  // It came to rest before it turned: no two steps either side of that are
+  // as close as at any speed kept.
+  const auto& rises = harness::pin(kStep1).riseTicks;
+  uint64_t widest = 0;
+  for (size_t i = 1; i < rises.size(); i++) {
+    uint64_t gap = rises[i] - rises[i - 1];
+    widest = gap > widest ? gap : widest;
+  }
+  TEST_ASSERT_GREATER_THAN(100, widest);
+  expectNoTimingProblems();
+}
+
+// MF8, MF11: a jog its host no longer renews, as one that crashed, stops as
+// soon as the setting says.
+void test_a_jog_times_out_when_its_time_says() {
+  long before = 0;
+  for (int timeout : {500, 200}) {
+    boot();
+    expectStarts("ok", request("config jog=" + std::to_string(timeout)));
+    expectLine("ok", request("jog 1=1000"));
+    // Renewed in time, it goes on.
+    for (int i = 0; i < 5; i++) {
+      run(static_cast<uint32_t>(timeout - 100));
+      expectLine("ok", request("jog 1=1000"));
+    }
+    expectLine("", waitFor("! idle", static_cast<uint32_t>(timeout - 20)));
+    // Then what is queued ahead, and a quarter of a second to slow down.
+    std::string idle = waitFor("! idle", 20 + 40 + 250 + 60);
+    expectStarts("! idle why=timeout 1=", idle);
+    long moved = number(field(idle, "1"));
+    if (before != 0) {
+      TEST_ASSERT_LESS_THAN(before, moved);
+    }
+    before = moved;
+  }
+}
+
+// MF9: axes stopped in the middle of a move stay on its line.
+void test_stop_keeps_axes_in_proportion() {
+  for (uint32_t at : {100, 300, 1000, 2200}) {
+    boot();
+    expectStarts("ok ms=", request("move 1=4000 2=-2000 3=1000"));
+    run(at);
+    expectLine("ok", request("stop"));
+    long last = 0;
+    std::string idle;
+    for (int i = 0; i < 700 && idle.empty(); i++) {
+      std::string pos = request("pos");
+      long one = number(field(pos, "1"));
+      TEST_ASSERT_GREATER_OR_EQUAL_INT(last, one);
+      TEST_ASSERT_LESS_OR_EQUAL_INT(4000, one);
+      TEST_ASSERT_INT_WITHIN(2, -one / 2, number(field(pos, "2")));
+      TEST_ASSERT_INT_WITHIN(2, one / 4, number(field(pos, "3")));
+      last = one;
+      idle = waitFor("! idle", 3);
+    }
+    expectStarts("! idle why=", idle);
+    TEST_ASSERT_EQUAL_UINT64(number(field(idle, "1")), harness::pin(kStep1).rises);
+    TEST_ASSERT_EQUAL_UINT64(-number(field(idle, "2")), harness::pin(kStep2).rises);
+    TEST_ASSERT_EQUAL_UINT64(number(field(idle, "3")), harness::pin(kStep3).rises);
+    expectNoTimingProblems();
+  }
+}
+
+// MF6, MF11: settings are taken all together or not at all, so a rig is
+// never left with half of a change, such as a new limit at the old speed.
+void test_a_refused_config_changes_nothing() {
+  std::string axis = request("config 1");
+  for (const char* change : {
+           "config 1 speed=100 settle=5 backlash=9 color=red",
+           "config 1 max=50 step=4",
+           "config 1 accel=7 min=10 max=5",
+           "config 1 speed=100 max",
+       }) {
+    expectStarts("err ", request(change));
+    expectLine(axis.c_str(), request("config 1"));
+  }
+  std::string controller = request("config");
+  expectStarts("err ", request("config jog=200 name=what?"));
+  expectLine(controller.c_str(), request("config"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_it_says_who_it_is);
@@ -966,5 +1139,11 @@ int main() {
   RUN_TEST(test_defaults_put_the_board_profile_back);
   RUN_TEST(test_back_and_forth_keeps_pulses_clean);
   RUN_TEST(test_every_axis_at_top_speed);
+  RUN_TEST(test_the_slowest_axis_sets_the_pace);
+  RUN_TEST(test_backlash_takeup_keeps_to_speed_and_acceleration);
+  RUN_TEST(test_a_jog_keeps_to_its_acceleration);
+  RUN_TEST(test_a_jog_times_out_when_its_time_says);
+  RUN_TEST(test_stop_keeps_axes_in_proportion);
+  RUN_TEST(test_a_refused_config_changes_nothing);
   return UNITY_END();
 }
