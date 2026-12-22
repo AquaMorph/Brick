@@ -30,13 +30,16 @@ pub fn xsheet(data: &[u8]) {
 
 /// The configuration files of a project of one scene with one shot and one
 /// take, in the order `project` fills them.
-const PROJECT_FILES: [&str; 6] = [
+const PROJECT_FILES: [&str; 8] = [
     "project.conf",
     "0001_SCENE_1/scene.conf",
     "0001_SCENE_1/0001_SHOT_1/shot.conf",
     "0001_SCENE_1/0001_SHOT_1/0001_TAKE/take.conf",
     "0001_SCENE_1/0001_SHOT_1/drawings.conf",
     "0001_SCENE_1/0001_SHOT_1/lighting.conf",
+    "0001_SCENE_1/0001_SHOT_1/moco.conf",
+    // Read when the shot's own is damaged (P21).
+    "0001_SCENE_1/0001_SHOT_1/shot.conf.bak",
 ];
 
 /// Opens a project whose configuration files are `data` split at its NUL

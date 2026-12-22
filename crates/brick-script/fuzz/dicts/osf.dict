@@ -1,0 +1,11 @@
+# Words of the format, which random changes rarely find (B12).
+"<para number=\"1\">"
+"</para>"
+"<style basestylename=\"Scene Heading\"/>"
+"<style basestyle=\"Action\"/>"
+"<text>"
+"</text>"
+"<paragraphs>"
+"&amp;"
+"&#x10FFFF;"
+"<![CDATA["

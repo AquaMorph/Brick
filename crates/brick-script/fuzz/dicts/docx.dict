@@ -1,0 +1,13 @@
+# Words of the format, which random changes rarely find (B12).
+"<w:p>"
+"</w:p>"
+"<w:r>"
+"</w:r>"
+"<w:t>"
+"</w:t>"
+"<w:tab/>"
+"<w:br/>"
+"<w:pPr>"
+"<w:pStyle w:val=\"SceneHeading\"/>"
+"<w:delText>"
+"&amp;"
