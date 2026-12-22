@@ -677,6 +677,57 @@ fn a_damaged_take_comes_back_from_the_trash() {
     assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
 }
 
+/// P21, P19: a scene or shot in the trash whose config file and copy are
+/// both damaged is still listed as what it is, and comes back.
+#[test]
+fn a_level_damaged_beyond_its_copy_comes_back_from_the_trash() {
+    for scene in [true, false] {
+        let (_dir, root, take) = project_with_every_config();
+        let mut project = Project::open(&root).unwrap();
+        let conf = if scene {
+            project.remove_scene(take.scene).unwrap();
+            format!("0001_SCENE/{SCENE_CONF}")
+        } else {
+            project.remove_shot(take.shot_id()).unwrap();
+            format!("0001_SCENE/0001_SHOT/{SHOT_CONF}")
+        };
+        let trash = root.join(disk::TRASH_DIR);
+        let conf = trash.join(&dirs(&trash)[0]).join(conf);
+        fs::write(&conf, "[").unwrap();
+        fs::write(format!("{}.bak", conf.display()), "[").unwrap();
+        let removed = project.removed().remove(0);
+        assert_eq!(scene, matches!(removed.kind, RemovedKind::Scene { .. }));
+        assert_eq!(removed.preview.frames, 4);
+        project.restore(&removed).unwrap();
+        assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
+    }
+}
+
+/// P21: footage that cannot be read is an error, not a folder left out.
+#[cfg(unix)]
+#[test]
+fn footage_that_cannot_be_read_is_not_skipped() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, root, take) = project_with_every_config();
+    let project = Project::open(&root).unwrap();
+    let path = project.take_path(take);
+    drop(project);
+    fs::remove_file(path.join(TAKE_CONF)).unwrap();
+    fs::remove_file(path.join(format!("{TAKE_CONF}.bak"))).unwrap();
+    let images = path.join(HIGH_RES_DIR);
+    let allow = |mode| fs::set_permissions(&images, fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o000);
+    // An administrator reads it all the same.
+    let readable = fs::read_dir(&images).is_ok();
+    let opened = Project::open(&root);
+    allow(0o755);
+    assert!(readable || opened.is_err());
+    assert_eq!(
+        Project::open(&root).unwrap().take(take).unwrap().frames(),
+        [1, 2, 3]
+    );
+}
+
 /// A test shot whose config file was damaged outside Brick still shows,
 /// with no settings recorded, as one without a config file does (P15).
 #[test]

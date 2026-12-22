@@ -514,7 +514,7 @@ pub fn dir_number(name: &str) -> Option<u32> {
 pub fn level_dirs(
     parent: &Path,
     config: &str,
-    holds: impl Fn(&Path) -> bool,
+    holds: impl Fn(&Path) -> Result<bool, Error>,
 ) -> Result<Vec<String>, Error> {
     let entries = fs::read_dir(parent).map_err(|e| Error::io(parent, e))?;
     let mut dirs = Vec::new();
@@ -524,11 +524,14 @@ pub fn level_dirs(
             continue;
         };
         let path = entry.path();
-        let level = has_config(&path.join(config)) || (dir_number(&name).is_some() && holds(&path));
-        if name.starts_with('.') || !level {
+        if name.starts_with('.') {
             continue;
         }
-        dirs.push(name);
+        if has_config(&path.join(config))
+            || (dir_number(&name).is_some() && path.is_dir() && holds(&path)?)
+        {
+            dirs.push(name);
+        }
     }
     dirs.sort_by(|a, b| {
         let key = |n: &str| dir_number(n).unwrap_or(u32::MAX);
