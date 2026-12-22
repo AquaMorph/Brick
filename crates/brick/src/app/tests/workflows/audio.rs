@@ -81,6 +81,32 @@ fn replacing_the_reference_with_one_of_its_name_forgets_the_history() {
     }
 }
 
+/// AU6: a volume typed for a reference video is not given to one that
+/// replaces it meanwhile, though it has the same name.
+#[test]
+fn a_volume_typed_for_a_replaced_reference_is_not_the_new_ones() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let staged = t.dir.path().join("staged.mp4");
+    let volume = |t: &TestApp| {
+        let audio = t.project().shot(shot).unwrap().audio();
+        audio.reference.as_ref().unwrap().volume
+    };
+    for step_between in [true, false] {
+        fs::write(&staged, b"video").unwrap();
+        t.edit().set_reference(shot, &staged, "walk.mp4").unwrap();
+        t.tab(Tab::Audio);
+        type_volume(&mut t);
+        fs::write(&staged, b"other").unwrap();
+        t.edit().set_reference(shot, &staged, "walk.mp4").unwrap();
+        if step_between {
+            t.step(vec![]);
+        }
+        t.tab(Tab::Direct);
+        assert_eq!(volume(&t), 100);
+    }
+}
+
 /// AU15: a sound soloed is heard alone on the Audio tab, whatever is open
 /// over it, and every sound is on any other tab.
 #[test]
