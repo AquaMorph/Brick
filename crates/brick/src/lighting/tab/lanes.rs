@@ -76,7 +76,10 @@ impl LightingTab {
         let reach = self.timeline.reach(span.end(), fps);
         let scroll = self.timeline.scroll_area(ui);
         let lights = project.lights();
-        let height = RULER_HEIGHT + LANE_GAP + lights.len() as f32 * (self.lane_height + LANE_GAP);
+        let height = RULER_HEIGHT
+            + LANE_GAP
+            + lights.len() as f32 * (self.lane_height + LANE_GAP)
+            + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
