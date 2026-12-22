@@ -710,3 +710,42 @@ fn errors_are_shown_everywhere_until_dismissed() {
     assert!(t.app.project.is_none());
     assert!(t.says("The first problem"), "{:?}", t.labels);
 }
+
+#[test]
+fn empty_tabs_show_buddy_and_lead_to_the_next_step() {
+    let mut t = TestApp::new();
+    let buddy = t!("title-card-buddy");
+    // Nothing in the shot to hear, on the set, or on the rig.
+    for (tab, next) in [
+        (Tab::Audio, t!("audio-add")),
+        (Tab::Lighting, t!("lighting-add-light")),
+        (Tab::Moco, t!("moco-add-axis")),
+    ] {
+        t.tab(tab);
+        assert!(t.visible(&buddy), "{tab:?}");
+        assert!(t.visible(&next), "{tab:?}");
+    }
+    // The rig's button opens the same menu as the toolbar's.
+    t.click(&t!("moco-add-axis"));
+    t.step(vec![]);
+    t.click(&t!("moco-axis-focus"));
+    t.step(vec![]);
+    assert_eq!(t.project().axes().len(), 1);
+    assert!(!t.visible(&buddy));
+
+    // From a new shot to a take of it, each step under Buddy.
+    t.tab(Tab::Direct);
+    let scene = t.edit().add_scene("Ending").unwrap();
+    t.step(vec![]);
+    t.row("2   Ending");
+    assert!(t.visible(&buddy));
+    t.click(&t!("direct-add-shot"));
+    t.step(vec![]);
+    assert_eq!(t.project().scenes()[scene].shots().len(), 1);
+    assert!(t.visible(&buddy));
+    t.click(&t!("direct-new-take"));
+    t.step(vec![]);
+    assert_eq!(t.project().scenes()[scene].shots()[0].takes().len(), 1);
+    assert!(!t.visible(&buddy));
+    t.ok();
+}

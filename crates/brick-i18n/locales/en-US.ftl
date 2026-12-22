@@ -533,9 +533,12 @@ direct-add-scene = Add scene
 direct-add-shot = Add shot
 direct-add-shot-disabled = Select a scene to add a shot.
 direct-new-take = New take
-direct-no-scenes = This project has no scenes yet.
-direct-no-shots = This scene has no shots yet.
-direct-no-takes = This shot has no takes yet.
+direct-no-scenes = Every film starts with a scene.
+direct-no-scenes-detail = Add the first one, or import a script to list them all.
+direct-no-shots = This scene is ready for its first shot.
+direct-no-shots-detail = Each setup of the camera is a shot.
+direct-no-takes = This shot is ready for its first take.
+direct-no-takes-detail = Captured frames go in a take. Start another to try the shot again.
 direct-select-shot = Select a shot to see its takes.
 direct-badge-active = ACTIVE
 direct-badge-chosen = CHOSEN
@@ -1151,7 +1154,8 @@ error-drop-videos = Drop one video at a time. Each shot can have one reference v
 ## Audio tab (AU1-AU17)
 
 audio-no-take = Activate a take on the Direct tab to add audio to the shot.
-audio-empty = Add audio or a reference video. You can also drop files here.
+audio-empty = This shot has no sound yet.
+audio-empty-detail = Add dialogue or music to animate to. You can also drop audio or a reference video here.
 audio-drop = Drop audio to start at frame { $frame } or drop a reference video
 audio-add = Add Audio…
 audio-add-hint = Add audio at the playhead
@@ -1225,7 +1229,8 @@ audio-output-unavailable = The shot's audio cannot be played: { $error }
 ## Lighting tab (LT1-LT12)
 
 lighting-no-take = Activate a take on the Direct tab to light the shot.
-lighting-empty = Use Add Light to connect a DMX fixture or Home Assistant light.
+lighting-empty = There are no lights on the set yet.
+lighting-empty-detail = Connect a DMX fixture or Home Assistant light to change it from frame to frame.
 lighting-add-light = Add Light…
 lighting-add-light-hint = Add a light you can key in any shot
 lighting-add-key-hint = Key the selected light's current settings at the playhead
@@ -1455,7 +1460,8 @@ error-lighting-history-out-of-date = the shot's lighting changed outside the und
 
 ## MOCO tab (MC1-MC8)
 moco-no-take = Activate a take on the Direct tab to key camera moves.
-moco-empty = Use Add Axis to key a rig control, such as focus.
+moco-empty = There is nothing on the rig yet.
+moco-empty-detail = Add an axis to move it from frame to frame, such as the camera's focus.
 moco-add-axis = Add Axis
 moco-add-axis-hint = Add a rig axis with its own timeline lane in every shot
 moco-axis-focus = Focus
