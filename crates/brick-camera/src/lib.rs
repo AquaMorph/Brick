@@ -498,8 +498,12 @@ impl Capture {
 
     /// A capture whose final image is a RAW file, with the JPEG the camera
     /// saved beside it, if any (C4). Without one the preview is made from
-    /// the full size JPEG the RAW file holds.
+    /// the full size JPEG the RAW file holds. A RAW file that did not come
+    /// whole is no capture, however good the JPEG beside it is (C7).
     pub fn from_raw(extension: &str, raw: Vec<u8>, jpeg: Option<Vec<u8>>) -> Result<Self> {
+        if crate::raw::is_cut_off(&raw) {
+            return Err(Error::Failed(t!("camera-raw-cut-off")));
+        }
         let high_res = jpeg
             .as_deref()
             .map(high_res)
@@ -777,6 +781,7 @@ mod tests {
     fn raw_captures_are_previewed_by_a_jpeg() {
         let beside = jpeg(2400, 1600);
         let raw = crate::raw::cr3(&jpeg(3600, 2400), b"sensor data");
+        let cut_off = raw[..raw.len() - 1].to_vec();
         let capture = Capture::from_raw("CR3", raw.clone(), Some(beside.clone())).unwrap();
         assert_eq!(capture.full.extension, "cr3");
         assert_eq!(capture.full.data, raw);
@@ -789,6 +794,14 @@ mod tests {
         assert_eq!(size(&capture.high_res), (2048, 1365));
 
         assert!(Capture::from_raw("cr3", b"sensor data".to_vec(), None).is_err());
+
+        // One cut off is refused even with a good JPEG beside it (C7).
+        for cut in [vec![], cut_off] {
+            assert!(matches!(
+                Capture::from_raw("cr3", cut, Some(beside.clone())),
+                Err(Error::Failed(why)) if why == t!("camera-raw-cut-off")
+            ));
+        }
     }
 
     #[test]

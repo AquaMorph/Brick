@@ -29,6 +29,14 @@ pub fn embedded_jpeg(file: &[u8]) -> Option<&[u8]> {
     jpeg.starts_with(&JPEG_START).then_some(jpeg)
 }
 
+/// Whether a Canon RAW file came without all of its sensor data, as from a
+/// download that was cut off (C7). A CR3 file's data box is its last and
+/// says how long it is; a file of any other kind is only checked for being
+/// empty.
+pub fn is_cut_off(file: &[u8]) -> bool {
+    file.is_empty() || (file.get(4..8) == Some(b"ftyp") && child(file, b"mdat").is_none())
+}
+
 /// One ISO base media box: its type and what it holds.
 struct Atom<'a> {
     kind: [u8; 4],
@@ -433,6 +441,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_file_missing_its_end_is_cut_off() {
+        let file = cr3(JPEG, b"sensor data");
+        assert!(!is_cut_off(&file));
+        // What follows the data is not its own.
+        assert!(!is_cut_off(&[file.as_slice(), b"padding"].concat()));
+        for len in 8..file.len() {
+            assert!(is_cut_off(&file[..len]), "{len} of {} bytes", file.len());
+        }
+        assert!(is_cut_off(b""));
+        assert!(!is_cut_off(&cr2(JPEG)));
     }
 
     /// Canon's camera settings with image stabilization set to `value`, as
