@@ -289,6 +289,25 @@ pub fn scroll_bars(ui: &mut egui::Ui) {
     visuals.widgets.active.bg_fill = p.brick;
 }
 
+/// Scrolls the contents of a side panel down the room left in `ui`, with a
+/// [`scroll_bars`] bar beside them while they do not fit, so it shows there
+/// is more. The contents keep the theme's own widget colors, which the
+/// bar's colors would otherwise replace.
+pub fn scroll_panel<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        let visuals = ui.visuals().clone();
+        scroll_bars(ui);
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                *ui.visuals_mut() = visuals;
+                contents(ui)
+            })
+            .inner
+    })
+    .inner
+}
+
 /// Adds a button for an action that removes or deletes something, labeled
 /// and outlined in the brick accent so it stands apart from other actions and
 /// from the panel behind it. While the

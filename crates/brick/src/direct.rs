@@ -438,128 +438,126 @@ impl DirectTab {
         if dragging {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                let width = ui.available_width();
-                for (scene_index, scene) in project.scenes().iter().enumerate() {
-                    let selected = self.selection == Selection::Scene(scene_index);
-                    let right = if scene.done() {
+        theme::scroll_panel(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let width = ui.available_width();
+            for (scene_index, scene) in project.scenes().iter().enumerate() {
+                let selected = self.selection == Selection::Scene(scene_index);
+                let right = if scene.done() {
+                    let color = if selected {
+                        theme::text()
+                    } else {
+                        theme::brick_hover()
+                    };
+                    RichText::new(t!("direct-badge-done"))
+                        .size(11.0)
+                        .color(color)
+                } else {
+                    dim(t!("count-shots", count = scene.shots().len()))
+                };
+                let label =
+                    RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
+                let cut = cut_off(ui, &label, &right, width);
+                let row = egui::Button::selectable(selected, label)
+                    .right_text(right)
+                    .truncate()
+                    .min_size(Vec2::new(width, 30.0));
+                let response = full_name_on_hover(ui.add(row), cut, scene.name());
+                if response.clicked() {
+                    actions.push(Action::Select(Selection::Scene(scene_index)));
+                }
+                // Dropped on a scene, a shot goes to the end of it.
+                if response.dnd_hover_payload::<ShotId>().is_some() {
+                    ui.painter().rect_stroke(
+                        response.rect,
+                        0.0,
+                        Stroke::new(2.0, theme::brick_hover()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if let Some(shot) = response.dnd_release_payload::<ShotId>() {
+                    actions.push(Action::MoveShotTo {
+                        shot: *shot,
+                        scene: scene_index,
+                        position: usize::MAX,
+                    });
+                }
+
+                for (shot_index, shot) in scene.shots().iter().enumerate() {
+                    let id = ShotId {
+                        scene: scene_index,
+                        shot: shot_index,
+                    };
+                    let selected = self.selection.shot() == Some(id);
+                    let is_active = active.is_some_and(|a| a.shot_id() == id);
+                    let right = if is_active {
                         let color = if selected {
                             theme::text()
                         } else {
                             theme::brick_hover()
                         };
-                        RichText::new(t!("direct-badge-done"))
+                        RichText::new(t!("direct-badge-active"))
                             .size(11.0)
                             .color(color)
                     } else {
-                        dim(t!("count-shots", count = scene.shots().len()))
+                        dim(t!("count-takes", count = shot.takes().len()))
                     };
-                    let label =
-                        RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
+                    let label = RichText::new(format!(
+                        "      {}.{}   {}",
+                        scene_index + 1,
+                        shot_index + 1,
+                        shot.name()
+                    ));
                     let cut = cut_off(ui, &label, &right, width);
                     let row = egui::Button::selectable(selected, label)
                         .right_text(right)
                         .truncate()
-                        .min_size(Vec2::new(width, 30.0));
-                    let response = full_name_on_hover(ui.add(row), cut, scene.name());
+                        .min_size(Vec2::new(width, 28.0))
+                        .sense(Sense::click_and_drag());
+                    let response = full_name_on_hover(ui.add(row), cut, shot.name());
                     if response.clicked() {
-                        actions.push(Action::Select(Selection::Scene(scene_index)));
+                        actions.push(Action::Select(Selection::Shot(id)));
                     }
-                    // Dropped on a scene, a shot goes to the end of it.
+                    response.dnd_set_drag_payload(id);
                     if response.dnd_hover_payload::<ShotId>().is_some() {
-                        ui.painter().rect_stroke(
-                            response.rect,
-                            0.0,
+                        let after = ui
+                            .ctx()
+                            .pointer_hover_pos()
+                            .is_some_and(|pos| pos.y > response.rect.center().y);
+                        let y = if after {
+                            response.rect.bottom()
+                        } else {
+                            response.rect.top()
+                        };
+                        ui.painter().hline(
+                            response.rect.x_range(),
+                            y,
                             Stroke::new(2.0, theme::brick_hover()),
-                            egui::StrokeKind::Inside,
                         );
                     }
                     if let Some(shot) = response.dnd_release_payload::<ShotId>() {
-                        actions.push(Action::MoveShotTo {
-                            shot: *shot,
-                            scene: scene_index,
-                            position: usize::MAX,
-                        });
-                    }
-
-                    for (shot_index, shot) in scene.shots().iter().enumerate() {
-                        let id = ShotId {
-                            scene: scene_index,
-                            shot: shot_index,
-                        };
-                        let selected = self.selection.shot() == Some(id);
-                        let is_active = active.is_some_and(|a| a.shot_id() == id);
-                        let right = if is_active {
-                            let color = if selected {
-                                theme::text()
-                            } else {
-                                theme::brick_hover()
-                            };
-                            RichText::new(t!("direct-badge-active"))
-                                .size(11.0)
-                                .color(color)
-                        } else {
-                            dim(t!("count-takes", count = shot.takes().len()))
-                        };
-                        let label = RichText::new(format!(
-                            "      {}.{}   {}",
-                            scene_index + 1,
-                            shot_index + 1,
-                            shot.name()
-                        ));
-                        let cut = cut_off(ui, &label, &right, width);
-                        let row = egui::Button::selectable(selected, label)
-                            .right_text(right)
-                            .truncate()
-                            .min_size(Vec2::new(width, 28.0))
-                            .sense(Sense::click_and_drag());
-                        let response = full_name_on_hover(ui.add(row), cut, shot.name());
-                        if response.clicked() {
-                            actions.push(Action::Select(Selection::Shot(id)));
+                        let after = ui
+                            .ctx()
+                            .pointer_interact_pos()
+                            .is_some_and(|pos| pos.y > response.rect.center().y);
+                        let mut position = shot_index + usize::from(after);
+                        // The shot leaves its place before it lands.
+                        if shot.scene == scene_index && shot.shot < position {
+                            position -= 1;
                         }
-                        response.dnd_set_drag_payload(id);
-                        if response.dnd_hover_payload::<ShotId>().is_some() {
-                            let after = ui
-                                .ctx()
-                                .pointer_hover_pos()
-                                .is_some_and(|pos| pos.y > response.rect.center().y);
-                            let y = if after {
-                                response.rect.bottom()
-                            } else {
-                                response.rect.top()
-                            };
-                            ui.painter().hline(
-                                response.rect.x_range(),
-                                y,
-                                Stroke::new(2.0, theme::brick_hover()),
-                            );
-                        }
-                        if let Some(shot) = response.dnd_release_payload::<ShotId>() {
-                            let after = ui
-                                .ctx()
-                                .pointer_interact_pos()
-                                .is_some_and(|pos| pos.y > response.rect.center().y);
-                            let mut position = shot_index + usize::from(after);
-                            // The shot leaves its place before it lands.
-                            if shot.scene == scene_index && shot.shot < position {
-                                position -= 1;
-                            }
-                            let unmoved = shot.scene == scene_index && shot.shot == position;
-                            if !unmoved {
-                                actions.push(Action::MoveShotTo {
-                                    shot: *shot,
-                                    scene: scene_index,
-                                    position,
-                                });
-                            }
+                        let unmoved = shot.scene == scene_index && shot.shot == position;
+                        if !unmoved {
+                            actions.push(Action::MoveShotTo {
+                                shot: *shot,
+                                scene: scene_index,
+                                position,
+                            });
                         }
                     }
-                    ui.add_space(6.0);
                 }
-            });
+                ui.add_space(6.0);
+            }
+        });
     }
 
     // Take grid
