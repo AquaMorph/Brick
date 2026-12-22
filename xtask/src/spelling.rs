@@ -1,6 +1,6 @@
 //! Brick is written in American English (B13). `cargo xtask spelling`, the
 //! `pre-commit` hook, and a test read every file git tracks, apart from
-//! translation files (L2) and third party files, and fail on any word spelled
+//! translations into other languages (L2) and third party files, and fail on any word spelled
 //! the British way, in prose, identifiers, and file names alike.
 
 use std::path::Path;
@@ -9,11 +9,13 @@ use std::process::Command;
 /// This file lists the British spellings it looks for, so it is not read.
 const SELF: &str = "xtask/src/spelling.rs";
 
-/// Files that may spell words the British way: translation files, which
-/// follow their own language (L2), and third party files kept as written.
+/// Files that may spell words the British way: translations, which follow
+/// their own language, all but the American English one (L2), and third party files kept as written.
 fn exempt(path: &str) -> bool {
     path == SELF
-        || (path.starts_with("crates/brick-i18n/locales/") && path.ends_with(".ftl"))
+        || (path.starts_with("crates/brick-i18n/locales/")
+            && path.ends_with(".ftl")
+            && !path.ends_with("/en-US.ftl"))
         || path.starts_with("crates/brick/fonts/")
         || path.starts_with("website/static/fonts/")
         || path == "crates/brick/third_party_licenses.tsv"
