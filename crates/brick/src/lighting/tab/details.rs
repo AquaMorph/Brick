@@ -52,21 +52,19 @@ impl LightingTab {
             }));
             return;
         };
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if self.locked.contains(&light.id) {
-                    ui.label(dim(t!("lighting-locked")));
-                    ui.disable();
-                }
-                self.light_details(ui, &light, lighting, server, changes);
-                ui.add_space(18.0);
-                if self.picked.len() > 1 {
-                    self.keys_details(ui, project, lighting, changes);
-                } else {
-                    self.key_details(ui, &light, lighting, changes);
-                }
-            });
+        theme::scroll_panel(ui, |ui| {
+            if self.locked.contains(&light.id) {
+                ui.label(dim(t!("lighting-locked")));
+                ui.disable();
+            }
+            self.light_details(ui, &light, lighting, server, changes);
+            ui.add_space(18.0);
+            if self.picked.len() > 1 {
+                self.keys_details(ui, project, lighting, changes);
+            } else {
+                self.key_details(ui, &light, lighting, changes);
+            }
+        });
     }
 
     /// Live view, so the set can be watched as the lights change (LT8).
@@ -581,14 +579,28 @@ pub(super) fn section_title(text: &str) -> RichText {
 }
 
 /// A small bordered tag, for something a light can do, led by a dot of
-/// `dot`'s colors, its left half the first and its right the second.
+/// `dot`'s colors, its left half the first and its right the second. In a
+/// wrapped row it starts another when it does not fit, never breaking its
+/// text.
 pub(super) fn chip(ui: &mut egui::Ui, text: &str, dot: [Color32; 2]) {
+    let label = egui::WidgetText::from(dim(text).size(11.0)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    // The label, the dot and the gap after it, and the margins and border.
+    let width = label.size().x + CHIP_DOT + 5.0 + 2.0 * 7.0;
+    if ui.layout().main_wrap() && width > ui.available_size_before_wrap().x {
+        ui.end_row();
+    }
     egui::Frame::new()
         .stroke(Stroke::new(1.0, theme::border()))
         .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(CHIP_DOT), Sense::hover());
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(CHIP_DOT, label.size().y), Sense::hover());
             let center = rect.center();
             let radius = CHIP_DOT / 2.0;
             if dot[0] == dot[1] {
@@ -605,7 +617,7 @@ pub(super) fn chip(ui: &mut egui::Ui, text: &str, dot: [Color32; 2]) {
                         .add(Shape::convex_polygon(half, color, Stroke::NONE));
                 }
             }
-            ui.label(dim(text).size(11.0));
+            ui.add(egui::Label::new(label).extend());
         });
 }
 

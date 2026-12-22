@@ -100,14 +100,12 @@ impl AudioTab {
             ui.label(dim(t!("audio-select-hint")));
             return;
         };
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| match selected {
-                Selection::Clip(clip) => self.clip_details(ui, media, clip, fps, changes),
-                Selection::Reference(reference) => {
-                    self.reference_details(ui, media, reference, fps, changes);
-                }
-            });
+        theme::scroll_panel(ui, |ui| match selected {
+            Selection::Clip(clip) => self.clip_details(ui, media, clip, fps, changes),
+            Selection::Reference(reference) => {
+                self.reference_details(ui, media, reference, fps, changes);
+            }
+        });
     }
 
     /// An audio file's details: its name and length, its waveform, where it

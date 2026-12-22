@@ -87,7 +87,8 @@ pub struct Remembered {
 impl Default for Remembered {
     fn default() -> Self {
         Self {
-            details_width: 340,
+            // Room for the presets' labels beside the scroll bar.
+            details_width: 354,
             lane_height: 58,
             follow: true,
             presets_shown: true,

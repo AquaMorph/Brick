@@ -96,32 +96,30 @@ impl MocoTab {
             );
             return;
         };
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if axis.kind == AxisKind::Motor {
-                    if let Some(value) = motor_controls(ui, &axis, rig) {
-                        let frame = self.playhead_frame();
-                        changes.push(Change::Put {
-                            axis: axis.id,
-                            from: None,
-                            key: MocoKey {
-                                frame,
-                                value,
-                                fade: moco.key(axis.id, frame).map_or(Fade::default(), |k| k.fade),
-                            },
-                        });
-                    }
-                    ui.add_space(12.0);
+        theme::scroll_panel(ui, |ui| {
+            if axis.kind == AxisKind::Motor {
+                if let Some(value) = motor_controls(ui, &axis, rig) {
+                    let frame = self.playhead_frame();
+                    changes.push(Change::Put {
+                        axis: axis.id,
+                        from: None,
+                        key: MocoKey {
+                            frame,
+                            value,
+                            fade: moco.key(axis.id, frame).map_or(Fade::default(), |k| k.fade),
+                        },
+                    });
                 }
-                self.axis_details(ui, &axis, cameras, rig, changes);
-                ui.add_space(16.0);
-                let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
-                match selected {
-                    Some(key) => self.key_details(ui, &axis, moco, key, rig, changes),
-                    None => self.playhead_details(ui, &axis, moco, Movers { cameras, rig }),
-                }
-            });
+                ui.add_space(12.0);
+            }
+            self.axis_details(ui, &axis, cameras, rig, changes);
+            ui.add_space(16.0);
+            let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
+            match selected {
+                Some(key) => self.key_details(ui, &axis, moco, key, rig, changes),
+                None => self.playhead_details(ui, &axis, moco, Movers { cameras, rig }),
+            }
+        });
     }
 
     /// Live view, framed in brick red (U6), or the frame the preview took
