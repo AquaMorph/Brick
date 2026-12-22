@@ -25,6 +25,8 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Command | Shortcut |
 |---|---|
 | Capture a frame | {{< kbd "Enter" >}} |
+| Capture 2 to 10 frames | {{< kbd "Alt+2" >}} to {{< kbd "Alt+9" >}}, {{< kbd "Alt+0" >}} for 10 |
+| Capture a number of frames you type | {{< kbd "Alt+Enter" >}}, or hold {{< kbd "Enter" >}} |
 | Play or stop | {{< kbd "Space" >}} |
 | Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
 | First or last frame | {{< kbd "Home" >}} {{< kbd "End" >}} |
@@ -40,6 +42,7 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | X-sheet | {{< kbd "X" >}} |
 | Reference video | {{< kbd "V" >}} |
 | Drawing panel | {{< kbd "D" >}} |
+| Notes | {{< kbd "N" >}} |
 | Mute the audio | {{< kbd "M" >}} |
 | Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
 
@@ -50,8 +53,11 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Play or stop | {{< kbd "Space" >}} |
 | Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
 | First or last frame | {{< kbd "Home" >}} {{< kbd "End" >}} |
-| Remove the selected sound | {{< kbd "Delete" >}} |
+| Remove the selected sound | {{< kbd "Delete" >}}, and on macOS {{< kbd "Backspace" >}} |
 | Move the selected sound a frame | {{< kbd "Alt+Left" >}} {{< kbd "Alt+Right" >}} |
+| Deselect | {{< kbd "Escape" >}} |
+| X-sheet | {{< kbd "X" >}} |
+| Notes | {{< kbd "N" >}} |
 | Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
 
 ## Lighting tab
@@ -64,9 +70,12 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
 | First frame or end of the shot | {{< kbd "Home" >}} {{< kbd "End" >}} |
 | Select every key | {{< kbd "Ctrl+A" >}} |
-| Remove the selected keys | {{< kbd "Delete" >}} |
+| Remove the selected keys | {{< kbd "Delete" >}}, and on macOS {{< kbd "Backspace" >}} |
 | Move the selected keys a frame | {{< kbd "Alt+Left" >}} {{< kbd "Alt+Right" >}} |
 | Copy, cut, paste keys | {{< kbd "Ctrl+C" >}} {{< kbd "Ctrl+X" >}} {{< kbd "Ctrl+V" >}} |
+| Deselect | {{< kbd "Escape" >}} |
+| X-sheet | {{< kbd "X" >}} |
+| Notes | {{< kbd "N" >}} |
 | Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
 
 ## MOCO tab
@@ -78,8 +87,10 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
 | Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
 | First frame or end of the shot | {{< kbd "Home" >}} {{< kbd "End" >}} |
-| Remove the selected key | {{< kbd "Delete" >}} |
+| Remove the selected key | {{< kbd "Delete" >}}, and on macOS {{< kbd "Backspace" >}} |
 | Deselect the key | {{< kbd "Escape" >}} |
+| X-sheet | {{< kbd "X" >}} |
+| Notes | {{< kbd "N" >}} |
 | Undo or redo | {{< kbd "Ctrl+Z" >}} {{< kbd "Ctrl+Shift+Z" >}} |
 
 ## Cinematography tab
@@ -87,6 +98,7 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Command | Shortcut |
 |---|---|
 | Capture a test shot | {{< kbd "Enter" >}} |
+| Notes | {{< kbd "N" >}} |
 
 ## Export tab
 
