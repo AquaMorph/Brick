@@ -541,7 +541,7 @@ impl MocoTab {
             }
         }
         // The controller's positions and connection show as they change.
-        if rig.frame().is_some() && !rig.settled(cameras)
+        if rig.frame().is_some() && !rig.settled()
             || rig.controllers().all().any(|c| {
                 let s = c.snapshot();
                 s.link != brick_moco::Link::Connected

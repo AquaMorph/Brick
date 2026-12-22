@@ -34,7 +34,7 @@ impl MocoTab {
     ) {
         self.monitor(ui, cameras);
         ui.add_space(6.0);
-        self.rig_status(ui, cameras, rig);
+        self.rig_status(ui, rig);
         if !self
             .preview
             .as_ref()
@@ -198,11 +198,11 @@ impl MocoTab {
     }
 
     /// Where the rig is, or how far a preview has got (MC5, MC6).
-    fn rig_status(&self, ui: &mut egui::Ui, cameras: &Cameras, rig: &Rig) {
+    fn rig_status(&self, ui: &mut egui::Ui, rig: &Rig) {
         let text = match &self.preview {
             Some(preview) if preview.taking() => {
                 let (taken, of) = preview.progress();
-                let waiting = match rig.status(cameras) {
+                let waiting = match rig.status() {
                     Status::Moving { left, .. } => {
                         t!(
                             "moco-preview-moving",
@@ -219,7 +219,7 @@ impl MocoTab {
                     waiting = waiting
                 )
             }
-            _ => match (rig.status(cameras), rig.frame()) {
+            _ => match (rig.status(), rig.frame()) {
                 (Status::Moving { left, .. }, Some(frame)) => t!(
                     "moco-rig-moving",
                     frame = frame,

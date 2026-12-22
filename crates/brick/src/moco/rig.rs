@@ -66,7 +66,7 @@ pub fn focus_choices(cameras: &Cameras) -> Option<&[String]> {
 struct Target {
     /// The setting sent, as the camera names it.
     label: String,
-    /// When it was sent, or `None` when the axis was there already.
+    /// When the camera took it, or `None` when the axis was there already.
     sent: Option<Instant>,
     /// The camera's request, until it answers.
     request: Option<u64>,
@@ -216,8 +216,30 @@ impl Rig {
     /// Lets moves that failed be sent again, as when the user asks for one
     /// (MC9).
     pub fn retry(&mut self) {
-        self.motors
-            .retain(|_, motors| !matches!(motors.sent, Sent::Failed(_)));
+        let failed: Vec<String> = self
+            .motors
+            .iter()
+            .filter(|(name, motors)| match motors.sent {
+                Sent::Failed(_) => true,
+                Sent::Move(_) => self.why_blocked(name, motors).is_some(),
+                Sent::There | Sent::Unreachable => false,
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in failed {
+            self.motors.remove(&name);
+        }
+    }
+
+    /// Notes what the camera has answered since the last frame: an axis has
+    /// its time to settle from then on (MC5).
+    pub fn follow(&mut self, cameras: &Cameras) {
+        for target in self.targets.values_mut() {
+            if target.request.is_some_and(|r| !cameras.is_set_pending(r)) {
+                target.request = None;
+                target.sent = Some(Instant::now());
+            }
+        }
     }
 
     /// Why the rig cannot get where it was last sent, if it cannot: a
@@ -236,11 +258,14 @@ impl Rig {
                 Err(why) => why,
             }),
             Sent::Failed(why) => Some(why.clone()),
-            Sent::Move(id) => match self.controller(name).ok()?.move_state(*id)? {
-                MoveState::Failed(why) => Some(why),
-                _ => None,
+            // One found again since knows nothing of the move, so the rig is
+            // not known to be there.
+            Sent::Move(id) => match self.controller(name).map(|c| c.move_state(*id)) {
+                Err(why) | Ok(Some(MoveState::Failed(why))) => Some(why),
+                Ok(None) => Some(t!("moco-error-stopped")),
+                Ok(Some(_)) => None,
             },
-            Sent::There => None,
+            Sent::There => self.controller(name).err(),
         }
     }
 
@@ -384,16 +409,13 @@ impl Rig {
     /// Whether every axis sent is in position: the camera or the
     /// controller got it there, and the axis has had its time to settle
     /// (MC5).
-    pub fn settled(&self, cameras: &Cameras) -> bool {
-        !matches!(
-            self.status(cameras),
-            Status::Moving { .. } | Status::Blocked
-        )
+    pub fn settled(&self) -> bool {
+        !matches!(self.status(), Status::Moving { .. } | Status::Blocked)
     }
 
     /// Where the rig is: idle, moving for about how long yet, or in
     /// position.
-    pub fn status(&self, cameras: &Cameras) -> Status {
+    pub fn status(&self) -> Status {
         if self.frame.is_none() {
             return Status::Idle;
         }
@@ -401,11 +423,9 @@ impl Rig {
         let mut total = Duration::ZERO;
         let mut moving = false;
         for target in self.targets.values() {
-            let answered = target
-                .request
-                .is_none_or(|request| !cameras.is_set_pending(request));
             let since = target.sent.map_or(target.settle, |sent| sent.elapsed());
-            if !answered {
+            // Its time to settle starts once the camera answers (MC5).
+            if target.request.is_some() {
                 moving = true;
                 left = left.max(target.settle);
                 total = total.max(target.settle);
@@ -422,6 +442,9 @@ impl Rig {
             if let Sent::Move(id) = motors.sent {
                 let state = self.controller(name).ok().and_then(|c| c.move_state(id));
                 let now = Instant::now();
+                // Under way until it says it arrived, however long that was
+                // to take.
+                moving |= matches!(state, Some(MoveState::Waiting | MoveState::Running { .. }));
                 let (motor_left, motor_total) = match state {
                     // Not under way yet: about its time to settle.
                     Some(MoveState::Waiting) => (motors.settle, motors.settle),
@@ -486,11 +509,9 @@ mod tests {
 
     #[test]
     fn a_rig_sent_nowhere_is_idle() {
-        let ctx = eframe::egui::Context::default();
-        let cameras = Cameras::with_backends(&ctx, None, Vec::new());
         let rig = Rig::default();
-        assert_eq!(rig.status(&cameras), Status::Idle);
-        assert!(rig.settled(&cameras));
+        assert_eq!(rig.status(), Status::Idle);
+        assert!(rig.settled());
     }
 
     /// The name the simulated controller is given.
@@ -519,13 +540,13 @@ mod tests {
         moco
     }
 
-    fn wait(rig: &Rig, cameras: &Cameras, what: &str, done: impl Fn(&Rig) -> bool) {
+    fn wait(rig: &Rig, what: &str, done: impl Fn(&Rig) -> bool) {
         let started = Instant::now();
         while !done(rig) {
             assert!(
                 started.elapsed() < Duration::from_secs(10),
                 "waited for {what}: {:?}",
-                rig.status(cameras)
+                rig.status()
             );
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -539,7 +560,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
         let mut rig = Rig::with_controller(controller);
-        wait(&rig, &cameras, "the controller", |r| {
+        wait(&rig, "the controller", |r| {
             r.controllers().all().all(Controller::connected)
         });
         // Unnamed, its motors cannot be told from another's.
@@ -551,7 +572,7 @@ mod tests {
             .on_port_mut(&port)
             .unwrap()
             .setup(vec![format!("config name={SIMULATOR}")]);
-        wait(&rig, &cameras, "the name", |r| {
+        wait(&rig, "the name", |r| {
             r.controller(SIMULATOR).is_ok()
                 && r.controllers().on_port(&port).unwrap().setup_state(setup)
                     == Some(brick_moco::SetupState::Done)
@@ -561,12 +582,12 @@ mod tests {
         assert!(rig.reachable(&axes[0], &cameras));
         let moco = keyed(1, &[(1, 0.0), (11, 1000.0)]);
         rig.move_to(&mut cameras, &axes, &moco, 6);
-        assert!(matches!(rig.status(&cameras), Status::Moving { .. }));
-        wait(&rig, &cameras, "the rig to settle", |r| r.settled(&cameras));
+        assert!(matches!(rig.status(), Status::Moving { .. }));
+        wait(&rig, "the rig to settle", Rig::settled);
         assert_eq!(rig.current(&axes[0], &cameras), Some(500.0));
         // Sent there again, it is there already: nothing moves.
         rig.move_to(&mut cameras, &axes, &moco, 6);
-        assert_eq!(rig.status(&cameras), Status::InPosition);
+        assert_eq!(rig.status(), Status::InPosition);
         // Past its limit, the controller refuses it, and the rig says so
         // rather than wait.
         let far = keyed(1, &[(1, 15_000_000.0)]);
@@ -580,9 +601,9 @@ mod tests {
             .unwrap()
             .set_positions(BTreeMap::from([(2, 0)]));
         rig.move_to(&mut cameras, &axes, &far, 1);
-        wait(&rig, &cameras, "the refusal", |r| r.blocked().is_some());
-        assert_eq!(rig.status(&cameras), Status::Blocked);
-        assert!(!rig.settled(&cameras));
+        wait(&rig, "the refusal", |r| r.blocked().is_some());
+        assert_eq!(rig.status(), Status::Blocked);
+        assert!(!rig.settled());
     }
 
     #[test]
@@ -597,7 +618,7 @@ mod tests {
         let cameras = Cameras::with_backends(&ctx, None, Vec::new());
         let mut rig = Rig::with_controller(first);
         rig.controllers_mut().adopt(second);
-        wait(&rig, &cameras, "the controllers", |r| {
+        wait(&rig, "the controllers", |r| {
             r.controllers().all().filter(|c| c.connected()).count() == 2
         });
         let ids: Vec<u64> = rig
@@ -605,7 +626,7 @@ mod tests {
             .all_mut()
             .map(|c| c.setup(vec![format!("config name={SIMULATOR}")]))
             .collect();
-        wait(&rig, &cameras, "the names", |r| {
+        wait(&rig, "the names", |r| {
             r.controllers().count_named(SIMULATOR) == 2
         });
         assert_eq!(ids.len(), 2);
@@ -623,10 +644,113 @@ mod tests {
         let axes = [motor(1, 1)];
         assert!(!rig.reachable(&axes[0], &cameras));
         rig.move_to(&mut cameras, &axes, &keyed(1, &[(1, 10.0)]), 1);
-        assert_eq!(rig.status(&cameras), Status::Blocked);
+        assert_eq!(rig.status(), Status::Blocked);
         assert!(rig.blocked().is_some());
         // Without keys, the motor is left where it is.
         rig.move_to(&mut cameras, &axes, &ShotMoco::default(), 1);
-        assert_eq!(rig.status(&cameras), Status::InPosition);
+        assert_eq!(rig.status(), Status::InPosition);
+    }
+
+    /// The simulated controller, named.
+    fn named() -> Option<Rig> {
+        let mut rig = Rig::with_controller(brick_moco::simulator::controller()?);
+        wait(&rig, "the controller", |r| {
+            r.controllers().all().all(Controller::connected)
+        });
+        let controller = rig.controllers_mut().all_mut().next()?;
+        controller.setup(vec![format!("config name={SIMULATOR}")]);
+        wait(&rig, "the name", |r| r.controller(SIMULATOR).is_ok());
+        Some(rig)
+    }
+
+    /// MC5: an axis with no time to settle is still not in position before
+    /// its motor says it arrived, however short the move was to be.
+    #[test]
+    fn a_motor_without_settle_time_is_waited_for() {
+        let Some(mut rig) = named() else {
+            return;
+        };
+        let ctx = eframe::egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let axes = [Axis {
+            settle: 0.0,
+            ..motor(1, 2)
+        }];
+        rig.move_to(&mut cameras, &axes, &keyed(1, &[(1, 1200.0)]), 1);
+        assert!(matches!(rig.status(), Status::Moving { .. }));
+        wait(&rig, "the rig to settle", Rig::settled);
+        assert_eq!(rig.current(&axes[0], &cameras), Some(1200.0));
+    }
+
+    /// MC9: a rig whose controller is gone is not in position, wherever it
+    /// was, and says why.
+    #[test]
+    fn a_rig_whose_controller_is_gone_is_not_in_position() {
+        let Some(mut rig) = named() else {
+            return;
+        };
+        let ctx = eframe::egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let axes = [motor(1, 2)];
+        // There already, so nothing is sent.
+        let moco = keyed(1, &[(1, 0.0), (2, 200.0)]);
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        assert_eq!(rig.status(), Status::InPosition);
+        rig.controllers_mut().close(Duration::from_secs(5));
+        let missing = t!("moco-error-controller-missing", name = SIMULATOR);
+        assert_eq!(rig.status(), Status::Blocked);
+        assert_eq!(rig.blocked(), Some(missing.clone()));
+
+        // As after a move that arrived.
+        let Some(mut rig) = named() else {
+            return;
+        };
+        rig.move_to(&mut cameras, &axes, &moco, 2);
+        wait(&rig, "the rig to settle", Rig::settled);
+        rig.controllers_mut().close(Duration::from_secs(5));
+        assert_eq!(rig.blocked(), Some(missing));
+
+        // One found again under its name knows nothing of that move.
+        let Some(again) = named() else {
+            return;
+        };
+        rig.controllers = again.controllers;
+        assert_eq!(rig.status(), Status::Blocked);
+        // Asked for again, it goes.
+        rig.retry();
+        rig.move_to(&mut cameras, &axes, &moco, 2);
+        assert!(matches!(rig.status(), Status::Moving { .. }));
+        wait(&rig, "the rig to settle", Rig::settled);
+        assert_eq!(rig.current(&axes[0], &cameras), Some(200.0));
+    }
+
+    /// MC9: a refused move is sent again the first time the user asks, even
+    /// when nothing looked at the rig since it was refused.
+    #[test]
+    fn a_refused_move_is_sent_again_once_asked_for() {
+        let Some(mut rig) = named() else {
+            return;
+        };
+        let ctx = eframe::egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let axes = [motor(1, 2)];
+        let moco = keyed(1, &[(1, 800.0)]);
+        let port = rig.controllers().all().next().unwrap().port().to_owned();
+        let limit = |rig: &mut Rig, max: i32| {
+            let controller = rig.controllers_mut().on_port_mut(&port).unwrap();
+            let id = controller.setup(vec![format!("config 2 max={max}")]);
+            wait(rig, "the limit", |r| {
+                r.controllers().on_port(&port).unwrap().setup_state(id)
+                    == Some(brick_moco::SetupState::Done)
+            });
+        };
+        limit(&mut rig, 400);
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the refusal", |r| r.blocked().is_some());
+        limit(&mut rig, 1000);
+        rig.retry();
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the rig to settle", Rig::settled);
+        assert_eq!(rig.current(&axes[0], &cameras), Some(800.0));
     }
 }

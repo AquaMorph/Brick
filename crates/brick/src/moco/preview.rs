@@ -93,7 +93,7 @@ impl Preview {
         }
         let frame = u32::try_from(at + 1).unwrap_or(u32::MAX);
         rig.move_to(cameras, &self.axes, &self.moco, frame);
-        if !rig.settled(cameras) {
+        if !rig.settled() {
             self.settled_at = None;
             return true;
         }
