@@ -12,7 +12,7 @@
 
 - **W6** — The seventh tab is Export, which writes frames out of the project (EX1-EX13).
 
-- **W7** — Exactly one take is active at a time. The Cinematography window and captured test frames is tied to the active shot. Animation tabs always operate on the active take. The active scene and take is shown in the status bar on every tab.
+- **W7** — At most one take is active at a time. The Cinematography window and captured test frames is tied to the active shot. Animation tabs always operate on the active take. The active scene and take is shown in the status bar on every tab.
 
 - **W8** — The second tab is Audio, between Direct and Lighting, which is for adding the audio a shot is animated to and its reference video, placing them on a timeline, and hearing them (AU1-AU17).
 
