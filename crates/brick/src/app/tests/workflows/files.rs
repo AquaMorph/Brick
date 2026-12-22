@@ -275,3 +275,23 @@ fn a_camera_warning_does_not_cancel_save_as() {
     t.until("copy with warning", |app| app.copy.is_none());
     assert_eq!(t.project().root(), dest);
 }
+
+/// F20: a dialog about one project never stays to change the next.
+#[test]
+fn dialogs_about_a_project_close_with_it() {
+    let mut t = TestApp::new();
+    let first = t.project().root().to_owned();
+    let other = t.dir.path().join("Other");
+    drop(Project::create(&other, "Other", project::FrameRate::default()).unwrap());
+    for (action, next) in [
+        (FileAction::ProjectSettings, &other),
+        (FileAction::SaveAs, &first),
+    ] {
+        t.file(action);
+        assert!(t.app.dialog.is_some() || t.app.project_settings.is_some());
+        t.file(FileAction::OpenRecent(next.clone()));
+        assert_eq!(t.project().root(), next);
+        assert!(t.app.dialog.is_none() && t.app.project_settings.is_none());
+        t.ok();
+    }
+}
