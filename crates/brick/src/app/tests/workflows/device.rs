@@ -4,15 +4,15 @@ use super::*;
 use camera::{CameraInfo, Error, Frame};
 use std::sync::Mutex;
 
-type Reply = camera::Result<Vec<u8>>;
+pub(super) type Reply = camera::Result<Vec<u8>>;
 
 #[derive(Default, Clone)]
-struct Port {
+pub(super) struct Port {
     next: Arc<Mutex<Option<mpsc::Receiver<Reply>>>>,
 }
 
 impl Port {
-    fn hold(&self) -> mpsc::Sender<Reply> {
+    pub(super) fn hold(&self) -> mpsc::Sender<Reply> {
         let (send, reply) = mpsc::channel();
         *self.next.lock().unwrap() = Some(reply);
         send
@@ -94,7 +94,7 @@ impl Camera for Device {
     }
 }
 
-fn connected() -> (TestApp, Port) {
+pub(super) fn connected() -> (TestApp, Port) {
     let port = Port::default();
     let t = TestApp::with_camera("First", Box::new(port.clone()));
     (t, port)

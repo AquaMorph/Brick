@@ -951,10 +951,11 @@ impl BrickApp {
             let events = self.cameras.finish_capture(CAPTURE_TIMEOUT);
             self.camera_events(events);
         }
-        if self.pending.capture.take().is_some() {
+        // One still waiting for the lights or the rig is not taken either.
+        let held = self.held_capture.take().is_some();
+        if self.pending.capture.take().is_some() || held {
             self.errors.push(t!("error-capture-unfinished"));
         }
-        self.held_capture = None;
         if let Some(project) = &mut self.project {
             project.finish_saving();
         }

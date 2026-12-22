@@ -295,3 +295,48 @@ fn dialogs_about_a_project_close_with_it() {
         t.ok();
     }
 }
+
+/// F9: a capture still waiting for the rig cannot be taken once the project
+/// closes, and the user is told rather than left to miss a frame.
+#[test]
+fn closing_says_a_waiting_capture_was_not_taken() {
+    let mut t = TestApp::new();
+    let shot = t.app.active_shot_key().unwrap();
+    t.app.held_capture = Some(capture::HeldCapture {
+        shot,
+        take: t.take.take,
+        at: 0,
+        replace: None,
+        since: Instant::now(),
+    });
+    t.file(FileAction::Close);
+    assert!(t.app.project.is_none());
+    assert_eq!(t.app.errors, [t!("error-capture-unfinished")]);
+}
+
+/// F9: quitting writes what closing the project does: a frame the camera is
+/// taking, and notes being written.
+#[test]
+fn quitting_saves_a_running_capture_and_open_notes() {
+    let (mut t, port) = device::connected();
+    let root = t.project().root().to_owned();
+    let camera = port.hold();
+    t.press(Key::Enter);
+    assert!(t.app.cameras.is_capturing());
+    t.tab(Tab::Direct);
+    t.row("1.1   Wide");
+    t.type_in(
+        egui::accesskit::Role::MultilineTextInput,
+        "Hold for four frames".into(),
+    );
+    camera.send(Ok(gray_jpeg(48, 32))).unwrap();
+    eframe::App::on_exit(&mut t.app);
+    t.ok();
+    t.app.project = None;
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.take(t.take).unwrap().frames(), [1]);
+    assert_eq!(
+        project.shot(t.take.shot_id()).unwrap().notes(),
+        "Hold for four frames"
+    );
+}
