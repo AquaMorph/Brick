@@ -561,7 +561,7 @@ fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
 /// was asked for with it.
 #[test]
 fn a_silent_controller_is_taken_as_lost() {
-    let (mut controller, _) = board(|line| match line.split(' ').nth(1) {
+    let (mut controller, sent) = board(|line| match line.split(' ').nth(1) {
         Some("move") => vec!["never".into()],
         _ => vec![],
     });
@@ -569,4 +569,6 @@ fn a_silent_controller_is_taken_as_lost() {
     assert!(matches!(ended(&controller, id), MoveState::Failed(_)));
     assert!(!controller.connected());
     assert_eq!(controller.errors()[0], t!("moco-error-no-reply"));
+    // It may be moving all the same, so it was told to stop.
+    assert_eq!(asked(&sent, "stop"), 1);
 }
