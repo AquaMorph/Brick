@@ -429,7 +429,7 @@ fn remove_emptied(dest: &Path) {
 mod tests {
     use super::*;
     use crate::{FrameRate, Project};
-    use brick_camera::{Capture, Original};
+    use brick_camera::{CameraSettings, Capture, Original};
 
     fn capture(byte: u8) -> Capture {
         Capture {
@@ -823,5 +823,112 @@ mod tests {
             back_up(s.project.root(), &s.folder, &mut verified, &mut || true).unwrap();
             assert_eq!(verified.0.len(), 1);
         }
+    }
+
+    /// P22: checked against a list made without the code backups use, so a
+    /// file it wrongly leaves out is missed.
+    #[test]
+    fn a_backup_holds_every_file_but_what_can_be_made_again() {
+        let mut s = setup();
+        let shot = crate::ShotId { scene: 0, shot: 0 };
+        let staged = s.dir.path().join("staged");
+        for (name, video) in [("line.wav", false), ("walk.mp4", true)] {
+            fs::write(&staged, name).unwrap();
+            if video {
+                s.project.set_reference(shot, &staged, name).unwrap();
+            } else {
+                s.project.add_audio_clip(shot, &staged, name, 1).unwrap();
+            }
+        }
+        let drawings = crate::Drawings {
+            hidden: true,
+            items: Vec::new(),
+        };
+        s.project.set_drawings(shot, drawings).unwrap();
+        s.project
+            .add_test_shot(shot, capture(9), CameraSettings::default())
+            .unwrap();
+        s.project.finish_saving();
+        let root = s.project.root().to_owned();
+        fs::write(root.join("0001_SCENE/scene.conf.damaged"), "kept").unwrap();
+        // What a person put in the project is theirs to keep.
+        fs::write(root.join("0001_SCENE/notes.txt"), "mine").unwrap();
+        let left_out = [
+            ".trash/1/x",
+            ".cache/x",
+            ".trash.discard-1/x",
+            "._a",
+            ".DS_Store",
+            "0001_SCENE/.DS_Store",
+            "0001_SCENE/shot.conf.tmp",
+        ];
+        for path in left_out {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "again").unwrap();
+        }
+        let (dest, _) = s.run();
+
+        let mut found = Vec::new();
+        let mut dirs = vec![dest.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    let relative = path.strip_prefix(&dest).unwrap().to_owned();
+                    if relative != Path::new(MARKER) {
+                        assert_eq!(
+                            fs::read(&path).unwrap(),
+                            fs::read(root.join(&relative)).unwrap(),
+                            "{}",
+                            relative.display()
+                        );
+                    }
+                    found.push(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        found.sort();
+        let take = |files: &mut Vec<String>, shot: &str| {
+            for frame in ["000001", "000002"] {
+                files.extend([
+                    format!("{shot}/0001_TAKE/frames/full_res/{frame}.cr3"),
+                    format!("{shot}/0001_TAKE/frames/preview/high_res/{frame}.jpg"),
+                    format!("{shot}/0001_TAKE/frames/preview/low_res/{frame}.jpg"),
+                ]);
+            }
+        };
+        let mut expected = Vec::new();
+        take(&mut expected, "0001_SCENE/0001_SHOT");
+        take(&mut expected, "0002_SCENE/0001_SHOT");
+        for conf in [
+            "project.conf",
+            "0001_SCENE/scene.conf",
+            "0001_SCENE/0001_SHOT/shot.conf",
+            "0001_SCENE/0001_SHOT/drawings.conf",
+            "0001_SCENE/0001_SHOT/0001_TAKE/take.conf",
+            "0002_SCENE/scene.conf",
+            "0002_SCENE/0001_SHOT/shot.conf",
+            "0002_SCENE/0001_SHOT/0001_TAKE/take.conf",
+        ] {
+            expected.extend([conf.to_owned(), format!("{conf}.bak")]);
+        }
+        expected.extend(
+            [
+                MARKER,
+                "0001_SCENE/notes.txt",
+                "0001_SCENE/scene.conf.damaged",
+                "0001_SCENE/0001_SHOT/audio/line.wav",
+                "0001_SCENE/0001_SHOT/reference/walk.mp4",
+                "0001_SCENE/0001_SHOT/tests/000001.conf",
+                "0001_SCENE/0001_SHOT/tests/000001.jpg",
+                "0001_SCENE/0001_SHOT/tests/full_res/000001.cr3",
+            ]
+            .map(str::to_owned),
+        );
+        expected.sort();
+        assert_eq!(found, expected);
     }
 }

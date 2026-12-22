@@ -2916,3 +2916,159 @@ fn folders_without_footage_are_not_levels() {
     assert_eq!(project.scenes()[0].shots().len(), 1);
     assert!(root.join("0002_REFERENCES/pictures/000001.jpg").is_file());
 }
+
+/// P7, R13: a take lists a capture only once all its images are on disk, so
+/// one that fails is not in its file even for a moment.
+#[test]
+fn a_failed_capture_is_never_listed_on_disk() {
+    for in_the_way in [
+        "frames/full_res/000002.cr3",
+        "frames/preview/high_res/000002.jpg",
+        "frames/preview/low_res/000002.jpg",
+    ] {
+        let (_dir, mut project, take) = new_take();
+        project
+            .add_frame_now(take, 0, &capture(1), Some(&[1]))
+            .unwrap();
+        let folder = project.root().join("0001_SCENE/0001_SHOT/0001_TAKE");
+        let blocker = folder.join(in_the_way);
+        assert!(blocker.parent().unwrap().is_dir(), "{in_the_way}");
+        fs::write(&blocker, [0]).unwrap();
+        project
+            .add_frame(take, 1, capture(2), Some(vec![2]))
+            .unwrap();
+        let saved = saved(&mut project);
+        assert!(
+            matches!(saved.as_slice(), [Saved::FrameFailed(_)]),
+            "{in_the_way}: {saved:?}"
+        );
+        let root = project.root().to_owned();
+        drop(project);
+        let conf: TakeConf = disk::read_config(&folder.join(TAKE_CONF)).unwrap();
+        assert_eq!(conf.frames, [1], "{in_the_way}");
+
+        // What was in the way is left as it was, and the next capture goes
+        // past it (P5).
+        let mut project = Project::open(&root).unwrap();
+        assert_eq!(frames(&project, take), [1]);
+        let next = project.add_frame_now(take, 1, &capture(3), None).unwrap();
+        assert_eq!(next, 3, "{in_the_way}");
+        assert_eq!(fs::read(&blocker).unwrap(), [0]);
+    }
+}
+
+/// P5, P12: numbers given to what is now in the trash are not given out
+/// again, also by a project opened since.
+#[test]
+fn numbers_in_the_trash_are_not_reused_after_reopening() {
+    let (_dir, mut project, take) = new_take();
+    for byte in 1..=3 {
+        project
+            .add_frame_now(take, 9, &capture(byte), None)
+            .unwrap();
+    }
+    project.set_frames(take, vec![1, 2]).unwrap();
+    let second = project.add_take(take.shot_id()).unwrap();
+    assert_eq!(second.take, 2);
+    project.remove_take(second).unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+
+    let mut project = Project::open(&root).unwrap();
+    let frame = project.add_frame_now(take, 9, &capture(4), None).unwrap();
+    assert_eq!(frame, 4);
+    assert_eq!(project.add_take(take.shot_id()).unwrap().take, 3);
+}
+
+/// P21: a config file that cannot be read just now, as on a drive that is
+/// failing, is not a damaged one. Putting an older copy in its place would
+/// lose what it holds.
+#[test]
+fn a_config_file_out_of_reach_is_an_error_and_left_alone() {
+    let (_dir, root, take) = project_with_every_config();
+    let copies = || every_config().map(|path| fs::read(with_suffix(&root.join(path), ".bak")).ok());
+    for path in every_config() {
+        let path = root.join(path);
+        let copy = with_suffix(&path, ".bak");
+        assert!(copy.is_file(), "{}", path.display());
+        let before = copies();
+        // A folder by its name cannot be read, whoever runs the test.
+        let aside = with_suffix(&path, ".aside");
+        fs::rename(&path, &aside).unwrap();
+        fs::create_dir(&path).unwrap();
+        let opened = Project::open(&root);
+        assert!(
+            matches!(opened, Err(Error::Io { .. })),
+            "{}: {:?}",
+            path.display(),
+            opened.err()
+        );
+        assert!(!with_suffix(&path, ".damaged").exists());
+        assert_eq!(copies(), before);
+        fs::remove_dir(&path).unwrap();
+        fs::rename(&aside, &path).unwrap();
+    }
+    let mut project = Project::open(&root).unwrap();
+    assert_eq!(project.recovery_errors().count(), 0);
+    assert_eq!(frames(&project, take), [1, 1, 3, 2]);
+}
+
+/// F7: a copy that fails after its files were copied leaves nothing beside
+/// the project, and the project as it was.
+#[test]
+fn a_copy_that_fails_part_way_leaves_nothing() {
+    let (dir, mut project, take) = new_take();
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
+    let conf = project.root().join(PROJECT_CONF);
+    fs::write(&conf, "[").unwrap();
+    let dest = dir.path().join("Copy");
+    assert!(copy_project(project.root(), &dest, "Copy").is_err());
+    assert_eq!(dirs(dir.path()), ["Film"]);
+    assert_eq!(fs::read(&conf).unwrap(), b"[");
+    assert_eq!(
+        fs::read(project.full_path(take, 1).unwrap()).unwrap(),
+        capture(1).full.data
+    );
+}
+
+/// The name of the shot the active take is in, as W7 and DT9 keep it.
+fn active_shot(project: &Project) -> String {
+    let active = project.active().unwrap();
+    let scene = project.scene(active.scene).unwrap().name();
+    let shot = project.shot(active.shot_id()).unwrap().name();
+    format!("{scene}/{shot} {}", active.take)
+}
+
+/// DT9, W7: captures go to the active take, so it stays the same one when
+/// a shot or a scene comes in ahead of it.
+#[test]
+fn what_comes_in_ahead_of_the_active_take_leaves_it_active() {
+    let (_dir, mut project) = filmed();
+    let second = 1;
+    let active = ShotId {
+        scene: second,
+        shot: 1,
+    }
+    .take(1);
+    project.set_active(Some(active)).unwrap();
+    let still = |project: &Project, what: &str| {
+        assert_eq!(active_shot(project), "S2/B 1", "after {what}");
+    };
+    project
+        .move_shot_to(ShotId { scene: 0, shot: 0 }, second, 0)
+        .unwrap();
+    assert_eq!(outline(&project), ["S1/B", "S2/A", "S2/A", "S2/B"]);
+    still(&project, "a shot moved in ahead");
+    project
+        .move_shot_to(ShotId { scene: 0, shot: 0 }, second, usize::MAX)
+        .unwrap();
+    still(&project, "a shot moved in after");
+    project.remove_scene(0).unwrap();
+    still(&project, "a scene ahead was removed");
+    let removed = project.removed();
+    project.restore(&removed[0]).unwrap();
+    still(&project, "a scene ahead was put back");
+    let root = project.root().to_owned();
+    drop(project);
+    still(&Project::open(&root).unwrap(), "reopening");
+}
