@@ -843,6 +843,11 @@ fn orientation_is_kept_by_shots_and_their_images() {
         mirrored: true,
     };
     project.set_shot_orientation(shot, both).unwrap();
+    // One that cannot be saved is not taken either (R13).
+    let blocker = block_writes(&project.root().join("0001_SCENE/0001_SHOT").join(SHOT_CONF));
+    assert!(project.set_shot_orientation(shot, upside_down).is_err());
+    assert_eq!(project.shot(shot).unwrap().orientation(), Some(both));
+    fs::remove_dir(blocker).unwrap();
     for (byte, orientation) in [(1, Orientation::default()), (2, upside_down), (3, both)] {
         let mut capture = capture(byte);
         capture.orientation = orientation;
