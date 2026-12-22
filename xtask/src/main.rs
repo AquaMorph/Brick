@@ -14,6 +14,7 @@ mod cross;
 mod edsdk;
 mod firmware;
 mod fuzz;
+mod labels;
 mod licenses;
 mod media;
 mod package;
@@ -77,6 +78,8 @@ tasks:
                        commit messages (B11), the spelling of what is
                        committed (B13), and where images go (B40) are
                        checked.
+  labels               Fail on a button or menu item that does something and
+                       is not named in title case (B44, U14).
   licenses [--check]   List dependency licenses and write the list of bundled
                        components shown in About Brick (F16). With --check,
                        fail if any dependency can only be used under GPL, LGPL,
@@ -150,6 +153,7 @@ fn main() -> ExitCode {
         ["firmware"] => firmware::run(),
         ["fuzz", args @ ..] => fuzz::run(args),
         ["hooks"] => commit_msg::install(),
+        ["labels"] => labels::run(),
         ["licenses"] => licenses::run(false),
         ["licenses", "--check"] => licenses::run(true),
         ["media"] => media::run(false),
