@@ -98,6 +98,14 @@ fn pull(t: &mut TestApp, settle: f32) -> u32 {
     axis
 }
 
+/// Gives the focus axis `seconds` to settle, so a test says when a capture
+/// waiting for it goes on.
+fn settle(t: &mut TestApp, axis: u32, seconds: f32) {
+    let mut axis = t.project().axis(axis).unwrap().clone();
+    axis.settle = seconds;
+    t.edit().set_axis(axis).unwrap();
+}
+
 fn focus(t: &TestApp) -> Option<&str> {
     t.app.cameras.settings().get(Setting::Focus)
 }
@@ -338,14 +346,16 @@ fn the_rig_settles_from_when_the_camera_answers() {
 #[test]
 fn a_frame_replaced_while_another_waits_is_taken_after_it() {
     let (mut t, _) = connected();
-    pull(&mut t, 0.3);
+    let axis = pull(&mut t, 0.0);
     t.capture();
+    settle(&mut t, axis, 30.0);
     t.press(Key::Enter);
     assert!(t.app.held_capture.is_some());
     t.press(Key::ArrowLeft);
     t.press(Key::R);
     t.press(Key::Enter);
     assert!(t.app.held_capture.is_some());
+    settle(&mut t, axis, 0.0);
     let frames = |a: &BrickApp| {
         let project = a.project.as_ref().unwrap();
         let take = project.take(project.active().unwrap()).unwrap();
@@ -418,4 +428,103 @@ fn a_rig_not_in_position_after_45_seconds_leaves_the_frame_uncaptured() {
     );
     assert!(t.frames().is_empty());
     assert!(lens.captured.lock().unwrap().is_empty());
+}
+
+/// MC9: stopping the rig while a capture waits for it gives up the capture,
+/// rather than send the rig on its way again.
+#[test]
+fn stopping_the_rig_gives_up_the_capture_waiting_for_it() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 30.0);
+    t.file(FileAction::Capture(3));
+    t.step(vec![]);
+    assert!(t.app.held_capture.is_some());
+    t.tab(Tab::Moco);
+    t.app.rig.stop();
+    for _ in 0..5 {
+        t.step(vec![]);
+    }
+    assert!(t.app.held_capture.is_none());
+    assert!(t.app.pending.capture.is_none());
+    assert_eq!(t.app.rig.frame(), None);
+    assert!(lens.captured.lock().unwrap().is_empty());
+    t.ok();
+    // Asked again, it goes.
+    t.click("Move Rig Here");
+    assert_eq!(t.app.rig.frame(), Some(1));
+}
+
+/// AT13, MC8: while a frame is being written, the next waits, so the rig is
+/// sent to its frame before the camera takes it.
+#[test]
+fn a_capture_waits_for_the_frame_before_it_to_be_written() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 0.0);
+    t.capture();
+    t.app.frame_replaces.push_back(None);
+    t.press(Key::Enter);
+    for _ in 0..5 {
+        t.step(vec![]);
+    }
+    assert!(t.app.held_capture.is_some());
+    assert_eq!(lens.captured.lock().unwrap().len(), 1);
+    t.app.frame_replaces.clear();
+    t.until("the second frame", |a| taken(a).len() == 2);
+    assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%"]);
+    t.ok();
+}
+
+/// CT5, MC8: a test shot taken while a frame waits for the rig does not
+/// lose the frame.
+#[test]
+fn a_test_shot_does_not_lose_the_frame_waiting() {
+    let (mut t, lens) = connected();
+    let axis = pull(&mut t, 30.0);
+    t.press(Key::Enter);
+    assert!(t.app.held_capture.is_some());
+    t.until(
+        "the rig to settle",
+        |a| matches!(a.rig.status(), crate::moco::RigStatus::Moving { left, total } if left < total),
+    );
+    // The rig is in position while the camera takes the test shot.
+    settle(&mut t, axis, 0.0);
+    t.app
+        .cinematography_action(cinematography::Action::TestShot);
+    t.app.release_capture();
+    assert!(t.app.held_capture.is_some());
+    t.until("the frame", |a| taken(a).len() == 1);
+    assert_eq!(lens.captured.lock().unwrap().len(), 2);
+    t.ok();
+}
+
+/// C19, CT7: a frame waiting for the rig is taken with its own shot's camera,
+/// though another shot is made active meanwhile.
+#[test]
+fn a_frame_waiting_keeps_its_shots_camera() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 30.0);
+    t.step(vec![]);
+    let first = t.take;
+    let upright = t.app.cameras.orientation();
+    let turned = camera::Orientation {
+        upside_down: true,
+        ..upright
+    };
+    let project = t.edit();
+    let second = project.add_shot(first.scene, "Second").unwrap();
+    let other = project.add_take(second).unwrap();
+    project.set_shot_orientation(second, turned).unwrap();
+    t.press(Key::Enter);
+    assert!(t.app.held_capture.is_some());
+    t.edit().set_active(Some(other)).unwrap();
+    t.step(vec![]);
+    assert_eq!(t.app.cameras.orientation(), upright);
+    settle(&mut t, axis, 0.0);
+    t.until("the frame", |a| {
+        let project = a.project.as_ref().unwrap();
+        project.take(first).unwrap().frames().len() == 1
+    });
+    t.step(vec![]);
+    assert_eq!(t.app.cameras.orientation(), turned);
+    t.ok();
 }

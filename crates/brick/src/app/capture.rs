@@ -279,9 +279,19 @@ impl BrickApp {
     /// (LT11); a rig that never gets into position leaves the frame
     /// uncaptured, with an error saying so (MC8).
     pub(super) fn release_capture(&mut self) {
-        let Some(held) = self.held_capture else {
+        let Some(held) = &mut self.held_capture else {
             return;
         };
+        // A frame still being written moves this one along once it is in
+        // its take (AT13), and with it the lights and the rig, which must
+        // not change while the camera takes it.
+        let set_up = |p: &Project| !p.lights().is_empty() || !p.axes().is_empty();
+        if !self.frame_replaces.is_empty() && self.project.as_ref().is_some_and(set_up) {
+            held.since = Instant::now();
+            self.ctx.request_repaint_after(Duration::from_millis(5));
+            return;
+        }
+        let held = *held;
         // The lights and the rig are sent to the frame, in case they were
         // not yet.
         self.drive_lights();
@@ -304,6 +314,12 @@ impl BrickApp {
             return;
         }
         if !rig_settled || (!self.lights.settled() && held.since.elapsed() < LIGHTS_TIMEOUT) {
+            self.ctx.request_repaint_after(Duration::from_millis(5));
+            return;
+        }
+        // The camera takes one at a time, such as a test shot asked for
+        // meanwhile. This one is next.
+        if self.pending.capture.is_some() || self.cameras.is_capturing() {
             self.ctx.request_repaint_after(Duration::from_millis(5));
             return;
         }
@@ -330,6 +346,16 @@ impl BrickApp {
         if self.rig.stopped() && self.held_capture.take().is_some() {
             self.animation.stop_series();
         }
+    }
+
+    /// Whether a frame of a shot other than the active one is being
+    /// captured, whose camera settings and orientation are kept until it is
+    /// taken (CT7, C19).
+    pub(super) fn capturing_elsewhere(&self) -> bool {
+        self.project
+            .as_ref()
+            .and_then(|project| capturing_frame(project, self.held_capture, self.pending.capture))
+            .is_some_and(|(shot, _)| Some(shot.key()) != self.active_shot_key())
     }
 
     /// Reports failures of pending project changes separately from camera
