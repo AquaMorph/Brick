@@ -8,7 +8,19 @@ impl TestApp {
         path
     }
 
+    /// Draws until the export can be started, its size known (EX13).
+    fn can_export(&mut self) {
+        let start = Instant::now();
+        self.step(vec![]);
+        while self.button(&t!("export-start")).disabled {
+            assert!(start.elapsed() < Duration::from_secs(10), "never ready");
+            thread::sleep(Duration::from_millis(5));
+            self.step(vec![]);
+        }
+    }
+
     fn export(&mut self) {
+        self.can_export();
         self.click(&t!("export-start"));
         self.until("export", |a| !a.export.is_running());
         self.ok();
@@ -187,4 +199,26 @@ fn a_canceled_export_cleans_up_on_another_tab() {
     t.until("canceled export", |a| !a.busy());
     assert!(!dest.exists() || fs::read_dir(dest).unwrap().next().is_none());
     t.ok();
+}
+
+/// EX4: a frame whose original is gone is exported from its preview only
+/// after the tab says so.
+#[test]
+fn frames_without_an_original_are_warned_about() {
+    let mut t = TestApp::new();
+    for _ in 0..3 {
+        t.capture();
+    }
+    let warned = |t: &TestApp| t.says(&t!("export-warning-previews", count = 1));
+    t.tab(Tab::Export);
+    assert!(!warned(&t));
+    let take = t.take;
+    // Held, it is still one frame.
+    t.edit().set_frames(take, vec![1, 2, 2, 3]).unwrap();
+    fs::remove_file(t.project().full_path(take, 2).unwrap()).unwrap();
+    t.reopen();
+    let dest = t.destination();
+    assert!(warned(&t));
+    t.export();
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 5);
 }

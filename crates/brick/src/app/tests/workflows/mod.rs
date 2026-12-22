@@ -19,6 +19,8 @@ struct TestApp {
     frame: eframe::Frame,
     drawn: Vec<ui_test::Drawn>,
     inputs: Vec<(egui::accesskit::Role, egui::Pos2)>,
+    /// Text shown that nothing can be done with, as a person reads it.
+    labels: Vec<String>,
     take: TakeId,
     // Dropped after the project and its workers.
     dir: tempfile::TempDir,
@@ -62,6 +64,7 @@ impl TestApp {
             frame: eframe::Frame::_new_kittest(),
             drawn: vec![],
             inputs: vec![],
+            labels: vec![],
             take,
             dir,
         };
@@ -109,8 +112,14 @@ impl TestApp {
         self.drawn = ui_test::drawn(&ctx, &output);
         output.textures_delta.clear();
         self.inputs.clear();
+        self.labels.clear();
         use egui::accesskit::Role;
         for (_, node) in &output.platform_output.accesskit_update.unwrap().nodes {
+            if node.role() == Role::Label
+                && let Some(text) = node.value().or(node.label())
+            {
+                self.labels.push(text.to_owned());
+            }
             if matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
                 && let Some(rect) = node.bounds()
             {
@@ -198,6 +207,11 @@ impl TestApp {
 
     fn visible(&self, name: &str) -> bool {
         self.drawn.iter().any(|w| w.name == name)
+    }
+
+    /// Whether `text` is among what the window says.
+    fn says(&self, text: &str) -> bool {
+        self.labels.iter().any(|label| label.contains(text))
     }
 
     fn click(&mut self, name: &str) {

@@ -4,10 +4,10 @@
 //! images to write, and the sequence is written from those paths on
 //! background threads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
@@ -168,6 +168,17 @@ impl Plan {
         plan
     }
 
+    /// How many frames, holds aside, have no final image and are written
+    /// from their high resolution previews.
+    pub fn from_previews(&self) -> usize {
+        self.frames
+            .iter()
+            .filter(|source| source.full.is_none())
+            .map(|source| &source.high_res)
+            .collect::<HashSet<_>>()
+            .len()
+    }
+
     /// The take the frame at position `index` comes from, and where it is
     /// in the take's frames.
     pub fn locate(&self, index: usize) -> Option<(TakeId, usize)> {
@@ -218,6 +229,10 @@ pub fn check_destination(project_root: &Path, dest: &Path) -> Result<(), String>
     }
     if !dest.is_absolute() {
         return Err(t!("export-error-relative-destination"));
+    }
+    // Folders made on the way could lead back into the project.
+    if dest.components().any(|c| c == Component::ParentDir) {
+        return Err(t!("export-error-parent-destination"));
     }
     let shown = dest.display().to_string();
     // The nearest part of the path that exists says where it really is,
@@ -450,27 +465,31 @@ fn write(
         })
         .collect();
     let sequence = Output::new(dest.join(SEQUENCE_FILE));
-    let created = !dest.is_dir();
-    if created {
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| write_error(parent, &e))?;
-        }
-        fs::create_dir(dest).map_err(|e| write_error(dest, &e))?;
-    }
-    let result = write_frames(frames, &outputs, options, progress).and_then(|outcome| {
-        if outcome == Outcome::Finished {
-            write_info(&sequence, &info)?;
-        }
-        Ok(outcome)
-    });
+    // The folders made for it, the destination first.
+    let created: Vec<&Path> = dest.ancestors().take_while(|p| !p.exists()).collect();
+    let made = created
+        .iter()
+        .rev()
+        .try_for_each(|folder| fs::create_dir(folder).map_err(|e| write_error(folder, &e)));
+    let result = made
+        .and_then(|()| write_frames(frames, &outputs, options, progress))
+        .and_then(|outcome| {
+            if outcome == Outcome::Finished {
+                write_info(&sequence, &info)?;
+            }
+            Ok(outcome)
+        });
 
     if result != Ok(Outcome::Finished) {
         for output in outputs {
             output.cleanup();
         }
         sequence.cleanup();
-        if created {
-            let _ = fs::remove_dir(dest);
+        // Only while empty, so never one something else was put in.
+        for folder in created {
+            if fs::remove_dir(folder).is_err() {
+                break;
+            }
         }
     }
     result
@@ -607,9 +626,10 @@ fn full_image(source: &Source) -> Result<DynamicImage, String> {
         return Ok(turn(image));
     }
     let data = fs::read(full).map_err(|e| read_error(full, &e))?;
-    match brick_camera::raw::embedded_jpeg(&data) {
-        Some(jpeg) => decode_bytes(full, jpeg).map(turn),
-        None => decode(&source.high_res),
+    // One that holds no JPEG, or a damaged one, cannot be read (EX10).
+    match brick_camera::raw::embedded_jpeg(&data).map(|jpeg| decode_bytes(full, jpeg)) {
+        Some(Ok(image)) => Ok(turn(image)),
+        Some(Err(_)) | None => decode(&source.high_res),
     }
 }
 

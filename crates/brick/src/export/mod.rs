@@ -512,20 +512,23 @@ impl ExportTab {
         errors: &mut Vec<String>,
     ) {
         let dest = PathBuf::from(self.dest.trim());
-        // Room is checked only once the destination is fine, so its
-        // problems are told first.
-        let mut room = || {
-            let needed = self.estimate.size(ui.ctx(), plan, self.options)?;
-            let free = self.estimate.free_space(&dest)?;
-            (needed.bytes() > free).then_some((needed, free))
-        };
         let mut warning = None;
         let problem = if plan.frames.is_empty() {
             Some(t!("export-error-nothing"))
         } else if let Err(e) = sequence::check_destination(project.root(), &dest) {
             Some(e)
+        } else if self.options.format == Format::Original
+            && self.estimate.size(ui.ctx(), plan, self.options).is_none()
+            && self.estimate.is_working()
+        {
+            // Started only once it is known to fit (EX13).
+            Some(t!("export-size-working"))
         } else {
-            match room() {
+            // Room is checked only once the destination is fine, so its
+            // problems are told first.
+            let needed = self.estimate.size(ui.ctx(), plan, self.options);
+            let free = self.estimate.free_space(&dest);
+            match needed.zip(free).filter(|(n, free)| n.bytes() > *free) {
                 // Copied files are known to the byte, so an export that
                 // cannot fit is not started (EX13).
                 Some((Size::Exact(needed), free)) => Some(t!(
@@ -560,7 +563,9 @@ impl ExportTab {
             ui.add_space(6.0);
             ui.label(hint(problem));
         }
-        if let Some(warning) = warning {
+        let previews = plan.from_previews();
+        let previews = (previews > 0).then(|| t!("export-warning-previews", count = previews));
+        for warning in warning.into_iter().chain(previews) {
             ui.add_space(8.0);
             callout(ui, |ui| {
                 ui.label(RichText::new(warning).color(theme::brick_hover()));
