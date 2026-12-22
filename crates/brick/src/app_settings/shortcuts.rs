@@ -340,11 +340,12 @@ impl AppSettingsDialog {
                         .on_hover_text(t!("app-settings-shortcut-reset-tooltip"))
                         .clicked()
                     {
-                        self.keymap.reset(command);
+                        let refused = self.keymap.reset(command).err();
                         if self.is_recording(command) {
                             self.recording = None;
                         }
-                        self.keymap_error = None;
+                        self.keymap_error =
+                            refused.map(|(shortcut, why)| why.message(ui.ctx(), shortcut));
                     }
                 },
             );

@@ -1050,8 +1050,18 @@ impl Keymap {
         *self == Self::default()
     }
 
-    pub fn reset(&mut self, command: Command) {
-        self.shortcuts[index(command)] = command.defaults();
+    /// Gives the command back its default shortcuts, or changes nothing when
+    /// another that works at the same time was given one of them, returned
+    /// with why (K3, K4).
+    pub fn reset(&mut self, command: Command) -> Result<(), (Shortcut, Refusal)> {
+        let own = std::mem::take(&mut self.shortcuts[index(command)]);
+        for shortcut in command.defaults() {
+            if let Err(refusal) = self.add(command, shortcut) {
+                self.shortcuts[index(command)] = own;
+                return Err((shortcut, refusal));
+            }
+        }
+        Ok(())
     }
 
     pub fn remove(&mut self, command: Command, shortcut: Shortcut) {
@@ -1403,8 +1413,39 @@ mod tests {
         }
         keymap.remove(play, Shortcut::key(Key::Space));
         assert_eq!(keymap.find(Shortcut::key(Key::Space), animation), None);
-        keymap.reset(play);
+        assert_eq!(keymap.reset(play), Ok(()));
         assert!(keymap.is_default(play));
+    }
+
+    /// K4: resetting a command never takes a shortcut the user gave another
+    /// since, nor leaves both with it.
+    #[test]
+    fn resetting_refuses_a_default_given_to_another_command() {
+        let mut keymap = Keymap::default();
+        let l = Shortcut::key(Key::L);
+        let own = Shortcut::key(Key::J);
+        keymap.remove(Command::Loop, l);
+        keymap.add(Command::Loop, own).unwrap();
+        keymap.add(Command::PlayStop, l).unwrap();
+        assert_eq!(
+            keymap.reset(Command::Loop),
+            Err((l, Refusal::Taken(Command::PlayStop)))
+        );
+        assert_eq!(keymap.get(Command::Loop), [own]);
+        keymap.remove(Command::PlayStop, l);
+        assert_eq!(keymap.reset(Command::Loop), Ok(()));
+        assert_eq!(keymap.get(Command::Loop), [l]);
+    }
+
+    /// Every command can be reset from the defaults, so none of them shares
+    /// a shortcut or has more than fit.
+    #[test]
+    fn the_defaults_keep_the_rules_for_shortcuts() {
+        let mut keymap = Keymap::default();
+        for command in Command::ALL {
+            assert_eq!(keymap.reset(command), Ok(()), "{command:?}");
+        }
+        assert!(keymap.all_default());
     }
 
     #[test]
