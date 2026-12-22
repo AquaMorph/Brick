@@ -81,9 +81,9 @@ Click between two keys to work on that fade. You can also select a key and choos
 
 Press {{< kbd "Escape" >}} during a curve drag to cancel it. Releasing the pointer saves the whole drag as one undo step.
 
-Choose **Minimize** for more room on the timeline. The **Curves** bar stays above the playback controls. You can still switch between **In** and **Out** and edit directly in the lane. Click **Show curves** to reopen the graph at its previous height.
+Choose **Minimize** for more room on the timeline. The **Curves** bar stays above the playback controls. You can still switch between **In** and **Out** and edit directly in the lane. Click **Show Curves** to reopen the graph at its previous height.
 
-{{< screenshot name="lighting-folded" alt="Curves minimized above the playback controls, with In and Out on the left and Show curves on the right. The handles remain on the key light’s lane." >}}
+{{< screenshot name="lighting-folded" alt="Curves minimized above the playback controls, with In and Out on the left and Show Curves on the right. The handles remain on the key light’s lane." >}}
 
 The same curve controls brightness and color. Colors mix in linear light and whites by their temperature.
 

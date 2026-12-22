@@ -336,7 +336,7 @@ impl AnimationTab {
         }
     }
 
-    /// The X-sheet's title, Add column (AT42), and the planned length.
+    /// The X-sheet's title, Add Column (AT42), and the planned length.
     fn xsheet_header(
         &mut self,
         ui: &mut egui::Ui,
