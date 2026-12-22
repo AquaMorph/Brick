@@ -25,6 +25,7 @@ impl From<brick_script::Error> for Error {
             brick_script::Error::Unsupported(extension) => Error::Unsupported(extension),
             brick_script::Error::Malformed(reason) => Error::Unreadable(reason),
             brick_script::Error::NoContent => Error::Unreadable(t!("script-no-content")),
+            brick_script::Error::TooLarge => Error::Unreadable(t!("script-too-large")),
             brick_script::Error::PdfFailed => Error::Unreadable(t!("script-pdf-failed")),
             brick_script::Error::NoScenes => Error::NoScenes,
         }
