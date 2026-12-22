@@ -155,13 +155,18 @@ jobs:
   # requests from forks. The builds without the EDSDK are off to save runner
   # time; setting the repository variable TEST_WITHOUT_EDSDK to true turns
   # them back on for Linux and Windows. Hosted macOS runners are scarce, so
-  # macOS is tested with the EDSDK only.
+  # macOS is tested with the EDSDK only, and in a pull request only when it
+  # changes what can behave differently there.
   test:
     name: Test (${{ matrix.os }}${{ matrix.edsdk && ', EDSDK' || '' }})
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: >-
+          ${{ fromJSON(needs.changes.outputs.macos == 'false'
+          && '["ubuntu-latest", "windows-latest"]'
+          || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         edsdk: ${{ fromJSON(vars.TEST_WITHOUT_EDSDK == 'true' && '[false, true]' || '[true]') }}
         exclude:
           - os: macos-latest
@@ -339,16 +344,18 @@ jobs:
   # B3: a pull request builds the packages only when it changes what goes
   # into them or how they link and start: the packaging, the dependencies and
   # toolchain, the crates that link system libraries, and the self-test
-  # (B30). Pushes and releases always build them. It also names the fuzz
-  # suites (B12) whose code the pull request changes, or none. The changed
-  # files are the difference between the pull request's merge commit and the
-  # base it merges into, its first parent.
+  # (B30). Pushes and releases always build them. It also says whether the
+  # tests run on macOS, and names the fuzz suites (B12) whose code the pull
+  # request changes, or none. The changed files are the difference between
+  # the pull request's merge commit and the base it merges into, its first
+  # parent.
   changes:
     name: Changed files
     timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       packaging: ${{ steps.packaging.outputs.packaging }}
+      macos: ${{ steps.macos.outputs.macos }}
       fuzz: ${{ steps.fuzz.outputs.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -387,6 +394,46 @@ jobs:
           done <<< "$files"
           echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
           echo "The packages are built: $packaging" >> "$GITHUB_STEP_SUMMARY"
+      # Hosted macOS runners are scarce, so a pull request is tested on macOS
+      # only when it changes the dependencies, toolchain, or build, a crate or
+      # module with code of its own for macOS, or a line of Rust that names a
+      # platform. Pushes and releases always are, so a failure only macOS has
+      # can reach the default branch but not a release.
+      - name: Check whether the tests run on macOS
+        id: macos
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          macos=false
+          while IFS= read -r file; do
+            case "$file" in
+              Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | .cargo/* | .config/* \
+                | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
+                | crates/brick/build.rs | crates/brick/macos/* | crates/brick-audio/* \
+                | crates/brick-avfoundation/* | crates/brick-camera-backends/* \
+                | crates/brick-edsdk/* | crates/brick-folder-icon/* | crates/brick-moco/* \
+                | firmware/brick-moco/* | crates/brick/src/awake.rs | crates/brick/src/file_menu.rs \
+                | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \
+                | crates/brick/src/keymap.rs \
+                | crates/brick/src/reference/* | crates/brick/src/self_test.rs \
+                | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs)
+                echo "macOS: $file"
+                macos=true
+                ;;
+            esac
+          done <<< "$files"
+          lines=$(git diff --unified=0 --no-renames HEAD^1 HEAD -- '*.rs')
+          if grep -E '^[+-].*(target_os = "macos"|target_vendor|cfg!?\(.*(unix|windows))' <<< "$lines"; then
+            echo "macOS: the lines above"
+            macos=true
+          fi
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+          echo "The tests run on macOS: $macos" >> "$GITHUB_STEP_SUMMARY"
       # The program's suite builds the program, which holds brick-script and
       # the crates its targets reach, so a change to brick-script fuzzes
       # both. Pushes and releases fuzz both.
