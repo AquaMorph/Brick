@@ -109,8 +109,10 @@ pub(super) fn paint_drawing(
         .and_then(|(first, shown)| shown.checked_sub(first))
         .map(|i| i as usize);
     let color = settings.color.map_or(color, color32);
-    for tick in ticks(&path, settings) {
-        let reach = paint_tick(shapes, &tick, settings, drawing.width, color);
+    let mut numbers = Vec::new();
+    let ticks = ticks(&path, settings);
+    for tick in &ticks {
+        let reach = paint_tick(shapes, tick, settings, drawing.width, color);
         if marked == Some(tick.index) {
             shapes.push(Shape::circle_stroke(
                 tick.at,
@@ -131,14 +133,44 @@ pub(super) fn paint_drawing(
                 painter.layout_no_wrap(label.to_string(), FontId::proportional(11.0), color);
             let at = tick.at + tick.across * (reach + 4.0 + galley.size().y / 2.0);
             let rect = Align2::CENTER_CENTER.anchor_size(at, galley.size());
-            shapes.push(Shape::rect_filled(
-                rect.expand(2.0),
-                2.0,
-                Color32::from_black_alpha(140),
-            ));
-            shapes.push(Shape::galley(rect.min, galley, color));
+            numbers.push((rect.expand(2.0), galley));
         }
     }
+    // Over every tick, so none is drawn across a number.
+    let rects: Vec<Rect> = numbers.iter().map(|(rect, _)| *rect).collect();
+    let shown = numbers_shown(&rects, marked);
+    for ((rect, galley), _) in numbers.into_iter().zip(shown).filter(|(_, shown)| *shown) {
+        shapes.push(Shape::rect_filled(
+            rect,
+            2.0,
+            Color32::from_black_alpha(140),
+        ));
+        shapes.push(Shape::galley(rect.min + Vec2::splat(2.0), galley, color));
+    }
+}
+
+/// Which of the numbers of a path's ticks, in the ticks' order, are shown so
+/// that none covers another (AT32): the `marked` tick's first (AT34), then
+/// those of the keys at either end, then each of the others there is room
+/// for.
+fn numbers_shown(numbers: &[Rect], marked: Option<usize>) -> Vec<bool> {
+    let mut shown = vec![false; numbers.len()];
+    let mut kept: Vec<Rect> = Vec::new();
+    let keys = [Some(0), numbers.len().checked_sub(1)];
+    for index in marked
+        .into_iter()
+        .chain(keys.into_iter().flatten())
+        .chain(0..numbers.len())
+    {
+        let Some(rect) = numbers.get(index) else {
+            continue;
+        };
+        if !shown[index] && !kept.iter().any(|other| other.intersects(*rect)) {
+            shown[index] = true;
+            kept.push(*rect);
+        }
+    }
+    shown
 }
 
 /// The faint dark edge under lines and ticks, which keeps them readable on
@@ -489,4 +521,42 @@ pub(super) fn banner(painter: &egui::Painter, frame: Rect, text: &str) {
     );
     painter.rect_filled(rect, 0.0, Color32::from_black_alpha(200));
     painter.galley(rect.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Numbers ten points wide at each of `at`.
+    fn numbers(at: &[f32]) -> Vec<Rect> {
+        at.iter()
+            .map(|x| Rect::from_min_size(Pos2::new(*x, 0.0), Vec2::splat(10.0)))
+            .collect()
+    }
+
+    #[test]
+    fn numbers_with_room_are_all_shown() {
+        assert_eq!(numbers_shown(&numbers(&[0.0, 20.0, 40.0]), None), [true; 3]);
+        assert!(numbers_shown(&[], Some(3)).is_empty());
+    }
+
+    #[test]
+    fn numbers_never_cover_the_keys_or_the_marked_one() {
+        // Easing into the last key, as frames bunch up.
+        let easing = numbers(&[0.0, 20.0, 34.0, 42.0, 46.0, 48.0]);
+        assert_eq!(
+            numbers_shown(&easing, None),
+            [true, true, true, false, false, true]
+        );
+        // The marked one is shown over a key it would cover.
+        assert_eq!(
+            numbers_shown(&easing, Some(4)),
+            [true, true, true, false, true, false]
+        );
+        // One past the last tick marks nothing.
+        assert_eq!(
+            numbers_shown(&easing, Some(9)),
+            numbers_shown(&easing, None)
+        );
+    }
 }
