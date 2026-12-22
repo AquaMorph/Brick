@@ -205,6 +205,13 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.152
+      # MF17: the tests that drive the MOCO firmware's simulator pass with
+      # nothing checked where it is not built, so here it must be. It does
+      # not build on Windows.
+      - if: runner.os != 'Windows'
+        run: |
+          cargo xtask simulator
+          echo "BRICK_MOCO_SIMULATOR=required" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --locked --profile ci
       - run: cargo test --workspace --locked --doc
       - name: Report failed and flaky tests

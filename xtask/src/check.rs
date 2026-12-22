@@ -80,6 +80,19 @@ pub fn run() -> Result<(), String> {
             args: vec!["xtask", "cross"],
         },
     ];
+    // The tests that drive the MOCO firmware's simulator pass with nothing
+    // checked where it is not built (MF17), and it does not build on Windows.
+    let simulator = cfg!(unix) && found("c++");
+    if simulator {
+        steps.push(Step {
+            name: "MOCO simulator (MF17)",
+            toolchain: None,
+            program: None,
+            args: vec!["xtask", "simulator"],
+        });
+    } else {
+        eprintln!("skipping the MOCO simulator: its tests need a C++ compiler, c++ (MF17)");
+    }
     // The tests run with cargo-nextest as in CI (B29) when it is installed,
     // and the documentation's examples, which it does not run, with cargo.
     if found("cargo-nextest") {
@@ -167,6 +180,9 @@ pub fn run() -> Result<(), String> {
             }
             (None, None) => Command::new(&cargo),
         };
+        if simulator {
+            command.env("BRICK_MOCO_SIMULATOR", "required");
+        }
         let status = command
             .args(&step.args)
             .env("RUSTFLAGS", "-D warnings")
