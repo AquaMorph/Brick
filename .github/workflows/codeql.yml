@@ -1,0 +1,52 @@
+name: CodeQL
+
+# B43: CodeQL looks for security problems in the code and the workflows. The
+# default branch's ruleset requires its result (B34), so a pull request it
+# never analyzes cannot merge. This replaces GitHub's default setup, which
+# missed some pull requests when they were opened and leaves out those based
+# on another branch. Default setup has to stay off in the repository's
+# settings: while it is on, GitHub refuses the results sent from here.
+on:
+  push:
+    branches: [main]
+  # Whatever the base, so a stacked pull request is analyzed too.
+  pull_request:
+  # New queries can find problems in code that has not changed.
+  schedule:
+    - cron: "17 4 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    # Twice what Rust, the slowest, takes.
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To send the findings to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, c-cpp, javascript-typescript, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          # Reads the source without building it, as default setup did.
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          # Default setup's categories, so its alerts carry over.
+          category: /language:${{ matrix.language }}
