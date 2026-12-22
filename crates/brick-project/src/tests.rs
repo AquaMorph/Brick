@@ -1532,9 +1532,13 @@ fn images_are_flushed_before_the_take_lists_them() {
         ]
     );
     // Each folder's entries too, so the names survive with the contents.
-    let flushed = disk::flushed::FLUSHED.lock().unwrap()[from..].to_vec();
-    for file in &written {
-        assert!(flushed.contains(&file.parent().unwrap().to_owned()));
+    // Windows sees to that itself.
+    #[cfg(unix)]
+    {
+        let flushed = disk::flushed::FLUSHED.lock().unwrap()[from..].to_vec();
+        for file in &written {
+            assert!(flushed.contains(&file.parent().unwrap().to_owned()));
+        }
     }
 }
 
