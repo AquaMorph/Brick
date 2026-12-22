@@ -417,6 +417,9 @@ fn html_blocks(html: &str) -> Vec<Block> {
             // Only ASCII is folded, so byte positions stay those of `rest`.
             let end = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
             rest = &rest[end..];
+        } else if name == "br" && matches!(style_kind(&block.class), Some(Kind::Heading)) {
+            // Its lines are one heading, not one each.
+            block.text.push(' ');
         } else if BLOCKS.contains(&name.as_str()) {
             // A line broken inside a paragraph is still that paragraph's.
             let class = match name.as_str() {
