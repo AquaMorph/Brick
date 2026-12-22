@@ -2929,7 +2929,9 @@ fn a_level_without_any_config_file_keeps_its_footage() {
         let mut expected: Vec<String> = gone
             .iter()
             .map(|(dir, conf, message)| {
-                let path = root.join(dir).join(conf).display().to_string();
+                // With the separators of the system it runs on.
+                let path: PathBuf = root.join(dir).join(conf).components().collect();
+                let path = path.display().to_string();
                 match *message {
                     "project-take-gone" => t!("project-take-gone", path = path),
                     _ => t!("project-config-gone", path = path),
