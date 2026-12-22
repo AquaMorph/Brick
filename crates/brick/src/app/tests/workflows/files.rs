@@ -340,3 +340,86 @@ fn quitting_saves_a_running_capture_and_open_notes() {
         "Hold for four frames"
     );
 }
+
+/// F20, R3: emptying the trash asks first, then leaves nothing on disk and
+/// nothing for undo to look for.
+#[test]
+fn emptying_the_trash_asks_first_and_forgets_undo() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.capture();
+    t.press(Key::ArrowLeft);
+    t.press(Key::Delete);
+    assert_eq!(t.frames(), [1]);
+    let trash = t.project().root().join(".trash");
+    let images = || fs::read_dir(&trash).map_or(0, Iterator::count);
+    assert_eq!(images(), 1);
+    t.file(FileAction::ProjectSettings);
+    let empty = t!("project-settings-empty-trash");
+    t.until("the trash's size", |_| true);
+    let open = |t: &mut TestApp| {
+        for _ in 0..200 {
+            t.step(vec![]);
+            if t.drawn.iter().any(|d| d.name == empty && !d.disabled) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        t.click(&empty);
+        t.step(vec![]);
+        assert!(t.visible(&t!("project-settings-delete")));
+        assert_eq!(images(), 1, "deleted without asking");
+    };
+    open(&mut t);
+    t.press(Key::Enter);
+    assert_eq!(images(), 1, "Enter deleted it");
+    // The dialog's own Cancel is lower than the question's.
+    let cancel = t!("cancel");
+    let at = (t.drawn.iter())
+        .filter(|d| d.name == cancel)
+        .map(|d| d.rect.center())
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap();
+    t.click_at(at);
+    t.step(vec![]);
+    assert!(!t.visible(&t!("project-settings-delete")));
+    open(&mut t);
+    t.click(&t!("project-settings-delete"));
+    t.app.project_settings = None;
+    t.until("the trash gone", |_| images() == 0);
+    t.tab(Tab::Animation);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}
+
+/// F3, F9: a new project takes the open one's place once that has its
+/// capture, and one that cannot be made leaves the open one open.
+#[test]
+fn a_new_project_takes_the_open_ones_place() {
+    let (mut t, port) = device::connected();
+    let old = t.project().root().to_owned();
+    let folder = t.dir.path().to_owned();
+    t.app.settings.set_project_location(Some(folder)).unwrap();
+    let make = |t: &mut TestApp, name: &str| {
+        t.file(FileAction::New);
+        // The name has the focus.
+        t.step(vec![]);
+        t.step(vec![Event::Text(name.into())]);
+        t.press(Key::Enter);
+    };
+    make(&mut t, "Film");
+    assert!(t.app.dialog.is_some());
+    assert_eq!(t.project().root(), old);
+    t.app.dialog = None;
+    t.step(vec![]);
+    let camera = port.hold();
+    t.press(Key::Enter);
+    assert!(t.app.cameras.is_capturing());
+    camera.send(Ok(gray_jpeg(80, 60))).unwrap();
+    make(&mut t, "Next");
+    t.ok();
+    assert_eq!(t.project().root(), t.dir.path().join("Next"));
+    let before = Project::open(&old).unwrap();
+    assert_eq!(before.take(t.take).unwrap().frames(), [1]);
+}

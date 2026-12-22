@@ -453,33 +453,6 @@ fn a_camera_mounted_upside_down_turns_the_shot() {
     );
 }
 
-/// Types `text` in the `index`th notes field of the notes panel, from the
-/// top: the scene's, the shot's, then the take's (DT16).
-fn type_in_notes(t: &mut TestApp, index: usize, text: &str) {
-    // The panel has slid in.
-    for _ in 0..4 {
-        thread::sleep(Duration::from_millis(100));
-        t.step(vec![]);
-    }
-    let mut fields: Vec<_> = t
-        .inputs
-        .iter()
-        .filter(|(role, _)| *role == Role::MultilineTextInput)
-        .map(|(_, at)| *at)
-        .collect();
-    assert_eq!(
-        fields.len(),
-        3,
-        "expected three notes fields: {:?}",
-        t.inputs
-    );
-    fields.sort_by(|a, b| a.y.total_cmp(&b.y));
-    t.click_at(fields[index]);
-    assert!(t.app.ctx.text_edit_focused());
-    t.shortcut(Key::A, Modifiers::COMMAND);
-    t.step(vec![Event::Text(text.into())]);
-}
-
 #[test]
 fn notes_written_beside_a_tab_are_kept_by_the_direct_tab() {
     let mut t = TestApp::new();
@@ -599,9 +572,8 @@ fn notes_take_the_place_of_the_other_panels() {
 fn the_lines_between_the_notes_are_dragged_and_remembered() {
     let mut t = TestApp::new();
     t.press(Key::N);
-    // The panel has slid in.
-    for _ in 0..4 {
-        thread::sleep(Duration::from_millis(100));
+    // The panel slides in by the clock.
+    for _ in 0..30 {
         t.step(vec![]);
     }
     let fields = |t: &TestApp| {
@@ -649,4 +621,91 @@ fn the_lines_between_the_notes_are_dragged_and_remembered() {
     // moved up.
     let after = fields(&t);
     assert!(after[2] < before[2] - 40.0, "{before:?} {after:?}");
+}
+
+/// DT4: captures go to the take made active, and adding one does not make
+/// it so.
+#[test]
+fn making_a_take_active_sends_captures_to_it() {
+    let mut t = TestApp::new();
+    t.capture();
+    t.tab(Tab::Direct);
+    t.row("1.1   Wide");
+    t.click(&t!("direct-new-take"));
+    t.step(vec![]);
+    assert_eq!(t.project().active(), Some(t.take));
+    t.click(&t!("direct-make-active"));
+    t.step(vec![]);
+    let second = t.take.shot_id().take(2);
+    assert_eq!(t.project().active(), Some(second));
+    assert!(!t.visible(&t!("direct-make-active")));
+    assert!(t.says(&t!("direct-active-take-note")), "{:?}", t.labels);
+    t.tab(Tab::Animation);
+    t.capture();
+    t.ok();
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(t.project().take(second).unwrap().frames(), [1]);
+}
+
+/// DT7: removing a scene or a take asks first, and takes only the one
+/// asked about to the trash.
+#[test]
+fn removing_a_scene_or_take_asks_first_and_removes_only_it() {
+    let mut t = TestApp::new();
+    t.capture();
+    let second = t.take.shot_id().take(2);
+    t.edit().add_scene("Ending").unwrap();
+    t.tab(Tab::Direct);
+    t.row("1.1   Wide");
+    // It selects the take it adds.
+    t.click(&t!("direct-new-take"));
+    t.step(vec![]);
+    assert!(t.project().take(second).is_some());
+    t.click(&t!("direct-remove-take"));
+    t.step(vec![]);
+    assert!(t.project().take(second).is_some());
+    assert!(t.says(&t!("remove-trash-note")), "{:?}", t.labels);
+    t.click(&t!("remove-confirm"));
+    assert!(t.project().take(second).is_none());
+    assert_eq!(t.project().removed().len(), 1);
+
+    t.row("2   Ending");
+    t.click(&t!("direct-remove-scene"));
+    t.step(vec![]);
+    t.press(Key::Escape);
+    t.step(vec![]);
+    assert!(!t.visible(&t!("remove-confirm")));
+    assert_eq!(t.project().scenes().len(), 2);
+    t.click(&t!("direct-remove-scene"));
+    t.click(&t!("remove-confirm"));
+    t.reopen();
+    let scenes: Vec<&str> = t
+        .project()
+        .scenes()
+        .iter()
+        .map(project::Scene::name)
+        .collect();
+    assert_eq!(scenes, ["Opening"]);
+    assert_eq!(t.frames(), [1]);
+    assert_eq!(t.original(1), gray_jpeg(96, 64));
+}
+
+/// U5: whatever goes wrong is said on every tab, and with no project open,
+/// until the user dismisses it.
+#[test]
+fn errors_are_shown_everywhere_until_dismissed() {
+    let mut t = TestApp::new();
+    t.app.errors = vec!["The first problem".into(), "The second problem".into()];
+    for tab in Tab::ALL {
+        t.tab(tab);
+        for error in ["The first problem", "The second problem"] {
+            assert!(t.says(error), "{tab:?}: {:?}", t.labels);
+        }
+    }
+    t.click(&t!("dismiss"));
+    assert_eq!(t.app.errors, ["The first problem"]);
+    t.file(FileAction::Close);
+    t.step(vec![]);
+    assert!(t.app.project.is_none());
+    assert!(t.says("The first problem"), "{:?}", t.labels);
 }

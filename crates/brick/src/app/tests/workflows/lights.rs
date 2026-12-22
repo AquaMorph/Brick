@@ -159,3 +159,25 @@ fn showing_another_look_waits_for_the_camera() {
     t.ok();
     assert_eq!(t.frames(), [1]);
 }
+
+/// LT11: a server that never answers holds a capture up for 5 seconds at
+/// most, so shooting goes on without the light.
+#[test]
+fn a_capture_waits_at_most_five_seconds_for_the_lights() {
+    let mut t = TestApp::new();
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fade(&mut t);
+    let mut settings = t.app.settings.lighting().clone();
+    settings.home_assistant.url = format!("http://{}", silent.local_addr().unwrap());
+    t.app.settings.set_lighting(settings).unwrap();
+    t.press(Key::Enter);
+    let mut waited = |seconds| {
+        let since = Instant::now().checked_sub(Duration::from_secs(seconds));
+        t.app.held_capture.as_mut().unwrap().since = since.unwrap();
+        t.step(vec![]);
+        t.app.held_capture.is_some()
+    };
+    assert!(waited(4));
+    assert!(!waited(5));
+    t.until("the frame", |a| taken(a).len() == 1);
+}

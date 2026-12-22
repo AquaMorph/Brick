@@ -550,6 +550,12 @@ impl AnimationTab {
         }
     }
 
+    /// Selects a drawing, as clicking it in the panel does.
+    #[cfg(test)]
+    pub fn select_drawing(&mut self, id: u32) {
+        self.drawing.select(id);
+    }
+
     /// Whether a dialog of the tab is open, which takes the keyboard, such
     /// as the one confirming a column of the X-sheet is removed (AT42).
     pub fn dialog_open(&self) -> bool {

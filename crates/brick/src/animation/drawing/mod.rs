@@ -215,6 +215,11 @@ impl DrawingView {
         self.follow.forget_probed();
     }
 
+    #[cfg(test)]
+    pub fn select(&mut self, id: u32) {
+        self.selected = Some(id);
+    }
+
     /// Whether a drawing is selected, for the Delete key (AT30).
     pub fn selected(&self) -> Option<u32> {
         self.selected
