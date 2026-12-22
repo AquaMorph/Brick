@@ -563,7 +563,7 @@ impl ExportTab {
             ui.add_space(6.0);
             ui.label(hint(problem));
         }
-        let previews = plan.from_previews();
+        let previews = plan.previews_used();
         let previews = (previews > 0).then(|| t!("export-warning-previews", count = previews));
         for warning in warning.into_iter().chain(previews) {
             ui.add_space(8.0);

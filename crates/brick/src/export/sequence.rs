@@ -170,7 +170,7 @@ impl Plan {
 
     /// How many frames, holds aside, have no final image and are written
     /// from their high resolution previews.
-    pub fn from_previews(&self) -> usize {
+    pub fn previews_used(&self) -> usize {
         self.frames
             .iter()
             .filter(|source| source.full.is_none())
