@@ -281,14 +281,22 @@ impl Project {
 fn find_level(batch: &Path) -> Option<(PathBuf, Found)> {
     for scene in subdirs(batch) {
         let scene_path = batch.join(&scene);
-        if let Ok(conf) = disk::peek_config::<SceneConf>(&scene_path.join(SCENE_CONF)) {
-            return Some((PathBuf::from(&scene), Found::Scene(conf.name)));
+        // One whose file and copy are both damaged is named after its folder,
+        // as it is once put back (P21).
+        let config = scene_path.join(SCENE_CONF);
+        if disk::has_config(&config) {
+            let name = disk::peek_config::<SceneConf>(&config)
+                .map_or_else(|_| name_from_dir(&scene), |conf| conf.name);
+            return Some((PathBuf::from(&scene), Found::Scene(name)));
         }
         for shot in subdirs(&scene_path) {
             let shot_path = scene_path.join(&shot);
-            if let Ok(conf) = disk::peek_config::<ShotConf>(&shot_path.join(SHOT_CONF)) {
+            let config = shot_path.join(SHOT_CONF);
+            if disk::has_config(&config) {
+                let name = disk::peek_config::<ShotConf>(&config)
+                    .map_or_else(|_| name_from_dir(&shot), |conf| conf.name);
                 let relative = Path::new(&scene).join(&shot);
-                return Some((relative, Found::Shot(scene, conf.name)));
+                return Some((relative, Found::Shot(scene, name)));
             }
             for take in subdirs(&shot_path) {
                 let Some(number) = disk::dir_number(&take) else {

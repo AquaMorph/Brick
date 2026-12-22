@@ -1371,19 +1371,20 @@ fn name_from_dir(dir: &str) -> String {
 }
 
 /// Whether a folder without a config file holds a captured image where a
-/// take has them.
-fn holds_frames(take: &Path) -> bool {
-    disk::image_numbers(&take.join(HIGH_RES_DIR), "jpg").is_ok_and(|images| !images.is_empty())
+/// take has them. One that cannot be read is an error, as footage would go
+/// missing without a word otherwise (P21).
+fn holds_frames(take: &Path) -> Result<bool> {
+    Ok(!disk::image_numbers(&take.join(HIGH_RES_DIR), "jpg")?.is_empty())
 }
 
 /// Whether a folder without a config file holds a take.
-fn holds_takes(shot: &Path) -> bool {
-    disk::level_dirs(shot, TAKE_CONF, holds_frames).is_ok_and(|takes| !takes.is_empty())
+fn holds_takes(shot: &Path) -> Result<bool> {
+    Ok(!disk::level_dirs(shot, TAKE_CONF, holds_frames)?.is_empty())
 }
 
 /// Whether a folder without a config file holds a shot.
-fn holds_shots(scene: &Path) -> bool {
-    disk::level_dirs(scene, SHOT_CONF, holds_takes).is_ok_and(|shots| !shots.is_empty())
+fn holds_shots(scene: &Path) -> Result<bool> {
+    Ok(!disk::level_dirs(scene, SHOT_CONF, holds_takes)?.is_empty())
 }
 
 /// What a scene's or shot's lost config file cost, for the user.
