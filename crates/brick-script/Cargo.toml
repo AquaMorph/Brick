@@ -9,7 +9,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-pdf-extract = "0.12.1"
+hayro-interpret = "0.10.0"
 quick-xml = "0.42.0"
 serde = { version = "1.0.229", features = ["derive"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }

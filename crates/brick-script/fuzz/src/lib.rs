@@ -3,8 +3,6 @@
 //! panicking.
 
 use std::io::{Cursor, Write};
-use std::panic;
-use std::sync::Once;
 
 use brick_script::estimate;
 
@@ -15,29 +13,6 @@ pub fn file(extension: &str, data: &[u8]) {
             estimate::lines(scene);
         }
     }
-}
-
-/// Reads `data` as a PDF script.
-///
-/// The PDF reader panics on some malformed files, so the importer catches
-/// its panics and fails the import instead. The fuzzer aborts on every panic,
-/// caught or not, so here panics raised in the code of dependencies are left
-/// to that catch. A panic in Brick's own code still aborts at once, and one
-/// nothing catches aborts when it leaves the fuzz target.
-pub fn pdf(data: &[u8]) {
-    static HOOK: Once = Once::new();
-    HOOK.call_once(|| {
-        let fuzzer_hook = panic::take_hook();
-        panic::set_hook(Box::new(move |info| {
-            let in_dependency = info.location().is_some_and(|l| {
-                l.file().contains("registry/src") || l.file().contains("/git/checkouts/")
-            });
-            if !in_dependency {
-                fuzzer_hook(info);
-            }
-        }));
-    });
-    file("pdf", data);
 }
 
 /// Reads `data` as a script in an archive format, whose script is the file
