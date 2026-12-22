@@ -26,8 +26,16 @@ Project folders get their own icon (P17), drawn by [`folder_icon`](../crates/bri
 
 - Leave clear space around the logo of at least the height of Buddy's handle.
 - Keep Buddy in the palette below. Don't recolor it, add gradients or shadows, or outline it.
-- Don't stretch, rotate, or redraw it, or move its face or buttons.
+- Don't stretch, rotate, or redraw it, or move its face or buttons, except to animate it, as below.
 - Below 32 pixels, use the app icon rather than a logo file on a busy background.
+
+### In Motion
+
+Buddy can come to life, as on About Brick (F16). Only then can its box squash, stretch, lean, and turn, its lid open, and its handle, feet, buttons, and face move.
+
+- Start and end every act on the logo exactly as it is drawn here. Never leave Buddy standing in any other pose, or use one as the logo.
+- Animate it pose to pose, from the logo's own shapes in the logo's colors. The parts are in [`buddy`](../crates/brick/src/buddy/mod.rs), and the key poses in [`acts.rs`](../crates/brick/src/buddy/acts.rs).
+- Leave room around it: about two fifths of its height above, and a sixth to each side.
 
 ## Wordmark
 
