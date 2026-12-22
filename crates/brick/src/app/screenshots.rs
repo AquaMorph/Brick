@@ -532,7 +532,7 @@ fn simulated(ctx: &egui::Context, id: &str) -> Cameras {
     Cameras::with_backends(
         ctx,
         Some(id.to_owned()),
-        vec![crate::camera::simulated_backend()],
+        vec![brick_camera_backends::staged_backend()],
     )
 }
 
