@@ -189,7 +189,7 @@ impl AnimationTab {
         }
         self.view = View::Live;
         self.follow = true;
-        self.land(number);
+        self.landing.land(number);
     }
 
     /// Changes the frame order and moves the capture point to `capture_at`,

@@ -181,7 +181,7 @@ impl AnimationTab {
         self.clamp(project, take);
         self.view = View::Live;
         self.follow = true;
-        self.land(number);
+        self.landing.land(number);
     }
 }
 

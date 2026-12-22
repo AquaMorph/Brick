@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT21).
+//! test shots, and the scopes (W4, CT1-CT22).
 
 mod compare;
 mod controls;
@@ -30,6 +30,7 @@ use crate::direct::{dim, no_take, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
+use crate::landing::{Landing, Picture};
 use crate::scopes::{self, Scope, Scopes};
 use crate::theme;
 use brick_project::{Project, ShotId, ShotKey, TestShot};
@@ -136,6 +137,8 @@ pub struct CinematographyTab {
     /// project's (CT4).
     guides: GuidesControl,
     images: Images,
+    /// The test shot just taken, on its way to the strip (CT22).
+    landing: Landing,
     /// The shot the test shots belong to, so the view resets when the active
     /// shot changes.
     shot: Option<ShotKey>,
@@ -234,7 +237,63 @@ impl CinematographyTab {
 
     /// Shows a test shot that was just taken.
     pub fn show_test(&mut self, number: u32) {
+        // Nothing moves over a comparison (CT22).
+        if matches!(self.view, View::Compare(_)) {
+            self.landing.clear();
+        } else {
+            self.landing.land(number);
+        }
         self.view = View::Test(number);
+    }
+
+    /// Whether a test shot is on its way to the strip (CT22).
+    #[cfg(test)]
+    pub fn is_landing(&self) -> bool {
+        self.landing.number().is_some()
+    }
+
+    /// Draws a copy of the test shot just taken on its way from the viewer,
+    /// `area`, to the strip, over everything else in the tab, while the
+    /// viewer shows that test shot and no capture is under way, which
+    /// nothing may light (CT22, C18).
+    fn paint_landing(
+        &mut self,
+        ui: &egui::Ui,
+        area: Rect,
+        project: &Project,
+        shot: Option<ShotId>,
+        cameras: &Cameras,
+    ) {
+        let mut landing = std::mem::take(&mut self.landing);
+        let shown =
+            landing.number().map(View::Test) == Some(self.view) && !cameras.is_blacked_out();
+        landing.paint(ui, shown, |number, card| {
+            let Some(shot) = shot else {
+                return Picture::Failed;
+            };
+            let path = project.test_shot_path(shot, number);
+            // The strip's own image has to be ready too, to take over from
+            // it.
+            match self.images.thumbnail(ui.ctx(), &path) {
+                Image::Ready(_) => {}
+                Image::Loading => return Picture::Loading,
+                Image::Failed(_) => return Picture::Failed,
+            }
+            let (texture, aspect) = match self.images.full(ui.ctx(), &path) {
+                Image::Ready(texture) => (texture.id(), texture.aspect_ratio()),
+                Image::Loading => return Picture::Loading,
+                Image::Failed(_) => return Picture::Failed,
+            };
+            let guides = self.guides.current(project.guides());
+            let (frame, crop) = guides::place_guided(&guides, area, aspect);
+            let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            Picture::Ready {
+                texture,
+                from: (frame, self.magnified(crop)),
+                to: (fit(card, aspect), whole),
+            }
+        });
+        self.landing = landing;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -256,8 +315,10 @@ impl CinematographyTab {
         let key = shot
             .and_then(|id| project.shot(id))
             .map(brick_project::Shot::key);
+        self.landing.drawn(ui.ctx());
         if key != self.shot {
             self.shot = key;
+            self.landing.clear();
             self.compare = Comparison::default();
             self.flicker = Default::default();
             self.processors = Default::default();
@@ -344,7 +405,7 @@ impl CinematographyTab {
                 self.test_strip(ui, project, shot, tests, &mut keep);
             });
 
-        egui::CentralPanel::no_frame()
+        let viewer = egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
                 let mut monitor = self.monitor_drag.take().unwrap_or(remembered.monitor);
@@ -371,8 +432,13 @@ impl CinematographyTab {
                         Some(egui::Image::new((texture.id(), size)))
                     });
                 }
+                let area = ui.available_rect_before_wrap();
                 self.viewer(ui, project, shot, cameras, monitor);
-            });
+                area
+            })
+            .inner;
+        // Drawn last, over the edge of the strip it crosses (CT22).
+        self.paint_landing(ui, viewer, project, shot, cameras);
         self.images.retain_thumbnails(&keep);
     }
 
@@ -662,13 +728,17 @@ impl CinematographyTab {
         texture: &egui::TextureHandle,
         crop: Rect,
     ) {
-        let half = 0.5 / self.zoom;
-        let zoomed = Rect::from_center_size(self.focus, Vec2::splat(half * 2.0));
-        let uv = Rect::from_min_size(
+        painter.image(texture.id(), frame, self.magnified(crop), Color32::WHITE);
+    }
+
+    /// The part of a picture shown while it is magnified, of the part `crop`
+    /// shown when it is not (CT3).
+    fn magnified(&self, crop: Rect) -> Rect {
+        let zoomed = Rect::from_center_size(self.focus, Vec2::splat(1.0 / self.zoom));
+        Rect::from_min_size(
             crop.min + zoomed.min.to_vec2() * crop.size(),
             zoomed.size() * crop.size(),
-        );
-        painter.image(texture.id(), frame, uv, Color32::WHITE);
+        )
     }
 
     /// Composition overlays (CT4). They describe the whole frame, so they are
