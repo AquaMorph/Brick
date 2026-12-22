@@ -299,72 +299,109 @@ fn rich_text_format() {
     assert!(rtf::text(rtf).contains("Ana sips “tea”."));
 }
 
+/// A PDF with a page for each of `pages`, drawn by its content stream, with
+/// `page` in each page's dictionary. Courier is `/F1`, not embedded.
+fn pdf(page: &str, pages: &[&str]) -> Vec<u8> {
+    let kids: Vec<String> = (0..pages.len())
+        .map(|i| format!("{} 0 R", 4 + 2 * i))
+        .collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 3 0 R >> >> >>",
+            kids.join(" "),
+            pages.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_owned(),
+    ];
+    for (i, content) in pages.iter().enumerate() {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R {page} >>",
+            5 + 2 * i
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let mut pdf = "%PDF-1.4\n".to_owned();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf += &format!("{} 0 obj\n{object}\nendobj\n", i + 1);
+    }
+    let start = pdf.len();
+    pdf += &format!(
+        "{table}trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+        objects.len() + 1
+    );
+    pdf.into_bytes()
+}
+
 #[test]
 fn pdf_documents() {
-    use pdf_extract::content::{Content, Operation};
-    use pdf_extract::{Document, Object, Stream, dictionary};
-
-    let lines = [
-        "1   INT. KITCHEN - NIGHT   1",
-        "Ana walks in.",
-        "2   EXT. GARDEN - DAY   2",
-    ];
-    let mut doc = Document::with_version("1.5");
-    let pages_id = doc.new_object_id();
-    let font_id = doc.add_object(dictionary! {
-        "Type" => "Font",
-        "Subtype" => "Type1",
-        "BaseFont" => "Courier",
-    });
-    let resources_id = doc.add_object(dictionary! {
-        "Font" => dictionary! { "F1" => font_id },
-    });
-    let mut operations = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        operations.extend([
-            Operation::new("BT", vec![]),
-            Operation::new("Tf", vec!["F1".into(), 12.into()]),
-            Operation::new("Td", vec![72.into(), (700 - 24 * i as i64).into()]),
-            Operation::new("Tj", vec![Object::string_literal(*line)]),
-            Operation::new("ET", vec![]),
-        ]);
-    }
-    let content = Content { operations };
-    let content_id = doc.add_object(Stream::new(dictionary! {}, content.encode().unwrap()));
-    let page_id = doc.add_object(dictionary! {
-        "Type" => "Page",
-        "Parent" => pages_id,
-        "Contents" => content_id,
-    });
-    doc.objects.insert(
-        pages_id,
-        Object::Dictionary(dictionary! {
-            "Type" => "Pages",
-            "Kids" => vec![page_id.into()],
-            "Count" => 1,
-            "Resources" => resources_id,
-            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
-        }),
+    let read = pdf(
+        "",
+        &[
+            "BT /F1 12 Tf 72 700 Td (1   INT. KITCHEN - NIGHT   1) Tj ET
+             BT /F1 12 Tf 72 676 Td (Ana walks in and) Tj 0 -12 Td (sits.) Tj ET",
+            "BT /F1 12 Tf 72 700 Td (2   EXT. GARDEN - DAY   2) Tj ET",
+        ],
     );
-    let catalog_id = doc.add_object(dictionary! {
-        "Type" => "Catalog",
-        "Pages" => pages_id,
-    });
-    doc.trailer.set("Root", catalog_id);
-    let mut pdf = Vec::new();
-    doc.save_to(&mut pdf).unwrap();
-
-    let scenes = parse("pdf", &pdf).unwrap();
+    let scenes = parse("pdf", &read).unwrap();
     assert_eq!(
         headings(&scenes),
         ["INT. KITCHEN - NIGHT", "EXT. GARDEN - DAY"]
     );
     assert_eq!(numbers(&scenes), [Some("1"), Some("2")]);
+    assert_eq!(scenes[0].body[0].text, "Ana walks in and sits.");
 
     assert!(matches!(
         parse("pdf", b"not a pdf"),
         Err(Error::Malformed(_))
     ));
+}
+
+#[test]
+fn pdf_words_and_lines() {
+    let text = |page, content| pdf::text(&pdf(page, &[content])).unwrap();
+    // Words are often set apart by moving along rather than with a space,
+    // and letters moved a little to fit each other.
+    assert_eq!(
+        text(
+            "",
+            "BT /F1 12 Tf 72 700 Td [(INT.) -600 (K) 40 (IT) -90 (CHEN)] TJ ET"
+        ),
+        "INT. KITCHEN"
+    );
+    assert_eq!(
+        text(
+            "",
+            "BT /F1 12 Tf 72 700 Td (ANA) Tj 28.8 0 Td (WAITS) Tj ET"
+        ),
+        "ANA WAITS"
+    );
+    // Bold drawn by filling and outlining, or by drawing twice.
+    assert_eq!(
+        text("", "BT /F1 12 Tf 2 Tr 72 700 Td (INT. CAR) Tj ET"),
+        "INT. CAR"
+    );
+    assert_eq!(
+        text(
+            "",
+            "BT /F1 12 Tf 72 700 Td (INT. CAR) Tj 0 0 Td (INT. CAR) Tj ET"
+        ),
+        "INT. CAR"
+    );
+    // A page stored on its side.
+    assert_eq!(
+        text(
+            "/Rotate 90",
+            "BT /F1 12 Tf 0 1 -1 0 72 72 Tm (Ana) Tj 0 -12 Td (sits.) Tj ET"
+        ),
+        "Ana\nsits."
+    );
 }
 
 #[test]
@@ -585,7 +622,7 @@ fn fuzz_seeds_are_scripts() {
             read += 1;
         }
     }
-    assert_eq!(read, 18);
+    assert_eq!(read, 19);
 }
 
 #[test]
@@ -599,8 +636,5 @@ fn pdf_page_that_is_its_own_parent() {
         .replace("/Parent 2 0 R", "/Parent 3 0 R")
         .replace("/MediaBox", "/MediaBoz");
     assert_ne!(cyclic, pdf);
-    assert!(matches!(
-        parse("pdf", cyclic.as_bytes()),
-        Err(Error::PdfFailed)
-    ));
+    assert_eq!(parse("pdf", cyclic.as_bytes()).unwrap().len(), 2);
 }
