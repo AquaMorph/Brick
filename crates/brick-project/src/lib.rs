@@ -1230,6 +1230,7 @@ impl Project {
             shot.next_take = old.next_take;
             shot.next_test = old.next_test;
             shot.camera = old.camera;
+            shot.orientation = old.orientation;
             shot.xsheet = old.xsheet;
             shot.audio = old.audio;
             return Err(e);
