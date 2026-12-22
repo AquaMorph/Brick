@@ -68,9 +68,10 @@ impl Backend for CanonBackend {
 fn camera_infos(devices: &[edsdk::DeviceInfo]) -> Vec<(CameraInfo, String)> {
     let mut infos: Vec<(CameraInfo, String)> = Vec::new();
     for device in devices {
-        let same = infos
+        let same = devices
             .iter()
-            .filter(|(info, _)| info.name.starts_with(&device.description))
+            .take(infos.len())
+            .filter(|earlier| earlier.description == device.description)
             .count();
         let name = if same == 0 {
             device.description.clone()
@@ -954,6 +955,42 @@ pub(super) const ISOS: [(u32, &str); 38] = [
 mod tests {
     use super::*;
     use brick_camera::exposure;
+
+    /// C5: a camera keeps its name whatever other models are plugged in, so
+    /// it is found again, and only those of one model are numbered.
+    #[test]
+    fn cameras_are_named_by_model_and_numbered_within_it() {
+        let devices = [
+            "Canon EOS R6 Mark II",
+            "Canon EOS R6",
+            "Canon EOS R6 Mark II",
+            "Canon EOS R6",
+        ]
+        .map(|description| edsdk::DeviceInfo {
+            description: description.into(),
+            port: format!("port of {description}"),
+        });
+        let names: Vec<String> = camera_infos(&devices)
+            .into_iter()
+            .map(|(info, port)| {
+                assert!(
+                    info.name
+                        .starts_with(port.strip_prefix("port of ").unwrap())
+                );
+                assert_eq!(info.id, format!("{ID_PREFIX}{}", info.name));
+                info.name
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Canon EOS R6 Mark II",
+                "Canon EOS R6",
+                "Canon EOS R6 Mark II (2)",
+                "Canon EOS R6 (2)",
+            ]
+        );
+    }
 
     #[test]
     fn sdk_errors_explain_themselves() {
