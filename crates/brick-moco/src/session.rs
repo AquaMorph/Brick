@@ -762,8 +762,19 @@ impl<'a> Session<'a> {
                 .pending
                 .is_some_and(|(_, _, sent)| sent.elapsed() > REPLY)
             {
+                // It may still hear, and be moving.
+                self.stop_moving();
                 return Ended::Lost(t!("moco-error-no-reply"));
             }
+        }
+    }
+
+    /// Asks a rig that is or may be moving to stop before it is let go. One
+    /// left moving would run on with no one watching, also one that has not
+    /// yet said it moves.
+    fn stop_moving(&mut self) {
+        if self.motion() != Motion::Idle || !self.sent.is_empty() || !self.jogging.is_empty() {
+            let _ = self.send("stop", &BTreeMap::new());
         }
     }
 
@@ -806,14 +817,7 @@ impl<'a> Session<'a> {
                 }
                 Err(mpsc::TryRecvError::Empty) => return Ok(true),
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    // A rig left moving would run on with no one watching,
-                    // also one that has not yet said it moves.
-                    if self.motion() != Motion::Idle
-                        || !self.sent.is_empty()
-                        || !self.jogging.is_empty()
-                    {
-                        let _ = self.send("stop", &BTreeMap::new());
-                    }
+                    self.stop_moving();
                     return Ok(false);
                 }
             }
