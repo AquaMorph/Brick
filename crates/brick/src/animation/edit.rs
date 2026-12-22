@@ -163,6 +163,12 @@ impl AnimationTab {
         if self.take != take_key(project, take) {
             return;
         }
+        // One asked for before a frame was picked to replace went in where
+        // the capture point was then (AT47).
+        let replace = self.replacing.take_if(|replace| !replace.taken);
+        if let Some(replace) = &replace {
+            self.capture_at = replace.capture_before;
+        }
         // The frame went in at the capture point, which moves after it.
         let capture_after = self.capture_at.map(|_| at + 1);
         self.history.order_changed(previous, version);
@@ -175,6 +181,12 @@ impl AnimationTab {
             trashed: Vec::new(),
         });
         self.capture_at = capture_after;
+        if let Some(mut replace) = replace {
+            replace.at += usize::from(at <= replace.at);
+            replace.capture_before = capture_after;
+            self.replacing = Some(replace);
+            self.capture_at = Some(replace.at);
+        }
         self.view = View::Live;
         self.follow = true;
     }
@@ -246,15 +258,17 @@ impl AnimationTab {
         index: usize,
         errors: &mut Vec<String>,
     ) {
-        let point = self.capture_point(frame_count(project, take));
-        // A frame before the capture point takes it one frame back.
-        let capture_at = self
-            .capture_at
-            .map(|at| if index < point { point - 1 } else { at });
-        self.edit(project, take, capture_at, errors, |frames| {
-            if index < frames.len() {
-                frames.remove(index);
-            }
+        self.beside_replace(project, take, |tab, project| {
+            let point = tab.capture_point(frame_count(project, take));
+            // A frame before the capture point takes it one frame back.
+            let capture_at = tab
+                .capture_at
+                .map(|at| if index < point { point - 1 } else { at });
+            tab.edit(project, take, capture_at, errors, |frames| {
+                if index < frames.len() {
+                    frames.remove(index);
+                }
+            });
         });
     }
 
@@ -283,17 +297,19 @@ impl AnimationTab {
         len: usize,
         errors: &mut Vec<String>,
     ) {
-        let point = self.capture_point(frame_count(project, take));
-        let start = run.start;
-        let capture_at = self
-            .capture_at
-            .map(|_| point_after_resize(point, run.clone(), len));
-        if self.edit(project, take, capture_at, errors, |frames| {
-            resize_run(frames, run, len);
-        }) {
-            self.view = View::Frame(start + len.max(1) - 1);
-            self.follow = true;
-        }
+        self.beside_replace(project, take, |tab, project| {
+            let point = tab.capture_point(frame_count(project, take));
+            let start = run.start;
+            let capture_at = tab
+                .capture_at
+                .map(|_| point_after_resize(point, run.clone(), len));
+            if tab.edit(project, take, capture_at, errors, |frames| {
+                resize_run(frames, run, len);
+            }) {
+                tab.view = View::Frame(start + len.max(1) - 1);
+                tab.follow = true;
+            }
+        });
     }
 
     /// Moves the frame at `from`, with its holds (AT22), into the gap before
@@ -307,29 +323,31 @@ impl AnimationTab {
         gap: usize,
         errors: &mut Vec<String>,
     ) {
-        let frames = frames_of(project, take);
-        let point = self.capture_point(frames.len());
-        let run = run_at(&frames, from, point);
-        let gap = run_edge(&frames, gap, point);
-        if run.is_empty() || (run.start..=run.end).contains(&gap) || gap > frames.len() {
-            return;
-        }
-        let start = if gap > run.start {
-            gap - run.len()
-        } else {
-            gap
-        };
-        let offset = from - run.start;
-        let capture_at = self
-            .capture_at
-            .map(|_| point_after_move(point, run.clone(), gap));
-        if self.edit(project, take, capture_at, errors, |frames| {
-            let numbers: Vec<u32> = frames.drain(run).collect();
-            frames.splice(start..start, numbers);
-        }) {
-            self.view = View::Frame(start + offset);
-            self.follow = true;
-        }
+        self.beside_replace(project, take, |tab, project| {
+            let frames = frames_of(project, take);
+            let point = tab.capture_point(frames.len());
+            let run = run_at(&frames, from, point);
+            let gap = run_edge(&frames, gap, point);
+            if run.is_empty() || (run.start..=run.end).contains(&gap) || gap > frames.len() {
+                return;
+            }
+            let start = if gap > run.start {
+                gap - run.len()
+            } else {
+                gap
+            };
+            let offset = from - run.start;
+            let capture_at = tab
+                .capture_at
+                .map(|_| point_after_move(point, run.clone(), gap));
+            if tab.edit(project, take, capture_at, errors, |frames| {
+                let numbers: Vec<u32> = frames.drain(run).collect();
+                frames.splice(start..start, numbers);
+            }) {
+                tab.view = View::Frame(start + offset);
+                tab.follow = true;
+            }
+        });
     }
 
     pub(super) fn undo(&mut self, project: &mut Project, take: TakeId, errors: &mut Vec<String>) {
