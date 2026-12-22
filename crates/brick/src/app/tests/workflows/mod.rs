@@ -6,6 +6,7 @@ use crate::ui_test;
 use brick_project::TakeId;
 use egui::{Event, Key, Modifiers};
 
+mod audio;
 mod device;
 mod export;
 mod files;

@@ -95,6 +95,26 @@ struct Edit {
     trashed: Vec<TrashedAudio>,
 }
 
+/// A shot's audio at one time (AU14).
+#[derive(Clone, PartialEq)]
+struct Known {
+    audio: ShotAudio,
+    /// Which file the reference video's name is of, as a video may replace
+    /// one of the same name.
+    reference: u64,
+}
+
+impl Known {
+    fn of(shot: &brick_project::Shot) -> Self {
+        let audio = shot.audio().clone();
+        let reference = audio
+            .reference
+            .as_ref()
+            .map_or(0, |reference| shot.media_version(&reference.file));
+        Self { audio, reference }
+    }
+}
+
 /// The undo and redo history of the shot's audio (AU14).
 #[derive(Default)]
 struct History {
@@ -186,7 +206,7 @@ pub struct AudioTab {
     resizing: Option<f32>,
     /// The shot's audio as the tab last left it, to notice what changed
     /// without it, such as an audio file done being added (AU14).
-    known: Option<ShotAudio>,
+    known: Option<Known>,
     /// The system's dialog for choosing files to add to a shot, while it is
     /// open.
     picking: Option<Picking>,
@@ -263,6 +283,59 @@ impl AudioTab {
         self.drag = None;
     }
 
+    /// Saves the settings still being typed, as when another tab or shot is
+    /// shown, or the project is closed or copied, before typing them ends
+    /// (AU6).
+    pub fn commit(&mut self, project: &mut Project, errors: &mut Vec<String>) {
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        let Some(id) = self.shot.and_then(|key| project.find_shot(key)) else {
+            return;
+        };
+        let Some(before) = project.shot(id).map(|shot| shot.audio().clone()) else {
+            return;
+        };
+        let result = match held {
+            Selection::Clip(clip) if before.clip(&clip.file).is_some() => {
+                project.set_audio_clip(id, clip)
+            }
+            Selection::Reference(edited)
+                if (before.reference.as_ref()).is_some_and(|r| r.file == edited.file) =>
+            {
+                project.set_reference_settings(id, edited)
+            }
+            // Its sound was removed meanwhile.
+            _ => return,
+        };
+        if let Err(e) = result {
+            errors.push(t!("error-save-audio", error = e.to_string()));
+        }
+        self.record(project, id, before, Vec::new());
+    }
+
+    /// Adds what the tab changed in the shot's audio since `before` to the
+    /// history (AU14).
+    fn record(
+        &mut self,
+        project: &Project,
+        id: ShotId,
+        before: ShotAudio,
+        trashed: Vec<TrashedAudio>,
+    ) {
+        let Some(after) = project.shot(id).map(Known::of) else {
+            return;
+        };
+        if after.audio != before {
+            self.history.record(Edit {
+                before,
+                after: after.audio.clone(),
+                trashed,
+            });
+            self.known = Some(after);
+        }
+    }
+
     /// What of the shot's audio plays, if anything: playback, or the frame
     /// last stepped or scrubbed to (AU12, AU13).
     pub fn cue(&self) -> Option<Cue> {
@@ -313,6 +386,7 @@ impl AudioTab {
             return;
         };
         if self.shot != Some(key) {
+            self.commit(project, errors);
             *self = Self {
                 shot: Some(key),
                 timeline: self.timeline.fresh(),
@@ -479,15 +553,7 @@ impl AudioTab {
                 errors.push(t!("error-save-audio", error = e.to_string()));
             }
         }
-        let after = project.shot(id).map(|s| s.audio().clone());
-        if let Some(after) = after.filter(|after| *after != saved) {
-            self.history.record(Edit {
-                before: saved,
-                after: after.clone(),
-                trashed,
-            });
-            self.known = Some(after);
-        }
+        self.record(project, id, saved, trashed);
     }
 
     /// `saved` with the settings held in the details, while the shot still
@@ -523,7 +589,7 @@ impl AudioTab {
     /// replaced reference video does, can't be undone, and the history
     /// before it is forgotten (AU14).
     fn catch_up(&mut self, project: &Project, id: ShotId) {
-        let Some(current) = project.shot(id).map(|s| s.audio().clone()) else {
+        let Some(current) = project.shot(id).map(Known::of) else {
             return;
         };
         let Some(known) = self.known.replace(current.clone()) else {
@@ -533,19 +599,18 @@ impl AudioTab {
             return;
         }
         let clips_kept = known
+            .audio
             .clips
             .iter()
-            .all(|clip| current.clip(&clip.file).is_some());
-        let reference_kept = known.reference.as_ref().is_none_or(|reference| {
-            current
-                .reference
-                .as_ref()
-                .is_some_and(|r| r.file == reference.file)
+            .all(|clip| current.audio.clip(&clip.file).is_some());
+        let reference_kept = known.audio.reference.as_ref().is_none_or(|reference| {
+            known.reference == current.reference
+                && (current.audio.reference.as_ref()).is_some_and(|r| r.file == reference.file)
         });
         if clips_kept && reference_kept {
             self.history.record(Edit {
-                before: known,
-                after: current,
+                before: known.audio,
+                after: current.audio,
                 trashed: Vec::new(),
             });
         } else {
@@ -604,7 +669,7 @@ impl AudioTab {
             .map_err(|e| e.to_string())?;
         // Select what changed, when it is still there.
         self.selected = changed(&from, &to);
-        self.known = Some(to);
+        self.known = project.shot(id).map(Known::of);
         Ok(())
     }
 
