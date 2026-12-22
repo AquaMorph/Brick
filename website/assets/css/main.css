@@ -1751,7 +1751,7 @@ kbd {
   font: 16px var(--body);
   outline-offset: -3px;
 }
-.docs-search button {
+.docs-search form button {
   border: none;
   background: var(--surface-2);
   color: var(--text);
@@ -1763,6 +1763,12 @@ kbd {
   margin: 10px 18px;
   color: var(--muted);
   font-size: 14px;
+}
+.search-buddy:not([hidden]) {
+  display: grid;
+  place-items: center;
+  /* Room for the acts. */
+  padding: 36px 0 32px;
 }
 .search-results, #camera-checker ul {
   overflow: auto;

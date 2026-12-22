@@ -40,6 +40,7 @@
         <button aria-label="Close search" type="submit">×</button>
       </form>
       <p role="status"></p>
+      <div class="search-buddy" hidden>{{ partial "buddy.html" (dict "src" "logo-two-color.svg" "dark" "logo-two-color-on-dark.svg" "size" 88) }}</div>
       <div class="search-results"></div>
     </dialog>
   {{ end }}
