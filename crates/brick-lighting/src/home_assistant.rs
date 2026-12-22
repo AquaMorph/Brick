@@ -550,6 +550,29 @@ mod tests {
         }
     }
 
+    /// The whole of the request sent on `stream`. A server that closes a
+    /// connection with some of it unread may have its answer thrown away.
+    fn read_request(stream: &std::net::TcpStream) -> String {
+        let mut reader = BufReader::new(stream);
+        let mut request = String::new();
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            request.push_str(&line);
+            if line.trim().is_empty() {
+                break;
+            }
+        }
+        let mut content = vec![0; length];
+        reader.read_exact(&mut content).unwrap();
+        request.push_str(&String::from_utf8(content).unwrap());
+        request
+    }
+
     /// A server that answers one request with `status` and `body`, and
     /// gives back the request it read.
     fn serve_once(status: u16, body: &'static str) -> (String, thread::JoinHandle<String>) {
@@ -557,23 +580,7 @@ mod tests {
         let address = format!("http://{}", listener.local_addr().unwrap());
         let thread = thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut request = String::new();
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                request.push_str(&line);
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut content = vec![0; length];
-            reader.read_exact(&mut content).unwrap();
-            request.push_str(&String::from_utf8(content).unwrap());
+            let request = read_request(&stream);
             let mut stream = stream;
             write!(
                 stream,
@@ -688,22 +695,12 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         thread::spawn(move || {
             while let Ok((stream, _)) = listener.accept() {
-                let mut reader = BufReader::new(&stream);
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    if line.trim().is_empty() {
-                        break;
-                    }
-                }
-                let mut body = vec![0; length];
-                reader.read_exact(&mut body).unwrap();
-                let body = String::from_utf8(body).unwrap();
-                let status = if body.contains("light.bad") { 500 } else { 200 };
+                let request = read_request(&stream);
+                let status = if request.contains("light.bad") {
+                    500
+                } else {
+                    200
+                };
                 write!(
                     &stream,
                     "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -747,8 +744,7 @@ mod tests {
         let thread = thread::spawn(move || {
             for _ in 0..2 {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                let _ = stream.read(&mut request).unwrap();
+                read_request(&stream);
                 write!(
                     stream,
                     "HTTP/1.1 302 Found\r\nLocation: http://{target}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
