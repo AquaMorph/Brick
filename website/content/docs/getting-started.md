@@ -42,7 +42,7 @@ Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, M
 
 ## Capture your first frames
 
-1. On the **Direct** tab, choose **Add scene**, then **Add shot**, then **New take**. Select the take and choose **Active take** in its details, if it isn't active already.
+1. On the **Direct** tab, choose **Add Scene**, then **Add Shot**, then **New Take**. Select the take and choose **Active take** in its details, if it isn't active already.
 2. On the **Cinematography** tab, set up the camera's exposure and focus.
 3. On the **Animation** tab, press {{< kbd "Enter" >}} to capture a frame. Move your puppet a little, and press {{< kbd "Enter" >}} again.
 4. Press {{< kbd "Space" >}} to play the take back. Playback ends on live view, so you can see how the next frame will look before you take it.

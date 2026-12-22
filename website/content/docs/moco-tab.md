@@ -27,7 +27,7 @@ Select an axis to change its name and its **settle time**: how long it takes to 
 
 Click between two keys, or select a key and pick **In** or **Out** on the **Curves** bar below the lanes. Pull the line up or down on the timeline or drag the round handles to adjust how the move starts and finishes. The key positions stay fixed.
 
-**Curves** fits the move to a larger graph below the lanes. Choose **Focus** to see the lens position or **Progress** to see how far the move has gone. Drag the frame numbers beneath the graph to scrub without moving the rig. Choose **Minimize** for more space on the timeline. Click **Show curves** on the bar above the playback controls to restore the graph. The [curve controls](../lighting-tab/#editing-a-curve) work the same way as in Lighting.
+**Curves** fits the move to a larger graph below the lanes. Choose **Focus** to see the lens position or **Progress** to see how far the move has gone. Drag the frame numbers beneath the graph to scrub without moving the rig. Choose **Minimize** for more space on the timeline. Click **Show Curves** on the bar above the playback controls to restore the graph. The [curve controls](../lighting-tab/#editing-a-curve) work the same way as in Lighting.
 
 ## Moving the rig and previewing a move
 

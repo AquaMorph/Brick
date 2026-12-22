@@ -89,7 +89,7 @@ Below them, the share of the picture with crushed shadows and blown highlights i
 
 **Capture Test Shot**, at the bottom of the camera controls, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
 
-Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use these settings** makes them the shot's settings and sets the camera to them.
+Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use These Settings** makes them the shot's settings and sets the camera to them.
 
 ### Compare two pictures
 
@@ -104,10 +104,10 @@ The scopes follow B unless A is displayed alone. Press **Escape** to return to l
 
 ## Check for flicker
 
-Keep the set still. Click the arrow on the right of **Capture Test Shot** to open **Flicker test**. Choose 2–50 pictures (10 by default) and click **Run test**. Brick takes real stills one at a time. Cancel or leave the tab to stop after the current exposure. The pictures are temporary and stay out of the project.
+Keep the set still. Click the arrow on the right of **Capture Test Shot** to open **Flicker test**. Choose 2–50 pictures (10 by default) and click **Run Test**. Brick takes real stills one at a time. Cancel or leave the tab to stop after the current exposure. The pictures are temporary and stay out of the project.
 
 The results appear above **Scopes**. **Range** shows how far the average luma and each color channel varied across the pictures, in levels out of 255. Hover over the **Mean luma** graph to read the average brightness of an individual picture.
 
 **Variation** highlights changes over a grayscale view of the last picture. The scale below the image shows how much the most variable color channel changed in each area. Hover over an area to read its value. Gray areas stayed steady. Red, orange and yellow show increasing variation. Movement and sensor noise can also show up here.
 
-Click **Play** to watch the sequence at the project frame rate. The marker on the graph follows playback. **Stop playback** returns to the map. Click **×** to clear the results.
+Click **Play** to watch the sequence at the project frame rate. The marker on the graph follows playback. **Stop Playback** returns to the map. Click **×** to clear the results.
