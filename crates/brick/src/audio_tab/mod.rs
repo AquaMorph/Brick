@@ -293,15 +293,21 @@ impl AudioTab {
         let Some(id) = self.shot.and_then(|key| project.find_shot(key)) else {
             return;
         };
-        let Some(before) = project.shot(id).map(|shot| shot.audio().clone()) else {
+        let Some(now) = project.shot(id).map(Known::of) else {
             return;
         };
+        let same_video = self
+            .known
+            .as_ref()
+            .is_none_or(|k| k.reference == now.reference);
+        let before = now.audio;
         let result = match held {
             Selection::Clip(clip) if before.clip(&clip.file).is_some() => {
                 project.set_audio_clip(id, clip)
             }
             Selection::Reference(edited)
-                if (before.reference.as_ref()).is_some_and(|r| r.file == edited.file) =>
+                if same_video
+                    && (before.reference.as_ref()).is_some_and(|r| r.file == edited.file) =>
             {
                 project.set_reference_settings(id, edited)
             }
@@ -597,6 +603,12 @@ impl AudioTab {
         };
         if known == current {
             return;
+        }
+        // Settings typed for a reference video replaced since are not the
+        // new one's, though it may have the same name (AU6).
+        if known.reference != current.reference {
+            self.held
+                .take_if(|held| matches!(held, Selection::Reference(_)));
         }
         let clips_kept = known
             .audio
