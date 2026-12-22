@@ -273,6 +273,27 @@ mod tests {
         assert_eq!(tab.capture_at, None);
     }
 
+    #[test]
+    fn undoing_another_edit_goes_on_replacing_the_frame() {
+        let (_dir, mut project, take, mut tab) = take();
+        let mut errors = Vec::new();
+        tab.start_replace(&project, take, 0);
+        tab.remove(&mut project, take, 5, &mut errors);
+        for redo in [false, true] {
+            if redo {
+                tab.redo(&mut project, take, &mut errors);
+            } else {
+                tab.undo(&mut project, take, &mut errors);
+            }
+            tab.check_replace(&project, take);
+            assert_eq!(tab.replacing_frame(), Some(1), "redo: {redo}");
+            assert_eq!(tab.capture_at, Some(0));
+        }
+        tab.cancel_replace();
+        assert_eq!(tab.capture_at, None);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
     /// Where the next capture goes.
     fn point(tab: &AnimationTab, project: &Project, take: TakeId) -> usize {
         tab.capture_point(frames(project, take).len())

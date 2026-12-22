@@ -354,30 +354,34 @@ impl AnimationTab {
         let Some(mut edit) = self.history.undo.pop() else {
             return;
         };
-        match self.step(project, take, &mut edit, false) {
-            Ok(()) => self.history.redo.push(edit),
-            Err(failed) => {
-                errors.push(t!("error-undo", error = failed.message()));
-                if let Failed::Saving(_) = failed {
-                    self.history.undo.push(edit);
+        self.beside_replace(project, take, |tab, project| {
+            match tab.step(project, take, &mut edit, false) {
+                Ok(()) => tab.history.redo.push(edit),
+                Err(failed) => {
+                    errors.push(t!("error-undo", error = failed.message()));
+                    if let Failed::Saving(_) = failed {
+                        tab.history.undo.push(edit);
+                    }
                 }
             }
-        }
+        });
     }
 
     pub(super) fn redo(&mut self, project: &mut Project, take: TakeId, errors: &mut Vec<String>) {
         let Some(mut edit) = self.history.redo.pop() else {
             return;
         };
-        match self.step(project, take, &mut edit, true) {
-            Ok(()) => self.history.undo.push(edit),
-            Err(failed) => {
-                errors.push(t!("error-redo", error = failed.message()));
-                if let Failed::Saving(_) = failed {
-                    self.history.redo.push(edit);
+        self.beside_replace(project, take, |tab, project| {
+            match tab.step(project, take, &mut edit, true) {
+                Ok(()) => tab.history.undo.push(edit),
+                Err(failed) => {
+                    errors.push(t!("error-redo", error = failed.message()));
+                    if let Failed::Saving(_) = failed {
+                        tab.history.redo.push(edit);
+                    }
                 }
             }
-        }
+        });
     }
 
     /// Undoes or redoes one edit: puts back the images it moved to the trash
