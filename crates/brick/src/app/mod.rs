@@ -47,6 +47,8 @@ pub mod icons;
 pub(crate) mod motion;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod screenshots;
+#[cfg(any(test, all(feature = "screenshots", debug_assertions)))]
+mod staging;
 
 use capture::*;
 use files::*;

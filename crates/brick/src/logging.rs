@@ -174,9 +174,12 @@ fn install_panic_hook() {
 
 /// Writes a crash report for a panic and notes it in the log.
 fn report_panic(info: &PanicHookInfo<'_>) {
-    let Some(dir) = DIR.get() else {
-        return;
-    };
+    if let Some(dir) = DIR.get() {
+        report_panic_to(dir, &FILE, info);
+    }
+}
+
+fn report_panic_to(dir: &Path, log: &Mutex<Option<File>>, info: &PanicHookInfo<'_>) {
     let thread = thread::current();
     let thread = thread.name().unwrap_or("unnamed");
     let message = info.payload_as_str().unwrap_or("(no message)");
@@ -206,7 +209,7 @@ fn report_panic(info: &PanicHookInfo<'_>) {
         Some(write_crash_report(dir, seconds, &report))
     };
     // The panic may have come while the log was being written to.
-    if let Ok(mut file) = FILE.try_lock() {
+    if let Ok(mut file) = log.try_lock() {
         let saved = match &written {
             Some(Ok(path)) => format!("; crash report {}", path.display()),
             Some(Err(e)) => format!("; crash report not written: {e}"),
@@ -263,6 +266,8 @@ fn write_crash_report(dir: &Path, seconds: u64, report: &str) -> io::Result<Path
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -284,6 +289,57 @@ mod tests {
         assert_eq!(read("brick.1.log"), "5");
         assert_eq!(read("brick.4.log"), "2");
         assert!(!dir.path().join("brick.5.log").exists());
+    }
+
+    /// B20: a panic on any thread leaves a report with what a person needs
+    /// to find it, and one that comes of another says no more than that.
+    #[test]
+    fn a_panic_writes_a_report_and_notes_it_in_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join(LOG);
+        let file = Arc::new(Mutex::new(Some(File::create(&log).unwrap())));
+        let to = dir.path().to_owned();
+        // Other tests may panic meanwhile, where they share a process.
+        let before: Arc<dyn Fn(&PanicHookInfo<'_>) + Send + Sync> = Arc::from(panic::take_hook());
+        let others = Arc::clone(&before);
+        panic::set_hook(Box::new(move |info| {
+            if thread::current().name() == Some("camera") {
+                report_panic_to(&to, &file, info);
+            } else {
+                others(info);
+            }
+        }));
+        let fail = |times: usize| {
+            let camera = thread::Builder::new().name("camera".into());
+            let run = move || {
+                for time in 0..times {
+                    let _ = panic::catch_unwind(|| panic!("the lens fell off ({time})"));
+                }
+            };
+            camera.spawn(run).unwrap().join().unwrap();
+        };
+        fail(2);
+        let reports = crash_reports(dir.path());
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        let report = fs::read_to_string(&reports[0]).unwrap();
+        for part in [
+            "Thread: camera",
+            "Message: the lens fell off (0)",
+            "logging.rs",
+            "Backtrace:",
+        ] {
+            assert!(report.contains(part), "no {part:?} in {report}");
+        }
+        let lines = fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("PANIC"));
+        assert!(lines[0].contains(&reports[0].display().to_string()));
+        assert!(lines[1].ends_with("the lens fell off (1) after another"));
+        // One on another thread has a report of its own.
+        fail(1);
+        assert_eq!(crash_reports(dir.path()).len(), 2);
+        panic::set_hook(Box::new(move |info| before(info)));
     }
 
     #[test]
