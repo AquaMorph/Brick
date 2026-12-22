@@ -129,8 +129,14 @@ impl Rig {
     /// Looks through the USB serial ports for controllers while `looking`,
     /// passing over `skip`, the DMX interface's port; when not looking,
     /// every controller is let go (MC9).
+    ///
+    /// Tests and the program's own screenshots never open the ports of the
+    /// computer they run on: what is plugged in there may move, and opening
+    /// a port can start its board again.
     pub fn scan(&mut self, looking: bool, skip: Option<&str>) {
-        self.controllers.scan(looking, skip);
+        if !cfg!(any(test, feature = "screenshots")) {
+            self.controllers.scan(looking, skip);
+        }
     }
 
     /// A rig with `controller`, as a test's simulated one.
