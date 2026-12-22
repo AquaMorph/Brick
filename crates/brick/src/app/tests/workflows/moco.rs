@@ -288,3 +288,24 @@ fn escape_stops_replacing_a_frame() {
     assert_eq!(t.frames().len(), 3);
     t.ok();
 }
+
+/// MC8: taking back a frame while the next waits for the rig leaves the rig
+/// going to the frame that waits, not to and fro between the two.
+#[test]
+fn undoing_a_frame_does_not_pull_the_rig_from_the_next() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 0.3);
+    t.capture();
+    t.capture();
+    t.press(Key::Enter);
+    assert!(t.app.held_capture.is_some());
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1]);
+    t.until("frame saved", |a| {
+        let project = a.project.as_ref().unwrap();
+        let take = project.active().unwrap();
+        project.take(take).unwrap().frames().len() == 2
+    });
+    t.ok();
+    assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%", "100%"]);
+}
