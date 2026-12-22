@@ -12,7 +12,7 @@
 
 - **C6** — Connecting and disconnecting a camera while the program is running is detected and shown in the status bar. A disconnect must not crash the program or affect frames already captured.
 
-- **C7** — A failed capture shows an error and leaves the take unchanged. It never adds a blank or partial frame.
+- **C7** — A failed capture shows an error and leaves the take unchanged. It never adds a blank or partial frame, and a file the camera sent only part of is a failed capture.
 
 - **C8** — For webcams, auto exposure, auto white balance, and auto focus are turned off by default where the device allows it, to prevent flicker between frames.
 
