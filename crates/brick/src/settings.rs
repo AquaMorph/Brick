@@ -477,6 +477,8 @@ pub struct Settings {
     /// config directory.
     path: Option<PathBuf>,
     file: SettingsFile,
+    /// Whether the last change could not be written.
+    unsaved: bool,
 }
 
 impl Settings {
@@ -496,7 +498,12 @@ impl Settings {
             },
             _ => (SettingsFile::default(), None),
         };
-        (Self { path, file }, error)
+        let settings = Self {
+            path,
+            file,
+            unsaved: false,
+        };
+        (settings, error)
     }
 
     /// Recently opened projects, most recent first.
@@ -1155,7 +1162,20 @@ impl Settings {
         self.save()
     }
 
-    fn save(&self) -> project::Result<()> {
+    /// Writes again what the last change could not, as when the user asks
+    /// for the same settings a second time (F21).
+    pub fn save_again(&mut self) -> project::Result<()> {
+        if self.unsaved { self.save() } else { Ok(()) }
+    }
+
+    fn save(&mut self) -> project::Result<()> {
+        self.unsaved = true;
+        self.write()?;
+        self.unsaved = false;
+        Ok(())
+    }
+
+    fn write(&self) -> project::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -1306,6 +1326,30 @@ mod tests {
         );
         let (reloaded, _) = Settings::load_from(Some(path));
         assert_eq!(reloaded.ui_scale(), scale);
+    }
+
+    /// F21: settings asked for again after they could not be written are
+    /// written, not taken as saved because nothing changed since.
+    #[test]
+    fn settings_that_could_not_be_written_are_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("brick");
+        let path = folder.join("settings.toml");
+        // A file where the folder goes keeps anything from being written.
+        std::fs::write(&folder, "in the way").unwrap();
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        let save = |settings: &mut Settings| {
+            settings
+                .set_ui_scale(UiScale::from(150))
+                .and_then(|()| settings.save_again())
+        };
+        assert!(save(&mut settings).is_err());
+        assert!(save(&mut settings).is_err());
+        std::fs::remove_file(&folder).unwrap();
+        assert!(save(&mut settings).is_ok());
+        let (reloaded, error) = Settings::load_from(Some(path));
+        assert!(error.is_none());
+        assert_eq!(reloaded.ui_scale(), UiScale::from(150));
     }
 
     #[test]
