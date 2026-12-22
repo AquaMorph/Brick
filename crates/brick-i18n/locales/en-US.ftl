@@ -945,6 +945,7 @@ camera-no-live-view-frame = No live view frame
 camera-unreadable-live-view = Unreadable live view frame: { $error }
 camera-no-final-quality = Choose a RAW or JPEG resolution on the Cinematography tab.
 camera-no-image = The camera sent no RAW file or JPEG.
+camera-file-cut-off = The camera's file didn't arrive whole. Capture the frame again.
 camera-raw-cut-off = The camera's RAW file didn't arrive whole. Capture the frame again.
 camera-raw-without-jpeg = The RAW file has no embedded JPEG preview.
 camera-incomplete-jpeg = The camera sent an incomplete JPEG.

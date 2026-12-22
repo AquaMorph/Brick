@@ -638,7 +638,11 @@ fn download(item: &Ref) -> Result<File> {
         check(unsafe { sys::EdsDownload(item.0, info.size, stream.0) })?;
         // SAFETY: The item is alive and was downloaded.
         check(unsafe { sys::EdsDownloadComplete(item.0) })?;
-        read_stream(&stream)
+        let data = read_stream(&stream)?;
+        if (data.len() as u64) < info.size {
+            return Err(Error::CutOff);
+        }
+        Ok(data)
     })();
     match result {
         Ok(data) => Ok(File {
