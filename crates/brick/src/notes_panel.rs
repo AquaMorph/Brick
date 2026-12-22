@@ -8,8 +8,7 @@
 
 use eframe::egui::{self, Stroke, Vec2};
 
-use crate::controls::Icon;
-use crate::direct::{dim, section_title};
+use crate::direct::section_title;
 use crate::markdown;
 use crate::theme;
 use brick_project::{Project, ShotId, TakeId};
@@ -153,13 +152,7 @@ impl NotesPanel {
         ui.label(egui::RichText::new(t!("direct-notes")).size(15.0).strong());
         ui.add_space(12.0);
         let Some(take) = project.active() else {
-            ui.vertical_centered(|ui| {
-                ui.add_space(ui.available_height() * 0.25);
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
-                Icon::Notes.paint(ui.painter(), rect, theme::text_dim());
-                ui.add_space(10.0);
-                ui.add(egui::Label::new(dim(t!("notes-no-take"))).wrap());
-            });
+            // Its tab says to make a take active instead (DT4).
             return;
         };
         let scene_name = project
