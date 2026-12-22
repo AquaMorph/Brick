@@ -2840,3 +2840,74 @@ fn projects_of_an_older_format_are_marked_when_opened() {
     assert!(project.recovery_errors().next().is_none());
     assert_eq!(fs::read_to_string(&conf).unwrap(), saved);
 }
+
+/// P21: with its config file and the copy both gone, a scene, shot, or take
+/// opens as one whose file is damaged does, rather than vanish with its
+/// footage and leave its number to another.
+#[test]
+fn a_level_without_any_config_file_keeps_its_footage() {
+    let levels = [
+        ("0001_SCENE", SCENE_CONF, "project-config-gone"),
+        ("0001_SCENE/0001_SHOT", SHOT_CONF, "project-config-gone"),
+        (
+            "0001_SCENE/0001_SHOT/0001_TAKE",
+            TAKE_CONF,
+            "project-take-gone",
+        ),
+    ];
+    // Each alone, and then all of them at once.
+    for gone in [&levels[..1], &levels[1..2], &levels[2..], &levels[..]] {
+        let (_dir, root, take) = project_with_every_config();
+        for (dir, conf, _) in gone {
+            let path = root.join(dir).join(conf);
+            fs::remove_file(with_suffix(&path, ".bak")).unwrap();
+            fs::remove_file(path).unwrap();
+        }
+        let mut project = Project::open(&root).unwrap();
+        let mut said: Vec<String> = project.recovery_errors().map(|e| e.to_string()).collect();
+        said.sort();
+        let mut expected: Vec<String> = gone
+            .iter()
+            .map(|(dir, conf, message)| {
+                let path = root.join(dir).join(conf).display().to_string();
+                match *message {
+                    "project-take-gone" => t!("project-take-gone", path = path),
+                    _ => t!("project-config-gone", path = path),
+                }
+            })
+            .collect();
+        expected.sort();
+        assert_eq!(said, expected);
+        let unnamed = gone.iter().any(|(_, conf, _)| *conf == SCENE_CONF);
+        let name = if unnamed { "SCENE" } else { "Scene" };
+        assert_eq!(project.scenes()[0].name(), name);
+        let frames = project.take(take).unwrap().frames();
+        let lost_order = gone.iter().any(|(_, conf, _)| *conf == TAKE_CONF);
+        let order: &[u32] = if lost_order {
+            &[1, 2, 3]
+        } else {
+            &[1, 1, 3, 2]
+        };
+        assert_eq!(frames, order);
+        assert_eq!(project.add_take(take.shot_id()).unwrap().take, 2);
+        drop(project);
+        let mut project = Project::open(&root).unwrap();
+        assert_eq!(project.recovery_errors().count(), 0);
+    }
+}
+
+/// A folder of the user's own is never taken for part of the film, however
+/// it is named, nor is one cut off while it was being made (R13).
+#[test]
+fn folders_without_footage_are_not_levels() {
+    let (_dir, root, _) = project_with_every_config();
+    fs::create_dir_all(root.join("0002_REFERENCES/pictures")).unwrap();
+    fs::write(root.join("0002_REFERENCES/pictures/000001.jpg"), "").unwrap();
+    fs::create_dir_all(root.join("Sketches").join(HIGH_RES_DIR)).unwrap();
+    fs::create_dir(root.join("0001_SCENE/0002_NEW")).unwrap();
+    let mut project = Project::open(&root).unwrap();
+    assert_eq!(project.recovery_errors().count(), 0);
+    assert_eq!(project.scenes().len(), 1);
+    assert_eq!(project.scenes()[0].shots().len(), 1);
+    assert!(root.join("0002_REFERENCES/pictures/000001.jpg").is_file());
+}

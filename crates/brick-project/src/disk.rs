@@ -508,8 +508,14 @@ pub fn dir_number(name: &str) -> Option<u32> {
 }
 
 /// Subdirectories of `parent` that contain `config`, or its copy, ordered by the number
-/// their name starts with. Hidden directories (`.trash`, `.cache`) are skipped.
-pub fn level_dirs(parent: &Path, config: &str) -> Result<Vec<String>, Error> {
+/// their name starts with. One named as a level is that lost both is still
+/// part of the project while `holds` finds footage in it (P21). Hidden
+/// directories (`.trash`, `.cache`) are skipped.
+pub fn level_dirs(
+    parent: &Path,
+    config: &str,
+    holds: impl Fn(&Path) -> bool,
+) -> Result<Vec<String>, Error> {
     let entries = fs::read_dir(parent).map_err(|e| Error::io(parent, e))?;
     let mut dirs = Vec::new();
     for entry in entries {
@@ -517,7 +523,9 @@ pub fn level_dirs(parent: &Path, config: &str) -> Result<Vec<String>, Error> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        if name.starts_with('.') || !has_config(&entry.path().join(config)) {
+        let path = entry.path();
+        let level = has_config(&path.join(config)) || (dir_number(&name).is_some() && holds(&path));
+        if name.starts_with('.') || !level {
             continue;
         }
         dirs.push(name);

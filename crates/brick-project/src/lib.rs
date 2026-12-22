@@ -861,7 +861,7 @@ impl Project {
             Recovered::Lost(e) => return Err(e),
         };
         let mut scenes = Vec::new();
-        for dir in disk::level_dirs(root, SCENE_CONF)? {
+        for dir in disk::level_dirs(root, SCENE_CONF, holds_shots)? {
             scenes.push(load_scene(&root.join(&dir), dir, &mut repairs)?);
         }
         let mut project = Project {
@@ -1312,7 +1312,7 @@ fn tidy_lights(lights: Vec<Light>) -> Vec<Light> {
 fn load_level<T: Serialize + DeserializeOwned>(
     path: &Path,
     repairs: &mut Vec<Error>,
-    lost: impl FnOnce(String, String) -> String,
+    lost: impl FnOnce(String, Option<String>) -> String,
     rebuild: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
     match disk::recover_config(path)? {
@@ -1325,6 +1325,7 @@ fn load_level<T: Serialize + DeserializeOwned>(
             let conf = rebuild()?;
             let kept = disk::keep_lost(path)?;
             disk::save_config(path, &conf)?;
+            let kept = Some(kept).filter(|kept| !kept.is_empty());
             repairs.push(Error::Invalid(lost(path.display().to_string(), kept)));
             Ok(conf)
         }
@@ -1368,22 +1369,41 @@ fn name_from_dir(dir: &str) -> String {
     clean_name(&restore::dir_title(dir)).unwrap_or_else(|_| dir.to_owned())
 }
 
+/// Whether a folder without a config file holds a captured image where a
+/// take has them.
+fn holds_frames(take: &Path) -> bool {
+    disk::image_numbers(&take.join(HIGH_RES_DIR), "jpg").is_ok_and(|images| !images.is_empty())
+}
+
+/// Whether a folder without a config file holds a take.
+fn holds_takes(shot: &Path) -> bool {
+    disk::level_dirs(shot, TAKE_CONF, holds_frames).is_ok_and(|takes| !takes.is_empty())
+}
+
+/// Whether a folder without a config file holds a shot.
+fn holds_shots(scene: &Path) -> bool {
+    disk::level_dirs(scene, SHOT_CONF, holds_takes).is_ok_and(|shots| !shots.is_empty())
+}
+
+/// What a scene's or shot's lost config file cost, for the user.
+fn config_lost(path: String, kept: Option<String>) -> String {
+    match kept {
+        Some(kept) => t!("project-config-lost", path = path, kept = kept),
+        None => t!("project-config-gone", path = path),
+    }
+}
+
 fn load_scene(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Scene> {
-    let conf = load_level(
-        &path.join(SCENE_CONF),
-        repairs,
-        |path, kept| t!("project-config-lost", path = path, kept = kept),
-        || {
-            Ok(SceneConf {
-                name: name_from_dir(&dir),
-                notes: String::new(),
-                done: false,
-                script: None,
-            })
-        },
-    )?;
+    let conf = load_level(&path.join(SCENE_CONF), repairs, config_lost, || {
+        Ok(SceneConf {
+            name: name_from_dir(&dir),
+            notes: String::new(),
+            done: false,
+            script: None,
+        })
+    })?;
     let mut shots = Vec::new();
-    for shot_dir in disk::level_dirs(path, SHOT_CONF)? {
+    for shot_dir in disk::level_dirs(path, SHOT_CONF, holds_takes)? {
         shots.push(load_shot(&path.join(&shot_dir), shot_dir, repairs)?);
     }
     let mut scene = Scene {
@@ -1404,7 +1424,10 @@ fn load_take(take_path: &Path, number: u32, repairs: &mut Vec<Error>) -> Result<
     let take = load_level(
         &take_path.join(TAKE_CONF),
         repairs,
-        |path, kept| t!("project-take-lost", path = path, kept = kept),
+        |path, kept| match kept {
+            Some(kept) => t!("project-take-lost", path = path, kept = kept),
+            None => t!("project-take-gone", path = path),
+        },
         // Images are numbered as they are captured, and those removed from
         // the take are in the trash, so this is close to what it was.
         || {
@@ -1440,24 +1463,19 @@ fn load_take(take_path: &Path, number: u32, repairs: &mut Vec<Error>) -> Result<
 }
 
 fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot> {
-    let mut conf = load_level(
-        &path.join(SHOT_CONF),
-        repairs,
-        |path, kept| t!("project-config-lost", path = path, kept = kept),
-        || {
-            Ok(ShotConf {
-                name: name_from_dir(&dir),
-                notes: String::new(),
-                chosen_take: None,
-                next_take: 1,
-                next_test: 1,
-                camera: CameraSettings::default(),
-                orientation: None,
-                xsheet: XSheet::default(),
-                audio: ShotAudio::default(),
-            })
-        },
-    )?;
+    let mut conf = load_level(&path.join(SHOT_CONF), repairs, config_lost, || {
+        Ok(ShotConf {
+            name: name_from_dir(&dir),
+            notes: String::new(),
+            chosen_take: None,
+            next_take: 1,
+            next_test: 1,
+            camera: CameraSettings::default(),
+            orientation: None,
+            xsheet: XSheet::default(),
+            audio: ShotAudio::default(),
+        })
+    })?;
     conf.xsheet.tidy();
     conf.audio.tidy();
     let drawings_path = path.join(DRAWINGS_CONF);
@@ -1470,7 +1488,7 @@ fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot>
     let mut moco: ShotMoco = load_optional(&moco_path, repairs)?;
     moco.tidy();
     let mut takes = Vec::new();
-    for take_dir in disk::level_dirs(path, TAKE_CONF)? {
+    for take_dir in disk::level_dirs(path, TAKE_CONF, holds_frames)? {
         let Some(number) = disk::dir_number(&take_dir) else {
             continue;
         };
