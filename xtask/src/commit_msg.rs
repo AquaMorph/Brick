@@ -27,7 +27,15 @@ const FILLER: [&str; 12] = [
 ];
 
 /// Top level folders of the repository, which start the path of a file in it.
-const FOLDERS: [&str; 5] = ["crates/", "docs/", "xtask/", ".github/", ".githooks/"];
+const FOLDERS: [&str; 7] = [
+    "crates/",
+    "docs/",
+    "xtask/",
+    "firmware/",
+    "website/",
+    ".github/",
+    ".githooks/",
+];
 
 /// Extensions of the files the repository is made of. A subject names what a
 /// change does, never the files it touches, which git already records.
@@ -403,6 +411,8 @@ mod tests {
     fn file_names_fail() {
         fails("docs(specs): spec for export in export.md");
         fails("fix(camera): crash in `crates/brick/src/camera/v4l2.rs`");
+        fails("fix(moco): crash in firmware/brick-moco/src/main.cpp");
+        fails("fix(website): shortcuts in website/content");
         fails("chore: bump `Cargo.lock`");
         fails("refactor(xtask): split main.rs");
         passes("chore(deps): bump actions/checkout from 5 to 7");
