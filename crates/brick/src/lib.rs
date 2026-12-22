@@ -11,6 +11,7 @@ mod app_settings;
 mod audio_tab;
 mod awake;
 mod backup;
+mod buddy;
 mod camera;
 mod cinematography;
 mod controls;

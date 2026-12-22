@@ -8,8 +8,8 @@ use crate::title_card;
 
 /// How tall Buddy stands.
 const BUDDY_HEIGHT: f32 = 72.0;
-/// Space above Buddy, which it hops up into.
-const HOP: f32 = 18.0;
+/// Space above Buddy, which it hops up into, as tall as its acts reach.
+const HOP: f32 = 30.0;
 /// Space between Buddy and the message.
 const BUDDY_GAP: f32 = 18.0;
 /// Space between the message and its detail, and before the buttons.

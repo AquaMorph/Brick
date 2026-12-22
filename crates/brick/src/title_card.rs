@@ -4,7 +4,8 @@
 //! and whenever it is clicked. The New Project dialog (P3) has a Buddy of
 //! its own, drawn by [`buddy`], that hops at the project's frame rate. Now
 //! and then, and when clicked a few times in a row, Buddy does something
-//! other than hop (F16): a little surprise for whoever is looking.
+//! other than hop (F16): a little surprise for whoever is looking, some of
+//! them animated pose to pose (`buddy`).
 
 use std::time::Duration;
 
@@ -14,7 +15,8 @@ use eframe::egui::{
 };
 
 use crate::lockup::Lockup;
-use crate::{icon, theme};
+use crate::{buddy, icon, theme};
+use buddy::{Routine, acts};
 
 /// How tall Buddy stands on the card.
 const BUDDY_HEIGHT: f32 = 80.0;
@@ -45,6 +47,8 @@ const GREETING: f64 = 0.4;
 const IDLE_SECONDS: [f64; 2] = [60.0, 180.0];
 /// Clicks in a row it takes for Buddy to do a surprise instead of a hop.
 const POKES: u32 = 4;
+/// Clicks in a row it takes to make Buddy dizzy.
+const DIZZY_POKES: u32 = 12;
 /// Seconds after Buddy lands that a click still counts as in a row.
 const POKE_GAP: f64 = 1.0;
 /// How far Buddy steps to each side as it shuffles, and how far it sways as
@@ -172,6 +176,25 @@ enum Colors {
     Two,
 }
 
+impl Colors {
+    /// The colors as the poses are drawn in them.
+    fn posed(self) -> buddy::Colors {
+        let rgb = |color: Color32| [color.r(), color.g(), color.b()];
+        match self {
+            Colors::One => buddy::Colors {
+                details: rgb(theme::on_brick()),
+                front: rgb(theme::on_brick()),
+                behind: Some(rgb(theme::brick())),
+            },
+            Colors::Two => buddy::Colors {
+                details: rgb(theme::text()),
+                front: rgb(theme::brick()),
+                behind: Some(rgb(theme::background())),
+            },
+        }
+    }
+}
+
 fn paint_buddy(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -209,9 +232,24 @@ fn paint_buddy(
     // Painted again as each drawing is due, or when Buddy does a surprise.
     let wait = next_drawing(hop.act, elapsed, rate).unwrap_or(hop.idle - now);
     ctx.request_repaint_after(Duration::from_secs_f64(wait.max(0.0)));
+    let painter = ui.painter();
+    if let (Some(routine), Some(posed)) = (hop.act.routine(), posed(hop.act, elapsed, rate)) {
+        for (n, opacity) in posed {
+            let mut colors = colors.posed();
+            if opacity < 1.0 {
+                colors.behind = None;
+            }
+            let (texture, inset) = posed_texture(&ctx, routine, n, rate, pixels, colors);
+            let at = Rect::from_min_size(
+                standing.min - inset / pixels_per_point,
+                texture.resolution_vec2() / pixels_per_point,
+            );
+            painter.image(texture.id(), at, UV, Color32::WHITE.gamma_multiply(opacity));
+        }
+        return;
+    }
     let drawings = drawings(hop.act, elapsed, rate);
     let shown = drawings.len() - 1;
-    let painter = ui.painter();
     for (i, (pose, opacity)) in drawings.into_iter().enumerate() {
         let shift = Vec2::new(pose.x, -pose.y) * standing.height();
         let at = standing.translate(shift.round_to_pixels(pixels_per_point));
@@ -236,28 +274,106 @@ enum Act {
     Shuffle,
     /// Swaying from side to side on the spot, less and less.
     Shiver,
+    // Animated pose to pose, as [`acts`] describes each.
+    Blink,
+    Wink,
+    Nod,
+    ShakeNo,
+    LookAround,
+    Giggle,
+    Smitten,
+    DoubleTake,
+    NodOff,
+    Dizzy,
+    Topple,
+    TapAFoot,
+    BalloonRide,
+    CatchLunch,
+    Peekaboo,
+    SwitchOn,
+    ClapTheSlate,
+    FilmLeader,
 }
 
-/// The acts Buddy does now and then instead of a hop.
-const SURPRISES: [Act; 3] = [Act::HopHop, Act::Shuffle, Act::Shiver];
+/// The acts Buddy does when it is left standing: the quieter ones, which do
+/// not draw the eye from the work.
+const IDLE: [Act; 8] = [
+    Act::HopHop,
+    Act::Shuffle,
+    Act::Shiver,
+    Act::Blink,
+    Act::LookAround,
+    Act::Nod,
+    Act::TapAFoot,
+    Act::NodOff,
+];
+
+/// The acts Buddy does when it is clicked a few times in a row.
+const POKED: [Act; 15] = [
+    Act::HopHop,
+    Act::Shuffle,
+    Act::Shiver,
+    Act::Wink,
+    Act::ShakeNo,
+    Act::Giggle,
+    Act::Smitten,
+    Act::DoubleTake,
+    Act::Topple,
+    Act::BalloonRide,
+    Act::CatchLunch,
+    Act::Peekaboo,
+    Act::SwitchOn,
+    Act::ClapTheSlate,
+    Act::FilmLeader,
+];
 
 impl Act {
+    /// The key poses of an act animated pose to pose, or `None` for one that
+    /// moves Buddy whole.
+    fn routine(self) -> Option<&'static Routine> {
+        match self {
+            Act::Hop | Act::HopHop | Act::Shuffle | Act::Shiver => None,
+            Act::Blink => Some(&acts::BLINK),
+            Act::Wink => Some(&acts::WINK),
+            Act::Nod => Some(&acts::NOD),
+            Act::ShakeNo => Some(&acts::SHAKE_NO),
+            Act::LookAround => Some(&acts::LOOK_AROUND),
+            Act::Giggle => Some(&acts::GIGGLE),
+            Act::Smitten => Some(&acts::SMITTEN),
+            Act::DoubleTake => Some(&acts::DOUBLE_TAKE),
+            Act::NodOff => Some(&acts::NOD_OFF),
+            Act::Dizzy => Some(&acts::DIZZY),
+            Act::Topple => Some(&acts::TOPPLE),
+            Act::TapAFoot => Some(&acts::TAP_A_FOOT),
+            Act::BalloonRide => Some(&acts::BALLOON_RIDE),
+            Act::CatchLunch => Some(&acts::CATCH_LUNCH),
+            Act::Peekaboo => Some(&acts::PEEKABOO),
+            Act::SwitchOn => Some(&acts::SWITCH_ON),
+            Act::ClapTheSlate => Some(&acts::CLAP_THE_SLATE),
+            Act::FilmLeader => Some(&acts::FILM_LEADER),
+        }
+    }
+
     /// Seconds the act takes.
     fn seconds(self) -> f64 {
+        if let Some(routine) = self.routine() {
+            return routine.seconds();
+        }
         match self {
             Act::Hop => HOP_SECONDS,
             Act::HopHop => 0.6 + HOP_SECONDS,
             Act::Shuffle => 1.1,
-            Act::Shiver => 0.75,
+            // Shiver, as the rest are routines.
+            _ => 0.75,
         }
     }
 
     /// Where Buddy is `seconds` into the act, as a share of its height:
     /// across to the right and up from where it stands, which it is at
     /// before and after. Never higher than a hop, so every act keeps to the
-    /// space above Buddy.
+    /// space above Buddy. A routine stays where it is and moves its parts.
     fn pose(self, seconds: f64) -> Vec2 {
-        if !(0.0..self.seconds()).contains(&seconds) {
+        if self.routine().is_some() || !(0.0..self.seconds()).contains(&seconds) {
             return Vec2::ZERO;
         }
         let up = |y: f32| Vec2::new(0.0, y);
@@ -278,7 +394,7 @@ impl Act {
                 let x = SPOTS[step] + (SPOTS[step + 1] - SPOTS[step]) * along;
                 Vec2::new(x, arc(into, 0.3, 0.08))
             }
-            Act::Shiver => {
+            _ => {
                 let fading = 1.0 - (seconds / self.seconds()) as f32;
                 let sway = (seconds * SHIVER_RATE * std::f64::consts::TAU).sin() as f32;
                 Vec2::new(SHIVER_SWAY * fading * sway, 0.0)
@@ -298,7 +414,8 @@ fn arc(along: f64, length: f64, peak: f32) -> f32 {
 /// act is, the drawings a second it is done at, and the pass Buddy was last
 /// shown in, kept under its id. With them, when Buddy does a surprise if
 /// it is left standing, how many times it was clicked in a row, and where
-/// its random picks are up to.
+/// its random picks are up to and
+/// the surprise it did last.
 #[derive(Debug, Clone, Copy)]
 struct Hop {
     start: f64,
@@ -308,6 +425,7 @@ struct Hop {
     idle: f64,
     pokes: u32,
     seed: u64,
+    surprise: Option<Act>,
 }
 
 impl Hop {
@@ -326,9 +444,16 @@ impl Hop {
         self.start + act_drawings(self.act, self.rate) as f64 / self.rate
     }
 
-    /// A surprise picked at random.
-    fn surprise(&mut self) -> Act {
-        SURPRISES[(self.random() % SURPRISES.len() as u64) as usize]
+    /// One of `acts` picked at random, other than the last one picked.
+    fn surprise(&mut self, acts: &[Act]) -> Act {
+        let fresh: Vec<Act> = acts
+            .iter()
+            .copied()
+            .filter(|act| Some(*act) != self.surprise)
+            .collect();
+        let act = fresh[(self.random() % fresh.len() as u64) as usize];
+        self.surprise = Some(act);
+        act
     }
 
     /// The next of a run of random numbers, by xorshift: good enough to pick
@@ -348,7 +473,7 @@ impl Hop {
 /// before; when it is `clicked` while it is standing; and now when its rate
 /// changed, even partway through an act, to show the new rate. Every
 /// [`POKES`]th click in a row, and when it has stood still a while, it does a
-/// surprise instead.
+/// surprise instead, and every [`DIZZY_POKES`]th click makes it dizzy.
 fn hop_start(ctx: &egui::Context, id: egui::Id, now: f64, rate: f64, clicked: bool) -> Hop {
     let pass = ctx.cumulative_pass_nr();
     let shown = ctx
@@ -364,6 +489,7 @@ fn hop_start(ctx: &egui::Context, id: egui::Id, now: f64, rate: f64, clicked: bo
             pokes: 0,
             // Never zero, which xorshift would keep at zero.
             seed: (id.value() ^ now.to_bits()) | 1,
+            surprise: None,
         };
         hop.begin(Act::Hop, now + GREETING);
         hop
@@ -376,15 +502,17 @@ fn hop_start(ctx: &egui::Context, id: egui::Id, now: f64, rate: f64, clicked: bo
     } else if clicked && standing {
         let in_a_row = now - hop.end() < POKE_GAP;
         hop.pokes = if in_a_row { hop.pokes + 1 } else { 1 };
-        let act = if hop.pokes.is_multiple_of(POKES) {
-            hop.surprise()
+        let act = if hop.pokes.is_multiple_of(DIZZY_POKES) {
+            Act::Dizzy
+        } else if hop.pokes.is_multiple_of(POKES) {
+            hop.surprise(&POKED)
         } else {
             Act::Hop
         };
         hop.begin(act, now);
     } else if standing && now >= hop.idle {
         hop.pokes = 0;
-        let act = hop.surprise();
+        let act = hop.surprise(&IDLE);
         hop.begin(act, now);
     }
     hop.pass = pass;
@@ -428,18 +556,26 @@ fn act_drawings(act: Act, rate: f64) -> usize {
 /// after it starts, oldest first and ending with the one shown: where each
 /// is, as a share of Buddy's height (`Act::pose`), and how strongly it shows.
 fn drawings(act: Act, elapsed: f64, rate: f64) -> Vec<(Vec2, f32)> {
-    let Some(shown) = drawing(act, elapsed, rate) else {
+    let Some(posed) = posed(act, elapsed, rate) else {
         return vec![(Vec2::ZERO, 1.0)];
     };
-    let at = |drawing: usize| act.pose(drawing as f64 / rate);
-    let mut drawings: Vec<(Vec2, f32)> = ONION_SKINS
-        .iter()
-        .enumerate()
-        .rev()
-        .filter_map(|(age, &opacity)| Some((at(shown.checked_sub(age + 1)?), opacity)))
+    posed
+        .into_iter()
+        .map(|(n, opacity)| (act.pose(n as f64 / rate), opacity))
+        .collect()
+}
+
+/// Which drawings of `act` at `rate` to paint `elapsed` seconds after it
+/// starts, oldest first and ending with the one shown, and how strongly each
+/// shows, or `None` while Buddy stands.
+fn posed(act: Act, elapsed: f64, rate: f64) -> Option<Vec<(usize, f32)>> {
+    let shown = drawing(act, elapsed, rate)?;
+    let skins = ONION_SKINS.iter().enumerate().rev();
+    let mut posed: Vec<(usize, f32)> = skins
+        .filter_map(|(age, &opacity)| Some((shown.checked_sub(age + 1)?, opacity)))
         .collect();
-    drawings.push((at(shown), 1.0));
-    drawings
+    posed.push((shown, 1.0));
+    Some(posed)
 }
 
 /// The drawing of `act` at `rate` shown `elapsed` seconds after it starts,
@@ -518,6 +654,50 @@ fn part_textures(ctx: &egui::Context, pixels: f32) -> [TextureHandle; 2] {
         let (width, height, parts) = icon::buddy_parts_coverage(pixels);
         parts.map(|part| white(ctx, "title_card_buddy_part", (width, height, part)))
     })
+}
+
+/// What a posed drawing is made from: where its routine is, the drawing,
+/// the bits of the rate and of the pixels to a unit, and its colors.
+type PosedKey = (usize, usize, u64, u32, buddy::Colors);
+
+/// Posed drawings kept at once: the one shown and its onion skins, for a
+/// couple of Buddies.
+const KEPT_DRAWINGS: usize = 8;
+
+/// The texture of the `n`th drawing of `routine` at `rate`, at `pixels`
+/// pixels to a unit of Buddy's drawing, and how far left of and above where
+/// Buddy stands it starts, in pixels. Each is drawn once, as it is first
+/// shown.
+fn posed_texture(
+    ctx: &egui::Context,
+    routine: &'static Routine,
+    n: usize,
+    rate: f64,
+    pixels: f32,
+    colors: buddy::Colors,
+) -> (TextureHandle, Vec2) {
+    let id = egui::Id::unique("title_card_posed");
+    let place = std::ptr::from_ref(routine) as usize;
+    let key: PosedKey = (place, n, rate.to_bits(), pixels.to_bits(), colors);
+    let mut kept = ctx
+        .data(|d| d.get_temp::<Vec<(PosedKey, TextureHandle, Vec2)>>(id))
+        .unwrap_or_default();
+    if let Some((_, texture, inset)) = kept.iter().find(|(made, ..)| *made == key) {
+        return (texture.clone(), *inset);
+    }
+    let drawing = buddy::draw(routine, n as f64 / rate, pixels, colors);
+    let colors = drawing
+        .pixels
+        .into_iter()
+        .map(|[r, g, b, a]| Color32::from_rgba_premultiplied(r, g, b, a))
+        .collect();
+    let image = egui::ColorImage::new(drawing.size, colors);
+    let texture = ctx.load_texture("title_card_posed", image, egui::TextureOptions::LINEAR);
+    let inset = Vec2::from(drawing.inset.map(|side| side as f32));
+    kept.insert(0, (key, texture.clone(), inset));
+    kept.truncate(KEPT_DRAWINGS);
+    ctx.data_mut(|d| d.insert_temp(id, kept));
+    (texture, inset)
 }
 
 /// The wordmark's texture at `pixels` pixels to a unit of the lockup.
@@ -748,6 +928,37 @@ mod tests {
     }
 
     #[test]
+    fn a_routine_is_painted_around_where_buddy_stands() {
+        let ctx = context();
+        pass(&ctx, 1.0, Vec::new(), &["about"]);
+        let id = card_id("about");
+        let mut hop = shown(&ctx, "about");
+        hop.begin(Act::Topple, 5.0);
+        hop.pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(id, hop));
+        let posed = |output: &egui::FullOutput| {
+            output
+                .shapes
+                .iter()
+                .filter(|shape| {
+                    matches!(
+                        shape.shape,
+                        egui::Shape::Mesh(_)
+                            | egui::Shape::Rect(egui::epaint::RectShape { brush: Some(_), .. })
+                    )
+                })
+                .count()
+        };
+        // The wordmark, two onion skins, and the drawing shown.
+        let falling = pass(&ctx, during(5.0, 8), Vec::new(), &["about"]);
+        assert_eq!(posed(&falling), 4);
+        // Once it is over Buddy is the logo again: the wordmark, what is
+        // behind Buddy, and Buddy.
+        let over = pass(&ctx, hop.end() + 0.01, Vec::new(), &["about"]);
+        assert_eq!(posed(&over), 3);
+    }
+
+    #[test]
     fn does_a_surprise_when_left_standing_a_while() {
         let ctx = context();
         pass(&ctx, 1.0, Vec::new(), &["about"]);
@@ -767,7 +978,7 @@ mod tests {
 
         pass(&ctx, greeting.idle, Vec::new(), &["about"]);
         let surprise = shown(&ctx, "about");
-        assert!(SURPRISES.contains(&surprise.act), "{:?}", surprise.act);
+        assert!(IDLE.contains(&surprise.act), "{:?}", surprise.act);
         assert_eq!(surprise.start, greeting.idle);
         // And waits a while again before the next.
         assert!(surprise.idle - surprise.end() >= shortest);
@@ -789,15 +1000,19 @@ mod tests {
             *time = hop.end() + POKE_GAP / 2.0;
             hop.act
         };
-        let acts: Vec<Act> = (0..POKES * 2).map(|_| poke(&mut time)).collect();
-        for (n, act) in acts.iter().enumerate() {
-            let surprise = (n as u32 + 1).is_multiple_of(POKES);
-            assert_eq!(
-                SURPRISES.contains(act),
-                surprise,
-                "click {}: {act:?}",
-                n + 1
-            );
+        let mut last = None;
+        for click in 1..=DIZZY_POKES * 2 {
+            let act = poke(&mut time);
+            if click.is_multiple_of(DIZZY_POKES) {
+                assert_eq!(act, Act::Dizzy, "click {click}");
+            } else if click.is_multiple_of(POKES) {
+                assert!(POKED.contains(&act), "click {click}: {act:?}");
+                // Never the same one twice running.
+                assert_ne!(Some(act), last, "click {click}");
+                last = Some(act);
+            } else {
+                assert_eq!(act, Act::Hop, "click {click}");
+            }
         }
 
         // Clicks with a pause between them are only ever hops.
