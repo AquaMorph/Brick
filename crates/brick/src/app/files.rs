@@ -234,6 +234,9 @@ impl BrickApp {
         }
         self.summarize_project();
         self.project = None;
+        // They were about the project closed (F20).
+        self.dialog = None;
+        self.project_settings = None;
         self.direct = DirectTab::default();
         self.notes.forget();
         self.audio = AudioTab::default();
