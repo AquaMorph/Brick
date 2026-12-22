@@ -210,7 +210,8 @@ impl BrickApp {
     /// Sets the lights to how the active shot keys them: on the Lighting
     /// tab, at its playhead while they follow it, and on the Animation tab,
     /// on the frame the next capture takes. On other tabs they are left as
-    /// they are (LT8, LT11).
+    /// they are (LT8, LT11). A frame being captured keeps its own look until
+    /// the camera is done with it, whatever is shown meanwhile.
     pub(super) fn drive_lights(&mut self) {
         let Some(project) = &self.project else {
             return;
@@ -218,7 +219,11 @@ impl BrickApp {
         if project.lights().is_empty() {
             return;
         }
+        let capturing = capturing_frame(project, self.held_capture, self.pending.capture);
         let looks = match self.tab {
+            _ if let Some((shot, frame)) = capturing => {
+                Some(lighting::looks(project, shot.lighting(), frame))
+            }
             Tab::Lighting => self.lighting.preview_looks(project),
             Tab::Animation => project.active().and_then(|take| {
                 let shot = project.shot(take.shot_id())?;
@@ -236,25 +241,29 @@ impl BrickApp {
     /// Sends the MOCO rig to where the active shot keys it on the frame the
     /// Animation tab's next capture takes, so live view shows that frame as
     /// it will be captured. On the MOCO tab the rig moves only when asked,
-    /// and on other tabs it is left where it is (MC5, MC8).
+    /// and on other tabs it is left where it is (MC5, MC8). A frame being
+    /// captured keeps the rig until the camera is done with it.
     pub(super) fn drive_moco(&mut self) {
-        if self.tab != Tab::Animation {
-            return;
-        }
         let Some(project) = &self.project else {
             return;
         };
         if project.axes().is_empty() {
+            // Nothing left to wait for, wherever it was sent before.
+            self.rig.forget();
             return;
         }
-        let target = project.active().and_then(|take| {
-            let shot = project.shot(take.shot_id())?;
-            let index = self.animation.capture_index(project)?;
-            Some((shot.moco(), u32::try_from(index + 1).ok()?))
-        });
-        if let Some((moco, frame)) = target {
+        let target =
+            capturing_frame(project, self.held_capture, self.pending.capture).or_else(|| {
+                if self.tab != Tab::Animation {
+                    return None;
+                }
+                let shot = project.shot(project.active()?.shot_id())?;
+                let index = self.animation.capture_index(project)?;
+                Some((shot, u32::try_from(index + 1).ok()?))
+            });
+        if let Some((shot, frame)) = target {
             self.rig
-                .move_to(&mut self.cameras, project.axes(), moco, frame);
+                .move_to(&mut self.cameras, project.axes(), shot.moco(), frame);
         }
     }
 
@@ -266,14 +275,10 @@ impl BrickApp {
         let Some(held) = self.held_capture else {
             return;
         };
-        // The rig is sent to the frame's position, in case it was not yet.
-        if let Some(project) = &self.project
-            && let Some(shot) = project.find_shot(held.shot).and_then(|id| project.shot(id))
-            && let Ok(frame) = u32::try_from(held.at + 1)
-        {
-            self.rig
-                .move_to(&mut self.cameras, project.axes(), shot.moco(), frame);
-        }
+        // The lights and the rig are sent to the frame, in case they were
+        // not yet.
+        self.drive_lights();
+        self.drive_moco();
         // A rig that cannot get there leaves the frame uncaptured at once,
         // saying why (MC9).
         if let Some(why) = self.rig.blocked() {
@@ -628,6 +633,23 @@ impl BrickApp {
         }
     }
 }
+
+/// The frame being captured, one based, and its shot: one waiting for the
+/// lights and the rig, or one the camera is taking (LT11, MC8).
+fn capturing_frame(
+    project: &Project,
+    held: Option<HeldCapture>,
+    pending: Option<CaptureTarget>,
+) -> Option<(&brick_project::Shot, u32)> {
+    let (key, at) = match (held, pending) {
+        (Some(held), _) => (held.shot, held.at),
+        (None, Some(CaptureTarget::Frame { shot, at, .. })) => (shot, at),
+        _ => return None,
+    };
+    let shot = project.shot(project.find_shot(key)?)?;
+    Some((shot, u32::try_from(at + 1).ok()?))
+}
+
 /// The settings a camera is set to for a shot, and the shot's settings with
 /// every setting the camera offers filled in (CT7). A setting the shot saved
 /// is used; one it did not is taken from `defaults` where the camera offers
