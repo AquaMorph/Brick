@@ -100,6 +100,10 @@ fn durations() {
     assert_eq!(format_duration(24, 12), "2.0 s");
     assert_eq!(format_duration(1000, 12), "1:23.3");
     assert_eq!(format_duration(30 * 125, 30), "2:05.0");
+    // Just short of a minute, which is what it rounds to.
+    assert_eq!(format_duration(1438, 24), "59.9 s");
+    assert_eq!(format_duration(1439, 24), "1:00.0");
+    assert_eq!(format_duration(2879, 24), "2:00.0");
 }
 
 /// Runs a UI frame of the notes field and the remove button below it in
