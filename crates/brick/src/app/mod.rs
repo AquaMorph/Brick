@@ -834,7 +834,8 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_sounds(*sounds))
                     .and_then(|()| self.settings.set_playback_volume(playback_volume))
                     .and_then(|()| self.settings.set_play_side(play_side))
-                    .and_then(|()| self.settings.set_keymap(&keymap));
+                    .and_then(|()| self.settings.set_keymap(&keymap))
+                    .and_then(|()| self.settings.save_again());
                 keymap::install(ctx, self.settings.keymap());
                 match saved {
                     Ok(()) => return,
