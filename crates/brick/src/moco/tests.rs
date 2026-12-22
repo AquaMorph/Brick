@@ -708,7 +708,7 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     );
     assert!(errors.is_empty(), "{errors:?}");
     d.press(&t!("moco-move-rig"));
-    d.until("the rig in position", |d| d.rig.settled(&d.cameras));
+    d.until("the rig in position", |d| d.rig.settled());
     assert_eq!(d.at(2), Some(600));
     d.press("+1");
     d.until("one step forward", |d| {

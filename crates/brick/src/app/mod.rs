@@ -650,6 +650,7 @@ impl eframe::App for BrickApp {
         let skip = (dmx.protocol == brick_lighting::dmx::Protocol::UsbPro && !dmx.port.is_empty())
             .then_some(dmx.port.as_str());
         self.rig.scan(looking, skip);
+        self.rig.follow(&self.cameras);
         self.drive_moco();
         self.release_capture();
         for error in self.lights.errors().into_iter().chain(self.rig.errors()) {

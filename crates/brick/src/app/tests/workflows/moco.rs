@@ -11,6 +11,8 @@ const FOCUSING: &str = "focusing";
 #[derive(Default, Clone)]
 struct Lens {
     captured: Arc<Mutex<Vec<String>>>,
+    /// How long it takes to answer a change of focus.
+    slow: Duration,
 }
 
 impl camera::Backend for Lens {
@@ -50,6 +52,7 @@ impl Camera for Focusing {
 
     fn set(&mut self, setting: Setting, value: &str) -> camera::Result<()> {
         if setting == Setting::Focus {
+            thread::sleep(self.lens.slow);
             self.focus = value.to_owned();
         }
         Ok(())
@@ -100,7 +103,10 @@ fn focus(t: &TestApp) -> Option<&str> {
 }
 
 fn connected() -> (TestApp, Lens) {
-    let lens = Lens::default();
+    opened(Lens::default())
+}
+
+fn opened(lens: Lens) -> (TestApp, Lens) {
     let mut t = TestApp::with_camera(FOCUSING, Box::new(lens.clone()));
     t.until("camera open", |a| a.cameras.is_connected());
     (t, lens)
@@ -161,11 +167,8 @@ fn the_rig_moves_only_when_asked() {
     assert_eq!(focus(&t), Some("50%"), "the playhead alone moves nothing");
     t.click("Move Rig Here");
     assert_eq!(focus(&t), Some("100%"));
-    assert!(
-        !t.app.rig.settled(&t.app.cameras),
-        "it takes time to settle"
-    );
-    t.until("rig in position", |a| a.rig.settled(&a.cameras));
+    assert!(!t.app.rig.settled(), "it takes time to settle");
+    t.until("rig in position", |a| a.rig.settled());
     assert_eq!(t.app.rig.frame(), Some(3));
     let shot = t.project().shot(t.take.shot_id()).unwrap();
     assert_ne!(shot.camera().get(Setting::Focus), Some("100%"));
@@ -308,4 +311,24 @@ fn undoing_a_frame_does_not_pull_the_rig_from_the_next() {
     });
     t.ok();
     assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%", "100%"]);
+}
+
+/// MC5: the time to settle starts once the camera has taken its focus, not
+/// when it was asked to.
+#[test]
+fn the_rig_settles_from_when_the_camera_answers() {
+    let slow = Duration::from_millis(300);
+    let (mut t, _) = opened(Lens {
+        slow,
+        ..Lens::default()
+    });
+    pull(&mut t, 0.3);
+    t.tab(Tab::Moco);
+    t.press(Key::End);
+    let started = Instant::now();
+    t.click("Move Rig Here");
+    t.until("rig in position", |a| a.rig.settled());
+    let took = started.elapsed();
+    assert!(took >= slow + Duration::from_millis(300), "{took:?}");
+    t.ok();
 }

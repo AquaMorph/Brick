@@ -291,7 +291,7 @@ impl BrickApp {
             self.animation.stop_series();
             return;
         }
-        let rig_settled = self.rig.settled(&self.cameras);
+        let rig_settled = self.rig.settled();
         if !rig_settled && held.since.elapsed() >= RIG_TIMEOUT {
             self.held_capture = None;
             self.errors
