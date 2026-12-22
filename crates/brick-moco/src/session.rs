@@ -14,7 +14,7 @@ use crate::protocol::{self, AxisConfig, ControllerConfig, Info, Line, Motion, PR
 
 /// How long a port that could not be used waits before it is tried again,
 /// so a controller can be plugged in while the program runs.
-const REOPEN: Duration = Duration::from_secs(2);
+const REOPEN: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
 /// How long a controller is given to say who it is: opening the port
 /// resets an Uno or a Mega, which takes a second or two (MF18).
 const FIND: Duration = Duration::from_millis(3500);

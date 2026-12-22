@@ -634,6 +634,59 @@ mod tests {
         assert!(!rig.reachable(&axis, &cameras));
         let why = rig.controller(SIMULATOR).err().unwrap();
         assert_eq!(why, t!("moco-error-controller-twice", name = SIMULATOR));
+        // Neither is moved, as either could be the wrong one.
+        let mut cameras = cameras;
+        rig.move_to(&mut cameras, &[axis], &keyed(1, &[(1, 400.0)]), 1);
+        assert_eq!(rig.blocked(), Some(why));
+        std::thread::sleep(Duration::from_millis(300));
+        for controller in rig.controllers().all() {
+            assert_eq!(controller.snapshot().positions[&1], 0);
+        }
+    }
+
+    /// MC10: the motors of each controller go to their own keys, and the rig
+    /// is in position once the last of them is.
+    #[test]
+    fn each_controllers_motors_go_to_their_own_keys() {
+        let (Some(first), Some(second)) = (
+            brick_moco::simulator::controller(),
+            brick_moco::simulator::controller(),
+        ) else {
+            return;
+        };
+        let ctx = eframe::egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut rig = Rig::with_controller(first);
+        rig.controllers_mut().adopt(second);
+        wait(&rig, "the controllers", |r| {
+            r.controllers().all().filter(|c| c.connected()).count() == 2
+        });
+        for (controller, name) in rig.controllers_mut().all_mut().zip(["pan", "slide"]) {
+            controller.setup(vec![format!("config name={name}")]);
+        }
+        wait(&rig, "the names", |r| {
+            r.controller("pan").is_ok() && r.controller("slide").is_ok()
+        });
+        let axis = |id, controller: &str, number| Axis {
+            settle: 0.0,
+            motor: Some(Motor::new(controller, number)),
+            ..motor(id, number)
+        };
+        let axes = [
+            axis(1, "pan", 1),
+            axis(2, "pan", 3),
+            axis(3, "slide", 1),
+            axis(4, "slide", 2),
+        ];
+        let mut moco = keyed(1, &[(1, 300.0)]);
+        for (id, value) in [(2, -200.0), (3, 1500.0)] {
+            moco.set_key(id, keyed(id, &[(1, value)]).keys(id)[0]);
+        }
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the rig to settle", Rig::settled);
+        let at: Vec<_> = axes.iter().map(|a| rig.current(a, &cameras)).collect();
+        // The last has no key, so it is left where it is.
+        assert_eq!(at, [Some(300.0), Some(-200.0), Some(1500.0), Some(0.0)]);
     }
 
     #[test]

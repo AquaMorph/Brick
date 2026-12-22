@@ -170,4 +170,33 @@ mod tests {
             ["config jog=500", "config 1 speed=6000"]
         );
     }
+
+    /// MF11: a changed driver takes the board's own pins and limits, so all
+    /// of an axis's settings follow it, also those that already matched. One
+    /// left out would drive another wire than the one saved.
+    #[test]
+    fn a_changed_driver_has_every_setting_sent_after_it() {
+        let mut board = snapshot();
+        let wanted = Settings::of(&board);
+        for (key, value) in &mut board.axes.get_mut(&1).unwrap().fields {
+            if key == "driver" {
+                *value = "none".into();
+            }
+        }
+        let requests = wanted.requests(&board);
+        assert!(
+            requests[0].starts_with("config 1 driver=stepdir"),
+            "{requests:?}"
+        );
+        let sent: Vec<&str> = requests.iter().flat_map(|r| r.split(' ').skip(2)).collect();
+        for (key, value) in &wanted.axes["1"] {
+            let setting = format!("{key}={value}");
+            assert_eq!(
+                sent.iter().filter(|word| **word == setting).count(),
+                1,
+                "{setting}: {requests:?}"
+            );
+        }
+        assert!(requests.iter().all(|r| r.starts_with("config 1 ")));
+    }
 }
