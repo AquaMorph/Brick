@@ -1,8 +1,8 @@
 #!/bin/sh
 # Rejects a commit that spells a word the British way (B13), adds an image
 # or video outside the folders that hold them (B40) or a file Git LFS keeps
-# without it (B41), is not formatted, or leaves the third party license list
-# out of date.
+# without it (B41), adds a file over 1 MB outside Git LFS (B42), is not
+# formatted, or leaves the third party license list out of date.
 # Turn on with `cargo xtask hooks`.
 if ! command -v cargo >/dev/null 2>&1; then
     echo "pre-commit: cargo is not on PATH, so the checks cannot run" >&2
