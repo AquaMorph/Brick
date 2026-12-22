@@ -465,12 +465,7 @@ fn write(
         })
         .collect();
     let sequence = Output::new(dest.join(SEQUENCE_FILE));
-    // The folders made for it, the destination first.
-    let created: Vec<&Path> = dest.ancestors().take_while(|p| !p.exists()).collect();
-    let made = created
-        .iter()
-        .rev()
-        .try_for_each(|folder| fs::create_dir(folder).map_err(|e| write_error(folder, &e)));
+    let (created, made) = make_folders(dest);
     let result = made
         .and_then(|()| write_frames(frames, &outputs, options, progress))
         .and_then(|outcome| {
@@ -486,7 +481,7 @@ fn write(
         }
         sequence.cleanup();
         // Only while empty, so never one something else was put in.
-        for folder in created {
+        for folder in created.into_iter().rev() {
             if fs::remove_dir(folder).is_err() {
                 break;
             }
@@ -496,6 +491,22 @@ fn write(
 }
 
 /// How many digits frame numbers have, so the files of a long sequence
+/// Makes the folder `dest` and those it is in, and returns the ones made,
+/// the destination last, also when making one failed. One that something
+/// else made meanwhile is not ours to remove.
+fn make_folders(dest: &Path) -> (Vec<&Path>, Result<(), String>) {
+    let mut missing: Vec<&Path> = dest.ancestors().take_while(|p| !p.exists()).collect();
+    let mut created = Vec::new();
+    while let Some(folder) = missing.pop() {
+        match fs::create_dir(folder) {
+            Ok(()) => created.push(folder),
+            Err(_) if folder.is_dir() => {}
+            Err(e) => return (created, Err(write_error(folder, &e))),
+        }
+    }
+    (created, Ok(()))
+}
+
 /// still sort in order (EX1).
 fn digits(count: usize) -> usize {
     MIN_DIGITS.max(count.to_string().len())
