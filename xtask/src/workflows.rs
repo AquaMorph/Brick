@@ -62,6 +62,39 @@ mod tests {
         );
     }
 
+    /// The capture timing tests (R15) take turns only while nextest's group
+    /// for them names the package they are in (B29).
+    #[test]
+    fn the_capture_timing_tests_are_in_their_group() {
+        let root = crate::edsdk::workspace_root();
+        let config = std::fs::read_to_string(root.join(".config/nextest.toml"))
+            .expect("nextest's configuration can be read");
+        let package = config
+            .lines()
+            .find_map(|line| line.strip_prefix("filter = \"package("))
+            .and_then(|rest| rest.split_once(')'))
+            .map(|(package, _)| package)
+            .expect("the group names a package");
+        let mut holding = std::collections::BTreeSet::new();
+        for path in crate::spelling::git(&root, &["ls-files", "-z", "crates/*.rs"])
+            .expect("git lists the sources")
+            .split(|byte| *byte == 0)
+        {
+            let path = String::from_utf8_lossy(path);
+            let Ok(text) = std::fs::read_to_string(root.join(&*path)) else {
+                continue;
+            };
+            if text.contains("_are_ready_in_time()") {
+                holding.extend(path.split('/').nth(1).map(str::to_owned));
+            }
+        }
+        assert_eq!(
+            holding.into_iter().collect::<Vec<_>>(),
+            [package],
+            "the capture timing tests are not where .config/nextest.toml looks"
+        );
+    }
+
     #[test]
     fn a_job_left_out_of_the_gate_is_found() {
         let workflow = "\
