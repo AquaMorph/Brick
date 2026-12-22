@@ -419,6 +419,16 @@ kbd {
   opacity: 0.14;
 }
 
+/* An act that moves Buddy's parts, over the logo it starts and ends as. */
+.buddy-act {
+  position: absolute;
+  pointer-events: none;
+}
+
+.buddy.acting img {
+  visibility: hidden;
+}
+
 /* The end credits and the missing frame. Reserve room for the longest
    take so the controls stay put when the line changes. */
 .takes {

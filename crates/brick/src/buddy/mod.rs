@@ -276,3 +276,7 @@ impl Routine {
 
 #[cfg(test)]
 mod tests;
+
+/// The acts as the website reads them.
+#[cfg(test)]
+pub(crate) mod website;
