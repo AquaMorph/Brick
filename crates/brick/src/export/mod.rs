@@ -124,19 +124,17 @@ impl ExportTab {
             .min_size(300.0)
             .frame(panel_frame())
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        self.summary(ui, project, &plan);
-                        ui.add_space(SECTION_GAP);
-                        if let Some(asked) = self.takes(ui, project, &plan) {
-                            action = Some(asked);
-                        }
-                        ui.add_space(SECTION_GAP);
-                        self.settings(ui, project, &plan);
-                        ui.add_space(SECTION_GAP);
-                        self.export_button(ui, project, &plan, errors);
-                    });
+                theme::scroll_panel(ui, |ui| {
+                    self.summary(ui, project, &plan);
+                    ui.add_space(SECTION_GAP);
+                    if let Some(asked) = self.takes(ui, project, &plan) {
+                        action = Some(asked);
+                    }
+                    ui.add_space(SECTION_GAP);
+                    self.settings(ui, project, &plan);
+                    ui.add_space(SECTION_GAP);
+                    self.export_button(ui, project, &plan, errors);
+                });
             });
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -224,83 +222,80 @@ impl ExportTab {
         let mut action = None;
         ui.label(section_title(&t!("tab-export")));
         ui.add_space(8.0);
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                let width = ui.available_width();
-                let row = |ui: &mut egui::Ui, selected: bool, label: RichText, right: RichText| {
-                    let button = egui::Button::selectable(selected, label)
-                        .right_text(right)
-                        .truncate()
-                        .min_size(Vec2::new(width, 28.0));
-                    ui.add(button)
-                };
+        theme::scroll_panel(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let width = ui.available_width();
+            let row = |ui: &mut egui::Ui, selected: bool, label: RichText, right: RichText| {
+                let button = egui::Button::selectable(selected, label)
+                    .right_text(right)
+                    .truncate()
+                    .min_size(Vec2::new(width, 28.0));
+                ui.add(button)
+            };
 
-                let film = RichText::new(t!("export-film")).strong();
-                let scenes = dim(t!("count-scenes", count = project.scenes().len()));
-                if row(ui, self.scope == Scope::Film, film, scenes).clicked() {
-                    self.select(Scope::Film);
+            let film = RichText::new(t!("export-film")).strong();
+            let scenes = dim(t!("count-scenes", count = project.scenes().len()));
+            if row(ui, self.scope == Scope::Film, film, scenes).clicked() {
+                self.select(Scope::Film);
+            }
+            ui.add_space(6.0);
+
+            for (scene_index, scene) in project.scenes().iter().enumerate() {
+                let label =
+                    RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
+                let shots = dim(t!("count-shots", count = scene.shots().len()));
+                let selected = self.scope == Scope::Scene(scene_index);
+                if row(ui, selected, label, shots).clicked() {
+                    self.select(Scope::Scene(scene_index));
+                }
+                for (shot_index, shot) in scene.shots().iter().enumerate() {
+                    let id = ShotId {
+                        scene: scene_index,
+                        shot: shot_index,
+                    };
+                    let label = RichText::new(format!(
+                        "      {}.{}   {}",
+                        scene_index + 1,
+                        shot_index + 1,
+                        shot.name()
+                    ));
+                    let right = match shot.chosen_take() {
+                        Some(take) => dim(t!("take-name", number = take)),
+                        None => RichText::new(t!("export-no-chosen"))
+                            .size(11.0)
+                            .color(theme::brick_hover()),
+                    };
+                    if row(ui, self.scope == Scope::Shot(id), label, right).clicked() {
+                        self.select(Scope::Shot(id));
+                    }
+                    for take in shot.takes() {
+                        let take_id = id.take(take.number());
+                        let label = RichText::new(format!(
+                            "            {}",
+                            t!("take-name", number = take.number())
+                        ));
+                        let right = if shot.chosen_take() == Some(take.number()) {
+                            RichText::new(t!("direct-badge-chosen"))
+                                .size(11.0)
+                                .color(theme::brick_hover())
+                        } else {
+                            dim(t!("count-frames", count = take.frames().len()))
+                        };
+                        let response = row(ui, self.scope == Scope::Take(take_id), label, right);
+                        if response.clicked() {
+                            self.select(Scope::Take(take_id));
+                        }
+                        response.context_menu(|ui| {
+                            if let Some(asked) = chosen_button(ui, shot, take_id) {
+                                action = Some(asked);
+                                ui.close();
+                            }
+                        });
+                    }
                 }
                 ui.add_space(6.0);
-
-                for (scene_index, scene) in project.scenes().iter().enumerate() {
-                    let label =
-                        RichText::new(format!("{}   {}", scene_index + 1, scene.name())).strong();
-                    let shots = dim(t!("count-shots", count = scene.shots().len()));
-                    let selected = self.scope == Scope::Scene(scene_index);
-                    if row(ui, selected, label, shots).clicked() {
-                        self.select(Scope::Scene(scene_index));
-                    }
-                    for (shot_index, shot) in scene.shots().iter().enumerate() {
-                        let id = ShotId {
-                            scene: scene_index,
-                            shot: shot_index,
-                        };
-                        let label = RichText::new(format!(
-                            "      {}.{}   {}",
-                            scene_index + 1,
-                            shot_index + 1,
-                            shot.name()
-                        ));
-                        let right = match shot.chosen_take() {
-                            Some(take) => dim(t!("take-name", number = take)),
-                            None => RichText::new(t!("export-no-chosen"))
-                                .size(11.0)
-                                .color(theme::brick_hover()),
-                        };
-                        if row(ui, self.scope == Scope::Shot(id), label, right).clicked() {
-                            self.select(Scope::Shot(id));
-                        }
-                        for take in shot.takes() {
-                            let take_id = id.take(take.number());
-                            let label = RichText::new(format!(
-                                "            {}",
-                                t!("take-name", number = take.number())
-                            ));
-                            let right = if shot.chosen_take() == Some(take.number()) {
-                                RichText::new(t!("direct-badge-chosen"))
-                                    .size(11.0)
-                                    .color(theme::brick_hover())
-                            } else {
-                                dim(t!("count-frames", count = take.frames().len()))
-                            };
-                            let response =
-                                row(ui, self.scope == Scope::Take(take_id), label, right);
-                            if response.clicked() {
-                                self.select(Scope::Take(take_id));
-                            }
-                            response.context_menu(|ui| {
-                                if let Some(asked) = chosen_button(ui, shot, take_id) {
-                                    action = Some(asked);
-                                    ui.close();
-                                }
-                            });
-                        }
-                    }
-                    ui.add_space(6.0);
-                }
-            });
+            }
+        });
         action
     }
 
