@@ -110,7 +110,10 @@ fn format_value(axis: &Axis, value: f32, unit: Option<&MotorUnit>) -> String {
     match (axis.kind, unit) {
         (AxisKind::Focus, _) => format!("{}%", value.round()),
         (AxisKind::Motor, Some(u)) => format!("{} {}", u.number(value.into()), u.name),
-        (AxisKind::Motor, None) => t!("moco-steps", steps = (value.round() as i64).to_string()),
+        (AxisKind::Motor, None) => {
+            let at = value.round() as i64;
+            t!("moco-steps", steps = at.unsigned_abs(), at = at.to_string())
+        }
     }
 }
 
