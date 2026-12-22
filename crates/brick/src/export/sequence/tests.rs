@@ -414,13 +414,18 @@ fn raw_frames_are_written_from_the_jpeg_they_hold() {
     let image = image::open(dest.join("frame_00001.png")).unwrap();
     assert_eq!((image.width(), image.height()), (128, 96));
 
-    let unreadable = dir.path().join("000001.cr3");
-    fs::write(&unreadable, b"sensor data").unwrap();
-    frames[0].full = Some(unreadable);
-    let dest = dir.path().join("preview");
-    assert_eq!(run(&frames, &dest, options, false), Ok(Outcome::Finished));
-    let image = image::open(dest.join("frame_00001.png")).unwrap();
-    assert_eq!((image.width(), image.height()), (64, 48));
+    // One that holds no JPEG, or a damaged one, is written from its preview.
+    let damaged = brick_camera::raw::cr3(&[0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0], b"sensor data");
+    assert!(brick_camera::raw::embedded_jpeg(&damaged).is_some());
+    for (name, data) in [("none", b"sensor data".to_vec()), ("damaged", damaged)] {
+        let unreadable = dir.path().join(format!("{name}.cr3"));
+        fs::write(&unreadable, data).unwrap();
+        frames[0].full = Some(unreadable);
+        let dest = dir.path().join(name);
+        assert_eq!(run(&frames, &dest, options, false), Ok(Outcome::Finished));
+        let image = image::open(dest.join("frame_00001.png")).unwrap();
+        assert_eq!((image.width(), image.height()), (64, 48));
+    }
 }
 
 #[test]
@@ -829,4 +834,37 @@ fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
     ));
     assert!(!dest.exists());
     assert_eq!(project.take(take).unwrap().frames(), [1; 4]);
+}
+
+#[test]
+fn a_canceled_export_removes_the_folders_it_made() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+    let mine = dir.path().join("exports");
+    fs::create_dir(&mine).unwrap();
+    let dest = mine.join("film/v1/out");
+    assert_eq!(
+        run(&plan.frames, &dest, Options::default(), true),
+        Ok(Outcome::Canceled)
+    );
+    // Only what was there before it is left (EX9).
+    assert!(names(&mine).is_empty());
+}
+
+#[test]
+fn a_destination_never_leads_back_into_the_project() {
+    let (dir, project) = new_project();
+    let film = project.root().file_name().unwrap();
+    let dest = dir.path().join("missing/..").join(film).join("out");
+    assert_eq!(
+        check_destination(project.root(), &dest),
+        Err(t!("export-error-parent-destination"))
+    );
+    assert_eq!(
+        check_destination(project.root(), &dir.path().join("out")),
+        Ok(())
+    );
 }

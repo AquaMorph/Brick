@@ -676,6 +676,7 @@ export-canceled = Export canceled. Brick removed the exported frames.
 export-error-nothing = There are no frames to export.
 export-error-no-destination = Choose a folder to export to.
 export-error-relative-destination = The destination must be a full path.
+export-error-parent-destination = The destination can't have “..” in it.
 export-error-inside-project = { $path } is inside the project. Export to a folder outside it.
 export-error-not-empty = { $path } isn't empty. Choose an empty folder.
 export-error-read = Could not read { $path }: { $error }
@@ -693,6 +694,11 @@ export-free-space = { $size } free on this disk
 # TB.
 export-bytes = { $number } { $unit }
 export-error-no-room = Not enough disk space. Export requires { $needed }. Only { $free } is available.
+# Shown before an export of frames whose original files are gone.
+export-warning-previews = { $count ->
+    [one] The original of one frame is missing. Its preview, about 2K, will be exported instead.
+   *[other] The originals of { $count } frames are missing. Their previews, about 2K, will be exported instead.
+}
 export-warning-no-room = Export may exceed the available space. Estimated size is { $needed }, with { $free } free.
 
 ## The Export tab's preview (EX11, EX12)
