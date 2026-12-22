@@ -370,7 +370,7 @@ fn copy(from: &Path, meta: &Metadata, dest: &Path, to: &Path) -> Result<()> {
             // Without it the contents are compared next time.
             let _ = copied.set_modified(modified);
         }
-        copied.sync_all()?;
+        disk::flush(&copied, &partial)?;
         drop(copied);
         fs::rename(&partial, to)?;
         disk::sync_parent(to)

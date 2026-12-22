@@ -1493,6 +1493,123 @@ fn writer_publishes_the_order_before_waking_the_ui() {
     assert_eq!(frames(&project, take), [1]);
 }
 
+/// The files flushed to disk under `root` since `from`, in order, as they
+/// are named once written.
+fn written(root: &Path, from: usize) -> Vec<PathBuf> {
+    let flushed = disk::flushed::FLUSHED.lock().unwrap();
+    flushed[from..]
+        .iter()
+        .filter(|path| path.starts_with(root))
+        .filter_map(|path| Some(PathBuf::from(path.to_str()?.strip_suffix(".tmp")?)))
+        .collect()
+}
+
+/// A capture's images are on disk before the take lists the frame, and
+/// its high resolution preview, which makes it count as captured, is the
+/// last of them (P7).
+#[test]
+fn images_are_flushed_before_the_take_lists_them() {
+    let (_dir, mut project, take) = new_take();
+    let path = project.take_path(take);
+    let from = disk::flushed::FLUSHED.lock().unwrap().len();
+    project
+        .add_frame(take, 0, capture(1), Some(vec![5]))
+        .unwrap();
+    saved(&mut project);
+    let written = written(&path, from);
+    assert_eq!(
+        written[..4],
+        [
+            path.join(FULL_RES_DIR).join(image_name(1, "cr3")),
+            path.join(LOW_RES_DIR).join(image_name(1, "jpg")),
+            path.join(HIGH_RES_DIR).join(image_name(1, "jpg")),
+            path.join(TAKE_CONF),
+        ]
+    );
+    // Each folder's entries too, so the names survive with the contents.
+    let flushed = disk::flushed::FLUSHED.lock().unwrap()[from..].to_vec();
+    for file in &written {
+        assert!(flushed.contains(&file.parent().unwrap().to_owned()));
+    }
+}
+
+/// A power failure after any of the files a capture writes, with the next
+/// one half written, never costs a frame saved before or shows one that is
+/// not whole, and the next capture never takes the number of a file that is
+/// there (P5, P7, R13).
+#[test]
+fn a_crash_between_any_files_of_a_capture_keeps_every_frame() {
+    let (dir, mut project, take) = new_take();
+    for number in 1..=2 {
+        let preview = Some(vec![5]);
+        project
+            .add_frame(take, number - 1, capture(number as u8), preview)
+            .unwrap();
+    }
+    saved(&mut project);
+    let root = project.root().to_owned();
+    let before = dir.path().join("Before");
+    copy_files(&root, &before);
+    let from = disk::flushed::FLUSHED.lock().unwrap().len();
+    project
+        .add_frame(take, 2, capture(3), Some(vec![5]))
+        .unwrap();
+    saved(&mut project);
+    let written = written(&root, from);
+    assert!(written.len() >= 4, "{written:?}");
+    drop(project);
+
+    for reached in 0..=written.len() {
+        let crashed = dir.path().join(format!("Crashed {reached}"));
+        copy_files(&before, &crashed);
+        let there = |file: &Path| crashed.join(file.strip_prefix(&root).unwrap());
+        for file in &written[..reached] {
+            fs::create_dir_all(there(file).parent().unwrap()).unwrap();
+            fs::copy(file, there(file)).unwrap();
+        }
+        if let Some(file) = written.get(reached) {
+            let mut half = there(file).into_os_string();
+            half.push(".tmp");
+            let contents = fs::read(file).unwrap();
+            fs::create_dir_all(there(file).parent().unwrap()).unwrap();
+            fs::write(half, &contents[..contents.len() / 2]).unwrap();
+        }
+
+        let mut project = Project::open(&crashed).unwrap();
+        let shown = frames(&project, take);
+        assert_eq!(shown[..2], [1, 2], "after {reached} files");
+        assert!(shown.len() <= 3, "after {reached} files");
+        for number in &shown {
+            let full = project.take_path(take).join(FULL_RES_DIR);
+            let image = fs::read(full.join(image_name(*number, "cr3"))).unwrap();
+            assert_eq!(image, capture(*number as u8).full.data);
+        }
+        let end = shown.len();
+        project
+            .add_frame(take, end, capture(9), Some(vec![5]))
+            .unwrap();
+        assert!(
+            matches!(saved(&mut project).as_slice(), [Saved::Frame { .. }]),
+            "after {reached} files"
+        );
+        assert_eq!(frames(&project, take).len(), end + 1);
+    }
+}
+
+/// Copies the files of a project as they are, but for its lock.
+fn copy_files(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        if source.is_dir() {
+            copy_files(&source, &target);
+        } else {
+            fs::copy(source, target).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_failed_frame_is_not_published_by_the_next_capture() {
     let (_dir, mut project, take) = new_take();

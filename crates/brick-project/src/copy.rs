@@ -112,14 +112,14 @@ fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
 
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::copy(from, to)?;
-    File::options().write(true).open(to)?.sync_all()
+    disk::flush(&File::options().write(true).open(to)?, to)
 }
 
 /// Flushes a directory's entries to disk. Only possible on Unix; Windows
 /// flushes metadata on its own.
 fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    File::open(path)?.sync_all()?;
+    disk::flush(&File::open(path)?, path)?;
     #[cfg(not(unix))]
     let _ = path;
     Ok(())

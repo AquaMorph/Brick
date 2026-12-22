@@ -313,7 +313,7 @@ fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     {
         let mut file = File::create(&tmp)?;
         file.write_all(contents)?;
-        file.sync_all()?;
+        flush(&file, &tmp)?;
     }
     fs::rename(&tmp, path)?;
     sync_parent(path)
@@ -441,12 +441,40 @@ pub fn rename_level(
     result
 }
 
+/// Flushes `file`, at `path`, to disk (P7, R13). Every flush goes through
+/// here. Tests keep a record of them instead, in the order they came: what
+/// a flush does shows only once the power fails, and each one takes the disk
+/// several milliseconds. A release build always flushes.
+#[cfg(not(any(test, all(feature = "test-support", debug_assertions))))]
+pub fn flush(file: &File, _path: &Path) -> io::Result<()> {
+    file.sync_all()
+}
+
+#[cfg(any(test, all(feature = "test-support", debug_assertions)))]
+#[allow(clippy::unnecessary_wraps)]
+pub fn flush(_file: &File, path: &Path) -> io::Result<()> {
+    flushed::FLUSHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(path.to_owned());
+    Ok(())
+}
+
+/// What tests flushed.
+#[cfg(any(test, all(feature = "test-support", debug_assertions)))]
+pub mod flushed {
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    pub static FLUSHED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+}
+
 /// Flushes the directory entry of `path` so a rename or create survives power
 /// loss (R13). Only possible on Unix; Windows flushes metadata on its own.
 pub fn sync_parent(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     if let Some(parent) = path.parent() {
-        File::open(parent)?.sync_all()?;
+        flush(&File::open(parent)?, parent)?;
     }
     #[cfg(not(unix))]
     let _ = path;
