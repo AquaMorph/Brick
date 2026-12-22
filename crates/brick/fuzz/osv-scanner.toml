@@ -1,0 +1,18 @@
+# The same exceptions as osv-scanner.toml at the root, which says what belongs
+# here (B28), for the crates in the Cargo.lock beside this file.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser is unmaintained, not vulnerable; pdf-extract pulls it in through lopdf 0.42"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"

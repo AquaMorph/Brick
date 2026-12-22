@@ -1,0 +1,6 @@
+# The same exceptions as osv-scanner.toml at the root, which says what belongs
+# here (B28), for the crates in the Cargo.lock beside this file.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser is unmaintained, not vulnerable; pdf-extract pulls it in through lopdf 0.42"

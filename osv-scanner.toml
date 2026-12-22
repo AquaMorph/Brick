@@ -1,0 +1,24 @@
+# The advisories OpenSSF Scorecard (B28) leaves out of its vulnerability
+# check for the Cargo.lock beside this file. It counts a notice that a crate
+# is unmaintained as a vulnerability, where cargo-deny (B25, deny.toml)
+# counts one only for a crate Brick depends on directly. Only such notices
+# for crates deeper in the tree belong here, never a security or soundness
+# advisory. Drop each one as soon as the crate that pulls it in moves on.
+# The scanner reads only the file beside each lockfile, so the fuzz targets
+# have their own.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser is unmaintained, not vulnerable; pdf-extract pulls it in through lopdf 0.42"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive is unmaintained, not vulnerable; accesskit and keepawake need zbus 5, which uses it"
