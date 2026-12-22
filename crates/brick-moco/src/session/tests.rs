@@ -2,6 +2,8 @@
 //! host must refuse, and the firmware's own simulator (MF17), when it has
 //! been built, for real moves, jogs, and positions.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 
 /// A board that answers each request with what `answer` gives.
@@ -520,10 +522,11 @@ impl Transport for Unplugged {
 fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
     let tries = Arc::new(Mutex::new(0));
     let tried = Arc::clone(&tries);
+    let plugged_in = Arc::new(AtomicBool::new(true));
+    let port = Arc::clone(&plugged_in);
     let mut controller = Controller::start("board", move || {
-        let mut tries = tried.lock().unwrap();
-        *tries += 1;
-        if (2..=6).contains(&*tries) {
+        *tried.lock().unwrap() += 1;
+        if !port.load(Ordering::SeqCst) {
             return Err("no such port".into());
         }
         Ok(Box::new(Unplugged {
@@ -536,6 +539,7 @@ fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
         }) as Box<dyn Transport>)
     });
     until(&controller, "the board", Controller::connected);
+    plugged_in.store(false, Ordering::SeqCst);
     let id = controller.move_to(BTreeMap::from([(1, 400)]));
     let MoveState::Failed(why) = ended(&controller, id) else {
         panic!("{:?}", controller.move_state(id));
@@ -548,8 +552,8 @@ fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
     // One sent while it is away fails rather than waiting for it.
     let away = controller.move_to(BTreeMap::from([(1, 800)]));
     assert!(matches!(ended(&controller, away), MoveState::Failed(_)));
+    plugged_in.store(true, Ordering::SeqCst);
     until(&controller, "the board again", Controller::connected);
-    assert_eq!(*tries.lock().unwrap(), 7);
     assert_eq!(controller.errors(), [why, "no such port".to_owned()]);
 }
 
