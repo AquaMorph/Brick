@@ -371,7 +371,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
     // Buddy's units to the icon's are a move by OFFSET after a scale by
     // SCALE, which is a move by OFFSET / SCALE before it.
     let offset = OFFSET.map(|o| o / SCALE);
-    for (outlines, color) in layers(scale * SCALE) {
+    for (outlines, color) in layers(&BUDDY, scale * SCALE) {
         paint(&placed(outlines, offset, scale * SCALE), color.color());
     }
     pixels
@@ -542,6 +542,32 @@ pub fn buddy_coverage(scale: f32, cutouts: bool) -> (usize, usize, Vec<u8>) {
     (columns, rows, coverage.into_iter().map(byte).collect())
 }
 
+/// How many of [`BUDDY`]'s shapes, from the first, are its handle and feet.
+const HANDLE_AND_FEET: usize = 3;
+/// Which of [`BUDDY`]'s shapes are its eyes and smile.
+const FACE: std::ops::Range<usize> = 10..13;
+
+/// Buddy in the two parts of the two color logo files, drawn as
+/// [`buddy_coverage`] draws it: its handle, feet, and face, and the box,
+/// with its screen, buttons, and gaps cut out, which goes over them.
+pub fn buddy_parts_coverage(scale: f32) -> (usize, usize, [Vec<u8>; 2]) {
+    let [left, top, width, height] = BUDDY_BOUNDS;
+    let columns = (width * scale).ceil() as usize;
+    let rows = (height * scale).ceil() as usize;
+    let parts = [true, false].map(|details| {
+        let shapes = BUDDY
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| details == (*i < HANDLE_AND_FEET || FACE.contains(i)));
+        let layers = layers(shapes.map(|(_, shape)| shape), scale);
+        cut_out(columns, rows, scale, [-left, -top], layers)
+            .into_iter()
+            .map(byte)
+            .collect()
+    });
+    (columns, rows, parts)
+}
+
 /// How much of each pixel of a `columns` by `rows` grid Buddy covers, from 0
 /// to 1, drawn at `scale` pixels to a unit of its drawing after a move by
 /// `offset` units, as [`placed`] places it, and with or without `cutouts`
@@ -553,36 +579,50 @@ fn buddy_grid(
     offset: [f32; 2],
     cutouts: bool,
 ) -> Vec<f32> {
-    let layers = layers(scale)
-        .into_iter()
-        .map(|(outlines, paint)| (placed(outlines, offset, scale), paint));
+    let layers = layers(&BUDDY, scale);
     if cutouts {
-        let mut coverage = vec![0.0; columns * rows];
-        for (outlines, paint) in layers {
-            let value = match paint {
-                Paint::Mark => 1.0,
-                Paint::Brick => 0.0,
-            };
-            paint_coverage(columns, rows, &outlines, |at, covered| {
-                coverage[at] += (value - coverage[at]) * covered;
-            });
-        }
-        coverage
-    } else {
-        let marks: Vec<Vec<[f32; 2]>> = layers
-            .filter(|(_, paint)| *paint == Paint::Mark)
-            .flat_map(|(outlines, _)| outlines)
-            .collect();
-        fill(columns, rows, &marks)
+        return cut_out(columns, rows, scale, offset, layers);
     }
+    let marks: Vec<Vec<[f32; 2]>> = layers
+        .into_iter()
+        .filter(|(_, paint)| *paint == Paint::Mark)
+        .flat_map(|(outlines, _)| placed(outlines, offset, scale))
+        .collect();
+    fill(columns, rows, &marks)
 }
 
-/// Buddy's shapes in the order they are painted, as outlines in the units
+/// How much of each pixel `layers` cover, placed as [`buddy_grid`] places
+/// them, with those painted as the background cut out of those before them.
+fn cut_out(
+    columns: usize,
+    rows: usize,
+    scale: f32,
+    offset: [f32; 2],
+    layers: Vec<Layer>,
+) -> Vec<f32> {
+    let mut coverage = vec![0.0; columns * rows];
+    for (outlines, paint) in layers {
+        let value = match paint {
+            Paint::Mark => 1.0,
+            Paint::Brick => 0.0,
+        };
+        let outlines = placed(outlines, offset, scale);
+        paint_coverage(columns, rows, &outlines, |at, covered| {
+            coverage[at] += (value - coverage[at]) * covered;
+        });
+    }
+    coverage
+}
+
+/// Shapes painted alike, as outlines.
+type Layer = (Vec<Vec<[f32; 2]>>, Paint);
+
+/// The `shapes` of Buddy in the order they are painted, as outlines in the units
 /// of its drawing (`Shape::outlines`), each run of shapes painted alike
 /// filled at once, so where they meet leaves no seam between them.
-fn layers(scale: f32) -> Vec<(Vec<Vec<[f32; 2]>>, Paint)> {
-    let mut layers: Vec<(Vec<Vec<[f32; 2]>>, Paint)> = Vec::new();
-    for (shape, paint) in &BUDDY {
+fn layers<'a>(shapes: impl IntoIterator<Item = &'a (Shape, Paint)>, scale: f32) -> Vec<Layer> {
+    let mut layers: Vec<Layer> = Vec::new();
+    for (shape, paint) in shapes {
         match layers.last_mut() {
             Some((outlines, last)) if last == paint => outlines.extend(shape.outlines(scale)),
             _ => layers.push((shape.outlines(scale), *paint)),
@@ -847,6 +887,24 @@ mod tests {
         // Edges are smoothed.
         let edge = pixel(&rgba(16), 16, 0, 1)[3];
         assert!(edge > 0 && edge < 255, "{edge}");
+    }
+
+    #[test]
+    fn draws_buddy_in_the_two_parts_of_the_two_color_logo() {
+        let (width, _, [details, front]) = buddy_parts_coverage(1.0);
+        let at = |part: &[u8], x: usize, y: usize| {
+            let [left, top, ..] = BUDDY_BOUNDS;
+            part[(y - top as usize) * width + x - left as usize]
+        };
+        // The handle, a foot, and an eye are details; the front is the box.
+        for (x, y) in [(140, 50), (80, 222), (86, 142)] {
+            assert_eq!((at(&details, x, y), at(&front, x, y)), (255, 0));
+        }
+        assert_eq!((at(&details, 50, 150), at(&front, 50, 150)), (0, 255));
+        // The screen, a button, and a gap show what is behind.
+        for (x, y) in [(107, 125), (178, 136), (196, 160)] {
+            assert_eq!((at(&details, x, y), at(&front, x, y)), (0, 0));
+        }
     }
 
     #[test]

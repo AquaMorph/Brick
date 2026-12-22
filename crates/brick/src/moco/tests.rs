@@ -491,7 +491,12 @@ impl Driver {
     /// Clicks the widget named `name`.
     fn press(&mut self, name: &str) {
         let output = self.pass(Vec::new());
-        let at = crate::ui_test::named(&self.ctx, &output, name)
+        // The toolbar's, where the empty tab offers it too (U13).
+        let at = crate::ui_test::drawn(&self.ctx, &output)
+            .into_iter()
+            .filter(|d| d.name == name)
+            .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+            .unwrap_or_else(|| panic!("no widget named {name:?}"))
             .rect
             .center();
         for events in crate::ui_test::click(at) {

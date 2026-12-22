@@ -6,6 +6,7 @@ use std::path::Path;
 
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::empty;
 use crate::theme;
 use brick_project::{Project, TakeId};
 
@@ -118,7 +119,12 @@ impl DirectTab {
         ui.add_space(12.0);
 
         if shot.takes().is_empty() {
-            ui.label(dim(t!("direct-no-takes")));
+            let (message, detail) = (t!("direct-no-takes"), t!("direct-no-takes-detail"));
+            empty::show(ui, "direct_takes", message, detail, |ui| {
+                if ui.button(t!("direct-new-take")).clicked() {
+                    actions.push(Action::AddTake(shot_id));
+                }
+            });
             return;
         }
 
@@ -137,32 +143,40 @@ impl DirectTab {
     }
 
     fn takes_placeholder(&self, ui: &mut egui::Ui, project: &Project, actions: &mut Vec<Action>) {
-        ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.35);
-            match self.selection.scene() {
-                None if project.scenes().is_empty() => {
-                    ui.label(RichText::new(t!("direct-no-scenes")).size(16.0));
-                    ui.add_space(8.0);
-                    if ui.button(t!("direct-add-scene")).clicked() {
-                        actions.push(Action::AddScene);
-                    }
-                    ui.add_space(4.0);
-                    if ui
-                        .button(t!("direct-import-script"))
-                        .on_hover_text(t!("direct-import-script-hint"))
-                        .clicked()
-                    {
-                        actions.push(Action::ImportScript);
-                    }
-                }
-                Some(scene) if project.scene(scene).is_some_and(|s| s.shots().is_empty()) => {
-                    ui.label(RichText::new(t!("direct-no-shots")).size(16.0));
-                    ui.add_space(8.0);
+        match self.selection.scene() {
+            None if project.scenes().is_empty() => {
+                let (message, detail) = (t!("direct-no-scenes"), t!("direct-no-scenes-detail"));
+                empty::show(ui, "direct_scenes", message, detail, |ui| {
+                    empty::buttons(ui, |ui| {
+                        if ui.button(t!("direct-add-scene")).clicked() {
+                            actions.push(Action::AddScene);
+                        }
+                        if ui
+                            .button(t!("direct-import-script"))
+                            .on_hover_text(t!("direct-import-script-hint"))
+                            .clicked()
+                        {
+                            actions.push(Action::ImportScript);
+                        }
+                    });
+                });
+                return;
+            }
+            Some(scene) if project.scene(scene).is_some_and(|s| s.shots().is_empty()) => {
+                let (message, detail) = (t!("direct-no-shots"), t!("direct-no-shots-detail"));
+                empty::show(ui, "direct_shots", message, detail, |ui| {
                     if ui.button(t!("direct-add-shot")).clicked() {
                         actions.push(Action::AddShot(scene));
                     }
                     self.script_note(ui, project, scene);
-                }
+                });
+                return;
+            }
+            _ => {}
+        }
+        ui.vertical_centered(|ui| {
+            ui.add_space(ui.available_height() * 0.35);
+            match self.selection.scene() {
                 Some(scene) if self.selection == Selection::Scene(scene) => {
                     ui.label(dim(t!("direct-select-shot")).size(16.0));
                     self.script_note(ui, project, scene);
