@@ -348,4 +348,19 @@ mod tests {
         }
         assert!(wxs.contains("<ui:WixUI Id=\"WixUI_InstallDir\""));
     }
+
+    /// B7: Windows takes a package for an upgrade of Brick by this code, so
+    /// another one would leave two copies installed.
+    #[test]
+    fn the_upgrade_code_never_changes() {
+        let wxs = fs::read_to_string(workspace_root().join("crates/brick/windows/brick.wxs"));
+        let wxs = wxs.unwrap();
+        for part in [
+            r#"UpgradeCode="7AD6E145-4F2D-432C-9C67-0F658353DB7F""#,
+            r#"Scope="perMachine""#,
+            "<MajorUpgrade ",
+        ] {
+            assert!(wxs.contains(part), "no {part}");
+        }
+    }
 }

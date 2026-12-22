@@ -42,10 +42,6 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// camera's scenes along a little each frame.
 const BETWEEN_CAPTURES: Duration = Duration::from_millis(160);
 
-/// The file that marks the folder the film is staged in as the
-/// screenshots', so it may be emptied the next time they are taken.
-const MARKER: &str = ".brick-screenshots";
-
 /// The film the screenshots show, as a Fountain script (DT10).
 const SCRIPT: &str = "\
 Title: The Clockwork Moon
@@ -83,24 +79,7 @@ Home.
 /// `work`, which is emptied first.
 pub fn run(out: &Path, work: &Path) -> Result<(), String> {
     fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
-    // Only a folder these screenshots staged a film in before is emptied.
-    let marker = work.join(MARKER);
-    if work.exists() {
-        let empty = fs::read_dir(work).is_ok_and(|mut entries| entries.next().is_none());
-        if !empty && !marker.exists() {
-            return Err(format!(
-                "{} holds files the screenshots did not stage, so it is left as it is",
-                work.display()
-            ));
-        }
-        fs::remove_dir_all(work).map_err(|e| format!("cannot empty {}: {e}", work.display()))?;
-    }
-    fs::create_dir_all(work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
-    fs::write(
-        &marker,
-        "Staged by `cargo xtask screenshots` (B22). Deleted when it runs.\n",
-    )
-    .map_err(|e| format!("cannot write {}: {e}", marker.display()))?;
+    super::staging::empty(work)?;
 
     let mut session = Session::new(out)?;
     let film = stage(&mut session, work)?;
