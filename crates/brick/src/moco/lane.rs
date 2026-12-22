@@ -6,7 +6,7 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::*;
 use crate::curves::fade_label;
-use crate::lane_timeline::RULER_HEIGHT;
+use crate::lane_timeline::{MARKS_HEIGHT, RULER_HEIGHT};
 use crate::lighting::{KEY_SIZE, paint_key};
 
 /// Height of an axis's lane.
@@ -61,7 +61,8 @@ impl MocoTab {
     ) {
         let reach = self.timeline.reach(span.end(), fps);
         let scroll = self.timeline.scroll_area(ui);
-        let height = RULER_HEIGHT + LANE_GAP + axes.len() as f32 * (LANE_HEIGHT + LANE_GAP);
+        let height =
+            RULER_HEIGHT + LANE_GAP + axes.len() as f32 * (LANE_HEIGHT + LANE_GAP) + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());

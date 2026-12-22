@@ -23,8 +23,8 @@ use crate::direct::{dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
-    self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
-    transport_buttons,
+    self, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
+    lane_height_of, transport_buttons,
 };
 use crate::theme;
 use brick_project::{

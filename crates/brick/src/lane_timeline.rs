@@ -22,6 +22,14 @@ use crate::theme;
 /// frames and the playhead's frame in its lower half.
 pub const RULER_HEIGHT: f32 = 34.0;
 
+/// Height of the strip under the last lane, where the ends of the take and
+/// of the planned length are labeled clear of what is on the lanes.
+pub const MARKS_HEIGHT: f32 = 16.0;
+
+/// Space between a mark's line and its label, and between two labels.
+const MARK_GAP: f32 = 4.0;
+const MARK_LABEL_GAP: f32 = 10.0;
+
 /// The lane's name sits above a row of icon buttons and the current
 /// volume or light setting, even when the lane is stretched taller.
 pub const HEADER_NAME_Y: f32 = 14.0;
@@ -286,8 +294,8 @@ impl LaneTimeline {
     }
 
     /// Draws over the lanes `below` the ruler: where the take's frames end
-    /// and the planned length of the X-sheet (AT23), labeled at the bottom
-    /// of `area`, a line on the frame under the pointer, and the playhead.
+    /// and the planned length of the X-sheet (AT23), labeled in the
+    /// strip at the bottom of `area` ([`MARKS_HEIGHT`]), a line on the frame under the pointer, and the playhead.
     pub fn paint_marks(
         &self,
         ui: &egui::Ui,
@@ -299,22 +307,33 @@ impl LaneTimeline {
     ) {
         let x = |index: f64| left + index as f32 * self.zoom;
         let painter = ui.painter_at(area);
-        for (frames, label) in [
+        let marks: Vec<_> = [
             (take, t!("audio-take-end", count = take)),
             (planned, t!("audio-planned-end", count = planned)),
-        ] {
-            if frames == 0 {
-                continue;
-            }
-            let at = x(frames as f64);
+        ]
+        .into_iter()
+        .filter(|(frames, _)| *frames > 0)
+        .map(|(frames, label)| {
+            let font = FontId::proportional(11.0);
+            let galley = painter.layout_no_wrap(label, font, theme::text_dim());
+            (x(frames as f64), galley)
+        })
+        .collect();
+        let mut starts: Vec<f32> = marks.iter().map(|(at, _)| at + MARK_GAP).collect();
+        if let [(take_at, take), (planned_at, planned)] = marks.as_slice() {
+            let (take, planned) = (take.size().x, planned.size().x);
+            starts = if take_at <= planned_at {
+                let (first, second) = label_starts((*take_at, take), (*planned_at, planned), left);
+                vec![first, second]
+            } else {
+                let (first, second) = label_starts((*planned_at, planned), (*take_at, take), left);
+                vec![second, first]
+            };
+        }
+        for ((at, galley), start) in marks.into_iter().zip(starts) {
             painter.vline(at, below.y_range(), Stroke::new(1.0, theme::text_dim()));
-            painter.text(
-                Pos2::new(at + 4.0, area.bottom() - 4.0),
-                Align2::LEFT_BOTTOM,
-                label,
-                FontId::proportional(11.0),
-                theme::text_dim(),
-            );
+            let top = area.bottom() - f32::midpoint(MARKS_HEIGHT, galley.size().y);
+            painter.galley(Pos2::new(start, top), galley, theme::text_dim());
         }
         if let Some(index) = hovered {
             painter.vline(
@@ -625,6 +644,24 @@ fn flag(painter: &egui::Painter, ruler: Rect, x: f32, index: usize, fill: Color3
     painter.galley(rect.center() - galley.size() / 2.0, galley, text);
 }
 
+/// Where the labels of two marks start, each mark given as where it is and
+/// how wide its label is, the `first` no further on than the `second`. Each
+/// is at the right of its mark. Where they would run into each other the
+/// first goes to the left of its mark, or, with no room for it after `left`,
+/// the second starts after it.
+fn label_starts(first: (f32, f32), second: (f32, f32), left: f32) -> (f32, f32) {
+    let (start, next) = (first.0 + MARK_GAP, second.0 + MARK_GAP);
+    let end = start + first.1 + MARK_LABEL_GAP;
+    let before = first.0 - MARK_GAP - first.1;
+    if end <= next {
+        (start, next)
+    } else if before >= left {
+        (before, next)
+    } else {
+        (start, end)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,6 +765,29 @@ mod tests {
         assert_eq!(lane_height_of(80.4, 56..=200), 80);
         assert_eq!(lane_height_of(1.0, 56..=200), 56);
         assert_eq!(lane_height_of(9000.0, 56..=200), 200);
+    }
+
+    #[test]
+    fn mark_labels_stay_apart() {
+        // Far apart, each is at the right of its mark.
+        assert_eq!(
+            label_starts((200.0, 80.0), (400.0, 90.0), 100.0),
+            (204.0, 404.0)
+        );
+        // Close together or on the same frame, the first is at the left.
+        assert_eq!(
+            label_starts((200.0, 80.0), (220.0, 90.0), 100.0),
+            (116.0, 224.0)
+        );
+        assert_eq!(
+            label_starts((200.0, 80.0), (200.0, 90.0), 100.0),
+            (116.0, 204.0)
+        );
+        // With no room there, the second is after it.
+        assert_eq!(
+            label_starts((112.0, 80.0), (124.0, 90.0), 100.0),
+            (116.0, 206.0)
+        );
     }
 
     #[test]
