@@ -46,12 +46,19 @@ pub fn backends() -> Vec<Box<dyn Backend>> {
         backends.push(Box::new(canon::CanonBackend));
     }
     #[cfg(debug_assertions)]
-    backends.push(Box::new(simulated::SimulatedBackend));
+    backends.push(Box::new(simulated::SimulatedBackend::default()));
     backends
 }
 
-/// The simulated camera's backend alone (C9), for tests and screenshots (B22).
+/// The simulated camera's backend alone (C9), for tests.
 #[cfg(debug_assertions)]
 pub fn simulated_backend() -> Box<dyn Backend> {
-    Box::new(simulated::SimulatedBackend)
+    Box::new(simulated::SimulatedBackend::default())
+}
+
+/// The simulated camera showing the same pictures every time, for
+/// screenshots (B22, B32).
+#[cfg(debug_assertions)]
+pub fn staged_backend() -> Box<dyn Backend> {
+    Box::new(simulated::SimulatedBackend { staged: true })
 }

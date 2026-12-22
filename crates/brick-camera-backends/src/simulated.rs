@@ -258,7 +258,19 @@ const STABILIZER_DRIFT: f32 = 0.003;
 const WEBCAM_NOISE: f32 = 3.0;
 const WEBCAM_GAIN_NOISE: f32 = 24.0;
 
-pub struct SimulatedBackend;
+#[derive(Default)]
+pub struct SimulatedBackend {
+    /// Whether its cameras show the same pictures every time they are run:
+    /// the scene moves on only with each capture, by [`STAGED_STEP`],
+    /// rather than with the clock, and each picture's noise follows from
+    /// how many were captured before it (B32).
+    pub staged: bool,
+}
+
+/// How far a staged camera's scene moves on with each capture, in seconds.
+const STAGED_STEP: f32 = 0.6;
+/// Where the webcam's noise starts from.
+const NOISE_SEED: u32 = 0x2545_f491;
 
 impl Backend for SimulatedBackend {
     fn detect(&mut self) -> Vec<CameraInfo> {
@@ -274,7 +286,9 @@ impl Backend for SimulatedBackend {
     fn open(&mut self, id: &str) -> Result<Box<dyn Camera>> {
         let scene = Scene::from_id(id)
             .ok_or_else(|| Error::Failed(t!("camera-simulated-missing", id = id)))?;
-        Ok(Box::new(SimulatedCamera::new(scene)))
+        let mut camera = SimulatedCamera::new(scene);
+        camera.staged = self.staged.then_some(0);
+        Ok(Box::new(camera))
     }
 }
 
@@ -369,6 +383,9 @@ struct SimulatedCamera {
     /// with the resolution.
     settings: Vec<(Setting, Values)>,
     started: Instant,
+    /// How many pictures a staged camera has captured, which its scene and
+    /// noise follow instead of the clock.
+    staged: Option<u16>,
     last_frame: Instant,
     /// The still part of the scene as last drawn for live view, a capture,
     /// and the JPEG saved beside a RAW file, so each picture only draws
@@ -405,11 +422,12 @@ impl SimulatedCamera {
             sizes,
             settings,
             started: Instant::now(),
+            staged: None,
             last_frame: Instant::now(),
             live_still: None,
             capture_still: None,
             preview_still: None,
-            noise: 0x2545_f491,
+            noise: NOISE_SEED,
             live_view: false,
             lens: LENS_SHARP,
             // The lens's stabilizer switch is on.
@@ -614,7 +632,18 @@ impl SimulatedCamera {
     }
 
     fn time(&self) -> f32 {
-        self.started.elapsed().as_secs_f32()
+        match self.staged {
+            Some(captured) => f32::from(captured) * STAGED_STEP,
+            None => self.started.elapsed().as_secs_f32(),
+        }
+    }
+
+    /// Starts a staged camera's noise from where its next picture's always
+    /// does, however many live view frames came before.
+    fn stage_noise(&mut self) {
+        if let Some(captured) = self.staged {
+            self.noise = NOISE_SEED.wrapping_add(u32::from(captured));
+        }
     }
 
     /// The scene `size` pixels big at `time`, as the lens and picture style
@@ -930,6 +959,7 @@ impl Camera for SimulatedCamera {
         thread::sleep(wait);
         self.last_frame = Instant::now();
 
+        self.stage_noise();
         let (width, height) = self.live_size();
         let mut still = self.live_still.take();
         let mut rgba = self.draw(&mut still, (width, height), self.time(), true);
@@ -951,8 +981,11 @@ impl Camera for SimulatedCamera {
         };
         thread::sleep(wait);
         self.fire_stabilizer();
+        self.stage_noise();
         let (width, height) = self.size();
         let time = self.time();
+        // The scene moves on for the next picture.
+        self.staged = self.staged.map(|captured| captured.saturating_add(1));
         let mut still = self.capture_still.take();
         let clean = self.draw(&mut still, (width, height), time, false);
         self.capture_still = still;
@@ -1011,6 +1044,27 @@ impl Camera for SimulatedCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The website's screenshots are compared pixel by pixel (B32), so a
+    /// staged camera's pictures follow only from how many it captured.
+    #[test]
+    fn staged_cameras_show_the_same_pictures_every_time() {
+        for scene in Scene::ALL {
+            let pictures = |live_views: usize| {
+                let mut backend = SimulatedBackend { staged: true };
+                let mut camera = backend.open(scene.id()).unwrap();
+                for _ in 0..live_views {
+                    camera.live_view().unwrap();
+                }
+                let first = camera.live_view().unwrap().rgba;
+                let captured = camera.capture().unwrap().high_res;
+                (first, captured, camera.live_view().unwrap().rgba)
+            };
+            let once = pictures(0);
+            assert!(once == pictures(3), "{scene:?} differs from run to run");
+            assert!(once.0 != once.2, "{scene:?} stays still between captures");
+        }
+    }
 
     #[test]
     fn settings_change_exposure() {
