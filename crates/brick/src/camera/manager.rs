@@ -14,7 +14,7 @@ use super::{
 use brick_camera::worker::{Command, Event, Waker, Worker};
 
 /// How often the connected cameras are listed.
-const DETECT_INTERVAL: Duration = Duration::from_secs(2);
+const DETECT_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 2000 });
 /// How long to wait before opening a camera again after it failed to open.
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
 /// Bound a requested switch without putting a deadline on long exposures
@@ -993,5 +993,59 @@ mod tests {
         }
         assert_eq!(reported, [true, false, false, false, true]);
         drop(gate);
+    }
+
+    /// Lists the fake camera while it is in the test's hands.
+    struct Shelf {
+        there: Arc<Mutex<bool>>,
+        port: Port,
+    }
+
+    impl Backend for Shelf {
+        fn detect(&mut self) -> Vec<CameraInfo> {
+            if *self.there.lock().unwrap() {
+                self.port.detect()
+            } else {
+                Vec::new()
+            }
+        }
+
+        fn open(&mut self, id: &str) -> Result<Box<dyn Camera>> {
+            self.port.open(id)
+        }
+    }
+
+    /// C5, C6: a camera plugged in while the program runs is listed, and
+    /// opened if it is the one last used.
+    #[test]
+    fn a_camera_plugged_in_later_is_found_and_opened() {
+        let there = Arc::new(Mutex::new(false));
+        for preferred in [Some(ID), None] {
+            *there.lock().unwrap() = false;
+            let (port, plugged) = mpsc::channel();
+            let shelf = Shelf {
+                there: Arc::clone(&there),
+                port: Port(plugged),
+            };
+            let ctx = egui::Context::default();
+            let preferred_id = preferred.map(str::to_owned);
+            let mut cameras = Cameras::with_backends(&ctx, preferred_id, vec![Box::new(shelf)]);
+            // It has been looked for, and is not there.
+            thread::sleep(3 * DETECT_INTERVAL);
+            cameras.poll();
+            assert_eq!(cameras.available().count(), 0);
+            assert_eq!(*cameras.connection(), Connection::None);
+            let _plug = plug_in(&port);
+            *there.lock().unwrap() = true;
+            poll_until(&mut cameras, |c, _| c.available().count() == 1);
+            if preferred.is_some() {
+                poll_until(&mut cameras, |c, _| c.is_connected());
+            } else {
+                // Another camera waits to be picked (C5).
+                assert_eq!(*cameras.connection(), Connection::None);
+            }
+            *there.lock().unwrap() = false;
+            poll_until(&mut cameras, |c, _| c.available().count() == 0);
+        }
     }
 }
