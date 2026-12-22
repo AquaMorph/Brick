@@ -214,6 +214,8 @@ pub struct MocoTab {
     /// The shot's keys as the tab last left them, to notice a change made
     /// without it, such as an axis removed with its keys (MC7).
     known: Option<ShotMoco>,
+    /// The ids of the axes there were then.
+    known_axes: Vec<u32>,
     /// The move being previewed, or last previewed (MC6).
     preview: Option<Preview>,
     /// Asked to send the rig to the playhead's frame (MC5).
@@ -243,6 +245,7 @@ impl Default for MocoTab {
             commands: Vec::new(),
             history: History::default(),
             known: None,
+            known_axes: Vec::new(),
             preview: None,
             move_rig: false,
             removing: None,
@@ -806,10 +809,15 @@ impl MocoTab {
         let Some(current) = project.shot(id).map(|s| s.moco().clone()) else {
             return;
         };
+        // One removed without keys here may still have some in the history.
+        let ids: Vec<u32> = project.axes().iter().map(|i| i.id).collect();
+        let removed = std::mem::replace(&mut self.known_axes, ids)
+            .iter()
+            .any(|id| !self.known_axes.contains(id));
         if self
             .known
             .replace(current.clone())
-            .is_some_and(|known| known != current)
+            .is_some_and(|known| known != current || removed)
         {
             self.history = History::default();
             self.held = None;

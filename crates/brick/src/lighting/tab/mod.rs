@@ -240,6 +240,8 @@ pub struct LightingTab {
     /// The shot's keys as the tab last left them, to notice what changed
     /// without it, such as a light removed with its keys (LT10).
     known: Option<ShotLighting>,
+    /// The ids of the lights there were then.
+    known_lights: Vec<u32>,
     /// The keys as shown, with keys being dragged or changed, which the
     /// lights follow (LT8).
     shown: Option<ShotLighting>,
@@ -277,6 +279,7 @@ impl Default for LightingTab {
             commands: Vec::new(),
             history: History::default(),
             known: None,
+            known_lights: Vec::new(),
             shown: None,
             follow: Remembered::default().follow,
             dialog: None,
@@ -899,10 +902,15 @@ impl LightingTab {
         let Some(current) = project.shot(id).map(|s| s.lighting().clone()) else {
             return;
         };
+        // One removed without keys here may still have some in the history.
+        let ids: Vec<u32> = project.lights().iter().map(|i| i.id).collect();
+        let removed = std::mem::replace(&mut self.known_lights, ids)
+            .iter()
+            .any(|id| !self.known_lights.contains(id));
         if self
             .known
             .replace(current.clone())
-            .is_some_and(|known| known != current)
+            .is_some_and(|known| known != current || removed)
         {
             self.history = History::default();
             self.held.clear();

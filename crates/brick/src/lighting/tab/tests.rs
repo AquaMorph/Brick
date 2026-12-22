@@ -143,6 +143,15 @@ fn key_changes_are_undone_and_redone_in_turn() {
     // And undone again after the redo.
     frame(&mut tab, &mut project, &[Command::LightingUndo]);
     assert_eq!(on_three(&project), Some(40.0));
+
+    // The light removed while it has no keys, its undone ones never come
+    // back without it (LT10).
+    frame(&mut tab, &mut project, &[Command::LightingUndo]);
+    assert_eq!(on_three(&project), None);
+    project.remove_light(light).unwrap();
+    frame(&mut tab, &mut project, &[Command::LightingRedo]);
+    assert_eq!(on_three(&project), None);
+    assert!(tab.history.undo.is_empty() && tab.history.redo.is_empty());
 }
 
 #[test]

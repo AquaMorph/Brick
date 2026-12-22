@@ -226,6 +226,29 @@ fn axes_are_added_once_and_removed_with_their_keys() {
     assert!(errors.is_empty(), "{errors:?}");
 }
 
+/// MC7: an axis removed while it has no keys takes those undone with it.
+#[test]
+fn removing_an_axis_forgets_the_changes_before_it() {
+    let (_dir, mut project, shot, axis) = shot_project();
+    let mut tab = MocoTab::default();
+    let mut errors = Vec::new();
+    tab.catch_up(&project, shot);
+    let put = Change::Put {
+        axis,
+        from: None,
+        key: key(3, 30.0),
+    };
+    tab.apply(&mut project, shot, vec![put], &mut errors);
+    tab.catch_up(&project, shot);
+    tab.step(&mut project, shot, false, &mut errors);
+    tab.catch_up(&project, shot);
+    assert!(tab.can_step(true));
+    project.remove_axis(axis).unwrap();
+    tab.catch_up(&project, shot);
+    assert!(!tab.can_step(true) && !tab.can_step(false));
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
 #[test]
 fn key_commands_step_between_keys_and_select_them() {
     let cameras = no_camera();
