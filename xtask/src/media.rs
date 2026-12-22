@@ -3,7 +3,8 @@
 //! uploaded to GitHub, and are never committed (B35). `cargo xtask media`,
 //! the `pre-commit` hook, and a test fail on an image or video anywhere else.
 //! They also fail on a file `.gitattributes` keeps in Git LFS that was
-//! committed without it, as a clone without Git LFS installed does (B41).
+//! committed without it, as a clone without Git LFS installed does (B41), and
+//! on any file over 1 MB that is not in Git LFS (B42).
 
 use crate::spelling::git;
 use std::io::Write as _;
@@ -13,6 +14,10 @@ use std::process::{Command, Stdio};
 /// How a Git LFS pointer file begins. Git LFS commits one in place of each
 /// file it keeps, and keeps the file itself on the LFS server.
 const LFS_POINTER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
+
+/// The largest file, in bytes, git may hold itself (B42). Every clone downloads
+/// every version of such a file, so a larger one goes in Git LFS.
+const MAX_BLOB_BYTES: u64 = 1_000_000;
 
 /// Extensions of image and video files, compared in lower case.
 const MEDIA: &[&str] = &[
@@ -170,9 +175,49 @@ fn not_pointers(paths: &[&str], batch: &[u8]) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
+/// Every file over [`MAX_BLOB_BYTES`] that git holds itself (B42), with its
+/// size. A file in Git LFS passes, as git holds only its small pointer. With
+/// `staged`, only the files staged for the next commit are read, as they are
+/// staged.
+fn too_large(root: &Path, staged: bool) -> Result<Vec<(String, u64)>, String> {
+    let paths = tracked(root, staged, "ACMR")?;
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = paths
+        .iter()
+        .flat_map(|path| format!(":{path}\n").into_bytes())
+        .collect();
+    let sizes = git_with_input(root, &["cat-file", "--batch-check=%(objectsize)"], input)?;
+    over_limit(&paths, &sizes)
+}
+
+/// The paths of `paths` over [`MAX_BLOB_BYTES`], with their sizes, from
+/// `git cat-file --batch-check=%(objectsize)` output read in the same order.
+/// A path git cannot find, as in a merge conflict, is passed over.
+fn over_limit(paths: &[String], sizes: &[u8]) -> Result<Vec<(String, u64)>, String> {
+    let malformed = || "git cat-file --batch-check wrote what it should not".to_owned();
+    let sizes = std::str::from_utf8(sizes).map_err(|_| malformed())?;
+    if sizes.lines().count() != paths.len() {
+        return Err(malformed());
+    }
+    let mut found = Vec::new();
+    for (path, line) in paths.iter().zip(sizes.lines()) {
+        if line.ends_with(" missing") {
+            continue;
+        }
+        let size: u64 = line.parse().map_err(|_| malformed())?;
+        if size > MAX_BLOB_BYTES {
+            found.push((path.clone(), size));
+        }
+    }
+    Ok(found)
+}
+
 /// Checks that no image or video is committed outside the folders that hold
-/// them (B40), or with `staged` that none is staged. Run by the `pre-commit`
-/// hook.
+/// them (B40), that every file `.gitattributes` keeps in Git LFS is there
+/// (B41), and that no file over 1 MB is outside it (B42), or with `staged`
+/// that none is staged. Run by the `pre-commit` hook.
 pub fn run(staged: bool) -> Result<(), String> {
     let root = crate::edsdk::workspace_root();
     let mut reports = Vec::new();
@@ -185,12 +230,26 @@ pub fn run(staged: bool) -> Result<(), String> {
             found.join("\n    ")
         ));
     }
-    let found = not_in_lfs(&root, staged)?;
-    if !found.is_empty() {
+    let missed = not_in_lfs(&root, staged)?;
+    if !missed.is_empty() {
         reports.push(format!(
             "files .gitattributes keeps in Git LFS committed without it (B41); \
              install Git LFS, run `git lfs install`, then stage them again with \
              `git add --renormalize <path>`:\n    {}",
+            missed.join("\n    ")
+        ));
+    }
+    // A file B41 reports needs only that fix, whatever its size.
+    let found: Vec<String> = too_large(&root, staged)?
+        .into_iter()
+        .filter(|(path, _)| !missed.contains(path))
+        .map(|(path, size)| format!("{path} ({size} bytes)"))
+        .collect();
+    if !found.is_empty() {
+        reports.push(format!(
+            "files over 1 MB outside Git LFS (B42); leave them out of the commit, or \
+             keep them in Git LFS with `git lfs track --filename <path>`, then stage \
+             .gitattributes and run `git add --renormalize <path>`:\n    {}",
             found.join("\n    ")
         ));
     }
@@ -231,6 +290,18 @@ fn only_lfs_pointers_pass() {
         ["website/image.png", "website/empty.png"]
     );
     assert!(not_pointers(&paths, b"1111 blob 99\nshort\n").is_err());
+}
+
+#[test]
+fn only_files_over_the_limit_are_too_large() {
+    let paths = ["small.rs", "at limit.bin", "gone.bin", "over.bin"].map(str::to_owned);
+    let sizes = b"12\n1000000\n:gone.bin missing\n1000001\n";
+    assert_eq!(
+        over_limit(&paths, sizes).unwrap(),
+        [("over.bin".to_owned(), 1_000_001)]
+    );
+    assert!(over_limit(&paths, b"12\n").is_err());
+    assert!(over_limit(&paths[..1], b"large\n").is_err());
 }
 
 #[test]
