@@ -69,6 +69,12 @@ pub struct ExportTab {
 }
 
 impl ExportTab {
+    /// Looks again at which files there are to export, as when the tab is
+    /// shown, since files can go missing while the program runs (EX4).
+    pub fn look_again(&mut self) {
+        self.cached_plan = None;
+    }
+
     /// Reuse the same paths throughout playback and share them with the
     /// background workers, even when the tab later switches to another plan.
     fn plan(&mut self, project: &Project) -> Arc<Plan> {
@@ -355,6 +361,16 @@ impl ExportTab {
                 );
             });
         }
+        let previews = plan.previews_used();
+        if previews > 0 {
+            ui.add_space(8.0);
+            callout(ui, |ui| {
+                ui.label(
+                    RichText::new(t!("export-warning-previews", count = previews))
+                        .color(theme::brick_hover()),
+                );
+            });
+        }
     }
 
     // Which take of each shot is exported (EX14)
@@ -563,17 +579,29 @@ impl ExportTab {
             ui.add_space(6.0);
             ui.label(hint(problem));
         }
-        let previews = plan.previews_used();
-        let previews = (previews > 0).then(|| t!("export-warning-previews", count = previews));
-        for warning in warning.into_iter().chain(previews) {
+        if let Some(warning) = warning {
             ui.add_space(8.0);
             callout(ui, |ui| {
                 ui.label(RichText::new(warning).color(theme::brick_hover()));
             });
         }
-        if response.clicked() {
+        // The files are looked at again before they are written: originals
+        // gone since the tab was shown are told of first (EX4).
+        let now = response
+            .clicked()
+            .then(|| Arc::new(Plan::new(project, self.scope)));
+        if let Some(now) = &now
+            && now.previews_used() != plan.previews_used()
+        {
+            self.look_again();
+        }
+        if let Some(now) = &now
+            && now.previews_used() > plan.previews_used()
+        {
+            errors.push(t!("export-warning-previews", count = now.previews_used()));
+        } else if let Some(now) = now {
             let ctx = ui.ctx().clone();
-            match Job::start(project, Arc::clone(plan), dest, self.options, move || {
+            match Job::start(project, now, dest, self.options, move || {
                 ctx.request_repaint();
             }) {
                 Ok(job) => {

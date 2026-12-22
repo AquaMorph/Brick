@@ -951,6 +951,7 @@ impl BrickApp {
             }
         }
         self.tab = tab;
+        self.export.look_again();
         if let Err(e) = self.settings.set_tab(tab) {
             self.errors
                 .push(t!("error-save-tab", error = e.to_string()));
