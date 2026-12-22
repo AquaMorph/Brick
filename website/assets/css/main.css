@@ -13,6 +13,8 @@
 :root {
   --brick: #962a1e;
   --brick-hover: #aa3224;
+  --clay: #d9604f;
+  --clay-hover: #e0705f;
   --ink: #0e0e0e;
   --gray: #dedede;
 
@@ -44,10 +46,10 @@
     --line: #2a2a2a;
     --text: #dedede;
     --muted: #9c9692;
-    /* Brick red is too faint to read on ink, so links take the lighter
-       red of the High Contrast theme. */
-    --link: #ff7a66;
-    --link-hover: #ff9a8a;
+    /* Brick red is too faint to read on ink, so links take clay, a
+       lighter tint of it (docs/branding.md). */
+    --link: var(--clay);
+    --link-hover: var(--clay-hover);
     --code-bg: #1e1e1e;
     --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 16px 40px -16px rgb(0 0 0 / 80%);
   }
@@ -922,12 +924,12 @@ kbd {
 }
 
 .footer-clock span {
-  color: #ff7a66;
+  color: var(--clay);
 }
 
 .footer-fps {
   font: inherit;
-  color: #ff7a66;
+  color: var(--clay);
   background: none;
   border: 0;
   padding: 0;
@@ -942,7 +944,7 @@ kbd {
 
 .footer-fps:focus-visible,
 .footer-buddy:focus-visible {
-  outline: 2px solid #ff7a66;
+  outline: 2px solid var(--clay);
   outline-offset: 2px;
 }
 

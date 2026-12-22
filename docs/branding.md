@@ -85,4 +85,13 @@ The colors come from the program's themes in [`theme.rs`](../crates/brick/src/th
 
 These are for interface states only and are not part of the logo.
 
+Brick red is too faint for text on ink, so the website uses a lighter tint of it, clay, for links, highlighted text, and icons on dark backgrounds:
+
+| Use | Hex | RGB |
+|---|---|---|
+| Clay, links and highlights on dark backgrounds | `#D9604F` | 217, 96, 79 |
+| Clay, hovered links | `#E0705F` | 224, 112, 95 |
+
+Clay has a contrast ratio of about 5.3:1 on ink, so it meets WCAG AA for text. It is not for the logo or for fills, such as buttons, which stay brick red.
+
 Light gray on brick red has a contrast ratio of about 5.9:1, and ink on light gray about 14:1, so both meet WCAG AA for text. Ink on brick red is only about 2.4:1. That is enough for the handle and feet of the two color logo, which sit beside the red rather than on it, but too little for text, so set text on brick red in light gray.
