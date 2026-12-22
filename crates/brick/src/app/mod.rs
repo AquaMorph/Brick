@@ -471,6 +471,11 @@ impl eframe::App for BrickApp {
             }
         } else {
             self.audio.stop();
+        }
+        if self.tab != Tab::Audio {
+            if let Some(project) = &mut self.project {
+                self.audio.commit(project, &mut self.errors);
+            }
             // Every sound is heard off the Audio tab (AU15).
             self.media.set_solo(Vec::new());
         }
@@ -701,6 +706,7 @@ impl eframe::App for BrickApp {
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
             self.notes.commit(project, &mut self.errors);
+            self.audio.commit(project, &mut self.errors);
         }
         self.summarize_project();
         self.log_errors();

@@ -231,6 +231,7 @@ impl BrickApp {
         if let Some(project) = &mut self.project {
             self.direct.commit_edits(project, &mut self.errors);
             self.notes.commit(project, &mut self.errors);
+            self.audio.commit(project, &mut self.errors);
         }
         self.summarize_project();
         self.project = None;
@@ -264,6 +265,7 @@ impl BrickApp {
         let errors = self.errors.len();
         self.direct.commit_edits(project, &mut self.errors);
         self.notes.commit(project, &mut self.errors);
+        self.audio.commit(project, &mut self.errors);
         if self.errors.len() == errors {
             self.copy = Some(CopyJob {
                 dest,
