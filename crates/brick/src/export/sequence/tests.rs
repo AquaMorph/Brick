@@ -948,3 +948,23 @@ fn a_destination_never_leads_back_into_the_project() {
         Ok(())
     );
 }
+
+/// EX9: the folders a failed export made are known, so they are removed, and
+/// one that was there or that something else made is left.
+#[test]
+fn only_the_folders_made_are_known_when_making_one_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let there = dir.path().join("there");
+    fs::create_dir(&there).unwrap();
+    let dest = there.join("a").join("b");
+    let (created, made) = make_folders(&dest);
+    made.unwrap();
+    assert_eq!(created, [there.join("a").as_path(), dest.as_path()]);
+    let (created, made) = make_folders(&dest);
+    assert!(created.is_empty() && made.is_ok());
+    // A name too long for any file system, inside one that can be made.
+    let dest = there.join("c").join("x".repeat(300));
+    let (created, made) = make_folders(&dest);
+    assert!(made.is_err());
+    assert_eq!(created, [there.join("c").as_path()]);
+}
