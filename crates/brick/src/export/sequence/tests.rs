@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -834,6 +835,85 @@ fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
     ));
     assert!(!dest.exists());
     assert_eq!(project.take(take).unwrap().frames(), [1; 4]);
+}
+
+/// EX9: quitting waits for an export to remove what it wrote, so the files
+/// left never look like a whole sequence.
+#[test]
+fn quitting_waits_for_a_running_export_to_clean_up() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 1, false);
+    project.set_frames(take, vec![1; 4]).unwrap();
+    let plan = Arc::new(Plan::new(&project, Scope::Take(take)));
+    let dest = dir.path().join("out");
+    let (started, first) = mpsc::channel();
+    let started = Mutex::new(Some(started));
+    let canceled: Arc<OnceLock<Arc<AtomicBool>>> = Arc::default();
+    let told = Arc::clone(&canceled);
+    // Held after its first frame until it is told to stop.
+    let job = Job::start(
+        &project,
+        plan,
+        dest.clone(),
+        Options::default(),
+        move || {
+            if let Some(started) = started.lock().unwrap().take() {
+                started.send(()).unwrap();
+                let from = Instant::now();
+                while !told.get().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                    assert!(from.elapsed() < Duration::from_secs(10), "never stopped");
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        },
+    )
+    .unwrap();
+    canceled.set(Arc::clone(&job.cancel)).unwrap();
+    first.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(dest.join("frame_00001.jpg").exists());
+    let mut tab = ExportTab {
+        job: Some(job),
+        ..Default::default()
+    };
+    let mut errors = vec![];
+    tab.cancel_and_wait(&mut errors);
+    assert!(!dest.exists());
+    assert!(!tab.is_running());
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// EX9: a frame that fails once its file is begun, as on a full disk, goes
+/// with those before it, whether the folder was there or not.
+#[test]
+fn a_frame_that_fails_part_way_is_removed_with_those_before_it() {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let mut frames = Plan::new(&project, Scope::Take(take)).frames;
+    // Wider than a JPEG can be, which its encoder finds out as it writes.
+    let wide = dir.path().join("wide.png");
+    image::RgbImage::new(65_536, 1).save(&wide).unwrap();
+    frames.push(Source {
+        orientation: Default::default(),
+        high_res: wide,
+        full: None,
+    });
+    let options = Options {
+        format: Format::Jpeg,
+        height: None,
+    };
+    let made = dir.path().join("made");
+    let error = run(&frames, &made, options, false).unwrap_err();
+    assert!(error.contains("frame_00004.jpg"), "{error}");
+    assert!(!made.exists());
+    let there = dir.path().join("there");
+    fs::create_dir(&there).unwrap();
+    fs::write(there.join(".hidden"), b"keep").unwrap();
+    assert!(run(&frames, &there, options, false).is_err());
+    assert_eq!(names(&there), [".hidden"]);
 }
 
 #[test]

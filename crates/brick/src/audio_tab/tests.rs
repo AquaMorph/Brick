@@ -444,3 +444,60 @@ fn typed_volumes_read_back() {
     assert_eq!(lanes::parse_percent("-50%"), Some(0.0));
     assert_eq!(lanes::parse_percent("loud"), None);
 }
+
+/// AU2, AU4: audio dropped on the tab starts where the playhead is, and
+/// what cannot be used is said without losing the rest.
+#[test]
+fn dropped_files_are_added_or_said_not_to_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        brick_project::FrameRate::default(),
+    )
+    .unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let id = project.add_shot(scene, "Shot").unwrap();
+    let key = project.shot(id).unwrap().key();
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, brick_audio::wav(48_000, 1, &[9_000; 4_800])).unwrap();
+        path
+    };
+    let mut tab = AudioTab {
+        timeline: at(11),
+        ..AudioTab::default()
+    };
+    let mut media = ShotMedia::default();
+    let mut errors = Vec::new();
+    let dropped = vec![
+        file("one.wav"),
+        file("two.wav"),
+        file("a.mp4"),
+        file("b.mov"),
+        file("notes.txt"),
+    ];
+    tab.take_drops(dropped, &project, &mut media, key, &mut errors);
+    assert_eq!(
+        errors,
+        [
+            t!("error-drop-not-audio", file = "notes.txt"),
+            t!("error-drop-videos")
+        ]
+    );
+    assert_eq!(tab.selected, None);
+    assert_eq!(media.importing(key), 2);
+    let ctx = egui::Context::default();
+    let started = Instant::now();
+    while media.importing(key) > 0 {
+        assert!(started.elapsed().as_secs() < 10, "{errors:?}");
+        media.update(&ctx, &mut project, &mut errors);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let mut added: Vec<_> = (project.shot(id).unwrap().audio().clips.iter())
+        .map(|clip| (clip.file.as_str(), clip.frame))
+        .collect();
+    added.sort_unstable();
+    assert_eq!(added, [("one.wav", 12), ("two.wav", 12)]);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+}
