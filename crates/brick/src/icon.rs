@@ -201,7 +201,7 @@ fn points(start: [f32; 2], segments: &[Segment]) -> Vec<[f32; 2]> {
 /// Lines a whole circle of `radius` units is made into at `scale` pixels to
 /// a unit, so that none strays from it by more than [`TOLERANCE`]. A
 /// multiple of four, so each quarter has as many.
-fn steps(radius: f32, scale: f32) -> usize {
+pub fn steps(radius: f32, scale: f32) -> usize {
     let radius = radius * scale;
     if radius <= TOLERANCE {
         return 4;
@@ -218,7 +218,7 @@ fn around([x, y]: [f32; 2], radius: f32, angle: f32) -> [f32; 2] {
     [x + radius * angle.cos(), y + radius * angle.sin()]
 }
 
-fn circle(center: [f32; 2], radius: f32, scale: f32) -> Vec<[f32; 2]> {
+pub fn circle(center: [f32; 2], radius: f32, scale: f32) -> Vec<[f32; 2]> {
     let steps = steps(radius, scale);
     (0..steps)
         .map(|step| {
@@ -254,7 +254,7 @@ pub fn rounded_rect([x, y, width, height]: [f32; 4], radius: f32, scale: f32) ->
 /// round one by at most [`TOLERANCE`] at `scale` pixels to a unit, the
 /// bands meet in a miter, and elsewhere they end square and a circle rounds
 /// the join or cap.
-fn round_line(points: &[[f32; 2]], half: f32, scale: f32, closed: bool) -> Vec<Vec<[f32; 2]>> {
+pub fn round_line(points: &[[f32; 2]], half: f32, scale: f32, closed: bool) -> Vec<Vec<[f32; 2]>> {
     let count = points.len();
     let at = |index: usize| points[index % count];
     // How far to the left of the line each point's bands reach, where
@@ -320,7 +320,7 @@ fn left_of([dx, dy]: [f32; 2]) -> [f32; 2] {
 
 /// `outline`, reversed if needed so that it goes clockwise as the y axis
 /// points down.
-fn turned(mut outline: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+pub fn turned(mut outline: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     let next = outline.iter().cycle().skip(1);
     let area: f32 = outline
         .iter()
@@ -334,7 +334,7 @@ fn turned(mut outline: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
 }
 
 /// `outlines` moved by `offset` and then scaled by `scale`.
-fn placed(outlines: Vec<Vec<[f32; 2]>>, offset: [f32; 2], scale: f32) -> Vec<Vec<[f32; 2]>> {
+pub fn placed(outlines: Vec<Vec<[f32; 2]>>, offset: [f32; 2], scale: f32) -> Vec<Vec<[f32; 2]>> {
     outlines
         .into_iter()
         .map(|outline| {
@@ -750,7 +750,7 @@ fn add_edge(area: &mut [f32], width: usize, height: usize, a: [f32; 2], b: [f32;
 /// that `outlines` cover, row by row from the top, and how much they cover
 /// it, as [`fill`] gives it. Only the pixels around the outlines are
 /// filled, so a small shape on a large grid takes little time.
-fn paint_coverage(
+pub fn paint_coverage(
     width: usize,
     height: usize,
     outlines: &[Vec<[f32; 2]>],

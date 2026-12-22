@@ -4,14 +4,15 @@
 // the frames spent on the page.
 
 import { startApp } from "./app.js";
+import { IDLE, POKED, startAct } from "./buddy.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Buddy hops a drawing at a time at 12 drawings a second, with the two
 // drawings before as onion skins (F16). Now and then it does a surprise
-// instead: two little hops and a full one, a hop to each side, or a
-// shiver. It is never stretched, rotated, or redrawn (docs/branding.md),
-// only moved.
+// instead: one of the moves below, which move the logo whole, or an act
+// that moves its parts (buddy.js). Either way it ends as the logo
+// (docs/branding.md).
 const DRAWING = 1000 / 12;
 
 /** A hop as [x, y] places in fractions of Buddy's size, one a drawing. */
@@ -24,11 +25,28 @@ function hop(height = 0.32, drawings = 8, side = 0) {
   return path;
 }
 
-const SURPRISES = [
-  () => [...hop(0.12, 4), ...hop(0.12, 4), ...hop(0.4, 10)],
-  () => [...hop(0.22, 6, 0.3), ...hop(0.22, 6, -0.3)],
-  () => [0.02, -0.02, 0.02, -0.02, 0.015, -0.015, 0.01, -0.01, 0].map((x) => [x, 0]),
-];
+const MOVES = {
+  HopHop: () => [...hop(0.12, 4), ...hop(0.12, 4), ...hop(0.4, 10)],
+  Shuffle: () => [...hop(0.22, 6, 0.3), ...hop(0.22, 6, -0.3)],
+  Shiver: () => [0.02, -0.02, 0.02, -0.02, 0.015, -0.015, 0.01, -0.01, 0].map((x) => [x, 0]),
+};
+
+/** Does one of the surprises `names`, other than the last this Buddy did. */
+function surprise(buddy, names) {
+  if (buddy.dataset.busy) return;
+  const fresh = names.filter((name) => name !== buddy.dataset.surprise);
+  const name = fresh[Math.floor(Math.random() * fresh.length)];
+  buddy.dataset.surprise = name;
+  if (MOVES[name]) return animate(buddy, MOVES[name]());
+  buddy.dataset.busy = "1";
+  const next = startAct(buddy, name);
+  const timer = setInterval(() => {
+    if (next()) return;
+    clearInterval(timer);
+    delete buddy.dataset.busy;
+    buddy.dispatchEvent(new Event("landed"));
+  }, DRAWING);
+}
 
 function animate(buddy, path) {
   if (buddy.dataset.busy) return;
@@ -56,6 +74,7 @@ function animate(buddy, path) {
       layers.forEach((layer) => place(layer, [0, 0]));
       buddy.classList.remove("hopping");
       delete buddy.dataset.busy;
+      buddy.dispatchEvent(new Event("landed"));
     }
   }, DRAWING);
 }
@@ -63,16 +82,18 @@ function animate(buddy, path) {
 function startBuddies() {
   document.querySelectorAll("[data-buddy]").forEach((buddy) => {
     let clicks = 0;
-    let last = 0;
+    let landed = 0;
+    buddy.addEventListener("landed", () => (landed = Date.now()));
     buddy.addEventListener("click", () => {
       // On the 404 page, looking for the missing frame works without a hop.
       if (reducedMotion.matches && buddy.closest("[data-outtakes]")) return;
-      const now = Date.now();
-      clicks = now - last < 1600 ? clicks + 1 : 1;
-      last = now;
-      // Every fourth click in a row is a surprise.
-      const surprise = clicks % 4 === 0;
-      animate(buddy, surprise ? SURPRISES[Math.floor(Math.random() * SURPRISES.length)]() : hop());
+      if (buddy.dataset.busy) return;
+      // Clicks count as in a row until a while after Buddy lands.
+      clicks = Date.now() - landed < 1600 ? clicks + 1 : 1;
+      // Every fourth is a surprise, and every twelfth makes Buddy dizzy.
+      if (clicks % 12 === 0) surprise(buddy, ["Dizzy"]);
+      else if (clicks % 4 === 0) surprise(buddy, POKED);
+      else animate(buddy, hop());
     });
     if (reducedMotion.matches) return;
     // Hops when it comes into view, and does a surprise after standing
@@ -86,9 +107,7 @@ function startBuddies() {
     seen.observe(buddy);
     const idle = () => {
       setTimeout(() => {
-        if (!document.hidden) {
-          animate(buddy, SURPRISES[Math.floor(Math.random() * SURPRISES.length)]());
-        }
+        if (!document.hidden) surprise(buddy, IDLE);
         idle();
       }, 25000 + Math.random() * 35000);
     };
