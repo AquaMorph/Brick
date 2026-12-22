@@ -115,11 +115,16 @@ fn style_kind(style: &str) -> Option<Kind> {
 
 /// Final Draft: `<Paragraph Type="Scene Heading" Number="12">` in the
 /// script's `<Content>`, with the scene's summary in its `<SceneProperties>`.
+/// The `<TitlePage>` after it has a `<Content>` too, which is no scene's.
 pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
     let mut paragraphs = Vec::new();
     let mut path: Vec<String> = Vec::new();
+    let mut titles = 0usize;
     for node in nodes(xml)? {
         match node {
+            Node::Start { name, .. } if name == "TitlePage" => titles += 1,
+            Node::End { name } if name == "TitlePage" => titles = titles.saturating_sub(1),
+            _ if titles > 0 => {}
             Node::Start { name, attrs } => {
                 if name == "Paragraph" && path.last().is_some_and(|p| p == "Content") {
                     let kind = match attr(&attrs, "Type") {
@@ -335,16 +340,66 @@ fn push(paragraph: &mut Option<Paragraph>, text: &str) {
     }
 }
 
-/// The text of an HTML page, one line for each block. Read without an XML
-/// parser, since HTML need not be well formed.
+/// The text of an HTML page, one line for each block.
 pub fn html_text(html: &str) -> String {
+    let lines: Vec<String> = html_blocks(html).into_iter().map(|b| b.text).collect();
+    lines.join("\n")
+}
+
+/// Celtx: an HTML page whose paragraphs have the class of the element they
+/// are, such as `sceneheading`. Text of no such class is read as lines.
+pub fn celtx(html: &str) -> Vec<Paragraph> {
+    html_blocks(html)
+        .into_iter()
+        .map(|block| Paragraph {
+            text: block.text,
+            kind: style_kind(&block.class).unwrap_or(Kind::Unmarked),
+            number: None,
+            synopsis: String::new(),
+        })
+        .collect()
+}
+
+/// A run of an HTML page's text with no block's tag in it.
+#[derive(Default)]
+struct Block {
+    /// The class of the paragraph it is in, or empty.
+    class: String,
+    text: String,
+}
+
+/// The value of `name` among a tag's attributes, or nothing.
+fn html_attr<'a>(tag: &'a str, name: &str) -> &'a str {
+    // Only ASCII is folded, so byte positions stay those of `tag`.
+    let folded = tag.to_ascii_lowercase();
+    let Some(at) = folded
+        .match_indices(name)
+        .map(|(at, _)| at)
+        .find(|&at| at > 0 && folded.as_bytes()[at - 1].is_ascii_whitespace())
+    else {
+        return "";
+    };
+    let Some(value) = tag[at + name.len()..].trim_start().strip_prefix('=') else {
+        return "";
+    };
+    let value = value.trim_start();
+    match value.chars().next() {
+        Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or_default(),
+        _ => value.split(char::is_whitespace).next().unwrap_or_default(),
+    }
+}
+
+/// The blocks of text of an HTML page. Read without an XML parser, since
+/// HTML need not be well formed.
+fn html_blocks(html: &str) -> Vec<Block> {
     const BLOCKS: &[&str] = &[
         "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table",
     ];
-    let mut out = String::new();
+    let mut blocks = Vec::new();
+    let mut block = Block::default();
     let mut rest = html;
     while let Some(open) = rest.find('<') {
-        out.push_str(&decode_entities(&rest[..open]));
+        block.text.push_str(&decode_entities(&rest[..open]));
         // A tag left open runs to the end of the page.
         let (tag, tag_end) = match rest[open + 1..].find('>') {
             Some(close) => (&rest[open + 1..open + 1 + close], open + close + 2),
@@ -363,11 +418,19 @@ pub fn html_text(html: &str) -> String {
             let end = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
             rest = &rest[end..];
         } else if BLOCKS.contains(&name.as_str()) {
-            out.push('\n');
+            // A line broken inside a paragraph is still that paragraph's.
+            let class = match name.as_str() {
+                "br" => block.class.clone(),
+                "p" if !tag.starts_with('/') => html_attr(tag, "class").to_owned(),
+                _ => String::new(),
+            };
+            let text = String::new();
+            blocks.push(std::mem::replace(&mut block, Block { class, text }));
         }
     }
-    out.push_str(&decode_entities(rest));
-    out
+    block.text.push_str(&decode_entities(rest));
+    blocks.push(block);
+    blocks
 }
 
 fn decode_entities(text: &str) -> String {

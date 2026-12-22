@@ -117,6 +117,8 @@ pub enum Error {
     Malformed(String),
     /// The archive holds no file with the script.
     NoContent,
+    /// The script inside the archive is larger than any script is.
+    TooLarge,
     /// The PDF reader failed on the file.
     PdfFailed,
     /// The script has no scene headings.
@@ -161,10 +163,9 @@ pub fn parse(extension: &str, bytes: &[u8]) -> Result<Vec<ScriptScene>> {
         "highland" => fountain::parse(&zip_entry(bytes, |name| {
             name.ends_with(".fountain") || name.ends_with(".md") || name.ends_with(".txt")
         })?),
-        "celtx" => from_lines(
-            xml::html_text(&zip_entry(bytes, |name| name.ends_with(".html"))?).lines(),
-            false,
-        ),
+        "celtx" => from_paragraphs(xml::celtx(&zip_entry(bytes, |name| {
+            name.ends_with(".html")
+        })?)),
         "html" | "htm" => from_lines(xml::html_text(&text(bytes)).lines(), false),
         "docx" => from_paragraphs(xml::word(&zip_entry(bytes, |name| {
             name == "word/document.xml"
@@ -201,6 +202,11 @@ fn windows_1252(byte: u8) -> char {
     }
 }
 
+/// The most a script in an archive may unpack to, many times what a long one
+/// takes, so a small file made to unpack to an endless one cannot use up the
+/// memory (B12).
+const MAX_SCRIPT: u64 = 64 * 1024 * 1024;
+
 /// The text of the first file in a zip archive whose name matches.
 fn zip_entry(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<String> {
     let unreadable = |e: &dyn fmt::Display| Error::Malformed(e.to_string());
@@ -208,10 +214,15 @@ fn zip_entry(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<String> {
     let index = (0..archive.len())
         .find(|&i| matches!(archive.name_for_index(i), Some(Ok(name)) if wanted(name.as_ref())))
         .ok_or(Error::NoContent)?;
-    let mut file = archive.by_index(index).map_err(|e| unreadable(&e))?;
+    let file = archive.by_index(index).map_err(|e| unreadable(&e))?;
     let mut contents = Vec::new();
-    file.read_to_end(&mut contents)
+    // What the archive says of the file's size need not be true.
+    file.take(MAX_SCRIPT + 1)
+        .read_to_end(&mut contents)
         .map_err(|e| unreadable(&e))?;
+    if contents.len() as u64 > MAX_SCRIPT {
+        return Err(Error::TooLarge);
+    }
     Ok(text(&contents))
 }
 

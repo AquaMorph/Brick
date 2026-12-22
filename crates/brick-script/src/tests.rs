@@ -133,18 +133,17 @@ fn final_draft() {
   </Content>
   <TitlePage><Content>
     <Paragraph Type="Scene Heading"><Text>INT. TITLE PAGE</Text></Paragraph>
+    <Paragraph Type="Action"><Text>by the writer</Text></Paragraph>
   </Content></TitlePage>
 </FinalDraft>"#;
     let scenes = parse("fdx", fdx.as_bytes()).unwrap();
     assert_eq!(
         headings(&scenes),
-        [
-            "INT. KITCHEN - NIGHT",
-            "EXT. BARN & FIELD - DAY",
-            "INT. TITLE PAGE"
-        ]
+        ["INT. KITCHEN - NIGHT", "EXT. BARN & FIELD - DAY"]
     );
-    assert_eq!(numbers(&scenes), [Some("1"), None, None]);
+    // Nor are its other lines part of the last scene (DT13).
+    assert!(scenes[1].body.is_empty(), "{:?}", scenes[1].body);
+    assert_eq!(numbers(&scenes), [Some("1"), None]);
     assert_eq!(scenes[0].synopsis, "Ana finds the brick.");
 }
 
@@ -187,6 +186,46 @@ fn highland_and_celtx_archives() {
     )]);
     let scenes = parse("celtx", &celtx).unwrap();
     assert_eq!(headings(&scenes), ["INT. MILL – DAY", "EXT. RIVER - NIGHT"]);
+}
+
+/// DT10: Celtx says what each paragraph is, so a heading is one however it
+/// starts, and a name in capitals is only one where it says so.
+#[test]
+fn celtx_paragraphs_are_what_their_class_says() {
+    let celtx = zip(&[(
+        "script-1.html",
+        "<p class=\"sceneheading\">THE ATTIC<br></p>\
+         <P CLASS='action'>INT. is short for interior.</P>\
+         <p id=\"class\" class=character>ANA</p>\
+         <p class=\"dialogue\">Who is<br/>there?</p>\
+         <p>Loose words.</p>",
+    )]);
+    let scenes = parse("celtx", &celtx).unwrap();
+    assert_eq!(headings(&scenes), ["THE ATTIC"]);
+    let elements: Vec<(ElementKind, &str)> = scenes[0]
+        .body
+        .iter()
+        .map(|e| (e.kind, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        elements,
+        [
+            (ElementKind::Action, "INT. is short for interior."),
+            (ElementKind::Character, "ANA"),
+            (ElementKind::Dialogue, "Who is"),
+            (ElementKind::Dialogue, "there?"),
+            (ElementKind::Action, "Loose words."),
+        ]
+    );
+}
+
+/// B12: an archive that unpacks to more than any script is given up on
+/// rather than read into memory.
+#[test]
+fn an_archive_that_unpacks_to_too_much_is_refused() {
+    let endless = " ".repeat(MAX_SCRIPT as usize + 1);
+    let docx = zip(&[("word/document.xml", &endless)]);
+    assert!(matches!(parse("docx", &docx), Err(Error::TooLarge)));
 }
 
 #[test]
