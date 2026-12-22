@@ -493,3 +493,76 @@ fn a_board_that_starts_again_ends_its_move() {
         MoveState::Failed(t!("moco-error-restarted"))
     );
 }
+
+/// A board unplugged once it has been asked to move.
+struct Unplugged {
+    board: Board,
+    gone: bool,
+}
+
+impl Transport for Unplugged {
+    fn write_line(&mut self, line: &str) -> io::Result<()> {
+        self.gone = self.gone || line.contains(" move ");
+        self.board.write_line(line)
+    }
+
+    fn read_line(&mut self, wait: Duration) -> io::Result<Option<String>> {
+        if self.gone {
+            return Err(io::Error::other("unplugged"));
+        }
+        self.board.read_line(wait)
+    }
+}
+
+/// MC9: a controller unplugged during a move fails that move, and is said
+/// once to be lost however often it is looked for, until it is back.
+#[test]
+fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
+    let tries = Arc::new(Mutex::new(0));
+    let tried = Arc::clone(&tries);
+    let mut controller = Controller::start("board", move || {
+        let mut tries = tried.lock().unwrap();
+        *tries += 1;
+        if (2..=6).contains(&*tries) {
+            return Err("no such port".into());
+        }
+        Ok(Box::new(Unplugged {
+            board: Board {
+                answers: Box::new(|_| vec![]),
+                sent: Arc::default(),
+                queued: VecDeque::new(),
+            },
+            gone: false,
+        }) as Box<dyn Transport>)
+    });
+    until(&controller, "the board", Controller::connected);
+    let id = controller.move_to(BTreeMap::from([(1, 400)]));
+    let MoveState::Failed(why) = ended(&controller, id) else {
+        panic!("{:?}", controller.move_state(id));
+    };
+    assert!(why.contains("unplugged"), "{why}");
+    until(&controller, "it to be looked for", |_| {
+        *tries.lock().unwrap() >= 5
+    });
+    assert!(!controller.connected());
+    // One sent while it is away fails rather than waiting for it.
+    let away = controller.move_to(BTreeMap::from([(1, 800)]));
+    assert!(matches!(ended(&controller, away), MoveState::Failed(_)));
+    until(&controller, "the board again", Controller::connected);
+    assert_eq!(*tries.lock().unwrap(), 7);
+    assert_eq!(controller.errors(), [why, "no such port".to_owned()]);
+}
+
+/// MC9: a controller that stops answering is taken as lost, and the move it
+/// was asked for with it.
+#[test]
+fn a_silent_controller_is_taken_as_lost() {
+    let (mut controller, _) = board(|line| match line.split(' ').nth(1) {
+        Some("move") => vec!["never".into()],
+        _ => vec![],
+    });
+    let id = controller.move_to(BTreeMap::from([(1, 400)]));
+    assert!(matches!(ended(&controller, id), MoveState::Failed(_)));
+    assert!(!controller.connected());
+    assert_eq!(controller.errors()[0], t!("moco-error-no-reply"));
+}
