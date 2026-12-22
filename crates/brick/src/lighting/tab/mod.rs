@@ -20,6 +20,7 @@ use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::curves::{self, FadePick, Side, fade_label, shown_side};
 use crate::direct::{dim, no_take, panel_frame};
+use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
     self, LaneTimeline, RULER_HEIGHT, TransportButton, history_buttons, lane_height_of,
@@ -746,8 +747,15 @@ impl LightingTab {
             .frame(panel_frame())
             .show(ui, |ui| {
                 if project.lights().is_empty() {
-                    ui.centered_and_justified(|ui| {
-                        ui.label(dim(t!("lighting-empty")).size(16.0));
+                    let (message, detail) = (t!("lighting-empty"), t!("lighting-empty-detail"));
+                    empty::show(ui, "lighting", message, detail, |ui| {
+                        if ui
+                            .button(t!("lighting-add-light"))
+                            .on_hover_text(t!("lighting-add-light-hint"))
+                            .clicked()
+                        {
+                            self.dialog = Some(LightDialog::add(server.clone()));
+                        }
                     });
                 } else {
                     self.lanes(ui, project, &saved, &lighting, fps, span, &mut changes);

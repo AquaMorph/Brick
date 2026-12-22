@@ -12,6 +12,7 @@ use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transpor
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{dim, format_duration, no_take, panel_frame};
+use crate::empty;
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
@@ -517,8 +518,15 @@ impl AudioTab {
             .frame(panel_frame())
             .show(ui, |ui| {
                 if audio.is_empty() && media.importing(key) == 0 {
-                    ui.centered_and_justified(|ui| {
-                        ui.label(dim(t!("audio-empty")).size(16.0));
+                    let (message, detail) = (t!("audio-empty"), t!("audio-empty-detail"));
+                    empty::show(ui, "audio", message, detail, |ui| {
+                        if ui
+                            .button(t!("audio-add"))
+                            .on_hover_text(t!("audio-add-hint"))
+                            .clicked()
+                        {
+                            self.pick_sounds(ui.ctx(), key);
+                        }
                     });
                 } else {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
@@ -797,6 +805,22 @@ impl AudioTab {
         self.timeline.advance(ctx, fps);
     }
 
+    /// Asks for audio files to add to the shot with `key` on the frame of
+    /// the playhead, unless files are being picked already (AU2).
+    fn pick_sounds(&mut self, ctx: &egui::Context, key: ShotKey) {
+        if self.picking.is_some() {
+            return;
+        }
+        let picker = rfd::AsyncFileDialog::new()
+            .set_title(t!("audio-add-title"))
+            .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS);
+        self.picking = Some(Picking::Sounds {
+            shot: key,
+            frame: i32::try_from(self.timeline.playhead + 1).unwrap_or(1),
+            dialog: file_dialog::pick_files(ctx, picker),
+        });
+    }
+
     /// Adding audio and the reference video, and the zoom (AU2, AU4, AU13).
     fn toolbar(
         &mut self,
@@ -812,16 +836,8 @@ impl AudioTab {
                 .add(ToolButton::icon_text(Icon::Speaker, t!("audio-add")))
                 .on_hover_text(t!("audio-add-hint"))
                 .clicked()
-                && self.picking.is_none()
             {
-                let picker = rfd::AsyncFileDialog::new()
-                    .set_title(t!("audio-add-title"))
-                    .add_filter(t!("audio-files"), &AUDIO_EXTENSIONS);
-                self.picking = Some(Picking::Sounds {
-                    shot: key,
-                    frame: i32::try_from(self.timeline.playhead + 1).unwrap_or(1),
-                    dialog: file_dialog::pick_files(ui.ctx(), picker),
-                });
+                self.pick_sounds(ui.ctx(), key);
             }
             let label = if audio.reference.is_some() {
                 t!("audio-replace-reference")

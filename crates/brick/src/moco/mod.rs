@@ -14,6 +14,7 @@ use crate::camera::Cameras;
 use crate::controls::{Icon, ToolButton};
 use crate::curves::{self, Side, shown_side};
 use crate::direct::{dim, no_take, panel_frame};
+use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
     self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
@@ -491,8 +492,12 @@ impl MocoTab {
             .frame(panel_frame())
             .show(ui, |ui| {
                 if axes.is_empty() {
-                    ui.centered_and_justified(|ui| {
-                        ui.label(dim(t!("moco-empty")).size(16.0));
+                    let (message, detail) = (t!("moco-empty"), t!("moco-empty-detail"));
+                    empty::show(ui, "moco", message, detail, |ui| {
+                        let button = ui
+                            .button(t!("moco-add-axis"))
+                            .on_hover_text(t!("moco-add-axis-hint"));
+                        add_axis_menu(&button, &axes, rig, &mut changes);
                     });
                 } else {
                     let movers = Movers { cameras, rig };
@@ -980,30 +985,7 @@ impl MocoTab {
             let button = ui
                 .add(ToolButton::icon_text(Icon::Plus, t!("moco-add-axis")))
                 .on_hover_text(t!("moco-add-axis-hint"));
-            egui::Popup::menu(&button).show(|ui| {
-                for kind in AxisKind::ALL {
-                    match kind {
-                        AxisKind::Focus => {
-                            let taken = axes.iter().any(|axis| axis.kind == kind);
-                            if ui
-                                .add_enabled(!taken, egui::Button::new(t!("moco-axis-focus")))
-                                .on_hover_text(t!("moco-axis-focus-hint"))
-                                .on_disabled_hover_text(t!("moco-axis-added"))
-                                .clicked()
-                            {
-                                changes.push(Change::AddAxis(Axis::new(kind, kind_name(kind))));
-                            }
-                        }
-                        AxisKind::Motor => {
-                            ui.menu_button(t!("moco-axis-motor"), |ui| {
-                                add_motor_menu(ui, axes, movers.rig, changes);
-                            })
-                            .response
-                            .on_hover_text(t!("moco-axis-motor-hint"));
-                        }
-                    }
-                }
-            });
+            add_axis_menu(&button, axes, movers.rig, changes);
             let target = self.target_axis(axes);
             let hint = keymap::hint(ui.ctx(), Command::MocoAddKey, t!("moco-add-key-hint"));
             if ui
@@ -1272,6 +1254,35 @@ fn frame_field(frame: &mut u32) -> egui::DragValue<'_> {
         .range(FRAMES)
         .speed(0.2)
         .prefix(format!("{} ", t!("lighting-frame")))
+}
+
+/// The menu under the Add Axis `button`: the kinds of axes, and for a motor
+/// the controllers' motors (MC2).
+fn add_axis_menu(button: &egui::Response, axes: &[Axis], rig: &Rig, changes: &mut Vec<Change>) {
+    egui::Popup::menu(button).show(|ui| {
+        for kind in AxisKind::ALL {
+            match kind {
+                AxisKind::Focus => {
+                    let taken = axes.iter().any(|axis| axis.kind == kind);
+                    if ui
+                        .add_enabled(!taken, egui::Button::new(t!("moco-axis-focus")))
+                        .on_hover_text(t!("moco-axis-focus-hint"))
+                        .on_disabled_hover_text(t!("moco-axis-added"))
+                        .clicked()
+                    {
+                        changes.push(Change::AddAxis(Axis::new(kind, kind_name(kind))));
+                    }
+                }
+                AxisKind::Motor => {
+                    ui.menu_button(t!("moco-axis-motor"), |ui| {
+                        add_motor_menu(ui, axes, rig, changes);
+                    })
+                    .response
+                    .on_hover_text(t!("moco-axis-motor-hint"));
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

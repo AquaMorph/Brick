@@ -153,14 +153,51 @@ pub fn buddy_size(height: f32) -> Vec2 {
 /// shown, having not been shown in the pass before; when it is clicked while
 /// it is not hopping; and at once, from the start, when `rate` changes.
 pub fn buddy(ui: &mut egui::Ui, id: egui::Id, origin: Pos2, height: f32, rate: f64) {
+    paint_buddy(ui, id, origin, height, rate, Colors::One);
+}
+
+/// Paints Buddy as [`buddy`] does, hopping as the card's does, in the colors
+/// of the two color logo (`docs/branding.md`) on the theme's background: a
+/// brick red box, with its handle, feet, and face in the text's color.
+pub fn buddy_in_two_colors(ui: &mut egui::Ui, id: egui::Id, origin: Pos2, height: f32) {
+    paint_buddy(ui, id, origin, height, HOP_RATE, Colors::Two);
+}
+
+/// The colors Buddy is painted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Colors {
+    /// Light gray on brick red.
+    One,
+    /// Brick red and the text's color on the background.
+    Two,
+}
+
+fn paint_buddy(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    origin: Pos2,
+    height: f32,
+    rate: f64,
+    colors: Colors,
+) {
     let ctx = ui.ctx().clone();
     let pixels_per_point = ctx.pixels_per_point();
     let [.., tall] = icon::BUDDY_BOUNDS;
-    let textures = buddy_textures(&ctx, height / tall * pixels_per_point);
+    let pixels = height / tall * pixels_per_point;
+    let textures = buddy_textures(&ctx, pixels);
+    // What is behind Buddy, and its parts, each painted over the last.
+    let (behind, parts) = match colors {
+        Colors::One => (theme::brick(), vec![(textures.buddy, theme::on_brick())]),
+        Colors::Two => {
+            let [details, front] = part_textures(&ctx, pixels);
+            let parts = vec![(details, theme::text()), (front, theme::brick())];
+            (theme::background(), parts)
+        }
+    };
     // Drawn a pixel to a pixel, so it stays sharp.
     let standing = Rect::from_min_size(
         origin.round_to_pixels(pixels_per_point),
-        textures.buddy.resolution_vec2() / pixels_per_point,
+        textures.silhouette.resolution_vec2() / pixels_per_point,
     );
     let response = ui
         .interact(standing, id.with("buddy"), Sense::click())
@@ -175,15 +212,16 @@ pub fn buddy(ui: &mut egui::Ui, id: egui::Id, origin: Pos2, height: f32, rate: f
     let drawings = drawings(hop.act, elapsed, rate);
     let shown = drawings.len() - 1;
     let painter = ui.painter();
-    let color = theme::on_brick();
     for (i, (pose, opacity)) in drawings.into_iter().enumerate() {
         let shift = Vec2::new(pose.x, -pose.y) * standing.height();
         let at = standing.translate(shift.round_to_pixels(pixels_per_point));
         if i == shown {
             // Solid, so the onion skins show only around it.
-            painter.image(textures.silhouette.id(), at, UV, theme::brick());
+            painter.image(textures.silhouette.id(), at, UV, behind);
         }
-        painter.image(textures.buddy.id(), at, UV, color.gamma_multiply(opacity));
+        for (part, color) in &parts {
+            painter.image(part.id(), at, UV, color.gamma_multiply(opacity));
+        }
     }
 }
 
@@ -470,6 +508,15 @@ fn buddy_textures(ctx: &egui::Context, pixels: f32) -> BuddyTextures {
             "title_card_silhouette",
             icon::buddy_coverage(pixels, false),
         ),
+    })
+}
+
+/// The textures of Buddy's two parts, its handle, feet, and face, and its
+/// box, at `pixels` pixels to a unit of its drawing.
+fn part_textures(ctx: &egui::Context, pixels: f32) -> [TextureHandle; 2] {
+    kept(ctx, "title_card_buddy_parts", pixels, || {
+        let (width, height, parts) = icon::buddy_parts_coverage(pixels);
+        parts.map(|part| white(ctx, "title_card_buddy_part", (width, height, part)))
     })
 }
 
