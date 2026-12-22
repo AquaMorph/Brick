@@ -1157,7 +1157,9 @@ impl AnimationTab {
             errors.push(t!("anim-no-camera"));
             return;
         }
-        if cameras.is_capturing() {
+        // One capture at a time, also while it waits for the lights or the
+        // rig, so none is counted that is not taken.
+        if cameras.is_capturing() || !self.capture_ready {
             return;
         }
         self.view = View::Live;

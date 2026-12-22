@@ -332,3 +332,29 @@ fn the_rig_settles_from_when_the_camera_answers() {
     assert!(took >= slow + Duration::from_millis(300), "{took:?}");
     t.ok();
 }
+
+/// AT47, M2: a frame picked to replace while another capture waits for the
+/// rig can still be replaced once that one is taken.
+#[test]
+fn a_frame_replaced_while_another_waits_is_taken_after_it() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.3);
+    t.capture();
+    t.press(Key::Enter);
+    assert!(t.app.held_capture.is_some());
+    t.press(Key::ArrowLeft);
+    t.press(Key::R);
+    t.press(Key::Enter);
+    assert!(t.app.held_capture.is_some());
+    let frames = |a: &BrickApp| {
+        let project = a.project.as_ref().unwrap();
+        let take = project.take(project.active().unwrap()).unwrap();
+        take.frames().to_vec()
+    };
+    t.until("the second frame", |a| frames(a).len() == 2);
+    t.step(vec![]);
+    assert!(t.visible("Replace 1"));
+    t.press(Key::Enter);
+    t.until("the first replaced", |a| frames(a) == [3, 2]);
+    t.ok();
+}
