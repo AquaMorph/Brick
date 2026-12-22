@@ -401,3 +401,43 @@ fn a_captured_frame_lands_without_holding_up_the_next() {
     assert!(!t.app.animation.is_landing());
     t.ok();
 }
+
+#[test]
+fn a_test_shot_lands_in_the_strip_while_the_viewer_shows_it() {
+    let mut t = TestApp::new();
+    t.tab(Tab::Cinematography);
+    let take_test = |t: &mut TestApp| {
+        let shot = t.take.shot_id();
+        let tests = move |a: &BrickApp| {
+            let project = a.project.as_ref().unwrap();
+            project.shot(shot).unwrap().tests().len()
+        };
+        let before = tests(&t.app);
+        t.press(Key::Enter);
+        t.until("the test shot", |a| tests(a) > before);
+        t.ok();
+    };
+    take_test(&mut t);
+    assert!(t.app.cinematography.is_landing());
+    t.until("the test shot in the strip", |a| {
+        !a.cinematography.is_landing()
+    });
+
+    // Going back to live view shows something else, so it is gone at once.
+    take_test(&mut t);
+    assert!(t.app.cinematography.is_landing());
+    t.press(Key::Escape);
+    assert!(!t.app.cinematography.is_landing());
+
+    // Nor does it land late when another tab was shown meanwhile.
+    take_test(&mut t);
+    assert!(t.app.cinematography.is_landing());
+    t.tab(Tab::Direct);
+    t.tab(Tab::Cinematography);
+    assert!(!t.app.cinematography.is_landing());
+
+    // Nothing moves over a comparison.
+    t.click("Compare");
+    take_test(&mut t);
+    assert!(!t.app.cinematography.is_landing());
+}

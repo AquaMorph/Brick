@@ -323,10 +323,7 @@ pub struct AnimationTab {
     /// A frame being captured again in its place (AT47).
     replacing: Option<replace::Replace>,
     /// The frame just captured, on its way to its card (AT49).
-    landing: Option<landing::Landing>,
-    /// The pass of the window the tab was last drawn in, which tells when
-    /// another tab was shown meanwhile.
-    drawn_pass: u64,
+    landing: crate::landing::Landing,
     /// The MOCO rig on its way into position (MC8).
     rig: Option<RigMove>,
 }
@@ -382,8 +379,7 @@ impl Default for AnimationTab {
             sidebar_from: Sidebar::XSheet,
             drawing: DrawingView::default(),
             replacing: None,
-            landing: None,
-            drawn_pass: 0,
+            landing: Default::default(),
             rig: None,
         }
     }
@@ -674,7 +670,7 @@ impl AnimationTab {
         }
         let ctx = ui.ctx().clone();
         self.frames.receive(&ctx);
-        self.landing_drawn(&ctx);
+        self.landing.drawn(&ctx);
         self.overlay = remembered.overlay;
         // A change to the X-sheet ends when nothing on it is under way, so
         // undo takes it back whole (AT44).
@@ -959,7 +955,7 @@ impl AnimationTab {
         self.view = View::Live;
         self.capture_at = None;
         self.replacing = None;
-        self.landing = None;
+        self.landing.clear();
         self.countdown = None;
         self.series = None;
         self.frames_dialog = None;

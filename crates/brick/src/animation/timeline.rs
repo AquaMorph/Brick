@@ -1195,7 +1195,7 @@ impl AnimationTab {
             );
         }
         // Left empty until the frame just captured reaches it (AT49).
-        let landing = !card.held && self.landing_on(card.number, rect);
+        let landing = !card.held && self.landing.on(card.number, rect);
         match self.frames.slot(&key) {
             _ if card.held || landing => {}
             Some(Slot::Ready(texture)) => {

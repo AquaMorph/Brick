@@ -133,7 +133,11 @@ impl CinematographyTab {
                         let painter = ui.painter_at(rect);
                         painter.rect_filled(rect, 0.0, theme::background());
                         let path = project.test_shot_path(shot, number);
+                        // Left empty until the test shot just taken reaches
+                        // it (CT22).
+                        let landing = self.landing.on(number, rect);
                         match self.images.thumbnail(&ctx, &path) {
+                            _ if landing => {}
                             Image::Ready(texture) => {
                                 let frame = fit(rect, texture.aspect_ratio());
                                 let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
