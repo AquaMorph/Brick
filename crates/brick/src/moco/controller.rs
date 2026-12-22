@@ -875,7 +875,11 @@ impl Measurement {
                             .min_size(Vec2::new(width, 32.0));
                         if ui
                             .add_enabled(ready && target.is_some(), button)
-                            .on_hover_text(t!("moco-nudge-hint", steps = format!("{delta:+}")))
+                            .on_hover_text(t!(
+                                "moco-nudge-hint",
+                                steps = delta.unsigned_abs(),
+                                at = format!("{delta:+}")
+                            ))
                             .clicked()
                             && let Some(target) = target
                         {

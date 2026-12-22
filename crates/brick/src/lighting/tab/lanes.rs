@@ -594,7 +594,8 @@ impl LightingTab {
             keys => t!(
                 "lighting-drag-many-tooltip",
                 count = keys.len(),
-                frames = format!("{:+}", drag.by),
+                frames = drag.by.unsigned_abs(),
+                by = format!("{:+}", drag.by),
                 intensity = format!("{:+}", drag.lift)
             ),
         };

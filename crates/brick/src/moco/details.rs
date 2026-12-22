@@ -565,11 +565,17 @@ fn motor_reach(axis: &Axis, rig: &Rig) -> String {
         Some(unit) => t!(
             "moco-motor-at-unit",
             number = motor.axis,
-            steps = at.to_string(),
+            steps = at.unsigned_abs(),
+            at = at.to_string(),
             value = unit.number(*at as f64),
             unit = unit.name.as_str()
         ),
-        None => t!("moco-motor-at", number = motor.axis, steps = at.to_string()),
+        None => t!(
+            "moco-motor-at",
+            number = motor.axis,
+            steps = at.unsigned_abs(),
+            at = at.to_string()
+        ),
     }
 }
 
@@ -767,7 +773,11 @@ fn motor_controls(ui: &mut egui::Ui, axis: &Axis, rig: &mut Rig) -> Option<f32> 
                 .min_size(egui::vec2(width, 32.0));
             if ui
                 .add_enabled(idle && target.is_some(), button)
-                .on_hover_text(t!("moco-nudge-hint", steps = format!("{steps:+}")))
+                .on_hover_text(t!(
+                    "moco-nudge-hint",
+                    steps = steps.unsigned_abs(),
+                    at = format!("{steps:+}")
+                ))
                 .clicked()
                 && let Some(at) = target
                 && let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)

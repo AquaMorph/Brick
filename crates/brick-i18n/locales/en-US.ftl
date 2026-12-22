@@ -148,7 +148,10 @@ error-open-project = Could not open the project: { $error }
 error-last-project-missing = The last project, { $path }, no longer exists.
 error-open-last-project = Could not open the last project, { $path }: { $error }
 error-save-recent = Could not save the recent projects list: { $error }
-error-disk-almost-full = Disk almost full. There's room for about { $frames } more frames ({ $free } free). Free up space before you continue.
+error-disk-almost-full = { $frames ->
+    [one] Disk almost full. There's room for about one more frame ({ $free } free). Free up space before you continue.
+   *[other] Disk almost full. There's room for about { $frames } more frames ({ $free } free). Free up space before you continue.
+}
 error-disk-almost-full-no-capture = Disk almost full ({ $free } free). Free up space before you continue.
 error-save-frame-rate = Could not save the frame rate: { $error }
 error-rename-project = Could not rename the project: { $error }
@@ -1247,7 +1250,11 @@ lighting-header-hint = Click to select the light. Double-click to select all its
 lighting-key-tooltip = Frame { $frame }: { $look } · { $fade }
     Click to select. Hold Shift or Ctrl to add to the selection. Drag horizontally to move keys or vertically to change intensity. Hold Shift to lock one direction. Right-click for fade options and more.
 lighting-drag-tooltip = Frame { $frame } at { $intensity }
-lighting-drag-many-tooltip = { $count } keys: { $frames } frames, { $intensity }%
+# $by is the change with its sign, such as +12, and $frames how many that is.
+lighting-drag-many-tooltip = { $frames ->
+    [one] { $count } keys: { $by } frame, { $intensity }%
+   *[other] { $count } keys: { $by } frames, { $intensity }%
+}
 lighting-play-hint = Play lighting from the playhead. At the end, click to replay.
 lighting-previous-key-hint = Go to the previous key for the selected light, or any light if none is selected
 lighting-next-key-hint = Go to the next key for the selected light, or any light if none is selected
@@ -1461,7 +1468,12 @@ moco-motor-item = Motor { $number }
 moco-motor-item-named = Motor { $number } · { $name }
 moco-motor-name = Motor { $number }
 moco-motor-not-ready = The controller has no driver on this motor
-moco-steps = { $steps } steps
+# In these, $at is the position with its sign, and $steps how many steps that
+# is.
+moco-steps = { $steps ->
+    [one] { $at } step
+   *[other] { $at } steps
+}
 moco-add-key-hint = Set a key at the playhead using the selected axis's current position
 moco-add-key-disabled = Select an axis on the timeline first
 moco-add-key-no-axis = Add an axis first
@@ -1606,12 +1618,21 @@ moco-motor-controller = Controller
 moco-motor-controller-hint = The controller this motor is on, by its name
 moco-motor-controller-none = None
 moco-motor-not-ready-detail = The controller has no driver on motor { $number }, so it can't move it.
-moco-motor-at = Motor { $number } is at { $steps } steps.
-moco-motor-at-unit = Motor { $number } is at { $steps } steps, { $value } { $unit }.
+moco-motor-at = { $steps ->
+    [one] Motor { $number } is at { $at } step.
+   *[other] Motor { $number } is at { $at } steps.
+}
+moco-motor-at-unit = { $steps ->
+    [one] Motor { $number } is at { $at } step, { $value } { $unit }.
+   *[other] Motor { $number } is at { $at } steps, { $value } { $unit }.
+}
 moco-motor-position = Position
 moco-motor-field-hint = Where the motor is, measured from where it was called 0. Drag or type to change
 moco-set-keyframe = Set Keyframe
-moco-nudge-hint = Move this motor by { $steps } steps
+moco-nudge-hint = { $steps ->
+    [one] Move this motor by { $at } step
+   *[other] Move this motor by { $at } steps
+}
 moco-motor-zero = Set Zero
 moco-motor-zero-hint = Set this motor to 0 steps without moving. The firmware saves Zero automatically on supported boards.
 moco-stop-rig = Stop Rig
