@@ -301,7 +301,7 @@
    drawing at a time, as the playhead steps across frames (main.js). */
 .app .app-tab.stepped {
   background: #2e2e2e;
-  box-shadow: inset 0 -2px 0 #ff7a66;
+  box-shadow: inset 0 -2px 0 var(--clay);
 }
 
 .bar-extras {
