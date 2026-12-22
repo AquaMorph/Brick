@@ -173,6 +173,8 @@ pub enum Error {
     Disconnected,
     /// The camera did not answer in time.
     Timeout,
+    /// The camera sent less of a file than it said it holds.
+    CutOff,
     /// An SDK error code from `EDSDKErrors.h`.
     Sdk(u32),
 }
@@ -190,6 +192,7 @@ impl fmt::Display for Error {
             Error::Stopped(reason) => write!(f, "The Canon SDK stopped: {reason}"),
             Error::Disconnected => f.write_str("The camera was disconnected"),
             Error::Timeout => f.write_str("The camera did not answer in time"),
+            Error::CutOff => f.write_str("The camera sent only part of a file"),
             Error::Sdk(code) => write!(f, "Canon SDK error 0x{code:08X}"),
         }
     }

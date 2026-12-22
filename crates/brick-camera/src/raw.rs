@@ -32,9 +32,10 @@ pub fn embedded_jpeg(file: &[u8]) -> Option<&[u8]> {
 /// Whether a Canon RAW file came without all of its sensor data, as from a
 /// download that was cut off (C7). A CR3 file's data box is its last and
 /// says how long it is; a file of any other kind is only checked for being
-/// empty.
+/// too short to say what it is. The camera is asked how long each file is
+/// as it is downloaded.
 pub fn is_cut_off(file: &[u8]) -> bool {
-    file.is_empty() || (file.get(4..8) == Some(b"ftyp") && child(file, b"mdat").is_none())
+    file.len() < 8 || (file.get(4..8) == Some(b"ftyp") && child(file, b"mdat").is_none())
 }
 
 /// One ISO base media box: its type and what it holds.
@@ -453,6 +454,7 @@ mod tests {
             assert!(is_cut_off(&file[..len]), "{len} of {} bytes", file.len());
         }
         assert!(is_cut_off(b""));
+        assert!(is_cut_off(&file[..7]));
         assert!(!is_cut_off(&cr2(JPEG)));
     }
 
