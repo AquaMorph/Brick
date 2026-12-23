@@ -582,7 +582,7 @@ fn truncated(
 
 /// `path` with the home folder shortened to `~`, as file managers show it.
 pub(crate) fn display_path(path: &Path) -> String {
-    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_owned());
+    let home = dirs::home_dir();
     match home
         .as_deref()
         .and_then(|home| path.strip_prefix(home).ok())

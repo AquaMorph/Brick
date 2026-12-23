@@ -26,6 +26,7 @@ mod export;
 mod file_dialog;
 mod file_menu;
 mod folder_icon;
+mod folders;
 mod frame_cache;
 mod guides;
 mod help;

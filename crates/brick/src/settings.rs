@@ -12,6 +12,7 @@ use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
+use crate::folders;
 use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
@@ -467,9 +468,9 @@ fn default_lighting_presets_shown() -> bool {
 /// Windows, `XDG_VIDEOS_DIR` on Linux), or the home folder where there is
 /// none (P3).
 pub fn default_project_location() -> Option<PathBuf> {
-    let dirs = directories::UserDirs::new()?;
-    let videos = dirs.video_dir().filter(|path| path.is_dir());
-    Some(videos.unwrap_or_else(|| dirs.home_dir()).to_owned())
+    dirs::video_dir()
+        .filter(|path| path.is_dir())
+        .or_else(dirs::home_dir)
 }
 
 pub struct Settings {
@@ -485,8 +486,7 @@ impl Settings {
     /// Loads the settings from the config directory. A missing file gives the
     /// defaults. A file that cannot be read gives the defaults and the error.
     pub fn load() -> (Self, Option<project::Error>) {
-        let path = directories::ProjectDirs::from("", "", "Brick")
-            .map(|dirs| dirs.config_dir().join("settings.toml"));
+        let path = folders::config_dir().map(|dir| dir.join("settings.toml"));
         Self::load_from(path)
     }
 
