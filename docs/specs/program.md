@@ -22,7 +22,7 @@
 
 - **R11** — The program must build and run without the EDSDK installed. In that case DSLR support is compiled out and only webcams are available.
 
-- **R12** — The program collects no telemetry and makes no network connections, except to the lights the user sets up: the Home Assistant server and the Art-Net or sACN DMX output picked in Settings (F31, LT3, LT4).
+- **R12** — The program collects no telemetry and makes no network connections, except to the lights the user sets up: the Home Assistant server set up in Settings (F31, LT4) and the project's Art-Net and sACN devices (LT18).
 
 - **R13** — A crash or power loss must never lose a frame that was shown as captured, and must never leave a project in a state the program cannot open.
 
