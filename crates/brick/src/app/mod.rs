@@ -495,8 +495,13 @@ impl eframe::App for BrickApp {
         } else {
             self.moco.stop();
         }
-        // The Home Assistant server and DMX output picked in Settings (F31).
+        // The Home Assistant server set up in Settings (F31), and the
+        // project's DMX devices (LT18), which go on being sent to once it is
+        // closed, so the lights stay as they are.
         self.lights.configure(self.settings.lighting());
+        if let Some(project) = &self.project {
+            self.lights.set_devices(project.dmx_devices());
+        }
         if self.project.is_some() && self.tab == Tab::Export && !self.dialog_open() && !self.busy()
         {
             self.export.read_keys(&ctx);
@@ -645,7 +650,7 @@ impl eframe::App for BrickApp {
         // capture waits for it (MC8).
         // Controllers are looked for while the project has motors or the
         // MOCO tab shows, on every USB serial port but the DMX
-        // interface's (MC9).
+        // devices' (MC9).
         let looking = self.tab == Tab::Moco
             || self.project.as_ref().is_some_and(|project| {
                 project
@@ -653,11 +658,12 @@ impl eframe::App for BrickApp {
                     .iter()
                     .any(|axis| axis.kind == brick_project::AxisKind::Motor)
             });
-        let dmx = &self.settings.lighting().dmx;
-        let skip = (dmx.protocol == brick_lighting::dmx::Protocol::UsbPro && !dmx.port.is_empty())
-            .then_some(dmx.port.as_str());
-        self.rig
-            .scan(looking, |port| Some(port.path.as_str()) == skip);
+        let devices = self.project.as_ref().map_or(&[][..], Project::dmx_devices);
+        self.rig.scan(looking, |port| {
+            devices
+                .iter()
+                .any(|d| d.connection.is_on(&port.path, port.serial.as_deref()))
+        });
         self.rig.follow(&self.cameras);
         self.drop_stopped_capture();
         self.drive_moco();

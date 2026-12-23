@@ -30,7 +30,6 @@ use crate::file_dialog;
 use crate::frame_cache::{PLAY_SIDES, play_side_label};
 use crate::keymap::Keymap;
 use crate::lighting::LightingSettings;
-use crate::lighting::dmx::SerialPort;
 use crate::project_settings::{CARD_MARGIN, card, divider, fps_label, primary, secondary, section};
 use crate::script::Estimate;
 use crate::settings::MAX_LOW_DISK_MINUTES;
@@ -94,7 +93,7 @@ enum Page {
     Capture,
     /// The sound effects (F35).
     Sounds,
-    /// The Home Assistant server and the DMX output (F31).
+    /// The Home Assistant server (F31).
     Lighting,
     /// The keyboard shortcuts (K3).
     Shortcuts,
@@ -236,8 +235,6 @@ pub struct AppSettingsDialog {
     lighting: LightingSettings,
     /// The Home Assistant server's answer to Test (F31).
     server_test: Option<ServerTest>,
-    /// The serial ports found, once the USB interface is picked (F31).
-    ports: Option<Vec<SerialPort>>,
     /// The sound effects when the dialog opened.
     current_sounds: SoundSettings,
     /// The sound effects as edited in the dialog (F35).
@@ -315,7 +312,6 @@ impl AppSettingsDialog {
             current_lighting: lighting.clone(),
             lighting,
             server_test: None,
-            ports: None,
             current_sounds: sounds.clone(),
             sounds,
             current_playback_volume: playback_volume,

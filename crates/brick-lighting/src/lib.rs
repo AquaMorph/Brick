@@ -1,5 +1,5 @@
 //! The lights on the set, set to how the Lighting tab keys them (LT1-LT12):
-//! DMX fixtures through the output picked in Settings and lights in Home
+//! DMX fixtures through the project's DMX devices (LT18) and lights in Home
 //! Assistant, each from a thread of its own.
 
 #[macro_use]
@@ -12,21 +12,19 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use brick_project::{Light, Look, Output, Project, ShotLighting};
+use brick_project::{
+    DmxConnection, DmxDevice, Fixture, Light, Look, Output, Project, ShotLighting,
+};
 
-use dmx::{DmxSender, DmxSettings, Universe};
+use dmx::{DmxSender, Universe};
 use home_assistant::{HomeAssistantSender, HomeAssistantSettings, Server};
 
-/// What Settings holds for the lights (F31): the Home Assistant server and
-/// the DMX output.
+/// What Settings holds for the lights (F31): the Home Assistant server.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LightingSettings {
     /// Left out of the settings file while no server is set up.
     #[serde(default, skip_serializing_if = "is_default")]
     pub home_assistant: HomeAssistantSettings,
-    /// Left out of the settings file while DMX is off and nothing is typed.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub dmx: DmxSettings,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -44,45 +42,52 @@ pub fn looks(project: &Project, lighting: &ShotLighting, frame: u32) -> Vec<(u32
         .collect()
 }
 
+/// The universes a device was sent, by number from 1.
+type Universes = BTreeMap<u16, Box<Universe>>;
+
+/// A DMX device being sent to (LT18).
+struct Device {
+    name: String,
+    connection: DmxConnection,
+    sender: Option<DmxSender>,
+    /// The universes last sent.
+    universes: Universes,
+}
+
 /// Sets the lights on the set (LT3, LT4), sending each only what changed.
 #[derive(Default)]
 pub struct Lights {
     /// The settings the outputs were started with.
     settings: Option<LightingSettings>,
-    dmx: Option<DmxSender>,
+    /// The DMX devices, by id.
+    devices: BTreeMap<u32, Device>,
+    /// The threads of USB interfaces no longer sent to, until they end.
+    ending: Vec<dmx::Ending>,
     home_assistant: Option<HomeAssistantSender>,
     /// Why the Home Assistant server could not be used, while it cannot.
     server_error: Option<String>,
-    /// The universes last sent, by number from 1.
-    universes: BTreeMap<u16, Box<Universe>>,
     /// The request last sent to each Home Assistant light, by entity ID.
     sent: BTreeMap<String, home_assistant::Call>,
     /// Errors not taken yet.
     errors: Vec<String>,
     /// Whether the user was told the lights of a kind cannot be set, so it
     /// is said once until it can.
-    told_no_dmx: bool,
+    told_no_device: bool,
     told_no_server: bool,
 }
 
 impl Lights {
-    /// Starts the outputs `settings` picks, again whenever they change, so
+    /// Starts the Home Assistant server `settings` has, again whenever it
+    /// changes, so
     /// every light is sent its look again (F31).
     pub fn configure(&mut self, settings: &LightingSettings) {
         if self.settings.as_ref() == Some(settings) {
             return;
         }
-        let dmx_changed = self.settings.as_ref().is_none_or(|s| s.dmx != settings.dmx);
         let server_changed = self
             .settings
             .as_ref()
             .is_none_or(|s| s.home_assistant != settings.home_assistant);
-        if dmx_changed {
-            self.dmx = None;
-            self.dmx = DmxSender::start(&settings.dmx);
-            self.universes.clear();
-            self.told_no_dmx = false;
-        }
         if server_changed {
             self.home_assistant = None;
             self.server_error = None;
@@ -96,6 +101,45 @@ impl Lights {
             }
         }
         self.settings = Some(settings.clone());
+    }
+
+    /// Sends to `devices`, starting each again when how it is reached
+    /// changes, so its fixtures are sent their looks again (LT18).
+    pub fn set_devices(&mut self, devices: &[DmxDevice]) {
+        self.ending.retain(|thread| !thread.is_finished());
+        let gone: Vec<u32> = self
+            .devices
+            .iter()
+            .filter(|(id, device)| {
+                !devices
+                    .iter()
+                    .any(|d| d.id == **id && d.connection == device.connection)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            let Some(device) = self.devices.remove(&id) else {
+                continue;
+            };
+            let Some(thread) = device.sender.and_then(DmxSender::retire) else {
+                continue;
+            };
+            // Another may be about to open its port.
+            if matches!(device.connection, DmxConnection::UsbPro { .. }) {
+                self.ending.push(thread);
+            }
+        }
+        for device in devices {
+            let sending = self.devices.entry(device.id).or_insert_with(|| Device {
+                name: String::new(),
+                connection: device.connection.clone(),
+                sender: DmxSender::start(&device.connection, &self.ending),
+                universes: Universes::new(),
+            });
+            if sending.name != device.name {
+                sending.name.clone_from(&device.name);
+            }
+        }
     }
 
     /// Sets each light to its look, leaving those with none as they are
@@ -133,57 +177,43 @@ impl Lights {
         }
     }
 
-    /// Writes the DMX fixtures' looks into their universes and sends them
-    /// when they changed. A fixture with no look keeps the values last sent
-    /// to its channels, 0 until any were (LT3).
+    /// Sends the DMX fixtures' looks to the devices they are on (LT3, LT18).
     fn show_dmx(&mut self, lights: &[Light], look: &impl Fn(u32) -> Option<Look>) {
-        let fixtures: Vec<(&Light, &brick_project::Fixture)> = lights
-            .iter()
-            .filter_map(|light| match &light.output {
-                Output::Dmx(fixture) => Some((light, fixture)),
-                Output::HomeAssistant(_) => None,
-            })
-            .collect();
-        if fixtures.iter().all(|(light, _)| look(light.id).is_none()) {
-            return;
-        }
-        let Some(sender) = &self.dmx else {
-            if !self.told_no_dmx {
-                self.told_no_dmx = true;
-                self.errors.push(t!("error-dmx-off"));
-            }
-            return;
-        };
-        let mut universes: BTreeMap<u16, Box<Universe>> = BTreeMap::new();
-        for (light, fixture) in &fixtures {
-            let previous = self.universes.get(&fixture.universe);
-            let lit = look(light.id);
-            if lit.is_none() && previous.is_none() {
+        let mut fixtures: BTreeMap<u32, Vec<(&Fixture, Option<Look>)>> = BTreeMap::new();
+        let mut without: Option<&Light> = None;
+        for light in lights {
+            let Output::Dmx(fixture) = &light.output else {
                 continue;
-            }
-            let universe = universes
-                .entry(fixture.universe)
-                .or_insert_with(|| Box::new([0; dmx::UNIVERSE_SIZE]));
-            match lit {
-                Some(lit) => dmx::encode(fixture, &lit, universe),
-                None => {
-                    if let Some(previous) = previous {
-                        let slots = dmx::slots(fixture);
-                        universe[slots.clone()].copy_from_slice(&previous[slots]);
-                    }
-                }
+            };
+            let look = look(light.id);
+            match fixture.device.filter(|id| self.devices.contains_key(id)) {
+                Some(id) => fixtures.entry(id).or_default().push((fixture, look)),
+                None if look.is_some() => without = without.or(Some(light)),
+                None => {}
             }
         }
-        if universes != self.universes {
-            sender.send(&universes);
-            self.universes = universes;
+        match without {
+            Some(light) if !self.told_no_device => {
+                self.told_no_device = true;
+                self.errors
+                    .push(t!("error-dmx-no-device", light = light.name.as_str()));
+            }
+            Some(_) => {}
+            None => self.told_no_device = false,
+        }
+        // Those with no fixtures too, as their last may just have left.
+        for (id, device) in &mut self.devices {
+            device.show(fixtures.get(id).map_or(&[], Vec::as_slice));
         }
     }
 
     /// Whether every light has been sent the look last asked for, or failed
     /// to be, so a capture can be taken (LT11).
     pub fn settled(&self) -> bool {
-        self.dmx.as_ref().is_none_or(DmxSender::settled)
+        self.devices
+            .values()
+            .filter_map(|device| device.sender.as_ref())
+            .all(DmxSender::settled)
             && self
                 .home_assistant
                 .as_ref()
@@ -193,8 +223,17 @@ impl Lights {
     /// Why lights could not be set since this was last asked (U5).
     pub fn errors(&mut self) -> Vec<String> {
         let mut errors = std::mem::take(&mut self.errors);
-        if let Some(dmx) = &self.dmx {
-            errors.extend(dmx.errors());
+        for device in self.devices.values() {
+            let Some(sender) = &device.sender else {
+                continue;
+            };
+            errors.extend(sender.errors().into_iter().map(|error| {
+                t!(
+                    "error-dmx-device",
+                    device = device.name.as_str(),
+                    error = error
+                )
+            }));
         }
         if let Some(sender) = &self.home_assistant {
             errors.extend(sender.errors());
@@ -206,16 +245,64 @@ impl Lights {
     /// opens, so every light is sent its look again.
     pub fn forget(&mut self) {
         self.sent.clear();
-        self.universes.clear();
-        self.told_no_dmx = false;
+        for device in self.devices.values_mut() {
+            device.universes.clear();
+        }
+        self.told_no_device = false;
         self.told_no_server = false;
+    }
+}
+
+impl Device {
+    /// Writes the looks of the device's fixtures into its universes and sends
+    /// them when they changed. A fixture with no look keeps the values last
+    /// sent to its channels, 0 until any were, and the channels of one that
+    /// left go to 0 (LT3).
+    fn show(&mut self, fixtures: &[(&Fixture, Option<Look>)]) {
+        let mut universes = Universes::new();
+        for (fixture, look) in fixtures {
+            let number = self.connection.universe(fixture);
+            let previous = self.universes.get(&number);
+            if look.is_none() && previous.is_none() {
+                continue;
+            }
+            let universe = universes
+                .entry(number)
+                .or_insert_with(|| Box::new([0; dmx::UNIVERSE_SIZE]));
+            match look {
+                Some(look) => dmx::encode(fixture, look, universe),
+                None => {
+                    if let Some(previous) = previous {
+                        let slots = dmx::slots(fixture);
+                        universe[slots.clone()].copy_from_slice(&previous[slots]);
+                    }
+                }
+            }
+        }
+        if universes != self.universes {
+            if let Some(sender) = &self.sender {
+                sender.send(&universes);
+            }
+            self.universes = universes;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brick_project::{Fixture, Preset};
+    use brick_project::Preset;
+
+    /// A device sending to this computer only.
+    fn device(id: u32) -> DmxDevice {
+        DmxDevice {
+            id,
+            name: format!("Device {id}"),
+            connection: DmxConnection::ArtNet {
+                address: "127.0.0.1".into(),
+            },
+        }
+    }
 
     fn fixture_light(id: u32, address: u16) -> Light {
         Light {
@@ -223,6 +310,7 @@ mod tests {
             name: format!("Light {id}"),
             rest: None,
             output: Output::Dmx(Fixture {
+                device: Some(1),
                 universe: 1,
                 address,
                 channels: Preset::Dimmer.channels(),
@@ -241,23 +329,92 @@ mod tests {
     #[test]
     fn fixtures_without_a_look_keep_what_they_were_sent() {
         let mut lights = Lights::default();
-        lights.configure(&LightingSettings {
-            dmx: DmxSettings {
-                protocol: dmx::Protocol::ArtNet,
-                art_net_address: "127.0.0.1".into(),
-                ..DmxSettings::default()
-            },
-            ..LightingSettings::default()
-        });
+        lights.set_devices(&[device(1)]);
         let rig = [fixture_light(1, 1), fixture_light(2, 2)];
         // Nothing to show sends nothing.
         lights.show(&rig, &[(1, None), (2, None)]);
-        assert!(lights.universes.is_empty());
+        assert!(lights.devices[&1].universes.is_empty());
         lights.show(&rig, &[(1, at(100.0)), (2, at(50.0))]);
-        assert_eq!(&lights.universes[&1][..3], &[255, 128, 0]);
+        assert_eq!(&lights.devices[&1].universes[&1][..3], &[255, 128, 0]);
         lights.show(&rig, &[(1, at(0.0)), (2, None)]);
-        assert_eq!(&lights.universes[&1][..3], &[0, 128, 0]);
+        assert_eq!(&lights.devices[&1].universes[&1][..3], &[0, 128, 0]);
         assert!(lights.errors().is_empty());
+    }
+
+    /// LT18: fixtures at the same universe and address on two devices are
+    /// each their own.
+    #[test]
+    fn each_device_is_sent_its_own_fixtures() {
+        let mut lights = Lights::default();
+        let usb = DmxDevice {
+            connection: DmxConnection::UsbPro {
+                port: "/nonexistent/brick-dmx".into(),
+                serial: String::new(),
+            },
+            ..device(2)
+        };
+        lights.set_devices(&[device(1), usb.clone()]);
+        let mut rig = [fixture_light(1, 1), fixture_light(2, 1)];
+        if let Output::Dmx(fixture) = &mut rig[1].output {
+            fixture.device = Some(2);
+            // A USB interface has one universe, whatever the fixture says.
+            fixture.universe = 7;
+        }
+        let looks = [(1, at(100.0)), (2, at(50.0))];
+        lights.show(&rig, &looks);
+        assert_eq!(lights.devices[&1].universes[&1][0], 255);
+        assert_eq!(lights.devices[&2].universes[&1][0], 128);
+        assert_eq!(lights.devices[&2].universes.len(), 1);
+        // Its port is missing, and the error names it.
+        let started = std::time::Instant::now();
+        let mut errors = Vec::new();
+        while errors.is_empty() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            errors = lights.errors();
+        }
+        assert!(errors[0].contains("Device 2"), "{errors:?}");
+
+        // A renamed device goes on, and one reached another way starts again.
+        let renamed = DmxDevice {
+            name: "Grid".into(),
+            ..device(1)
+        };
+        let moved = DmxDevice { id: 2, ..device(2) };
+        lights.set_devices(&[renamed, moved]);
+        assert_eq!(lights.devices[&1].universes[&1][0], 255);
+        assert!(lights.devices[&2].universes.is_empty());
+        // One removed leaves its fixture without a device.
+        lights.set_devices(&[device(1)]);
+        lights.show(&rig, &looks);
+        lights.show(&rig, &looks);
+        let errors = lights.errors();
+        assert_eq!(errors, [t!("error-dmx-no-device", light = "Light 2")]);
+    }
+
+    /// LT18: a fixture given another device, or removed, does not leave the
+    /// one it was on lit.
+    #[test]
+    fn a_device_its_last_fixture_left_goes_dark() {
+        let mut lights = Lights::default();
+        lights.set_devices(&[device(1), device(2)]);
+        let mut rig = [fixture_light(1, 1)];
+        lights.show(&rig, &[(1, at(100.0))]);
+        assert!(lights.devices[&2].universes.is_empty(), "nothing to send");
+        if let Output::Dmx(fixture) = &mut rig[0].output {
+            fixture.device = Some(2);
+        }
+        lights.show(&rig, &[(1, at(100.0))]);
+        assert!(lights.devices[&1].universes.is_empty(), "sent dark once");
+        assert_eq!(lights.devices[&2].universes[&1][0], 255);
+        // In another universe of the same device.
+        if let Output::Dmx(fixture) = &mut rig[0].output {
+            fixture.universe = 5;
+        }
+        lights.show(&rig, &[(1, at(100.0))]);
+        assert!(!lights.devices[&2].universes.contains_key(&1));
+        assert_eq!(lights.devices[&2].universes[&5][0], 255);
+        lights.show(&[], &[]);
+        assert!(lights.devices[&2].universes.is_empty());
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::controls::{Icon, ToolButton, segmented};
 use crate::project_settings::{card, divider, primary, row, secondary, section};
 use crate::theme;
 use brick_project::{
-    ADDRESSES, Abilities, Channel, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
+    ADDRESSES, Abilities, Channel, DmxDevice, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
     MAX_NAME_LEN, Output, Preset, UNIVERSES, default_look,
 };
 
@@ -38,6 +38,8 @@ const REST_SWATCH: f32 = 44.0;
 pub enum DialogAction {
     /// Add the light, or save the one changed, by its id.
     Save(Light),
+    /// Show the project's DMX devices, over this dialog (LT18).
+    Devices,
     Cancel,
 }
 
@@ -137,7 +139,7 @@ impl LightDialog {
     }
 
     /// The light as edited.
-    fn light(&self) -> Light {
+    pub(super) fn light(&self) -> Light {
         let output = match self.kind {
             Kind::Dmx => Output::Dmx(self.fixture.clone()),
             Kind::HomeAssistant => Output::HomeAssistant(Entity {
@@ -177,12 +179,15 @@ impl LightDialog {
     }
 
     /// Why the light as edited can't be saved, if it can't.
-    fn check(&self) -> Result<(), String> {
+    fn check(&self, devices: &[DmxDevice]) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err(t!("lighting-dialog-error-name"));
         }
         match self.kind {
             Kind::Dmx => {
+                if self.device(devices).is_none() {
+                    return Err(t!("lighting-dialog-error-device"));
+                }
                 if self.fixture.channels.is_empty() {
                     return Err(t!("lighting-dialog-error-channels"));
                 }
@@ -203,7 +208,24 @@ impl LightDialog {
         Ok(())
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<DialogAction> {
+    /// The DMX device the fixture is on, if it has one that is there.
+    fn device<'a>(&self, devices: &'a [DmxDevice]) -> Option<&'a DmxDevice> {
+        devices.iter().find(|d| Some(d.id) == self.fixture.device)
+    }
+
+    /// Draws the dialog. `devices` are the project's DMX devices, and
+    /// `covered` whether another dialog is over this one and has the
+    /// keyboard.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        devices: &[DmxDevice],
+        covered: bool,
+    ) -> Option<DialogAction> {
+        // A new fixture starts on the first device.
+        if self.id == 0 && self.device(devices).is_none() {
+            self.fixture.device = devices.first().map(|device| device.id);
+        }
         if let Some(Reading::Waiting(receive)) = &self.reading {
             match receive.try_recv() {
                 Ok(Ok(found)) => {
@@ -224,6 +246,7 @@ impl LightDialog {
             }
         }
         let mut action = None;
+        let mut manage = false;
         let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
         let modal = egui::Modal::new(egui::Id::unique("light_dialog"))
             .frame(frame)
@@ -244,22 +267,28 @@ impl LightDialog {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.set_width(WIDTH - theme::SCROLL_BAR_SPACE);
-                        self.page(ui);
+                        manage = self.page(ui, devices);
                     });
                 if let Some(error) = &self.error {
                     ui.add_space(10.0);
                     ui.label(RichText::new(error).color(theme::brick_hover()));
                 }
                 ui.add_space(20.0);
-                action = self.footer(ui);
+                action = self.footer(ui, devices, covered);
             });
         if action.is_none() && modal.should_close() {
             action = Some(DialogAction::Cancel);
         }
+        if manage {
+            action = Some(DialogAction::Devices);
+        }
         action
     }
 
-    fn page(&mut self, ui: &mut egui::Ui) {
+    /// The dialog's settings. Returns whether the DMX devices were asked
+    /// for.
+    fn page(&mut self, ui: &mut egui::Ui, devices: &[DmxDevice]) -> bool {
+        let mut manage = false;
         ui.add_space(16.0);
         let options = [
             (Kind::HomeAssistant, t!("home-assistant")),
@@ -272,11 +301,12 @@ impl LightDialog {
             self.read_lights();
         }
         match self.kind {
-            Kind::Dmx => self.dmx(ui),
+            Kind::Dmx => manage = self.dmx(ui, devices),
             Kind::HomeAssistant => self.home_assistant(ui),
         }
         self.details(ui);
         self.rest_section(ui);
+        manage
     }
 
     /// The light's name, and what a Home Assistant light can show (LT2,
@@ -322,19 +352,66 @@ impl LightDialog {
         }
     }
 
-    /// The fixture's universe, address, and channels (LT3).
-    fn dmx(&mut self, ui: &mut egui::Ui) {
+    /// The DMX device the fixture is on, with an action for the devices
+    /// (LT18). Returns whether that was clicked.
+    fn device_row(&mut self, ui: &mut egui::Ui, devices: &[DmxDevice]) -> bool {
+        let mut manage = false;
+        row(ui, &t!("lighting-dialog-device"), |ui| {
+            let current = self.device(devices).map_or_else(
+                || t!("lighting-dialog-pick-device"),
+                |device| device.name.clone(),
+            );
+            ui.add_enabled_ui(!devices.is_empty(), |ui| {
+                egui::ComboBox::from_id_salt("light_device")
+                    .width(240.0)
+                    .truncate()
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for device in devices {
+                            let on = self.fixture.device == Some(device.id);
+                            if ui.selectable_label(on, &device.name).clicked() {
+                                self.fixture.device = Some(device.id);
+                                self.error = None;
+                            }
+                        }
+                    });
+            });
+            let label = if devices.is_empty() {
+                t!("lighting-dialog-add-device")
+            } else {
+                t!("lighting-dialog-devices")
+            };
+            manage = ui
+                .add(ToolButton::text(label))
+                .on_hover_text(t!("lighting-devices-hint"))
+                .clicked();
+        });
+        manage
+    }
+
+    /// The fixture's device, universe, address, and channels (LT3). Returns
+    /// whether the DMX devices were asked for.
+    fn dmx(&mut self, ui: &mut egui::Ui, devices: &[DmxDevice]) -> bool {
+        let mut manage = false;
         section(ui, &t!("lighting-dialog-fixture"));
         card(ui, |ui| {
-            row(ui, &t!("lighting-dialog-universe"), |ui| {
-                ui.add(
-                    egui::DragValue::new(&mut self.fixture.universe)
-                        .range(UNIVERSES)
-                        .speed(0.1),
-                )
-                .on_hover_text(t!("lighting-dialog-universe-hint"));
-            });
+            manage = self.device_row(ui, devices);
             divider(ui);
+            // A USB interface has one universe, so there is none to pick.
+            if !self
+                .device(devices)
+                .is_some_and(|device| device.connection.one_universe())
+            {
+                row(ui, &t!("lighting-dialog-universe"), |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.fixture.universe)
+                            .range(UNIVERSES)
+                            .speed(0.1),
+                    )
+                    .on_hover_text(t!("lighting-dialog-universe-hint"));
+                });
+                divider(ui);
+            }
             row(ui, &t!("lighting-dialog-address"), |ui| {
                 ui.add(
                     egui::DragValue::new(&mut self.fixture.address)
@@ -388,6 +465,7 @@ impl LightDialog {
         });
         ui.add_space(6.0);
         explanation(ui, &t!("lighting-dialog-dmx-explanation"));
+        manage
     }
 
     /// Each channel of the fixture, from its address on, with what it is,
@@ -647,7 +725,12 @@ impl LightDialog {
     }
 
     /// Cancel and Add, or Save.
-    fn footer(&mut self, ui: &mut egui::Ui) -> Option<DialogAction> {
+    fn footer(
+        &mut self,
+        ui: &mut egui::Ui,
+        devices: &[DmxDevice],
+        covered: bool,
+    ) -> Option<DialogAction> {
         let mut action = None;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -656,10 +739,11 @@ impl LightDialog {
             } else {
                 t!("project-settings-save")
             };
-            let enter =
-                ui.input(|i| i.key_pressed(KeyPress::Enter)) && !ui.ctx().text_edit_focused();
+            let enter = !covered
+                && ui.input(|i| i.key_pressed(KeyPress::Enter))
+                && !ui.ctx().text_edit_focused();
             if ui.add(primary(&label)).clicked() || enter {
-                match self.check() {
+                match self.check(devices) {
                     Ok(()) => action = Some(DialogAction::Save(self.light())),
                     Err(e) => self.error = Some(e),
                 }
@@ -942,16 +1026,26 @@ mod tests {
     #[test]
     fn lights_are_checked_before_they_are_saved() {
         let mut dialog = LightDialog::add(HomeAssistantSettings::default());
-        assert!(dialog.check().is_err(), "a name is needed");
+        let devices = [DmxDevice {
+            id: 1,
+            name: "Grid".into(),
+            ..DmxDevice::default()
+        }];
+        dialog.fixture.device = Some(1);
+        assert!(dialog.check(&devices).is_err(), "a name is needed");
         dialog.name = "Key".into();
-        assert!(dialog.check().is_ok());
+        assert!(dialog.check(&[]).is_err(), "its device is gone");
+        assert!(dialog.check(&devices).is_ok());
         dialog.fixture.address = 510;
-        assert!(dialog.check().is_err(), "four channels from 510 pass 512");
+        assert!(
+            dialog.check(&devices).is_err(),
+            "four channels from 510 pass 512"
+        );
         dialog.kind = Kind::HomeAssistant;
         dialog.entity.entity = "switch.lamp".into();
-        assert!(dialog.check().is_err());
+        assert!(dialog.check(&devices).is_err());
         dialog.entity.entity = "light.lamp".into();
-        assert!(dialog.check().is_ok());
+        assert!(dialog.check(&devices).is_ok());
         let light = dialog.light();
         assert!(matches!(light.output, Output::HomeAssistant(_)));
         assert!(light.rest.is_some());

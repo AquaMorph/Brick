@@ -28,8 +28,8 @@ use crate::lane_timeline::{
 };
 use crate::theme;
 use brick_project::{
-    Abilities, Color, Fade, Key, Light, Look, MAX_INTENSITY, Output, Project, ShotId, ShotKey,
-    ShotLighting,
+    Abilities, Color, DmxDevice, Fade, Fixture, Key, Light, Look, MAX_INTENSITY, Output, Project,
+    ShotId, ShotKey, ShotLighting,
 };
 
 mod details;
@@ -42,6 +42,7 @@ use keys::*;
 use lanes::*;
 pub(crate) use lanes::{KEY_SIZE, paint_key};
 
+use super::devices::{DevicesAction, DevicesDialog};
 use super::dialog::{DialogAction, LightDialog};
 use super::home_assistant::HomeAssistantSettings;
 use super::look::{
@@ -166,6 +167,8 @@ enum Change {
         remove: Vec<KeyId>,
         put: Vec<(u32, Key)>,
     },
+    /// Replaces the DMX devices (LT18).
+    SetDevices(Vec<DmxDevice>),
     AddLight(Light),
     SetLight(Light),
     RemoveLight(u32),
@@ -251,6 +254,8 @@ pub struct LightingTab {
     follow: bool,
     /// The dialog adding or changing a light (LT2).
     dialog: Option<LightDialog>,
+    /// The dialog holding the DMX devices, over any other (LT18).
+    devices: Option<DevicesDialog>,
     /// A light waiting for its removal to be confirmed (LT2).
     removing: Option<u32>,
     /// Whether the stops, whites, and gels are left out of the key's card.
@@ -285,6 +290,7 @@ impl Default for LightingTab {
             shown: None,
             follow: Remembered::default().follow,
             dialog: None,
+            devices: None,
             removing: None,
             presets_hidden: !Remembered::default().presets_shown,
             side: Side::default(),
@@ -298,7 +304,7 @@ impl LightingTab {
     /// LT9), and the clipboard's (LT15). Stepping and moving keys repeat
     /// while their key is held.
     pub fn read_keys(&mut self, ctx: &egui::Context) {
-        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.dialog.is_some() {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.dialog_open() {
             return;
         }
         let keymap = keymap::current(ctx);
@@ -341,7 +347,7 @@ impl LightingTab {
 
     /// Whether a dialog of the tab is open, which takes the keyboard.
     pub fn dialog_open(&self) -> bool {
-        self.dialog.is_some() || self.removing.is_some()
+        self.dialog.is_some() || self.devices.is_some() || self.removing.is_some()
     }
 
     /// Look and curve editing start from the same member of a selection.
@@ -606,6 +612,7 @@ impl LightingTab {
                 timeline: self.timeline.fresh(),
                 follow: self.follow,
                 dialog: self.dialog.take(),
+                devices: self.devices.take(),
                 copied: self.copied.take(),
                 curves: self.curves.fresh(),
                 ..Self::default()
@@ -834,6 +841,11 @@ impl LightingTab {
                         keyed = true;
                     }
                 }
+                Change::SetDevices(devices) => {
+                    if let Err(e) = project.set_dmx_devices(devices) {
+                        errors.push(t!("error-save-dmx-devices", error = e.to_string()));
+                    }
+                }
                 Change::AddLight(light) => match project.add_light(light) {
                     Ok(id) => {
                         self.selected = Some(id);
@@ -1016,8 +1028,8 @@ impl LightingTab {
         self.timeline.go_to(to);
     }
 
-    /// Adding a light, adding a key, the fade of the selected keys, and the
-    /// zoom (LT2, LT7, LT14).
+    /// Adding a light, the DMX devices, adding a key, the fade of the selected keys, and the
+    /// zoom (LT2, LT7, LT14, LT18).
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -1038,6 +1050,13 @@ impl LightingTab {
                 .clicked()
             {
                 self.dialog = Some(LightDialog::add(server.clone()));
+            }
+            if ui
+                .add(ToolButton::text(t!("lighting-devices-button")))
+                .on_hover_text(t!("lighting-devices-hint"))
+                .clicked()
+            {
+                self.devices = Some(DevicesDialog::new(project.dmx_devices()));
             }
             let light = self.selected.and_then(|id| project.light(id));
             let hint = keymap::hint(
@@ -1198,12 +1217,15 @@ impl LightingTab {
         play_center
     }
 
-    /// The light dialog and the confirmation before a light is removed
+    /// The light dialog, the DMX devices, and the confirmation before a light is removed
     /// (LT2).
     fn show_dialogs(&mut self, ctx: &egui::Context, project: &Project, changes: &mut Vec<Change>) {
         if let Some(dialog) = &mut self.dialog {
-            match dialog.show(ctx) {
+            match dialog.show(ctx, project.dmx_devices(), self.devices.is_some()) {
                 None => {}
+                Some(DialogAction::Devices) => {
+                    self.devices = Some(DevicesDialog::new(project.dmx_devices()));
+                }
                 Some(DialogAction::Cancel) => self.dialog = None,
                 Some(DialogAction::Save(light)) => {
                     if project.light(light.id).is_some() {
@@ -1212,6 +1234,16 @@ impl LightingTab {
                         changes.push(Change::AddLight(light));
                     }
                     self.dialog = None;
+                }
+            }
+        }
+        if let Some(dialog) = &mut self.devices {
+            match dialog.show(ctx, project.lights()) {
+                None => {}
+                Some(DevicesAction::Cancel) => self.devices = None,
+                Some(DevicesAction::Save(devices)) => {
+                    changes.push(Change::SetDevices(devices));
+                    self.devices = None;
                 }
             }
         }
