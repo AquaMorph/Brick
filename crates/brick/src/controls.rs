@@ -4,6 +4,7 @@
 //! (U8).
 
 use std::f32::consts::PI;
+use std::ops::RangeInclusive;
 
 use eframe::egui::{
     self, Color32, Pos2, Rect, Response, Role, Sense, Shape, Stroke, TextStyle, Ui, Vec2, Widget,
@@ -792,6 +793,8 @@ pub struct ToolButton {
     /// Whether a toggle that is on fills itself, rather than its caller
     /// painting the fill under it.
     on_fill: bool,
+    /// Whether a line is drawn around it.
+    framed: bool,
 }
 
 impl ToolButton {
@@ -805,6 +808,7 @@ impl ToolButton {
             kind: Kind::Plain,
             min_width: BUTTON_HEIGHT,
             on_fill: true,
+            framed: false,
         }
     }
 
@@ -817,6 +821,7 @@ impl ToolButton {
             kind: Kind::Plain,
             min_width: 0.0,
             on_fill: true,
+            framed: false,
         }
     }
 
@@ -842,6 +847,13 @@ impl ToolButton {
 
     pub fn primary(mut self) -> Self {
         self.kind = Kind::Primary;
+        self
+    }
+
+    /// Draws a line around the button, for one of a set laid out in a grid,
+    /// where text alone would not show how far each reaches.
+    pub fn framed(mut self) -> Self {
+        self.framed = true;
         self
     }
 
@@ -896,6 +908,14 @@ impl Widget for ToolButton {
         };
         let painter = ui.painter();
         painter.rect_filled(rect, 0.0, fill);
+        if self.framed {
+            painter.rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(1.0, theme::border()),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut x = rect.center().x - content / 2.0;
         if let Some(icon) = self.icon {
             let square = Rect::from_center_size(
@@ -1052,6 +1072,40 @@ const RAIL_HEIGHT: f32 = 10.0;
 /// How many bands a colored rail is drawn in.
 const RAIL_BANDS: usize = 48;
 
+/// Adds `slider` as wide as `ui` with no rail of its own. Returns its
+/// response, the rail's place, lined up with the values the handle shows
+/// there, and the slot under the handle to paint it in.
+fn bare_slider(
+    ui: &mut egui::Ui,
+    slider: egui::Slider<'_>,
+) -> (egui::Response, Rect, egui::layers::ShapeIdx) {
+    let slot = ui.painter().add(Shape::Noop);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().slider_rail_height = 0.0;
+            ui.add(slider.show_value(false))
+        })
+        .inner;
+    // Inset as egui insets the handle's path.
+    let inset = response.rect.height() / 2.5 * 0.75;
+    let rect = Rect::from_center_size(
+        response.rect.center(),
+        Vec2::new(response.rect.width() - 2.0 * inset, RAIL_HEIGHT),
+    );
+    (response, rect, slot)
+}
+
+/// The line around a slider's rail, so a dark end still shows on the panel.
+fn rail_ring(rect: Rect) -> Shape {
+    Shape::rect_stroke(
+        rect.expand(1.0),
+        0.0,
+        Stroke::new(1.0, theme::border()),
+        egui::StrokeKind::Inside,
+    )
+}
+
 /// A slider as wide as `ui` whose rail is painted `color_at` each share of
 /// the way along it, so it shows what the setting does as it is dragged. It
 /// is flat and square like every other rail (U1), ringed so a dark end still
@@ -1061,21 +1115,7 @@ pub fn rail_slider(
     slider: egui::Slider<'_>,
     color_at: impl Fn(f32) -> Color32,
 ) -> egui::Response {
-    let slot = ui.painter().add(Shape::Noop);
-    let response = ui
-        .scope(|ui| {
-            ui.spacing_mut().slider_width = ui.available_width();
-            ui.spacing_mut().slider_rail_height = 0.0;
-            ui.add(slider.show_value(false))
-        })
-        .inner;
-    // Inset as egui insets the handle's path, so each color lines up with
-    // the value the handle shows there.
-    let inset = response.rect.height() / 2.5 * 0.75;
-    let rect = Rect::from_center_size(
-        response.rect.center(),
-        Vec2::new(response.rect.width() - 2.0 * inset, RAIL_HEIGHT),
-    );
+    let (response, rect, slot) = bare_slider(ui, slider);
     let enabled = ui.is_enabled();
     let mut mesh = egui::Mesh::default();
     for band in 0..=RAIL_BANDS {
@@ -1093,19 +1133,97 @@ pub fn rail_slider(
             mesh.add_triangle(top - 1, top, top + 1);
         }
     }
-    ui.painter().set(
-        slot,
-        Shape::Vec(vec![
-            Shape::mesh(mesh),
-            Shape::rect_stroke(
-                rect.expand(1.0),
-                0.0,
-                Stroke::new(1.0, theme::border()),
-                egui::StrokeKind::Inside,
-            ),
-        ]),
-    );
+    ui.painter()
+        .set(slot, Shape::Vec(vec![Shape::mesh(mesh), rail_ring(rect)]));
     response
+}
+
+/// A slider as wide as `ui` for a position in whole steps across `range`,
+/// its rail filled with the brick accent from 0, or from the end nearest 0,
+/// to the position, with a notch at 0 where that is along the way. `now` is
+/// where the thing positioned really is, marked by a pointer over the rail,
+/// so how far it has yet to go shows at a glance.
+pub fn position_slider(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    now: Option<f32>,
+) -> egui::Response {
+    let slider = egui::Slider::new(value, range.clone()).step_by(1.0);
+    let (response, rect, slot) = bare_slider(ui, slider);
+    let x = |at: f32| egui::remap_clamp(at, range.clone(), rect.x_range());
+    let zero = x(0.0);
+    let filled = Rect::from_x_y_ranges(zero.min(x(*value))..=zero.max(x(*value)), rect.y_range());
+    let mut shapes = vec![
+        Shape::rect_filled(rect, 0.0, theme::surface()),
+        Shape::rect_filled(filled, 0.0, theme::brick()),
+        rail_ring(rect),
+    ];
+    if *range.start() < 0.0 && *range.end() > 0.0 {
+        shapes.push(Shape::vline(
+            zero,
+            rect.y_range(),
+            Stroke::new(1.0, theme::text_dim()),
+        ));
+    }
+    if let Some(now) = now {
+        let (x, top) = (x(now), rect.top() - 1.0);
+        shapes.push(Shape::vline(
+            x,
+            rect.y_range(),
+            Stroke::new(1.5, theme::text()),
+        ));
+        shapes.push(Shape::convex_polygon(
+            vec![
+                Pos2::new(x - 4.5, top - 6.0),
+                Pos2::new(x + 4.5, top - 6.0),
+                Pos2::new(x, top),
+            ],
+            theme::text(),
+            Stroke::NONE,
+        ));
+    }
+    ui.painter().set(slot, Shape::Vec(shapes));
+    response
+}
+
+/// Width of the ring of a [`dial`].
+const DIAL_RING: f32 = 3.0;
+
+/// A dial `size` across with `icon` in it, for a position along a range: its
+/// ring runs clockwise from its lower left, filled with the brick accent
+/// from where 0 is to `at` and marked there, both shares of the way round.
+/// With no position the ring is empty and the icon dim.
+pub fn dial(ui: &mut Ui, size: f32, icon: Icon, zero: f32, at: Option<f32>) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let painter = ui.painter();
+    let radius = (size - DIAL_RING) / 2.0;
+    let toward = |share: f32| Vec2::angled((0.75 + 1.5 * share) * PI);
+    let arc = |from: f32, to: f32, color: Color32| {
+        let steps = (48.0 * (to - from)).ceil().max(1.0) as usize;
+        let points = (0..=steps)
+            .map(|i| {
+                let share = egui::lerp(from..=to, i as f32 / steps as f32);
+                rect.center() + toward(share) * radius
+            })
+            .collect();
+        painter.add(Shape::line(points, Stroke::new(DIAL_RING, color)));
+    };
+    arc(0.0, 1.0, theme::border());
+    let mut color = theme::text_dim();
+    if let Some(at) = at {
+        color = theme::text();
+        if at != zero {
+            arc(zero.min(at), zero.max(at), theme::brick_hover());
+        }
+        let mark = [radius - 4.0, radius + DIAL_RING / 2.0];
+        painter.line_segment(
+            mark.map(|reach| rect.center() + toward(at) * reach),
+            Stroke::new(2.0, color),
+        );
+    }
+    let square = Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE));
+    icon.paint(painter, square, color);
 }
 
 /// Height of a segmented control.

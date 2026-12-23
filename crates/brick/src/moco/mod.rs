@@ -228,6 +228,8 @@ pub struct MocoTab {
     removing: Option<u32>,
     /// An axis's name as it is typed, until typing ends.
     naming: Option<(u32, String)>,
+    /// Whether the selected axis's settings show under its name (MC2).
+    setup: bool,
     /// The Controllers dialog, while it is open (MC9, MC11).
     controllers: Option<controller::Dialog>,
     /// Whether a move that failed may be sent again, as the user asked
@@ -254,6 +256,7 @@ impl Default for MocoTab {
             move_rig: false,
             removing: None,
             naming: None,
+            setup: false,
             controllers: None,
             retry_rig: false,
         }
@@ -352,6 +355,7 @@ impl MocoTab {
                 timeline: self.timeline.fresh(),
                 curves: self.curves.fresh(),
                 axis: self.axis,
+                setup: self.setup,
                 ..Self::default()
             };
         }

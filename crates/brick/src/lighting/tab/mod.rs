@@ -38,6 +38,7 @@ mod lanes;
 
 pub(super) use details::abilities_summary;
 use details::*;
+pub(crate) use details::{badge, details_card};
 use keys::*;
 use lanes::*;
 pub(crate) use lanes::{KEY_SIZE, paint_key};

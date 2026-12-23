@@ -14,7 +14,7 @@ The timeline is empty until you add an axis. The axes belong to the project, the
 
 **Add Axis** adds a part of the rig, with a lane of its own on the timeline. **Focus** keys the lens's focus where the camera sets it digitally: a webcam's focus, as a share of its range from 0% to 100%, as the Cinematography tab shows it. A Canon DSLR's lens can only be driven nearer or farther, because the camera doesn't say where the lens is, so it can't follow focus keys yet.
 
-Select an axis to change its name and its **settle time**: how long it takes to get into position once it's sent one. **Remove Axis** takes it off the rig, with its keys in every shot.
+Select an axis to see its details. The pencil beside its name shows its settings: its name and its **settle time**, how long it takes to get into position once it's sent one. The bin beside it, **Remove Axis**, takes it off the rig, with its keys in every shot.
 
 ## Keys
 
@@ -22,6 +22,7 @@ Select an axis to change its name and its **settle time**: how long it takes to 
 - Click a key to select it. Drag it along the lane to another frame, or up and down to another position. Hold {{< kbd "Shift" >}} to drag only one way.
 - The details at the right hold the selected key's frame and position.
 - With no key selected, the details hold where the axis is at the playhead. Changing it keys the axis on that frame.
+- The small pointer over the position slider is where the rig is now, so you can see how far it is from the key.
 
 ### Shaping a move
 
