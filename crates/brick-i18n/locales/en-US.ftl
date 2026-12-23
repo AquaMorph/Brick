@@ -1905,6 +1905,7 @@ project-copy-inside = { $path } is inside the project. Save the copy outside it.
 project-no-scene = No such scene.
 project-no-shot = No such shot.
 project-no-light = No such light.
+project-no-device-ids = No device IDs left. You can't add more DMX devices.
 project-no-light-ids = No light IDs left. You can't add more lights.
 project-no-take = No such take.
 project-restore-gone = This is no longer in the trash.

@@ -13,6 +13,7 @@ mod audio;
 mod backup;
 mod copy;
 pub mod disk;
+mod dmx;
 mod drawings;
 pub mod folder_icon;
 #[cfg(feature = "fuzzing")]
@@ -42,6 +43,7 @@ use crate::guides::Guides;
 
 pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
 pub use disk::Usage;
+pub use dmx::{DmxConnection, DmxDevice};
 pub use drawings::{
     Anchor, Drawing, Drawings, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Point, Rgb,
     TICK_SIZES, TickStyle, Ticks,
@@ -65,7 +67,7 @@ use writer::{Step, Writer};
 /// it with any change an earlier Brick would lose or misread, a new field in
 /// a config file included, since it leaves out what it does not know when it
 /// saves.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";
@@ -278,7 +280,15 @@ struct ProjectConf {
     /// reused (MC2).
     #[serde(default = "first_number", skip_serializing_if = "is_first")]
     next_axis: u32,
-    /// The lights on the set (LT2). Last, as a TOML array of tables.
+    /// The id the next DMX device added gets. Device ids are never reused
+    /// (LT18).
+    #[serde(default = "first_number", skip_serializing_if = "is_first")]
+    next_dmx_device: u32,
+    /// The DMX devices fixtures are reached through (LT18), as a TOML array
+    /// of tables, as are the lists after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dmx_devices: Vec<DmxDevice>,
+    /// The lights on the set (LT2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lights: Vec<Light>,
     /// The axes of the MOCO rig (MC2), as a TOML array of tables.
@@ -786,6 +796,10 @@ pub struct Project {
     lights: Vec<Light>,
     /// The id the next light added gets (LT2).
     next_light: u32,
+    /// The DMX devices fixtures are reached through (LT18).
+    dmx_devices: Vec<DmxDevice>,
+    /// The id the next DMX device added gets (LT18).
+    next_dmx_device: u32,
     /// The axes of the MOCO rig (MC2).
     axes: Vec<Axis>,
     /// The id the next axis added gets (MC2).
@@ -824,6 +838,8 @@ impl Project {
             guides: Guides::default(),
             lights: Vec::new(),
             next_light: 1,
+            dmx_devices: Vec::new(),
+            next_dmx_device: 1,
             axes: Vec::new(),
             next_axis: 1,
             scenes: Vec::new(),
@@ -887,6 +903,19 @@ impl Project {
                     .max()
                     .unwrap_or(1),
             ),
+            // Past the devices fixtures are on too, some of which may be gone.
+            next_dmx_device: conf.next_dmx_device.max(
+                conf.dmx_devices
+                    .iter()
+                    .map(|device| device.id)
+                    .chain(conf.lights.iter().filter_map(|light| match &light.output {
+                        Output::Dmx(fixture) => fixture.device,
+                        Output::HomeAssistant(_) => None,
+                    }))
+                    .max()
+                    .map_or(1, |id| id.saturating_add(1)),
+            ),
+            dmx_devices: dmx::tidy_devices(conf.dmx_devices),
             lights: tidy_lights(conf.lights),
             next_axis: conf.next_axis.max(
                 conf.axes
@@ -1254,6 +1283,8 @@ impl Project {
             }),
             next_light: self.next_light,
             guides: self.guides,
+            next_dmx_device: self.next_dmx_device,
+            dmx_devices: self.dmx_devices.clone(),
             lights: self.lights.clone(),
             next_axis: self.next_axis,
             axes: self.axes.clone(),

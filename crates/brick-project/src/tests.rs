@@ -2895,7 +2895,11 @@ fn projects_of_an_older_format_are_marked_when_opened() {
     let unmarked = saved.replacen(&format!("format = {FORMAT}\n"), "", 1);
     fs::write(&conf, unmarked).unwrap();
     assert_eq!(Project::open(&root).unwrap().name(), "Film");
-    fs::write(&conf, saved.replacen("format = 1", "format = 0", 1)).unwrap();
+    fs::write(
+        &conf,
+        saved.replacen(&format!("format = {FORMAT}"), "format = 0", 1),
+    )
+    .unwrap();
     let mut project = Project::open(&root).unwrap();
     assert!(project.recovery_errors().next().is_none());
     assert_eq!(fs::read_to_string(&conf).unwrap(), saved);

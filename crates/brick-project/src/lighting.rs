@@ -592,6 +592,10 @@ impl Preset {
 /// A DMX fixture (LT3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fixture {
+    /// The DMX device it is reached through, by id (LT18), or `None`
+    /// until it is given one. The device may be gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<u32>,
     /// Numbered from 1, within [`UNIVERSES`].
     pub universe: u16,
     /// Its first channel's address, within [`ADDRESSES`].
@@ -611,6 +615,7 @@ fn default_kelvin_range() -> [u32; 2] {
 impl Default for Fixture {
     fn default() -> Self {
         Self {
+            device: None,
             universe: 1,
             address: 1,
             channels: Preset::DimmerRgb.channels(),
@@ -1104,6 +1109,7 @@ mod tests {
                         color: Some(Color::Kelvin(3_200)),
                     }),
                     output: Output::Dmx(Fixture {
+                        device: Some(3),
                         universe: 2,
                         address: 17,
                         channels: vec![

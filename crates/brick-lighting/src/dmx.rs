@@ -596,6 +596,7 @@ mod tests {
 
     fn fixture(preset: Preset) -> Fixture {
         Fixture {
+            device: Some(1),
             universe: 1,
             address: 10,
             channels: preset.channels(),
