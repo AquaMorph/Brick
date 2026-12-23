@@ -17,7 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::{help, utc};
+use crate::{folders, help, utc};
 
 /// The log of this run.
 const LOG: &str = "brick.log";
@@ -45,7 +45,7 @@ static LAST_CRASH: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// log that cannot be written goes unmentioned.
 pub fn start() {
     install_panic_hook();
-    let Some(dir) = help::log_dir() else {
+    let Some(dir) = folders::log_dir() else {
         return;
     };
     if fs::create_dir_all(&dir).is_err() {

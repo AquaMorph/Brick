@@ -3,7 +3,6 @@
 //! Brick.
 
 use std::io;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 
@@ -11,7 +10,7 @@ use eframe::egui;
 
 use crate::app::Tab;
 use crate::shortcuts::{Outcome, ShortcutsDialog};
-use crate::{about, title_card};
+use crate::{about, folders, title_card};
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -220,26 +219,10 @@ fn os_version() -> Option<String> {
     None
 }
 
-/// The operating system's standard log directory for Brick (B4).
-pub fn log_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        directories::BaseDirs::new().map(|dirs| dirs.home_dir().join("Library/Logs/Brick"))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        directories::ProjectDirs::from("", "", "Brick").map(|dirs| {
-            dirs.state_dir()
-                .unwrap_or_else(|| dirs.data_local_dir())
-                .join("logs")
-        })
-    }
-}
-
 /// Shows the log directory in the file manager, creating it if no log has
 /// been written yet (F15).
 pub fn open_log_folder() -> Result<(), String> {
-    let dir = log_dir().ok_or_else(|| t!("error-no-log-dir"))?;
+    let dir = folders::log_dir().ok_or_else(|| t!("error-no-log-dir"))?;
     std::fs::create_dir_all(&dir)
         .and_then(|()| open_external(&dir.to_string_lossy()))
         .map_err(|e| {

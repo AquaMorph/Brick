@@ -28,7 +28,8 @@ brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }
 brick-script = { path = "../brick-script" }
-directories = "6.0.0"
+# The standard folders settings, logs, and projects go in (P11, B4, P3).
+dirs = "7.0.0"
 eframe = { version = "0.38", default-features = false, features = [
     "accesskit",
     "clipboard",
