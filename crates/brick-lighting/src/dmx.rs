@@ -3,16 +3,14 @@
 //! Pro on a serial port, from a thread of its own so the UI never waits for
 //! it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
-
-use brick_project::{Channel, Color, Fixture, Look};
+use brick_project::{Channel, Color, DmxConnection, Fixture, Look};
 
 /// The channels of a universe.
 pub const UNIVERSE_SIZE: usize = 512;
@@ -37,51 +35,13 @@ const REFRESH: Duration = Duration::from_secs(1);
 /// it again.
 const REOPEN: Duration = Duration::from_secs(2);
 
-/// How the program sends DMX, picked in Settings (F31).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Protocol {
-    /// DMX fixtures are not sent anything.
-    #[default]
-    Off,
-    ArtNet,
-    Sacn,
-    /// An ENTTEC DMX USB Pro, or an interface that speaks its protocol.
-    UsbPro,
-}
-
-impl Protocol {
-    pub const ALL: [Protocol; 4] = [
-        Protocol::Off,
-        Protocol::ArtNet,
-        Protocol::Sacn,
-        Protocol::UsbPro,
-    ];
-
-    pub fn label(self) -> String {
-        match self {
-            Protocol::Off => t!("app-settings-off"),
-            Protocol::ArtNet => t!("dmx-art-net"),
-            Protocol::Sacn => t!("dmx-sacn"),
-            Protocol::UsbPro => t!("dmx-usb-pro"),
-        }
+/// The name of the protocol of `connection` (LT18).
+pub fn protocol_label(connection: &DmxConnection) -> String {
+    match connection {
+        DmxConnection::ArtNet { .. } => t!("dmx-art-net"),
+        DmxConnection::Sacn { .. } => t!("dmx-sacn"),
+        DmxConnection::UsbPro { .. } => t!("dmx-usb-pro"),
     }
-}
-
-/// The DMX output picked in Settings (F31).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DmxSettings {
-    #[serde(default)]
-    pub protocol: Protocol,
-    /// Where Art-Net is sent: a node's address, or empty to broadcast.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub art_net_address: String,
-    /// Where sACN is sent: a receiver's address, or empty for multicast.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub sacn_address: String,
-    /// The serial port of the USB interface.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub port: String,
 }
 
 /// A serial port an interface may be on: its path, and a name for it
@@ -90,10 +50,12 @@ pub struct DmxSettings {
 pub struct SerialPort {
     pub path: String,
     pub label: String,
+    /// A USB port's serial number, if it says.
+    pub serial: Option<String>,
 }
 
 /// The serial ports found, USB ones first, as the USB interface's port is
-/// picked from them (F31).
+/// picked from them (LT18).
 pub fn serial_ports() -> Vec<SerialPort> {
     // Without libudev, ports are read from sysfs, which a sandbox may hide.
     if cfg!(target_os = "linux") && !std::path::Path::new("/sys/class/tty").is_dir() {
@@ -103,7 +65,7 @@ pub fn serial_ports() -> Vec<SerialPort> {
         .unwrap_or_default()
         .into_iter()
         .map(|port| {
-            let (usb, label) = match &port.port_type {
+            let (usb, label, serial) = match &port.port_type {
                 serialport::SerialPortType::UsbPort(usb) => {
                     let product = [usb.manufacturer.as_deref(), usb.product.as_deref()]
                         .into_iter()
@@ -115,15 +77,16 @@ pub fn serial_ports() -> Vec<SerialPort> {
                     } else {
                         format!("{}  ({product})", port.port_name)
                     };
-                    (true, label)
+                    (true, label, usb.serial_number.clone())
                 }
-                _ => (false, port.port_name.clone()),
+                _ => (false, port.port_name.clone(), None),
             };
             (
                 usb,
                 SerialPort {
                     path: port.port_name,
                     label,
+                    serial,
                 },
             )
         })
@@ -277,12 +240,18 @@ pub fn usb_pro(data: &Universe) -> Vec<u8> {
 struct Shared {
     /// The universes to send, by number from 1.
     universes: BTreeMap<u16, Box<Universe>>,
+    /// The universes no longer sent, to be sent dark once so no light is
+    /// left lit, then never again: another device may send them now.
+    leaving: BTreeSet<u16>,
     /// Counts the changes asked for.
     changed: u64,
     /// The change last sent, or tried and failed.
     sent: u64,
     stop: bool,
 }
+
+/// The thread of a sender told to stop, which more than one may wait for.
+pub type Ending = Arc<thread::JoinHandle<()>>;
 
 /// Sends universes in the background, again whenever they change and every
 /// second meanwhile (LT3).
@@ -293,21 +262,22 @@ pub struct DmxSender {
 }
 
 impl DmxSender {
-    /// Starts sending as `settings` picks, or `None` while DMX is off.
-    pub fn start(settings: &DmxSettings) -> Option<Self> {
-        let transport = match settings.protocol {
-            Protocol::Off => return None,
-            Protocol::ArtNet => Transport::ArtNet {
-                address: settings.art_net_address.trim().to_owned(),
+    /// Starts sending over `connection`, or `None` when no thread can be
+    /// started for it. A USB interface is opened once the threads `ending`
+    /// have ended, as one may still have its port; the UI does not wait.
+    pub fn start(connection: &DmxConnection, ending: &[Ending]) -> Option<Self> {
+        let transport = match connection {
+            DmxConnection::ArtNet { address } => Transport::ArtNet {
+                address: address.trim().to_owned(),
                 socket: None,
             },
-            Protocol::Sacn => Transport::Sacn {
-                address: settings.sacn_address.trim().to_owned(),
+            DmxConnection::Sacn { address } => Transport::Sacn {
+                address: address.trim().to_owned(),
                 socket: None,
                 cid: source_id(),
             },
-            Protocol::UsbPro => Transport::UsbPro {
-                path: settings.port.trim().to_owned(),
+            DmxConnection::UsbPro { .. } => Transport::UsbPro {
+                connection: connection.clone(),
                 port: None,
                 retry: None,
             },
@@ -315,9 +285,19 @@ impl DmxSender {
         let shared = Arc::new((Mutex::new(Shared::default()), Condvar::new()));
         let (report, errors) = mpsc::channel();
         let worker = Arc::clone(&shared);
+        let ending = match connection {
+            DmxConnection::UsbPro { .. } => ending.to_vec(),
+            _ => Vec::new(),
+        };
         let thread = thread::Builder::new()
             .name("dmx".into())
-            .spawn(move || run(&worker, transport, &report))
+            .spawn(move || {
+                // Not joined, as several senders may wait for the same ones.
+                while !stopped(&worker) && ending.iter().any(|thread| !thread.is_finished()) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                run(&worker, transport, &report);
+            })
             .ok()?;
         Some(Self {
             shared,
@@ -326,13 +306,18 @@ impl DmxSender {
         })
     }
 
-    /// Sends `universes` from now on.
+    /// Sends `universes` from now on, and those sent before that are not
+    /// among them dark, once.
     pub fn send(&self, universes: &BTreeMap<u16, Box<Universe>>) {
         let (lock, wake) = &*self.shared;
         let mut shared = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        shared.universes = universes.clone();
+        let before = std::mem::replace(&mut shared.universes, universes.clone());
+        shared.leaving.extend(before.into_keys());
+        shared
+            .leaving
+            .retain(|number| !universes.contains_key(number));
         shared.changed += 1;
         wake.notify_one();
     }
@@ -352,20 +337,27 @@ impl DmxSender {
     pub fn errors(&self) -> Vec<String> {
         self.errors.try_iter().collect()
     }
+
+    /// Tells the thread to stop, without waiting for it.
+    fn stop(&self) {
+        let (lock, wake) = &*self.shared;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stop = true;
+        wake.notify_one();
+    }
+
+    /// Stops sending, returning the thread, which has let go of its serial
+    /// port once it ends.
+    pub fn retire(mut self) -> Option<Ending> {
+        self.stop();
+        self.thread.take().map(Arc::new)
+    }
 }
 
 impl Drop for DmxSender {
     fn drop(&mut self) {
-        {
-            let (lock, wake) = &*self.shared;
-            lock.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .stop = true;
-            wake.notify_one();
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        self.stop();
     }
 }
 
@@ -381,7 +373,7 @@ enum Transport {
         cid: [u8; 16],
     },
     UsbPro {
-        path: String,
+        connection: DmxConnection,
         port: Option<Box<dyn serialport::SerialPort>>,
         /// When a port that could not be opened is tried again.
         retry: Option<Instant>,
@@ -442,37 +434,37 @@ impl Transport {
                 }
                 Ok(())
             }
-            Transport::UsbPro { path, port, retry } => {
+            Transport::UsbPro {
+                connection,
+                port,
+                retry,
+            } => {
                 let open = match port {
                     Some(open) => open,
                     None => {
                         if retry.is_some_and(|at| Instant::now() < at) {
                             return Err(String::new());
                         }
-                        if path.is_empty() {
-                            *retry = Some(Instant::now() + REOPEN);
-                            return Err(t!("error-dmx-no-port"));
-                        }
-                        match serialport::new(path.as_str(), 115_200)
+                        *retry = Some(Instant::now() + REOPEN);
+                        let path = find_port(connection)?;
+                        let opened = serialport::new(path.as_str(), 115_200)
                             .timeout(Duration::from_millis(500))
                             .open()
-                        {
-                            Ok(opened) => port.insert(opened),
-                            Err(e) => {
-                                *retry = Some(Instant::now() + REOPEN);
-                                return Err(t!(
+                            .map_err(|e| {
+                                t!(
                                     "error-dmx-open-port",
                                     port = path.as_str(),
                                     error = e.to_string()
-                                ));
-                            }
-                        }
+                                )
+                            })?;
+                        port.insert(opened)
                     }
                 };
                 // The interface has one DMX port, universe 1's.
                 let data = universes.get(&1).map_or([0; UNIVERSE_SIZE], |data| **data);
                 let written = open.write_all(&usb_pro(&data)).and_then(|()| open.flush());
                 if let Err(e) = written {
+                    let path = open.name().unwrap_or_default();
                     *port = None;
                     *retry = Some(Instant::now() + REOPEN);
                     return Err(t!(
@@ -485,6 +477,26 @@ impl Transport {
             }
         }
     }
+}
+
+/// The path of the serial port the USB interface of `connection` is on, its
+/// serial number telling it from another on the port it was picked on
+/// (LT18).
+fn find_port(connection: &DmxConnection) -> Result<String, String> {
+    let DmxConnection::UsbPro { port, serial } = connection else {
+        return Err(t!("error-dmx-no-port"));
+    };
+    if serial.is_empty() {
+        return match port.as_str() {
+            "" => Err(t!("error-dmx-no-port")),
+            path => Ok(path.to_owned()),
+        };
+    }
+    serial_ports()
+        .into_iter()
+        .find(|found| connection.is_on(&found.path, found.serial.as_deref()))
+        .map(|found| found.path)
+        .ok_or_else(|| t!("error-dmx-unplugged", serial = serial.as_str()))
 }
 
 /// A socket that broadcasts Art-Net, or sends it to the node at `address`.
@@ -514,7 +526,7 @@ fn open_sacn(address: &str) -> Result<(UdpSocket, Option<IpAddr>), String> {
     Ok((socket, target))
 }
 
-/// The address a name or IP address typed in Settings stands for.
+/// The address a name or IP address typed for a device stands for.
 fn resolve(address: &str, port: u16) -> Result<SocketAddr, String> {
     (address, port)
         .to_socket_addrs()
@@ -535,6 +547,15 @@ fn source_id() -> [u8; 16] {
     id
 }
 
+/// Whether the sender was told to stop.
+fn stopped(shared: &(Mutex<Shared>, Condvar)) -> bool {
+    shared
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .stop
+}
+
 /// Sends the universes whenever they change, and every [`REFRESH`]
 /// meanwhile, no faster than [`MIN_INTERVAL`], until told to stop.
 fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mpsc::Sender<String>) {
@@ -553,10 +574,11 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
                 }
                 let since = last.map_or(REFRESH, |at| at.elapsed());
                 let changed = state.changed > state.sent;
-                if !state.universes.is_empty() && (changed || since >= REFRESH) {
+                let idle = state.universes.is_empty() && state.leaving.is_empty();
+                if !idle && (changed || since >= REFRESH) {
                     break;
                 }
-                let wait = if state.universes.is_empty() {
+                let wait = if idle {
                     REFRESH
                 } else {
                     REFRESH.saturating_sub(since)
@@ -566,7 +588,11 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .0;
             }
-            (state.universes.clone(), state.changed)
+            let mut universes = state.universes.clone();
+            for number in std::mem::take(&mut state.leaving) {
+                universes.insert(number, Box::new([0; UNIVERSE_SIZE]));
+            }
+            (universes, state.changed)
         };
         if let Some(at) = last {
             thread::sleep(MIN_INTERVAL.saturating_sub(at.elapsed()));
@@ -768,12 +794,93 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_serial_port_is_reported_and_does_not_hold_up() {
-        let sender = DmxSender::start(&DmxSettings {
-            protocol: Protocol::UsbPro,
+    fn a_usb_interface_unplugged_is_never_taken_for_the_one_on_its_port() {
+        let unplugged = DmxConnection::UsbPro {
+            port: "/dev/ttyUSB0".into(),
+            serial: "no such interface".into(),
+        };
+        assert_eq!(
+            find_port(&unplugged),
+            Err(t!("error-dmx-unplugged", serial = "no such interface"))
+        );
+    }
+
+    /// LT18: a universe its fixtures left goes dark, then is left to any
+    /// other device that sends it.
+    #[test]
+    fn a_universe_left_is_sent_dark_once() {
+        let node = UdpSocket::bind("127.0.0.1:0").unwrap();
+        node.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let transport = Transport::ArtNet {
+            address: String::new(),
+            socket: Some((
+                UdpSocket::bind("127.0.0.1:0").unwrap(),
+                node.local_addr().unwrap(),
+            )),
+        };
+        let shared = Arc::new((Mutex::new(Shared::default()), Condvar::new()));
+        let (report, errors) = mpsc::channel();
+        let worker = Arc::clone(&shared);
+        let sender = DmxSender {
+            shared,
+            errors,
+            thread: Some(thread::spawn(move || run(&worker, transport, &report))),
+        };
+        // The universe, from Art-Net's 0, and the first channel of a packet.
+        let next = || {
+            let mut packet = [0; 1024];
+            node.recv(&mut packet).unwrap();
+            (packet[14], packet[18])
+        };
+        let lit = || Box::new([9; UNIVERSE_SIZE]);
+        sender.send(&BTreeMap::from([(1, lit())]));
+        assert_eq!(next(), (0, 9));
+        sender.send(&BTreeMap::from([(2, lit())]));
+        assert_eq!([next(), next()], [(0, 0), (1, 9)]);
+        // Only the other is refreshed.
+        assert_eq!([next(), next()], [(1, 9), (1, 9)]);
+        // With none left, the last goes dark too.
+        sender.send(&BTreeMap::new());
+        while next() != (1, 0) {}
+        node.set_read_timeout(Some(REFRESH * 2)).unwrap();
+        assert!(node.recv(&mut [0; 1024]).is_err(), "it was sent again");
+        let thread = sender.retire().unwrap();
+        let started = Instant::now();
+        while !thread.is_finished() {
+            assert!(started.elapsed() < Duration::from_secs(5), "never ends");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// LT18: a USB interface replaced over and over, even before it first
+    /// waits for the one before it, never waits forever.
+    #[test]
+    fn usb_senders_replaced_at_once_all_end() {
+        let connection = DmxConnection::UsbPro {
             port: "/nonexistent/brick-dmx".into(),
-            ..DmxSettings::default()
-        })
+            serial: String::new(),
+        };
+        let mut ending = Vec::new();
+        for _ in 0..20 {
+            let sender = DmxSender::start(&connection, &ending).unwrap();
+            ending.extend(sender.retire());
+        }
+        let started = Instant::now();
+        while ending.iter().any(|thread| !thread.is_finished()) {
+            assert!(started.elapsed() < Duration::from_secs(5), "stuck");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_missing_serial_port_is_reported_and_does_not_hold_up() {
+        let sender = DmxSender::start(
+            &DmxConnection::UsbPro {
+                port: "/nonexistent/brick-dmx".into(),
+                serial: String::new(),
+            },
+            &[],
+        )
         .unwrap();
         let mut universes = BTreeMap::new();
         universes.insert(1, Box::new([0; UNIVERSE_SIZE]));

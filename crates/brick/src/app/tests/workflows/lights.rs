@@ -60,7 +60,6 @@ fn fade(t: &mut TestApp) -> Sent {
                 url,
                 token: "token".into(),
             },
-            ..Default::default()
         })
         .unwrap();
     let shot = t.take.shot_id();

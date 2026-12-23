@@ -515,6 +515,7 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
         lane_height: f32::from(*LANE_HEIGHTS.start()),
         ..Default::default()
     };
+    let (_dir, project) = project_with_lights(1);
     let mut keys = ShotLighting::default();
     keys.set_key(1, key(1, 80.0));
     let pass = |tab: &mut LightingTab, events| {
@@ -525,7 +526,7 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
             },
             |ui| {
                 let ruler = Rect::from_min_size(ui.clip_rect().min, Vec2::new(600.0, RULER_HEIGHT));
-                tab.headers(ui, &[light(1)], &keys, ruler.bottom() + LANE_GAP, ruler);
+                tab.headers(ui, &project, &keys, ruler.bottom() + LANE_GAP, ruler);
             },
         );
         output.textures_delta.clear();
@@ -798,4 +799,54 @@ fn the_timeline_editor_applies_a_preset_to_mixed_keys_in_one_edit() {
     assert!(named(&ctx, &output, &t!("curve-graph")).disabled);
     assert!(named(&ctx, &output, &t!("lighting-fade-smooth")).disabled);
     assert!(!named(&ctx, &output, &t!("curve-collapse")).disabled);
+}
+
+/// LT18: the DMX devices open over the dialog of a new fixture, which waits
+/// for a device and then starts on the first.
+#[test]
+fn a_fixture_added_with_no_device_is_put_on_the_first_one_made() {
+    let (_dir, mut project) = project_with_lights(0);
+    let ctx = egui::Context::default();
+    let mut tab = LightingTab {
+        dialog: Some(LightDialog::add(HomeAssistantSettings::default())),
+        devices: Some(DevicesDialog::new(&[])),
+        ..LightingTab::default()
+    };
+    let enter = || egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let draw = |tab: &mut LightingTab, project: &Project, input| {
+        let mut changes = Vec::new();
+        ctx.run_ui(input, |ui| {
+            tab.show_dialogs(ui.ctx(), project, &mut changes);
+        })
+        .textures_delta
+        .clear();
+        changes
+    };
+    // Enter is the dialog's on top only.
+    let changes = draw(&mut tab, &project, enter());
+    assert!(matches!(&changes[..], [Change::SetDevices(devices)] if devices.is_empty()));
+    assert!(tab.devices.is_none() && tab.dialog.is_some());
+
+    project
+        .set_dmx_devices(vec![DmxDevice {
+            name: "Grid".into(),
+            ..DmxDevice::default()
+        }])
+        .unwrap();
+    draw(&mut tab, &project, egui::RawInput::default());
+    // Without a name the light is not saved yet, but it has its device.
+    assert!(draw(&mut tab, &project, enter()).is_empty());
+    let light = tab.dialog.as_ref().unwrap().light();
+    assert!(matches!(&light.output, Output::Dmx(f) if f.device == Some(1)));
+    assert!(output_summary(&light, project.dmx_devices()).contains("Grid"));
+    assert_eq!(output_short(&light, &[]), t!("lighting-no-device"));
 }

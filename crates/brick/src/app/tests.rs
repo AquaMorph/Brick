@@ -487,7 +487,6 @@ fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
                 url,
                 token: "token".into(),
             },
-            ..lighting::LightingSettings::default()
         })
         .unwrap();
     let ctx = egui::Context::default();

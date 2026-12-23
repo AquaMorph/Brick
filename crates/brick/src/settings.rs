@@ -264,8 +264,8 @@ struct SettingsFile {
     /// program's own is used (AT27, F29). A TOML table.
     #[serde(default, skip_serializing_if = "Titles::is_empty")]
     xsheet_titles: Titles,
-    /// The Home Assistant server and the DMX output the lights are set
-    /// through (F31). A TOML table.
+    /// The Home Assistant server lights are set through (F31). A TOML
+    /// table.
     #[serde(default)]
     lighting: LightingSettings,
     /// Whether the sound effects are heard and the sound each plays (C17,
@@ -815,7 +815,7 @@ impl Settings {
         self.save()
     }
 
-    /// The Home Assistant server and the DMX output (F31).
+    /// The Home Assistant server (F31).
     pub fn lighting(&self) -> &LightingSettings {
         &self.file.lighting
     }
@@ -1495,14 +1495,11 @@ mod tests {
         let mut lighting = LightingSettings::default();
         lighting.home_assistant.url = "http://homeassistant.local:8123".into();
         lighting.home_assistant.token = "token".into();
-        lighting.dmx.protocol = lighting::dmx::Protocol::Sacn;
-        lighting.dmx.sacn_address = "10.0.0.9".into();
         settings.set_lighting(lighting.clone()).unwrap();
         // Saved with the other settings, after the tables before it.
         settings.set_theme(ThemeChoice::Black).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("[lighting.dmx]"), "{text}");
-        assert!(text.contains("protocol = \"sacn\""), "{text}");
+        assert!(text.contains("[lighting.home_assistant]"), "{text}");
         let (reloaded, error) = Settings::load_from(Some(path.clone()));
         assert!(error.is_none());
         assert_eq!(reloaded.lighting_tab(), tab);

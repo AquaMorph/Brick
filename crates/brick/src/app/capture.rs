@@ -219,9 +219,6 @@ impl BrickApp {
         let Some(project) = &self.project else {
             return;
         };
-        if project.lights().is_empty() {
-            return;
-        }
         let capturing = capturing_frame(project, self.held_capture, self.pending.capture);
         let looks = match self.tab {
             _ if let Some((shot, frame)) = capturing => {

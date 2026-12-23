@@ -116,7 +116,7 @@ impl LightingTab {
                 Vec2::new(width, RULER_HEIGHT),
             );
             self.ruler(ui, ruler, fps, reach, left, hovered);
-            self.headers(ui, lights, lighting, lanes_top, ruler);
+            self.headers(ui, project, lighting, lanes_top, ruler);
         });
         self.timeline.scrolled(&output);
     }
@@ -652,7 +652,7 @@ impl LightingTab {
     pub(super) fn headers(
         &mut self,
         ui: &mut egui::Ui,
-        lights: &[Light],
+        project: &Project,
         lighting: &ShotLighting,
         lanes_top: f32,
         ruler: Rect,
@@ -660,7 +660,8 @@ impl LightingTab {
         let left = ui.clip_rect().left();
         let frame = self.playhead_frame();
         let mut top = lanes_top;
-        for light in lights {
+        let devices = project.dmx_devices();
+        for light in project.lights() {
             let row = Rect::from_min_size(
                 Pos2::new(left, top),
                 Vec2::new(HEADER_WIDTH, self.lane_height),
@@ -719,7 +720,7 @@ impl LightingTab {
                 t!("lighting-preview-off")
             } else {
                 look.as_ref()
-                    .map_or_else(|| output_short(light), look_summary)
+                    .map_or_else(|| output_short(light, devices), look_summary)
             };
             let lock = lane_timeline::header_button(row, 2);
             let label = |text, size, color, width| {
@@ -752,7 +753,7 @@ impl LightingTab {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
                     "{}\n{}",
-                    output_summary(light),
+                    output_summary(light, devices),
                     t!("lighting-header-hint")
                 ));
             let mut controls = ui.new_child(

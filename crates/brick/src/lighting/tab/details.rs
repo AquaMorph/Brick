@@ -57,7 +57,7 @@ impl LightingTab {
                 ui.label(dim(t!("lighting-locked")));
                 ui.disable();
             }
-            self.light_details(ui, &light, lighting, server, changes);
+            self.light_details(ui, project, &light, lighting, server, changes);
             ui.add_space(18.0);
             if self.picked.len() > 1 {
                 self.keys_details(ui, project, lighting, changes);
@@ -118,6 +118,7 @@ impl LightingTab {
     pub(super) fn light_details(
         &mut self,
         ui: &mut egui::Ui,
+        project: &Project,
         light: &Light,
         lighting: &ShotLighting,
         server: &HomeAssistantSettings,
@@ -139,14 +140,14 @@ impl LightingTab {
                     ui.add(
                         egui::Label::new(RichText::new(&light.name).strong().size(19.0)).truncate(),
                     );
-                    let (protocol, place) = output_parts(light);
+                    let (protocol, place) = output_parts(light, project.dmx_devices());
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         badge(ui, &protocol);
                         ui.add(egui::Label::new(dim(place).size(12.0)).truncate());
                     })
                     .response
-                    .on_hover_text(output_summary(light));
+                    .on_hover_text(output_summary(light, project.dmx_devices()));
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
@@ -442,15 +443,33 @@ impl LightingTab {
         }
     }
 }
+/// The device a fixture is on, or `None` when it has none.
+fn device_of<'a>(fixture: &Fixture, devices: &'a [DmxDevice]) -> Option<&'a DmxDevice> {
+    devices.iter().find(|d| Some(d.id) == fixture.device)
+}
+
+/// The name of a fixture's device, or that it has none, and its universe
+/// there.
+fn device_place(fixture: &Fixture, devices: &[DmxDevice]) -> (String, u16) {
+    match device_of(fixture, devices) {
+        Some(device) => (device.name.clone(), device.connection.universe(fixture)),
+        None => (t!("lighting-no-device"), fixture.universe),
+    }
+}
+
 /// How a light is reached, in full (LT3, LT4).
-pub fn output_summary(light: &Light) -> String {
+pub fn output_summary(light: &Light, devices: &[DmxDevice]) -> String {
     match &light.output {
-        Output::Dmx(fixture) => t!(
-            "lighting-dmx-summary",
-            universe = fixture.universe,
-            first = fixture.address,
-            last = fixture.last_address()
-        ),
+        Output::Dmx(fixture) => {
+            let (device, universe) = device_place(fixture, devices);
+            t!(
+                "lighting-dmx-summary",
+                device = device,
+                universe = universe,
+                first = fixture.address,
+                last = fixture.last_address()
+            )
+        }
         Output::HomeAssistant(entity) => {
             t!("lighting-ha-summary", entity = entity.entity.as_str())
         }
@@ -459,27 +478,32 @@ pub fn output_summary(light: &Light) -> String {
 
 /// How a light is reached, as a badge naming the protocol and where on it
 /// the light is.
-pub(super) fn output_parts(light: &Light) -> (String, String) {
+pub(super) fn output_parts(light: &Light, devices: &[DmxDevice]) -> (String, String) {
     match &light.output {
-        Output::Dmx(fixture) => (
-            t!("dmx"),
-            t!(
-                "lighting-dmx-place",
-                universe = fixture.universe,
-                first = fixture.address,
-                last = fixture.last_address()
-            ),
-        ),
+        Output::Dmx(fixture) => {
+            let (device, universe) = device_place(fixture, devices);
+            (
+                t!("dmx"),
+                t!(
+                    "lighting-dmx-place",
+                    device = device,
+                    universe = universe,
+                    first = fixture.address,
+                    last = fixture.last_address()
+                ),
+            )
+        }
         Output::HomeAssistant(entity) => (t!("lighting-ha-badge"), entity.entity.clone()),
     }
 }
 
 /// How a light is reached, short enough for its lane's header.
-pub(super) fn output_short(light: &Light) -> String {
+pub(super) fn output_short(light: &Light, devices: &[DmxDevice]) -> String {
     match &light.output {
+        Output::Dmx(fixture) if device_of(fixture, devices).is_none() => t!("lighting-no-device"),
         Output::Dmx(fixture) => t!(
             "lighting-dmx-short",
-            universe = fixture.universe,
+            universe = device_place(fixture, devices).1,
             first = fixture.address,
             last = fixture.last_address()
         ),

@@ -151,7 +151,7 @@ Park the rig at Home before shutting down. If the rig is elsewhere on restart, a
 
 ## Using It With Brick
 
-Plug the board into a USB port. Brick finds every board running Brick MOCO on its USB serial ports by itself, while a project has motors or the MOCO tab shows, so there is no port to pick. It passes over the DMX interface's port picked in Settings.
+Plug the board into a USB port. Brick finds every board running Brick MOCO on its USB serial ports by itself, while a project has motors or the MOCO tab shows, so there is no port to pick. It passes over the ports of the project's DMX devices.
 
 Each board is known by its name, so a rig of several boards, or one moved to another computer or USB port, is found again. Open **Controllers** in the MOCO tab's toolbar, pick the board, type a name such as `slider`, and click **Name It**, which saves it on the board. Give every board its own name. The same dialog changes the board's settings, such as each motor's top speed, acceleration, pins, and soft limits: **Apply** sends those changed, and **Save to Board** sends them and saves every setting so the board starts with them. **Export…** keeps them in a file and **Import…** loads one, to set up a replacement board as the old one was.
 
