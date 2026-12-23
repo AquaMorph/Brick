@@ -81,18 +81,12 @@ fn hold<H: Hold>(reason: &str, wanted: &mpsc::Receiver<bool>, failed: &mpsc::Sen
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod sys {
     pub struct Inhibitor {
-        _held: keepawake::KeepAwake,
+        _held: brick_awake::Inhibitor,
     }
 
     impl super::Hold for Inhibitor {
         fn acquire(reason: &str) -> Result<Self, String> {
-            keepawake::Builder::default()
-                .display(true)
-                .idle(true)
-                .reason(reason)
-                .create()
-                .map(|held| Inhibitor { _held: held })
-                .map_err(|e| e.to_string())
+            brick_awake::Inhibitor::new(reason).map(|held| Inhibitor { _held: held })
         }
     }
 }
