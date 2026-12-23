@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use crate::{Controller, Link};
+use crate::{Controller, Link, SerialPort};
 
 /// How often the ports are listed again, so a controller plugged in while
 /// the program runs is found.
@@ -38,10 +38,10 @@ impl Controllers {
     }
 
     /// Lists the USB serial ports every few seconds, when `looking`, and
-    /// asks each new one but `skip` whether a controller is on it, letting
+    /// asks each new one `skip` does not pass over whether a controller is on it, letting
     /// go of the ports unplugged and of those where none answered. When
     /// not looking, every controller is let go.
-    pub fn scan(&mut self, looking: bool, skip: Option<&str>) {
+    pub fn scan(&mut self, looking: bool, skip: impl Fn(&SerialPort) -> bool) {
         if !looking {
             self.found.clear();
             self.passed.clear();
@@ -65,7 +65,7 @@ impl Controllers {
         self.listed = Some(Instant::now());
         let ports: BTreeSet<String> = crate::serial_ports_with_usb()
             .into_iter()
-            .filter(|(usb, port)| *usb && Some(port.path.as_str()) != skip)
+            .filter(|(usb, port)| *usb && !skip(port))
             .map(|(_, port)| port.path)
             .collect();
         self.found.retain(|port, _| ports.contains(port));
@@ -165,18 +165,18 @@ mod tests {
             .is_some_and(Controller::connected)
         {
             assert!(started.elapsed() < Duration::from_secs(10), "not found");
-            controllers.scan(true, None);
+            controllers.scan(true, |_| false);
             std::thread::sleep(Duration::from_millis(50));
         }
         let mut skipping = Controllers::default();
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(1) {
-            skipping.scan(true, Some(&port));
+            skipping.scan(true, |p| p.path == port);
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(skipping.on_port(&port).is_none());
         // Not looking lets every port go.
-        controllers.scan(false, None);
+        controllers.scan(false, |_| false);
         assert!(controllers.all().next().is_none());
         // The port is free again soon after, for the tests that follow.
         let started = Instant::now();

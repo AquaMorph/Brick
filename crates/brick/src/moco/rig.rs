@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use crate::camera::{Cameras, Setting};
-use brick_moco::{Controller, Controllers, Link, MoveState, Snapshot};
+use brick_moco::{Controller, Controllers, Link, MoveState, SerialPort, Snapshot};
 use brick_project::{Axis, AxisKind, Motor, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
@@ -129,13 +129,13 @@ pub struct Rig {
 
 impl Rig {
     /// Looks through the USB serial ports for controllers while `looking`,
-    /// passing over `skip`, the DMX interface's port; when not looking,
+    /// passing over those of `skip`, the DMX devices' ports; when not looking,
     /// every controller is let go (MC9).
     ///
     /// Tests and the program's own screenshots never open the ports of the
     /// computer they run on: what is plugged in there may move, and opening
     /// a port can start its board again.
-    pub fn scan(&mut self, looking: bool, skip: Option<&str>) {
+    pub fn scan(&mut self, looking: bool, skip: impl Fn(&SerialPort) -> bool) {
         if !cfg!(any(test, feature = "screenshots")) {
             self.controllers.scan(looking, skip);
         }
