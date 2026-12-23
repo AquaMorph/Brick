@@ -384,7 +384,7 @@ jobs:
                 | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
                 | crates/brick/src/self_test.rs | crates/brick-audio/* \
                 | crates/brick/src/sound_effects.rs | crates/brick-camera-backends/* \
-                | crates/brick-edsdk/* | crates/brick-avfoundation/* \
+                | crates/brick-edsdk/* | crates/brick-avfoundation/* | crates/brick-awake/* \
                 | crates/brick-folder-icon/* | crates/brick-mediafoundation/* \
                 | crates/brick-v4l2/*)
                 echo "packaging: $file"
@@ -415,7 +415,7 @@ jobs:
               Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | .cargo/* | .config/* \
                 | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
                 | crates/brick/build.rs | crates/brick/macos/* | crates/brick-audio/* \
-                | crates/brick-avfoundation/* | crates/brick-camera-backends/* \
+                | crates/brick-avfoundation/* | crates/brick-awake/* | crates/brick-camera-backends/* \
                 | crates/brick-edsdk/* | crates/brick-folder-icon/* | crates/brick-moco/* \
                 | firmware/brick-moco/* | crates/brick/src/awake.rs | crates/brick/src/file_menu.rs \
                 | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \

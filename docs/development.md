@@ -75,7 +75,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-background`: worker pools, and captures having the cores first (R15).
 - `brick-i18n`: the text shown to the user, and the `t!` macro that looks it up.
 - `brick-image`, `brick-script`, and `brick-simulated`: capture pictures, script importers, and the simulated camera's pictures.
-- `brick-edsdk`, `brick-avfoundation`, `brick-mediafoundation`, `brick-v4l2`, and `brick-folder-icon`: safe wrappers around system and vendor APIs.
+- `brick-edsdk`, `brick-avfoundation`, `brick-mediafoundation`, `brick-v4l2`, `brick-awake`, and `brick-folder-icon`: safe wrappers around system and vendor APIs.
 
 A change to a tab recompiles only `brick`, and each crate's tests build without the window.
 

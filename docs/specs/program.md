@@ -6,7 +6,7 @@
 
 - **R3** — Program must never delete captured images without explicit input from the user.
 
-- **R4** — Program must be written in safe Rust. The only exception is foreign function interface code needed to talk to camera SDKs and platform camera APIs, and to the file manager for the icon of project folders (P17). That code must live in its own crate, expose a safe API, and document the invariants each `unsafe` block relies on.
+- **R4** — Program must be written in safe Rust. The only exception is foreign function interface code needed to talk to camera SDKs and platform camera APIs, to the file manager for the icon of project folders (P17), and to the operating system to keep the computer awake (F25). That code must live in its own crate, expose a safe API, and document the invariants each `unsafe` block relies on.
 
 - **R5** — The program is open source with the MIT license. The license covers the code, not the Brick name or its branding (`docs/branding.md`), which are trademarks (`TRADEMARKS.md`).
 
