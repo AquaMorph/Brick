@@ -12,15 +12,24 @@ The lights belong to the project, the same in every shot. How each light looks o
 
 ## Adding lights
 
-**Add Light…** adds a light, which is either a **DMX fixture** or a light in **Home Assistant**. First set up the DMX output or the Home Assistant server on the Lighting page of [Settings](../settings/#lighting).
+**Add Light…** adds a light, which is either a **DMX fixture** or a light in **Home Assistant**. First add your [DMX devices](#dmx-devices), or set up the Home Assistant server on the Lighting page of [Settings](../settings/#lighting).
 
 The dialog asks for the light's name, how it's reached, and how it looks in a shot that has no keys for it: at an intensity and color of your choosing, or left alone, so Brick sends it nothing in that shot. **Edit Light** in its details changes these later, and **Remove Light** takes it off the project.
 
+### DMX devices {#dmx-devices}
+
+**DMX Devices…** in the toolbar holds what your fixtures are connected to. Add as many as the set has, and mix them freely. They're saved with the project. Each has a name and one of:
+
+- **Art-Net** or **sACN**, to an address you type, or to the whole network when you leave it blank. To add more than one of either, give each its own address.
+- **USB Pro**, an ENTTEC DMX USB Pro or compatible interface on a serial port. Brick recognizes an interface by its serial number, if it has one, so you can plug several in, in any order. Each sends one universe.
+
+If you remove a device, its lights stay in the project. Use **Edit Light** to put them on another one.
+
 ### DMX fixtures
 
-A DMX fixture has a universe, numbered from 1 as sACN numbers them, a start address from 1 to 512, and its channels in order. Each channel is the intensity, the intensity's fine byte for 16 bit dimming, red, green, blue, white, the color temperature, or a fixed value the fixture needs. Presets fill in the common layouts: Dimmer, Dimmer 16 bit, RGB, RGBW, Dimmer and RGB, Dimmer and RGBW, and Dimmer and color temperature.
+A DMX fixture has the device it's on, a universe, numbered from 1 as sACN numbers them, a start address from 1 to 512, and its channels in order. Each channel is the intensity, the intensity's fine byte for 16 bit dimming, red, green, blue, white, the color temperature, or a fixed value the fixture needs. Presets fill in the common layouts: Dimmer, Dimmer 16 bit, RGB, RGBW, Dimmer and RGB, Dimmer and RGBW, and Dimmer and color temperature.
 
-Brick sends DMX by Art-Net, sACN, or an ENTTEC DMX USB Pro or compatible interface. A universe is sent as soon as it changes, at most about 40 times a second.
+A universe is sent as soon as it changes, at most about 40 times a second.
 
 ### Home Assistant lights
 

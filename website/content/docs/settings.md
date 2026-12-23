@@ -39,12 +39,11 @@ A **Playback** volume for the project's audio on every tab, from 0 to 100%, and 
 
 ## Lighting {#lighting}
 
-The connections for the [Lighting tab](../lighting-tab/):
+The **Home Assistant** server for the [Lighting tab](../lighting-tab/): its address, such as `http://homeassistant.local:8123`, and a long-lived access token, made on your profile page in Home Assistant. **Test** checks that the server answers and counts its lights.
 
-- **Home Assistant**: the server's address, such as `http://homeassistant.local:8123`, and a long-lived access token, made on your profile page in Home Assistant. **Test** checks that the server answers and counts its lights.
-- **DMX**: Off, **Art-Net** or **sACN** to an address you type or the whole network, or **USB Pro**, an ENTTEC DMX USB Pro or compatible interface on a serial port.
+DMX devices belong to the project. Set them up with [DMX Devices](../lighting-tab/#dmx-devices) on the Lighting tab.
 
-These are the only network connections Brick ever makes. It collects no telemetry and never checks for updates.
+The Home Assistant server and your DMX devices are the only network connections Brick ever makes. It collects no telemetry and never checks for updates.
 
 ## Keyboard shortcuts {#keyboard-shortcuts}
 
