@@ -829,6 +829,75 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     });
 }
 
+/// A motor whose controller is not there says so once, with the way to the
+/// Controllers dialog in place of buttons that would do nothing, its keys can
+/// still be set, and its settings show only when asked for (MC2, MC10).
+#[test]
+fn a_motor_without_its_controller_says_what_to_do() {
+    let (_dir, mut project, _, _) = shot_project();
+    let motor = Motor {
+        controller: "slider".into(),
+        axis: 1,
+        min: -3200.0,
+        max: 3200.0,
+    };
+    let axis = project
+        .add_axis(Axis {
+            motor: Some(motor),
+            ..Axis::new(AxisKind::Motor, "Dolly".into())
+        })
+        .unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut d = Driver {
+        ctx,
+        cameras: no_camera(),
+        rig: Rig::default(),
+        tab: MocoTab {
+            axis: Some(axis),
+            ..MocoTab::default()
+        },
+        project,
+        remembered: Remembered::default(),
+        last: egui::FullOutput::default(),
+    };
+    d.pass(Vec::new());
+    // Labels have no names, so any text drawn is looked for.
+    fn holds(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Text(drawn) => drawn.galley.text() == text,
+            egui::Shape::Vec(shapes) => shapes.iter().any(|s| holds(s, text)),
+            _ => false,
+        }
+    }
+    let shows = |d: &Driver, text: &str| d.last.shapes.iter().any(|s| holds(&s.shape, text));
+    let missing = t!("moco-error-controller-missing", name = "slider");
+    assert!(shows(&d, &missing));
+    for name in [
+        t!("moco-set-home"),
+        t!("moco-go-zero"),
+        t!("moco-motor-zero"),
+        t!("moco-set-keyframe"),
+        t!("moco-stop-rig"),
+    ] {
+        assert!(
+            !shows(&d, &name),
+            "{name} does nothing without a controller"
+        );
+    }
+    assert!(shows(&d, &t!("moco-motor-position")));
+
+    let settle = t!("moco-axis-settle");
+    assert!(!shows(&d, &settle));
+    d.press(&t!("moco-axis-settings"));
+    assert!(shows(&d, &settle));
+    d.press(&t!("moco-axis-settings"));
+    assert!(!shows(&d, &settle));
+
+    d.press(&t!("moco-open-controllers"));
+    assert!(d.tab.controllers.is_some());
+}
+
 #[test]
 fn the_tab_drives_the_simulated_controller() {
     if let Some(controller) = brick_moco::simulator::controller() {

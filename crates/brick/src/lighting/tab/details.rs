@@ -551,7 +551,7 @@ pub(super) fn abilities_parts(
 pub(super) const HEADER_SWATCH: f32 = 44.0;
 
 /// A flat bordered card around a group of the details' fields.
-pub(super) fn details_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn details_card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme::background())
         .stroke(Stroke::new(1.0, theme::border()))
@@ -649,7 +649,7 @@ pub(super) fn chip(ui: &mut egui::Ui, text: &str, dot: [Color32; 2]) {
 pub(super) const CHIP_DOT: f32 = 7.0;
 
 /// A small bordered tag naming the protocol a light is reached by.
-pub(super) fn badge(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn badge(ui: &mut egui::Ui, text: &str) {
     egui::Frame::new()
         .stroke(Stroke::new(1.0, theme::border()))
         .inner_margin(egui::Margin::symmetric(4, 0))

@@ -1515,7 +1515,7 @@ moco-loop-preview = Loop Preview
 moco-loop-preview-hint = Play the recorded frames over and over at the project frame rate without moving the rig
 moco-loop-stop = Stop Loop
 moco-loop-stop-hint = Stop looping the recorded frames
-moco-recorded-range = Frames { $first }–{ $last }
+moco-recorded-range = Frames { $first }–{ $last } recorded
 moco-preview-hint = Starting at the playhead, move the rig to each frame and wait for it to settle. Record a live view image at each position, then play the move at the project frame rate.
 moco-preview-stop = Stop Preview
 moco-preview-stop-hint = Stop the preview and keep the frames recorded so far
@@ -1525,6 +1525,7 @@ moco-controllers-count = { $count ->
     [one] 1 Controller
    *[other] { $count } Controllers
 }
+moco-open-controllers = Open Controllers
 moco-controllers-hint = The Brick MOCO controllers the rig's motors are on: those found, their names, and their settings
 moco-controllers-title = Controllers
 moco-controllers-detail = Give each controller a unique name so Brick can find its motors.
@@ -1632,7 +1633,6 @@ moco-drag-tooltip = Frame { $frame } at { $value }
 moco-axis-unkeyed = Not keyed
 moco-axis-unreachable = Camera can't control this axis
 moco-motor-unreachable = Controller can't move it
-moco-axis-section = Axis
 moco-axis-settle = Settle time
 moco-axis-settle-hint = For previews and captures, wait this long after the camera accepts a focus change or the controller finishes its own settle time.
 moco-setting-backlash = Backlash
@@ -1644,35 +1644,39 @@ moco-motor-number-hint = Which motor of the controller this is, numbered as the 
 moco-motor-lane = Lane
 moco-motor-lane-to = to
 moco-motor-lane-hint = The lowest and highest positions keyed, which the lane runs between
-moco-motor-not-connected = { $why } Keys can still be set, and are followed once it is connected.
 moco-motor-controller = Controller
 moco-motor-controller-hint = The controller this motor is on, by its name
 moco-motor-controller-none = None
+moco-motor-no-controller-picked = No controller picked
+moco-motor-keys-wait = You can set keys now. The motor follows them once its controller can move it.
 moco-motor-not-ready-detail = The controller has no driver on motor { $number }, so it can't move it.
-moco-motor-at = { $steps ->
-    [one] Motor { $number } is at { $at } step.
-   *[other] Motor { $number } is at { $at } steps.
-}
-moco-motor-at-unit = { $steps ->
-    [one] Motor { $number } is at { $at } step, { $value } { $unit }.
-   *[other] Motor { $number } is at { $at } steps, { $value } { $unit }.
-}
 moco-motor-position = Position
+moco-motor-now = Motor is at
+moco-motor-now-at = Motor is at { $steps }
 moco-motor-field-hint = Where the motor is, measured from where it was called 0. Drag or type to change
 moco-set-keyframe = Set Keyframe
+moco-set-keyframe-hint = Set a key at the playhead where the motor is now
+moco-set-keyframe-moving = Wait for the motor to stop first
+moco-set-keyframe-outside = The motor is outside its lane. Move it back, or widen the lane in the axis settings
 moco-nudge-hint = { $steps ->
     [one] Move this motor by { $at } step
    *[other] Move this motor by { $at } steps
 }
+moco-nudge-unit-hint = { $steps ->
+    [one] Move this motor by { $percent }% of 1 { $unit }, { $at } step
+   *[other] Move this motor by { $percent }% of 1 { $unit }, { $at } steps
+}
+moco-nudge-disabled = The motor is moving, or this would take it past its limits
 moco-motor-zero = Set Zero
 moco-motor-zero-hint = Set this motor to 0 steps without moving. The firmware saves Zero automatically on supported boards.
 moco-stop-rig = Stop Rig
 moco-stop-rig-hint = Slow every motor to a stop
 moco-remove-axis = Remove Axis
 moco-remove-axis-hint = Remove this axis and its keys from all shots
+moco-axis-settings = Axis settings
+moco-axis-settings-hint = Show or hide the axis's name, settle time, and motor
 moco-remove-axis-title = Remove “{ $name }”?
 moco-remove-axis-detail = This also removes its keys from every shot. You can't undo this.
-moco-focus-digital = This camera can follow focus keys.
 moco-no-camera = No camera connected. You can set keys now and connect a camera with digital focus control later.
 moco-focus-relative = This camera can move focus nearer or farther but doesn't report the lens position. It can't follow focus keys.
 moco-focus-unsupported = This camera lacks the digital focus control needed to follow focus keys.
@@ -1681,14 +1685,17 @@ moco-add-axis-first = Use Add Axis to put a rig control on the timeline.
 moco-playhead-hint = Change this value to set a key on the current frame.
 moco-focus-field-hint = Drag or enter a focus position from 0% (nearest) to 100% (farthest)
 moco-value-hint = Drag to adjust. Double-click to center
+moco-value-now-hint = The pointer over the slider is where the rig is now.
 moco-monitor-preview = Preview · frame { $frame }
-moco-rig-idle = Rig idle.
-moco-rig-moving = Moving to frame { $frame }. About { $seconds } s left.
-moco-rig-in-position = The rig is in position for frame { $frame }.
-moco-rig-blocked = The rig can't get to frame { $frame }: { $why }
-moco-preview-progress = Previewing frame { $frame } · { $taken } of { $of } frames captured. { $waiting }
-moco-preview-moving = Waiting for the rig, about { $seconds } s.
-moco-preview-taking = Capturing live view.
+moco-rig-idle = Rig idle
+moco-rig-not-ready = Rig isn't ready
+moco-rig-moving = Frame { $frame } in { $seconds } s
+moco-rig-in-position = In position for frame { $frame }
+moco-rig-blocked = Can't get to frame { $frame }
+moco-rig-jogging = Moving
+moco-preview-progress = Recorded { $taken } of { $of }
+moco-preview-moving = Frame { $frame }: waiting for the rig, about { $seconds } s
+moco-preview-taking = Frame { $frame }: capturing live view
 error-save-moco = Could not save the shot's camera moves: { $error }
 error-save-axis = Could not save the axis: { $error }
 error-remove-axis = Could not remove the axis: { $error }
@@ -1959,7 +1966,11 @@ project-scene-not-complete = Choose a take for every shot before marking the sce
 moco-set-home = Set Home
 moco-go-home = Go Home
 moco-set-home-hint = Set Home for all project motors. The firmware saves Home automatically on supported boards.
+moco-go-home-hint = Move every project motor to Home together
+moco-go-home-disabled = Set Home first, inside every motor's limits
 moco-points-volatile = Some controllers only remember positions until reset. Check firmware and storage.
 moco-set-rig-zero = Set Rig Zero
 moco-go-zero = Go to Zero
 moco-set-rig-zero-hint = Set all project motors to 0 steps without moving. The firmware saves Zero automatically on supported boards. Keyframes stay unchanged.
+moco-go-zero-hint = Move every project motor to 0 steps together
+moco-go-zero-disabled = 0 is outside a motor's limits
