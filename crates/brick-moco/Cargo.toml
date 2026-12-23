@@ -18,7 +18,8 @@ toml = "1.2.3"
 serialport = { version = "4.10.1", default-features = false }
 
 [features]
-# The firmware's simulator as a controller, for tests (MF17).
+# The firmware's simulator as a controller, for tests (MF17). Development
+# builds have it without this, for the virtual rig (MC13).
 simulator = []
 
 [lints]

@@ -36,7 +36,7 @@ const POLL_IDLE: Duration = Duration::from_millis(500);
 const JOG_HELD: Duration = Duration::from_millis(300);
 
 /// A line connection to a controller: its serial port, or a simulated
-/// board in tests.
+/// board in tests and for the virtual rig (MC13).
 pub trait Transport: Send {
     fn write_line(&mut self, line: &str) -> io::Result<()>;
     /// The next line sent, waiting at most `wait`, or `None` if none came.

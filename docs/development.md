@@ -59,6 +59,16 @@ Debug builds optimize the dependencies that decode and encode pictures, sound, a
 
 Debug builds include a simulated camera (C9) beside any real cameras, so every camera path can be developed and tested without hardware.
 
+### Without a Motion Control Rig
+
+On Linux and macOS, debug builds can add a virtual rig (MC13), so the MOCO tab can be developed and tested without a controller. Build the firmware's simulator once, and again whenever the firmware changes:
+
+```sh
+cargo xtask simulator
+```
+
+Then click Add Virtual Rig in the MOCO tab's Controllers dialog, and pick its motors from Add Axis.
+
 ### Canon DSLRs
 
 DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10). Without it Brick builds with webcam support only (R11). To install it, follow [edsdk.md](edsdk.md): put the downloaded archives in the repository root and run `cargo xtask edsdk`. The next build links it. Never commit the SDK or its archives; both are ignored by git.

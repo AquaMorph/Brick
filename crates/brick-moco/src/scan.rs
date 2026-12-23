@@ -20,6 +20,9 @@ pub struct Controllers {
     passed: BTreeSet<String>,
     /// When the ports were last listed.
     listed: Option<Instant>,
+    /// Whether the virtual rig is among the ports (MC13).
+    #[cfg(debug_assertions)]
+    virtual_rig: bool,
 }
 
 impl Controllers {
@@ -63,11 +66,19 @@ impl Controllers {
             return;
         }
         self.listed = Some(Instant::now());
-        let ports: BTreeSet<String> = crate::serial_ports_with_usb()
+        #[cfg_attr(not(debug_assertions), expect(unused_mut))]
+        let mut ports: BTreeSet<String> = crate::serial_ports_with_usb()
             .into_iter()
             .filter(|(usb, port)| *usb && !skip(port))
             .map(|(_, port)| port.path)
             .collect();
+        #[cfg(debug_assertions)]
+        if self.virtual_rig {
+            ports.insert(crate::simulator::VIRTUAL.to_owned());
+            self.found
+                .entry(crate::simulator::VIRTUAL.to_owned())
+                .or_insert_with(crate::simulator::virtual_rig);
+        }
         self.found.retain(|port, _| ports.contains(port));
         self.passed.retain(|port| ports.contains(port));
         for port in ports {
@@ -82,6 +93,23 @@ impl Controllers {
     pub fn look_again(&mut self) {
         self.passed.clear();
         self.listed = None;
+    }
+
+    /// Whether the virtual rig was added (MC13).
+    #[cfg(debug_assertions)]
+    pub fn has_virtual_rig(&self) -> bool {
+        self.virtual_rig
+    }
+
+    /// Adds the virtual rig, found by the next [`Controllers::scan`] as if
+    /// it was plugged in, or takes it away as if it was unplugged (MC13).
+    #[cfg(debug_assertions)]
+    pub fn set_virtual_rig(&mut self, added: bool) {
+        self.virtual_rig = added;
+        self.listed = None;
+        if !added {
+            self.found.remove(crate::simulator::VIRTUAL);
+        }
     }
 
     /// Takes `controller` in, as a test's simulated one.
@@ -150,6 +178,43 @@ impl Controllers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The virtual rig is found while it is added, set up and named, and
+    /// comes back when controllers are looked for again (MC13).
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_virtual_rig_is_found_while_it_is_added() {
+        use crate::simulator::{self, VIRTUAL};
+        if !simulator::built() {
+            return;
+        }
+        let find = |controllers: &mut Controllers| {
+            let started = Instant::now();
+            while controllers.named(VIRTUAL).is_none() {
+                assert!(started.elapsed() < Duration::from_secs(10), "not found");
+                controllers.scan(true, |_| true);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let mut controllers = Controllers::default();
+        controllers.scan(true, |_| true);
+        assert!(controllers.on_port(VIRTUAL).is_none());
+
+        controllers.set_virtual_rig(true);
+        find(&mut controllers);
+        let axes = controllers.named(VIRTUAL).unwrap().snapshot().axes;
+        let named: Vec<_> = axes.values().filter_map(|a| a.name.as_deref()).collect();
+        assert_eq!(named, ["slide", "pan", "tilt"]);
+        assert!(axes.values().all(|a| a.ready));
+
+        controllers.scan(false, |_| true);
+        assert!(controllers.on_port(VIRTUAL).is_none());
+        find(&mut controllers);
+
+        controllers.set_virtual_rig(false);
+        controllers.scan(true, |_| true);
+        assert!(controllers.on_port(VIRTUAL).is_none());
+    }
 
     /// Every USB serial port is looked through, and the controller on the
     /// port `BRICK_MOCO_PORT` names is found there, but not on a port
