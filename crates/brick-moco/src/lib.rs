@@ -22,6 +22,8 @@ pub struct SerialPort {
     pub path: String,
     /// The path, with the maker and product of a USB port.
     pub label: String,
+    /// A USB port's serial number, if it says.
+    pub serial: Option<String>,
 }
 
 /// The serial ports found, USB ones first, as a controller is on one (MC9).
@@ -45,7 +47,7 @@ pub(crate) fn serial_ports_with_usb() -> Vec<(bool, SerialPort)> {
         // carrier, so only the `cu` one is offered.
         .filter(|port| !(cfg!(target_os = "macos") && port.port_name.starts_with("/dev/tty.")))
         .map(|port| {
-            let (usb, label) = match &port.port_type {
+            let (usb, label, serial) = match &port.port_type {
                 serialport::SerialPortType::UsbPort(usb) => {
                     let product = [usb.manufacturer.as_deref(), usb.product.as_deref()]
                         .into_iter()
@@ -57,15 +59,16 @@ pub(crate) fn serial_ports_with_usb() -> Vec<(bool, SerialPort)> {
                     } else {
                         format!("{}  ({product})", port.port_name)
                     };
-                    (true, label)
+                    (true, label, usb.serial_number.clone())
                 }
-                _ => (false, port.port_name.clone()),
+                _ => (false, port.port_name.clone(), None),
             };
             (
                 usb,
                 SerialPort {
                     path: port.port_name,
                     label,
+                    serial,
                 },
             )
         })
