@@ -10,7 +10,7 @@ pub mod protocol;
 mod scan;
 mod session;
 pub mod settings;
-#[cfg(any(test, feature = "simulator"))]
+#[cfg(any(test, feature = "simulator", debug_assertions))]
 pub mod simulator;
 
 pub use scan::Controllers;

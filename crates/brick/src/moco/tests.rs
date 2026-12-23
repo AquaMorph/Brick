@@ -836,6 +836,49 @@ fn the_tab_drives_the_simulated_controller() {
     }
 }
 
+/// The virtual rig is added and removed in the Controllers dialog, and is
+/// a controller as one plugged in is (MC13).
+#[cfg(all(debug_assertions, unix, not(feature = "screenshots")))]
+#[test]
+fn the_virtual_rig_is_added_in_the_controllers_dialog() {
+    use brick_moco::simulator::{VIRTUAL, built};
+    if !built() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::create(
+        &dir.path().join("Film"),
+        "Film",
+        brick_project::FrameRate::default(),
+    )
+    .unwrap();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    project.set_active(Some(take)).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut d = Driver {
+        ctx,
+        cameras: no_camera(),
+        rig: Rig::default(),
+        tab: MocoTab::default(),
+        project,
+        remembered: Remembered::default(),
+        last: egui::FullOutput::default(),
+    };
+    d.press(&t!("moco-controllers-none"));
+    d.press(&t!("moco-virtual-rig-add"));
+    // Tests never look through the computer's own ports.
+    d.rig.controllers_mut().scan(true, |_| true);
+    d.until("the virtual rig", |d| d.rig.controller(VIRTUAL).is_ok());
+    // Its page shows, with its motors by number.
+    crate::ui_test::named(&d.ctx, &d.last, &t!("moco-motor-item", number = 8));
+    d.press(&t!("moco-virtual-rig-remove"));
+    assert!(d.rig.controllers().all().next().is_none());
+    crate::ui_test::named(&d.ctx, &d.last, &t!("moco-virtual-rig-add"));
+}
+
 /// A real controller, on the port `BRICK_MOCO_PORT` names. It moves motor
 /// 2, so run it with nothing wired to it, or a motor free to turn.
 #[test]

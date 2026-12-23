@@ -177,6 +177,8 @@ impl Dialog {
                         {
                             rig.controllers_mut().look_again();
                         }
+                        #[cfg(all(debug_assertions, unix, not(feature = "screenshots")))]
+                        self.virtual_rig(ui, rig);
                     });
                 });
                 ui.add_space(10.0);
@@ -204,6 +206,30 @@ impl Dialog {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         action
+    }
+
+    /// Adds or takes away the virtual rig, in development builds (MC13). The
+    /// firmware's simulator does not build on Windows (MF17), and the
+    /// website's screenshots show the program as it is released.
+    #[cfg(all(debug_assertions, unix, not(feature = "screenshots")))]
+    fn virtual_rig(&self, ui: &mut egui::Ui, rig: &mut Rig) {
+        let controllers = rig.controllers_mut();
+        let added = controllers.has_virtual_rig();
+        let label = if added {
+            t!("moco-virtual-rig-remove")
+        } else {
+            t!("moco-virtual-rig-add")
+        };
+        // Settings on their way to it would never be done.
+        if ui
+            .add_enabled(self.sent.is_none(), secondary(&label))
+            .on_hover_text(t!("moco-virtual-rig-hint"))
+            .on_disabled_hover_text(t!("moco-settings-sending"))
+            .clicked()
+        {
+            controllers.set_virtual_rig(!added);
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Kept open while settings are sent, so a name changed reaches the
