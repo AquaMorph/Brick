@@ -21,6 +21,7 @@ mod fuzz;
 pub mod guides;
 mod lighting;
 mod moco;
+mod mouths;
 mod restore;
 mod scenes;
 mod takes;
@@ -54,6 +55,7 @@ pub use lighting::{
     rgb_to_hsv,
 };
 pub use moco::{Axis, AxisKind, MOTORS, MocoKey, Motor, SETTLE_TIMES, STEPS, ShotMoco};
+pub use mouths::{Character, LAST_MOUTH_FRAME, Mouth, MouthMark, next_character_id};
 pub use restore::{Removed, RemovedKind, RemovedPreview};
 pub use writer::Waker;
 #[cfg(feature = "fuzzing")]
@@ -67,7 +69,7 @@ use writer::{Step, Writer};
 /// it with any change an earlier Brick would lose or misread, a new field in
 /// a config file included, since it leaves out what it does not know when it
 /// saves.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";

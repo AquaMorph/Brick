@@ -132,6 +132,7 @@ fn with_clip(volume: u16) -> ShotAudio {
             volume,
             heard: true,
         }],
+        characters: Vec::new(),
     }
 }
 
@@ -164,6 +165,7 @@ fn held_settings_show_until_saved() {
     let saved = ShotAudio {
         reference: Some(reference),
         clips: Vec::new(),
+        characters: Vec::new(),
     };
     // A video replaced since is not given the settings.
     assert_eq!(tab.holding(&saved), saved);
