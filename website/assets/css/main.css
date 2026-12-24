@@ -638,13 +638,6 @@ kbd {
 
 .app-stage {
   position: relative;
-}
-
-.tab-caption[hidden] {
-  display: none;
-}
-
-.app-stage {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -697,7 +690,18 @@ kbd {
   height: 18px;
 }
 
+/* Stack captions so the tallest one sets the height at each screen width. */
+.tab-captions > div {
+  display: grid;
+}
+
+.tab-caption[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
 .tab-caption {
+  grid-area: 1 / 1;
   margin: 0;
   text-align: center;
   font-size: 18px;
