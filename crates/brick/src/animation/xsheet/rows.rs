@@ -43,14 +43,25 @@ pub(super) fn exposure(frames: &[u32], index: usize) -> Exposure {
     }
 }
 
+/// Where the parts of a row are.
+pub(super) struct RowRects {
+    pub(super) number: Rect,
+    pub(super) tag: Rect,
+    pub(super) exposure: Rect,
+    /// No width while the shot has no mouths marked (AU18).
+    pub(super) mouth: Rect,
+    pub(super) cells: Vec<(ColumnId, Rect)>,
+}
+
 /// The parts of a row that spans `row`: its frame number, its tag, its
-/// exposure, and each of `columns`, `widths` wide where their edges were
-/// dragged (AT24, AT42, AT43).
+/// exposure, its mouths, `mouth` wide together (AU18), and each of `columns`, `widths`
+/// wide where their edges were dragged (AT24, AT42, AT43).
 pub(super) fn cell_rects(
     row: Rect,
+    mouth: f32,
     columns: &[ColumnId],
     widths: &[Option<f32>],
-) -> (Rect, Rect, Rect, Vec<(ColumnId, Rect)>) {
+) -> RowRects {
     let number = Rect::from_min_size(row.min, Vec2::new(NUMBER_WIDTH, row.height()));
     let tag = Rect::from_min_size(
         egui::pos2(number.right(), row.top()),
@@ -60,8 +71,12 @@ pub(super) fn cell_rects(
         egui::pos2(tag.right(), row.top()),
         Vec2::new(EXPOSURE_WIDTH, row.height()),
     );
-    let widths = column_widths(row.right() - exposure.right(), columns, widths);
-    let mut left = exposure.right();
+    let mouth = Rect::from_min_size(
+        egui::pos2(exposure.right(), row.top()),
+        Vec2::new(mouth, row.height()),
+    );
+    let widths = column_widths(row.right() - mouth.right(), columns, widths);
+    let mut left = mouth.right();
     let count = columns.len();
     let cells = columns
         .iter()
@@ -80,7 +95,24 @@ pub(super) fn cell_rects(
             (column, rect)
         })
         .collect();
-    (number, tag, exposure, cells)
+    RowRects {
+        number,
+        tag,
+        exposure,
+        mouth,
+        cells,
+    }
+}
+
+/// The cells of `count` characters' mouths, sharing `area` (AU18).
+pub(super) fn mouth_cells(area: Rect, count: usize) -> impl Iterator<Item = Rect> {
+    let width = area.width() / count.max(1) as f32;
+    (0..count).map(move |place| {
+        Rect::from_min_size(
+            egui::pos2(area.left() + place as f32 * width, area.top()),
+            Vec2::new(width, area.height()),
+        )
+    })
 }
 
 /// The color a tag is shown in (AT43).
@@ -156,6 +188,7 @@ impl AnimationTab {
         sheet: &XSheet,
         columns: &[ColumnId],
         frames: &[u32],
+        speakers: &[Character],
         point: usize,
         fps: u32,
         current: bool,
@@ -163,8 +196,13 @@ impl AnimationTab {
     ) {
         let mut push = |event| events.push((index, event));
         let painter = ui.painter_at(row);
-        let (number, tag_cell, exposure_cell, cells) =
-            cell_rects(row, columns, &self.xsheet_view.widths);
+        let RowRects {
+            number,
+            tag: tag_cell,
+            exposure: exposure_cell,
+            mouth: mouth_cell,
+            cells,
+        } = self.xsheet_view.row_rects(row, columns);
         let live = index == point;
         let captured = index < frames.len();
         let count = columns.len();
@@ -302,6 +340,45 @@ impl AnimationTab {
             );
         }
 
+        // Each character's mouth, drawn on the frame it is marked on, with a
+        // line down the rows it is held for (AU18).
+        let frame = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        for (cell, speaker) in mouth_cells(mouth_cell, speakers.len()).zip(speakers) {
+            painter.vline(cell.left() + 0.5, row.y_range(), divider);
+            let Some(mark) = speaker.mouth_at(frame) else {
+                continue;
+            };
+            let size = (cell.width() - 6.0).clamp(4.0, 18.0);
+            let picture = Rect::from_center_size(
+                egui::pos2(cell.left() + 3.0 + size / 2.0, cell.center().y),
+                Vec2::splat(size),
+            );
+            let starts = mark.frame == frame;
+            if starts {
+                mouths::paint(&painter, picture, mark.mouth, theme::text());
+                // Its letters where they fit.
+                if cell.width() >= MOUTH_WIDTH - 1.0 {
+                    painter.text(
+                        egui::pos2(picture.right() + 3.0, cell.center().y),
+                        Align2::LEFT_CENTER,
+                        mouths::letters(mark.mouth),
+                        FontId::proportional(10.0),
+                        theme::text(),
+                    );
+                }
+            } else if mark.mouth != Mouth::Rest {
+                painter.vline(picture.center().x, row.y_range(), line);
+            }
+            let id = row_id.with(("mouth", speaker.id));
+            let response = ui.interact(cell, id, Sense::hover());
+            if starts {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, mouths::on_frame(mark))
+                });
+            }
+            response.on_hover_text(format!("{}: {}", speaker.name, mouths::name(mark.mouth)));
+        }
+
         // The cells, cut short where they are too long and shown whole on
         // hover (AT25), with their duration lines and handles (AT41).
         let editing = self.xsheet_view.editing.as_ref();
@@ -421,7 +498,7 @@ impl AnimationTab {
             let left = if whole {
                 view.column_x
                     .first()
-                    .map(|x| x.min - NUMBER_WIDTH - TAG_WIDTH - EXPOSURE_WIDTH)
+                    .map(|x| x.min - NUMBER_WIDTH - TAG_WIDTH - EXPOSURE_WIDTH - view.mouth_width)
             } else {
                 view.column_x.get(columns.start).map(|x| x.min)
             };
@@ -494,13 +571,13 @@ impl AnimationTab {
         columns: &[ColumnId],
         errors: &mut Vec<String>,
     ) {
+        if (self.xsheet_view.editing.as_ref()).is_none_or(|e| e.index != index) {
+            return;
+        }
+        let cells = self.xsheet_view.row_rects(row, columns).cells;
         let Some(editing) = self.xsheet_view.editing.as_mut() else {
             return;
         };
-        if editing.index != index {
-            return;
-        }
-        let (_, _, _, cells) = cell_rects(row, columns, &self.xsheet_view.widths);
         let Some(&(column, rect)) = cells.iter().find(|(c, _)| *c == editing.column) else {
             // Its column was removed.
             self.xsheet_view.editing = None;

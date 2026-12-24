@@ -174,6 +174,26 @@ fn on_frame(frame: u32, mouth: Mouth) -> String {
     crate::mouths::on_frame(MouthMark { frame, mouth })
 }
 
+/// AU18: the X-sheet has a mouth column only while the shot has mouths, on
+/// the Animation tab too.
+#[test]
+fn the_x_sheet_shows_the_mouths() {
+    let (mut t, shot) = with_sound();
+    t.press(Key::Num6);
+    assert_eq!(mouths(&t, shot), [(1, Mouth::Fv)]);
+    t.tab(Tab::Animation);
+    assert!(!t.visible(&on_frame(1, Mouth::Fv)));
+    t.press(Key::X);
+    t.step(vec![]);
+    assert!(t.says(&on_frame(1, Mouth::Fv)));
+    // Taken away, so is the column.
+    t.tab(Tab::Audio);
+    t.press(Key::Num6);
+    assert_eq!(mouths(&t, shot), []);
+    t.tab(Tab::Animation);
+    assert!(!t.says(&on_frame(1, Mouth::Fv)));
+}
+
 /// AU18: a mouth is dragged to another frame on the timeline, as one
 /// change, and Escape leaves it where it was (AU16).
 #[test]
@@ -211,7 +231,8 @@ fn a_mouth_is_dragged_along_the_timeline() {
     t.ok();
 }
 
-/// AU18: characters are added, named, picked, and marked apart.
+/// AU18: characters are added, named, picked, and marked apart, and shown
+/// apart on the X-sheet.
 #[test]
 fn each_character_has_mouths_of_their_own() {
     let (mut t, shot) = with_sound();
@@ -236,6 +257,10 @@ fn each_character_has_mouths_of_their_own() {
         mouth: Mouth::E,
     }];
     assert_eq!(characters(&t, shot)[1].mouths, theirs);
+    t.press(Key::X);
+    t.step(vec![]);
+    assert!(t.says("Buddy 2"));
+    assert!(t.says(&on_frame(1, Mouth::O)) && t.says(&on_frame(1, Mouth::E)));
     // The name's field leaves the details as wide as they were (AU17).
     let width = crate::audio_tab::Remembered::default().details_width;
     assert_eq!(t.app.settings.audio().details_width, width);

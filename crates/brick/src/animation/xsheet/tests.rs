@@ -480,17 +480,25 @@ fn columns_fill_the_row_without_overlapping() {
         vec![AUDIO, ColumnId::Own(1)],
     ];
     for columns in layouts {
-        let (number, tag, exposure, cells) = cell_rects(row, &columns, &[]);
-        assert_eq!(number.left(), row.left());
-        assert_eq!(tag.left(), number.right());
-        assert_eq!(exposure.left(), tag.right());
-        let mut left = exposure.right();
-        for (_, rect) in &cells {
-            assert!((rect.left() - left).abs() < 0.01, "{columns:?}");
-            assert!(rect.width() > 0.0);
-            left = rect.right();
+        // With and without mouth columns (AU18), however many.
+        for count in [0, 1, 2, 3, 40] {
+            let width = mouths_width(count, row.width());
+            let rects = cell_rects(row, width, &columns, &[]);
+            assert_eq!(rects.number.left(), row.left());
+            assert_eq!(rects.tag.left(), rects.number.right());
+            assert_eq!(rects.exposure.left(), rects.tag.right());
+            assert_eq!(rects.mouth.left(), rects.exposure.right());
+            assert_eq!(rects.mouth.width(), width);
+            let shared: f32 = mouth_cells(rects.mouth, count).map(|c| c.width()).sum();
+            assert!((shared - width).abs() < 0.01);
+            let mut left = rects.mouth.right();
+            for (_, rect) in &rects.cells {
+                assert!((rect.left() - left).abs() < 0.01, "{columns:?}");
+                assert!(rect.width() > 0.0);
+                left = rect.right();
+            }
+            assert_eq!(left, row.right());
         }
-        assert_eq!(left, row.right());
     }
 }
 
