@@ -68,21 +68,26 @@ pub struct ShotAudio {
     /// tables.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<Clip>,
+    /// The characters who speak in the shot and their mouths, in the order
+    /// they were added (AU18). A TOML array of tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub characters: Vec<Character>,
 }
 
 impl ShotAudio {
-    /// Whether the shot has neither, so `shot.conf` leaves it out.
+    /// Whether the shot has none of it, so `shot.conf` leaves it out.
     pub fn is_empty(&self) -> bool {
-        self.reference.is_none() && self.clips.is_empty()
+        self.reference.is_none() && self.clips.is_empty() && self.characters.is_empty()
     }
 
     pub fn clip(&self, file: &str) -> Option<&Clip> {
         self.clips.iter().find(|c| c.file == file)
     }
 
-    /// Volumes within those offered, as a file edited by hand may not keep
-    /// them.
+    /// Volumes within those offered, and mouths in order, as a file edited
+    /// by hand may not keep them.
     pub fn tidy(&mut self) {
+        mouths::tidy(&mut self.characters);
         for clip in &mut self.clips {
             clip.volume = clip.volume.min(MAX_VOLUME);
         }
@@ -431,6 +436,7 @@ mod tests {
                         heard: false,
                     },
                 ],
+                characters: Vec::new(),
             },
         };
         let text = toml::to_string(&conf).unwrap();
