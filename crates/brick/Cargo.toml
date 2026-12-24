@@ -30,6 +30,8 @@ brick-project = { path = "../brick-project" }
 brick-script = { path = "../brick-script" }
 # The standard folders settings, logs, and projects go in (P11, B4, P3).
 dirs = "7.0.0"
+egui-winit = { version = "=0.38.0", default-features = false }
+winit = { version = "0.30", default-features = false, features = ["serde"] }
 eframe = { version = "0.38", default-features = false, features = [
     "accesskit",
     "clipboard",

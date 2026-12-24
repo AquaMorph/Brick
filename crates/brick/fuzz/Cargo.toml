@@ -22,6 +22,10 @@ libfuzzer-sys = "0.4.13"
 # fuzzer's instrumentation.
 [workspace]
 
+# A workspace of its own does not see the patches in Brick's Cargo.toml.
+[patch.crates-io]
+egui-winit = { path = "../../../vendor/egui-winit" }
+
 [[bin]]
 name = "project"
 path = "fuzz_targets/project.rs"

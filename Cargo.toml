@@ -192,3 +192,7 @@ debug-assertions = false
 # which takes many seconds a capture unoptimized.
 [profile.dev.package.brick-simulated]
 opt-level = 2
+
+# Preserve physical keypad input before egui merges it with the number row.
+[patch.crates-io]
+egui-winit = { path = "vendor/egui-winit" }

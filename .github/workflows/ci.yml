@@ -386,7 +386,7 @@ jobs:
                 | crates/brick/src/sound_effects.rs | crates/brick-camera-backends/* \
                 | crates/brick-edsdk/* | crates/brick-avfoundation/* | crates/brick-awake/* \
                 | crates/brick-folder-icon/* | crates/brick-mediafoundation/* \
-                | crates/brick-v4l2/*)
+                | crates/brick-v4l2/* | vendor/*)
                 echo "packaging: $file"
                 packaging=true
                 ;;
@@ -421,7 +421,7 @@ jobs:
                 | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \
                 | crates/brick/src/keymap.rs \
                 | crates/brick/src/reference/* | crates/brick/src/self_test.rs \
-                | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs)
+                | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs | vendor/*)
                 echo "macOS: $file"
                 macos=true
                 ;;
@@ -460,7 +460,7 @@ jobs:
                 fuzz_program=true
                 ;;
               crates/brick/* | crates/brick-camera/* | crates/brick-image/* \
-                | crates/brick-project/* | crates/*/Cargo.toml)
+                | crates/brick-project/* | crates/*/Cargo.toml | vendor/*)
                 echo "$program: $file"
                 fuzz_program=true
                 ;;
