@@ -441,3 +441,166 @@ fn a_test_shot_lands_in_the_strip_while_the_viewer_shows_it() {
     take_test(&mut t);
     assert!(!t.app.cinematography.is_landing());
 }
+
+#[test]
+fn numpad_preview_and_custom_capture_follow_settings() {
+    use crate::controllers::physical_key;
+    use egui_winit::winit::keyboard::KeyCode;
+    let mut t = TestApp::new();
+    let ctx = t.app.ctx.clone();
+    let four = |pressed| physical_key(&ctx, KeyCode::Numpad4, pressed, false, Modifiers::NONE);
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.click(&format!(
+        "{}, {}",
+        t!("controller-enable"),
+        t!("controller-numpad")
+    ));
+    assert!(four(true));
+    assert!(four(false));
+    t.step(vec![]);
+    assert!(t.labels.contains(&t!("controller-assignment", key = "4")));
+    t.click(&Command::Capture.label());
+    t.click(&t!("project-settings-save"));
+    assert!(t.app.app_settings.is_none());
+    assert!(t.frames().is_empty());
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.click(&format!(
+        "{}, {}",
+        t!("controller-enable"),
+        t!("controller-numpad")
+    ));
+    t.press(Key::Escape);
+    assert!(t.app.app_settings.is_none());
+    assert!(four(true));
+    t.step(vec![]);
+    assert!(!t.app.cameras.is_capturing());
+    assert!(four(false));
+    t.step(vec![]);
+    t.app.finish_capture();
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}
+
+#[test]
+fn pad_search_accepts_digits_and_enter_assigns_without_saving() {
+    use crate::controllers::{Pad, physical_key};
+    use winit::keyboard::KeyCode;
+    let mut t = TestApp::new();
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.click(&format!(
+        "{}, {}",
+        t!("controller-enable"),
+        t!("controller-numpad")
+    ));
+    t.type_in(egui::accesskit::Role::TextInput, "Capture ".into());
+    assert!(!physical_key(
+        &t.app.ctx,
+        KeyCode::Numpad2,
+        true,
+        false,
+        Modifiers::NONE
+    ));
+    t.step(vec![Event::Text("2".into())]);
+    t.press(Key::Enter);
+    assert!(t.app.app_settings.is_some());
+    t.click(&t!("project-settings-save"));
+    let enter = Pad::Numpad
+        .buttons()
+        .iter()
+        .find(|b| b.code == KeyCode::NumpadEnter)
+        .unwrap();
+    assert_eq!(
+        t.app.settings.keymap().controllers.get(enter),
+        Some(Command::CaptureFrames(2))
+    );
+}
+
+#[test]
+fn macro_pad_learns_a_key_and_previews_it_before_save() {
+    use crate::controllers::{Pad, physical_key};
+    use winit::keyboard::KeyCode;
+    let mut t = TestApp::new();
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.click(&format!(
+        "{}, {}",
+        t!("controller-enable"),
+        t!("controller-numpad")
+    ));
+    t.click(&format!(
+        "{}  ·  {}",
+        t!("controller-macro"),
+        t!("controller-off")
+    ));
+    t.step(vec![]);
+    assert_eq!(
+        t.button(&format!(
+            "{}, {}",
+            t!("controller-enable"),
+            t!("controller-macro")
+        ))
+        .on,
+        Some(false)
+    );
+    t.click(&t!("controller-learn"));
+    let ctx = t.app.ctx.clone();
+    let tap = |code| {
+        for down in [true, false] {
+            assert!(physical_key(&ctx, code, down, false, Modifiers::NONE));
+        }
+    };
+    tap(KeyCode::KeyK);
+    t.step(vec![]);
+    t.step(vec![]);
+    tap(KeyCode::F14);
+    t.step(vec![]);
+    tap(KeyCode::KeyK);
+    t.step(vec![]);
+    assert!(t.labels.contains(&t!("controller-assignment", key = "K")));
+    t.click(&t!("project-settings-save"));
+    assert_eq!(
+        t.app
+            .settings
+            .keymap()
+            .controllers
+            .code(&Pad::Macro.buttons()[0]),
+        KeyCode::KeyK
+    );
+}
+
+#[test]
+fn holding_keypad_enter_waits_for_release_in_the_count_dialog() {
+    use crate::controllers::physical_key;
+    let mut t = TestApp::new();
+    let mut map = t.app.settings.keymap();
+    map.controllers.numpad = true;
+    keymap::install(&t.app.ctx, map);
+    let ctx = t.app.ctx.clone();
+    let enter = |pressed, repeat| {
+        physical_key(
+            &ctx,
+            winit::keyboard::KeyCode::NumpadEnter,
+            pressed,
+            repeat,
+            Modifiers::NONE,
+        )
+    };
+    t.step(vec![]);
+    assert!(enter(true, false));
+    t.until("keypad count dialog", |app| app.animation.dialog_open());
+    assert!(enter(true, true));
+    t.step(vec![]);
+    assert!(t.app.animation.dialog_open());
+    assert!(enter(false, false));
+    t.step(vec![]);
+    t.press(Key::Escape);
+    assert!(!t.app.animation.dialog_open());
+    assert!(t.frames().is_empty());
+}

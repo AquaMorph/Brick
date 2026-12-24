@@ -530,7 +530,10 @@ impl AnimationTab {
         });
         self.xsheet_clips.extend(clips);
         let now = ctx.input(|input| input.time);
-        for (command, repeat) in found {
+        for (command, repeat) in found
+            .into_iter()
+            .chain(crate::controllers::commands(ctx, &keymap.controllers))
+        {
             if repeat && !command.repeats() {
                 continue;
             }

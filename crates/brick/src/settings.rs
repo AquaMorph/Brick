@@ -282,6 +282,11 @@ struct SettingsFile {
     /// (K3). A TOML table.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     shortcuts: BTreeMap<String, Vec<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::controllers::Controllers::is_default"
+    )]
+    controllers: crate::controllers::Controllers,
 }
 
 impl Default for SettingsFile {
@@ -348,6 +353,7 @@ impl Default for SettingsFile {
             lighting: LightingSettings::default(),
             sounds: SoundSettings::default(),
             shortcuts: BTreeMap::new(),
+            controllers: Default::default(),
         }
     }
 }
@@ -1183,16 +1189,19 @@ impl Settings {
 
     /// The keyboard shortcuts (K3).
     pub fn keymap(&self) -> Keymap {
-        Keymap::from_config(&self.file.shortcuts)
+        let mut map = Keymap::from_config(&self.file.shortcuts);
+        map.controllers.clone_from(&self.file.controllers);
+        map
     }
 
     /// Remembers the keyboard shortcuts the user set in Settings (K3).
     pub fn set_keymap(&mut self, keymap: &Keymap) -> project::Result<()> {
         let shortcuts = keymap.to_config();
-        if self.file.shortcuts == shortcuts {
+        if self.file.shortcuts == shortcuts && self.file.controllers == keymap.controllers {
             return Ok(());
         }
         self.file.shortcuts = shortcuts;
+        self.file.controllers.clone_from(&keymap.controllers);
         self.save()
     }
 
@@ -2052,6 +2061,21 @@ mod tests {
             .add(Command::PlayStop, Shortcut::key(Key::K))
             .unwrap();
         keymap.remove(Command::Loop, Shortcut::key(Key::L));
+        keymap.controllers.numpad = true;
+        keymap.controllers.apply(
+            crate::controllers::Pad::Macro,
+            crate::controllers::Preset::Review,
+        );
+        keymap
+            .controllers
+            .learn(
+                &crate::controllers::Pad::Macro.buttons()[0],
+                winit::keyboard::KeyCode::KeyK,
+            )
+            .unwrap();
+        let buttons = crate::controllers::Pad::Numpad.buttons();
+        keymap.controllers.set(&buttons[0], Some(Command::Live));
+        keymap.controllers.set(&buttons[1], None);
         settings.set_keymap(&keymap).unwrap();
         // Saved beside the other settings, which are still read.
         settings.set_theme(ThemeChoice::Light).unwrap();
