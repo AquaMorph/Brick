@@ -607,6 +607,19 @@ impl Camera for Webcam {
         self.set_control(source, raw)
     }
 
+    fn power_line_frequency(&self) -> Option<i32> {
+        if self.unrecovered.is_some() {
+            return None;
+        }
+        self.device.control(v4l2::CID_POWER_LINE_FREQUENCY).ok()
+    }
+
+    fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
+        self.device
+            .set_control(v4l2::CID_POWER_LINE_FREQUENCY, value)
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")))
+    }
+
     fn set_live_view(&mut self, on: bool) -> Result<()> {
         if on {
             self.start()?;

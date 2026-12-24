@@ -31,6 +31,7 @@ Open **File → Settings** ({{< kbd "Ctrl+," >}}) or **Brick → Settings** ({{<
 | Black while capturing | On. Darkens live view to keep screen light off the set. |
 | Frames averaged | Sets [webcam averaging](../cameras/#reduce-noise) for new shots. |
 | Activity LED | Off. Sets the [activity light](../cameras/#logitech-webcams) of supported Logitech webcams to Off, On, Blink, or Auto. |
+| Anti-flicker | Default keeps the webcam’s own setting. Choose 50 Hz or 60 Hz to match the local power frequency and reduce flicker under artificial light on supported webcams. |
 | DSLR screen | Off. Enable to display live view on the camera too. |
 | Lens stabilizer | Choose whether to disable stabilization and warn when it’s active during capture. |
 

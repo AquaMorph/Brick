@@ -645,6 +645,49 @@ impl Device {
         }
     }
 
+    /// The USB video driver's filter-level power-line property. IAMVideoProcAmp
+    /// does not include this control in its standard set of properties.
+    pub fn power_line_frequency(&self, value: Option<i32>) -> io::Result<i32> {
+        use windows::Win32::Media::KernelStreaming::{
+            KSPROPERTY_VIDEOPROCAMP_FLAGS_MANUAL, KSPROPERTY_VIDEOPROCAMP_POWERLINE_FREQUENCY,
+            KSPROPERTY_VIDEOPROCAMP_S, PROPSETID_VIDCAP_VIDEOPROCAMP,
+        };
+        let control: IKsControl = self.source.cast().map_err(error)?;
+        let mut request = KSPROPERTY_VIDEOPROCAMP_S::default();
+        request.Property.Anonymous.Anonymous.Set = PROPSETID_VIDCAP_VIDEOPROCAMP;
+        request.Property.Anonymous.Anonymous.Id =
+            KSPROPERTY_VIDEOPROCAMP_POWERLINE_FREQUENCY.0 as u32;
+        request.Property.Anonymous.Anonymous.Flags = if value.is_some() {
+            KSPROPERTY_TYPE_SET
+        } else {
+            KSPROPERTY_TYPE_GET
+        };
+        request.Value = value.unwrap_or_default();
+        request.Flags = KSPROPERTY_VIDEOPROCAMP_FLAGS_MANUAL as u32;
+        let mut data = request;
+        let mut returned = 0;
+        let size = size_of::<KSPROPERTY_VIDEOPROCAMP_S>() as u32;
+        // SAFETY: Both structures are live for the call. The request starts
+        // with KSIDENTIFIER, and each buffer has the supplied byte count.
+        unsafe {
+            control.KsProperty(
+                &raw const request.Property,
+                size,
+                (&raw mut data).cast(),
+                size,
+                &mut returned,
+            )
+        }
+        .map_err(error)?;
+        if value.is_none() && returned < size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "short power-line property",
+            ));
+        }
+        Ok(data.Value)
+    }
+
     /// The webcam's USB Video Class extension unit whose GUID is `unit`, if
     /// it has one, found among the device specific nodes of its topology
     /// as the one that knows the length of any of the controls `probe`. Windows' USB

@@ -129,6 +129,8 @@ pub struct CaptureSettings {
     pub frame_averaging: u16,
     /// One of the supported webcam activity light modes (C20).
     pub activity_led: &'static str,
+    /// How a webcam's power-line filter is set (C21).
+    pub anti_flicker: brick_camera::AntiFlicker,
     /// Whether live view is shown black while a capture runs (C18, F37).
     pub black_while_capturing: bool,
     /// Whether a DSLR shows live view on its own screen too (F28).
@@ -665,6 +667,22 @@ impl AppSettingsDialog {
                 |ui| {
                     let options = ACTIVITY_LED_MODES.map(|mode| (mode, activity_led_label(mode)));
                     segmented(ui, width, &mut self.capture.activity_led, &options);
+                },
+            );
+            divider(ui);
+            setting_row(
+                ui,
+                &t!("app-settings-anti-flicker"),
+                &t!("app-settings-anti-flicker-detail"),
+                width,
+                |ui| {
+                    use brick_camera::AntiFlicker;
+                    let options = [
+                        (AntiFlicker::Camera, t!("app-settings-anti-flicker-default")),
+                        (AntiFlicker::Hz50, t!("app-settings-anti-flicker-50")),
+                        (AntiFlicker::Hz60, t!("app-settings-anti-flicker-60")),
+                    ];
+                    segmented(ui, width, &mut self.capture.anti_flicker, &options);
                 },
             );
         });

@@ -56,6 +56,7 @@ impl BrickApp {
                     CaptureSettings {
                         delay: self.settings.capture_delay(),
                         frame_averaging: self.settings.frame_averaging(),
+                        anti_flicker: self.settings.anti_flicker(),
                         activity_led: self.settings.activity_led(),
                         black_while_capturing: self.settings.black_while_capturing(),
                         camera_screen: self.settings.camera_screen(),

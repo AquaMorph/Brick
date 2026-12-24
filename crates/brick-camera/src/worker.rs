@@ -7,8 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{
-    Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, HIGH_RES_QUALITY,
-    Orientation, Result, Setting,
+    AntiFlicker, Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame,
+    HIGH_RES_QUALITY, Orientation, Result, Setting,
 };
 
 /// How long to wait after a failed live view frame before asking again.
@@ -27,6 +27,8 @@ pub enum Command {
     LiveView(bool),
     /// Whether live view shows on the camera's own screen too (C15).
     CameraScreen(bool),
+    /// How a webcam's power-line filter is set (C21).
+    AntiFlicker(AntiFlicker),
     /// Whether the lens stabilizer is turned off (C16).
     TurnOffStabilizer(bool),
     /// Whether live view previews the depth of field (CT17).
@@ -159,6 +161,54 @@ impl Worker {
     }
 }
 
+/// A webcam's power-line filter, put back as it was once it is no longer
+/// overridden (C21).
+#[derive(Default)]
+struct PowerLine {
+    /// The filter the webcam had, while it is overridden.
+    original: Option<i32>,
+    /// The mode asked for last, until the webcam has taken it.
+    pending: Option<AntiFlicker>,
+}
+
+impl PowerLine {
+    fn apply(&mut self, camera: &mut dyn Camera, mode: AntiFlicker) -> Result<()> {
+        self.pending = Some(mode);
+        let target = match (mode, self.original) {
+            (AntiFlicker::Camera, None) => {
+                self.pending = None;
+                return Ok(());
+            }
+            (AntiFlicker::Camera, Some(original)) => original,
+            (AntiFlicker::Hz50, _) => 1,
+            (AntiFlicker::Hz60, _) => 2,
+        };
+        let Some(current @ 0..=3) = camera.power_line_frequency() else {
+            return Ok(());
+        };
+        if current != target {
+            // Kept even where the change fails, as the webcam may have made
+            // it all the same.
+            self.original.get_or_insert(current);
+            camera.set_power_line_frequency(target)?;
+        }
+        if self.original == Some(target) {
+            self.original = None;
+        }
+        self.pending = None;
+        Ok(())
+    }
+
+    /// Applies a mode the webcam has not taken yet, as one asked for while
+    /// it waited for its picture to come back after a change.
+    fn retry(&mut self, camera: &mut dyn Camera) -> Result<()> {
+        match self.pending {
+            Some(mode) => self.apply(camera, mode),
+            None => Ok(()),
+        }
+    }
+}
+
 fn run(
     open: Opener,
     commands: &Receiver<Command>,
@@ -181,6 +231,7 @@ fn run(
         depth_of_field: camera.previews_depth_of_field(),
     });
 
+    let mut power_line = PowerLine::default();
     let mut live_view = false;
     let mut orientation = Orientation::default();
     loop {
@@ -201,7 +252,10 @@ fn run(
         let lost = match command {
             Some(Command::Set(request, setting, value)) => {
                 let result = camera.set(setting, &value);
-                let lost = disconnected(&result);
+                // Only a settings change waits for a webcam's picture to come
+                // back, so this is when it can be asked again.
+                let lost = disconnected(&result)
+                    .or_else(|| disconnected(&power_line.retry(camera.as_mut())));
                 send(Event::Set {
                     request,
                     setting,
@@ -219,6 +273,9 @@ fn run(
                     // Without live view the camera can still capture.
                     _ => None,
                 }
+            }
+            Some(Command::AntiFlicker(mode)) => {
+                disconnected(&power_line.apply(camera.as_mut(), mode))
             }
             Some(Command::CameraScreen(on)) => {
                 match camera.set_camera_screen(on) {
@@ -331,6 +388,8 @@ fn run(
             return send(Event::Lost(error));
         }
     }
+    // While it still streams, as some webcams only take changes then.
+    let _ = power_line.apply(camera.as_mut(), AntiFlicker::Camera);
     let _ = camera.set_live_view(false);
 }
 
@@ -434,9 +493,11 @@ mod tests {
     }
 
     /// A camera that remembers whether its screen was asked to show live
-    /// view, and is unplugged once it is asked to turn it off.
+    /// view, and is unplugged once it is asked to turn it off. It has a
+    /// power-line filter while it remembers any value of it.
     struct Screened {
         screen: Arc<Mutex<Vec<bool>>>,
+        frequencies: Arc<Mutex<Vec<i32>>>,
     }
 
     impl Camera for Screened {
@@ -453,6 +514,15 @@ mod tests {
         }
 
         fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn power_line_frequency(&self) -> Option<i32> {
+            self.frequencies.lock().unwrap().last().copied()
+        }
+
+        fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
+            self.frequencies.lock().unwrap().push(value);
             Ok(())
         }
 
@@ -474,11 +544,105 @@ mod tests {
         }
     }
 
+    /// C21: the filter is put back as it was, even one not offered.
+    #[test]
+    fn anti_flicker_restores_the_original_on_reset_and_close() {
+        let frequencies = Arc::new(Mutex::new(vec![3]));
+        let camera = Screened {
+            screen: Default::default(),
+            frequencies: frequencies.clone(),
+        };
+        let worker = Worker::spawn(Box::new(move || Ok(Box::new(camera))), Arc::new(|| {}));
+        assert!(matches!(next(&worker), Event::Opened { .. }));
+        use AntiFlicker::{Camera, Hz50, Hz60};
+        for mode in [Camera, Hz50, Hz50, Hz60, Camera, Hz60] {
+            worker.send(Command::AntiFlicker(mode));
+        }
+        worker.send(Command::Set(0, Setting::Iso, "100".into()));
+        assert!(matches!(next(&worker), Event::Set { .. }));
+        assert!(worker.stop(Duration::from_secs(2)));
+        assert_eq!(*frequencies.lock().unwrap(), [3, 1, 2, 3, 2, 3]);
+    }
+
+    /// C21: a mode asked for while the webcam cannot be asked for its filter
+    /// is set once a settings change shows it can.
+    #[test]
+    fn anti_flicker_is_set_once_the_webcam_answers_again() {
+        let frequencies = Arc::new(Mutex::new(Vec::new()));
+        let camera = Screened {
+            screen: Default::default(),
+            frequencies: frequencies.clone(),
+        };
+        let worker = Worker::spawn(Box::new(move || Ok(Box::new(camera))), Arc::new(|| {}));
+        assert!(matches!(next(&worker), Event::Opened { .. }));
+        let set = |request| {
+            worker.send(Command::Set(request, Setting::Iso, "100".into()));
+            assert!(matches!(next(&worker), Event::Set { .. }));
+        };
+        worker.send(Command::AntiFlicker(AntiFlicker::Hz50));
+        set(0);
+        assert!(frequencies.lock().unwrap().is_empty());
+        frequencies.lock().unwrap().push(0);
+        set(1);
+        set(2);
+        assert_eq!(*frequencies.lock().unwrap(), [0, 1]);
+        assert!(worker.stop(Duration::from_secs(2)));
+        assert_eq!(*frequencies.lock().unwrap(), [0, 1, 0]);
+    }
+
+    /// C21: a change the webcam made but answered badly is still put back.
+    #[test]
+    fn anti_flicker_is_put_back_after_a_failed_change() {
+        struct Refusing(i32);
+        impl Camera for Refusing {
+            fn controls(&self) -> Vec<Control> {
+                Vec::new()
+            }
+
+            fn settings(&self) -> CameraSettings {
+                CameraSettings::default()
+            }
+
+            fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+                Ok(())
+            }
+
+            fn power_line_frequency(&self) -> Option<i32> {
+                Some(self.0)
+            }
+
+            fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
+                self.0 = value;
+                Err(Error::Failed("no answer".into()))
+            }
+
+            fn set_live_view(&mut self, _: bool) -> Result<()> {
+                Ok(())
+            }
+
+            fn live_view(&mut self) -> Result<Frame> {
+                Err(Error::Failed("no live view".into()))
+            }
+
+            fn capture(&mut self) -> Result<Capture> {
+                Err(Error::Failed("no capture".into()))
+            }
+        }
+        let mut camera = Refusing(3);
+        let mut power_line = PowerLine::default();
+        assert!(power_line.apply(&mut camera, AntiFlicker::Hz60).is_err());
+        assert!(power_line.retry(&mut camera).is_ok());
+        assert_eq!(camera.0, 2);
+        let _ = power_line.apply(&mut camera, AntiFlicker::Camera);
+        assert_eq!(camera.0, 3);
+    }
+
     #[test]
     fn the_camera_screen_is_switched() {
         let screen = Arc::new(Mutex::new(Vec::new()));
         let camera = Screened {
             screen: Arc::clone(&screen),
+            frequencies: Default::default(),
         };
         let worker = Worker::spawn(
             Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),

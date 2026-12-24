@@ -50,6 +50,7 @@ fn a_pressed_shortcut_is_recorded_when_let_go() {
         CaptureSettings {
             delay: 0,
             frame_averaging: 1,
+            anti_flicker: Default::default(),
             activity_led: brick_camera::OFF,
             black_while_capturing: true,
             camera_screen: false,
@@ -102,6 +103,7 @@ fn keys_held_together_are_recorded_as_one_shortcut() {
         CaptureSettings {
             delay: 0,
             frame_averaging: 1,
+            anti_flicker: Default::default(),
             activity_led: brick_camera::OFF,
             black_while_capturing: true,
             camera_screen: false,
@@ -176,6 +178,7 @@ fn each_sound_effect_has_a_switch_of_its_own() {
         CaptureSettings {
             delay: 0,
             frame_averaging: 1,
+            anti_flicker: Default::default(),
             activity_led: brick_camera::OFF,
             black_while_capturing: true,
             camera_screen: false,

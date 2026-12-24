@@ -431,6 +431,7 @@ impl eframe::App for BrickApp {
         );
         self.cameras
             .set_live_view(self.project.is_some() && live_tab);
+        self.cameras.set_anti_flicker(self.settings.anti_flicker());
         self.cameras.set_activity_led(self.settings.activity_led());
         self.cameras
             .set_camera_screen(self.settings.camera_screen());
@@ -833,6 +834,7 @@ impl BrickApp {
                     .and_then(|()| self.settings.set_capture_delay(capture.delay))
                     .and_then(|()| self.settings.set_low_disk_minutes(capture.low_disk_minutes))
                     .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
+                    .and_then(|()| self.settings.set_anti_flicker(capture.anti_flicker))
                     .and_then(|()| self.settings.set_activity_led(capture.activity_led))
                     .and_then(|()| {
                         self.settings
