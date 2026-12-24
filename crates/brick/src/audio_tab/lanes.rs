@@ -2,6 +2,8 @@
 //! a lane for the reference video and for each audio file, and the headers
 //! beside them (AU3, AU5-AU7, AU13, AU15, AU17).
 
+use brick_project::Character;
+
 use super::*;
 
 /// Width of the volume field in a lane's header (AU3).
@@ -80,10 +82,17 @@ impl AudioTab {
         span: Span,
         changes: &mut Vec<Change>,
     ) {
+        // A band for each character, or the one the first is marked on.
+        let bands: Vec<Option<&Character>> = if audio.characters.is_empty() {
+            vec![None]
+        } else {
+            audio.characters.iter().map(Some).collect()
+        };
         let reach = self.timeline.reach(span.frames(), fps);
         let scroll = self.timeline.scroll_area(ui);
         let height = RULER_HEIGHT
             + MIX_HEIGHT
+            + bands.len() as f32 * MOUTHS_HEIGHT
             + LANE_GAP
             + lanes.len() as f32 * (self.lane_height + LANE_GAP)
             + MARKS_HEIGHT;
@@ -103,7 +112,17 @@ impl AudioTab {
             );
             self.scrub_with(ui, &background, left);
 
-            let lanes_top = below.top() + MIX_HEIGHT + LANE_GAP;
+            // The mouths right under the mix, in line with what they are
+            // marked for (AU18).
+            let mouths_top = below.top() + MIX_HEIGHT;
+            for (place, &character) in bands.iter().enumerate() {
+                let band = Rect::from_min_size(
+                    Pos2::new(left, mouths_top + place as f32 * MOUTHS_HEIGHT),
+                    Vec2::new(width, MOUTHS_HEIGHT),
+                );
+                self.mouth_band(ui, band, character, span.frames(), left, changes);
+            }
+            let lanes_top = mouths_top + bands.len() as f32 * MOUTHS_HEIGHT + LANE_GAP;
             let mut top = lanes_top;
             for (item, frame, len) in lanes {
                 let lane =
@@ -124,7 +143,7 @@ impl AudioTab {
             let hovered = self
                 .timeline
                 .hovered(ui, clip, left)
-                .filter(|_| self.drag.is_none());
+                .filter(|_| self.drag.is_none() && self.mouth_drag.is_none());
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
@@ -133,7 +152,9 @@ impl AudioTab {
                 Vec2::new(width, RULER_HEIGHT),
             );
             self.ruler(ui, ruler, fps, reach, left, hovered);
-            self.headers(ui, lanes, audio, lanes_top, ruler, mix, changes);
+            self.headers(
+                ui, lanes, &bands, audio, mouths_top, lanes_top, ruler, mix, changes,
+            );
         });
         self.timeline.scrolled(&output);
     }
@@ -311,7 +332,7 @@ impl AudioTab {
     }
 
     /// The column at the left of the timeline, pinned as it scrolls
-    /// across: a header for the mix, and for each lane its sound's name,
+    /// across: a header for the mix and the mouths, and for each lane its sound's name,
     /// volume, and mute and solo buttons (AU5, AU15). Clicking a lane's
     /// header selects its sound.
     #[allow(clippy::too_many_arguments)]
@@ -319,7 +340,9 @@ impl AudioTab {
         &mut self,
         ui: &mut egui::Ui,
         lanes: &[Lane],
+        bands: &[Option<&Character>],
         audio: &ShotAudio,
+        mouths_top: f32,
         lanes_top: f32,
         ruler: Rect,
         mix: Rect,
@@ -330,6 +353,17 @@ impl AudioTab {
         let mut top = lanes_top;
         // Lanes scrolled up under the mix are hidden by it.
         let shown_from = mix.bottom();
+        let speaker = self.speaker(audio);
+        for (place, &character) in bands.iter().enumerate() {
+            let row = column(Rect::from_min_size(
+                Pos2::new(left, mouths_top + place as f32 * MOUTHS_HEIGHT),
+                Vec2::new(HEADER_WIDTH, MOUTHS_HEIGHT),
+            ));
+            if row.bottom() > shown_from {
+                let picked = character.is_some() && character.map(|c| c.id) == speaker;
+                self.mouth_header(ui, row, character, picked);
+            }
+        }
         for (item, _, _) in lanes {
             let row = column(Rect::from_min_size(
                 Pos2::new(left, top),
@@ -552,18 +586,20 @@ impl AudioTab {
             match item {
                 Item::Reference => {
                     if let Some(reference) = audio.reference.clone() {
-                        self.held = Some(Selection::Reference(Reference {
+                        let held = Selection::Reference(Reference {
                             volume: edited,
                             ..reference
-                        }));
+                        });
+                        self.hold(held, changes);
                     }
                 }
                 Item::Clip(file) => {
                     if let Some(clip) = audio.clip(file).cloned() {
-                        self.held = Some(Selection::Clip(Clip {
+                        let held = Selection::Clip(Clip {
                             volume: edited,
                             ..clip
-                        }));
+                        });
+                        self.hold(held, changes);
                     }
                 }
             }

@@ -1,7 +1,8 @@
 //! The Audio tab: the active shot's audio files placed on a timeline, its
 //! reference video, and the waveform of their mix, with playback to hear
 //! them, a preview of the reference video at the playhead, and undo for
-//! changes to them (W8, AU1-AU7, AU12-AU14).
+//! changes to them (W8, AU1-AU7, AU12-AU14), and the mouths its dialogue is
+//! spoken with (AU18).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -29,11 +30,13 @@ use brick_project::{
 mod adding;
 mod details;
 mod lanes;
+mod mouths;
 
 use adding::*;
 pub(crate) use details::preview_size;
 use details::*;
 use lanes::*;
+use mouths::*;
 
 /// The heights a lane, the reference video's or an audio file's, can
 /// take, room for its header's name and buttons at the least (AU17).
@@ -136,6 +139,8 @@ enum Change {
     Reference(Reference),
     RemoveClip(String),
     RemoveReference,
+    /// Something about the characters and their mouths (AU18).
+    Character(CharacterChange),
 }
 
 /// A lane's sound, the frame it starts on, and how many frames it runs for
@@ -153,12 +158,14 @@ struct Span {
     take: usize,
     /// The X-sheet's planned length (AT23).
     planned: usize,
+    /// The last frame a mouth is marked on (AU18).
+    mouths: usize,
 }
 
 impl Span {
     /// The frames the timeline has to show.
     fn frames(self) -> usize {
-        self.end.max(self.take).max(self.planned)
+        self.end.max(self.take).max(self.planned).max(self.mouths)
     }
 }
 
@@ -191,6 +198,12 @@ pub struct AudioTab {
     resume: bool,
     selected: Option<Item>,
     drag: Option<Drag>,
+    /// The mouth being dragged to another frame (AU18).
+    mouth_drag: Option<MouthDrag>,
+    /// The character picked, whose mouths are marked, by id (AU18).
+    speaker: Option<u32>,
+    /// A character was just added, so their name takes the keyboard.
+    name_new: bool,
     commands: Vec<Command>,
     history: History,
     /// A sound's settings being changed in its details, from pressing a
@@ -223,6 +236,9 @@ impl Default for AudioTab {
             resume: false,
             selected: None,
             drag: None,
+            mouth_drag: None,
+            speaker: None,
+            name_new: false,
             commands: Vec::new(),
             history: History::default(),
             held: None,
@@ -282,6 +298,7 @@ impl AudioTab {
         self.resume = false;
         self.commands.clear();
         self.drag = None;
+        self.mouth_drag = None;
     }
 
     /// Saves the settings still being typed, as when another tab or shot is
@@ -311,6 +328,11 @@ impl AudioTab {
                     && (before.reference.as_ref()).is_some_and(|r| r.file == edited.file) =>
             {
                 project.set_reference_settings(id, edited)
+            }
+            Selection::Character(character, name) => {
+                let mut characters = before.characters.clone();
+                CharacterChange::Rename { character, name }.apply(&mut characters);
+                project.set_characters(id, characters)
             }
             // Its sound was removed meanwhile.
             _ => return,
@@ -458,10 +480,23 @@ impl AudioTab {
             planned: project
                 .shot(id)
                 .map_or(0, |shot| shot.xsheet().length() as usize),
+            mouths: audio.last_mouth(),
         };
         let mut changes = Vec::new();
         for command in commands {
             self.run(command, span);
+            match command {
+                Command::AudioMouth(mouth) if !audio.is_empty() => {
+                    changes.push(Change::Character(CharacterChange::Mark {
+                        character: self.speaker(&audio),
+                        frame: self.playhead_frame(),
+                        mouth,
+                    }));
+                }
+                Command::AudioPreviousCharacter => self.step_speaker(&audio, false),
+                Command::AudioNextCharacter => self.step_speaker(&audio, true),
+                _ => {}
+            }
             self.edit_selected(command, &audio, &mut changes);
         }
         // Playback held by the playhead goes on once it is let go (AU13).
@@ -537,13 +572,7 @@ impl AudioTab {
         // typing in it ends, as one change (AU6, AU14).
         let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();
         if letting_go && let Some(held) = self.held.take() {
-            changes.insert(
-                0,
-                match held {
-                    Selection::Clip(clip) => Change::Clip(clip),
-                    Selection::Reference(reference) => Change::Reference(reference),
-                },
-            );
+            changes.insert(0, held.into());
         }
         let mut trashed = Vec::new();
         for change in changes {
@@ -562,12 +591,35 @@ impl AudioTab {
                         .remove_reference(id)
                         .map(|files| trashed.extend(files))
                 }
+                Change::Character(change) => {
+                    // From the characters as the change before left them.
+                    let mut characters = (project.shot(id))
+                        .map(|shot| shot.audio().characters.clone())
+                        .unwrap_or_default();
+                    let naming = matches!(change, CharacterChange::Add);
+                    if let Some(added) = change.apply(&mut characters) {
+                        self.speaker = Some(added);
+                        self.name_new = naming;
+                    }
+                    project.set_characters(id, characters)
+                }
             };
             if let Err(e) = result {
                 errors.push(t!("error-save-audio", error = e.to_string()));
             }
         }
         self.record(project, id, saved, trashed);
+    }
+
+    /// Holds settings until they are let go. Any held for something else are
+    /// saved now, as when a slider is pressed straight from a field.
+    fn hold(&mut self, settings: Selection, changes: &mut Vec<Change>) {
+        if let Some(before) = self.held.take()
+            && !before.is_of(&settings)
+        {
+            changes.push(before.into());
+        }
+        self.held = Some(settings);
     }
 
     /// `saved` with the settings held in the details, while the shot still
@@ -590,6 +642,14 @@ impl AudioTab {
                 .map(|slot| {
                     *slot = reference.clone();
                     Selection::Reference(reference)
+                }),
+            Some(Selection::Character(character, name)) => audio
+                .characters
+                .iter_mut()
+                .find(|c| c.id == character)
+                .map(|slot| {
+                    slot.name.clone_from(&name);
+                    Selection::Character(character, name)
                 }),
             None => None,
         };
@@ -683,12 +743,24 @@ impl AudioTab {
             return Err(t!("error-audio-history-out-of-date"));
         }
         self.drag = None;
+        self.mouth_drag = None;
         self.held = None;
         edit.trashed = project
             .restore_audio(id, to.clone(), &mut edit.trashed)
             .map_err(|e| e.to_string())?;
-        // Select what changed, when it is still there.
-        self.selected = changed(&from, &to);
+        if let Some((character, frame)) = changed_character(&from.characters, &to.characters) {
+            // Show whose mouths changed, and where (AU18).
+            self.speaker = Some(character);
+            if let Some(frame) = frame
+                && self.timeline.playing.is_none()
+            {
+                self.timeline.playhead = frame as usize - 1;
+                self.timeline.reveal = true;
+            }
+        } else {
+            // Select what changed, when it is still there.
+            self.selected = changed(&from, &to);
+        }
         self.known = project.shot(id).map(Known::of);
         Ok(())
     }
@@ -720,7 +792,7 @@ impl AudioTab {
     /// drag in progress (AU16).
     fn edit_selected(&mut self, command: Command, audio: &ShotAudio, changes: &mut Vec<Change>) {
         if command == Command::AudioDeselect {
-            if self.drag.take().is_none() {
+            if self.drag.take().is_none() && self.mouth_drag.take().is_none() {
                 self.selected = None;
             }
             return;
@@ -957,6 +1029,32 @@ impl AudioTab {
 enum Selection {
     Clip(Clip),
     Reference(Reference),
+    /// A character, by id, and the name typed for them (AU18).
+    Character(u32, String),
+}
+
+impl Selection {
+    /// Whether both are settings of the same thing.
+    fn is_of(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Clip(a), Self::Clip(b)) => a.file == b.file,
+            (Self::Reference(_), Self::Reference(_)) => true,
+            (Self::Character(a, _), Self::Character(b, _)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl From<Selection> for Change {
+    fn from(settings: Selection) -> Self {
+        match settings {
+            Selection::Clip(clip) => Change::Clip(clip),
+            Selection::Reference(reference) => Change::Reference(reference),
+            Selection::Character(character, name) => {
+                Change::Character(CharacterChange::Rename { character, name })
+            }
+        }
+    }
 }
 
 impl Item {
