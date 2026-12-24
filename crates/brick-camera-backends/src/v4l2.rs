@@ -121,6 +121,8 @@ struct WebcamControl {
 }
 
 struct Webcam {
+    /// Whether the activity light can be set (C20).
+    led_enabled: bool,
     device: Device,
     format: PixFormat,
     /// The frame sizes the webcam offers, largest (native) first (C10).
@@ -130,8 +132,8 @@ struct Webcam {
     /// it off, for a change or a capture, or while its picture has not
     /// come back after a change ([`Self::settle`]).
     live: bool,
-    /// Logitech's video pipe, on a webcam that has it.
-    video_pipe: Option<Uvc<ExtensionUnits>>,
+    /// Logitech's video pipe and peripheral extension units, when present.
+    extensions: Option<Uvc<ExtensionUnits>>,
     controls: Vec<WebcamControl>,
     /// How many frames a capture averages (C11).
     averaging: u16,
@@ -176,18 +178,19 @@ impl Webcam {
             }
         }
 
-        let video_pipe = device.usb_descriptors().ok().and_then(|usb| {
+        let extensions = device.usb_descriptors().ok().and_then(|usb| {
             let units = ExtensionUnits(device.try_clone().ok()?);
-            Uvc::video_pipe(units, &usb.descriptors, usb.interface)
+            Uvc::extensions(units, &usb.descriptors, usb.interface)
         });
-        let logitech = video_pipe.as_ref().is_some_and(Uvc::logitech);
+        let logitech = extensions.as_ref().is_some_and(Uvc::logitech);
         let mut webcam = Self {
             device,
             format,
             sizes,
             stream: None,
             live: false,
-            video_pipe,
+            led_enabled: extensions.as_ref().is_some_and(Uvc::has_activity_led),
+            extensions,
             controls: Vec::new(),
             averaging: 1,
             unrecovered: None,
@@ -259,7 +262,7 @@ impl Webcam {
                 (range, Some(info.default))
             })),
             Source::VideoPipe(control) => {
-                let Some(uvc) = self.video_pipe.as_ref().filter(|uvc| uvc.has(control)) else {
+                let Some(uvc) = self.extensions.as_ref().filter(|uvc| uvc.has(control)) else {
                     return Ok(None);
                 };
                 Ok(uvc
@@ -287,7 +290,7 @@ impl Webcam {
     }
 
     fn uvc(&self) -> io::Result<&Uvc<ExtensionUnits>> {
-        self.video_pipe.as_ref().ok_or_else(|| {
+        self.extensions.as_ref().ok_or_else(|| {
             io::Error::new(io::ErrorKind::Unsupported, t!("camera-webcam-no-control"))
         })
     }
@@ -501,6 +504,25 @@ impl Webcam {
     }
 }
 
+impl Webcam {
+    /// The activity light, on a webcam whose light can be set and that can
+    /// be sent requests (C20).
+    fn led(&self) -> Option<&Uvc<ExtensionUnits>> {
+        self.extensions
+            .as_ref()
+            .filter(|_| self.led_enabled && self.unrecovered.is_none())
+    }
+}
+
+/// The light follows the webcam again for other programs (C20).
+impl Drop for Webcam {
+    fn drop(&mut self) {
+        if let Some(led) = self.led() {
+            let _ = led.set_led("Auto");
+        }
+    }
+}
+
 impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
         let resolution = Control {
@@ -524,7 +546,10 @@ impl Camera for Webcam {
     }
 
     fn settings(&self) -> CameraSettings {
-        let mut settings = CameraSettings::default();
+        let mut settings = CameraSettings {
+            activity_led: self.led().and_then(Uvc::led_mode),
+            ..CameraSettings::default()
+        };
         settings.set(
             Setting::Resolution,
             Some(resolution_label(self.format.width, self.format.height)),
@@ -551,6 +576,13 @@ impl Camera for Webcam {
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
         match setting {
             Setting::Resolution => return self.set_resolution(value),
+            Setting::ActivityLed => {
+                return self
+                    .led()
+                    .ok_or_else(|| Error::Failed(t!("camera-webcam-no-control")))?
+                    .set_led(value)
+                    .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")));
+            }
             Setting::FrameAveraging => {
                 self.averaging = webcam::averaging(value)?;
                 return Ok(());

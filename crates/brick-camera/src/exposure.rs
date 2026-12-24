@@ -31,6 +31,7 @@ pub fn thirds(setting: Setting, value: &str) -> Option<i32> {
         | Setting::Tint
         | Setting::FieldOfView
         | Setting::ShowMode
+        | Setting::ActivityLed
         | Setting::Brightness
         | Setting::Contrast
         | Setting::Saturation

@@ -85,6 +85,8 @@ pub struct Cameras {
     live_view: bool,
     /// Whether live view shows on the camera's own screen too (C15).
     camera_screen: bool,
+    /// How a webcam's activity light is set (C20).
+    activity_led: &'static str,
     /// Whether the lens stabilizer is turned off (C16).
     turn_off_stabilizer: bool,
     /// How the camera is mounted, which live view and captures are turned
@@ -156,6 +158,7 @@ impl Cameras {
             capturing: false,
             live_view: false,
             camera_screen: false,
+            activity_led: brick_camera::OFF,
             turn_off_stabilizer: true,
             orientation: Orientation::default(),
             stabilizer_reported: false,
@@ -294,6 +297,25 @@ impl Cameras {
             if let Some(worker) = &self.worker {
                 worker.send(Command::LiveView(on));
             }
+        }
+    }
+
+    /// Sets a webcam's activity light, now and each time one connects (C20).
+    pub fn set_activity_led(&mut self, mode: &'static str) {
+        if self.activity_led != mode {
+            self.activity_led = mode;
+            self.apply_activity_led();
+        }
+    }
+
+    fn apply_activity_led(&mut self) {
+        if self
+            .settings
+            .activity_led
+            .as_deref()
+            .is_some_and(|mode| mode != self.activity_led)
+        {
+            self.set(Setting::ActivityLed, self.activity_led);
         }
     }
 
@@ -474,6 +496,7 @@ impl Cameras {
                 if let Connection::Connecting(info) = &self.connection {
                     self.connection = Connection::Connected(info.clone());
                 }
+                self.apply_activity_led();
                 if let Some(worker) = &self.worker {
                     // The screen is picked before live view starts, so it
                     // never lights up first.
@@ -500,7 +523,13 @@ impl Cameras {
                 // the later ones.
                 self.pending_sets.retain(|&id| id != request);
                 if self.pending_sets.is_empty() {
+                    let led_unknown = self.settings.activity_led.is_none();
                     self.settings = settings;
+                    // A webcam waiting for its picture to come back does not
+                    // say how its light is, so the light is set once it does.
+                    if led_unknown {
+                        self.apply_activity_led();
+                    }
                 }
                 match result {
                     Ok(()) => events.push(CameraEvent::SettingChanged(request, setting, value)),
@@ -607,6 +636,17 @@ impl Cameras {
         self.connection = Connection::Connecting(info);
     }
 
+    /// Closes the open camera and waits up to `timeout` for it to be let
+    /// go, so what the program changed on it is put back before the program
+    /// ends (C16, C20).
+    pub fn close_and_wait(&mut self, timeout: Duration) {
+        if let Some(worker) = self.worker.take() {
+            worker.stop(timeout);
+        }
+        self.preferred = None;
+        self.close(Connection::None);
+    }
+
     /// Drops the open camera, stopping its worker.
     fn close(&mut self, connection: Connection) {
         self.worker = None;
@@ -657,6 +697,8 @@ mod tests {
         /// in order (C16).
         stabilizers: Vec<Option<bool>>,
         stabilizer: Option<bool>,
+        /// How its activity light is, or `None` while it does not tell.
+        light: Arc<Mutex<Option<String>>>,
         /// Told each time the stabilizer is turned off or back.
         turned_off: Option<Sender<bool>>,
     }
@@ -676,12 +718,19 @@ mod tests {
         }
 
         fn settings(&self) -> CameraSettings {
-            self.settings.clone()
+            CameraSettings {
+                activity_led: self.light.lock().unwrap().clone(),
+                ..self.settings.clone()
+            }
         }
 
         fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
             self.pass()?;
-            self.settings.set(setting, Some(value.to_owned()));
+            if setting == Setting::ActivityLed {
+                *self.light.lock().unwrap() = Some(value.to_owned());
+            } else {
+                self.settings.set(setting, Some(value.to_owned()));
+            }
             Ok(())
         }
 
@@ -747,6 +796,7 @@ mod tests {
     struct Plug {
         gate: Sender<()>,
         waiting: Receiver<()>,
+        light: Arc<Mutex<Option<String>>>,
     }
 
     impl Plug {
@@ -758,6 +808,11 @@ mod tests {
     }
 
     fn plug_in(port: &Sender<Fake>) -> Plug {
+        plug_in_lit(port, None)
+    }
+
+    fn plug_in_lit(port: &Sender<Fake>, light: Option<&str>) -> Plug {
+        let light = Arc::new(Mutex::new(light.map(str::to_owned)));
         let (gate, gate_rx) = mpsc::channel();
         let (waiting_tx, waiting) = mpsc::channel();
         port.send(Fake {
@@ -766,10 +821,15 @@ mod tests {
             waiting: waiting_tx,
             stabilizers: Vec::new(),
             stabilizer: None,
+            light: Arc::clone(&light),
             turned_off: None,
         })
         .unwrap();
-        Plug { gate, waiting }
+        Plug {
+            gate,
+            waiting,
+            light,
+        }
     }
 
     /// Cameras that prefer the fake camera, and the port to plug it into.
@@ -838,6 +898,67 @@ mod tests {
         plug.let_through();
         poll_until(&mut cameras, answered);
         assert_eq!(iso(&cameras), Some("400"));
+    }
+
+    fn led(cameras: &Cameras) -> Option<&str> {
+        cameras.settings().get(Setting::ActivityLed)
+    }
+
+    /// Answers the camera's next change.
+    fn answer(cameras: &mut Cameras, plug: &Plug) -> Vec<CameraEvent> {
+        plug.let_through();
+        poll_until(cameras, |_, events| {
+            events
+                .iter()
+                .any(|e| matches!(e, CameraEvent::SettingChanged(..)))
+        })
+    }
+
+    /// C20: the light is set on each connection, and only where it differs.
+    #[test]
+    fn the_activity_led_is_set_each_time_a_webcam_connects() {
+        let (mut cameras, port) = cameras();
+        cameras.set_activity_led("Blink");
+        for _ in 0..2 {
+            let plug = plug_in_lit(&port, Some("Auto"));
+            cameras.retry_at = None;
+            poll_until(&mut cameras, |c, _| c.is_connected());
+            let events = answer(&mut cameras, &plug);
+            assert!(matches!(
+                events.last(),
+                Some(CameraEvent::SettingChanged(_, Setting::ActivityLed, mode)) if mode == "Blink"
+            ));
+            assert_eq!(led(&cameras), Some("Blink"));
+            assert!(cameras.pending_sets.is_empty());
+
+            cameras.set_live_view(true);
+            plug.waiting.recv_timeout(WAIT).unwrap();
+            drop(plug);
+            poll_until(&mut cameras, |c, _| {
+                matches!(c.connection(), Connection::Lost(..))
+            });
+            cameras.set_live_view(false);
+        }
+    }
+
+    /// C20: a change made while the light cannot be read is not lost.
+    #[test]
+    fn the_activity_led_is_set_once_the_webcam_tells_it_again() {
+        let (mut cameras, port) = cameras();
+        let plug = plug_in_lit(&port, None);
+        poll_until(&mut cameras, |c, _| c.is_connected());
+        cameras.set_activity_led("On");
+        assert!(cameras.pending_sets.is_empty());
+
+        // The fake camera tells its light again after its next change.
+        plug.light.lock().unwrap().replace("Auto".into());
+        cameras.set(Setting::Iso, "200");
+        answer(&mut cameras, &plug);
+        assert_eq!(led(&cameras), Some("On"));
+        answer(&mut cameras, &plug);
+        assert_eq!(led(&cameras), Some("On"));
+        assert_eq!(plug.light.lock().unwrap().as_deref(), Some("On"));
+        assert!(cameras.pending_sets.is_empty());
     }
 
     #[test]
@@ -972,6 +1093,7 @@ mod tests {
             waiting: waiting_tx,
             stabilizers: vec![Some(true), Some(true), None, Some(false), Some(true)],
             stabilizer: None,
+            light: Arc::default(),
             turned_off: Some(turned_off_tx),
         })
         .unwrap();

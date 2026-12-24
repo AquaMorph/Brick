@@ -330,7 +330,10 @@ fn quitting_saves_a_running_capture_and_open_notes() {
         "Hold for four frames".into(),
     );
     camera.send(Ok(gray_jpeg(48, 32))).unwrap();
+    assert!(!port.is_closed());
     eframe::App::on_exit(&mut t.app);
+    // The camera was let go in time to put back what was changed (C20).
+    assert!(port.is_closed());
     t.ok();
     t.app.project = None;
     let project = Project::open(&root).unwrap();

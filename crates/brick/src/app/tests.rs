@@ -19,6 +19,20 @@ fn settings(values: &[(Setting, &str)]) -> CameraSettings {
 }
 
 #[test]
+fn shots_leave_the_activity_led_alone() {
+    let controls = [control(
+        Setting::ActivityLed,
+        &["Off", "On", "Blink", "Auto"],
+    )];
+    let current = settings(&[(Setting::ActivityLed, "Auto")]);
+    let defaults = settings(&[(Setting::ActivityLed, "Off")]);
+    let (changes, complete) =
+        shot_camera(&CameraSettings::default(), &current, &defaults, &controls);
+    assert!(changes.is_empty());
+    assert_eq!(complete.activity_led, None);
+}
+
+#[test]
 fn a_new_shot_takes_the_default_frames_averaged() {
     let controls = [
         control(Setting::Gain, &["0", "10"]),

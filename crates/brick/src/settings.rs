@@ -244,6 +244,8 @@ struct SettingsFile {
     /// saved its own (C11, F27). A number not offered gives one.
     #[serde(default = "default_frame_averaging")]
     frame_averaging: u16,
+    #[serde(default)]
+    activity_led: Option<String>,
     /// Whether a DSLR shows live view on its own screen too (C15, F28).
     #[serde(default)]
     camera_screen: bool,
@@ -332,6 +334,7 @@ impl Default for SettingsFile {
             capture_delay: 0,
             low_disk_minutes: default_low_disk_minutes(),
             frame_averaging: default_frame_averaging(),
+            activity_led: None,
             camera_screen: false,
             black_while_capturing: default_black_while_capturing(),
             turn_off_stabilizer: default_turn_off_stabilizer(),
@@ -1022,6 +1025,21 @@ impl Settings {
         } else {
             default_frame_averaging()
         }
+    }
+
+    pub fn activity_led(&self) -> &'static str {
+        brick_camera::ACTIVITY_LED_MODES
+            .into_iter()
+            .find(|mode| Some(*mode) == self.file.activity_led.as_deref())
+            .unwrap_or(brick_camera::OFF)
+    }
+
+    pub fn set_activity_led(&mut self, mode: &str) -> project::Result<()> {
+        if self.activity_led() == mode {
+            return Ok(());
+        }
+        self.file.activity_led = Some(mode.to_owned());
+        self.save()
     }
 
     pub fn set_frame_averaging(&mut self, frames: u16) -> project::Result<()> {
@@ -1949,6 +1967,17 @@ mod tests {
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.turn_off_stabilizer());
         assert!(reloaded.stabilizer_warning());
+    }
+
+    #[test]
+    fn activity_led_defaults_to_off_and_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.activity_led(), "Off");
+        settings.set_activity_led("Auto").unwrap();
+        let (reloaded, _) = Settings::load_from(Some(path));
+        assert_eq!(reloaded.activity_led(), "Auto");
     }
 
     #[test]

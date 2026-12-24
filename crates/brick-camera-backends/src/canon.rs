@@ -540,6 +540,7 @@ fn label(setting: Setting, code: u32) -> Option<&'static str> {
         | Setting::Tint
         | Setting::FieldOfView
         | Setting::ShowMode
+        | Setting::ActivityLed
         | Setting::Brightness
         | Setting::Contrast
         | Setting::Saturation
