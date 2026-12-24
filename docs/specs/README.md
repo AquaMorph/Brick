@@ -25,3 +25,4 @@ New specs take the next free number of their prefix and go in that prefix's file
 | U | UI | [ui.md](ui.md) |
 | L | Languages | [languages.md](languages.md) |
 | B | Build and Release | [build.md](build.md) |
+| N | Never Added | [never-added.md](never-added.md) |
