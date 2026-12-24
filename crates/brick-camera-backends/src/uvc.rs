@@ -96,6 +96,9 @@ pub enum Control {
     Sharpness,
     /// Off (0) or on (1) on most webcams. Logitech calls it HDR.
     BacklightCompensation,
+    /// Off (0), 50 Hz (1), 60 Hz (2), or automatic (3), which older
+    /// webcams may not have.
+    PowerLineFrequency,
     /// One of [`super::webcam::FIELDS_OF_VIEW`].
     FieldOfView,
     /// Off (0) or on (1).
@@ -138,6 +141,7 @@ impl Control {
             Control::Saturation => (Pu, 0x07, 2, 3),
             Control::Sharpness => (Pu, 0x08, 2, 4),
             Control::BacklightCompensation => (Pu, 0x01, 2, 8),
+            Control::PowerLineFrequency => (Pu, 0x05, 1, 10),
             Control::FieldOfView => (Vp, 0x05, 1, 4),
             Control::ActivityLed => (Entity::Peripheral, 0x09, 5, 8),
             Control::ShowMode => (Vp, 0x0d, 1, 12),
@@ -887,6 +891,7 @@ mod tests {
         assert!(has(Control::AutoExposureMode));
         assert!(has(Control::ExposureTime));
         assert!(has(Control::Gain));
+        assert!(has(Control::PowerLineFrequency));
         assert!(has(Control::WhiteBalanceTemperature));
         assert!(has(Control::WhiteBalanceAuto));
         assert!(!has(Control::FocusAbsolute));

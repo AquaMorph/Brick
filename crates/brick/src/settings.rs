@@ -244,6 +244,9 @@ struct SettingsFile {
     /// saved its own (C11, F27). A number not offered gives one.
     #[serde(default = "default_frame_averaging")]
     frame_averaging: u16,
+    /// How a webcam's power-line filter is set (C21, F27).
+    #[serde(default)]
+    anti_flicker: brick_camera::AntiFlicker,
     #[serde(default)]
     activity_led: Option<String>,
     /// Whether a DSLR shows live view on its own screen too (C15, F28).
@@ -334,6 +337,7 @@ impl Default for SettingsFile {
             capture_delay: 0,
             low_disk_minutes: default_low_disk_minutes(),
             frame_averaging: default_frame_averaging(),
+            anti_flicker: Default::default(),
             activity_led: None,
             camera_screen: false,
             black_while_capturing: default_black_while_capturing(),
@@ -1025,6 +1029,18 @@ impl Settings {
         } else {
             default_frame_averaging()
         }
+    }
+
+    pub fn anti_flicker(&self) -> brick_camera::AntiFlicker {
+        self.file.anti_flicker
+    }
+
+    pub fn set_anti_flicker(&mut self, mode: brick_camera::AntiFlicker) -> project::Result<()> {
+        if self.file.anti_flicker == mode {
+            return Ok(());
+        }
+        self.file.anti_flicker = mode;
+        self.save()
     }
 
     pub fn activity_led(&self) -> &'static str {
@@ -1967,6 +1983,22 @@ mod tests {
         let (reloaded, _) = Settings::load_from(Some(path));
         assert!(reloaded.turn_off_stabilizer());
         assert!(reloaded.stabilizer_warning());
+    }
+
+    #[test]
+    fn anti_flicker_defaults_to_the_camera_and_is_remembered() {
+        use brick_camera::AntiFlicker;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let (mut settings, _) = Settings::load_from(Some(path.clone()));
+        assert_eq!(settings.anti_flicker(), AntiFlicker::Camera);
+        for mode in [AntiFlicker::Hz50, AntiFlicker::Hz60, AntiFlicker::Camera] {
+            settings.set_anti_flicker(mode).unwrap();
+            assert_eq!(
+                Settings::load_from(Some(path.clone())).0.anti_flicker(),
+                mode
+            );
+        }
     }
 
     #[test]

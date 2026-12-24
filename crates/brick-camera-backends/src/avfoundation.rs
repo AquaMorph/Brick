@@ -479,6 +479,15 @@ impl Camera for Webcam {
         .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")))
     }
 
+    fn power_line_frequency(&self) -> Option<i32> {
+        self.uvc()?.get(uvc::Control::PowerLineFrequency).ok()
+    }
+
+    fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
+        self.streaming(|webcam| webcam.set_control(uvc::Control::PowerLineFrequency, value))?
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")))
+    }
+
     fn set_live_view(&mut self, on: bool) -> Result<()> {
         if !on {
             self.live = false;

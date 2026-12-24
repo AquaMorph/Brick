@@ -83,6 +83,8 @@ pub struct Cameras {
     switching_since: Option<Instant>,
     capturing: bool,
     live_view: bool,
+    /// How a webcam's power-line filter is set (C21).
+    anti_flicker: brick_camera::AntiFlicker,
     /// Whether live view shows on the camera's own screen too (C15).
     camera_screen: bool,
     /// How a webcam's activity light is set (C20).
@@ -157,6 +159,7 @@ impl Cameras {
             switching_since: None,
             capturing: false,
             live_view: false,
+            anti_flicker: Default::default(),
             camera_screen: false,
             activity_led: brick_camera::OFF,
             turn_off_stabilizer: true,
@@ -316,6 +319,17 @@ impl Cameras {
             .is_some_and(|mode| mode != self.activity_led)
         {
             self.set(Setting::ActivityLed, self.activity_led);
+        }
+    }
+
+    /// Sets a webcam's power-line filter, now and each time one connects
+    /// (C21).
+    pub fn set_anti_flicker(&mut self, mode: brick_camera::AntiFlicker) {
+        if self.anti_flicker != mode {
+            self.anti_flicker = mode;
+            if let Some(worker) = self.connected_worker() {
+                worker.send(Command::AntiFlicker(mode));
+            }
         }
     }
 
@@ -509,6 +523,9 @@ impl Cameras {
                     if self.live_view {
                         worker.send(Command::LiveView(true));
                     }
+                    // Once live view runs, as a webcam that only takes the
+                    // change while it streams would be started twice.
+                    worker.send(Command::AntiFlicker(self.anti_flicker));
                 }
                 events.push(CameraEvent::Connected);
             }
@@ -699,6 +716,8 @@ mod tests {
         stabilizer: Option<bool>,
         /// How its activity light is, or `None` while it does not tell.
         light: Arc<Mutex<Option<String>>>,
+        /// Its power-line filter (C21).
+        filter: Arc<Mutex<i32>>,
         /// Told each time the stabilizer is turned off or back.
         turned_off: Option<Sender<bool>>,
     }
@@ -758,6 +777,15 @@ mod tests {
             self.stabilizer
         }
 
+        fn power_line_frequency(&self) -> Option<i32> {
+            Some(*self.filter.lock().unwrap())
+        }
+
+        fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
+            *self.filter.lock().unwrap() = value;
+            Ok(())
+        }
+
         fn capture(&mut self) -> Result<Capture> {
             if !self.stabilizers.is_empty() {
                 self.stabilizer = self.stabilizers.remove(0);
@@ -797,6 +825,7 @@ mod tests {
         gate: Sender<()>,
         waiting: Receiver<()>,
         light: Arc<Mutex<Option<String>>>,
+        filter: Arc<Mutex<i32>>,
     }
 
     impl Plug {
@@ -813,6 +842,7 @@ mod tests {
 
     fn plug_in_lit(port: &Sender<Fake>, light: Option<&str>) -> Plug {
         let light = Arc::new(Mutex::new(light.map(str::to_owned)));
+        let filter = Arc::new(Mutex::new(3));
         let (gate, gate_rx) = mpsc::channel();
         let (waiting_tx, waiting) = mpsc::channel();
         port.send(Fake {
@@ -822,6 +852,7 @@ mod tests {
             stabilizers: Vec::new(),
             stabilizer: None,
             light: Arc::clone(&light),
+            filter: Arc::clone(&filter),
             turned_off: None,
         })
         .unwrap();
@@ -829,6 +860,7 @@ mod tests {
             gate,
             waiting,
             light,
+            filter,
         }
     }
 
@@ -959,6 +991,45 @@ mod tests {
         assert_eq!(led(&cameras), Some("On"));
         assert_eq!(plug.light.lock().unwrap().as_deref(), Some("On"));
         assert!(cameras.pending_sets.is_empty());
+    }
+
+    /// C21: the filter is set on each connection and when the choice changes,
+    /// and put back when the webcam is closed.
+    #[test]
+    fn the_power_line_filter_is_set_while_a_webcam_is_open() {
+        use brick_camera::AntiFlicker;
+        let wait_for = |plug: &Plug, filter| {
+            let deadline = Instant::now() + WAIT;
+            while *plug.filter.lock().unwrap() != filter {
+                assert!(Instant::now() < deadline, "timed out");
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let (mut cameras, port) = cameras();
+        cameras.set_anti_flicker(AntiFlicker::Hz50);
+        for live_view in [true, false] {
+            let plug = plug_in(&port);
+            cameras.retry_at = None;
+            poll_until(&mut cameras, |c, _| c.is_connected());
+            wait_for(&plug, 1);
+            if live_view {
+                // Unplugged while it waits for a live view frame.
+                cameras.set_live_view(true);
+                plug.waiting.recv_timeout(WAIT).unwrap();
+                drop(plug);
+                poll_until(&mut cameras, |c, _| {
+                    matches!(c.connection(), Connection::Lost(..))
+                });
+                cameras.set_live_view(false);
+                continue;
+            }
+            cameras.set_anti_flicker(AntiFlicker::Camera);
+            wait_for(&plug, 3);
+            cameras.set_anti_flicker(AntiFlicker::Hz60);
+            wait_for(&plug, 2);
+            cameras.close_and_wait(WAIT);
+            assert_eq!(*plug.filter.lock().unwrap(), 3);
+        }
     }
 
     #[test]
@@ -1094,6 +1165,7 @@ mod tests {
             stabilizers: vec![Some(true), Some(true), None, Some(false), Some(true)],
             stabilizer: None,
             light: Arc::default(),
+            filter: Arc::default(),
             turned_off: Some(turned_off_tx),
         })
         .unwrap();

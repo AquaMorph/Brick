@@ -16,6 +16,18 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+/// How a webcam's power-line filter is set, a preference of the program
+/// rather than of a shot (C21).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AntiFlicker {
+    /// As the webcam had it.
+    #[default]
+    Camera,
+    Hz50,
+    Hz60,
+}
+
 /// A camera setting the user can change on the Cinematography tab (CT1).
 /// Each camera offers the ones it supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -681,6 +693,19 @@ pub trait Camera: Send {
 
     /// Changes one setting to one of its [`Control::choices`].
     fn set(&mut self, setting: Setting, value: &str) -> Result<()>;
+
+    /// The power-line filter: 0 for off, 1 for 50 Hz, 2 for 60 Hz, or 3 for
+    /// automatic (C21). `None` where the camera has none, or cannot be asked
+    /// until its picture comes back after a change.
+    fn power_line_frequency(&self) -> Option<i32> {
+        None
+    }
+
+    /// Sets the power-line filter to a value [`Self::power_line_frequency`]
+    /// gives.
+    fn set_power_line_frequency(&mut self, _value: i32) -> Result<()> {
+        Ok(())
+    }
 
     /// Starts or stops the live view stream.
     fn set_live_view(&mut self, on: bool) -> Result<()>;
