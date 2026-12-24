@@ -12,7 +12,7 @@ pub(super) const FRAME_RANGE: std::ops::RangeInclusive<i32> = -99_999..=99_999;
 
 impl AudioTab {
     /// The selected sound's settings, under the reference video's picture
-    /// at the playhead (AU3-AU6).
+    /// at the playhead and the chart of mouths (AU3-AU6, AU18).
     pub(super) fn details(
         &mut self,
         ui: &mut egui::Ui,
@@ -96,14 +96,21 @@ impl AudioTab {
             Some(Item::Reference) => audio.reference.clone().map(Selection::Reference),
             None => None,
         };
-        let Some(selected) = selected else {
-            ui.label(dim(t!("audio-select-hint")));
-            return;
-        };
-        theme::scroll_panel(ui, |ui| match selected {
-            Selection::Clip(clip) => self.clip_details(ui, media, clip, fps, changes),
-            Selection::Reference(reference) => {
-                self.reference_details(ui, media, reference, fps, changes);
+        // The chart scrolls with the settings under it, so a small window
+        // has room for them.
+        theme::scroll_panel(ui, |ui| {
+            if !audio.is_empty() {
+                self.mouth_chart(ui, audio, changes);
+            }
+            match selected {
+                Some(Selection::Clip(clip)) => self.clip_details(ui, media, clip, fps, changes),
+                Some(Selection::Reference(reference)) => {
+                    self.reference_details(ui, media, reference, fps, changes);
+                }
+                // Never what is selected on the timeline.
+                Some(Selection::Character(..)) | None => {
+                    ui.label(dim(t!("audio-select-hint")));
+                }
             }
         });
     }
@@ -157,7 +164,7 @@ impl AudioTab {
             &mut edited.volume,
         );
         if edited != clip {
-            self.held = Some(Selection::Clip(edited));
+            self.hold(Selection::Clip(edited), changes);
         }
     }
 
@@ -215,7 +222,7 @@ impl AudioTab {
             &mut edited.volume,
         );
         if edited != reference {
-            self.held = Some(Selection::Reference(edited));
+            self.hold(Selection::Reference(edited), changes);
         }
     }
 

@@ -11,6 +11,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Key, Modifiers};
 
 use crate::app::Tab;
+use crate::mouths;
+use brick_project::Mouth;
 
 /// The most shortcuts a command can have (K3).
 pub const MAX_SHORTCUTS: usize = 3;
@@ -118,6 +120,11 @@ pub enum Command {
     AudioEarlier,
     AudioLater,
     AudioDeselect,
+    /// Mark a mouth on the playhead's frame, or take its mark away (AU18).
+    AudioMouth(Mouth),
+    /// Pick the character above or below, whose mouths are marked (AU18).
+    AudioPreviousCharacter,
+    AudioNextCharacter,
     /// Show or hide the X-sheet beside the Audio tab's details (AT48).
     AudioXSheet,
     /// Show or hide the notes beside the Audio tab's details (DT16).
@@ -227,7 +234,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 96] = [
+    pub const ALL: [Command; 108] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -252,6 +259,18 @@ impl Command {
         Command::AudioEarlier,
         Command::AudioLater,
         Command::AudioDeselect,
+        Command::AudioMouth(Mouth::Ai),
+        Command::AudioMouth(Mouth::E),
+        Command::AudioMouth(Mouth::O),
+        Command::AudioMouth(Mouth::U),
+        Command::AudioMouth(Mouth::Consonant),
+        Command::AudioMouth(Mouth::Fv),
+        Command::AudioMouth(Mouth::L),
+        Command::AudioMouth(Mouth::Mbp),
+        Command::AudioMouth(Mouth::Wq),
+        Command::AudioMouth(Mouth::Rest),
+        Command::AudioPreviousCharacter,
+        Command::AudioNextCharacter,
         Command::AudioXSheet,
         Command::AudioNotes,
         Command::PlayLighting,
@@ -346,6 +365,9 @@ impl Command {
             | Command::AudioEarlier
             | Command::AudioLater
             | Command::AudioDeselect
+            | Command::AudioMouth(_)
+            | Command::AudioPreviousCharacter
+            | Command::AudioNextCharacter
             | Command::AudioXSheet
             | Command::AudioNotes => Group::Audio,
             Command::PlayLighting
@@ -411,6 +433,11 @@ impl Command {
             Command::AudioEarlier => t!("shortcut-audio-earlier"),
             Command::AudioLater => t!("shortcut-audio-later"),
             Command::AudioDeselect => t!("shortcut-audio-deselect"),
+            Command::AudioPreviousCharacter => t!("shortcut-audio-previous-character"),
+            Command::AudioNextCharacter => t!("shortcut-audio-next-character"),
+            Command::AudioMouth(mouth) => {
+                t!("shortcut-audio-mouth", mouth = mouths::name(mouth))
+            }
             Command::PlayLighting => t!("shortcut-play-lighting"),
             Command::LightingFirst => t!("first-frame"),
             Command::LightingPrevious => t!("previous-frame"),
@@ -506,6 +533,18 @@ impl Command {
             Command::AudioEarlier => "audio-earlier",
             Command::AudioLater => "audio-later",
             Command::AudioDeselect => "audio-deselect",
+            Command::AudioMouth(Mouth::Ai) => "audio-mouth-ai",
+            Command::AudioMouth(Mouth::E) => "audio-mouth-e",
+            Command::AudioMouth(Mouth::O) => "audio-mouth-o",
+            Command::AudioMouth(Mouth::U) => "audio-mouth-u",
+            Command::AudioMouth(Mouth::Consonant) => "audio-mouth-consonant",
+            Command::AudioMouth(Mouth::Fv) => "audio-mouth-fv",
+            Command::AudioMouth(Mouth::L) => "audio-mouth-l",
+            Command::AudioMouth(Mouth::Mbp) => "audio-mouth-mbp",
+            Command::AudioMouth(Mouth::Wq) => "audio-mouth-wq",
+            Command::AudioMouth(Mouth::Rest) => "audio-mouth-rest",
+            Command::AudioPreviousCharacter => "audio-previous-character",
+            Command::AudioNextCharacter => "audio-next-character",
             Command::AudioXSheet => "audio-xsheet",
             Command::AudioNotes => "audio-notes",
             Command::PlayLighting => "play-lighting",
@@ -699,6 +738,21 @@ impl Command {
             Command::AudioDeselect | Command::LightingDeselect | Command::MocoDeselect => {
                 vec![key(Key::Escape)]
             }
+            Command::AudioPreviousCharacter => vec![key(Key::ArrowUp)],
+            Command::AudioNextCharacter => vec![key(Key::ArrowDown)],
+            // In the order of the chart, as a keyboard's digits run.
+            Command::AudioMouth(mouth) => vec![key(match mouth {
+                Mouth::Ai => Key::Num1,
+                Mouth::E => Key::Num2,
+                Mouth::O => Key::Num3,
+                Mouth::U => Key::Num4,
+                Mouth::Consonant => Key::Num5,
+                Mouth::Fv => Key::Num6,
+                Mouth::L => Key::Num7,
+                Mouth::Mbp => Key::Num8,
+                Mouth::Wq => Key::Num9,
+                Mouth::Rest => Key::Num0,
+            })],
             Command::LightingAddKey | Command::MocoAddKey => vec![key(Key::K)],
             Command::LightingSelectAll => vec![command(Key::A)],
             Command::LightingPreviousKey | Command::MocoPreviousKey => {

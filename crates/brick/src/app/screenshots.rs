@@ -338,8 +338,14 @@ impl Session {
         self.open(film)?;
         self.app.show_tab(Tab::Audio);
         self.run_for(SETTLE);
-        // The header of the music's lane, below the mix's.
-        self.click_at(egui::pos2(80.0, 215.0));
+        // The header of the music's lane, below the mix's and the mouths'.
+        self.click_at(egui::pos2(80.0, 305.0));
+        // A mouth of the line, lit on the chart (AU18).
+        let mark = project::MouthMark {
+            frame: 14,
+            mouth: project::Mouth::Ai,
+        };
+        self.click(&crate::mouths::on_frame(mark))?;
         self.shoot("audio")
     }
 
@@ -635,6 +641,31 @@ fn dress(project: &mut Project, shot: ShotId) -> Result<(), String> {
     project
         .add_audio_clip(shot, &wav, "Clockwork tune.wav", 1)
         .map_err(e)?;
+
+    // The line spoken in it, "Right on time."
+    let mouths = [
+        (13, project::Mouth::Consonant),
+        (14, project::Mouth::Ai),
+        (15, project::Mouth::Consonant),
+        (16, project::Mouth::O),
+        (17, project::Mouth::Consonant),
+        (18, project::Mouth::Ai),
+        (19, project::Mouth::Mbp),
+        (20, project::Mouth::Rest),
+    ]
+    .map(|(frame, mouth)| project::MouthMark { frame, mouth });
+    let character = |id, name: &str, mouths| project::Character {
+        id,
+        name: name.into(),
+        mouths,
+    };
+    let answer = [(22, project::Mouth::O), (25, project::Mouth::Rest)]
+        .map(|(frame, mouth)| project::MouthMark { frame, mouth });
+    let characters = vec![
+        character(1, "Ball", mouths.to_vec()),
+        character(2, "Clock", answer.to_vec()),
+    ];
+    project.set_characters(shot, characters).map_err(e)?;
 
     // A key light warming toward sunset, a neon practical, and a flicker.
     let key = light(project, "Key light", Some([2700, 6500]), false)?;

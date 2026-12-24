@@ -1,7 +1,7 @@
 //! The Audio tab as it is used, with sounds in the shot.
 
 use super::*;
-use brick_project::{Clip, Reference};
+use brick_project::{Character, Clip, Mouth, MouthMark, Reference};
 
 /// A project whose shot has a sound of a second, shown on the Audio tab.
 fn with_sound() -> (TestApp, brick_project::ShotId) {
@@ -133,4 +133,169 @@ fn solo_lasts_while_a_dialog_is_open_and_ends_with_the_tab() {
     t.tab(Tab::Audio);
     t.step(vec![]);
     assert_eq!(heard(&t.app), 1, "back on the tab");
+}
+
+fn characters(t: &TestApp, shot: brick_project::ShotId) -> &[Character] {
+    &t.project().shot(shot).unwrap().audio().characters
+}
+
+/// The first character's mouths.
+fn mouths(t: &TestApp, shot: brick_project::ShotId) -> Vec<(u32, Mouth)> {
+    (characters(t, shot).first())
+        .map(|c| c.mouths.iter().map(|m| (m.frame, m.mouth)).collect())
+        .unwrap_or_default()
+}
+
+/// AU18: mouths are marked at the playhead with the keys and the chart,
+/// undone with the tab's history (AU14), and kept with the project.
+#[test]
+fn mouths_are_marked_at_the_playhead() {
+    let (mut t, shot) = with_sound();
+    t.press(Key::Num8);
+    t.press(Key::ArrowRight);
+    t.press(Key::ArrowRight);
+    t.click(&t!("mouth-o"));
+    let both = [(1, Mouth::Mbp), (3, Mouth::O)];
+    assert_eq!(mouths(&t, shot), both);
+    // The chart takes the mark away where it is.
+    t.click(&t!("mouth-o"));
+    assert_eq!(mouths(&t, shot), both[..1]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(mouths(&t, shot), both);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(mouths(&t, shot), both[..1]);
+    t.shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    t.ok();
+    t.reopen();
+    assert_eq!(mouths(&t, shot), both);
+}
+
+fn on_frame(frame: u32, mouth: Mouth) -> String {
+    crate::mouths::on_frame(MouthMark { frame, mouth })
+}
+
+/// AU18: a mouth is dragged to another frame on the timeline, as one
+/// change, and Escape leaves it where it was (AU16).
+#[test]
+fn a_mouth_is_dragged_along_the_timeline() {
+    let (mut t, shot) = with_sound();
+    t.press(Key::Num3);
+    t.step(vec![]);
+    let drag = |t: &mut TestApp, cancel: bool| {
+        let from = t.button(&on_frame(1, Mouth::O)).rect.left_center() + egui::vec2(20.0, 0.0);
+        let to = from + egui::vec2(4.0 * crate::lane_timeline::DEFAULT_ZOOM, 0.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        t.step(vec![Event::PointerMoved(from)]);
+        t.step(vec![button(from, true)]);
+        t.step(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
+        t.step(vec![Event::PointerMoved(to)]);
+        t.step(vec![]);
+        if cancel {
+            t.press(Key::Escape);
+        }
+        assert_eq!(mouths(t, shot), [(1, Mouth::O)], "saved while dragged");
+        t.step(vec![button(to, false)]);
+        t.step(vec![]);
+    };
+    drag(&mut t, true);
+    assert_eq!(mouths(&t, shot), [(1, Mouth::O)]);
+    drag(&mut t, false);
+    assert_eq!(mouths(&t, shot), [(5, Mouth::O)]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(mouths(&t, shot), [(1, Mouth::O)]);
+    t.ok();
+}
+
+/// AU18: characters are added, named, picked, and marked apart.
+#[test]
+fn each_character_has_mouths_of_their_own() {
+    let (mut t, shot) = with_sound();
+    t.press(Key::Num3);
+    t.click(&t!("audio-add-character"));
+    t.step(vec![]);
+    // Named straight away, digits and all.
+    assert!(t.app.ctx.text_edit_focused());
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text("Buddy 2".into())]);
+    t.press(Key::Enter);
+    t.step(vec![]);
+    assert_eq!(characters(&t, shot)[1].name, "Buddy 2");
+    // The new one is picked, and the keys pick the other and back.
+    t.press(Key::Num2);
+    t.press(Key::ArrowUp);
+    t.press(Key::ArrowRight);
+    t.press(Key::Num0);
+    assert_eq!(mouths(&t, shot), [(1, Mouth::O), (2, Mouth::Rest)]);
+    let theirs = [MouthMark {
+        frame: 1,
+        mouth: Mouth::E,
+    }];
+    assert_eq!(characters(&t, shot)[1].mouths, theirs);
+    // The name's field leaves the details as wide as they were (AU17).
+    let width = crate::audio_tab::Remembered::default().details_width;
+    assert_eq!(t.app.settings.audio().details_width, width);
+    // Removed with their mouths, and brought back by undo (AU14).
+    t.press(Key::ArrowDown);
+    t.click(&t!("audio-remove-character"));
+    assert_eq!(characters(&t, shot).len(), 1);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(characters(&t, shot)[1].mouths, theirs);
+    t.ok();
+}
+
+/// AU6, AU18: a name being typed is saved when a sound's volume is dragged
+/// straight from its field.
+#[test]
+fn a_typed_name_is_saved_when_a_volume_is_dragged() {
+    let (mut t, shot) = with_sound();
+    t.press(Key::Num3);
+    t.click(&t!("audio-add-character"));
+    t.step(vec![]);
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text("Clock".into())]);
+    let from = t.button("%").rect.center();
+    let to = from - egui::vec2(60.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    t.step(vec![Event::PointerMoved(from)]);
+    t.step(vec![button(from, true)]);
+    for x in [10.0, 30.0, 60.0] {
+        t.step(vec![Event::PointerMoved(from - egui::vec2(x, 0.0))]);
+    }
+    assert_eq!(characters(&t, shot)[1].name, "Clock");
+    t.step(vec![button(to, false)]);
+    // A drag leaves the keyboard in the field, which holds the volume.
+    t.press(Key::Enter);
+    t.step(vec![]);
+    assert!(clip(&t, shot).volume < 100);
+    assert_eq!(characters(&t, shot)[1].name, "Clock");
+    t.ok();
+}
+
+/// AU18: a mouth on the timeline pressed with the keyboard moves the
+/// playhead to its frame.
+#[test]
+fn a_mouth_is_pressed_with_the_keyboard() {
+    let (mut t, _) = with_sound();
+    t.press(Key::Num3);
+    t.press(Key::ArrowRight);
+    t.press(Key::ArrowRight);
+    t.step(vec![Event::PointerGone]);
+    let mouth = egui::Id::unique(("audio_mouth", 1_u32, 1_u32));
+    t.app.ctx.memory_mut(|m| m.request_focus(mouth));
+    t.step(vec![]);
+    t.press(Key::Enter);
+    t.step(vec![]);
+    // The playhead is on the mark, so its key takes it away.
+    t.press(Key::Num3);
+    assert!(!t.says(&on_frame(1, Mouth::O)) && !t.says(&on_frame(3, Mouth::O)));
 }

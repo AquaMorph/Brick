@@ -1,6 +1,7 @@
 use super::*;
 use crate::animation::{AnimationTab, Beside};
 use crate::notes_panel::NotesPanel;
+use brick_project::{Character, Mouth, MouthMark};
 
 /// A timeline with the playhead on `playhead`.
 fn at(playhead: usize) -> LaneTimeline {
@@ -136,6 +137,93 @@ fn with_clip(volume: u16) -> ShotAudio {
     }
 }
 
+fn mark(frame: u32, mouth: Mouth) -> MouthMark {
+    MouthMark { frame, mouth }
+}
+
+/// AU18: a mouth is marked in its place, over another on its frame, and
+/// marking it again takes it away.
+#[test]
+fn marking_a_mouth_again_takes_it_away() {
+    let marks = [mark(3, Mouth::Mbp), mark(8, Mouth::O)];
+    assert_eq!(
+        toggled(&marks, 5, Mouth::E),
+        [mark(3, Mouth::Mbp), mark(5, Mouth::E), mark(8, Mouth::O)]
+    );
+    assert_eq!(
+        toggled(&marks, 8, Mouth::Rest),
+        [mark(3, Mouth::Mbp), mark(8, Mouth::Rest)]
+    );
+    assert_eq!(toggled(&marks, 8, Mouth::O), [mark(3, Mouth::Mbp)]);
+    // On a frame it is only held on, it is marked anew.
+    assert_eq!(toggled(&marks, 9, Mouth::O).len(), 3);
+}
+
+#[test]
+fn a_dragged_mouth_takes_the_place_of_one_it_lands_on() {
+    let marks = [mark(3, Mouth::Mbp), mark(8, Mouth::O)];
+    assert_eq!(
+        moved(&marks, 3, 12),
+        [mark(8, Mouth::O), mark(12, Mouth::Mbp)]
+    );
+    assert_eq!(moved(&marks, 3, 8), [mark(8, Mouth::Mbp)]);
+    assert_eq!(moved(&marks, 3, 3), marks);
+    assert_eq!(moved(&marks, 4, 6), marks);
+}
+
+/// AU18: each character's mouths are their own.
+#[test]
+fn characters_are_marked_apart() {
+    let mut all: Vec<Character> = Vec::new();
+    let marked = |character, frame, mouth| CharacterChange::Mark {
+        character,
+        frame,
+        mouth,
+    };
+    // The first is added with their first mouth.
+    assert_eq!(marked(None, 3, Mouth::O).apply(&mut all), Some(1));
+    assert_eq!(CharacterChange::Add.apply(&mut all), Some(2));
+    assert_ne!(all[0].name, all[1].name);
+    // Another marked before the tab knows of them is theirs too, and one
+    // past the last frame adds nobody.
+    let mut first = Vec::new();
+    let past = brick_project::LAST_MOUTH_FRAME + 1;
+    assert_eq!(marked(None, past, Mouth::O).apply(&mut first), None);
+    assert!(first.is_empty());
+    assert_eq!(marked(None, 1, Mouth::O).apply(&mut first), Some(1));
+    assert_eq!(marked(None, 2, Mouth::E).apply(&mut first), None);
+    assert_eq!(first[0].mouths, [mark(1, Mouth::O), mark(2, Mouth::E)]);
+    assert_eq!(marked(Some(2), 3, Mouth::E).apply(&mut all), None);
+    assert_eq!(all[0].mouths, [mark(3, Mouth::O)]);
+    assert_eq!(all[1].mouths, [mark(3, Mouth::E)]);
+    let before = all.clone();
+    let rename = |name: &str| CharacterChange::Rename {
+        character: 2,
+        name: name.into(),
+    };
+    rename("  ").apply(&mut all);
+    assert_eq!(all, before, "an emptied name is kept");
+    rename(" Buddy ").apply(&mut all);
+    assert_eq!(all[1].name, "Buddy");
+    assert_eq!(changed_character(&before, &all), Some((2, None)));
+    CharacterChange::Remove(1).apply(&mut all);
+    assert_eq!(all.len(), 1);
+    assert_eq!(changed_character(&before[..1], &[]), Some((1, Some(3))));
+    assert_eq!(changed_character(&all, &all), None);
+}
+
+#[test]
+fn a_change_of_mouths_is_found_where_it_is() {
+    let marks = [mark(3, Mouth::Mbp), mark(8, Mouth::O)];
+    assert_eq!(first_difference(&marks, &marks), None);
+    assert_eq!(first_difference(&marks[..1], &marks), Some(8));
+    assert_eq!(first_difference(&marks, &moved(&marks, 8, 5)), Some(5));
+    assert_eq!(
+        first_difference(&marks, &toggled(&marks, 8, Mouth::E)),
+        Some(8)
+    );
+}
+
 #[test]
 fn held_settings_show_until_saved() {
     let saved = with_clip(100);
@@ -164,8 +252,7 @@ fn held_settings_show_until_saved() {
     }));
     let saved = ShotAudio {
         reference: Some(reference),
-        clips: Vec::new(),
-        characters: Vec::new(),
+        ..ShotAudio::default()
     };
     // A video replaced since is not given the settings.
     assert_eq!(tab.holding(&saved), saved);
