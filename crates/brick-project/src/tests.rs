@@ -2823,6 +2823,95 @@ fn a_removed_take_is_put_back_in_number_order() {
     assert_eq!(project.add_take(shot).unwrap().take, 3);
 }
 
+/// A shot whose take `number`, of three frames in an order of their own and
+/// with notes, is in the trash, and which was then removed and made again
+/// under the same name.
+fn remade_shot(number: u32) -> (tempfile::TempDir, Project, TakeId) {
+    let (dir, mut project, first) = new_take();
+    let shot = first.shot_id();
+    let mut take = first;
+    while take.take < number {
+        take = project.add_take(shot).unwrap();
+    }
+    for byte in 1..=3 {
+        project
+            .add_frame_now(take, 9, &capture(byte), None)
+            .unwrap();
+    }
+    project.set_frames(take, vec![3, 1, 2]).unwrap();
+    project.set_take_notes(take, "Good").unwrap();
+    project.remove_take(take).unwrap();
+    project.remove_shot(shot).unwrap();
+    assert_eq!(project.add_shot(shot.scene, "Shot").unwrap(), shot);
+    (dir, project, take)
+}
+
+/// The one take in the project trash.
+fn removed_take(project: &Project) -> Removed {
+    let mut takes = project.removed();
+    takes.retain(|r| matches!(r.kind, RemovedKind::Take { .. }));
+    assert_eq!(takes.len(), 1);
+    takes.remove(0)
+}
+
+/// P19, DT2: a take put back into a shot that never gave out its number is
+/// not written over by the next one.
+#[test]
+fn a_take_put_back_into_a_shot_made_again_keeps_its_number() {
+    for number in [1, 3] {
+        let (_dir, mut project, take) = remade_shot(number);
+        project.restore(&removed_take(&project)).unwrap();
+        let next = project.add_take(take.shot_id()).unwrap();
+        assert_eq!(next.take, number + 1);
+        let root = project.root().to_owned();
+        drop(project);
+
+        let project = Project::open(&root).unwrap();
+        assert_eq!(project.take(take).unwrap().notes(), "Good");
+        assert_eq!(frames(&project, take), [3, 1, 2]);
+        assert_eq!(frames(&project, next), Vec::<u32>::new());
+        assert_eq!(project.shot(take.shot_id()).unwrap().takes().len(), 2);
+    }
+}
+
+/// R13: a take whose number cannot be reserved stays in the trash, whole.
+#[test]
+fn a_take_stays_in_the_trash_while_its_number_cannot_be_saved() {
+    let (_dir, mut project, take) = remade_shot(3);
+    let shot = take.shot_id();
+    let conf = project
+        .root()
+        .join(project.shot_relative(shot))
+        .join(SHOT_CONF);
+    let removed = removed_take(&project);
+    let blocker = block_writes(&conf);
+    assert!(project.restore(&removed).is_err());
+    assert!(project.take(take).is_none());
+    assert!(!project.take_path(take).exists());
+    assert_eq!(removed_take(&project), removed);
+    fs::remove_dir(&blocker).unwrap();
+
+    project.restore(&removed).unwrap();
+    assert_eq!(frames(&project, take), [3, 1, 2]);
+    let next = project.add_take(shot).unwrap();
+    assert_eq!(next.take, 4);
+
+    // A number the shot is already past needs nothing saved, and does not
+    // turn it back.
+    project.remove_take(take).unwrap();
+    let removed = removed_take(&project);
+    let blocker = block_writes(&conf);
+    project.restore(&removed).unwrap();
+    fs::remove_dir(blocker).unwrap();
+    assert_eq!(project.add_take(shot).unwrap().take, 5);
+    let root = project.root().to_owned();
+    drop(project);
+
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.take(take).unwrap().notes(), "Good");
+    assert_eq!(frames(&project, take), [3, 1, 2]);
+}
+
 #[test]
 fn a_take_cannot_be_put_back_while_its_shot_is_gone() {
     let (_dir, mut project) = filmed();
