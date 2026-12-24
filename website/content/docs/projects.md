@@ -1,26 +1,26 @@
 ---
 title: Projects
-description: The project picker, how a project is organized on disk, and how Brick keeps it safe.
+description: Create a project, find its files, and recover deleted work.
 weight: 2
 ---
 
 ## The project picker
 
-The project picker opens on Brick's title card, with actions to make a **New Project…** and to **Open Project…**, and a list of your recent projects, most recent first. Click one to open it. A project that's no longer on disk is marked missing. To take a project off the list, point at it and click the **×** at its right, or right-click it and choose **Remove from Recent Projects**. The project itself isn't touched. The right-click menu can also open the project's folder in your file manager.
+Choose **New Project…**, **Open Project…**, or a recent project. The newest appears first. Brick flags missing folders. Right-click an entry to open its folder or choose **Remove from Recent Projects**. The **×** also clears the entry and leaves the files intact.
 
 {{< screenshot name="project-picker" alt="The project picker: Brick's title card above New Project and Open Project, and the recent projects" >}}
 
-The picker shows on first launch, after **File → Close Project**, when the last project can't be opened (with a message saying why), and whenever Settings says not to reopen the last project.
+The picker appears on first launch, after **File → Close Project**, or when automatic reopening is off. If Brick can’t reopen a project, the picker explains why.
 
 ## New projects
 
-**File → New Project** ({{< kbd "Ctrl+N" >}}) asks for a name, a folder to save the project in, and a frame rate. The folder starts at your system's videos folder, or the one picked in [Settings](../settings/), and the frame rate starts at 24 fps unless Settings says otherwise. As you type, the dialog shows the folder the project will be written to, or why it can't be, such as a folder of that name already being there.
+Choose **File → New Project** ({{< kbd "Ctrl+N" >}}). Enter a name, parent folder, and frame rate. Brick shows the resulting path and flags conflicts such as an existing folder. New projects default to your videos folder and 24 fps. Change both defaults in [Settings](../settings/#general).
 
-Brick supports 8, 12, 15, 24, and 30 frames a second. You can change the rate later in **File → Project Settings**, which never changes your captured images or their order, only how fast they play.
+Choose 8, 12, 15, 24, or 30 frames per second. Changing the rate later in **File → Project Settings** changes playback speed while preserving the images and their order.
 
 ## Scenes, shots, takes, and frames
 
-A project is organized as **Project → Scene → Shot → Take → Frames**:
+Each project contains scenes, shots, takes, and frames.
 
 - A **scene** is a part of the film's story, such as one scene of the script.
 - A **shot** is one camera setup within a scene. Its camera settings, audio, lights, X-sheet, and drawings belong to the shot, so every take of it shares them.
@@ -29,7 +29,7 @@ A project is organized as **Project → Scene → Shot → Take → Frames**:
 
 ## What's in the folder
 
-Every level of the project is a folder with a readable text file describing it:
+Each folder has a readable configuration file. Here’s a project with one scene, one shot, and one take.
 
 ```text
 The Clockwork Moon/
@@ -54,7 +54,7 @@ The Clockwork Moon/
                     └── low_res/
 ```
 
-Scene and shot folders are numbered in film order and named after the scene or shot, and Brick renames them when you rename or reorder. Each capture is saved three ways, all with the same six digit number:
+Brick numbers scene and shot folders in film order and updates their names when you rename or reorder them. Each capture has three files with the same six-digit number.
 
 | Folder | What it holds |
 |---|---|
@@ -66,37 +66,44 @@ Image files are never renamed or changed after they're captured. Their order, an
 
 ## Saving, the trash, and the cache
 
-Brick saves every change as you make it. Its files are written to a temporary file first and then put in place, so a crash can never leave a half-written file, and a frame is written to disk before it appears in the timeline. A frame you've seen captured is never lost.
+Brick saves automatically. It writes each file to a temporary location before moving it into place. Captures appear on the timeline only after they reach disk.
 
-Beside each of its text files Brick keeps a copy as it last saved it, such as `take.conf.bak`. If a file is damaged later, by a failing disk or a sync service, Brick puts the copy back when you open the project, tells you, and keeps the damaged file with `.damaged` after its name.
+Each configuration file has a recovery copy, such as `take.conf.bak`. If Brick detects damage on opening, it restores the copy when possible, reports the recovery, and keeps the damaged file with a `.damaged` suffix.
 
-A project saved by a newer version of Brick doesn't open in an older one, which would lose what it doesn't know about. Update Brick to open it.
+If the project uses a newer file format, update Brick before opening it.
 
-Removing a frame, take, shot, or scene moves its images to the project's `.trash/` folder. Nothing is deleted for good until you empty the trash in **File → Project Settings** and confirm. Until then, a removed scene, shot, or take is listed there under **Removed**, with its last frame and how many frames it holds, so you can see what you are getting back. Hover over the picture to see it larger, and **Restore** puts it back where it was. A shot or take can only go back while its scene or shot is still there, so put a removed scene back before its shots. Brick also keeps thumbnails and other things it can make again in `.cache/`, which you can empty at any time.
+### Restore a scene, shot, or take
+
+1. Open **File → Project Settings → Removed**. Check the frame count and hover over the last frame to enlarge it.
+2. Choose **Restore**. Restore the parent first if needed, starting with the scene, then the shot, then the take.
+
+For a single frame you just removed, use [Undo in Animation](../animation-tab/#the-timeline).
+
+**Emptying the trash permanently deletes removed files.** Brick asks for confirmation before clearing `.trash/`. You can clear `.cache/` at any time. Brick rebuilds thumbnails and other cached data as needed.
 
 {{< note >}}
-Only one copy of Brick can have a project open at a time. Opening a project that's already open shows an error rather than opening it twice.
+Close the project in one copy of Brick before opening it in another.
 {{< /note >}}
 
 ## Backups
 
-Pick a **Backup folder** in **File → Settings** and Brick keeps a second copy of the open project there, on another drive if you can. Each frame is copied as it's captured, and everything else within a minute. The copy is a whole project, so if the drive you work on fails, copy it to a new drive and open it.
+Choose a **Backup folder** in [Settings](../settings/#general), preferably on another drive. Brick copies each new frame as you capture it and updates other files within a minute. If the drive disconnects, Brick alerts you and catches up when it reconnects.
 
-Nothing in a backup is ever deleted. When you remove a frame, or something happens to the project, the backup's copy moves to a `.trash/` folder inside the backup, which you can empty yourself if you need the room. If the backup drive isn't plugged in, Brick tells you and catches up once it is.
+To recover a project, copy the backup to a working drive and open that copy. The backup keeps removed files in its own `.trash/` until you clear it manually.
 
 ## The File menu
 
 | Command | Shortcut | What it does |
 |---|---|---|
 | New Project | {{< kbd "Ctrl+N" >}} | Makes a new project and opens it. |
-| Open Project | {{< kbd "Ctrl+O" >}} | Opens a project folder, one with a `project.conf` in it. |
-| Open Recent | | Lists your recent projects. The list can be cleared, which never touches the projects. |
-| Save Project As | {{< kbd "Ctrl+Shift+S" >}} | Copies the whole project, trash included, to a new folder and opens the copy. The original is left as it was. |
-| Project Settings | | The project's name and frame rate, the space its trash and cache take, and the scenes, shots, and takes that can be put back. |
+| Open Project | {{< kbd "Ctrl+O" >}} | Opens a folder containing `project.conf`. |
+| Open Recent | | Lists recent projects. Clearing the list leaves files intact. |
+| Save Project As | {{< kbd "Ctrl+Shift+S" >}} | Copies the project, including its trash, and opens the copy. |
+| Project Settings | | Edit the name or frame rate, manage disk space, and restore scenes, shots, or takes. |
 | Settings | {{< kbd "Ctrl+," >}} | Brick's own [settings](../settings/). On macOS, they're in the Brick menu. |
 | Close Project | {{< kbd "Ctrl+W" >}} | Closes the project and shows the project picker. |
 | Quit | {{< kbd "Ctrl+Q" >}} | Quits Brick. |
 
-On macOS, use {{< kbd "Cmd" >}} in place of {{< kbd "Ctrl" >}}. On macOS the menus are in the menu bar at the top of the screen; on Linux and Windows they're at the top of the window.
+On macOS, use {{< kbd "Cmd" >}} in place of {{< kbd "Ctrl" >}}. Menus appear at the top of the screen on macOS and at the top of the window on Linux and Windows.
 
-**Save Project As** copies into a temporary folder and only renames it into place once the copy is complete, so an interrupted copy never leaves half a project behind. Renaming a project in Project Settings changes only the name Brick shows, not its folder.
+**Save Project As** copies the project to a temporary folder and renames it when complete. Renaming a project in **Project Settings** changes its display name only.

@@ -1,56 +1,58 @@
 ---
 title: Getting started
-description: Install Brick, make a project, and capture your first frames.
+description: Animate a one-second shot and export it for editing.
 weight: 1
 ---
 
 ## Install Brick
 
-Download Brick for your computer from the [download page](../../download/). There are installers for macOS, Windows, and several Linux package formats, and every one of them supports Canon DSLRs and webcams.
+[Download Brick](../../download/) for macOS, Windows, or Linux. All installers support webcams and [compatible Canon cameras](../camera-compatibility/). For this exercise, set a small object on a table and keep the camera steady.
 
 ## Make a project
 
-The first time Brick opens, it shows the **project picker**. Choose **New Project…**, give your film a name, pick where to keep it, and choose a frame rate: 8, 12, 15, 24, or 30 frames a second. Buddy hops at the rate you pick, so you can see how smoothly each one moves. Many brickfilms are animated at 12 or 15 frames a second.
+Choose **New Project…** in the project picker. Name your film, choose a folder, and select **12 fps**. At that speed, 12 pictures give you one second of animation. Try the other rates (8, 15, 24, or 30 fps) to see how Buddy’s hop changes.
 
 {{< screenshot name="new-project" alt="The New Project dialog, with the project's name typed on a brick red card beside Buddy" >}}
 
-Brick makes a folder for the project and opens it. From then on, Brick opens the last project you worked on whenever it starts. Every change is saved as you make it, so there's no Save button.
-
-{{< note tip >}}
-The project is a plain folder of images and readable text files. You can back it up, copy it to another computer, or look inside it at any time. See [Projects](../projects/) for how it's laid out.
-{{< /note >}}
+Brick saves each change automatically and reopens your last project by default.
 
 ## Plug in a camera
 
-Connect a Canon DSLR with USB and turn it on, or plug in a webcam. Brick finds cameras as they come and go, connects to the last camera you used, and shows the active camera and its connection in the status bar at the bottom of the window. See [Cameras](../cameras/) for what each kind of camera can do.
-
-## The seven tabs
-
-A film moves through the tabs from left to right. You can switch tabs at any time with the tab bar, the **Window** menu, or {{< kbd "Ctrl+Shift+1" >}} through {{< kbd "Ctrl+Shift+7" >}} ({{< kbd "Cmd" >}} on macOS).
-
-| Tab | What it's for |
-|---|---|
-| [Direct](../direct-tab/) | Break the film into scenes, shots, and takes, and pick the take you're working on. |
-| [Audio](../audio-tab/) | Add the dialogue, music, and reference video a shot is animated to. |
-| [Lighting](../lighting-tab/) | Key how the lights on the set change from frame to frame. |
-| [Cinematography](../cinematography-tab/) | Set up the camera, check exposure and focus, and take test shots. |
-| [MOCO](../moco-tab/) | Key a motion control rig frame by frame, starting with the camera's focus, and preview its moves. |
-| [Animation](../animation-tab/) | Capture frames, play them back, and refine the motion. |
-| [Export](../export-tab/) | Preview the film and write its frames out of the project. |
-
-Exactly one take is **active** at a time. The Audio, Lighting, Cinematography, MOCO, and Animation tabs all work on the active take and its shot, and the status bar always says which one it is. When the disk the project is on has room for less than five minutes of frames (you can change this in [Settings](../settings/#capture)), the status bar shows about how many more fit, in red after the active take, worked out from the size of the last frame captured. Brick tells you when the disk is almost full, so you can make room before a shot is cut short.
+Turn on a Canon camera connected by USB or plug in a webcam. Brick reconnects to the last camera you used if it’s available. Select the camera in **Cinematography** and check its connection in the status bar at the bottom of the window.
 
 ## Capture your first frames
 
-1. On the **Direct** tab, choose **Add Scene**, then **Add Shot**, then **New Take**. Select the take and choose **Active take** in its details, if it isn't active already.
-2. On the **Cinematography** tab, set up the camera's exposure and focus.
-3. On the **Animation** tab, press {{< kbd "Enter" >}} to capture a frame. Move your puppet a little, and press {{< kbd "Enter" >}} again.
-4. Press {{< kbd "Space" >}} to play the take back. Playback ends on live view, so you can see how the next frame will look before you take it.
+1. In **Direct**, choose **Add Scene**, **Add Shot**, then **New Take**. Select the take and check **Active take** in its details. The status bar identifies the take that will receive your frames.
+2. In **Cinematography**, set exposure and focus. Press {{< kbd "Enter" >}} to take a test shot. It stays out of the animation.
+3. Switch to **Animation**. Press {{< kbd "Enter" >}} to capture the first frame. Move the object a small step, then capture again. Repeat until you have 12 frames.
+4. Press {{< kbd "Space" >}} to play the take. Playback ends on live view so you can judge the next move before you capture it.
 
-{{< screenshot name="animation" alt="The Animation tab with live view of the set and the timeline of captured frames" >}}
+{{< screenshot name="animation" alt="Live view above the captured frames on the Animation timeline" >}}
 
-That's the whole loop: move, capture, play, repeat. The [Animation tab](../animation-tab/) has the tools that help along the way, such as onion skins, the X-sheet, and drawings over the picture.
+Press {{< kbd "O" >}} to compare the object’s position with earlier frames. If one step looks too large, select that frame and press {{< kbd "R" >}} to [replace it](../animation-tab/#replacing-a-frame).
+
+## Export your shot
+
+In **Export**, select your take, choose **PNG**, and pick an empty folder outside the project. Click **Export**. In your editor, import the numbered files as an image sequence at **12 fps**.
+
+To include the shot in a whole film, use **Mark as Chosen Take** in Direct. The **active** take is where you capture. The **chosen** take is the one you want in the film.
+
+## The seven tabs
+
+Switch tabs at any time using the tab bar, the **Window** menu, or {{< kbd "Ctrl+Shift+1" >}} through {{< kbd "Ctrl+Shift+7" >}}. On macOS, use {{< kbd "Cmd" >}} in place of {{< kbd "Ctrl" >}}.
+
+| Tab | Use it to |
+|---|---|
+| [Direct](../direct-tab/) | Import a script, organize shots, and choose takes. |
+| [Audio](../audio-tab/) | Time dialogue, music, and reference footage. |
+| [Lighting](../lighting-tab/) | Program fades and color changes. |
+| [Cinematography](../cinematography-tab/) | Set up the camera and compare test shots. |
+| [MOCO](../moco-tab/) | Plan and preview focus pulls. |
+| [Animation](../animation-tab/) | Capture, edit, and play frames. |
+| [Export](../export-tab/) | Preview the film and export image sequences. |
+
+Watch the status bar for a remaining frame count in red. Brick uses the last capture’s file size and warns you when less than five minutes of footage will fit. Adjust the [warning threshold](../settings/#capture) or [set up a backup](../projects/#backups) before a long shoot.
 
 ## Getting help
 
-**Help → Documentation** opens these pages in your browser. **Help → Keyboard Shortcuts** lists every shortcut. **Help → Report a Bug** opens the bug report form on GitHub with your version and operating system filled in, and **Help → Open Log Folder** shows the logs to attach to it. **Help → Request a Feature** opens the feature request form with your version filled in, to say what you are trying to do and what would help. Brick never sends anything itself.
+Open **Help → Documentation** or **Keyboard Shortcuts** for quick reference. **Report a Bug** opens a GitHub form with your Brick version and operating system. Use **Open Log Folder** to find logs to attach. **Request a Feature** fills in your version. You review and submit either form yourself.

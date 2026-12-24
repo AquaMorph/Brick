@@ -1,10 +1,10 @@
 ---
 title: Keyboard shortcuts
-description: Every default shortcut, by where it works. All of them can be changed.
+description: Find the default keys for each tab and customize your own.
 weight: 13
 ---
 
-These are the defaults. Every one can be changed on the Keyboard Shortcuts page of [Settings](../settings/#keyboard-shortcuts), and **Help → Keyboard Shortcuts** lists them as you've set them. On macOS, use {{< kbd "Cmd" >}} wherever {{< kbd "Ctrl" >}} is listed.
+On macOS, substitute {{< kbd "Cmd" >}} for {{< kbd "Ctrl" >}}. Open **Help → Keyboard Shortcuts** to see your current bindings or [Settings → Keyboard Shortcuts](../settings/#keyboard-shortcuts) to change them.
 
 {{< screenshot name="keyboard-shortcuts" alt="The Keyboard Shortcuts dialog listing commands by where they work" >}}
 
@@ -21,6 +21,8 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | Direct, Audio, Lighting, Cinematography, MOCO, Animation, Export tab | {{< kbd "Ctrl+Shift+1" >}} to {{< kbd "Ctrl+Shift+7" >}} |
 
 ## Animation tab
+
+For a [capture series](../animation-tab/#capture-a-series), enter a frame count or a duration such as `2s`.
 
 | Command | Shortcut |
 |---|---|

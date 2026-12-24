@@ -1,28 +1,28 @@
 ---
 title: Audio tab
-description: Place dialogue, music, and a reference video on a shot's timeline, scrub them frame by frame, and mark mouths for lip sync.
+description: Time dialogue, music, and reference video to the frame.
 weight: 4
 ---
 
-The Audio tab holds what a shot is animated to: audio files on a timeline, and one reference video. It works on the shot of the active take, and every take of the shot shares them.
+Every take of a shot shares the same mix and one optional reference video. Position dialogue before marking mouth shapes. Moving a clip leaves those marks on their original frames.
 
 {{< screenshot name="audio" alt="The Audio tab with the mix and a music file's lane on the timeline, and the music's details beside it" >}}
 
 ## Adding sound
 
-**Add Audio…** adds one or more audio files: WAV, AIFF, MP3, FLAC, Ogg Vorbis, AAC and ALAC (`.m4a` and `.aac`), and CAF. You can also drop files on the tab from your file manager. Each file is copied into the shot's `audio/` folder and placed on the timeline starting at the playhead. Files are copied and read in the background, so Brick never waits on them.
+Choose **Add Audio…** or drag files onto the tab. Brick copies them into the shot’s `audio/` folder in the background and places each clip at the playhead. Supported formats include WAV, AIFF, MP3, FLAC, Ogg Vorbis, AAC and ALAC (`.m4a` and `.aac`), and CAF.
 
 Removing a sound moves its file to the project's trash.
 
 ## The reference video
 
-A shot can have one reference video: footage of an actor, or a previous version of the shot, to match the animation against. Choose **Set Reference Video…**, or drop a video on the tab. MP4 and QuickTime files (`.mp4`, `.mov`, `.m4v`) are supported. On Linux the video must be H.264; on macOS and Windows, anything the system can play works, HEVC and ProRes included. A video recorded on an upright phone is turned upright.
+Choose **Set Reference Video…** or drop an MP4 or QuickTime file (`.mp4`, `.mov`, `.m4v`) onto the tab. Linux requires H.264. Windows and macOS use system codecs, including HEVC and ProRes where available. Brick respects phone video orientation.
 
-The video is read into a picture for each frame of the shot at the project's frame rate, and its audio can be heard as part of the mix. See [the reference video on the Animation tab](../animation-tab/#the-reference-video).
+Brick samples the video at the project frame rate and includes its sound in the mix. Press {{< kbd "V" >}} in [Animation](../animation-tab/#the-reference-video) to match your pose to the corresponding video frame.
 
 ## The timeline
 
-The timeline has the **mix** at the top, the sound of the whole shot, and a lane for the reference video and each audio file below it. Each sound is a bar from the frame it starts on, drawn with its waveform.
+The top waveform shows the combined **mix**. Below it, each audio file and the reference video have separate lanes.
 
 - Drag a bar to change the frame it starts on. A sound can start before frame 1, so only its later part is heard.
 - Each lane's header has the sound's name, its volume, and its **mute** and **solo** buttons. Click it to select the sound.
@@ -32,9 +32,7 @@ The timeline has the **mix** at the top, the sound of the whole shot, and a lane
 
 ## Lip sync
 
-Mark the mouth each part of a line is spoken with, and the X-sheet tells you which one to put on your character for every frame.
-
-The **Mouth** chart, at the right while the shot has audio, has ten mouths, each for the sounds made with it. Step the playhead to the frame a sound starts on and click its mouth, or press its key:
+Scrub to the first frame of a sound. Click a shape in the **Mouth** chart on the right or press its number key. The [X-sheet](../animation-tab/#the-x-sheet) shows which mouth to use on each frame.
 
 | Key | Mouth |
 | --- | --- |
@@ -49,30 +47,26 @@ The **Mouth** chart, at the right while the shot has audio, has ten mouths, each
 | {{< kbd "9" >}} | W, Q |
 | {{< kbd "0" >}} | Rest, not speaking |
 
-A mouth is held until the next one you mark. The keys also work while the audio plays, so you can tap a line in roughly and tidy it afterward. Choose the same mouth again on its frame to remove it.
+Each shape lasts until the next mark. Tap the keys during playback for a first pass, then drag marks under the waveform to refine their timing. Choose the same shape on its starting frame to remove it.
 
-The band under the mix shows them in line with the waveform. Drag one to move it to another frame. On the [X-sheet](../animation-tab/#the-x-sheet), a **Mouth** column shows each one beside its frame.
-
-For a conversation, choose **Add Character** and type a name. Each character has a band and an X-sheet column of their own, and the chart and its keys mark mouths for the one you've picked: click a band's header, or press {{< kbd "Up" >}} or {{< kbd "Down" >}}. The trash button beside the name removes a character and their mouths.
-
-Marks stay on their frames when you move a sound, so place the dialogue first.
+Choose **Add Character** and enter a name for each speaker. Each gets a separate band and X-sheet column. Click a band header or use {{< kbd "Up" >}} and {{< kbd "Down" >}} to switch speakers. The trash button removes that character and their marks.
 
 ## Volume, mute, and solo
 
-Each sound plays at 0% to 200% of how it was recorded, set in its lane's header or its details. Double click the slider to return it to 100%. **Mute** takes a sound out of the mix on every tab. **Solo** is only for listening on this tab: while any sound is soloed, only the soloed sounds play. Solo is never saved.
+Set volume from 0% to 200% in the lane header or details. Double-click to restore 100%. **Mute** excludes a sound on every tab. **Solo** isolates one or more sounds on this tab only and resets between sessions.
 
 ## Playing and scrubbing
 
-Press {{< kbd "Space" >}} or the play button to play from the playhead, and again to stop. {{< kbd "Home" >}}, {{< kbd "Left" >}}, {{< kbd "Right" >}}, and {{< kbd "End" >}} go to the first frame, step a frame back or on, and go to the last frame.
+Press {{< kbd "Space" >}} to play or stop. Step with {{< kbd "Left" >}} and {{< kbd "Right" >}} or jump to the first and last frames with {{< kbd "Home" >}} and {{< kbd "End" >}}.
 
-Each frame you step or drag the playhead to is heard for that frame's length, so you can find each sound frame by frame, as lip sync needs. You can turn this off in [Settings](../settings/).
+Dragging or stepping the playhead plays one frame of sound at a time. Disable **Hear frames while scrubbing** in [Settings](../settings/#general) for silent scrubbing.
 
 ## A sound's details
 
-Select a sound to see its name, format, and length; its whole waveform, with clipping marked where turning it up makes it too loud; the frames it starts and ends on; whether it's in the mix; its volume; and a button to remove it. The reference video's picture for the playhead's frame is shown above.
+Select a clip to see its name, format, duration, start and end frames, mix status, volume, and removal button. Check the waveform for clipping after raising the volume. The video preview above follows the playhead.
 
 With a sound selected, {{< kbd "Delete" >}} removes it, {{< kbd "Alt+Left" >}} and {{< kbd "Alt+Right" >}} move it a frame, and {{< kbd "Escape" >}} cancels a drag or deselects it.
 
 ## Undo
 
-Adding, moving, muting, changing the volume of, and removing sounds, and everything you do with characters and mouths, can be undone with {{< kbd "Ctrl+Z" >}} and redone with {{< kbd "Ctrl+Shift+Z" >}}. Undoing a removal brings the file back from the trash. Replacing the reference video can't be undone.
+Use {{< kbd "Ctrl+Z" >}} and {{< kbd "Ctrl+Shift+Z" >}} to undo and redo clip edits, volume and mute changes, and character or mouth edits. Undoing removal restores the file from the trash. **Replacing the reference video cannot be undone.**
