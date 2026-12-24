@@ -51,6 +51,36 @@ fn a_typed_volume_is_saved_when_the_tab_is_left() {
     assert_eq!(project.shot(shot).unwrap().audio().clips[0].volume, 50);
 }
 
+/// AU14: a sound removed before its shot is renamed on another tab is
+/// brought back to the shot, and its removal can be redone.
+#[test]
+fn a_removed_sound_is_brought_back_to_a_renamed_shot() {
+    let (mut t, shot) = with_sound();
+    let sound = t.project().audio_path(shot, "line.wav");
+    let sound = fs::read(sound).unwrap();
+    let clips = |t: &TestApp| t.project().shot(shot).unwrap().audio().clips.len();
+    t.click(&t!("audio-header-hint"));
+    t.press(Key::Delete);
+    assert_eq!(clips(&t), 0);
+    t.tab(Tab::Direct);
+    t.edit().rename_shot(shot, "After").unwrap();
+    t.step(vec![]);
+    t.tab(Tab::Audio);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    t.ok();
+    assert_eq!(clips(&t), 1);
+    let path = t.project().audio_path(shot, "line.wav");
+    assert_eq!(fs::read(&path).unwrap(), sound);
+    t.shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(clips(&t), 0);
+    assert!(!path.exists());
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    t.ok();
+    t.reopen();
+    assert_eq!(clips(&t), 1);
+    assert_eq!(fs::read(&path).unwrap(), sound);
+}
+
 /// AU14: a video replaced by another of the same name is still another, so
 /// what was changed before cannot be undone onto it.
 #[test]
