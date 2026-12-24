@@ -212,7 +212,7 @@ impl Project {
             .position(|c| c.file == file)
             .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
         audio.clips.remove(index);
-        let relative = self.shot_relative(id).join(AUDIO_DIR).join(file);
+        let relative = Path::new(AUDIO_DIR).join(file);
         self.set_audio_trashing(id, audio, &relative)
     }
 
@@ -224,21 +224,20 @@ impl Project {
     pub fn set_reference(&mut self, id: ShotId, staged: &Path, name: &str) -> Result<()> {
         let mut audio = self.shot_audio(id)?;
         let name = kept_name(name)?;
-        let relative_dir = self.shot_relative(id).join(REFERENCE_DIR);
-        let dir = self.root.join(&relative_dir);
+        let dir = self.root.join(self.shot_relative(id)).join(REFERENCE_DIR);
         let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
             Ok(entries) => entries
                 .flatten()
-                .map(|e| relative_dir.join(e.file_name()))
+                .map(|e| Path::new(REFERENCE_DIR).join(e.file_name()))
                 .collect(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(Error::io(&dir, e)),
         };
         disk::create_dir(&dir)?;
         let path = dir.join(&name);
-        let trashed = self.trash_audio_files(earlier)?;
+        let trashed = self.trash_audio_files(id, earlier)?;
         if let Err(e) = disk::rename(staged, &path) {
-            self.untrash_audio_files(&trashed);
+            self.untrash_audio_files(id, &trashed);
             return Err(e);
         }
         audio.reference = Some(Reference {
@@ -251,7 +250,7 @@ impl Project {
             // Return the new copy to the importer first. The previous
             // reference may have exactly the same file name (P16).
             let returned = disk::rename(&path, staged);
-            self.untrash_audio_files(&trashed);
+            self.untrash_audio_files(id, &trashed);
             returned?;
             return Err(e);
         }
@@ -284,10 +283,7 @@ impl Project {
             .reference
             .take()
             .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
-        let relative = self
-            .shot_relative(id)
-            .join(REFERENCE_DIR)
-            .join(&reference.file);
+        let relative = Path::new(REFERENCE_DIR).join(&reference.file);
         self.set_audio_trashing(id, audio, &relative)
     }
 
@@ -304,18 +300,18 @@ impl Project {
         self.update_shot(id, |shot| shot.audio = audio)
     }
 
-    /// Saves `audio`, which no longer has the file at `relative`, and moves
-    /// the file to the trash (P8), returning it. A file already gone is no
-    /// matter.
+    /// Saves `audio`, which no longer has the file at `relative` in the
+    /// shot, and moves the file to the trash (P8), returning it. A file
+    /// already gone is no matter.
     pub(super) fn set_audio_trashing(
         &mut self,
         id: ShotId,
         audio: ShotAudio,
         relative: &Path,
     ) -> Result<Vec<TrashedAudio>> {
-        let trashed = self.trash_audio_files(vec![relative.to_owned()])?;
+        let trashed = self.trash_audio_files(id, vec![relative.to_owned()])?;
         if let Err(e) = self.set_audio(id, audio) {
-            self.untrash_audio_files(&trashed);
+            self.untrash_audio_files(id, &trashed);
             return Err(e);
         }
         Ok(trashed)
@@ -323,9 +319,10 @@ impl Project {
 
     /// Sets a shot's audio to `audio`, as undoing or redoing a change on the
     /// Audio tab does (AU14). The files in `trashed` are brought back from
-    /// the trash first, each taken out of it once it is back; on failure the
-    /// rest stay in it. The files of sounds `audio` no longer has go to the
-    /// trash and are returned, to be brought back in turn.
+    /// the trash first, to where the shot is now, each taken out of it once
+    /// it is back; on failure the rest stay in it. The files of sounds
+    /// `audio` no longer has go to the trash and are returned, to be brought
+    /// back in turn.
     pub fn restore_audio(
         &mut self,
         id: ShotId,
@@ -333,48 +330,38 @@ impl Project {
         trashed: &mut Vec<TrashedAudio>,
     ) -> Result<Vec<TrashedAudio>> {
         let current = self.shot_audio(id)?;
+        let shot = self.root.join(self.shot_relative(id));
         while let Some(file) = trashed.last() {
-            disk::restore_from_trash(&file.trashed, &self.root.join(&file.relative))?;
+            disk::restore_from_trash(&file.trashed, &shot.join(&file.relative))?;
             if let Some(name) = file.relative.file_name().and_then(|s| s.to_str()) {
                 self.mark_media(id, name);
             }
             trashed.pop();
         }
-        let kept = self.audio_files(id, &audio);
-        let gone = self
-            .audio_files(id, &current)
+        let kept = audio_files(&audio);
+        let gone = audio_files(&current)
             .into_iter()
             .filter(|file| !kept.contains(file))
             .collect();
-        let removed = self.trash_audio_files(gone)?;
+        let removed = self.trash_audio_files(id, gone)?;
         if let Err(e) = self.set_audio(id, audio) {
-            self.untrash_audio_files(&removed);
+            self.untrash_audio_files(id, &removed);
             return Err(e);
         }
         Ok(removed)
     }
 
-    /// The files of a shot's sounds, relative to the project (P16).
-    pub(super) fn audio_files(&self, id: ShotId, audio: &ShotAudio) -> Vec<PathBuf> {
-        let shot = self.shot_relative(id);
-        let clips = audio
-            .clips
-            .iter()
-            .map(|clip| shot.join(AUDIO_DIR).join(&clip.file));
-        let reference = audio
-            .reference
-            .iter()
-            .map(|reference| shot.join(REFERENCE_DIR).join(&reference.file));
-        clips.chain(reference).collect()
-    }
-
-    /// Moves the files at `relative` that are there to the trash (P8).
-    pub(super) fn trash_audio_files(
+    /// Moves the files at `relative` in a shot that are there to the trash
+    /// (P8).
+    fn trash_audio_files(
         &self,
+        id: ShotId,
         mut relative: Vec<PathBuf>,
     ) -> Result<Vec<TrashedAudio>> {
-        relative.retain(|file| self.root.join(file).exists());
-        let moved = disk::move_all_to_trash(&self.root, &relative)?;
+        let shot = self.shot_relative(id);
+        relative.retain(|file| self.root.join(&shot).join(file).exists());
+        let in_project: Vec<_> = relative.iter().map(|file| shot.join(file)).collect();
+        let moved = disk::move_all_to_trash(&self.root, &in_project)?;
         Ok(relative
             .into_iter()
             .zip(moved)
@@ -384,11 +371,25 @@ impl Project {
 
     /// Puts back files [`Project::trash_audio_files`] moved, after the
     /// change they were moved for failed.
-    pub(super) fn untrash_audio_files(&self, trashed: &[TrashedAudio]) {
+    fn untrash_audio_files(&self, id: ShotId, trashed: &[TrashedAudio]) {
+        let shot = self.root.join(self.shot_relative(id));
         for file in trashed {
-            let _ = disk::restore_from_trash(&file.trashed, &self.root.join(&file.relative));
+            let _ = disk::restore_from_trash(&file.trashed, &shot.join(&file.relative));
         }
     }
+}
+
+/// The files of a shot's sounds, relative to the shot (P16).
+fn audio_files(audio: &ShotAudio) -> Vec<PathBuf> {
+    let clips = audio
+        .clips
+        .iter()
+        .map(|clip| Path::new(AUDIO_DIR).join(&clip.file));
+    let reference = audio
+        .reference
+        .iter()
+        .map(|reference| Path::new(REFERENCE_DIR).join(&reference.file));
+    clips.chain(reference).collect()
 }
 
 #[cfg(test)]
