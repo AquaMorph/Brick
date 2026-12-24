@@ -9,6 +9,8 @@ pub(super) type Reply = camera::Result<Vec<u8>>;
 #[derive(Default, Clone)]
 pub(super) struct Port {
     next: Arc<Mutex<Option<mpsc::Receiver<Reply>>>>,
+    /// Whether the camera has been let go.
+    closed: Arc<Mutex<bool>>,
 }
 
 impl Port {
@@ -16,6 +18,10 @@ impl Port {
         let (send, reply) = mpsc::channel();
         *self.next.lock().unwrap() = Some(reply);
         send
+    }
+
+    pub(super) fn is_closed(&self) -> bool {
+        *self.closed.lock().unwrap()
     }
 }
 
@@ -40,6 +46,7 @@ impl camera::Backend for Port {
                 (Setting::Iso, "100"),
                 (Setting::ShutterSpeed, "1/60"),
                 (Setting::Gain, "20"),
+                (Setting::ActivityLed, "Auto"),
             ]),
         }))
     }
@@ -48,6 +55,14 @@ impl camera::Backend for Port {
 struct Device {
     port: Port,
     current: CameraSettings,
+}
+
+/// Slow, as a webcam putting its light back is (C20).
+impl Drop for Device {
+    fn drop(&mut self) {
+        std::thread::sleep(Duration::from_millis(100));
+        *self.port.closed.lock().unwrap() = true;
+    }
 }
 
 impl Camera for Device {
@@ -105,6 +120,27 @@ fn set(t: &mut TestApp, setting: Setting, value: &str) {
         .cinematography_action(cinematography::Action::Set(setting, value.into()));
     t.until("setting confirmed", |a| a.pending.settings.is_empty());
     t.ok();
+}
+
+/// C20: the Capture settings set the light, which the shot does not save.
+#[test]
+fn capture_settings_change_the_led_without_changing_the_shot() {
+    let (mut t, _) = connected();
+    let shot = t.take.shot_id();
+    let before = t.project().shot(shot).unwrap().camera().clone();
+    assert_eq!(
+        t.app.cameras.settings().activity_led.as_deref(),
+        Some("Off")
+    );
+    t.app.settings.set_activity_led("Blink").unwrap();
+    t.step(vec![]);
+    // Wait for a later command so the reading includes the worker's reply.
+    set(&mut t, Setting::Gain, "20");
+    assert_eq!(
+        t.app.cameras.settings().activity_led.as_deref(),
+        Some("Blink")
+    );
+    assert_eq!(t.project().shot(shot).unwrap().camera(), &before);
 }
 
 /// CT1: a double click on a slider sets its default, even where the

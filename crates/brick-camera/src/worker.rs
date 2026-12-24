@@ -1,9 +1,10 @@
 //! Runs one open camera on its own thread so live view, capture, and
 //! settings changes never block the UI (AT12).
 
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use super::{
     Camera, CameraSettings, Capture, Control, Error, FocusDrive, Frame, HIGH_RES_QUALITY,
@@ -11,7 +12,7 @@ use super::{
 };
 
 /// How long to wait after a failed live view frame before asking again.
-const RETRY_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
+const RETRY_FRAME: Duration = Duration::from_millis(50);
 
 const PREVIEW_QUALITY: u8 = 90;
 
@@ -125,8 +126,27 @@ impl Worker {
         self.events.try_recv().ok()
     }
 
-    pub fn event_timeout(&self, timeout: std::time::Duration) -> Option<Event> {
+    pub fn event_timeout(&self, timeout: Duration) -> Option<Event> {
         self.events.recv_timeout(timeout).ok()
+    }
+
+    /// Stops the worker and waits up to `timeout` for the camera to be let
+    /// go, which puts back what the program changed on it. Returns whether
+    /// it was in time.
+    pub fn stop(self, timeout: Duration) -> bool {
+        let Self {
+            commands, events, ..
+        } = self;
+        drop(commands);
+        let deadline = Instant::now() + timeout;
+        // The thread drops its side of the events after the camera.
+        loop {
+            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => return false,
+                Err(RecvTimeoutError::Disconnected) => return true,
+            }
+        }
     }
 
     /// The newest live view frame if it is newer than `seen`.
@@ -221,7 +241,9 @@ fn run(
                 lost
             }
             Some(Command::Capture { preview }) => {
-                let settings = camera.settings();
+                let mut settings = camera.settings();
+                // The activity light is the webcam's, not the picture's (C20).
+                settings.activity_led = None;
                 // The newest live view frame is what the animator saw when
                 // they asked for the capture. Before the first frame has
                 // arrived, one is grabbed now so the preview still matches
@@ -342,8 +364,6 @@ fn disconnected<T>(result: &Result<T>) -> Option<Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     /// A camera that unplugs itself after a few live view frames.
@@ -491,6 +511,85 @@ mod tests {
         ));
     }
 
+    /// A webcam with an activity light, slow to be let go, which says so.
+    struct Lit(Arc<Mutex<bool>>);
+
+    impl Drop for Lit {
+        fn drop(&mut self) {
+            thread::sleep(Duration::from_millis(100));
+            *self.0.lock().unwrap() = true;
+        }
+    }
+
+    impl Camera for Lit {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings {
+                activity_led: Some(crate::OFF.into()),
+                ..CameraSettings::default()
+            }
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            Err(Error::Failed("no frame".into()))
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Err(Error::Failed("no capture".into()))
+        }
+    }
+
+    /// C20: a capture does not record the activity light, and stopping the
+    /// worker waits for the camera to be let go, so the light is put back.
+    #[test]
+    fn stopping_waits_for_the_camera_to_be_let_go() {
+        for live_view in [false, true] {
+            let gone = Arc::new(Mutex::new(false));
+            let camera = Lit(Arc::clone(&gone));
+            let worker = Worker::spawn(
+                Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
+                Arc::new(|| {}),
+            );
+            let Event::Opened { settings, .. } = next(&worker) else {
+                panic!("not opened");
+            };
+            assert_eq!(settings.activity_led.as_deref(), Some(crate::OFF));
+            worker.send(Command::LiveView(live_view));
+            worker.send(Command::Capture { preview: false });
+            let Event::Captured { settings, .. } = next(&worker) else {
+                panic!("not captured");
+            };
+            assert_eq!(settings.activity_led, None);
+            assert!(worker.stop(Duration::from_secs(5)));
+            assert!(*gone.lock().unwrap());
+        }
+    }
+
+    /// A camera that hangs does not hold up quitting for good.
+    #[test]
+    fn stopping_gives_up_on_a_camera_that_hangs() {
+        let (_hold, held) = mpsc::channel::<()>();
+        let worker = Worker::spawn(
+            Box::new(move || {
+                let _ = held.recv();
+                Err(Error::Failed("busy".into()))
+            }),
+            Arc::new(|| {}),
+        );
+        assert!(!worker.stop(Duration::from_millis(20)));
+    }
+
     #[test]
     fn open_failure_is_reported() {
         let worker = Worker::spawn(
@@ -504,7 +603,6 @@ mod tests {
 #[cfg(test)]
 mod preview_tests {
     use std::io::Cursor;
-    use std::time::Duration;
 
     use image::codecs::jpeg::JpegEncoder;
 

@@ -30,6 +30,7 @@ Open **File → Settings** ({{< kbd "Ctrl+," >}}) or **Brick → Settings** ({{<
 | Low disk warning | The status bar turns the remaining frame count red below five minutes of footage. Set 0 to disable this warning. The nearly full disk alert stays on. |
 | Black while capturing | On. Darkens live view to keep screen light off the set. |
 | Frames averaged | Sets [webcam averaging](../cameras/#reduce-noise) for new shots. |
+| Activity LED | Off. Sets the [activity light](../cameras/#logitech-webcams) of supported Logitech webcams to Off, On, Blink, or Auto. |
 | DSLR screen | Off. Enable to display live view on the camera too. |
 | Lens stabilizer | Choose whether to disable stabilization and warn when it’s active during capture. |
 

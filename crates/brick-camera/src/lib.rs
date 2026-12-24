@@ -51,6 +51,9 @@ pub enum Setting {
     /// itself when it is tilted down to show a desk, [`OFF`] or [`ON`]
     /// (CT1).
     ShowMode,
+    /// A webcam's activity light, one of [`ACTIVITY_LED_MODES`], which no
+    /// shot saves (C20).
+    ActivityLed,
     /// A webcam's picture adjustments, as a share of the device's range
     /// such as `50%` (CT1).
     Brightness,
@@ -65,7 +68,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Setting; 20] = [
+    pub const ALL: [Setting; 21] = [
         Setting::Resolution,
         Setting::ShutterSpeed,
         Setting::Aperture,
@@ -80,6 +83,7 @@ impl Setting {
         Setting::Zoom,
         Setting::FieldOfView,
         Setting::ShowMode,
+        Setting::ActivityLed,
         Setting::Brightness,
         Setting::Contrast,
         Setting::Saturation,
@@ -105,6 +109,7 @@ impl Setting {
             Setting::Zoom => t!("setting-zoom"),
             Setting::FieldOfView => t!("setting-field-of-view"),
             Setting::ShowMode => t!("setting-show-mode"),
+            Setting::ActivityLed => t!("setting-activity-led"),
             Setting::Brightness => t!("setting-brightness"),
             Setting::Contrast => t!("setting-contrast"),
             Setting::Saturation => t!("setting-saturation"),
@@ -131,6 +136,7 @@ impl Setting {
             Setting::Zoom => t!("setting-zoom-in-sentence"),
             Setting::FieldOfView => t!("setting-field-of-view-in-sentence"),
             Setting::ShowMode => t!("setting-show-mode-in-sentence"),
+            Setting::ActivityLed => t!("setting-activity-led-in-sentence"),
             Setting::Brightness => t!("setting-brightness-in-sentence"),
             Setting::Contrast => t!("setting-contrast-in-sentence"),
             Setting::Saturation => t!("setting-saturation-in-sentence"),
@@ -174,6 +180,8 @@ pub struct CameraSettings {
     pub field_of_view: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_mode: Option<String>,
+    #[serde(skip)]
+    pub activity_led: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -217,6 +225,7 @@ impl CameraSettings {
             Setting::Zoom => &self.zoom,
             Setting::FieldOfView => &self.field_of_view,
             Setting::ShowMode => &self.show_mode,
+            Setting::ActivityLed => &self.activity_led,
             Setting::Brightness => &self.brightness,
             Setting::Contrast => &self.contrast,
             Setting::Saturation => &self.saturation,
@@ -242,6 +251,7 @@ impl CameraSettings {
             Setting::Zoom => &mut self.zoom,
             Setting::FieldOfView => &mut self.field_of_view,
             Setting::ShowMode => &mut self.show_mode,
+            Setting::ActivityLed => &mut self.activity_led,
             Setting::Brightness => &mut self.brightness,
             Setting::Contrast => &mut self.contrast,
             Setting::Saturation => &mut self.saturation,
@@ -256,6 +266,10 @@ impl CameraSettings {
 /// HDR, as saved in `shot.conf` (CT1).
 pub const OFF: &str = "Off";
 pub const ON: &str = "On";
+
+/// The modes of a webcam's activity light, in the order Logitech's webcams
+/// number them (C20).
+pub const ACTIVITY_LED_MODES: [&str; 4] = [OFF, ON, "Blink", "Auto"];
 
 /// The numbers of frames a webcam capture can average, fewest first (C11).
 /// One keeps a single frame.

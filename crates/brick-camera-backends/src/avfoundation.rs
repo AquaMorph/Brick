@@ -70,6 +70,8 @@ struct WebcamControl {
 }
 
 struct Webcam {
+    /// Whether the activity light can be set (C20).
+    led_enabled: bool,
     device: Device,
     /// Reached through [`Self::uvc`].
     uvc: Option<Uvc<uvc::Usb>>,
@@ -88,9 +90,11 @@ struct Webcam {
 
 impl Webcam {
     fn open(device: Device, unique_id: &str) -> Result<Self> {
+        let uvc = Uvc::open(unique_id);
         let mut webcam = Self {
+            led_enabled: uvc.as_ref().is_some_and(Uvc::has_activity_led),
             device,
-            uvc: Uvc::open(unique_id),
+            uvc,
             controls: Vec::new(),
             averaging: 1,
             live: false,
@@ -356,6 +360,23 @@ impl Webcam {
     }
 }
 
+impl Webcam {
+    /// The activity light, on a webcam whose light can be set and that can
+    /// be sent requests (C20).
+    fn led(&self) -> Option<&Uvc<uvc::Usb>> {
+        self.uvc().filter(|_| self.led_enabled)
+    }
+}
+
+/// The light follows the webcam again for other programs (C20).
+impl Drop for Webcam {
+    fn drop(&mut self) {
+        if let Some(led) = self.led() {
+            let _ = led.set_led("Auto");
+        }
+    }
+}
+
 impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
         let resolution = Control {
@@ -381,7 +402,10 @@ impl Camera for Webcam {
 
     fn settings(&self) -> CameraSettings {
         let (width, height) = self.device.size();
-        let mut settings = CameraSettings::default();
+        let mut settings = CameraSettings {
+            activity_led: self.led().and_then(Uvc::led_mode),
+            ..CameraSettings::default()
+        };
         settings.set(Setting::Resolution, Some(resolution_label(width, height)));
         settings.set(
             Setting::FrameAveraging,
@@ -411,6 +435,13 @@ impl Camera for Webcam {
                         .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))?;
                 }
                 return self.set_resolution(value);
+            }
+            Setting::ActivityLed => {
+                return self
+                    .led()
+                    .ok_or_else(|| Error::Failed(t!("camera-webcam-no-control")))?
+                    .set_led(value)
+                    .map_err(|e| error(&e, &t!("camera-webcam-refused-setting")));
             }
             Setting::FrameAveraging => {
                 self.averaging = webcam::averaging(value)?;
@@ -451,7 +482,7 @@ impl Camera for Webcam {
     fn set_live_view(&mut self, on: bool) -> Result<()> {
         if !on {
             self.live = false;
-            // Stopping turns the webcam's light off.
+            // In Auto mode, stopping turns the webcam's light off.
             return self.settle();
         }
         self.device

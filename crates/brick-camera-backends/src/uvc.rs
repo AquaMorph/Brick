@@ -12,7 +12,7 @@
 //! does not document it; what each control does was found by changing it
 //! and measuring the picture. V4L2 and Windows offer the camera terminal and
 //! processing unit controls themselves, but not those of an extension
-//! unit, so on Linux and Windows only the video pipe is reached through
+//! unit, so on Linux and Windows only Logitech extension units are reached through
 //! here, by the requests each system's USB Video Class driver passes on
 //! ([`Transport`]).
 
@@ -41,9 +41,16 @@ pub const GET_MAX: u8 = 0x83;
 pub const GET_RES: u8 = 0x84;
 pub const GET_LEN: u8 = 0x85;
 pub const GET_DEF: u8 = 0x87;
+/// Bit 0 says a control can be read and bit 1 that it can be set.
+#[cfg(any(not(target_os = "windows"), test))]
+const GET_INFO: u8 = 0x86;
 /// The GUID of Logitech's video pipe extension unit.
 #[cfg(any(target_os = "windows", test))]
 pub const VIDEO_PIPE_GUID: u128 = 0x49e4_0215_f434_47fe_b158_0e88_5023_e51b;
+
+/// Logitech's peripheral extension unit, which has the activity light.
+#[cfg(target_os = "windows")]
+pub const PERIPHERAL_GUID: u128 = 0xffe5_2d21_8030_4e2c_82d9_f587_d005_40bd;
 
 /// Auto exposure modes, as bits of the auto exposure mode control.
 #[cfg(target_os = "macos")]
@@ -61,10 +68,11 @@ enum Entity {
     ProcessingUnit,
     /// Logitech's video pipe extension unit.
     VideoPipe,
+    /// Logitech's peripheral extension unit.
+    Peripheral,
 }
 
-/// A control this program uses. On Linux and Windows only the video pipe's
-/// are reached through here, as the system offers the others itself.
+/// Linux and Windows use this path for Logitech extension controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Control {
@@ -92,6 +100,8 @@ pub enum Control {
     FieldOfView,
     /// Off (0) or on (1).
     ShowMode,
+    /// The activity light's mode, one byte of a five byte packet (C20).
+    ActivityLed,
     /// 0 to 100, green to magenta.
     Tint,
     /// 0 to 255.
@@ -129,6 +139,7 @@ impl Control {
             Control::Sharpness => (Pu, 0x08, 2, 4),
             Control::BacklightCompensation => (Pu, 0x01, 2, 8),
             Control::FieldOfView => (Vp, 0x05, 1, 4),
+            Control::ActivityLed => (Entity::Peripheral, 0x09, 5, 8),
             Control::ShowMode => (Vp, 0x0d, 1, 12),
             Control::Tint => (Vp, 0x12, 1, 17),
             Control::Vibrance => (Vp, 0x14, 1, 19),
@@ -179,6 +190,8 @@ struct Layout {
     processing: Option<(u8, u32)>,
     /// Logitech's video pipe's ID and the controls it has.
     video_pipe: Option<(u8, u32)>,
+    /// Logitech's peripheral extension unit's ID and the controls it has.
+    peripheral: Option<(u8, u32)>,
 }
 
 /// A USB Video Class webcam's controls.
@@ -253,14 +266,14 @@ impl<T: Transport> Uvc<T> {
         uvc
     }
 
-    /// Only the video pipe of a webcam whose other controls are reached
+    /// Logitech extension units of a webcam whose other controls are reached
     /// another way, as V4L2 reaches them, if its configuration descriptor
     /// (as `descriptors`, which may start with its device descriptor) says
     /// video control interface `interface` has one.
     #[cfg(target_os = "linux")]
-    pub fn video_pipe(transport: T, descriptors: &[u8], interface: u8) -> Option<Self> {
+    pub fn extensions(transport: T, descriptors: &[u8], interface: u8) -> Option<Self> {
         let layout = layout(descriptors, Some(interface))?;
-        layout.video_pipe?;
+        layout.video_pipe.or(layout.peripheral)?;
         Some(Self::new(
             transport,
             Layout {
@@ -286,6 +299,21 @@ impl<T: Transport> Uvc<T> {
                 terminal: None,
                 processing: None,
                 video_pipe: Some((0, bits)),
+                peripheral: None,
+            },
+        )
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn found_peripheral(transport: T) -> Self {
+        Self::new(
+            transport,
+            Layout {
+                interface: 0,
+                terminal: None,
+                processing: None,
+                video_pipe: None,
+                peripheral: Some((0, 1 << Control::ActivityLed.spec().3)),
             },
         )
     }
@@ -328,13 +356,73 @@ impl<T: Transport> Uvc<T> {
         self.layout.video_pipe = Some((id, bits));
     }
 
+    fn led_packet(&self) -> io::Result<[u8; 5]> {
+        let control = Control::ActivityLed;
+        let unit = self.address(control).ok_or_else(unsupported)?;
+        let (_, selector, length, _) = control.spec();
+        self.transport
+            .get(unit, selector, GET_CUR, length)?
+            .try_into()
+            .map_err(|_| unsupported())
+    }
+
+    pub fn has_activity_led(&self) -> bool {
+        let control = Control::ActivityLed;
+        let Some(unit) = self.address(control) else {
+            return false;
+        };
+        let (_, selector, length, _) = control.spec();
+        // Windows KS exposes the property length but no UVC GET_INFO.
+        #[cfg(not(target_os = "windows"))]
+        if !self
+            .transport
+            .get(unit, selector, GET_INFO, 1)
+            .is_ok_and(|v| matches!(v.as_slice(), [flags] if flags & 3 == 3))
+        {
+            return false;
+        }
+        self.transport
+            .get(unit, selector, GET_LEN, 2)
+            .is_ok_and(|v| v == length.to_le_bytes())
+            && self.get(control).is_ok()
+    }
+
+    pub fn led_mode(&self) -> Option<String> {
+        let mode = usize::try_from(self.get(Control::ActivityLed).ok()?).ok()?;
+        Some(super::ACTIVITY_LED_MODES.get(mode)?.to_string())
+    }
+
+    pub fn set_led(&self, mode: &str) -> io::Result<()> {
+        let index = super::ACTIVITY_LED_MODES
+            .iter()
+            .position(|m| *m == mode)
+            .ok_or_else(unsupported)?;
+        self.set(Control::ActivityLed, index as i32)
+    }
+
     pub fn get(&self, control: Control) -> io::Result<i32> {
+        if control == Control::ActivityLed {
+            let mode = self.led_packet()?[1];
+            return (mode <= 3)
+                .then_some(i32::from(mode))
+                .ok_or_else(unsupported);
+        }
         self.read(control, GET_CUR)
     }
 
     pub fn set(&self, control: Control, value: i32) -> io::Result<()> {
         let (_, selector, length, _) = control.spec();
         let unit = self.address(control).ok_or_else(unsupported)?;
+        if control == Control::ActivityLed {
+            if !(0..=3).contains(&value) {
+                return Err(unsupported());
+            }
+            // Logitech LED1 packs mode alongside blink frequency and other
+            // device state. Preserve everything except the mode byte.
+            let mut packet = self.led_packet()?;
+            packet[1] = value as u8;
+            return self.transport.set(unit, selector, &packet);
+        }
         let bytes = value.to_le_bytes();
         self.transport
             .set(unit, selector, &bytes[..usize::from(length)])
@@ -383,6 +471,7 @@ impl<T: Transport> Uvc<T> {
             Entity::CameraTerminal => self.layout.terminal,
             Entity::ProcessingUnit => self.layout.processing,
             Entity::VideoPipe => self.layout.video_pipe,
+            Entity::Peripheral => self.layout.peripheral,
         }?;
         (controls & (1 << bit) != 0).then_some(id)
     }
@@ -454,8 +543,14 @@ mod descriptor {
         0x1b,
     ];
 
+    // Logitech peripheral extension unit, in USB byte order.
+    const PERIPHERAL: [u8; 16] = [
+        0x21, 0x2d, 0xe5, 0xff, 0x30, 0x80, 0x2c, 0x4e, 0x82, 0xd9, 0xf5, 0x87, 0xd0, 0x05, 0x40,
+        0xbd,
+    ];
+
     /// Finds the video control interface and its camera terminal, processing
-    /// unit, and Logitech video pipe in a configuration descriptor: the first,
+    /// unit, and Logitech extension units in a configuration descriptor: the first,
     /// or the one numbered `interface`.
     pub(super) fn layout(descriptor: &[u8], interface: Option<u8>) -> Option<Layout> {
         let mut found: Option<Layout> = None;
@@ -479,6 +574,7 @@ mod descriptor {
                             terminal: None,
                             processing: None,
                             video_pipe: None,
+                            peripheral: None,
                         });
                     }
                 }
@@ -499,13 +595,18 @@ mod descriptor {
                         // inputs, whose IDs come before the bitmap's size. The
                         // bitmap is followed by the unit's name, so a bitmap
                         // that runs into it or past the end is not trusted.
-                        EXTENSION_UNIT if d.len() >= 24 && d[4..20] == VIDEO_PIPE => {
+                        EXTENSION_UNIT if d.len() >= 24 => {
                             let size_at = 22 + usize::from(d[21]);
                             let fits = d
                                 .get(size_at)
                                 .is_some_and(|size| size_at + usize::from(*size) + 2 <= d.len());
                             if fits {
-                                layout.video_pipe = Some((d[3], bitmap(d, size_at)));
+                                let unit = Some((d[3], bitmap(d, size_at)));
+                                if d[4..20] == VIDEO_PIPE {
+                                    layout.video_pipe = unit;
+                                } else if d[4..20] == PERIPHERAL {
+                                    layout.peripheral = unit;
+                                }
                             }
                         }
                         _ => {}
@@ -597,6 +698,7 @@ mod tests {
             Entity::CameraTerminal => layout.terminal,
             Entity::ProcessingUnit => layout.processing,
             Entity::VideoPipe => layout.video_pipe,
+            Entity::Peripheral => layout.peripheral,
         };
         found.is_some_and(|(_, bits)| bits & (1 << bit) != 0)
     }
@@ -687,6 +789,8 @@ mod tests {
                 .ok_or_else(|| io::Error::other("no such control"))?;
             Ok(match request {
                 GET_LEN => size.to_le_bytes().to_vec(),
+                GET_INFO => vec![3],
+                GET_CUR if selector == 9 => vec![1, 3, 1, 20, 2],
                 GET_MAX => vec![0xff; usize::from(length)],
                 _ => vec![1; usize::from(length)],
             })
@@ -698,6 +802,38 @@ mod tests {
                 .push((unit, selector, SET_CUR, value.to_vec()));
             Ok(())
         }
+    }
+
+    #[test]
+    fn brio_led_preserves_blink_frequency_and_other_bytes() {
+        let descriptor = [
+            9, 4, 0, 0, 1, 14, 1, 0, 0, 28, 36, 6, 11, 0x21, 0x2d, 0xe5, 0xff, 0x30, 0x80, 0x2c,
+            0x4e, 0x82, 0xd9, 0xf5, 0x87, 0xd0, 0x05, 0x40, 0xbd, 6, 1, 3, 3, 0, 0xc1, 3, 0,
+        ];
+        let make = |size| {
+            Uvc::new(
+                Fake {
+                    lengths: vec![(9, size)],
+                    sent: Default::default(),
+                },
+                layout(&descriptor, None).unwrap(),
+            )
+        };
+        assert!(!make(3).has_activity_led());
+        let uvc = make(5);
+        assert!(uvc.has_activity_led());
+        assert!(uvc.transport.sent.borrow().iter().all(|r| r.2 != SET_CUR));
+        assert_eq!(uvc.led_mode().as_deref(), Some("Auto"));
+        assert_eq!(uvc.get(Control::ActivityLed).unwrap(), 3);
+        for mode in 0..=3 {
+            uvc.set_led(super::super::ACTIVITY_LED_MODES[mode as usize])
+                .unwrap();
+            assert_eq!(
+                uvc.transport.sent.borrow().last(),
+                Some(&(11, 9, SET_CUR, vec![1, mode as u8, 1, 20, 2]))
+            );
+        }
+        assert!(uvc.set(Control::ActivityLed, 4).is_err());
     }
 
     #[test]

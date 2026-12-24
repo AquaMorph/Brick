@@ -104,6 +104,10 @@ pub(super) const RIG_TIMEOUT: Duration = Duration::from_secs(45);
 /// The longest quitting waits for the MOCO rig to be told to stop (MC9).
 pub(super) const RIG_CLOSE: Duration = Duration::from_millis(500);
 
+/// The longest quitting waits for the camera to be let go, longer than it
+/// is given to send a live view frame (C20).
+pub(super) const CAMERA_CLOSE: Duration = Duration::from_secs(3);
+
 /// A frame to capture once the lights are set for it (LT11).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HeldCapture {
@@ -702,6 +706,10 @@ pub(super) fn shot_camera(
     let mut complete = saved.clone();
     for control in controls {
         let setting = control.setting;
+        // The light is the webcam's, not the shot's (C20).
+        if setting == Setting::ActivityLed {
+            continue;
+        }
         let default = defaults
             .get(setting)
             .filter(|value| control.choices.iter().any(|c| c == value));

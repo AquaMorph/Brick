@@ -32,6 +32,8 @@ For a still set, use **Frames averaged** to combine 2, 4, 8, or 16 images per ca
 
 Models such as the MX Brio offer HDR, tint, field of view, Show Mode, and vibrance. Brick turns off Show Mode to prevent automatic reframing and rotation when you tilt the camera down. Changing HDR, field of view, or Show Mode briefly restarts the feed.
 
+Under **Settings → Capture → Webcams**, set **Activity LED** to **Off**, **On**, **Blink**, or **Auto**. Brick remembers your choice for supported Logitech webcams. The default is **Off**, so the camera can stream even when the light is dark. Choose **Auto** to have the light follow camera activity. Brick requests Auto when it releases the webcam.
+
 Disable **RightSight** in Logi Tune or Logi Options+ before filming. Logitech’s software changes zoom to follow faces independently of Brick.
 
 ## Upside down or mirrored

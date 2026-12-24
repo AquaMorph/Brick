@@ -37,6 +37,7 @@ use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
 use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
 use crate::theme;
 use brick_audio as audio;
+use brick_camera::ACTIVITY_LED_MODES;
 use brick_project::{Column, FrameRate, Titles};
 
 /// Width of the list of pages at the left of the dialog.
@@ -88,8 +89,8 @@ enum Page {
     /// awake, script estimates, X-sheet column titles, and hearing frames
     /// while scrubbing audio (F22-F25, F29, F30).
     General,
-    /// The capture delay, the frames a webcam averages, and whether a DSLR's
-    /// screen shows live view (F26-F28).
+    /// The capture delay, the frames a webcam averages, its activity light,
+    /// and whether a DSLR's screen shows live view (F26-F28, C20).
     Capture,
     /// The sound effects (F35).
     Sounds,
@@ -126,6 +127,8 @@ pub struct CaptureSettings {
     pub delay: u8,
     /// The frames a webcam averages for each capture by default (F27).
     pub frame_averaging: u16,
+    /// One of the supported webcam activity light modes (C20).
+    pub activity_led: &'static str,
     /// Whether live view is shown black while a capture runs (C18, F37).
     pub black_while_capturing: bool,
     /// Whether a DSLR shows live view on its own screen too (F28).
@@ -653,6 +656,17 @@ impl AppSettingsDialog {
                     segmented(ui, width, &mut self.capture.frame_averaging, &options);
                 },
             );
+            divider(ui);
+            setting_row(
+                ui,
+                &t!("setting-activity-led"),
+                &t!("app-settings-activity-led-detail"),
+                width,
+                |ui| {
+                    let options = ACTIVITY_LED_MODES.map(|mode| (mode, activity_led_label(mode)));
+                    segmented(ui, width, &mut self.capture.activity_led, &options);
+                },
+            );
         });
 
         section(ui, &t!("app-settings-dslrs"));
@@ -1044,6 +1058,16 @@ impl SettingText {
             self.detail,
             theme::text_dim(),
         );
+    }
+}
+
+/// What a mode of a webcam's activity light is called (C20).
+fn activity_led_label(mode: &str) -> String {
+    match mode {
+        brick_camera::OFF => t!("app-settings-off"),
+        brick_camera::ON => t!("app-settings-on"),
+        "Blink" => t!("app-settings-activity-led-blink"),
+        _ => t!("app-settings-activity-led-auto"),
     }
 }
 
