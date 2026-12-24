@@ -2338,6 +2338,105 @@ fn audio_changes_are_undone_through_the_trash() {
     assert_eq!(fs::read(&path).unwrap(), b"other");
 }
 
+/// AU14: a shot's sounds come back to where the shot is, not to where it
+/// was when they were removed.
+#[test]
+fn removed_audio_comes_back_to_a_renamed_shot() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Before").unwrap();
+    let staged = stage(&project, "line.wav", b"line");
+    project
+        .add_audio_clip(shot, &staged, "line.wav", 1)
+        .unwrap();
+    let staged = stage(&project, "walk.mp4", b"walk");
+    project.set_reference(shot, &staged, "walk.mp4").unwrap();
+    let both = project.shot_audio(shot).unwrap();
+    let mut clip = project.remove_audio_clip(shot, "line.wav").unwrap();
+    let without_clip = project.shot_audio(shot).unwrap();
+    let mut reference = project.remove_reference(shot).unwrap();
+    let old = project.root().join(project.shot_relative(shot));
+
+    project.rename_shot(shot, "After").unwrap();
+    project.rename_scene(scene, "Other").unwrap();
+    project
+        .restore_audio(shot, without_clip, &mut reference)
+        .unwrap();
+
+    // One that cannot come back yet stays in the trash, to be tried again.
+    let line = project.audio_path(shot, "line.wav");
+    fs::create_dir_all(line.parent().unwrap()).unwrap();
+    fs::write(&line, b"other").unwrap();
+    assert!(
+        project
+            .restore_audio(shot, both.clone(), &mut clip)
+            .is_err()
+    );
+    assert_eq!(clip.len(), 1);
+    assert_eq!(fs::read(&line).unwrap(), b"other");
+    fs::remove_file(&line).unwrap();
+    project
+        .restore_audio(shot, both.clone(), &mut clip)
+        .unwrap();
+
+    assert!(!old.exists());
+    assert!(trashed(&project).is_empty());
+    let root = project.root().to_owned();
+    drop(project);
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.shot_audio(shot).unwrap(), both);
+    let read = |path| fs::read(path).unwrap();
+    assert_eq!(read(project.audio_path(shot, "line.wav")), b"line");
+    assert_eq!(read(project.reference_path(shot, "walk.mp4")), b"walk");
+}
+
+/// AU14: files an undone import moved to the trash follow their shot when
+/// it is reordered or moved, and never land in another of the same name
+/// that has taken its place.
+#[test]
+fn audio_of_a_moved_shot_is_not_given_to_its_neighbor() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("Scene").unwrap();
+    let two = project.add_scene("Scene").unwrap();
+    let mut shot = project.add_shot(one, "Shot").unwrap();
+    let mut neighbor = project.add_shot(one, "Shot").unwrap();
+    let staged = stage(&project, "line.wav", b"line");
+    project
+        .add_audio_clip(shot, &staged, "line.wav", 1)
+        .unwrap();
+    let staged = stage(&project, "walk.mp4", b"walk");
+    project.set_reference(shot, &staged, "walk.mp4").unwrap();
+    let imported = project.shot_audio(shot).unwrap();
+
+    for (scene, to) in [(one, 1), (two, 0)] {
+        let mut undone = project
+            .restore_audio(shot, ShotAudio::default(), &mut Vec::new())
+            .unwrap();
+        assert_eq!(undone.len(), 2);
+        let old = project.shot_relative(shot);
+        shot = project.move_shot_to(shot, scene, to).unwrap();
+        neighbor.shot = 0;
+        // The neighbor is now in the very folder the files were in.
+        assert_eq!(
+            project.shot_relative(neighbor) == old,
+            scene == one,
+            "{old:?}"
+        );
+        project
+            .restore_audio(shot, imported.clone(), &mut undone)
+            .unwrap();
+        for path in [
+            project.audio_path(shot, "line.wav"),
+            project.reference_path(shot, "walk.mp4"),
+        ] {
+            assert!(path.is_file(), "{path:?}");
+        }
+        assert!(!project.audio_path(neighbor, "line.wav").exists());
+        assert!(!project.reference_path(neighbor, "walk.mp4").exists());
+        assert!(scene == one || !project.root().join(old).exists());
+    }
+}
+
 #[test]
 fn audio_moves_with_its_shot() {
     let (_dir, mut project) = new_project();
