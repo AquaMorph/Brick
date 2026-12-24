@@ -682,7 +682,8 @@ pub struct TrashedImage {
 /// to the trash, so the change can be undone (P8, AU14).
 #[derive(Debug)]
 pub struct TrashedAudio {
-    /// Where it was, relative to the project.
+    /// Where it was, relative to its shot, whose folder may be renamed or
+    /// moved before the file is brought back.
     relative: PathBuf,
     /// Where it is in the trash.
     trashed: PathBuf,

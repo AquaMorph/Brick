@@ -37,6 +37,7 @@ mod xsheet;
 pub use beside::{Beside, SidePanel};
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
+pub use replace::Replaces;
 pub use rig::RigMove;
 pub use timeline::FRAME_WIDTHS;
 pub(crate) use transport::{
@@ -205,9 +206,12 @@ impl Remembered {
 /// Requests from the tab that the app carries out.
 pub enum Action {
     /// Capture a frame into the active take at this timeline position (AT2,
-    /// AT13), in place of the frame with image `replace` and its holds just
-    /// after it, when there is one (AT47).
-    Capture { at: usize, replace: Option<u32> },
+    /// AT13), in place of the frame `replace` and its holds just after it,
+    /// when there is one (AT47).
+    Capture {
+        at: usize,
+        replace: Option<Replaces>,
+    },
 }
 
 /// What the viewer shows when nothing is playing.
@@ -1189,7 +1193,7 @@ impl AnimationTab {
             self.series = None;
             actions.push(Action::Capture {
                 at: replace.at,
-                replace: Some(replace.number),
+                replace: Some(replace.replaces),
             });
             self.capture_ready = false;
             return;

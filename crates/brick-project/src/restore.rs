@@ -179,6 +179,13 @@ impl Project {
                 number = number
             )));
         }
+        // A shot made anew since may not have reached this number yet. Reserve
+        // it before the take is back, so a new take is never made over it, and
+        // one that cannot be reserved is still in the trash.
+        let reserved = number + 1;
+        if self.scenes[id.scene].shots[id.shot].next_take < reserved {
+            self.update_shot(id, |shot| shot.next_take = reserved)?;
+        }
         let target = self.take_path(id.take(number));
         disk::restore_from_trash(from, &target)?;
         let mut repairs = Vec::new();

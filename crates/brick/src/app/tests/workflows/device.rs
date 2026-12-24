@@ -631,3 +631,71 @@ fn a_failure_or_another_tab_stops_a_series() {
         assert_eq!(t.frames().len(), if fails { 1 } else { 2 });
     }
 }
+
+/// Picks `item` in the menu of the frame at `frame` in the timeline, one
+/// based.
+fn frame_menu(t: &mut TestApp, frame: usize, item: &str) {
+    // The timeline scrolls to the frame shown by the clock.
+    for _ in 0..30 {
+        t.step(vec![]);
+    }
+    let card = t
+        .drawn
+        .iter()
+        .find(|w| w.name.starts_with(&format!("Frame {frame}, ")))
+        .unwrap()
+        .rect
+        .center();
+    t.step(vec![Event::PointerMoved(card)]);
+    for pressed in [true, false] {
+        t.step(vec![Event::PointerButton {
+            pos: card,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    t.click(item);
+}
+
+/// AT22, AT47: replacing the frame before the capture point leaves its holds
+/// after it, also when another take is shown before the camera is done.
+#[test]
+fn replacing_part_of_a_split_hold_keeps_the_rest() {
+    for switch in [false, true] {
+        let (mut t, port) = connected();
+        for _ in 0..4 {
+            t.capture();
+        }
+        let take = t.take;
+        t.edit().set_frames(take, vec![1, 2, 2, 2, 3, 4]).unwrap();
+        let image = t.original(2);
+        frame_menu(&mut t, 3, "Capture After This Frame");
+        frame_menu(&mut t, 2, "Replace This Frame");
+        let camera = port.hold();
+        t.press(Key::Enter);
+        t.until("the camera capturing", |a| a.cameras.is_capturing());
+        if switch {
+            let other = t.edit().add_take(take.shot_id()).unwrap();
+            t.edit().set_active(Some(other)).unwrap();
+            t.step(vec![]);
+        }
+        camera.send(Ok(Still.capture().unwrap().high_res)).unwrap();
+        t.until("frame saved", |a| {
+            let project = a.project.as_ref().unwrap();
+            project.take(take).unwrap().frames().contains(&5)
+        });
+        t.ok();
+        assert_eq!(t.frames(), [1, 5, 5, 2, 3, 4], "switched: {switch}");
+        assert_eq!(t.original(2), image);
+        if !switch {
+            t.shortcut(Key::Z, Modifiers::COMMAND);
+            assert_eq!(t.frames(), [1, 2, 2, 2, 3, 4]);
+            t.shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+            assert_eq!(t.frames(), [1, 5, 5, 2, 3, 4]);
+            t.capture();
+            assert_eq!(t.frames(), [1, 5, 5, 6, 2, 3, 4]);
+            t.ok();
+        }
+    }
+}

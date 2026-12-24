@@ -9,13 +9,13 @@ pub(super) enum CaptureTarget {
     Test(ShotKey),
     Flicker,
     /// A frame inserted into a take at a timeline position (AT13), in place
-    /// of the frame with image `replace` and its holds just after it, when
-    /// there is one (AT47).
+    /// of the frame `replace` and its holds just after it, when there is
+    /// one (AT47).
     Frame {
         shot: ShotKey,
         take: u32,
         at: usize,
-        replace: Option<u32>,
+        replace: Option<Replaces>,
     },
 }
 
@@ -110,8 +110,8 @@ pub(super) struct HeldCapture {
     pub(super) shot: ShotKey,
     pub(super) take: u32,
     pub(super) at: usize,
-    /// The image of the frame it replaces, if it does (AT47).
-    pub(super) replace: Option<u32>,
+    /// The frame it replaces, if it does (AT47).
+    pub(super) replace: Option<Replaces>,
     pub(super) since: Instant,
 }
 
@@ -472,7 +472,7 @@ impl BrickApp {
         at: usize,
         capture: Capture,
         preview: Option<Vec<u8>>,
-        replace: Option<u32>,
+        replace: Option<Replaces>,
     ) {
         let target = self.project.as_mut().and_then(|p| {
             let id = p.find_shot(shot)?.take(take);
