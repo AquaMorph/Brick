@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
-use crate::animation::{self, AnimationTab, SidePanel, Sidebar};
+use crate::animation::{self, AnimationTab, Replaces, SidePanel, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
@@ -163,7 +163,7 @@ pub struct BrickApp {
     rig: Rig,
     /// What each frame being written replaces, in the order they are
     /// written (AT47).
-    frame_replaces: std::collections::VecDeque<Option<u32>>,
+    frame_replaces: std::collections::VecDeque<Option<Replaces>>,
     /// A capture waiting for the lights to be set for its frame (LT11).
     held_capture: Option<HeldCapture>,
     /// The active shot's audio and reference video, shared by the Audio
