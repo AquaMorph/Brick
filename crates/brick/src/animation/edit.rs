@@ -165,7 +165,7 @@ impl AnimationTab {
         }
         // One asked for before a frame was picked to replace went in where
         // the capture point was then (AT47).
-        let replace = self.replacing.take_if(|replace| !replace.taken);
+        let replace = self.replacing.take();
         if let Some(replace) = &replace {
             self.capture_at = replace.capture_before;
         }
