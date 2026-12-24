@@ -27,8 +27,12 @@ const PARTIAL: &str = ".partial";
 /// coarsest of the formats external drives come in, rounds them to.
 const TIME_SLACK: Duration = Duration::from_secs(2);
 /// The largest file read whole before it is written to the backup, larger
-/// than any camera's RAW file.
-const READ_WHOLE: u64 = 256 * 1024 * 1024;
+/// than any camera's RAW file. Tests go past it with a small one.
+const READ_WHOLE: u64 = if cfg!(test) {
+    64 * 1024
+} else {
+    256 * 1024 * 1024
+};
 /// How often a pass starts over when the project's folders are renamed
 /// under it.
 const ATTEMPTS: usize = 3;
@@ -345,6 +349,9 @@ fn copy(from: &Path, meta: &Metadata, dest: &Path, to: &Path) -> Result<()> {
         disk::create_dir(dir)?;
     }
     let partial = dest.join(PARTIAL);
+    // One left by a pass cut off part way may be read-only, and could not
+    // be written over.
+    disk::remove_partial(&partial).map_err(|e| Error::io(to, e))?;
     // Windows does not rename a folder while a file in it is open, so a
     // frame is not kept open while it is written to what may be a slow
     // drive, or its scene could not be renamed meanwhile. Only a long
@@ -353,10 +360,10 @@ fn copy(from: &Path, meta: &Metadata, dest: &Path, to: &Path) -> Result<()> {
         let data = fs::read(from).map_err(|e| Error::io(from, e))?;
         fs::write(&partial, &data).map(|()| data.len() as u64)
     } else {
-        fs::copy(from, &partial)
+        disk::copy_file(from, &partial)
     }
     .map_err(|e| {
-        let _ = fs::remove_file(&partial);
+        let _ = disk::remove_partial(&partial);
         // Copying can fail on either side; say the one that did.
         let path = if from.exists() { to } else { from };
         Error::io(path, e)
@@ -375,7 +382,10 @@ fn copy(from: &Path, meta: &Metadata, dest: &Path, to: &Path) -> Result<()> {
         fs::rename(&partial, to)?;
         disk::sync_parent(to)
     };
-    finish().map_err(|e| Error::io(to, e))
+    finish().map_err(|e| {
+        let _ = disk::remove_partial(&partial);
+        Error::io(to, e)
+    })
 }
 
 /// Images in a backup that are not in their place, by file name and size:
@@ -638,6 +648,57 @@ mod tests {
         assert_eq!(contents(&dest), before);
         fs::remove_dir(dest.join(PARTIAL)).unwrap();
         s.assert_same(&s.run().0);
+    }
+
+    /// A long video or sound off a locked card or a shared drive.
+    #[test]
+    fn a_large_read_only_file_is_backed_up() {
+        let s = setup();
+        let name = "large.mov";
+        let large = s.project.root().join(name);
+        let data = vec![7; usize::try_from(READ_WHOLE).unwrap() + 1];
+        fs::write(&large, &data).unwrap();
+        crate::tests::set_read_only(&large);
+        let (dest, _) = s.run();
+        s.assert_same(&dest);
+        assert!(fs::metadata(&large).unwrap().permissions().readonly());
+        let copy = fs::metadata(dest.join(name)).unwrap();
+        assert!(!copy.permissions().readonly());
+        assert!(same_time(&fs::metadata(&large).unwrap(), &copy));
+        assert_eq!(s.run().1, 0);
+    }
+
+    /// Whatever the size of the file copied next, one pass is enough.
+    #[test]
+    fn a_read_only_partial_file_is_replaced() {
+        for size in [9, READ_WHOLE + 1] {
+            let s = setup();
+            let (dest, _) = s.run();
+            let data = vec![7; usize::try_from(size).unwrap()];
+            fs::write(s.project.root().join("walk.mov"), data).unwrap();
+            fs::write(dest.join(PARTIAL), "cut off").unwrap();
+            crate::tests::set_read_only(&dest.join(PARTIAL));
+            s.run();
+            s.assert_same(&dest);
+        }
+    }
+
+    /// What a link in the place of the partial file points at is not the
+    /// backup's to write or change.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_for_a_partial_file_is_not_followed() {
+        let s = setup();
+        let (dest, _) = s.run();
+        let other = s.dir.path().join("other");
+        fs::write(&other, "mine").unwrap();
+        crate::tests::set_read_only(&other);
+        std::os::unix::fs::symlink(&other, dest.join(PARTIAL)).unwrap();
+        fs::write(s.project.root().join("walk.mov"), "walk").unwrap();
+        s.run();
+        s.assert_same(&dest);
+        assert_eq!(fs::read(&other).unwrap(), b"mine");
+        assert!(fs::metadata(&other).unwrap().permissions().readonly());
     }
 
     /// macOS writes these on its own, so they come and go in a backup.

@@ -111,7 +111,7 @@ fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
 }
 
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
-    fs::copy(from, to)?;
+    disk::copy_file(from, to)?;
     disk::flush(&File::options().write(true).open(to)?, to)
 }
 

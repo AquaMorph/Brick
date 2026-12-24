@@ -701,7 +701,7 @@ fn stage(source: &Path, staged: &Path) -> Result<(), String> {
     if let Some(folder) = staged.parent() {
         fs::create_dir_all(folder).map_err(failed)?;
     }
-    fs::copy(source, staged).map_err(failed)?;
+    brick_project::disk::copy_file(source, staged).map_err(failed)?;
     // Windows flushes only a file opened for writing.
     fs::File::options()
         .write(true)
@@ -824,6 +824,37 @@ mod tests {
             media.waveform().is_none()
         });
         assert!(media.mix().is_empty());
+    }
+
+    /// Sounds and videos off a locked card or a shared drive.
+    #[test]
+    fn a_read_only_file_is_imported_and_left_as_it_is() {
+        let (dir, mut project, shot) = project();
+        let key = project.shot(shot).unwrap().key();
+        let source = line(dir.path());
+        let mut permissions = fs::metadata(&source).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&source, permissions.clone()).unwrap();
+        let mut media = ShotMedia::default();
+        media.import_audio(&project, key, vec![source.clone()], 1);
+        let errors = until(&mut media, &mut project, |media, _| {
+            media.importing(key) == 0
+        });
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = &project.shot(shot).unwrap().audio().clips[0].file;
+        let added = project.audio_path(shot, file);
+        assert_eq!(fs::read(&added).unwrap(), fs::read(&source).unwrap());
+        assert!(!fs::metadata(&added).unwrap().permissions().readonly());
+        assert_eq!(fs::metadata(&source).unwrap().permissions(), permissions);
+        assert_eq!(fs::read_dir(project.import_dir()).unwrap().count(), 0);
+
+        // A video is staged the same way.
+        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.mp4");
+        let (from, staged) = (dir.path().join("walk.mp4"), dir.path().join("in/walk.mp4"));
+        fs::copy(video, &from).unwrap();
+        fs::set_permissions(&from, permissions).unwrap();
+        stage(&from, &staged).unwrap();
+        assert_eq!(fs::read(&staged).unwrap(), fs::read(&from).unwrap());
     }
 
     #[test]

@@ -1,9 +1,8 @@
 name: PR Size
 
-# B36: each pull request is labeled with its size, from size:XS to size:XXL,
-# by the lines it changes outside the tests, so a reviewer can see how large it
-# is before opening it. Adapted from T3 Code's workflow (MIT, Copyright (c)
-# 2026 T3 Tools Inc.).
+# B36: label each pull request from size:XS to size:XXL so reviewers can
+# see its size before opening it. Adapted from T3 Code's workflow (MIT,
+# Copyright (c) 2026 T3 Tools Inc.).
 #
 # The run takes this workflow from the default branch, not from the pull
 # request, and reads the pull request's changed files from GitHub's API: it
@@ -42,14 +41,14 @@ jobs:
         run: |
           label() {
             gh label create "$1" --color "$2" --force \
-              --description "$3 effective changed lines (test files excluded in mixed PRs)."
+              --description "$3 lines (Cargo.lock excluded, tests counted only for test-only PRs)."
           }
           label size:XS 0e8a16 0-9
-          label size:S 5ebd3e 10-29
-          label size:M fbca04 30-99
-          label size:L fe7d37 100-499
-          label size:XL d93f0b 500-999
-          label size:XXL b60205 1,000+
+          label size:S 5ebd3e 10-49
+          label size:M fbca04 50-199
+          label size:L fe7d37 200-749
+          label size:XL d93f0b 750-1,999
+          label size:XXL b60205 2,000+
 
   label:
     name: Label PR size
@@ -66,11 +65,11 @@ jobs:
     steps:
       - name: Sync PR size label
         run: |
-          # Lines added and removed in each file, apart from those of
-          # Brick's integration tests, test data, benchmarks, and fuzz
-          # targets. Unit tests inside a source file are counted.
+          # Skip generated Cargo.lock files before counting code and tests
+          # separately. Unit tests inside a source file count as code.
           counts=$(
             gh api "repos/$GH_REPO/pulls/$PULL_REQUEST/files" --paginate --jq '.[]
+              | select(.filename | test("(^|/)Cargo[.]lock$") | not)
               | [(.filename | test("(^|/)(tests|testdata|benches|fuzz)/|(^|/)tests\\.rs$")),
                  .additions + .deletions]
               | @tsv' \
@@ -81,10 +80,10 @@ jobs:
           if [ "$code" -eq 0 ]; then size=$tests; else size=$code; fi
 
           if [ "$size" -lt 10 ]; then next=size:XS
-          elif [ "$size" -lt 30 ]; then next=size:S
-          elif [ "$size" -lt 100 ]; then next=size:M
-          elif [ "$size" -lt 500 ]; then next=size:L
-          elif [ "$size" -lt 1000 ]; then next=size:XL
+          elif [ "$size" -lt 50 ]; then next=size:S
+          elif [ "$size" -lt 200 ]; then next=size:M
+          elif [ "$size" -lt 750 ]; then next=size:L
+          elif [ "$size" -lt 2000 ]; then next=size:XL
           else next=size:XXL
           fi
 
