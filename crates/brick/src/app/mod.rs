@@ -262,6 +262,7 @@ impl BrickApp {
         theme::apply(ctx, settings.theme());
         ui_scale::apply(ctx, settings.ui_scale());
         keymap::install(ctx, settings.keymap());
+        egui_winit::set_key_filter(ctx, crate::controllers::filter);
         Self {
             ctx: ctx.clone(),
             tab: Tab::Direct,
@@ -693,6 +694,20 @@ impl eframe::App for BrickApp {
         for action in actions {
             self.file_action(&ctx, action);
         }
+        let available = !ctx.text_edit_focused() && !egui::Popup::is_any_open(&ctx);
+        crate::controllers::listen(
+            &ctx,
+            available
+                && self.project.is_some()
+                && self.tab == Tab::Animation
+                && !self.dialog_open()
+                && !self.busy()
+                && !self.animation.editing_xsheet(),
+            self.app_settings
+                .as_ref()
+                .filter(|_| available)
+                .and_then(AppSettingsDialog::controller_preview),
+        );
     }
 
     /// Only the window's place and size are saved by eframe (U11). The

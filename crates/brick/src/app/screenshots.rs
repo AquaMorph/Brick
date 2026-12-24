@@ -488,6 +488,8 @@ impl Session {
         let ctx = self.ctx.clone();
         self.app.file_action(&ctx, FileAction::Settings);
         self.shoot("settings")?;
+        self.click(&t!("app-settings-controllers"))?;
+        self.shoot("controllers")?;
         self.app.app_settings = None;
         self.app.help_action(HelpAction::Shortcuts);
         self.shoot("keyboard-shortcuts")?;

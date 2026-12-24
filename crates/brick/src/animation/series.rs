@@ -101,6 +101,9 @@ fn clean_count(text: &mut String) {
 /// many frames to capture, is held down.
 pub(super) fn capture_held(ctx: &egui::Context) -> bool {
     let keymap = keymap::current(ctx);
+    if crate::controllers::capture_held(ctx, &keymap.controllers) {
+        return true;
+    }
     ctx.input(|input| {
         [Command::Capture, Command::CaptureCustom]
             .into_iter()
@@ -150,6 +153,10 @@ impl AnimationTab {
         let Some(pressed) = self.capture_press else {
             return;
         };
+        if !ctx.input(|i| i.focused) {
+            self.capture_press = None;
+            return;
+        }
         let held = capture_held(ctx);
         let held_for = ctx.input(|input| input.time) - pressed;
         if !held {

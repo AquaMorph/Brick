@@ -507,7 +507,7 @@ impl Command {
 
     /// The name the command is saved under in the application settings
     /// (P11). Not translated (L6).
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Command::NewProject => "new-project",
             Command::OpenProject => "open-project",
@@ -1065,6 +1065,7 @@ impl Refusal {
 /// The shortcuts of every command (K3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keymap {
+    pub controllers: crate::controllers::Controllers,
     /// The shortcuts of each command, in [`Command::ALL`] order.
     shortcuts: Vec<Vec<Shortcut>>,
 }
@@ -1072,6 +1073,7 @@ pub struct Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         Self {
+            controllers: Default::default(),
             shortcuts: Command::ALL.iter().map(|c| c.defaults()).collect(),
         }
     }
@@ -1099,9 +1101,14 @@ impl Keymap {
         self.get(command) == command.defaults()
     }
 
+    /// Restore keyboard shortcuts without changing controller assignments.
+    pub fn reset_shortcuts(&mut self) {
+        self.shortcuts = Self::default().shortcuts;
+    }
+
     /// Whether every command has its default shortcuts.
     pub fn all_default(&self) -> bool {
-        *self == Self::default()
+        self.shortcuts == Self::default().shortcuts
     }
 
     /// Gives the command back its default shortcuts, or changes nothing when

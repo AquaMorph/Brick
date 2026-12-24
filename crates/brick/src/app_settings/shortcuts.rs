@@ -222,7 +222,7 @@ impl AppSettingsDialog {
                 .on_hover_text(t!("app-settings-shortcuts-reset-all-tooltip"))
                 .clicked()
             {
-                self.keymap = Keymap::default();
+                self.keymap.reset_shortcuts();
                 self.recording = None;
                 self.keymap_error = None;
             }

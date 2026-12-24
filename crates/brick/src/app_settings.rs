@@ -8,6 +8,7 @@
 //! (F29), the capture page (F26-F28), the sound effects (F35), the lights
 //! (F31), and the keyboard shortcuts (K3).
 
+mod controllers;
 mod lighting;
 mod shortcuts;
 
@@ -98,15 +99,17 @@ enum Page {
     Lighting,
     /// The keyboard shortcuts (K3).
     Shortcuts,
+    Controllers,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::General,
         Page::Capture,
         Page::Sounds,
         Page::Lighting,
         Page::Shortcuts,
+        Page::Controllers,
     ];
 
     fn title(self) -> String {
@@ -116,6 +119,7 @@ impl Page {
             Page::Sounds => t!("app-settings-sounds"),
             Page::Lighting => t!("tab-lighting"),
             Page::Shortcuts => t!("menu-keyboard-shortcuts"),
+            Page::Controllers => t!("app-settings-controllers"),
         }
     }
 }
@@ -174,7 +178,7 @@ pub enum AppSettingsAction {
         playback_volume: u8,
         /// The longest side of a frame decoded for playback (F38).
         play_side: u32,
-        keymap: Keymap,
+        keymap: Box<Keymap>,
     },
     /// Play a sound effect with the sound in a file, or Brick's own with
     /// `None`, at a gain, to hear it before saving (F35).
@@ -259,6 +263,7 @@ pub struct AppSettingsDialog {
     preview: Option<(Effect, Option<PathBuf>)>,
     /// The keyboard shortcuts when the dialog opened.
     current_keymap: Keymap,
+    controller: controllers::Editor,
     /// The keyboard shortcuts as edited in the dialog (K3).
     keymap: Keymap,
     /// The page shown.
@@ -326,6 +331,7 @@ impl AppSettingsDialog {
             choosing_sound: None,
             preview: None,
             current_keymap: keymap.clone(),
+            controller: controllers::Editor::default(),
             keymap,
             page: Page::General,
             recording: None,
@@ -351,7 +357,7 @@ impl AppSettingsDialog {
     /// key must reach it rather than the macOS menu bar (K3, K5).
     #[cfg(any(test, target_os = "macos"))]
     pub fn recording(&self) -> bool {
-        self.recording.is_some()
+        self.recording.is_some() || (self.page == Page::Controllers && self.controller.learning)
     }
 
     /// Shows the Keyboard Shortcuts page searching for `search`, as Help >
@@ -430,6 +436,7 @@ impl AppSettingsDialog {
                                     Page::Sounds => self.sounds(ui),
                                     Page::Lighting => self.lighting(ui),
                                     Page::Shortcuts => self.shortcuts(ui),
+                                    Page::Controllers => self.controllers(ui),
                                 }
                             });
                     });
@@ -486,7 +493,11 @@ impl AppSettingsDialog {
                     FontId::proportional(14.0),
                     color,
                 );
+                response.widget_info(|| {
+                    WidgetInfo::selected(Role::Button, true, selected, page.title())
+                });
                 if response.clicked() && !selected {
+                    self.controller.learning = false;
                     self.page = page;
                     // A shortcut being recorded is left behind with its page.
                     self.recording = None;
@@ -1018,7 +1029,7 @@ impl AppSettingsDialog {
                             sounds: Box::new(self.sounds.clone()),
                             playback_volume: self.playback_volume,
                             play_side: self.play_side,
-                            keymap: self.keymap.clone(),
+                            keymap: Box::new(self.keymap.clone()),
                         });
                     }
                     Err(e) => self.error = Some(e.clone()),
@@ -1224,6 +1235,10 @@ fn section_with_default(ui: &mut egui::Ui, title: &str, changed: bool, tooltip: 
 /// anywhere on the row flips it, and the row lights while hovered. The
 /// switch slides only when it is flipped, not when the page changes.
 fn switch_row(ui: &mut egui::Ui, title: &str, detail: &str, on: &mut bool) {
+    named_switch_row(ui, title, title, detail, on);
+}
+
+fn named_switch_row(ui: &mut egui::Ui, title: &str, name: &str, detail: &str, on: &mut bool) {
     let text_width = ui.available_width() - SETTING_SWITCH.x - SETTING_GAP;
     let text = SettingText::new(ui, title, detail, text_width);
     let (rect, _) = allocate_setting(ui, &text, Sense::hover());
@@ -1231,11 +1246,11 @@ fn switch_row(ui: &mut egui::Ui, title: &str, detail: &str, on: &mut bool) {
     // another page's switch's place does not slide from that one's state.
     let response = ui.interact(
         rect,
-        egui::Id::unique(("setting-switch", title)),
+        egui::Id::unique(("setting-switch", name)),
         Sense::click(),
     );
     let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *on, title));
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *on, name));
     if response.clicked() {
         *on = !*on;
     }

@@ -14,6 +14,7 @@ mod backup;
 mod buddy;
 mod camera;
 mod cinematography;
+mod controllers;
 mod controls;
 mod countdown;
 mod curves;
