@@ -1,7 +1,7 @@
 ---
 outputs: [html, rss, json]
 title: Documentation
-description: Everything Brick does, tab by tab, from the first scene to the last exported frame.
+description: Learn Brick from your first capture to your final image sequence.
 ---
 
-Brick guides a film through seven tabs, one for each stage of making it: **Direct**, **Audio**, **Lighting**, **Cinematography**, **MOCO**, **Animation**, and **Export**. These pages follow the same order. New to Brick? Start with [Getting started](getting-started/).
+Start with [a one-second animation](getting-started/), [check your camera](camera-compatibility/), or look up a [keyboard shortcut](keyboard-shortcuts/). The seven tab guides below follow the order of the tabs in Brick.

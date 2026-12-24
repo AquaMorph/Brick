@@ -1,22 +1,22 @@
 ---
 title: Cinematography tab
-description: Set exposure and focus, read the scopes, and compare test shots against live view.
+description: Set exposure and focus, compare test shots, and check for flicker.
 weight: 6
 ---
 
-The Cinematography tab is for setting up the camera: exposure, white balance, focus, and test shots to try the lighting and settings with. It's the only tab where the camera's settings can be changed, so they're never bumped while animating.
+Set up the camera here before switching to Animation. Brick saves camera settings with the shot and reapplies them when you activate one of its takes.
 
 {{< screenshot name="cinematography" alt="The Cinematography tab with a test shot, the histogram, the exposure rulers, and the camera's other settings" >}}
 
 ## Live view
 
-Live view fills as much of the tab as it can, always showing the camera's newest frame, framed in brick red so it's never mistaken for a captured frame. Magnify it to **2×**, **5×**, or **10×** to check focus.
+A brick-red border identifies the live camera feed. Magnify it to **2×**, **5×**, or **10×** to check focus.
 
-**Depth of field** shows live view at the aperture the picture will be taken at, rather than wide open as cameras normally show it, so you can see how much will be in focus. It works with DSLRs that can preview it.
+On supported DSLRs, enable **Depth of field** to preview the scene at the selected aperture. Check that both the nearest and farthest details you need are sharp.
 
 ### Focus and exposure aids
 
-Use the arrow beside **Monitor** to choose focus and exposure aids. Click **Monitor** to hide them, then click again to bring back the same selection. If neither aid is selected, clicking **Monitor** opens the menu. Brick remembers the switches, color, sensitivity, threshold, and whether the overlays were hidden across takes, scenes, projects, and restarts.
+Open the arrow beside **Monitor** to select either or both aids. Click **Monitor** to hide or restore them. With neither selected, the button opens the menu. Brick remembers visibility, color, sensitivity, and threshold across projects and restarts.
 
 Both aids are display overlays. They leave the saved pictures and scopes unchanged.
 
@@ -27,11 +27,11 @@ Double-click the sensitivity or threshold slider to reset it to its default.
 
 ### Composition guides
 
-The **Guides** toggle and its menu draw a rule of thirds grid, a center mark, the broadcast safe areas, and an aspect ratio guide for 4:3, 16:9, 1.85:1, or 2.39:1, with a slider for how dark the bars outside it are. With opaque bars, the picture is cropped to the ratio. The guides are saved with the project and shared with the Animation tab.
+Open **Guides** for a thirds grid, center mark, broadcast safe areas, or an aspect ratio mask (4:3, 16:9, 1.85:1, or 2.39:1). Adjust the bar opacity to darken or hide everything outside the frame. The project shares these guides with [Animation](../animation-tab/#composition-guides).
 
 ## Camera settings
 
-The settings depend on the camera:
+Only controls supported by your camera appear.
 
 | Camera | Settings |
 |---|---|
@@ -39,17 +39,17 @@ The settings depend on the camera:
 | Webcam | Resolution, exposure time, gain, white balance, focus, zoom, brightness, contrast, saturation, sharpness, and frames averaged |
 | Logitech webcam | All of a webcam's, and HDR, tint, field of view, Show Mode, and vibrance |
 
-On a webcam, use **Capture** for resolution and frames averaged, **Image** for gain, HDR, white balance, tint, brightness, contrast, saturation, vibrance, and sharpness, and **Lens** for focus, zoom, field of view, and Show Mode. Only settings your camera supports appear.
+On webcams, expand **Capture** for resolution and averaging, **Image** for gain and color, or **Lens** for focus, zoom, field of view, and Show Mode.
 
-Click a section heading to collapse or expand its controls. You can still switch **HDR** in the **Image** heading and **Show Mode** in the **Lens** heading while the sections are collapsed. To change **Frames averaged** or **Field of view**, click the button for the value you want.
+Click a heading to collapse it. **HDR** and **Show Mode** remain available in the collapsed headings. Choose **Frames averaged** and **Field of view** with the value buttons.
 
-Drag a slider to preview the value above the right end of the rail and release to apply it. At the default, the number is dim. As you move away from it, the number stands out and a tick marks the default. Hover to see the default or double-click to restore it.
+Drag a slider to preview a value and release to apply it. A dim value indicates the default. A tick marks it as you drag. Hover to check the default or double-click to restore it.
 
-On plain sliders, a brick red band runs from the default to the handle. If the webcam provides no default, the band starts at the minimum. White balance keeps its blue-to-amber gradient, and tint runs from green through white to magenta. Saturation runs from gray to vivid colors. Vibrance uses a softer version of the same gradient.
+The red band starts at the default, or the minimum if no default exists. Color gradients show the effect of white balance (blue to amber), tint (green to magenta), saturation (gray to vivid), and vibrance (a softer saturation gradient).
 
-Gain, focus, tint, brightness, contrast, saturation, vibrance, and sharpness are shown as a percentage of what the webcam allows, and zoom as a magnification, such as 2.5×. Field of view is the angle the webcam takes in: 90°, 78°, or 65°. Sharpness starts at 0%, with no sharpening by the webcam, since sharpening is better done when you finish the film, where it can still be changed. Show Mode starts off, so tilting the webcam down doesn't reframe the picture or turn it over by itself. Focus has no default, since where it belongs depends on your set.
+Gain, focus, tint, brightness, contrast, saturation, vibrance, and sharpness use percentages of the available range. Zoom uses magnification (such as 2.5×). Field of view uses angles of 90°, 78°, or 65°.
 
-Camera settings are saved **per shot**. When a take becomes active, its shot's settings are applied to the camera, so every take of a shot has the same exposure.
+Sharpness starts at 0% so you can sharpen in post. Focus has no default. Show Mode starts off to prevent automatic reframing when you tilt the webcam.
 
 ### The exposure rulers
 
@@ -63,33 +63,33 @@ When all three settings are available, **click the chain icon** to keep the pair
 
 ### White balance
 
-White balance is picked from the camera's presets, or **Color temperature** with a slider in kelvin. The slider's rail shows what each value does to the picture, from blue through white to amber.
+Select a camera preset or choose **Color temperature** and adjust the kelvin slider.
 
 Double-click a DSLR's color temperature slider to return to 5600 K.
 
 ### Lens focus
 
-With a DSLR, focus is driven from here, so you never touch the camera: buttons move focus nearer or farther in three step sizes, and **AF** focuses once on the middle of the magnified area. Captures never autofocus, so the lens can be left on AF.
+On a DSLR, move focus nearer or farther in three step sizes. **AF** focuses once at the center of the magnified area. You can leave the lens on AF because capture never triggers autofocus.
 
 ### Orientation
 
-For a camera mounted upside down, turn on **Upside down**, and for one filming through a mirror, **Mirrored**. Live view and the frames captured from then on are turned to match, for this shot. The camera's own files are kept as it made them.
+Select **Upside down** for an inverted camera or **Mirrored** for a mirror rig. The setting affects live view and future captures in this shot. [Original files](../export-tab/#formats) stay unchanged.
 
 ## Scopes
 
-The scopes measure live view, or the test shot shown full size:
+Scopes measure live view or the full-size test shot.
 
-- **Histogram**: how many pixels have each brightness, with the red, green, and blue channels drawn over it.
-- **Waveform**: how bright each part of the picture is from its left edge to its right.
-- **Parade**: the waveforms of the red, green, and blue channels side by side, so a color cast from mixed lights stands out.
+- **Histogram** counts pixels at each brightness and overlays the red, green, and blue channels.
+- **Waveform** shows brightness across the image from left to right.
+- **Parade** separates the three channel waveforms to reveal color casts from mixed lighting.
 
-Below them, the share of the picture with crushed shadows and blown highlights is highlighted when it reaches 0.1%. The scopes can be collapsed when you don't need them, and the panel they're in can be made wider by dragging its edge.
+The indicators below the scopes highlight crushed shadows or blown highlights at 0.1% of the picture. Drag the panel edge to widen it or collapse the scopes.
 
 ## Test shots
 
-**Capture Test Shot**, at the bottom of the camera controls, or {{< kbd "Enter" >}}, takes a test shot. Test shots are kept in the shot's `tests/` folder and are never part of a take.
+Click **Capture Test Shot** below the camera controls or press {{< kbd "Enter" >}}. Brick stores tests in the shot’s `tests/` folder, separate from the take.
 
-Each test shot records the camera settings it was taken with. Select one to see it full size, with its settings beside it and the ones that differ from the shot's highlighted. **Use These Settings** makes them the shot's settings and sets the camera to them.
+Select a test to inspect it at full size. Brick highlights settings that differ from the current shot. **Use These Settings** applies the test’s settings to the shot and camera.
 
 ### Compare two pictures
 

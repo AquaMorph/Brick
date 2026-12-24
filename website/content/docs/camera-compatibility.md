@@ -1,6 +1,6 @@
 ---
 title: Camera compatibility
-description: Check whether your Canon camera supports remote capture or find out how to use a webcam.
+description: Check Canon model and firmware requirements or connect a webcam.
 weight: 11
 ---
 
@@ -12,4 +12,4 @@ See [Canon camera controls](../cameras/#canon-dslrs) for focus, exposure, and li
 
 ## Webcams
 
-Brick uses your computer’s built-in webcam support. Check that your system recognizes the webcam, then open Brick and select it from the camera list. See [Webcam controls](../cameras/#webcams) for exposure, focus, and frame averaging.
+Check that your operating system recognizes the webcam, then select it in Brick’s camera list. See [Webcams](../cameras/#webcams) for supported controls, noise reduction, and Logitech settings.

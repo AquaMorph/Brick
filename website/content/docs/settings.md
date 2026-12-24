@@ -1,45 +1,45 @@
 ---
 title: Settings
-description: Brick's own settings, the View menu's themes and sizes, and Project Settings.
+description: Set defaults for new projects and adjust capture, sound, lighting, and shortcuts.
 weight: 12
 ---
 
-**Settings** ({{< kbd "Ctrl+," >}}, or {{< kbd "Cmd+," >}} in the Brick menu on macOS) holds the settings that belong to Brick rather than to a project. They're saved when you choose **Save**.
+Open **File → Settings** ({{< kbd "Ctrl+," >}}) or **Brick → Settings** ({{< kbd "Cmd+," >}}) on macOS. Choose **Save** to apply your preferences. To change the current project’s frame rate, use [Project Settings](#project-settings).
 
 {{< screenshot name="settings" alt="The Settings dialog on its General page" >}}
 
 ## General
 
-| Setting | What it does |
+| Setting | Default and behavior |
 |---|---|
-| Folder for new projects | Where New Project saves, starting at your videos folder. |
-| Backup folder | A second copy of the open project is kept here, updated as you capture. Off until you pick a folder, ideally on another drive. See [Backups](../projects/#backups). |
-| Frame rate for new projects | 24 fps unless changed. Never changes an existing project. |
-| Reopen the last project | On by default. Off, Brick always starts at the project picker. |
-| Remember the window | On by default, so the window opens where and how big it was. |
-| Keep the computer awake | On by default, so the screen never goes dark and the camera never disconnects between frames. |
-| Script estimates | How long a page of script runs, 60 seconds by default, and the lines on a page, 55 by default. |
-| X-sheet column titles | Your own default titles for the Action, Audio, and Camera columns. |
-| Hear frames while scrubbing | On by default, for lip sync on the Audio tab. |
+| Folder for new projects | Your system’s videos folder. |
+| Backup folder | Off until you choose a folder. Use another drive for [automatic backups](../projects/#backups). |
+| Frame rate for new projects | 24 fps. Existing projects keep their rate. |
+| Reopen the last project | On. Disable to start at the project picker. |
+| Remember the window | On. Restores window size and position. |
+| Keep the computer awake | On. Prevents sleep between captures. |
+| Script estimates | 60 seconds and 55 lines per page. |
+| X-sheet column titles | Action, Audio, and Camera. Customize the starting labels here. |
+| Hear frames while scrubbing | On. Plays a frame of sound as you scrub in Audio. |
 
 ## Capture
 
-| Setting | What it does |
+| Setting | Default and behavior |
 |---|---|
-| Capture delay | 0 to 60 seconds of countdown before each capture, so hands and shadows can leave the set. Capturing again stops the countdown. |
-| Low disk warning | When fewer than this many minutes of frames fit on the project's disk, the status bar shows how many are left, in red. 5 minutes by default; 0 turns it off, though Brick still tells you when the disk is almost full. |
-| Black while capturing | On by default, so the screen doesn't light the set while a picture is taken. |
-| Frames averaged | The webcam averaging new shots start with. |
-| DSLR screen | Whether a DSLR shows live view on its own screen too. Off by default. |
-| Lens stabilizer | Whether a DSLR's stabilizer is turned off, and whether a picture taken with it on is warned about. |
+| Capture delay | Set a countdown of 0–60 seconds. Press Capture again to cancel it. |
+| Low disk warning | The status bar turns the remaining frame count red below five minutes of footage. Set 0 to disable this warning. The nearly full disk alert stays on. |
+| Black while capturing | On. Darkens live view to keep screen light off the set. |
+| Frames averaged | Sets [webcam averaging](../cameras/#reduce-noise) for new shots. |
+| DSLR screen | Off. Enable to display live view on the camera too. |
+| Lens stabilizer | Choose whether to disable stabilization and warn when it’s active during capture. |
 
 ## Sounds
 
-A **Playback** volume for the project's audio on every tab, from 0 to 100%, and the **sound effects** that play when a capture starts and when it's done. Turn them all off, set how loud they are, or pick your own sound file for each.
+Set **Playback** volume from 0% to 100% across all tabs. For capture sounds, adjust the effects volume, disable effects, or choose separate files for the start and end of each exposure.
 
 ## Lighting {#lighting}
 
-The **Home Assistant** server for the [Lighting tab](../lighting-tab/): its address, such as `http://homeassistant.local:8123`, and a long-lived access token, made on your profile page in Home Assistant. **Test** checks that the server answers and counts its lights.
+Enter your **Home Assistant** address (for example, `http://homeassistant.local:8123`) and a long-lived access token from your Home Assistant profile. Choose **Test** to check the connection and count available lights.
 
 DMX devices belong to the project. Set them up with [DMX Devices](../lighting-tab/#dmx-devices) on the Lighting tab.
 
@@ -47,18 +47,18 @@ The Home Assistant server and your DMX devices are the only network connections 
 
 ## Keyboard shortcuts {#keyboard-shortcuts}
 
-Every shortcut can be changed. Each command can have up to three shortcuts, or none, and a shortcut can be up to three keys held together with any modifiers. Search to find a command, click its add button and press the keys, and click a shortcut to remove it. Commands can be returned to their defaults one at a time or all at once. See [Keyboard shortcuts](../keyboard-shortcuts/) for the defaults.
+Search for a command, click its add button, and press the new combination. Each command accepts up to three shortcuts. Each shortcut can include up to three keys plus modifiers. Click a binding to remove it, or restore [defaults](../keyboard-shortcuts/) for one command or all commands.
 
 ## The View menu
 
-**View → Theme** picks the look: **Black**, the default, **Dark Gray**, **Light**, **High Contrast**, or **Match System**, which follows your system's dark mode. **View → UI Scale** makes the whole interface 80% to 200% of its size. Both apply at once.
+Choose **View → Theme** for **Black** (default), **Dark Gray**, **Light**, **High Contrast**, or **Match System**. **View → UI Scale** resizes the interface from 80% to 200%. Both changes take effect immediately.
 
 ## Project Settings
 
-**File → Project Settings** is the project's own: its name, its frame rate, and how much space its trash and cache take, each with an action to empty it, and the scenes, shots, and takes removed on the Direct tab, each with **Restore** to put it back. Emptying the trash asks first, and is the only way Brick ever deletes a captured image for good.
+Open **File → Project Settings** to rename the project, adjust playback speed, check disk usage, or [restore removed items](../projects/#restore-a-scene-shot-or-take). Clearing the cache removes rebuildable files. Confirming **Empty Trash** permanently deletes removed files.
 
 ## About Brick
 
-**About Brick** shows the version and the license. Click Buddy. Then click Buddy a few more times.
+**About Brick** shows your version and license. Click Buddy a few times for a surprise.
 
 {{< screenshot name="about" alt="About Brick, with Buddy beside the wordmark on a brick red title card" >}}

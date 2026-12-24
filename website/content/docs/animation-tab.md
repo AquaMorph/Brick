@@ -1,78 +1,82 @@
 ---
 title: Animation tab
-description: Capture, play back, and refine the motion with onion skins, the X-sheet, and drawings.
+description: Capture frames, check the motion, and plan each pose with the X-sheet and drawings.
 weight: 8
 ---
 
-The Animation tab is where the animating happens. Live view is in the middle, the transport bar below it, and the timeline of the take's frames at the bottom. The X-sheet, the drawing panel, or the reference video can sit beside the viewer.
+The **live view card** in the timeline marks where the next frame goes. Leave it at the end to extend the take, or drag it between frames to insert a pose. You can also use **Capture After This Frame** and **Capture at End**.
 
 {{< screenshot name="animation-onion-skin" alt="The Animation tab with onion skins over live view, the X-sheet beside it, and the take's frames in the timeline" >}}
 
-Its shortcuts work without clicking on anything first, and are off while you type in a text field. Every shortcut can be changed in [Settings](../settings/#keyboard-shortcuts).
+[Shortcuts](../keyboard-shortcuts/#animation-tab) work anywhere on this tab unless you’re typing in a text field.
 
 ## Capturing
 
-Press {{< kbd "Enter" >}}, or the **Capture** button, to capture a frame. Capturing never holds the program up: live view keeps running, and the frame appears in the timeline as soon as it's safely on disk.
+Press {{< kbd "Enter" >}} or click **Capture**. Brick saves the frame to disk before adding it to the timeline.
 
-New frames go where the **live view card** is in the timeline, the end of the take by default. Drag the live view card to another place to capture there instead.
+By default, live view goes black during exposure to keep screen light off the set. Sounds mark the start and finish. In [Settings](../settings/#capture), you can change both cues or add a delay to give yourself time to step away.
 
-While a capture runs, live view goes black, so the screen doesn't light the set, and a sound plays when it starts and when it's done, so you can work without watching the screen. Both can be turned off in [Settings](../settings/), which also has a **capture delay** that counts down before each capture so your hands and their shadows can leave the set.
+Press {{< kbd "Backspace" >}} twice quickly to remove the last capture. A single press leaves it in place.
 
-Press {{< kbd "Backspace" >}} twice quickly to remove the frame you just captured. A single press does nothing, so a stray key never costs a frame.
+### Capture a series
+
+For a pause while the lights or focus change, capture a series. Each frame is a separate exposure. For a perfectly still pause, use a [hold](#the-timeline) to repeat one picture.
+
+- Press {{< kbd "Alt+2" >}} through {{< kbd "Alt+9" >}} for 2–9 frames or {{< kbd "Alt+0" >}} for 10.
+- For a custom length, press {{< kbd "Alt+Enter" >}} or hold {{< kbd "Enter" >}} for half a second. Enter 1–999 frames or a duration such as `1.5s`. At 12 fps, that gives you 18 pictures. Brick rounds to the nearest frame.
+- **Stop** shows the capture count. Press the capture key again to stop early. Switching tabs or a failed capture also ends the series.
 
 ### Replacing a frame
 
-To capture one frame again without redoing the frames after it, such as when a puppet got bumped, select the frame and choose **Replace**, **Replace This Frame** in its menu, or press {{< kbd "R" >}}. Live view comes back with the capture point just before the frame, so the lights, the [MOCO rig](../moco-tab/), and onion skins are all as they were for that frame. The next capture takes its place, keeping its holds, and the capture point goes back to where it was. **Undo** puts the old frame back. {{< kbd "Escape" >}} or **Cancel** stops without capturing.
+1. Select the frame and press {{< kbd "R" >}}, click **Replace**, or choose **Replace This Frame** from its menu.
+2. Check live view. Brick moves the capture point just before the selected frame and restores its lighting, rig position, and onion skins.
+3. Capture again. The new picture keeps the original holds, and the capture point returns to its previous position.
+
+To cancel before capturing, press {{< kbd "Escape" >}} or click **Cancel**. After capture, **Undo** restores the original picture.
 
 ### Waiting for the MOCO rig
 
-When the shot has [MOCO](../moco-tab/) keys, the rig is sent to the next frame's position after each capture. While it moves, a badge in the corner of live view says about how many seconds it has left, and a capture waits for it, with the capture button saying so.
+After each capture, the [MOCO rig](../moco-tab/) moves to the next frame’s position. The live view badge estimates the time remaining. Capture waits until the rig is ready.
 
 ## Playback
 
-Press {{< kbd "Space" >}} to play the take at the project's frame rate, and again to stop. Playback runs on its own clock, never the screen's, and never skips a frame, so what you see is how the film will move.
+Press {{< kbd "Space" >}} to play from the selected frame at the project frame rate. Press again to stop. Playback uses its own clock and shows every frame in order.
 
-Playback ends on **live view**, so you can see how the next frame will look in the motion before you capture it. The live view frame is always the camera's newest, so a change you make while playback loops shows the next time round.
-
-The transport bar holds:
+Each pass ends on the latest live view. Turn on **Loop** and adjust the puppet between passes to try out the next pose.
 
 | Control | Key | What it does |
 |---|---|---|
 | Loop | {{< kbd "L" >}} | Plays the take over and over. |
 | Last | | Plays only the last N frames, set in its menu, to review the newest motion. The menu can also end each pass on a black frame. |
-| High resolution | {{< kbd "H" >}} | Plays the captured pictures rather than the live view previews. |
+| High resolution | {{< kbd "H" >}} | Plays high-resolution previews of the captured images. |
 | Mute | {{< kbd "M" >}} | Mutes the shot's audio, when it has some. |
 | First, previous, next, last | {{< kbd "Home" >}} {{< kbd "Left" >}} {{< kbd "Right" >}} {{< kbd "End" >}} | Moves through the frames. |
 | Live | {{< kbd "Escape" >}} | Returns to live view. |
 
-When a frame is selected in the timeline, playback starts from it. The position readout shows the timecode of the frame in the viewer, such as `00:00:01:06`.
+The viewer’s timecode shows the current position in hours, minutes, seconds, and frames. At 12 fps, `00:00:01:06` is 1.5 seconds into the take.
 
 ## Onion skins and the difference view
 
-The live view overlay, {{< kbd "O" >}}, helps you place the next frame:
+Press {{< kbd "O" >}} to toggle the overlay. Use the adjacent menu to choose a mode, frame count, and opacity. Double-click the opacity slider to reset it.
 
-- **Onion skin** shows up to five frames before the capture point through live view, at the opacity you set.
-- **Difference** shows only what changed since the last frame: live view with the last frame subtracted, black where nothing moved.
-
-Pick which one, and the onion skins' frames and opacity, from the menu beside the toggle.
+- **Onion skin** overlays up to five frames before the capture point.
+- **Difference** compares live view with the previous frame. Unchanged areas appear black.
 
 ## The timeline
 
-The timeline shows a thumbnail of every frame, under a ruler numbering frames and marking seconds. Click a frame to see it in the viewer. The slider at its right makes the frames narrower so more fit, and {{< kbd "T" >}} collapses the timeline to give the viewer more room.
+Click a thumbnail to inspect a frame. The ruler marks frames and seconds. Adjust the slider on the right to fit more thumbnails, or press {{< kbd "T" >}} to collapse the timeline.
 
-With a frame selected, you can:
+- **Remove** a selected frame with {{< kbd "Delete" >}}. It goes to the project trash.
+- **Move** a frame left or right with the controls or by dragging.
+- **Hold** a pose by dragging the right edge of its block. The picture and its holds move together.
 
-- **Remove** it with {{< kbd "Delete" >}}. It goes to the project's trash.
-- **Move** it left or right, or drag it.
-- **Hold** it, repeating its picture for more frames without copying the image. A held frame and its holds move as one block; drag the right end of the block to add or remove holds.
-
-Frame edits and captures can be undone with {{< kbd "Ctrl+Z" >}} and redone with {{< kbd "Ctrl+Shift+Z" >}}. Undoing a capture moves the frame to the trash, and redoing it brings it back.
+Use {{< kbd "Ctrl+Z" >}} to undo edits or captures and {{< kbd "Ctrl+Shift+Z" >}} to redo them. Undo moves a capture to the trash. Redo restores it.
 
 ## The X-sheet
 
-The X-sheet, {{< kbd "X" >}}, is an exposure sheet: it plans the shot frame by frame, as a paper one does. It has a row for each frame, with a heavier line each second, and columns to write in: **Action**, **Audio**, and **Camera** by default. Add columns of your own with **Add Column**, such as one for each character.
+Press {{< kbd "X" >}} to open the exposure sheet. Set the planned length at the top. Each row represents one frame, with a heavier line every second. Start with **Action**, **Audio**, and **Camera**, or use **Add Column** for each character.
 
-The X-sheet belongs to the shot, so every take follows the same plan, and what's written stays on its frame number. Set the planned length at its top. It also shows the active take against the plan: a mark beside each row that has a frame, a line down through held frames, and the live view row in brick red. A shot with mouths marked for [lip sync](../audio-tab/#lip-sync) also has a column of them for each character.
+All takes share the shot’s plan. Entries stay on their frame numbers as you edit the take. Marks show captured frames, vertical lines show holds, and brick red marks live view. [Lip sync](../audio-tab/#lip-sync) adds a mouth column for each character.
 
 - Click a cell to write in it. {{< kbd "Enter" >}} moves down, {{< kbd "Tab" >}} across.
 - Drag the handle at a cell's bottom left down to draw a **duration line**, for a sound or action that lasts several frames.
@@ -82,25 +86,27 @@ The X-sheet belongs to the shot, so every take follows the same plan, and what's
 
 ## Drawings
 
-The drawing panel, {{< kbd "D" >}}, draws references over the picture: freehand strokes, straight lines, and curves. They show over live view, captured frames, and playback, and belong to the shot, so every take shows them.
+Press {{< kbd "D" >}} to draw over live view, captured frames, or playback. All takes of the shot share the drawings.
 
 {{< screenshot name="animation-drawing" alt="A curve drawn over live view with ticks spacing out the ball's path, and the drawing panel beside the viewer" >}}
 
-- **Pen** draws freehand, **Line** draws a straight line ({{< kbd "Shift" >}} keeps it to 15 degree steps), and **Curve** draws a curve with two handles to bend it.
+- **Pen** draws freehand, **Line** draws a straight line ({{< kbd "Shift" >}} keeps it to 15° steps), and **Curve** draws a curve with two handles to bend it.
 - **Select** picks a drawing to move it or drag its handles.
 - Each drawing has its own color and line width.
 
 ### Spacing charts
 
-A line or curve can have **ticks**, like an animator's spacing chart: a key at each end and a tick for each frame between them. A velocity graph in the panel spaces them, with **Even**, **Slow out**, **Slow in**, and **Slow in and out** a click away, or drag a tick along the path over the picture and the spacing follows. Ticks can be numbered, drawn as lines, dots, rings, or a chart, and can mark where the next frame goes.
+Add ticks to a line or curve to plan the distance between poses. Each end marks a key pose. Each tick marks an intermediate frame.
+
+Choose **Even**, **Slow out**, **Slow in**, or **Slow in and out** in the velocity graph. For finer control, drag a tick along the path. Display ticks as lines, dots, rings, or a chart. You can number them and highlight the next frame.
 
 ### Following a point
 
-A drawing can **follow a point** of the picture, so it moves with the puppet it belongs to. Choose **Pick Point** and click the picture; a magnifier shows how well the point there can be followed. Brick follows it through the take's frames and live view, even when it's turned, nearer, or partly hidden by a hand. Where it goes astray, drag its target to put it right, and it's followed from there.
+To anchor a drawing to a moving puppet, choose **Pick Point**. Use the magnifier to find a distinctive detail, then click it. Brick tracks that point through the take and live view as the puppet turns, changes size, or briefly slips behind a hand. If the target drifts, drag it back to resume tracking.
 
 ## The reference video
 
-With a reference video on the [Audio tab](../audio-tab/#the-reference-video), {{< kbd "V" >}} shows its picture for the frame in the viewer, beside the viewer or in a window of its own, which you can put on another screen.
+Press {{< kbd "V" >}} to see the matching frame of the [reference video](../audio-tab/#the-reference-video) beside the viewer. Open it in a separate window to use a second screen.
 
 ## Composition guides
 
@@ -108,6 +114,6 @@ With a reference video on the [Audio tab](../audio-tab/#the-reference-video), {{
 
 ## Themes
 
-The Animation tab, like every tab, follows the theme picked in **View → Theme**: Black, Dark Gray, Light, High Contrast, or Match System.
+Choose **View → Theme** to change the appearance of every tab. The example below uses **Light**.
 
 {{< screenshot name="animation-light" alt="The Animation tab in the Light theme, with a frame selected in the timeline" >}}
