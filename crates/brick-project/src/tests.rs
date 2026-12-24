@@ -411,6 +411,37 @@ fn copy_includes_trash_but_not_cache() {
     assert_eq!(dirs(dir.path()), ["Copy", "Film"]);
 }
 
+/// Makes a file read-only, as one off a locked card or a shared drive is.
+pub(crate) fn set_read_only(path: &Path) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+#[test]
+fn copy_includes_read_only_files() {
+    let (dir, project) = new_project();
+    let source = project.root().join("walk.mov");
+    fs::write(&source, "walk").unwrap();
+    set_read_only(&source);
+    let before = fs::metadata(&source).unwrap().permissions();
+
+    let dest = dir.path().join("Copy");
+    copy_project(project.root(), &dest, "Copy").unwrap();
+
+    let copy = dest.join("walk.mov");
+    assert_eq!(fs::read(&copy).unwrap(), b"walk");
+    assert_eq!(fs::metadata(&source).unwrap().permissions(), before);
+    let permissions = fs::metadata(&copy).unwrap().permissions();
+    assert!(!permissions.readonly());
+    // Only its owner can write the copy.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(permissions.mode(), before.mode() | 0o200);
+    }
+}
+
 #[test]
 fn copy_refuses_destinations_inside_the_source_before_creating_anything() {
     let (dir, project) = new_project();

@@ -325,6 +325,56 @@ pub fn write_file(path: &Path, contents: &[u8]) -> Result<(), Error> {
     write_atomic(path, contents).map_err(|e| Error::io(path, e))
 }
 
+/// Copies the file `from` to `to`, which its owner can write even when
+/// `from` is read-only, as footage off a locked card or a shared drive often
+/// is. [`fs::copy`] makes the copy read-only too, and one that cannot be
+/// opened for writing cannot be flushed. `from` is only read. Returns how
+/// many bytes were copied; flushing them is left to the caller.
+pub fn copy_file(from: &Path, to: &Path) -> io::Result<u64> {
+    let bytes = fs::copy(from, to)?;
+    make_writable(to)?;
+    Ok(bytes)
+}
+
+/// Lets the owner of the file at `path`, and nobody else, write it.
+#[cfg(unix)]
+fn make_writable(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = fs::metadata(path)?.permissions();
+    let mode = permissions.mode();
+    if mode & 0o200 == 0 {
+        permissions.set_mode(mode | 0o200);
+        fs::set_permissions(path, permissions)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)] // Only Unix has modes to widen.
+fn make_writable(path: &Path) -> io::Result<()> {
+    let mut permissions = fs::metadata(path)?.permissions();
+    if permissions.readonly() {
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    Ok(())
+}
+
+/// Removes the unfinished file at `path`, if there is one, even when it is
+/// read-only. Of a link only the link goes, and a directory is an error.
+pub fn remove_partial(path: &Path) -> io::Result<()> {
+    // Windows does not remove a read-only file. Unix does, and there its
+    // mode is left alone, as another name may share it.
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        make_writable(path)?;
+    }
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Writes a captured image and flushes it to disk before returning (P7). The
 /// image is written under a temporary name first, so a crash never leaves a
 /// partial image under its real name. An existing image is never replaced
