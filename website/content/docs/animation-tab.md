@@ -72,7 +72,7 @@ Frame edits and captures can be undone with {{< kbd "Ctrl+Z" >}} and redone with
 
 The X-sheet, {{< kbd "X" >}}, is an exposure sheet: it plans the shot frame by frame, as a paper one does. It has a row for each frame, with a heavier line each second, and columns to write in: **Action**, **Audio**, and **Camera** by default. Add columns of your own with **Add Column**, such as one for each character.
 
-The X-sheet belongs to the shot, so every take follows the same plan, and what's written stays on its frame number. Set the planned length at its top. It also shows the active take against the plan: a mark beside each row that has a frame, a line down through held frames, and the live view row in brick red.
+The X-sheet belongs to the shot, so every take follows the same plan, and what's written stays on its frame number. Set the planned length at its top. It also shows the active take against the plan: a mark beside each row that has a frame, a line down through held frames, and the live view row in brick red. A shot with mouths marked for [lip sync](../audio-tab/#lip-sync) also has a column of them for each character.
 
 - Click a cell to write in it. {{< kbd "Enter" >}} moves down, {{< kbd "Tab" >}} across.
 - Drag the handle at a cell's bottom left down to draw a **duration line**, for a sound or action that lasts several frames.

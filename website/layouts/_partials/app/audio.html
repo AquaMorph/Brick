@@ -1,5 +1,6 @@
 {{- /* The Audio tab (AU1): the shot's timeline with the mix and the tune,
-       and the selected clip. Play plays the tune. */ -}}
+       the mouths under the mix (AU18), and the selected clip. Play plays the
+       tune. */ -}}
 {{- $wave := partial "app/wave.html" 0 -}}
 <div class="toolbar">
   <span class="btn plain">{{ partial "icon.html" "speaker" }}Add Audio…</span>
@@ -12,12 +13,23 @@
   <div class="lanes">
     {{ partial "app/ruler.html" (dict "frames" 76) }}
     <div class="mix-lane"><svg class="wave red" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none" style="width: {{ mul 56 12 }}px"><path d="{{ $wave.d }}"/></svg></div>
+    <div class="mouth-lane">
+      {{- range $i, $m := slice "CDG" "AI" "CDG" "O" "CDG" "AI" "MBP" "Rest" }}
+      <span{{ if eq $m "Rest" }} class="rest"{{ end }} style="left: {{ mul (add 12 $i) 12 }}px">{{ partial "app/mouth.html" $m }}{{ if eq $m "Rest" }}Rest{{ end }}</span>
+      {{- end }}
+    </div>
+    <div class="mouth-lane second">
+      <span style="left: {{ mul 21 12 }}px; width: {{ mul 3 12 }}px" class="wide">{{ partial "app/mouth.html" "O" }}</span>
+      <span class="rest" style="left: {{ mul 24 12 }}px">{{ partial "app/mouth.html" "Rest" }}Rest</span>
+    </div>
     <div class="clip on" style="width: {{ mul 56 12 }}px"><svg class="wave" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg></div>
     <span class="marker" style="left: {{ mul 18 12 }}px">Take: 18 frames</span>
     <span class="marker" style="left: {{ mul 48 12 }}px">Planned: 48 frames</span>
     <div class="playhead" data-playhead><b data-frame-tag>1</b></div>
   </div>
   <div class="lane-head mix-head">{{ partial "icon.html" "waveform" }}Mix</div>
+  <div class="lane-head mouth-head on">{{ partial "app/mouth.html" "AI" }}Ball</div>
+  <div class="lane-head mouth-head second">{{ partial "app/mouth.html" "AI" }}Clock</div>
   <div class="lane-head track-head on">
     <span>Clockwork tune.wav</span>
     <span class="row">{{ partial "icon.html" "speaker" }}{{ partial "icon.html" "headphones" }}<span class="grow"></span><span class="field num">100%</span></span>
@@ -25,6 +37,13 @@
   <div class="hscroll"><i style="width: 58%"></i></div>
 </div>
 <div class="side audio-side">
+  <div class="row"><b>Mouth</b><span class="dim">Frame 1</span><span class="grow"></span><span class="btn plain">Add Character</span></div>
+  <div class="row"><span class="field speaker">Ball</span>{{ partial "icon.html" "trash" }}</div>
+  <div class="mouths">
+    {{- range slice "AI" "E" "O" "U" "CDG" "FV" "L" "MBP" "WQ" "Rest" }}
+    <span>{{ partial "app/mouth.html" . }}{{ . }}</span>
+    {{- end }}
+  </div>
   <div class="clip-head">
     <span class="icon-box">{{ partial "icon.html" "waveform" }}</span>
     <div><h4>Clockwork tune.wav</h4><span class="row"><span class="tag">WAV</span><span class="dim">4.7 s (56 frames)</span></span></div>
