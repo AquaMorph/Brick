@@ -55,6 +55,8 @@ These are the defaults. Every one can be changed on the Keyboard Shortcuts page 
 | First or last frame | {{< kbd "Home" >}} {{< kbd "End" >}} |
 | Remove the selected sound | {{< kbd "Delete" >}}, and on macOS {{< kbd "Backspace" >}} |
 | Move the selected sound a frame | {{< kbd "Alt+Left" >}} {{< kbd "Alt+Right" >}} |
+| Previous or next character | {{< kbd "Up" >}} {{< kbd "Down" >}} |
+| Mark or remove a mouth | {{< kbd "1" >}} to {{< kbd "9" >}}, {{< kbd "0" >}} for rest |
 | Deselect | {{< kbd "Escape" >}} |
 | X-sheet | {{< kbd "X" >}} |
 | Notes | {{< kbd "N" >}} |

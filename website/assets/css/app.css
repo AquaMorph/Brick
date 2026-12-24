@@ -688,9 +688,65 @@
   padding: 14px 0;
 }
 
+.app .mouth { display: block; width: 28px; height: 28px; flex: none; }
+
+.panel-audio .mouth-lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 86px;
+  height: 30px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-audio .mouth-lane span {
+  position: absolute;
+  top: 3px;
+  height: 24px;
+  width: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 1px;
+  border-left: 2px solid #c0402c;
+  background: #101010;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.panel-audio .mouth-lane.second { top: 116px; }
+.panel-audio .mouth-lane .rest { width: auto; background: none; }
+.panel-audio .mouth-lane .mouth { width: 8px; height: 8px; color: #fff; }
+.panel-audio .mouth-lane .rest .mouth,
+.panel-audio .mouth-lane .wide .mouth { width: 20px; height: 20px; }
+
+/* As far down as the lanes, which the mouths push lower. */
+.panel-audio .marker { height: 196px; padding-top: 180px; }
+.panel-audio .playhead { height: 200px; }
+
+.panel-audio .mouths {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 6px 0 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-audio .mouths span {
+  display: grid;
+  justify-items: center;
+  height: 48px;
+  padding-top: 4px;
+  background: #101010;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1;
+}
+
 .panel-audio .clip {
   position: absolute;
-  top: 92px;
+  top: 152px;
   left: 0;
   height: 58px;
   padding: 10px 0 14px;
@@ -699,7 +755,12 @@
 }
 
 .panel-audio .mix-head { top: 34px; height: 51px; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
-.panel-audio .track-head { top: 92px; height: 58px; display: flex; flex-direction: column; gap: 6px; }
+.panel-audio .mouth-head { top: 86px; height: 30px; padding-top: 0; padding-bottom: 0; background: var(--surface); display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; }
+.panel-audio .mouth-head.on { color: var(--text); background: var(--surface); }
+.panel-audio .mouth-head.second { top: 116px; }
+.panel-audio .speaker { flex: 1; text-align: left; }
+.panel-audio .mouth-head .mouth { width: 18px; height: 18px; }
+.panel-audio .track-head { top: 152px; height: 58px; display: flex; flex-direction: column; gap: 6px; }
 .panel-audio .track-head .field { height: 18px; min-width: 46px; font-size: 11px; }
 
 .panel-audio .audio-side { left: 1127px; padding-top: 14px; }

@@ -1,6 +1,6 @@
 ---
 title: Audio tab
-description: Place dialogue, music, and a reference video on a shot's timeline, and scrub them frame by frame.
+description: Place dialogue, music, and a reference video on a shot's timeline, scrub them frame by frame, and mark mouths for lip sync.
 weight: 4
 ---
 
@@ -30,6 +30,33 @@ The timeline has the **mix** at the top, the sound of the whole shot, and a lane
 - Zoom with the slider, by pinching, or by scrolling with {{< kbd "Ctrl" >}} held ({{< kbd "Cmd" >}} on macOS). **Fit** shows the whole shot.
 - Drag the bottom edge of a lane's header to make every lane taller or shorter.
 
+## Lip sync
+
+Mark the mouth each part of a line is spoken with, and the X-sheet tells you which one to put on your character for every frame.
+
+The **Mouth** chart, at the right while the shot has audio, has ten mouths, each for the sounds made with it. Step the playhead to the frame a sound starts on and click its mouth, or press its key:
+
+| Key | Mouth |
+| --- | --- |
+| {{< kbd "1" >}} | A, I |
+| {{< kbd "2" >}} | E |
+| {{< kbd "3" >}} | O |
+| {{< kbd "4" >}} | U |
+| {{< kbd "5" >}} | C, D, G, K, N, R, S, Th, Y, Z |
+| {{< kbd "6" >}} | F, V |
+| {{< kbd "7" >}} | L |
+| {{< kbd "8" >}} | M, B, P |
+| {{< kbd "9" >}} | W, Q |
+| {{< kbd "0" >}} | Rest, not speaking |
+
+A mouth is held until the next one you mark. The keys also work while the audio plays, so you can tap a line in roughly and tidy it afterward. Choose the same mouth again on its frame to remove it.
+
+The band under the mix shows them in line with the waveform. Drag one to move it to another frame. On the [X-sheet](../animation-tab/#the-x-sheet), a **Mouth** column shows each one beside its frame.
+
+For a conversation, choose **Add Character** and type a name. Each character has a band and an X-sheet column of their own, and the chart and its keys mark mouths for the one you've picked: click a band's header, or press {{< kbd "Up" >}} or {{< kbd "Down" >}}. The trash button beside the name removes a character and their mouths.
+
+Marks stay on their frames when you move a sound, so place the dialogue first.
+
 ## Volume, mute, and solo
 
 Each sound plays at 0% to 200% of how it was recorded, set in its lane's header or its details. Double click the slider to return it to 100%. **Mute** takes a sound out of the mix on every tab. **Solo** is only for listening on this tab: while any sound is soloed, only the soloed sounds play. Solo is never saved.
@@ -48,4 +75,4 @@ With a sound selected, {{< kbd "Delete" >}} removes it, {{< kbd "Alt+Left" >}} a
 
 ## Undo
 
-Adding, moving, muting, changing the volume of, and removing sounds can be undone with {{< kbd "Ctrl+Z" >}} and redone with {{< kbd "Ctrl+Shift+Z" >}}. Undoing a removal brings the file back from the trash. Replacing the reference video can't be undone.
+Adding, moving, muting, changing the volume of, and removing sounds, and everything you do with characters and mouths, can be undone with {{< kbd "Ctrl+Z" >}} and redone with {{< kbd "Ctrl+Shift+Z" >}}. Undoing a removal brings the file back from the trash. Replacing the reference video can't be undone.
