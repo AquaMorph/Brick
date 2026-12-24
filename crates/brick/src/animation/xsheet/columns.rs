@@ -120,6 +120,7 @@ impl AnimationTab {
     /// Enter or a click elsewhere stops editing, Tab and Shift+Tab edit the
     /// title beside it, and Escape puts back what it was. An empty title
     /// shows the default (AT27). Its menu renames or removes it (AT42).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn xsheet_titles(
         &mut self,
         ui: &mut egui::Ui,
@@ -127,6 +128,7 @@ impl AnimationTab {
         shot: ShotId,
         sheet: &XSheet,
         columns: &[ColumnId],
+        speakers: &[Character],
         errors: &mut Vec<String>,
     ) {
         let (strip, _) = ui.allocate_exact_size(
@@ -134,7 +136,12 @@ impl AnimationTab {
             Sense::hover(),
         );
         self.xsheet_view.title_strip = Some(strip);
-        let (number, _, _, cells) = cell_rects(strip, columns, &self.xsheet_view.widths);
+        let RowRects {
+            number,
+            mouth,
+            cells,
+            ..
+        } = self.xsheet_view.row_rects(strip, columns);
         let font = FontId::proportional(CELL_FONT);
         let painter = ui.painter_at(strip);
         painter.text(
@@ -144,6 +151,30 @@ impl AnimationTab {
             font.clone(),
             theme::text_dim(),
         );
+        // The characters whose mouths the rows show, or only that they are
+        // mouths while there is one (AU18).
+        for (cell, speaker) in mouth_cells(mouth, speakers.len()).zip(speakers) {
+            let title = if speakers.len() == 1 {
+                t!("xsheet-mouth")
+            } else {
+                speaker.name.clone()
+            };
+            let mut job =
+                LayoutJob::simple_singleline(title.clone(), font.clone(), theme::text_dim());
+            job.wrap = TextWrapping::truncate_at_width(cell.width() - CELL_PADDING);
+            let galley = painter.layout_job(job);
+            let top = cell.center().y - galley.size().y / 2.0;
+            painter.galley(
+                egui::pos2(cell.left() + CELL_PADDING, top),
+                galley,
+                theme::text_dim(),
+            );
+            let id = ui.scope_id().with(("xsheet_mouth_title", speaker.id));
+            let response = ui.interact(cell, id, Sense::hover());
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title.clone()));
+            response.on_hover_text(t!("xsheet-mouth-hint", name = speaker.name.as_str()));
+        }
         painter.hline(
             strip.x_range(),
             strip.bottom() - 0.5,

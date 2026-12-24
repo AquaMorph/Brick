@@ -13,9 +13,11 @@ use eframe::egui::{
 
 use crate::controls::ToolButton;
 use crate::direct::{dim, format_duration};
+use crate::mouths;
 use crate::theme;
 use brick_project::{
-    Block, COLUMN_WIDTHS, Column, ColumnId, Project, ShotId, Tag, TakeId, Titles, XSheet,
+    Block, COLUMN_WIDTHS, Character, Column, ColumnId, Mouth, Project, ShotId, Tag, TakeId, Titles,
+    XSheet,
 };
 
 use super::edit::Edit;
@@ -45,6 +47,24 @@ const TAG_WIDTH: f32 = 16.0;
 
 /// Width of the exposure column beside the tags (AT24).
 const EXPOSURE_WIDTH: f32 = 16.0;
+
+/// Width of a character's mouth column beside the exposures, there while they
+/// have mouths marked (AU18), and where many leave room for their drawings
+/// only.
+const MOUTH_WIDTH: f32 = 48.0;
+const NARROW_MOUTH_WIDTH: f32 = 28.0;
+
+/// How wide the mouth columns of `count` characters are together, in an
+/// X-sheet `total` wide: never so wide that the columns written in are left
+/// less than half.
+fn mouths_width(count: usize, total: f32) -> f32 {
+    let each = if count > 2 {
+        NARROW_MOUTH_WIDTH
+    } else {
+        MOUTH_WIDTH
+    };
+    (count as f32 * each).min(total.max(0.0) / 2.0)
+}
 
 /// Width of the Audio column, narrow as on a paper exposure sheet.
 const AUDIO_WIDTH: f32 = 72.0;
@@ -107,6 +127,9 @@ pub(super) struct XSheetView {
     /// The widths the columns are drawn at this frame, `None` for a
     /// default, with a resize under way shown (AT42).
     widths: Vec<Option<f32>>,
+    /// The width of the mouth columns together, none while no mouth is
+    /// marked (AU18).
+    mouth_width: f32,
     resize: Option<Resize>,
     /// Where the column titles were last drawn.
     title_strip: Option<Rect>,
@@ -115,6 +138,11 @@ pub(super) struct XSheetView {
 }
 
 impl XSheetView {
+    /// The parts of a row that spans `row`, or of the titles above the rows.
+    fn row_rects(&self, row: Rect, columns: &[ColumnId]) -> RowRects {
+        cell_rects(row, self.mouth_width, columns, &self.widths)
+    }
+
     /// The row and column under `pos`, the row as far as `rows`.
     fn cell_at(&self, pos: Pos2, rows: usize) -> (usize, usize) {
         let row = ((pos.y - self.origin) / ROW_HEIGHT).floor().max(0.0) as usize;
@@ -214,9 +242,17 @@ impl AnimationTab {
         errors: &mut Vec<String>,
     ) {
         let shot = take.shot_id();
-        let Some(saved) = project.shot(shot).map(|s| s.xsheet().clone()) else {
+        let Some((saved, audio)) = project
+            .shot(shot)
+            .map(|s| (s.xsheet().clone(), s.audio().clone()))
+        else {
             return;
         };
+        let speakers: Vec<Character> = (audio.characters.iter())
+            .filter(|c| !c.mouths.is_empty())
+            .cloned()
+            .collect();
+        self.xsheet_view.mouth_width = mouths_width(speakers.len(), ui.available_width());
         let frames = project
             .take(take)
             .map_or_else(Vec::new, |t| t.frames().to_vec());
@@ -236,7 +272,7 @@ impl AnimationTab {
 
         self.xsheet_header(ui, project, shot, &saved, fps, errors);
         ui.add_space(6.0);
-        self.xsheet_titles(ui, project, shot, &saved, &columns, errors);
+        self.xsheet_titles(ui, project, shot, &saved, &columns, &speakers, errors);
 
         // What a drag makes of the X-sheet, shown while it is dragged.
         let copy = ui.input(|i| i.modifiers.alt);
@@ -257,7 +293,8 @@ impl AnimationTab {
         let selected_rows = self.xsheet_view.selection.map_or(0, |s| s.rows().end);
         let count = row_count(sheet, frames.len())
             .max(editing_row.map_or(0, |i| i + 1))
-            .max(selected_rows);
+            .max(selected_rows)
+            .max(audio.last_mouth());
 
         let mut area = egui::ScrollArea::vertical()
             .id_salt("animation_xsheet_rows")
@@ -287,7 +324,7 @@ impl AnimationTab {
                 );
                 if index == first {
                     self.xsheet_view.origin = row.top() - index as f32 * ROW_HEIGHT;
-                    let (_, _, _, cells) = cell_rects(row, &columns, &self.xsheet_view.widths);
+                    let cells = self.xsheet_view.row_rects(row, &columns).cells;
                     self.xsheet_view.column_x = cells.iter().map(|(_, r)| r.x_range()).collect();
                     self.xsheet_view.drawn_columns.clone_from(&columns);
                 }
@@ -300,6 +337,7 @@ impl AnimationTab {
                     sheet,
                     &columns,
                     &frames,
+                    &speakers,
                     point,
                     fps,
                     current == Some(index),

@@ -1820,6 +1820,8 @@ xsheet-remove-detail = { $count ->
    *[other] This also removes entries in { $count } rows. Undo restores the column and its contents.
 }
 xsheet-resize-hint = Drag to resize adjacent columns. Double-click to reset all column widths.
+xsheet-mouth = Mouth
+xsheet-mouth-hint = { $name }: mouths marked on the Audio tab
 xsheet-tag-hint = Click to tag this row as a key, a breakdown, or an in-between
 xsheet-tag = Tag
 xsheet-tag-key = Key
