@@ -2385,6 +2385,48 @@ fn a_project_that_gave_out_the_last_light_id_opens_and_adds_no_more() {
 }
 
 #[test]
+fn a_take_that_holds_the_last_image_number_opens_and_captures_no_more() {
+    // Found by fuzzing (B12): opening it overflowed the next frame number.
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let take = project.add_take(shot).unwrap();
+    let conf = project.take_path(take).join(TAKE_CONF);
+    let root = project.root().to_owned();
+    drop(project);
+    fs::write(conf, "next_frame = 5\nframes = [1, 4294967295]\n").unwrap();
+
+    let mut reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.take(take).unwrap().frames(), [1, u32::MAX]);
+    assert!(reopened.add_frame(take, 9, capture(1), None).is_err());
+    assert_eq!(reopened.take(take).unwrap().next_frame(), u32::MAX);
+}
+
+#[test]
+fn a_shot_that_gave_out_the_last_numbers_opens_and_adds_no_more() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    let conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
+    let root = project.root().to_owned();
+    drop(project);
+    fs::write(
+        conf,
+        "name = \"Shot\"\nnext_take = 4294967295\nnext_test = 4294967295\n",
+    )
+    .unwrap();
+
+    let mut reopened = Project::open(&root).unwrap();
+    assert!(reopened.add_take(shot).is_err());
+    assert!(
+        reopened
+            .add_test_shot(shot, capture(1), CameraSettings::default())
+            .is_err()
+    );
+    assert!(reopened.shot(shot).unwrap().takes().is_empty());
+}
+
+#[test]
 fn lighting_is_the_shots_and_goes_with_its_lights() {
     let (_dir, mut project) = new_project();
     let scene = project.add_scene("Scene").unwrap();

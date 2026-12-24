@@ -1492,7 +1492,8 @@ fn load_take(take_path: &Path, number: u32, repairs: &mut Vec<Error>) -> Result<
         number,
         notes: take.notes,
         frames: take.frames,
-        next_frame: take.next_frame.max(highest + 1),
+        // A take edited by hand may hold the last number there is.
+        next_frame: take.next_frame.max(highest.saturating_add(1)),
         images,
     })
 }
@@ -1674,6 +1675,14 @@ fn kept_name(name: &str) -> Result<String> {
         .filter(|n| !n.starts_with('.'))
         .map(str::to_owned)
         .ok_or_else(|| Error::Invalid(t!("project-bad-file-name", name = name)))
+}
+
+/// The number after `number`, which is about to be given out. A project
+/// edited by hand may have none left, and numbers are never reused (P5).
+fn number_after(number: u32) -> Result<u32> {
+    number
+        .checked_add(1)
+        .ok_or_else(|| Error::Invalid(t!("project-no-numbers")))
 }
 
 /// The file name of a captured image: a six digit number (P5).
