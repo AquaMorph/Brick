@@ -77,6 +77,7 @@ fn checked(path: &str) -> bool {
         .iter()
         .any(|extension| path.ends_with(extension))
         && !path.starts_with("crates/brick/fonts/")
+        && !crate::spelling::vendored(path)
 }
 
 /// The problems with the specs in `files`, given as path and contents.

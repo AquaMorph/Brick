@@ -19,7 +19,14 @@ fn exempt(path: &str) -> bool {
         || path.starts_with("crates/brick/fonts/")
         || path.starts_with("website/static/fonts/")
         || path == "crates/brick/third_party_licenses.tsv"
+        || vendored(path)
         || path == "Cargo.lock"
+}
+
+/// Whether `path` is a published crate's source, kept as written. The notes
+/// on what Brick changes in it are Brick's own.
+pub fn vendored(path: &str) -> bool {
+    path.starts_with("vendor/") && !path.ends_with("/BRICK.md")
 }
 
 /// Words in `-our` whose American spelling is `-or`, matched as the start

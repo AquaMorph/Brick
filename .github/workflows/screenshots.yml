@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: &paths
       - crates/**
+      - vendor/**
       - Cargo.lock
       - rust-toolchain.toml
       - xtask/src/screenshot_diff.rs
