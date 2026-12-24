@@ -13,6 +13,8 @@ fn with_sound() -> (TestApp, brick_project::ShotId) {
         .add_audio_clip(shot, &staged, "line.wav", 1)
         .unwrap();
     t.tab(Tab::Audio);
+    // The shot has no length until its sound is read.
+    t.until("the sound", |app| !app.media.mix().sources.is_empty());
     (t, shot)
 }
 
