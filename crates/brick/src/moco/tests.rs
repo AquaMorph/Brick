@@ -896,7 +896,8 @@ fn the_virtual_rig_is_added_in_the_controllers_dialog() {
     }
     let (_dir, project, _) = bare_project();
     let mut d = Driver::new(project, Rig::default());
-    d.press(&t!("moco-controllers-none"));
+    d.press(&t!("moco-add-motor"));
+    d.press(&t!("moco-open-controllers"));
     d.press(&t!("moco-virtual-rig-add"));
     // Tests never look through the computer's own ports.
     d.rig.controllers_mut().scan(true, |_| true);

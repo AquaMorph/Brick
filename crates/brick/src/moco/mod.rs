@@ -517,17 +517,51 @@ impl MocoTab {
         details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
             self.details(ui, &axes, &moco, cameras, rig, &mut changes);
         });
-        self.curve_panel(ui, &axes, &moco, rig);
+        if let Some(axis) = self.target_axis(&axes) {
+            egui::Panel::top("moco_move")
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::surface())
+                        .inner_margin(egui::Margin::symmetric(10, 6)),
+                )
+                .show(ui, |ui| {
+                    let movers = Movers { cameras, rig };
+                    self.movement(ui, axis, &axes, &moco, movers, fps, &mut changes);
+                });
+            if moco.keys(axis.id).len() >= 2 {
+                self.curve_panel(ui, &axes, &moco, rig);
+            }
+        }
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {
                 if axes.is_empty() {
                     let (message, detail) = (t!("moco-empty"), t!("moco-empty-detail"));
                     empty::show(ui, "moco", message, detail, |ui| {
-                        let button = ui
-                            .button(t!("moco-add-axis"))
-                            .on_hover_text(t!("moco-add-axis-hint"));
-                        add_axis_menu(&button, &axes, rig, &mut changes, self);
+                        empty::buttons(ui, |ui| {
+                            if ui
+                                .add(
+                                    ToolButton::icon_text(Icon::Camera, t!("moco-add-focus"))
+                                        .primary(),
+                                )
+                                .on_hover_text(t!("moco-axis-focus-hint"))
+                                .clicked()
+                            {
+                                changes.push(Change::AddAxis(Axis::new(
+                                    AxisKind::Focus,
+                                    kind_name(AxisKind::Focus),
+                                )));
+                            }
+                            let motor = ui
+                                .add(
+                                    ToolButton::icon_text(Icon::MocoRig, t!("moco-add-motor"))
+                                        .framed(),
+                                )
+                                .on_hover_text(t!("moco-axis-motor-hint"));
+                            egui::Popup::menu(&motor).show(|ui| {
+                                add_motor_menu(ui, &axes, rig, &mut changes, self);
+                            });
+                        });
                     });
                 } else {
                     let movers = Movers { cameras, rig };
@@ -680,9 +714,7 @@ impl MocoTab {
         } else {
             self.curves.panel(
                 ui,
-                curves::Target::Empty {
-                    needs_keys: self.axis.is_none_or(|id| moco.keys(id).len() < 2),
-                },
+                curves::Target::Empty { needs_keys: false },
                 &mut self.timeline,
             );
         }
@@ -1081,11 +1113,13 @@ impl MocoTab {
         movers: Movers<'_>,
     ) {
         let playhead = self.timeline.playhead;
-        // A preview needs live view; moving the rig, an axis it can move.
+        // Moving the rig needs an axis it can move.
         let movable = axes.iter().any(|axis| {
             !moco.keys(axis.id).is_empty() && movers.rig.reachable(axis, movers.cameras)
         });
-        let previewable = movable && movers.cameras.is_connected();
+        let refused = record_refused(axes, moco, movers);
+        let end = span.end();
+        let from = if playhead + 1 >= end { 0 } else { playhead };
         lane_timeline::transport_bar(
             ui,
             self,
@@ -1111,22 +1145,18 @@ impl MocoTab {
                     }
                 } else if ui
                     .add_enabled(
-                        previewable && span.end() > 0,
+                        refused.is_none() && end > 0,
                         ToolButton::icon_text(Icon::Film, t!("moco-preview")),
                     )
-                    .on_hover_text(t!("moco-preview-hint"))
-                    .on_disabled_hover_text(t!("moco-rig-disabled"))
+                    .on_hover_text(format!(
+                        "{}\n{}",
+                        t!("moco-preview-range", start = from + 1, end = end),
+                        t!("moco-preview-hint")
+                    ))
+                    .on_disabled_hover_text(refused.unwrap_or_else(|| t!("moco-rig-disabled")))
                     .clicked()
                 {
-                    let end = span.end();
-                    let from = if tab.timeline.playhead + 1 >= end {
-                        0
-                    } else {
-                        tab.timeline.playhead
-                    };
-                    tab.timeline.playing = None;
-                    tab.retry_rig = true;
-                    tab.preview = Some(Preview::start(from, end, moco, axes));
+                    tab.record(from, end, moco, axes);
                 }
                 if ui
                     .add_enabled(
@@ -1228,6 +1258,18 @@ fn step_of(command: Command) -> Option<f32> {
 /// `value` after a command steps it, within the axis's range (MC4).
 fn stepped(axis: &Axis, value: f32, command: Command) -> f32 {
     axis.clamp(value + step_of(command).unwrap_or_default())
+}
+
+/// Why the move cannot be recorded, if it cannot: there is no live view, or
+/// nothing keyed can be moved (MC6).
+fn record_refused(axes: &[Axis], moco: &ShotMoco, movers: Movers<'_>) -> Option<String> {
+    if !movers.cameras.is_connected() {
+        return Some(t!("moco-preview-camera"));
+    }
+    let movable = axes
+        .iter()
+        .any(|a| !moco.keys(a.id).is_empty() && movers.rig.reachable(a, movers.cameras));
+    (!movable).then(|| t!("moco-rig-disabled"))
 }
 
 /// The key a change from `from` to `to` changed, if `to` still has it.
