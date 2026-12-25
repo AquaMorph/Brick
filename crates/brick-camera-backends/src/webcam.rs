@@ -8,9 +8,12 @@
 use std::io;
 use std::time::{Duration, Instant};
 
+use super::{
+    CameraSettings, Control, Error, FRAME_AVERAGING, OFF, ON, Result, Setting,
+    frame_averaging_label, resolution_label,
+};
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 use super::{Capture, Frame};
-use super::{Control, Error, FRAME_AVERAGING, OFF, ON, Result, Setting, frame_averaging_label};
 
 /// Most values offered for a control with a wide range.
 const MAX_STEPS: i32 = 20;
@@ -176,6 +179,143 @@ pub fn send_restarting(
     match set() {
         Err(e) if gone(&e) => Err(e),
         answer => Ok(Some(answer)),
+    }
+}
+
+/// The longest a frame is waited for.
+pub const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+/// Frames dropped after the camera starts for a capture, while the sensor
+/// settles.
+pub const WARM_UP_FRAMES: usize = 3;
+/// A mean brightness below this is a black frame.
+pub const BLACK: f64 = 3.0;
+
+/// A setting offered through the control at `source`.
+struct Offered<S> {
+    setting: Setting,
+    source: S,
+    /// Labels and the control values they stand for, in increasing order.
+    choices: Vec<(String, i32)>,
+    /// The choice nearest the device's own default (CT1).
+    default: Option<String>,
+}
+
+/// The settings a webcam offers through its controls, in the order they
+/// are shown in (CT1). `S` is where a platform finds a control.
+pub struct Controls<S>(Vec<Offered<S>>);
+
+impl<S: Copy> Controls<S> {
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Offers `setting` with `choices`, if there are any.
+    pub fn offer(
+        &mut self,
+        setting: Setting,
+        source: S,
+        choices: Vec<(String, i32)>,
+        device_default: Option<i32>,
+    ) {
+        let default = default_choice(setting, &choices, device_default);
+        if !choices.is_empty() {
+            self.0.push(Offered {
+                setting,
+                source,
+                choices,
+                default,
+            });
+        }
+    }
+
+    pub fn offers(&self, setting: Setting) -> bool {
+        self.0.iter().any(|c| c.setting == setting)
+    }
+
+    pub fn withdraw(&mut self, setting: Setting) {
+        self.0.retain(|c| c.setting != setting);
+    }
+
+    /// The controls to turn off as the webcam is opened, and the value that
+    /// does. Sharpening is better done when the film is finished, where it
+    /// can be undone, and Show Mode reframes and turns the picture over by
+    /// itself when the webcam is tilted, so the webcam starts with neither
+    /// (CT1). The first choice of each is none or off.
+    pub fn start_off(&self) -> Vec<(S, i32)> {
+        self.0
+            .iter()
+            .filter(|c| matches!(c.setting, Setting::Sharpness | Setting::ShowMode))
+            .filter_map(|c| Some((c.source, c.choices.first()?.1)))
+            .collect()
+    }
+
+    /// The control behind `setting` and the value the choice `label` stands
+    /// for.
+    pub fn raw(&self, setting: Setting, label: &str) -> Result<(S, i32)> {
+        self.0
+            .iter()
+            .filter(|c| c.setting == setting)
+            .find_map(|c| Some((c.source, value(setting, &c.choices, label)?)))
+            .ok_or_else(|| {
+                Error::Failed(t!(
+                    "camera-webcam-unsupported-setting",
+                    setting = setting.in_sentence(),
+                    value = label
+                ))
+            })
+    }
+
+    /// Every setting of a webcam with frames of `sizes`.
+    pub fn list(&self, sizes: &[(u32, u32)]) -> Vec<Control> {
+        let resolution = Control {
+            setting: Setting::Resolution,
+            default: None,
+            choices: sizes
+                .iter()
+                .map(|(w, h)| resolution_label(*w, *h))
+                .collect(),
+        };
+        let others = self.0.iter().map(|c| Control {
+            setting: c.setting,
+            choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
+            default: c.default.clone(),
+        });
+        std::iter::once(resolution)
+            .chain(others)
+            .chain([averaging_control()])
+            .collect()
+    }
+
+    /// What the webcam is set to, reading each control with `read`, or
+    /// without the controls while it is `None`: an unrecovered webcam's are
+    /// unknown, as it may or may not have made the change it did not come
+    /// back from.
+    pub fn settings(
+        &self,
+        (width, height): (u32, u32),
+        averaging: u16,
+        activity_led: Option<String>,
+        read: Option<impl Fn(S) -> io::Result<i32>>,
+    ) -> CameraSettings {
+        let mut settings = CameraSettings {
+            activity_led,
+            ..CameraSettings::default()
+        };
+        settings.set(Setting::Resolution, Some(resolution_label(width, height)));
+        settings.set(
+            Setting::FrameAveraging,
+            Some(frame_averaging_label(averaging)),
+        );
+        let Some(read) = read else {
+            return settings;
+        };
+        for control in &self.0 {
+            if let Ok(value) = read(control.source) {
+                let nearest = nearest(&control.choices, value);
+                settings.set(control.setting, nearest.map(str::to_owned));
+            }
+        }
+        settings
     }
 }
 
