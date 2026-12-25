@@ -531,7 +531,7 @@ impl LightingTab {
             property: t!("lighting-intensity"),
             summary: &|t| look_summary(&gap.from.look.mix(&gap.to.look, t)),
             fade: gap.from.fade,
-            locked,
+            locked: locked.then(|| t!("lighting-locked")),
         };
         let response = self.curves.panel(ui, target, &mut self.timeline);
         if let Some(frame) = response.seek {

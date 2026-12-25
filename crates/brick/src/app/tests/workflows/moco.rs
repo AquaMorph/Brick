@@ -778,3 +778,29 @@ fn a_move_is_recorded_from_past_its_end() {
     t.until("the preview", |a| a.moco.preview_progress() == Some((3, 3)));
     t.ok();
 }
+
+/// MC6: nothing changes the keys a preview is recording.
+#[test]
+fn keys_are_kept_while_a_preview_records() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 30.0);
+    let shot = t.take.shot_id();
+    t.tab(Tab::Moco);
+    t.press(Key::ArrowUp);
+    let before = t.project().shot(shot).unwrap().moco().clone();
+    assert_eq!(before.key(axis, 1).unwrap().value, 1.0);
+    t.click("Record Move");
+    assert!(t.app.moco.previewing());
+    for key in [Key::Delete, Key::K, Key::ArrowUp, Key::ArrowDown] {
+        t.press(key);
+    }
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert!(t.app.moco.previewing());
+    assert_eq!(t.project().shot(shot).unwrap().moco(), &before);
+    assert!(t.button(&t!("remove-key")).disabled);
+    t.click(&t!("moco-preview-stop"));
+    t.press(Key::Delete);
+    let moco = t.project().shot(shot).unwrap().moco();
+    assert!(moco.key(axis, 1).is_none());
+    t.ok();
+}

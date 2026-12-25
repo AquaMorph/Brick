@@ -131,10 +131,16 @@ impl MocoTab {
         };
         let key_x = |frame: u32| left + (frame as f32 - 0.5) * zoom;
 
+        // The keys stay as they are while a preview records them.
+        let sense = if self.previewing() {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
         let background = ui.interact(
             lane.intersect(clip),
             egui::Id::unique(("moco_lane", axis.id)),
-            Sense::click_and_drag(),
+            sense,
         );
         if background.clicked()
             && let Some(pointer) = background.interact_pointer_pos()
@@ -208,7 +214,7 @@ impl MocoTab {
             let response = ui.interact(
                 Rect::from_center_size(center, Vec2::splat(KEY_SIZE * 2.0 + 6.0)).intersect(clip),
                 egui::Id::unique(("moco_key", axis.id, key.frame)),
-                Sense::click_and_drag(),
+                sense,
             );
             let shown = selected && self.key == Some(key.frame);
             let fill = if shown {
