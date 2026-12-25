@@ -1225,7 +1225,9 @@ impl Keymap {
 
     /// Reads the shortcuts saved in the application settings (P11). A
     /// command that is not saved has its defaults, and a shortcut that
-    /// cannot be read or given to the command is left out.
+    /// cannot be read or given to the command is left out. A saved shortcut
+    /// that became the default of a command that is not saved stays with the
+    /// command the user gave it to.
     pub fn from_config(config: &BTreeMap<String, Vec<String>>) -> Self {
         let mut keymap = Self::default();
         let saved: Vec<(Command, &Vec<String>)> = Command::ALL
@@ -1239,6 +1241,11 @@ impl Keymap {
         }
         for (command, shortcuts) in saved {
             for shortcut in shortcuts.iter().filter_map(|s| Shortcut::parse(s)) {
+                while let Err(Refusal::Taken(other)) = keymap.check(command, shortcut)
+                    && !config.contains_key(other.id())
+                {
+                    keymap.remove(other, shortcut);
+                }
                 let _ = keymap.add(command, shortcut);
             }
         }
@@ -1579,14 +1586,24 @@ mod tests {
                 "play-stop".to_owned(),
                 vec!["Hyper+K".to_owned(), "Banana".to_owned(), "K".to_owned()],
             ),
-            // Enter is taken by capture.
-            ("loop".to_owned(), vec!["Enter".to_owned()]),
+            // K is taken by the command saved above.
+            ("loop".to_owned(), vec!["K".to_owned()]),
             ("no-such-command".to_owned(), vec!["J".to_owned()]),
         ]);
         let keymap = Keymap::from_config(&config);
         assert_eq!(keymap.get(Command::PlayStop), [Shortcut::key(Key::K)]);
         assert!(keymap.get(Command::Loop).is_empty());
         assert!(keymap.is_default(Command::Undo));
+    }
+
+    #[test]
+    fn a_saved_shortcut_wins_over_a_default_added_since() {
+        // Enter is a default of Capture, which was not changed.
+        let config = BTreeMap::from([("loop".to_owned(), vec!["Enter".to_owned()])]);
+        let keymap = Keymap::from_config(&config);
+        let enter = Shortcut::key(Key::Enter);
+        assert_eq!(keymap.get(Command::Loop), [enter]);
+        assert!(!keymap.get(Command::Capture).contains(&enter));
     }
 
     #[test]
