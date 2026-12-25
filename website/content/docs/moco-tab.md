@@ -24,6 +24,12 @@ Select the axis and click the pencil to rename it or change **settle time**. All
 - Select a key to edit its frame and position in the details panel. With no key selected, changing the position creates a key at the playhead.
 - Compare the pointer above the slider (current rig position) with the target value.
 
+### Fine adjustments
+
+Use the slider for large changes. For smaller changes, drag the number slowly or click it to type an exact position. The **−** and **+** buttons beside the number change focus by one percentage point or a motor position by one step, even when the field shows degrees or millimeters.
+
+You can also hold {{< kbd "Up" >}} to increase the position or {{< kbd "Down" >}} to decrease it. Holding a key counts as one change to undo. Adjusting a frame between keys creates a key there. These edits leave the rig in place. Choose **Move Rig Here** to check the result on the rig.
+
 ### Shaping a move
 
 Click between two keys, or select a key and pick **In** or **Out** on the **Curves** bar below the lanes. Pull the line up or down on the timeline or drag the round handles to adjust how the move starts and finishes. The key positions stay fixed.

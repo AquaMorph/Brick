@@ -603,6 +603,86 @@ fn the_controllers_dialog_takes_the_keyboard() {
     t.ok();
 }
 
+#[test]
+fn fine_adjustments_edit_the_timeline_without_driving_focus() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let key = |t: &TestApp, frame| {
+        t.project()
+            .shot(shot)
+            .unwrap()
+            .moco()
+            .key(axis, frame)
+            .copied()
+    };
+    t.tab(Tab::Moco);
+    assert!(t.button("−").disabled);
+    t.click("+");
+    let first = key(&t, 1).unwrap();
+    assert_eq!(first.value, 1.0);
+    assert_eq!(first.fade, project::Fade::Linear);
+    t.click("−");
+    assert_eq!(key(&t, 1).unwrap().value, 0.0);
+    t.press(Key::ArrowRight);
+    t.press(Key::ArrowUp);
+    assert_eq!(key(&t, 2).unwrap().value, 51.0);
+    t.press(Key::ArrowDown);
+    assert_eq!(key(&t, 2).unwrap().value, 50.0);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(key(&t, 2).unwrap().value, 51.0);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert!(key(&t, 2).is_none());
+    t.press(Key::End);
+    t.press(Key::ArrowUp);
+    assert_eq!(key(&t, 3).unwrap().value, 100.0);
+    assert!(t.button("+").disabled);
+    assert_eq!(t.app.rig.frame(), None);
+    assert_eq!(focus(&t), Some("50%"));
+    t.ok();
+}
+
+/// MC4, MC7: holding an arrow is one change, saved once it is let go, or
+/// before the next command.
+#[test]
+fn holding_an_arrow_is_one_change() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let value = |t: &TestApp| {
+        let moco = t.project().shot(shot).unwrap().moco();
+        moco.key(axis, 1).unwrap().value
+    };
+    let up = |pressed, repeat| Event::Key {
+        key: Key::ArrowUp,
+        physical_key: Some(Key::ArrowUp),
+        pressed,
+        repeat,
+        modifiers: Modifiers::NONE,
+    };
+    t.tab(Tab::Moco);
+    t.step(vec![up(true, false)]);
+    for _ in 0..19 {
+        t.step(vec![up(true, true)]);
+    }
+    assert_eq!(value(&t), 0.0, "nothing is saved while it is held");
+    t.step(vec![up(false, false)]);
+    assert_eq!(value(&t), 20.0);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(value(&t), 0.0);
+
+    // Several repeats in one pass all count, and undoing while it is held
+    // takes back the whole of it.
+    t.step(vec![up(true, false), up(true, true), up(true, true)]);
+    t.key(Key::ArrowRight, Modifiers::NONE, true);
+    assert_eq!(value(&t), 3.0);
+    t.key(Key::ArrowRight, Modifiers::NONE, false);
+    t.step(vec![up(false, false)]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(value(&t), 0.0);
+    t.ok();
+}
+
 /// MC4: keys can be tapped in as the timeline plays.
 #[test]
 fn a_key_added_while_playing_leaves_it_playing() {

@@ -165,6 +165,17 @@ struct Held {
     key: MocoKey,
 }
 
+impl Held {
+    /// The change saving it.
+    fn put(self) -> Change {
+        Change::Put {
+            axis: self.axis,
+            from: Some(self.from),
+            key: self.key,
+        }
+    }
+}
+
 /// One change to a shot's keys, kept so it can be undone (MC7).
 struct Edit {
     before: ShotMoco,
@@ -210,6 +221,9 @@ pub struct MocoTab {
     side: Side,
     curves: curves::Editor,
     held: Option<Held>,
+    /// Whether `held` is being stepped with a key, and is saved once the
+    /// key is let go (MC4).
+    stepping: bool,
     commands: Vec<Command>,
     history: History,
     /// The shot's keys as the tab last left them, to notice a change made
@@ -245,6 +259,7 @@ impl Default for MocoTab {
             side: Side::default(),
             curves: curves::Editor::default(),
             held: None,
+            stepping: false,
             commands: Vec::new(),
             history: History::default(),
             known: None,
@@ -382,6 +397,14 @@ impl MocoTab {
             }
             commands.clear();
         }
+        // Whatever comes after a position stepped with a held key finds it
+        // saved.
+        if self.stepping
+            && commands.iter().any(|command| step_of(*command).is_none())
+            && let Some(held) = self.held.take()
+        {
+            self.apply(project, id, vec![held.put()], errors);
+        }
         commands.retain(|command| match command {
             Command::MocoUndo => {
                 self.step(project, id, false, errors);
@@ -445,6 +468,7 @@ impl MocoTab {
             let movers = Movers { cameras, rig };
             self.run(command, span, &axes, &moco, movers, &mut changes);
         }
+        let moco = self.holding(&saved);
         if self.previewing() {
             self.timeline.playing = None;
         }
@@ -583,18 +607,14 @@ impl MocoTab {
                 self.curves.end_drag();
             }
         }
-        if (released || finishing_field)
+        // Stepping with a key held down is one edit too.
+        let stepping =
+            self.stepping && ui.input(|i| i.keys_down.iter().any(|key| !keymap::is_modifier(*key)));
+        if ((released && !stepping) || finishing_field)
             && !ui.ctx().text_edit_focused()
             && let Some(held) = self.held.take()
         {
-            changes.insert(
-                0,
-                Change::Put {
-                    axis: held.axis,
-                    from: Some(held.from),
-                    key: held.key,
-                },
-            );
+            changes.insert(0, held.put());
         }
         self.apply(project, id, changes, errors);
     }
@@ -670,6 +690,7 @@ impl MocoTab {
 
     fn hold_fade(&mut self, axis: u32, key: MocoKey, fade: Fade) {
         if fade != key.fade {
+            self.stepping = false;
             self.held = Some(Held {
                 axis,
                 from: key.frame,
@@ -704,6 +725,7 @@ impl MocoTab {
             .filter(|held| held.axis == axis)
             .map_or(from, |held| held.from);
         self.held = Some(Held { axis, from, key });
+        self.stepping = false;
         self.select(axis, key.frame);
     }
 
@@ -934,6 +956,24 @@ impl MocoTab {
             Command::MocoLast => end.saturating_sub(1),
             Command::MocoPreviousKey => return self.go_to_key(axes, moco, false),
             Command::MocoNextKey => return self.go_to_key(axes, moco, true),
+            Command::MocoIncrease | Command::MocoDecrease => {
+                if let Some(axis) = self.target_axis(axes)
+                    && self.drag.is_none()
+                    && (self.held.is_none() || self.stepping)
+                {
+                    let mut key = match self.held {
+                        Some(held) => held.key,
+                        None => self.position_key(axis, moco, movers),
+                    };
+                    let next = stepped(axis, key.value, command);
+                    if next != key.value {
+                        key.value = next;
+                        self.hold(moco, axis.id, key.frame, key);
+                        self.stepping = true;
+                    }
+                }
+                return;
+            }
             Command::MocoAddKey => {
                 if let Some(axis) = self.target_axis(axes) {
                     changes.push(self.new_key(axis, moco, movers));
@@ -1174,6 +1214,20 @@ impl MocoTab {
             changes.push(Change::RemoveAxis(id));
         }
     }
+}
+
+/// How far a command steps the position, if it does (MC4).
+fn step_of(command: Command) -> Option<f32> {
+    match command {
+        Command::MocoIncrease => Some(1.0),
+        Command::MocoDecrease => Some(-1.0),
+        _ => None,
+    }
+}
+
+/// `value` after a command steps it, within the axis's range (MC4).
+fn stepped(axis: &Axis, value: f32, command: Command) -> f32 {
+    axis.clamp(value + step_of(command).unwrap_or_default())
 }
 
 /// The key a change from `from` to `to` changed, if `to` still has it.

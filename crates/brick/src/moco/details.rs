@@ -624,10 +624,33 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
             String::new(),
         ),
     };
-    // A motor's range may be thousands of steps, dragged across in a few
-    // hundred points.
-    let speed = ((range.end() - range.start()) / 200.0).max(0.5);
+    // The rail covers the whole range. Keep the number precise even for
+    // motors with millions of steps. The row is laid out right to left.
     field_line(ui, &label, |ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let nudge = |ui: &mut egui::Ui, value: &mut f32, increase: bool| {
+            let (label, command) = if increase {
+                ("+", Command::MocoIncrease)
+            } else {
+                ("−", Command::MocoDecrease)
+            };
+            let next = stepped(axis, *value, command);
+            let hint = match (axis.kind, increase) {
+                (AxisKind::Focus, true) => t!("moco-focus-plus"),
+                (AxisKind::Focus, false) => t!("moco-focus-minus"),
+                (AxisKind::Motor, true) => t!("moco-position-plus"),
+                (AxisKind::Motor, false) => t!("moco-position-minus"),
+            };
+            let button = egui::Button::new(label).min_size(Vec2::splat(VALUE_HEIGHT));
+            if ui
+                .add_enabled(next != *value, button)
+                .on_hover_text(keymap::hint(ui.ctx(), command, hint))
+                .clicked()
+            {
+                *value = next;
+            }
+        };
+        nudge(ui, value, true);
         ui.add_sized(
             [VALUE_WIDTH + 20.0, VALUE_HEIGHT],
             MotorUnit::field(
@@ -635,11 +658,12 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
                 egui::DragValue::new(value)
                     .range(range.clone())
                     .max_decimals(0)
-                    .speed(speed)
+                    .speed(0.25)
                     .suffix(suffix),
             ),
         )
         .on_hover_text(hint);
+        nudge(ui, value, false);
     });
     ui.add_space(4.0);
     let now = movers
