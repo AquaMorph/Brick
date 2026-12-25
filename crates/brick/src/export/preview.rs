@@ -137,15 +137,8 @@ impl Preview {
             return;
         }
         let keymap = keymap::current(ctx);
-        let found = ctx.input_mut(|input| {
-            keymap.consume(input, |command, _| command.group() == Group::Export)
-        });
-        self.commands.extend(
-            found
-                .into_iter()
-                .filter(|(command, repeat)| !repeat || command.repeats())
-                .map(|(c, _)| c),
-        );
+        self.commands
+            .extend(ctx.input_mut(|input| keymap.pressed(input, Group::Export)));
     }
 
     /// Stops playback, for example when another tab is shown.

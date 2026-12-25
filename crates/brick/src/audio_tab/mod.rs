@@ -12,7 +12,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, S
 use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
-use crate::direct::{dim, format_duration, no_take, panel_frame};
+use crate::direct::{details_panel, dim, format_duration, no_take, panel_frame};
 use crate::empty;
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
@@ -260,14 +260,8 @@ impl AudioTab {
             return;
         }
         let keymap = keymap::current(ctx);
-        let found = ctx
-            .input_mut(|input| keymap.consume(input, |command, _| command.group() == Group::Audio));
-        self.commands.extend(
-            found
-                .into_iter()
-                .filter(|(command, repeat)| !repeat || command.repeats())
-                .map(|(c, _)| c),
-        );
+        self.commands
+            .extend(ctx.input_mut(|input| keymap.pressed(input, Group::Audio)));
     }
 
     /// Whether each frame the playhead is stepped or dragged to is heard
@@ -528,21 +522,10 @@ impl AudioTab {
         }
         // The details are as wide as their left edge is dragged, saved once
         // let go (AU17).
-        let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
-        let shown = egui::Panel::right("audio_details")
-            .resizable(true)
-            .default_size(f32::from(remembered.details_width))
-            .size_range(widths)
-            .frame(panel_frame())
-            .show(ui, |ui| self.details(ui, media, &audio, fps, &mut changes))
-            .response
-            .rect
-            .width();
-        if !ui.input(|i| i.pointer.any_down()) {
-            // In range, so the cast cannot overflow.
-            remembered.details_width =
-                (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
-        }
+        let width = &mut remembered.details_width;
+        details_panel(ui, "audio_details", width, DETAILS_WIDTHS, |ui| {
+            self.details(ui, media, &audio, fps, &mut changes);
+        });
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
             .show(ui, |ui| {

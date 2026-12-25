@@ -13,6 +13,7 @@ use eframe::egui::{
 
 use crate::controls::ToolButton;
 use crate::direct::{dim, format_duration};
+use crate::keymap::Clip;
 use crate::mouths;
 use crate::theme;
 use brick_project::{
@@ -88,15 +89,6 @@ const LINE_INSET: f32 = CELL_PADDING + 3.0;
 
 /// The longest planned length offered, in frames.
 const MAX_LENGTH: usize = 99_999;
-
-/// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
-/// which the system sends as such rather than as keys (AT40).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Clip {
-    Copy,
-    Cut,
-    Paste(String),
-}
 
 /// What the tab keeps about its X-sheet between frames.
 #[derive(Debug, Default)]

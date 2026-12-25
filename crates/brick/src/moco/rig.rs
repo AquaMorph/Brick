@@ -11,36 +11,20 @@ use brick_moco::{Controller, Controllers, Link, MoveState, SerialPort, Snapshot}
 use brick_project::{Axis, AxisKind, Motor, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
-/// percent (MC2). Choices named as percentages, as a webcam's are (CT1),
-/// are matched by their percentage, and any others by where they lie in
-/// the list.
+/// percent (MC2). Only webcams set their focus to a position, and they name
+/// their choices as percentages (CT1).
 pub fn focus_choice(choices: &[String], focus: f32) -> Option<&str> {
-    let shares: Option<Vec<f32>> = choices.iter().map(|c| percent(c)).collect();
-    let index = match shares {
-        Some(shares) => {
-            shares
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| (*a - focus).abs().total_cmp(&(*b - focus).abs()))?
-                .0
-        }
-        None => {
-            let last = choices.len().checked_sub(1)?;
-            ((focus / 100.0).clamp(0.0, 1.0) * last as f32).round() as usize
-        }
-    };
-    choices.get(index).map(String::as_str)
+    choices
+        .iter()
+        .filter_map(|label| Some((label.as_str(), (percent(label)? - focus).abs())))
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(label, _)| label)
 }
 
 /// Where the camera's focus choice `label` lies in its range, in percent:
 /// the reverse of [`focus_choice`].
-pub fn choice_focus(choices: &[String], label: &str) -> Option<f32> {
-    if let Some(share) = percent(label) {
-        return Some(share.clamp(0.0, 100.0));
-    }
-    let index = choices.iter().position(|c| c == label)?;
-    let last = choices.len().saturating_sub(1).max(1);
-    Some(index as f32 / last as f32 * 100.0)
+pub fn choice_focus(label: &str) -> Option<f32> {
+    percent(label).map(|share| share.clamp(0.0, 100.0))
 }
 
 /// The share a label such as `45%` names.
@@ -226,8 +210,8 @@ impl Rig {
     pub fn current(&self, axis: &Axis, cameras: &Cameras) -> Option<f32> {
         match axis.kind {
             AxisKind::Focus => {
-                let choices = focus_choices(cameras)?;
-                choice_focus(choices, cameras.settings().get(Setting::Focus)?)
+                focus_choices(cameras)?;
+                choice_focus(cameras.settings().get(Setting::Focus)?)
             }
             AxisKind::Motor => {
                 let motor = axis.motor.as_ref()?;
@@ -546,14 +530,7 @@ mod tests {
         assert_eq!(focus_choice(&webcam, 7.0), Some("5%"));
         assert_eq!(focus_choice(&webcam, 8.0), Some("10%"));
         assert_eq!(focus_choice(&webcam, 90.0), Some("20%"));
-        assert_eq!(choice_focus(&webcam, "15%"), Some(15.0));
-        // Choices not named by percentage go by where they lie in the list.
-        let named = labels(&["Near", "Middle", "Far"]);
-        assert_eq!(focus_choice(&named, 0.0), Some("Near"));
-        assert_eq!(focus_choice(&named, 40.0), Some("Middle"));
-        assert_eq!(focus_choice(&named, 100.0), Some("Far"));
-        assert_eq!(choice_focus(&named, "Middle"), Some(50.0));
-        assert_eq!(choice_focus(&named, "Elsewhere"), None);
+        assert_eq!(choice_focus("15%"), Some(15.0));
         assert_eq!(focus_choice(&[], 50.0), None);
     }
 

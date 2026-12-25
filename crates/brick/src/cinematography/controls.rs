@@ -10,7 +10,7 @@ use crate::camera::{
 };
 use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, Icon, ToolButton};
 use crate::countdown;
-use crate::direct::{dim, panel_frame, section_title};
+use crate::direct::{dim, section_title};
 use crate::keymap::{self, Command};
 use crate::scopes::{self, Scope};
 use crate::theme;
@@ -19,7 +19,7 @@ use brick_project::Project;
 use super::exposure::ev_text;
 use super::slider::slider_row;
 use super::test_shots::test_settings;
-use super::{Action, CONTROLS_WIDTHS, CinematographyTab, View, panel};
+use super::{Action, CinematographyTab, View, panel};
 
 /// The color temperature picked when a DSLR's white balance is switched to
 /// Color temperature, where the camera offers it (C12).
@@ -385,30 +385,6 @@ pub(super) fn setting_line(
         label
     })
     .inner
-}
-
-/// The camera controls panel at the right of the tab, which can be dragged
-/// wider by its left edge (CT14). `width` starts it, and takes its width once
-/// the pointer is let go, so it is saved once for each drag.
-pub(super) fn controls_panel(
-    ui: &mut egui::Ui,
-    width: &mut u16,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    let range = f32::from(*CONTROLS_WIDTHS.start())..=f32::from(*CONTROLS_WIDTHS.end());
-    let shown = egui::Panel::right("cinematography_controls")
-        .resizable(true)
-        .default_size(f32::from(*width))
-        .size_range(range)
-        .frame(panel_frame())
-        .show(ui, add_contents)
-        .response
-        .rect
-        .width();
-    if !ui.input(|i| i.pointer.any_down()) {
-        // In range, so the cast cannot overflow.
-        *width = (shown.round() as u16).clamp(*CONTROLS_WIDTHS.start(), *CONTROLS_WIDTHS.end());
-    }
 }
 
 /// Space under the test shot button, where a countdown's track is drawn

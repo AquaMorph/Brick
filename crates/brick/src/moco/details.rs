@@ -6,13 +6,13 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, Sense, Stroke};
+use eframe::egui::{self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Stroke};
 
 use super::rig::Status;
 use super::*;
 use crate::audio_tab::preview_size;
 use crate::camera::Connection;
-use crate::cinematography::fit;
+use crate::cinematography::{fit, live_monitor};
 use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, dial, position_slider};
 use crate::direct::section_title;
 use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, badge, details_card, field_line};
@@ -180,8 +180,8 @@ impl MocoTab {
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, theme::surface());
-        let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         if let Some(texture) = &previewed {
+            let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             let frame = fit(area, texture.aspect_ratio());
             painter.image(texture.id(), frame, whole, Color32::WHITE);
             painter.rect_stroke(
@@ -192,29 +192,7 @@ impl MocoTab {
             );
             return;
         }
-        match &live {
-            Some(texture) => {
-                let frame = fit(area, texture.aspect_ratio());
-                painter.image(texture.id(), frame, whole, Color32::WHITE);
-                theme::live_border(&painter, frame);
-            }
-            None => {
-                let text = match cameras.connection() {
-                    Connection::None => t!("no-camera-connected"),
-                    Connection::Lost(info, _) => t!("cine-live-lost", name = info.name.as_str()),
-                    Connection::Connecting(_) | Connection::Connected(_) => {
-                        t!("lighting-camera-starting")
-                    }
-                };
-                painter.text(
-                    area.center(),
-                    Align2::CENTER_CENTER,
-                    text,
-                    FontId::proportional(13.0),
-                    theme::text_dim(),
-                );
-            }
-        }
+        live_monitor(&painter, area, live.as_ref(), cameras);
     }
 
     /// Where the rig is, or how far a preview has got, on one line that

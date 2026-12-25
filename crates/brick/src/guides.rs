@@ -2,12 +2,12 @@
 //! Animation tabs: the project's aspect ratio guide, the rule of thirds, a
 //! center mark, and broadcast safe areas (CT4, AT20).
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 pub use brick_project::guides::{AspectGuide, DEFAULT_SHADE, Guides};
 
 use crate::cinematography::fit;
-use crate::controls::{Icon, PICK_WIDTH, ToolButton};
+use crate::controls::{Icon, PICK_WIDTH, ToolButton, settling_slider};
 use crate::direct::dim;
 use crate::theme;
 
@@ -63,32 +63,13 @@ pub fn place(
 
 /// The slider setting how dark the bars outside the aspect ratio guide are,
 /// from clear to opaque, where they crop the picture (`crops`). A double
-/// click returns it to its default. `editing` holds the value while the
-/// slider is dragged, so the project is saved once when it is let go.
-/// Returns the value to save, if one was settled on.
+/// click returns it to its default.
 pub fn shade_slider(
     ui: &mut egui::Ui,
     saved: f32,
     editing: &mut Option<f32>,
 ) -> (egui::Response, Option<f32>) {
-    let mut value = editing.unwrap_or(saved);
-    let slider = egui::Slider::new(&mut value, 0.0..=1.0)
-        .show_value(false)
-        .trailing_fill(true);
-    // A slider only senses drags, so it never reports a double click
-    // without sensing clicks as well.
-    let mut response = ui.add(slider).interact(Sense::click());
-    if response.double_clicked() {
-        value = DEFAULT_SHADE;
-        response.mark_changed();
-    }
-    if response.dragged() {
-        *editing = Some(value);
-        return (response, None);
-    }
-    *editing = None;
-    let settled = (value != saved).then_some(value);
-    (response, settled)
+    settling_slider(ui, saved, editing, 0.0..=1.0, DEFAULT_SHADE)
 }
 
 /// Width of the choices listed in the guides menu.

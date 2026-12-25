@@ -7,12 +7,12 @@
 
 use eframe::egui;
 
-use crate::keymap::{self, Command};
+use crate::keymap::{self, Command, take_clips};
 use crate::notes_panel::NotesPanel;
 use brick_project::Project;
 
 use super::xsheet::{XSHEET_WIDTHS, xsheet_frame};
-use super::{AnimationTab, Shown, slid, switch_opacity, take_clips, take_key};
+use super::{AnimationTab, Shown, slid, switch_opacity, take_key};
 
 /// What the panel beside a tab's details shows (AT48, DT16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

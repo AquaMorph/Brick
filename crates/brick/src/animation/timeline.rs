@@ -8,7 +8,7 @@ use eframe::egui::{
 
 use crate::camera::Cameras;
 use crate::cinematography::fit;
-use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
+use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton, settling_slider};
 use crate::direct::dim;
 use crate::keymap::{self, Command};
 use crate::theme;
@@ -375,36 +375,16 @@ pub(super) fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
 }
 
 /// The slider that sets the width of the timeline's frames (AT21). A double
-/// click returns it to the widest, its default. `editing` holds the width
-/// while the slider is dragged, so the settings are saved once when it is
-/// let go. Returns the width to save, if one was settled on.
+/// click returns it to the widest, its default.
 fn frame_width_slider(
     ui: &mut egui::Ui,
     saved: u16,
     editing: &mut Option<u16>,
 ) -> (egui::Response, Option<u16>) {
-    let mut width = editing.unwrap_or(saved);
     ui.spacing_mut().slider_width = FRAME_WIDTH_SLIDER;
-    let slider = egui::Slider::new(&mut width, FRAME_WIDTHS)
-        .show_value(false)
-        .trailing_fill(true);
-    // A slider only senses drags, so it never reports a double click
-    // without sensing clicks as well.
-    let mut response = ui
-        .add(slider)
-        .interact(Sense::click())
-        .on_hover_text(t!("anim-frame-width-hint"));
-    if response.double_clicked() {
-        width = *FRAME_WIDTHS.end();
-        response.mark_changed();
-    }
-    if response.dragged() {
-        *editing = Some(width);
-        return (response, None);
-    }
-    *editing = None;
-    let settled = (width != saved).then_some(width);
-    (response, settled)
+    let widest = *FRAME_WIDTHS.end();
+    let (response, settled) = settling_slider(ui, saved, editing, FRAME_WIDTHS, widest);
+    (response.on_hover_text(t!("anim-frame-width-hint")), settled)
 }
 
 /// The waveform's height when its top edge, at `from` high, is dragged

@@ -15,13 +15,13 @@ use eframe::egui::{
 
 use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
 use crate::audio_tab::preview_size;
-use crate::camera::{Cameras, Connection};
-use crate::cinematography::fit;
+use crate::camera::Cameras;
+use crate::cinematography::live_monitor;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::curves::{self, FadePick, Side, fade_label, shown_side};
-use crate::direct::{dim, no_take, panel_frame};
+use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
-use crate::keymap::{self, Command, Group};
+use crate::keymap::{self, Clip, Command, Group, take_clips};
 use crate::lane_timeline::{
     self, KeyedCommands, KeyedHints, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, history_buttons,
     lane_height_of,
@@ -137,15 +137,6 @@ fn key_gaps(lighting: &ShotLighting, light: u32, frame: u32) -> (Option<Gap>, Op
         gap_at(lighting, light, frame.saturating_sub(1)),
         gap_at(lighting, light, frame),
     )
-}
-
-/// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
-/// which the system sends as such rather than as keys (LT15).
-#[derive(Debug, Clone, PartialEq)]
-enum Clip {
-    Copy,
-    Cut,
-    Paste(String),
 }
 
 /// What the tab changes in the project, carried out after drawing.
@@ -302,27 +293,9 @@ impl LightingTab {
             return;
         }
         let keymap = keymap::current(ctx);
-        let (found, clips) = ctx.input_mut(|input| {
-            let found = keymap.consume(input, |command, _| command.group() == Group::Lighting);
-            let mut clips = Vec::new();
-            input.events.retain(|event| {
-                let clip = match event {
-                    egui::Event::Copy => Clip::Copy,
-                    egui::Event::Cut => Clip::Cut,
-                    egui::Event::Paste(text) => Clip::Paste(text.clone()),
-                    _ => return true,
-                };
-                clips.push(clip);
-                false
-            });
-            (found, clips)
-        });
-        self.commands.extend(
-            found
-                .into_iter()
-                .filter(|(command, repeat)| !repeat || command.repeats())
-                .map(|(c, _)| c),
-        );
+        let (found, clips) =
+            ctx.input_mut(|input| (keymap.pressed(input, Group::Lighting), take_clips(input)));
+        self.commands.extend(found);
         self.clips.extend(clips);
     }
 
@@ -726,24 +699,11 @@ impl LightingTab {
         let finishing_field = !self.held.is_empty() && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (LT8).
-        let widths = f32::from(*DETAILS_WIDTHS.start())..=f32::from(*DETAILS_WIDTHS.end());
-        let shown = egui::Panel::right("lighting_details")
-            .resizable(true)
-            .default_size(f32::from(remembered.details_width))
-            .size_range(widths)
-            .frame(panel_frame())
-            .show(ui, |ui| {
-                self.details(ui, project, cameras, server, &lighting, &mut changes);
-                remembered.presets_shown = !self.presets_hidden;
-            })
-            .response
-            .rect
-            .width();
-        if !ui.input(|i| i.pointer.any_down()) {
-            // In range, so the cast cannot overflow.
-            remembered.details_width =
-                (shown.round() as u16).clamp(*DETAILS_WIDTHS.start(), *DETAILS_WIDTHS.end());
-        }
+        let width = &mut remembered.details_width;
+        details_panel(ui, "lighting_details", width, DETAILS_WIDTHS, |ui| {
+            self.details(ui, project, cameras, server, &lighting, &mut changes);
+            remembered.presets_shown = !self.presets_hidden;
+        });
         self.curve_panel(ui, project, &lighting);
         egui::CentralPanel::no_frame()
             .frame(panel_frame())
