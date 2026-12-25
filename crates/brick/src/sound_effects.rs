@@ -165,6 +165,8 @@ pub struct SoundEffects {
     read: Receiver<Read>,
     read_sender: Sender<Read>,
     errors: Vec<String>,
+    /// Whether [`SoundEffects::configure`] has been called.
+    configured: bool,
     /// Plays nothing, so the tests make no noise and open no output.
     silent: bool,
 }
@@ -185,6 +187,7 @@ impl SoundEffects {
             read,
             read_sender,
             errors: Vec::new(),
+            configured: false,
             silent: cfg!(test),
         }
     }
@@ -193,9 +196,10 @@ impl SoundEffects {
     /// the sounds that are heard, so the first capture does not wait for
     /// them.
     pub fn configure(&mut self, settings: &SoundSettings) {
-        if self.settings == *settings {
+        if self.configured && self.settings == *settings {
             return;
         }
+        self.configured = true;
         // A file picked again is tried again.
         let files = |s: &SoundSettings| Effect::ALL.map(|e| s.effect(e).file.clone());
         if files(&self.settings) != files(settings) {
@@ -461,5 +465,15 @@ mod tests {
             settings.capture_done.file.as_deref(),
             Some(Path::new("/sounds/beep.wav"))
         );
+    }
+
+    #[test]
+    fn the_default_sounds_are_read_ahead_too() {
+        let mut effects = SoundEffects::new(&egui::Context::default());
+        effects.configure(&SoundSettings::default());
+        assert_eq!(effects.reading.len(), 2);
+        assert!(settle(&mut effects).is_empty());
+        effects.configure(&SoundSettings::default());
+        assert!(effects.reading.is_empty());
     }
 }

@@ -102,6 +102,8 @@ struct Playing {
     /// [`RATE`]. Set from the clock when the output first asks for sound,
     /// so sound that starts late still lines up with the frames.
     at: Option<f64>,
+    /// Counts what the player has played, to tell this from what follows.
+    id: u64,
 }
 
 impl Playing {
@@ -162,8 +164,11 @@ pub type Unavailable = fn(String) -> String;
 /// Plays a shot's audio on the default output (AU8).
 pub struct Player {
     shared: Shared,
-    /// Asks the output's thread to open the output, or close it.
-    open: Option<Sender<bool>>,
+    /// Asks the output's thread to open the output for what plays, by its
+    /// id, or to close it.
+    open: Option<Sender<Option<u64>>>,
+    /// Counts what it has played ([`Playing::id`]).
+    played: u64,
     errors: Receiver<String>,
     error_sender: Sender<String>,
     unavailable: Unavailable,
@@ -185,6 +190,7 @@ impl Player {
         Self {
             shared: Arc::default(),
             open: None,
+            played: 0,
             errors,
             error_sender,
             unavailable,
@@ -222,15 +228,17 @@ impl Player {
             self.stop();
             return;
         }
+        self.played += 1;
         if let Ok(mut playing) = self.shared.lock() {
             *playing = Some(Playing {
                 mix,
                 segment,
                 gain: self.gain,
                 at: Some(0.0),
+                id: self.played,
             });
         }
-        self.ask(true);
+        self.ask(Some(self.played));
     }
 
     /// Whether what [`Player::play_whole`] played has been written out
@@ -247,15 +255,17 @@ impl Player {
             self.stop();
             return;
         }
+        self.played += 1;
         if let Ok(mut playing) = self.shared.lock() {
             *playing = Some(Playing {
                 mix,
                 segment,
                 gain: self.gain,
                 at: None,
+                id: self.played,
             });
         }
-        self.ask(true);
+        self.ask(Some(self.played));
     }
 
     /// Stops what is playing.
@@ -267,7 +277,7 @@ impl Player {
             .and_then(|mut playing| playing.take())
             .is_some();
         if was {
-            self.ask(false);
+            self.ask(None);
         }
     }
 
@@ -277,7 +287,7 @@ impl Player {
         self.errors.try_iter().collect()
     }
 
-    fn ask(&mut self, open: bool) {
+    fn ask(&mut self, open: Option<u64>) {
         let sender = self.open.get_or_insert_with(|| {
             let (sender, asked) = mpsc::channel();
             let shared = self.shared.clone();
@@ -298,17 +308,29 @@ impl Drop for Player {
 }
 
 /// Opens and closes the output as asked, until the player is dropped.
-fn run(asked: &Receiver<bool>, shared: &Shared, errors: &Sender<String>, unavailable: Unavailable) {
+fn run(
+    asked: &Receiver<Option<u64>>,
+    shared: &Shared,
+    errors: &Sender<String>,
+    unavailable: Unavailable,
+) {
     let mut output = None;
     while let Ok(open) = asked.recv() {
         // Only the latest wish counts.
         let open = asked.try_iter().last().unwrap_or(open);
-        if !open {
+        let Some(id) = open else {
             output = None;
-        } else if output.is_none() {
+            continue;
+        };
+        if output.is_none() {
             match backend::Output::open(shared.clone(), errors.clone(), unavailable) {
                 Ok(opened) => output = Some(opened),
                 Err(e) => {
+                    // Nothing will take it to its end. What has been played
+                    // since is tried on its own.
+                    if let Ok(mut playing) = shared.lock() {
+                        playing.take_if(|playing| playing.id == id);
+                    }
                     let _ = errors.send(e);
                 }
             }
@@ -573,6 +595,7 @@ mod tests {
             segment: segment(0, u64::from(RATE), false, started),
             gain: 1.0,
             at: None,
+            id: 1,
         };
         let mut out = [0.0; 8];
         playing.fill(&mut out, 2, RATE, Duration::from_millis(100));
@@ -586,6 +609,7 @@ mod tests {
             segment: segment(0, u64::from(RATE), false, Instant::now()),
             gain: 1.0,
             at: Some(4800.0),
+            id: 1,
         };
         let mut out = [0.0; 2];
         playing.fill(&mut out, 1, RATE / 2, Duration::ZERO);
@@ -608,6 +632,7 @@ mod tests {
             segment: segment(0, 2, false, Instant::now()),
             gain: 1.0,
             at: Some(0.0),
+            id: 1,
         };
         assert!(!playing.done());
         let mut out = [0.0; 8];
@@ -642,6 +667,7 @@ mod tests {
             ),
             gain: 1.0,
             at: Some(0.0),
+            id: 1,
         };
         let mut out = [0.0; 4];
         playing.fill(&mut out, 2, RATE, Duration::from_millis(100));
@@ -663,6 +689,7 @@ mod tests {
             segment: segment(0, 100, false, Instant::now()),
             gain: 0.5,
             at: Some(0.0),
+            id: 1,
         };
         let mut out = [0.0; 4];
         playing.fill(&mut out, 2, RATE, Duration::ZERO);
