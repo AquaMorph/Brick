@@ -64,6 +64,9 @@ pub fn serial_ports() -> Vec<SerialPort> {
     let mut ports: Vec<(bool, SerialPort)> = serialport::available_ports()
         .unwrap_or_default()
         .into_iter()
+        // macOS lists each port twice; the `tty` one waits for a modem's
+        // carrier, so only the `cu` one is offered.
+        .filter(|port| !(cfg!(target_os = "macos") && port.port_name.starts_with("/dev/tty.")))
         .map(|port| {
             let (usb, label, serial) = match &port.port_type {
                 serialport::SerialPortType::UsbPort(usb) => {
