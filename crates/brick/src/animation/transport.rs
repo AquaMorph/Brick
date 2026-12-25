@@ -133,9 +133,7 @@ impl AnimationTab {
     ) {
         let bar = ui.max_rect();
         let mut command = None;
-        let index = match shown {
-            Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
-        };
+        let index = shown.position();
         let readout_end = readout(ui.painter(), bar, fps, index, READOUT_SIZE);
 
         let options =

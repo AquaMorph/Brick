@@ -148,11 +148,7 @@ impl AnimationTab {
                 .filter(|d| !d.hidden)
                 .find_map(|drawing| {
                     let (offset, _) = tab.offset(drawing, take, frames, showing);
-                    let points: Vec<Pos2> = drawing
-                        .points
-                        .iter()
-                        .map(|p| placement.to_screen(add(*p, offset)))
-                        .collect();
+                    let points = placement.all_to_screen(&drawing.points, offset);
                     let line = line_points(drawing.kind, &points);
                     let reach = PICK_DISTANCE + drawing.width / 2.0;
                     (distance_to(&line, pos) <= reach).then_some(drawing.id)

@@ -134,12 +134,7 @@ fn field(
                 ..Margin::ZERO
             })
             .show(ui, |ui| {
-                ui.label(
-                    RichText::new(caption.to_uppercase())
-                        .size(11.0)
-                        .color(theme::text_dim())
-                        .strong(),
-                );
+                ui.label(crate::direct::section_title(caption));
                 ui.add_space(4.0);
                 value(ui);
             });

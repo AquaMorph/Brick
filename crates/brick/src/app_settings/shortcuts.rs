@@ -7,10 +7,10 @@ use eframe::egui::{
 };
 
 use crate::keymap::{Command, Group, Keymap, MAX_SHORTCUTS, Shortcut, is_modifier};
-use crate::project_settings::{CARD_MARGIN, card, divider};
+use crate::project_settings::{CARD_MARGIN, card, divider, explanation};
 use crate::theme;
 
-use super::{AppSettingsDialog, RESET_WIDTH, ROW_HEIGHT, explanation};
+use super::{AppSettingsDialog, RESET_WIDTH, ROW_HEIGHT};
 
 /// Width of a command's name in the shortcut list.
 const COMMAND_WIDTH: f32 = 220.0;

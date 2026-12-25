@@ -47,11 +47,11 @@ const WHITES: [(u32, fn() -> String); 8] = [
 ];
 
 /// Gels that warm or cool a white, by how many mireds each shifts it, with
-/// their usual names (LT7).
+/// their usual names, warmest first (LT7).
 const GELS: [(i32, &str); 6] = [
-    (42, "¼ CTO"),
-    (81, "½ CTO"),
     (159, "CTO"),
+    (81, "½ CTO"),
+    (42, "¼ CTO"),
     (-30, "¼ CTB"),
     (-68, "½ CTB"),
     (-131, "CTB"),
@@ -672,10 +672,8 @@ fn white_and_gel_tiles(ui: &mut egui::Ui, kelvin: &mut u32, range: [u32; 2]) {
     }
     // Warmest to coolest, as the rail runs, each painted the white it
     // gives.
-    let mut gels = GELS;
-    gels.sort_by_key(|(mireds, _)| -mireds);
-    let warming = gels.iter().filter(|(mireds, _)| *mireds > 0).count();
-    let gels: Vec<Tile<u32>> = gels
+    let warming = GELS.iter().filter(|(mireds, _)| *mireds > 0).count();
+    let gels: Vec<Tile<u32>> = GELS
         .into_iter()
         .map(|(mireds, name)| {
             let to = gelled(*kelvin, mireds, range);

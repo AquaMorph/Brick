@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
-use crate::direct::{dim, format_duration, panel_frame, section_title, toggle_chosen};
+use crate::direct::{dim, format_duration, hint, panel_frame, section_title, toggle_chosen};
 use crate::file_dialog;
 use crate::theme;
 use brick_project::{Project, Shot, ShotId, TakeId};
@@ -723,11 +723,6 @@ fn shot_name(project: &Project, id: ShotId) -> String {
         (Some(scene), Some(shot)) => format!("{}  /  {}", scene.name(), shot.name()),
         _ => String::new(),
     }
-}
-
-/// Explanatory text under a control, a step quieter than other dim text.
-fn hint(text: impl Into<String>) -> RichText {
-    dim(text).size(12.5)
 }
 
 /// A one pixel line across the width of `ui`.

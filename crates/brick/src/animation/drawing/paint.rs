@@ -10,7 +10,7 @@ use brick_project::{Drawing, Kind, Point, TickStyle, Ticks};
 use super::follow::Followed;
 use super::geometry::Placement;
 use super::geometry::{Path, Tick, line_points, ticks};
-use super::{PICK_DISTANCE, add, color32};
+use super::{PICK_DISTANCE, color32};
 
 /// Half the side of a handle's square.
 const HANDLE_SIZE: f32 = 4.5;
@@ -40,11 +40,7 @@ pub(super) fn screen_ticks(
     offset: Point,
 ) -> Option<(Path, Vec<Tick>)> {
     let settings = drawing.ticks.as_ref().filter(|_| drawing.kind.is_path())?;
-    let points: Vec<Pos2> = drawing
-        .points
-        .iter()
-        .map(|p| placement.to_screen(add(*p, offset)))
-        .collect();
+    let points = placement.all_to_screen(&drawing.points, offset);
     let path = Path::new(line_points(drawing.kind, &points));
     let ticks = ticks(&path, settings);
     Some((path, ticks))
@@ -87,11 +83,7 @@ pub(super) fn paint_drawing(
     frame_number: Option<u32>,
 ) {
     let color = color32(drawing.color);
-    let points: Vec<Pos2> = drawing
-        .points
-        .iter()
-        .map(|p| placement.to_screen(add(*p, offset)))
-        .collect();
+    let points = placement.all_to_screen(&drawing.points, offset);
     let line = line_points(drawing.kind, &points);
     shapes.push(Shape::line(
         line.clone(),
@@ -288,11 +280,7 @@ pub(super) fn paint_handles(
     drawing: &Drawing,
     offset: Point,
 ) {
-    let points: Vec<Pos2> = drawing
-        .points
-        .iter()
-        .map(|p| placement.to_screen(add(*p, offset)))
-        .collect();
+    let points = placement.all_to_screen(&drawing.points, offset);
     let outline = Stroke::new(1.5, Color32::BLACK);
     let fill = Color32::WHITE;
     let square = |shapes: &mut Vec<Shape>, at: Pos2| {

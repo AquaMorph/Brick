@@ -4,7 +4,8 @@
 
 use eframe::egui;
 
-use super::xsheet::{XSHEET_WIDTHS, xsheet_frame};
+use super::viewer::viewer_frame;
+use super::xsheet::XSHEET_WIDTHS;
 
 /// What the panel shows. The Audio, Lighting, Cinematography, and MOCO tabs
 /// show only the X-sheet and the notes.
@@ -153,7 +154,7 @@ impl PanelSlide {
             .resizable(true)
             .default_size(f32::from(*width))
             .size_range(widths.clone())
-            .frame(xsheet_frame());
+            .frame(viewer_frame());
         let mut still_open = open;
         let drawn =
             egui::Panel::show_switched(ui, &mut still_open, hidden, full, |ui, expanded| {

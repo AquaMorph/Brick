@@ -78,12 +78,6 @@ impl<T: Copy + PartialEq> TabMotion<T> {
         self.highlight = Some(rect);
         self.highlight
     }
-
-    /// How opaque the shown tab is at `now`: it fades in as it is switched
-    /// to.
-    pub fn opacity(&self, now: f64) -> f32 {
-        self.progress(now)
-    }
 }
 
 #[cfg(test)]
@@ -101,11 +95,11 @@ mod tests {
     fn a_tab_fades_in_as_it_is_switched_to() {
         let mut motion = TabMotion::default();
         motion.show(Some(Tab::Direct), 10.0);
-        assert_eq!(motion.opacity(10.0), 0.0);
-        let halfway = motion.opacity(10.0 + SETTLED / 2.0);
+        assert_eq!(motion.progress(10.0), 0.0);
+        let halfway = motion.progress(10.0 + SETTLED / 2.0);
         assert!(halfway > 0.5 && halfway < 1.0, "eases out: {halfway}");
         assert!(motion.moving(10.0 + SETTLED / 2.0));
-        assert_eq!(motion.opacity(10.0 + SETTLED), 1.0);
+        assert_eq!(motion.progress(10.0 + SETTLED), 1.0);
         assert!(!motion.moving(10.0 + SETTLED));
     }
 
@@ -123,7 +117,7 @@ mod tests {
         let mut motion = TabMotion::default();
         motion.show(Some(Tab::Direct), 10.0);
         motion.show(Some(Tab::Direct), 20.0);
-        assert_eq!(motion.opacity(20.0), 1.0);
+        assert_eq!(motion.progress(20.0), 1.0);
     }
 
     #[test]

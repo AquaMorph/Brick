@@ -7,10 +7,10 @@ use std::thread;
 use eframe::egui::{self, RichText, Vec2};
 
 use crate::lighting::home_assistant::Server;
-use crate::project_settings::{card, divider, row, section};
+use crate::project_settings::{card, divider, explanation, row, section};
 use crate::theme;
 
-use super::{AppSettingsDialog, explanation};
+use super::AppSettingsDialog;
 
 /// Asking the Home Assistant server whether it answers (F31).
 pub(super) enum ServerTest {
