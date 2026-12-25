@@ -11,6 +11,13 @@ fn new_project() -> (tempfile::TempDir, Project) {
     (dir, project)
 }
 
+/// Closes `project` and opens it again, as read back from disk.
+fn reopen(project: Project) -> Project {
+    let root = project.root().to_owned();
+    drop(project);
+    Project::open(&root).unwrap()
+}
+
 fn dirs(path: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(path)
         .unwrap()
@@ -99,10 +106,7 @@ fn frame_rate_change_is_saved_and_leaves_frames_alone() {
     let rate = FrameRate::try_from(12).unwrap();
     project.set_frame_rate(rate).unwrap();
     assert_eq!(project.frame_rate(), rate);
-    let root = project.root().to_owned();
-    drop(project);
-
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(reopened.frame_rate(), rate);
     assert_eq!(reopened.take(take).unwrap().frames(), frames.as_slice());
 }
@@ -240,9 +244,7 @@ fn take_numbers_are_never_reused() {
     let third = project.add_take(shot).unwrap();
     assert_eq!(third.take, 3);
 
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     let numbers: Vec<_> = reopened
         .shot(shot)
         .unwrap()
@@ -836,9 +838,7 @@ fn test_shots_are_numbered_and_never_reused() {
 
     // Removing the newest test by hand must not free its number (P5).
     fs::remove_file(tests.join("000002.jpg")).unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     assert_eq!(test_numbers(&project, shot), [1]);
     assert_eq!(
         project
@@ -878,9 +878,7 @@ fn test_shots_record_their_camera_settings() {
     )
     .unwrap();
 
-    let root = project.root().to_owned();
-    drop(project);
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     assert_eq!(
         project.shot(shot).unwrap().test(number).unwrap().camera(),
         &taken
@@ -906,9 +904,7 @@ fn test_shots_without_settings_still_load() {
     let tests = project.root().join("0001_SCENE/0001_SHOT/tests");
     fs::create_dir_all(&tests).unwrap();
     fs::write(tests.join("000001.jpg"), [0; 4]).unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     let test = project.shot(shot).unwrap().test(1).unwrap();
     assert!(test.camera().is_empty());
 }
@@ -922,9 +918,7 @@ fn shot_camera_settings_round_trip() {
     settings.set(Setting::Aperture, Some("f/8".into()));
     project.set_shot_camera(shot, &settings).unwrap();
 
-    let root = project.root().to_owned();
-    drop(project);
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     assert_eq!(project.shot(shot).unwrap().camera(), &settings);
 }
 
@@ -968,9 +962,7 @@ fn orientation_is_kept_by_shots_and_their_images() {
     project.restore_images(take, &mut trashed).unwrap();
     project.set_frames(take, vec![1, 2, 3]).unwrap();
 
-    let root = project.root().to_owned();
-    drop(project);
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     assert_eq!(project.shot(shot).unwrap().orientation(), Some(both));
     let take = project.take(take).unwrap();
     assert!(take.orientation(1).is_upright());
@@ -1061,9 +1053,7 @@ fn frames_are_written_where_p4_puts_them() {
         Some(dir.join("preview/low_res/000001.jpg"))
     );
 
-    let root = project.root().to_owned();
-    drop(project);
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     assert_eq!(frames(&project, take), [1, 3, 2]);
     assert_eq!(
         project.frame_path(take, 3, Preview::Low),
@@ -1094,9 +1084,7 @@ fn frame_numbers_are_never_reused() {
         .root()
         .join("0001_SCENE/0001_SHOT/0001_TAKE/take.conf");
     fs::write(&conf, "frames = [1]\n").unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     assert_eq!(
         project.add_frame_now(take, 9, &capture(5), None).unwrap(),
         5
@@ -1738,9 +1726,7 @@ fn editing_during_a_capture_cannot_overwrite_the_new_order() {
     project.set_take_notes(take, "Keep").unwrap();
     assert_eq!(frames(&project, take), [1, 2]);
     project.set_frames(take, vec![2, 1]).unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(reopened.take(take).unwrap().notes(), "Keep");
     assert_eq!(frames(&reopened, take), [2, 1]);
     assert_eq!(frames(&reopened, other), [1, 1]);
@@ -1833,10 +1819,7 @@ fn a_capture_cut_off_part_way_keeps_its_number() {
     let tests_dir = project.root().join("0001_SCENE/0001_SHOT/tests/full_res");
     fs::create_dir_all(&tests_dir).unwrap();
     fs::write(tests_dir.join("000001.cr3"), [0]).unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     assert!(frames(&project, take).is_empty());
     assert_eq!(
         project.add_frame_now(take, 0, &capture(1), None).unwrap(),
@@ -1914,9 +1897,7 @@ fn a_take_change_that_cannot_be_saved_is_undone() {
         project.add_frame_now(take, 9, &capture(4), None).unwrap(),
         4
     );
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(reopened.take(take).unwrap().notes(), "Before");
     assert_eq!(frames(&reopened, take), [1, 2, 4]);
 }
@@ -1981,9 +1962,7 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
     project.add_take(shot).unwrap();
     project.add_take(shot).unwrap();
 
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     let xsheet = reopened.shot(shot).unwrap().xsheet();
     assert_eq!(xsheet.length(), 36);
     assert_eq!(xsheet.cell(0, Column::Action), "reach for the cup");
@@ -2042,9 +2021,7 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
     let shot_conf = project.root().join("0001_SCENE/0001_SHOT/shot.conf");
     assert!(!fs::read_to_string(shot_conf).unwrap().contains("drawing"));
 
-    let root = project.root().to_owned();
-    drop(project);
-    let mut reopened = Project::open(&root).unwrap();
+    let mut reopened = reopen(project);
     assert_eq!(reopened.shot(shot).unwrap().drawings(), &drawings);
 
     // Without drawings the file goes.
@@ -2118,9 +2095,7 @@ fn audio_clips_are_kept_in_the_shot_and_round_trip_through_disk() {
     let text = fs::read_to_string(&conf).unwrap();
     assert!(text.contains("[[audio.clips]]"), "{text}");
 
-    let root = project.root().to_owned();
-    drop(project);
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     let audio = project.shot(shot).unwrap().audio().clone();
     assert_eq!(audio.clips.len(), 2);
     assert_eq!(
@@ -2348,9 +2323,7 @@ fn removed_audio_comes_back_to_a_renamed_shot() {
 
     assert!(!old.exists());
     assert!(trashed(&project).is_empty());
-    let root = project.root().to_owned();
-    drop(project);
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     assert_eq!(project.shot_audio(shot).unwrap(), both);
     let read = |path| fs::read(path).unwrap();
     assert_eq!(read(project.audio_path(shot, "line.wav")), b"line");
@@ -2443,9 +2416,7 @@ fn lights_are_the_projects_and_never_reuse_an_id() {
     project.set_light(renamed.clone()).unwrap();
     project.remove_light(fill).unwrap();
 
-    let root = project.root().to_owned();
-    drop(project);
-    let mut reopened = Project::open(&root).unwrap();
+    let mut reopened = reopen(project);
     assert_eq!(reopened.lights(), &[renamed]);
     // The removed light's id is not given again.
     assert_eq!(reopened.add_light(dmx_light("Back")).unwrap(), 3);
@@ -2458,10 +2429,7 @@ fn a_project_that_gave_out_the_last_light_id_opens_and_adds_no_more() {
     project.add_light(dmx_light("Key")).unwrap();
     project.conf.lights[0].id = u32::MAX;
     project.save_project_conf().unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-
-    let mut reopened = Project::open(&root).unwrap();
+    let mut reopened = reopen(project);
     assert!(reopened.add_light(dmx_light("Fill")).is_err());
     assert_eq!(reopened.lights().len(), 1);
 }
@@ -2521,10 +2489,7 @@ fn the_last_numbers_a_name_can_hold_are_found_again() {
     project.take_mut(take).unwrap().next_frame = LAST_IMAGE;
     project.add_frame_now(take, 0, &capture(1), None).unwrap();
     assert!(project.add_frame(take, 1, capture(1), None).is_err());
-    let root = project.root().to_owned();
-    drop(project);
-
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(reopened.take(take).unwrap().frames(), [LAST_IMAGE]);
 }
 
@@ -2564,9 +2529,7 @@ fn lighting_is_the_shots_and_goes_with_its_lights() {
         assert_eq!(project.shot(id).unwrap().lighting().keys(key).len(), 2);
     }
 
-    let root = project.root().to_owned();
-    drop(project);
-    let mut reopened = Project::open(&root).unwrap();
+    let mut reopened = reopen(project);
     assert_eq!(reopened.shot(shot).unwrap().lighting().keys(key).len(), 2);
 
     // Without keys the file goes.
@@ -2680,9 +2643,7 @@ fn motors_go_with_their_controllers_name() {
         "pan"
     );
     project.rename_controller("slider", "dolly").unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     let controller = |id| reopened.axis(id).unwrap().motor.clone().unwrap().controller;
     assert_eq!(controller(slider), "dolly");
     assert_eq!(controller(pan), "pan");
@@ -2701,9 +2662,7 @@ fn keys_of_lights_the_project_lacks_are_left_out() {
          [[tracks]]\nlight = 9\n[[tracks.keys]]\nframe = 1\nintensity = 50\n",
     )
     .unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     let lighting = reopened.shot(shot).unwrap().lighting();
     assert_eq!(lighting.keys(key).len(), 1);
     assert!(lighting.keys(9).is_empty());
@@ -2872,9 +2831,7 @@ fn a_removed_scene_is_put_back_in_its_place() {
     assert!(project.removed().is_empty());
     assert!(trashed(&project).is_empty());
     assert!(leftovers(project.root()).is_empty());
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(outline(&reopened), before);
 }
 
@@ -3016,10 +2973,7 @@ fn a_take_stays_in_the_trash_while_its_number_cannot_be_saved() {
     project.restore(&removed).unwrap();
     fs::remove_dir(blocker).unwrap();
     assert_eq!(project.add_take(shot).unwrap().take, 5);
-    let root = project.root().to_owned();
-    drop(project);
-
-    let project = Project::open(&root).unwrap();
+    let project = reopen(project);
     assert_eq!(project.take(take).unwrap().notes(), "Good");
     assert_eq!(frames(&project, take), [3, 1, 2]);
 }
@@ -3265,10 +3219,7 @@ fn numbers_in_the_trash_are_not_reused_after_reopening() {
     let second = project.add_take(take.shot_id()).unwrap();
     assert_eq!(second.take, 2);
     project.remove_take(second).unwrap();
-    let root = project.root().to_owned();
-    drop(project);
-
-    let mut project = Project::open(&root).unwrap();
+    let mut project = reopen(project);
     let frame = project.add_frame_now(take, 9, &capture(4), None).unwrap();
     assert_eq!(frame, 4);
     assert_eq!(project.add_take(take.shot_id()).unwrap().take, 3);
@@ -3409,9 +3360,7 @@ fn xsheet_moves_with_its_shot() {
             .cell(4, Column::Camera),
         "push in"
     );
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
+    let reopened = reopen(project);
     assert_eq!(
         reopened
             .shot(moved)
