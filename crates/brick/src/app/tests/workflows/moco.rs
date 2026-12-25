@@ -13,6 +13,8 @@ struct Lens {
     captured: Arc<Mutex<Vec<String>>>,
     /// How long it takes to answer a change of focus.
     slow: Duration,
+    /// Whether it refuses every change of focus.
+    refuses: bool,
 }
 
 impl camera::Backend for Lens {
@@ -53,6 +55,9 @@ impl Camera for Focusing {
     fn set(&mut self, setting: Setting, value: &str) -> camera::Result<()> {
         if setting == Setting::Focus {
             thread::sleep(self.lens.slow);
+            if self.lens.refuses {
+                return Err(camera::Error::Failed("stuck".into()));
+            }
             self.focus = value.to_owned();
         }
         Ok(())
@@ -118,6 +123,46 @@ fn opened(lens: Lens) -> (TestApp, Lens) {
     let mut t = TestApp::with_camera(FOCUSING, Box::new(lens.clone()));
     t.until("camera open", |a| a.cameras.is_connected());
     (t, lens)
+}
+
+/// MC9: a focus the camera refuses is asked for once, and leaves a frame
+/// uncaptured at once.
+#[test]
+fn a_refused_focus_is_not_sent_again_until_asked() {
+    let (mut t, lens) = opened(Lens {
+        refuses: true,
+        ..Lens::default()
+    });
+    pull(&mut t, 0.5);
+    t.until("the focus refused", |a| a.rig.blocked().is_some());
+    for _ in 0..20 {
+        t.step(vec![]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
+
+    t.press(Key::Enter);
+    t.until("the capture given up", |a| a.held_capture.is_none());
+    assert_eq!(t.app.errors.len(), 2, "{:?}", t.app.errors);
+    assert!(lens.captured.lock().unwrap().is_empty());
+}
+
+/// MC9: a preview whose focus the camera refuses stops, saying so once.
+#[test]
+fn a_preview_the_camera_refuses_stops_with_one_error() {
+    let (mut t, _) = opened(Lens {
+        refuses: true,
+        ..Lens::default()
+    });
+    pull(&mut t, 0.0);
+    t.until("the focus refused", |a| a.rig.blocked().is_some());
+    t.app.errors.clear();
+    t.tab(Tab::Moco);
+    t.click("Record Preview");
+    assert!(t.app.moco.previewing());
+    t.until("the preview stopped", |a| !a.moco.previewing());
+    t.step(vec![]);
+    assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
 }
 
 /// MC8: each frame is captured at its keyed focus, once the rig has had

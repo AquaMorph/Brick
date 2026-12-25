@@ -70,6 +70,9 @@ struct Target {
     sent: Option<Instant>,
     /// The camera's request, until it answers.
     request: Option<u64>,
+    /// Why the camera refused it, which is not sent again until asked
+    /// (MC9).
+    refused: Option<String>,
     /// How long the axis takes to settle once there.
     settle: Duration,
 }
@@ -249,6 +252,22 @@ impl Rig {
         for name in failed {
             self.motors.remove(&name);
         }
+        self.targets.retain(|_, target| target.refused.is_none());
+    }
+
+    /// Notes that the camera refused the change `request`, for the reason
+    /// `why`. False if the rig did not ask for it.
+    pub fn refuse(&mut self, request: u64, why: &str) -> bool {
+        let target = self
+            .targets
+            .values_mut()
+            .find(|target| target.request == Some(request));
+        if let Some(target) = target {
+            target.request = None;
+            target.refused = Some(why.to_owned());
+            return true;
+        }
+        false
     }
 
     /// Notes what the camera has answered since the last frame: an axis has
@@ -262,12 +281,16 @@ impl Rig {
         }
     }
 
-    /// Why the rig cannot get where it was last sent, if it cannot: a
-    /// controller is not connected, or refused or stopped the move (MC9).
+    /// Why the rig cannot get where it was last sent, if it cannot: the
+    /// camera refused the focus, or a controller is not connected, or
+    /// refused or stopped the move (MC9).
     pub fn blocked(&self) -> Option<String> {
-        self.motors
-            .iter()
-            .find_map(|(name, motors)| self.why_blocked(name, motors))
+        let refused = self.targets.values().find_map(|t| t.refused.clone());
+        refused.or_else(|| {
+            self.motors
+                .iter()
+                .find_map(|(name, motors)| self.why_blocked(name, motors))
+        })
     }
 
     /// Why one controller's motors cannot get where they were sent.
@@ -386,7 +409,11 @@ impl Rig {
                     let at = cameras.settings().get(Setting::Focus) == Some(label.as_str());
                     match self.targets.get_mut(&axis.id) {
                         // Sent there already: it keeps its time.
-                        Some(target) if target.label == label && at => target.settle = settle,
+                        Some(target)
+                            if target.label == label && (at || target.refused.is_some()) =>
+                        {
+                            target.settle = settle;
+                        }
                         // There without being sent, as a camera opens.
                         None if at => {
                             self.targets.insert(
@@ -395,6 +422,7 @@ impl Rig {
                                     label,
                                     sent: None,
                                     request: None,
+                                    refused: None,
                                     settle,
                                 },
                             );
@@ -407,6 +435,7 @@ impl Rig {
                                     label,
                                     sent: Some(Instant::now()),
                                     request,
+                                    refused: None,
                                     settle,
                                 },
                             );

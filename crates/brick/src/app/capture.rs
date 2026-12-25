@@ -378,6 +378,13 @@ impl BrickApp {
                 _ => false,
             };
             let errors = self.errors.len();
+            // A capture or preview waiting for the rig says why itself (MC9).
+            if let CameraEvent::SettingRejected(request, why) = &event
+                && self.rig.refuse(*request, why)
+                && (self.held_capture.is_some() || self.moco.previewing())
+            {
+                continue;
+            }
             if matches!(event, CameraEvent::Connected) {
                 self.applied_shot = None;
                 // A camera opened again is wherever it is (MC5).
