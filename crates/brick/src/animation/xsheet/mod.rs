@@ -348,6 +348,16 @@ impl AnimationTab {
         });
         self.xsheet_view.offset = output.state.clamped_offset().y;
         self.xsheet_view.viewport = output.inner_rect.height();
+        // A cell scrolled out of sight has no text field to type in or click
+        // away from, so scrolling it there stops editing it (AT25).
+        let view = &self.xsheet_view;
+        let hidden = |index: usize| {
+            let top = index as f32 * ROW_HEIGHT - view.offset;
+            top + ROW_HEIGHT <= 0.0 || top >= view.viewport
+        };
+        if (view.editing.as_ref()).is_some_and(|e| !e.focus && hidden(e.index)) {
+            self.stop_editing_cell(ui.ctx());
+        }
         self.selection_outline(ui, output.inner_rect, columns.len());
         if self.xsheet_view.reveal.is_some() {
             ui.ctx().request_repaint();
