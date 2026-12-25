@@ -85,7 +85,7 @@ pub struct Source {
 impl Source {
     /// The file written for [`Format::Original`]: the final image, or the
     /// high resolution preview of a frame that has none.
-    fn original(&self) -> &Path {
+    pub fn original(&self) -> &Path {
         self.full.as_deref().unwrap_or(&self.high_res)
     }
 
@@ -607,12 +607,10 @@ fn write_group(
 }
 
 fn copy(from: &Path, to: &Output) -> Result<(), String> {
+    // Opening something else, such as a pipe, could wait forever.
     if !from.is_file() {
-        return Err(t!(
-            "export-error-read",
-            path = from.display().to_string(),
-            error = io::Error::from(io::ErrorKind::NotFound).to_string()
-        ));
+        let missing = io::Error::from(io::ErrorKind::NotFound);
+        return Err(read_error(from, &missing));
     }
     let mut input = File::open(from).map_err(|e| read_error(from, &e))?;
     to.write(|file| io::copy(&mut input, file).map(|_| ()))
@@ -682,9 +680,7 @@ pub fn scale(image: DynamicImage, height: Option<u32>) -> DynamicImage {
     match height {
         Some(height) if height > 0 && image.height() > height => {
             let width = (u64::from(image.width()) * u64::from(height))
-                .div_ceil(u64::from(image.height()))
-                .max(1);
-            let width = u32::try_from(width).unwrap_or(u32::MAX);
+                .div_ceil(u64::from(image.height())) as u32;
             image.resize_exact(width, height, FilterType::Lanczos3)
         }
         _ => image,
@@ -721,11 +717,6 @@ pub fn encoded_len(source: &Source, format: Format, height: Option<u32>) -> Resu
     let mut bytes = io::Cursor::new(Vec::new());
     encode_to(&image, format, &mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes.into_inner().len() as u64)
-}
-
-/// The file written for `source` in [`Format::Original`].
-pub fn original_path(source: &Source) -> &Path {
-    source.original()
 }
 
 fn write_info(output: &Output, info: &SequenceInfo) -> Result<(), String> {

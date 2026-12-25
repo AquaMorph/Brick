@@ -43,6 +43,7 @@ pub use timeline::FRAME_WIDTHS;
 pub(crate) use transport::{
     BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame,
 };
+pub(crate) use viewer::tag;
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use drawing::DrawingView;

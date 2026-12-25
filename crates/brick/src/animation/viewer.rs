@@ -47,7 +47,7 @@ pub(super) fn viewer_frame() -> egui::Frame {
 }
 
 /// A label in the top left corner of the viewer.
-pub(super) fn tag(painter: &egui::Painter, area: Rect, text: &str, fill: Color32) {
+pub(crate) fn tag(painter: &egui::Painter, area: Rect, text: &str, fill: Color32) {
     let galley =
         painter.layout_no_wrap(text.to_owned(), FontId::proportional(11.0), theme::ON_IMAGE);
     let rect = Rect::from_min_size(

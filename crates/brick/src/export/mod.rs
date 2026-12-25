@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
-use crate::direct::{dim, format_duration, panel_frame, section_title};
+use crate::direct::{dim, format_duration, panel_frame, section_title, toggle_chosen};
 use crate::file_dialog;
 use crate::theme;
 use brick_project::{Project, Shot, ShotId, TakeId};
@@ -679,15 +679,10 @@ fn progress(ctx: &egui::Context, job: &Job) {
 
 /// Marks `id` as its shot's chosen take, or clears it if it is (DT6).
 fn chosen_button(ui: &mut egui::Ui, shot: &Shot, id: TakeId) -> Option<Action> {
-    let is_chosen = shot.chosen_take() == Some(id.take);
-    let label = if is_chosen {
-        t!("direct-clear-chosen")
-    } else {
-        t!("direct-mark-chosen")
-    };
+    let (label, chosen) = toggle_chosen(shot.chosen_take() == Some(id.take), id);
     ui.button(label)
         .clicked()
-        .then(|| Action::SetChosen(id.shot_id(), (!is_chosen).then_some(id.take)))
+        .then(|| Action::SetChosen(id.shot_id(), chosen))
 }
 
 /// Picks the chosen take of a shot, or none. Returns the take picked when
@@ -761,51 +756,26 @@ fn callout(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.painter().rect_filled(bar, 0.0, theme::brick());
 }
 
-/// The figures of an export as tiles, each a large value over its name,
-/// as many to a row as fit. The last row's tiles widen to fill it, and a
-/// value too long for its tile, such as a size still being worked out, is
-/// drawn smaller so the tiles never jump between rows.
+/// The figures of an export as tiles, two to a row, each a large value over
+/// its name. A tile alone on the last row fills it, and a value too long
+/// for its tile, such as a size still being worked out, is drawn smaller.
 fn stat_tiles(ui: &mut egui::Ui, stats: &[(String, String)]) {
     const GAP: f32 = 2.0;
     const PADDING: Vec2 = Vec2::new(12.0, 10.0);
-    const MIN_WIDTH: f32 = 72.0;
-    const MAX_WIDTH: f32 = 96.0;
     const VALUE_SIZE: f32 = 20.0;
     const LABEL_SIZE: f32 = 10.5;
-    if stats.is_empty() {
-        return;
-    }
-    let painter = ui.painter().clone();
-    let labels: Vec<_> = stats
-        .iter()
-        .map(|(label, _)| {
-            painter.layout_no_wrap(
-                label.to_uppercase(),
-                FontId::proportional(LABEL_SIZE),
-                theme::text_dim(),
-            )
-        })
-        .collect();
-    let widest = labels
-        .iter()
-        .map(|label| label.size().x)
-        .fold(MIN_WIDTH, f32::max)
-        .min(MAX_WIDTH)
-        + PADDING.x * 2.0;
     let width = ui.available_width();
-    let fit = (((width + GAP) / (widest + GAP)).floor() as usize).clamp(1, stats.len());
-    // As few rows as fit, with the tiles shared out evenly between them, so
-    // four tiles are two rows of two rather than three and one.
-    let rows = stats.len().div_ceil(fit);
-    let columns = stats.len().div_ceil(rows);
     let height = PADDING.y * 2.0 + VALUE_SIZE * 1.25 + 4.0 + LABEL_SIZE * 1.3;
+    let painter = ui.painter().clone();
+    let text = |text: String, size: f32, color| {
+        painter.layout_no_wrap(text, FontId::proportional(size), color)
+    };
 
     ui.spacing_mut().item_spacing.y = GAP;
-    let tiles: Vec<_> = stats.iter().map(|(_, value)| value).zip(labels).collect();
-    for row in tiles.chunks(columns) {
+    for row in stats.chunks(2) {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let tile_width = (width - GAP * (row.len() - 1) as f32) / row.len() as f32;
-        for (i, (value, label)) in row.iter().enumerate() {
+        for (i, (label, value)) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * (tile_width + GAP);
             let tile = egui::Rect::from_min_size(
                 egui::pos2(left, rect.top()),
@@ -813,29 +783,22 @@ fn stat_tiles(ui: &mut egui::Ui, stats: &[(String, String)]) {
             );
             painter.rect_filled(tile, 0.0, theme::surface());
             let room = tile_width - PADDING.x * 2.0;
-            let mut galley = painter.layout_no_wrap(
-                (*value).clone(),
-                FontId::proportional(VALUE_SIZE),
-                theme::text(),
-            );
+            let mut galley = text(value.clone(), VALUE_SIZE, theme::text());
             if galley.size().x > room {
                 let size = (VALUE_SIZE * room / galley.size().x).max(11.0);
-                galley = painter.layout_no_wrap(
-                    (*value).clone(),
-                    FontId::proportional(size),
-                    theme::text(),
-                );
+                galley = text(value.clone(), size, theme::text());
             }
             let clip = tile.shrink2(Vec2::new(PADDING.x - 2.0, 0.0));
-            let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+            let clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
             let value_bottom = tile.top() + PADDING.y + VALUE_SIZE * 1.25;
             let value_top = egui::pos2(tile.left() + PADDING.x, value_bottom - galley.size().y);
-            painter.galley(value_top, galley, theme::text());
+            clipped.galley(value_top, galley, theme::text());
+            let label = text(label.to_uppercase(), LABEL_SIZE, theme::text_dim());
             let label_top = egui::pos2(
                 tile.left() + PADDING.x,
                 tile.bottom() - PADDING.y - label.size().y,
             );
-            painter.galley(label_top, label.clone(), theme::text_dim());
+            clipped.galley(label_top, label, theme::text_dim());
         }
     }
 }

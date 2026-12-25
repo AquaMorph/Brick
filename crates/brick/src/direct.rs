@@ -15,6 +15,7 @@ use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Vec2};
 
 use crate::empty;
 use crate::file_dialog;
+use crate::project_settings::{primary, secondary};
 use crate::script::{self, Estimate};
 use crate::script_view::{self, FilmLength, Lookup, ScriptCopy};
 use crate::take_preview::TakePreview;
@@ -68,10 +69,6 @@ enum Action {
     AddTake(ShotId),
     MoveScene {
         from: usize,
-        to: usize,
-    },
-    MoveShot {
-        shot: ShotId,
         to: usize,
     },
     /// Moves a shot into a scene, at `position` or at the end (DT9).
@@ -293,12 +290,6 @@ impl DirectTab {
             Action::MoveScene { from, to } => project
                 .move_scene(from, to)
                 .map(|()| self.selection = Selection::Scene(to)),
-            Action::MoveShot { shot, to } => project.move_shot(shot, to).map(|()| {
-                self.selection = Selection::Shot(ShotId {
-                    scene: shot.scene,
-                    shot: to,
-                });
-            }),
             Action::MoveShotTo {
                 shot,
                 scene,
@@ -607,8 +598,6 @@ impl DirectTab {
         ui.add_space(16.0);
         ui.add(egui::Label::new(dim(note)).wrap());
     }
-
-    // Details panel
 }
 
 /// Asks the user to confirm moving an item to the trash (DT7, P8).
@@ -657,20 +646,10 @@ fn confirm_remove(
         ui.label(dim(t!("remove-trash-note")));
         ui.add_space(16.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let remove = egui::Button::new(
-                RichText::new(t!("remove-confirm"))
-                    .strong()
-                    .color(theme::on_brick()),
-            )
-            .fill(theme::brick())
-            .min_size(Vec2::new(120.0, 30.0));
-            if ui.add(remove).clicked() {
+            if ui.add(primary(&t!("remove-confirm"))).clicked() {
                 actions.push(Action::Remove(target));
             }
-            if ui
-                .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
-                .clicked()
-            {
+            if ui.add(secondary(&t!("cancel"))).clicked() {
                 actions.push(Action::CancelRemove);
             }
         });
@@ -685,6 +664,16 @@ pub(crate) fn section_title(text: &str) -> RichText {
         .size(11.0)
         .color(theme::text_dim())
         .strong()
+}
+
+/// What a button says and sets that marks `id` as its shot's chosen take,
+/// or clears it when it `is_chosen` (DT6).
+pub(crate) fn toggle_chosen(is_chosen: bool, id: TakeId) -> (String, Option<u32>) {
+    if is_chosen {
+        (t!("direct-clear-chosen"), None)
+    } else {
+        (t!("direct-mark-chosen"), Some(id.take))
+    }
 }
 
 pub(crate) fn dim(text: impl Into<String>) -> RichText {

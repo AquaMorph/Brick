@@ -99,10 +99,8 @@ pub struct DiskSpace {
     asked: Option<Question>,
     checked: Option<Instant>,
     working: Option<Receiver<Option<Reading>>>,
-    /// Whether the disk running out was said, so it is said once until
-    /// room is made.
-    warned: bool,
-    /// The warning shown in the window, taken away once room is made.
+    /// The warning said, so it is said once and taken away once room is
+    /// made.
     shown: Option<String>,
     /// The warning shown of another project's disk, to be taken away.
     outdated: Option<String>,
@@ -149,7 +147,6 @@ impl DiskSpace {
         {
             // Another project's disk says nothing of this one's.
             self.reading = None;
-            self.warned = false;
             self.outdated = self.shown.take();
         }
         let due = self
@@ -181,8 +178,7 @@ impl DiskSpace {
             return;
         };
         match reading.level() {
-            Level::Critical if !self.warned => {
-                self.warned = true;
+            Level::Critical if self.shown.is_none() => {
                 let warning = match reading.frames_left() {
                     Some(frames) => t!(
                         "error-disk-almost-full",
@@ -198,7 +194,6 @@ impl DiskSpace {
                 self.shown = Some(warning);
             }
             Level::Plenty => {
-                self.warned = false;
                 if let Some(shown) = self.shown.take() {
                     errors.retain(|error| *error != shown);
                 }

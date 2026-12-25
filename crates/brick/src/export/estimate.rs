@@ -151,7 +151,7 @@ fn measure(frames: &[Source], options: Options, cancel: &AtomicBool) -> Option<S
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                let path = sequence::original_path(source);
+                let path = source.original();
                 let size = *sizes
                     .entry(path)
                     .or_insert_with(|| fs::metadata(path).ok().map(|m| m.len()));

@@ -8,18 +8,15 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
-};
+use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
-use crate::animation::{
-    BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame, until_next,
-};
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, tag, transport_frame, until_next};
 use crate::cinematography::{fit, placeholder, spinner};
-use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
-use crate::direct::{dim, panel_frame};
+use crate::controls::{Icon, ToolButton};
+use crate::direct::panel_frame;
 use crate::frame_cache::{CacheKey, FrameCache, Slot};
 use crate::keymap::{self, Command, Group};
+use crate::lane_timeline;
 use crate::media;
 use crate::theme;
 use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound};
@@ -48,8 +45,6 @@ const WAVE_HEIGHT: f32 = 28.0;
 const MISSING_WIDTH: f32 = 28.0;
 /// Width of the columns the waveform is drawn in.
 const WAVE_COLUMN: f32 = 2.0;
-/// Width of the play button, wider than the other transport buttons.
-const PLAY_WIDTH: f32 = 40.0;
 /// Space inside the panels around the viewer and the filmstrip.
 const MARGIN: i8 = 14;
 
@@ -75,7 +70,6 @@ impl CacheKey for Key {
     }
 }
 
-/// Playback of the preview.
 #[derive(Debug, Clone, Copy)]
 struct Playing {
     /// The position playback started from, or started over from.
@@ -410,8 +404,9 @@ impl Preview {
             }
             (None, None) => spinner(ui, area),
         }
-        if let Some(label) = part_label(project, plan, self.position) {
-            tag(ui.painter(), area, &label);
+        if let Some((take, _)) = plan.locate(self.position) {
+            let label = part_label(project, take);
+            tag(ui.painter(), area, &label, Color32::from_black_alpha(170));
         }
     }
 
@@ -420,77 +415,29 @@ impl Preview {
     /// The position as a timecode and in frames, the transport controls in
     /// the center, and looping and the sound at the right (EX11).
     fn transport_bar(&mut self, ui: &mut egui::Ui, fps: u32, len: usize) {
-        let bar = ui.max_rect();
-        let readout_end = readout(ui.painter(), bar, fps, self.position, READOUT_SIZE);
-        let position = t!(
-            "frame-position",
-            frame = (self.position + 1).min(len),
-            frames = len
+        let position = self.position.min(len.saturating_sub(1));
+        lane_timeline::transport_bar(
+            ui,
+            self,
+            "export_transport_layout",
+            fps,
+            position,
+            Some(len),
+            ui.max_rect().center().x,
+            Self::options,
+            |preview, ui| preview.controls(ui, len),
         );
-        let widest = t!("frame-position", frame = len.max(1), frames = len.max(1));
-        let width = ui
-            .painter()
-            .layout_no_wrap(
-                widest,
-                egui::TextStyle::Body.resolve(ui.style()),
-                theme::text(),
-            )
-            .size()
-            .x;
-        let label = Rect::from_min_size(
-            Pos2::new(readout_end + 12.0, bar.top()),
-            Vec2::new(width, bar.height()),
-        );
-        ui.put(label, egui::Label::new(dim(position)).selectable(false));
-
-        let right_start = ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .max_rect(bar)
-                    .layout(Layout::right_to_left(Align::Center)),
-                |ui| self.options(ui),
-            )
-            .response
-            .rect
-            .left();
-
-        // The play button sits in the center of the viewer, kept clear of
-        // the groups beside it where it is narrow. The group's width is
-        // measured as it is drawn and used from the next frame on.
-        let layout_id = egui::Id::unique("export_transport_layout");
-        let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
-        let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
-        let left = (bar.center().x - play_offset)
-            .min(right_start - BAR_GROUP_GAP - group_width)
-            .max(label.right() + BAR_GROUP_GAP);
-        let controls = Rect::from_min_max(Pos2::new(left, bar.top()), bar.max);
-        let inner = ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(controls)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| self.controls(ui, len),
-        );
-        let group = inner.response.rect;
-        let used = (inner.inner - group.left(), group.width());
-        match measured {
-            None => ui.ctx().request_discard("center the export play button"),
-            Some((offset, width))
-                if (offset - used.0).abs() > 0.5 || (width - used.1).abs() > 0.5 =>
-            {
-                ui.ctx().request_repaint();
-            }
-            Some(_) => {}
-        }
-        ui.data_mut(|d| d.insert_temp(layout_id, used));
     }
 
     /// The buttons going to the first frame, a frame back, playing, a frame
     /// on, and to the last frame. Returns where the play button's center
     /// is.
     fn controls(&mut self, ui: &mut egui::Ui, len: usize) -> f32 {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let mut play_center = ui.cursor().left();
-        let playing = self.playing.is_some();
+        let play = if self.playing.is_some() {
+            Icon::Stop
+        } else {
+            Icon::Play
+        };
         let buttons = [
             (
                 Icon::First,
@@ -505,7 +452,7 @@ impl Preview {
                 Command::ExportPrevious,
             ),
             (
-                if playing { Icon::Stop } else { Icon::Play },
+                play,
                 t!("shortcut-play-stop"),
                 t!("export-play-hint"),
                 Command::ExportPlay,
@@ -522,25 +469,11 @@ impl Preview {
                 t!("export-last-hint"),
                 Command::ExportLast,
             ),
-        ];
-        for (icon, name, hint, command) in buttons {
-            let play = command == Command::ExportPlay;
-            let button = ToolButton::icon(icon, name).min_width(if play {
-                PLAY_WIDTH
-            } else {
-                BUTTON_HEIGHT
-            });
-            let hint = keymap::hint(ui.ctx(), command, hint);
-            let response = ui.add_enabled(len > 0, button).on_hover_text(hint);
-            if play {
-                play_center = response.rect.center().x;
-            }
-            if response.clicked() {
-                self.commands.push(command);
-                ui.ctx().request_repaint();
-            }
-        }
-        play_center
+        ]
+        .map(|(icon, name, hint, command)| (icon, name, hint, command, len > 0));
+        let (center, clicked) = lane_timeline::transport_buttons(ui, buttons, Command::ExportPlay);
+        self.commands.extend(clicked);
+        center
     }
 
     /// Looping, and hearing the sound, at the right of the transport bar.
@@ -656,12 +589,9 @@ impl Preview {
                 }
             }
             Some(Part::Take { take, .. }) if !response.dragged() => {
-                let label = format!(
-                    "{}  ·  {}",
-                    shot_label(project, take.shot_id()),
-                    t!("take-name", number = take.take)
-                );
-                response.clone().on_hover_text_at_pointer(label);
+                response
+                    .clone()
+                    .on_hover_text_at_pointer(part_label(project, take));
             }
             _ => {}
         }
@@ -779,22 +709,18 @@ fn frame_path(
     Some(project.frame_path(take, number, resolution))
 }
 
-/// "1.2  Scene  /  Shot  ·  Take 3", for the frame at `index`.
-fn part_label(project: &Project, plan: &Plan, index: usize) -> Option<String> {
-    let (take, _) = plan.locate(index)?;
-    Some(format!(
+/// "1.2  Scene  /  Shot  ·  Take 3".
+fn part_label(project: &Project, take: TakeId) -> String {
+    format!(
         "{}  ·  {}",
         shot_label(project, take.shot_id()),
         t!("take-name", number = take.take)
-    ))
+    )
 }
 
 /// "1.2  Scene  /  Shot".
 fn shot_label(project: &Project, id: ShotId) -> String {
-    let name = match (project.scene(id.scene), project.shot(id)) {
-        (Some(scene), Some(shot)) => format!("{}  /  {}", scene.name(), shot.name()),
-        _ => String::new(),
-    };
+    let name = super::shot_name(project, id);
     format!("{}.{}  {}", id.scene + 1, id.shot + 1, name)
 }
 
@@ -814,18 +740,6 @@ fn cover(aspect: f32, cell_aspect: f32) -> Rect {
             Pos2::new(1.0, f32::midpoint(1.0, h)),
         )
     }
-}
-
-/// A label in the top left corner of the viewer.
-fn tag(painter: &egui::Painter, area: Rect, text: &str) {
-    let galley =
-        painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.0), theme::ON_IMAGE);
-    let rect = Rect::from_min_size(
-        area.min + Vec2::splat(8.0),
-        galley.size() + Vec2::new(12.0, 6.0),
-    );
-    painter.rect_filled(rect, 0.0, Color32::from_black_alpha(170));
-    painter.galley(rect.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
 }
 
 /// A shot's number in the top left corner of its take in the filmstrip,
@@ -954,7 +868,6 @@ impl Strip {
         Strip { spans }
     }
 
-    /// Which span `x` is in.
     fn span_at(&self, x: f32) -> Option<usize> {
         self.spans
             .iter()
@@ -974,7 +887,6 @@ impl Strip {
         })
     }
 
-    /// The middle of the frame at position `frame`.
     fn x_of(&self, frame: usize) -> f32 {
         let Some(span) = self.part_at_frame(frame).map(|i| self.spans[i]) else {
             return self.spans.first().map_or(0.0, |s| s.left);

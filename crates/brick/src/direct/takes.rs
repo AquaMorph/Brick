@@ -10,7 +10,7 @@ use crate::empty;
 use crate::theme;
 use brick_project::{Project, TakeId};
 
-use super::{Action, DirectTab, Selection, dim, format_duration, section_title};
+use super::{Action, DirectTab, Selection, dim, format_duration, section_title, toggle_chosen};
 
 /// Least width of a take card in the take grid.
 const CARD_MIN_WIDTH: f32 = 220.0;
@@ -176,14 +176,9 @@ impl DirectTab {
         }
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.35);
-            match self.selection.scene() {
-                Some(scene) if self.selection == Selection::Scene(scene) => {
-                    ui.label(dim(t!("direct-select-shot")).size(16.0));
-                    self.script_note(ui, project, scene);
-                }
-                _ => {
-                    ui.label(dim(t!("direct-select-shot")).size(16.0));
-                }
+            ui.label(dim(t!("direct-select-shot")).size(16.0));
+            if let Selection::Scene(scene) = self.selection {
+                self.script_note(ui, project, scene);
             }
         });
     }
@@ -313,16 +308,9 @@ impl DirectTab {
             {
                 actions.push(Action::SetActive(id));
             }
-            let chosen_label = if is_chosen {
-                t!("direct-clear-chosen")
-            } else {
-                t!("direct-mark-chosen")
-            };
-            if ui.button(chosen_label).clicked() {
-                actions.push(Action::SetChosen(
-                    id.shot_id(),
-                    (!is_chosen).then_some(id.take),
-                ));
+            let (label, chosen) = toggle_chosen(is_chosen, id);
+            if ui.button(label).clicked() {
+                actions.push(Action::SetChosen(id.shot_id(), chosen));
             }
             ui.separator();
             if ui.button(t!("direct-remove-take")).clicked() {
