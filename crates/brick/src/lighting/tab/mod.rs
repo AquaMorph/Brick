@@ -829,7 +829,7 @@ impl LightingTab {
             return;
         }
         // Never the keys of a light removed meanwhile (LT2).
-        lighting.retain_lights(|light| project.light(light).is_some());
+        lighting.retain(|light| project.light(light).is_some());
         let before = project
             .shot(id)
             .map(|s| s.lighting().clone())

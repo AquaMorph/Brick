@@ -776,7 +776,7 @@ impl MocoTab {
                     if let Err(e) = project.remove_axis(axis) {
                         errors.push(t!("error-remove-axis", error = e.to_string()));
                     }
-                    moco.retain_axes(|a| a != axis);
+                    moco.retain(|a| a != axis);
                     if self.axis == Some(axis) {
                         self.axis = None;
                         self.key = None;

@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
 
 use super::lighting::Fade;
-use super::{Error, MOCO_CONF, Project, ShotId, clean_name, disk};
+use super::{Error, MOCO_CONF, Project, ShotId, clean_name, disk, tracks};
 
 /// The seconds an axis can be given to get into position (MC5).
 pub const SETTLE_TIMES: RangeInclusive<f32> = 0.0..=30.0;
@@ -251,110 +251,48 @@ pub struct MocoTrack {
 
 /// How the rig is keyed on a shot's frames (MC4), saved in `moco.conf`
 /// (P12).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ShotMoco {
-    /// A track for each axis the shot has keys for. A TOML array of tables.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tracks: Vec<MocoTrack>,
+pub type ShotMoco = tracks::Tracks<MocoTrack>;
+
+impl tracks::Keyed for MocoKey {
+    fn frame(&self) -> u32 {
+        self.frame
+    }
+
+    /// In whole steps, within the widest range an axis has. The project
+    /// keeps each to its axis's (MC4).
+    fn clamped(self) -> Self {
+        Self {
+            value: AxisKind::Motor.clamp(self.value),
+            ..self
+        }
+    }
+}
+
+impl tracks::Track for MocoTrack {
+    type Key = MocoKey;
+
+    fn new(id: u32, keys: Vec<MocoKey>) -> Self {
+        Self { axis: id, keys }
+    }
+
+    fn id(&self) -> u32 {
+        self.axis
+    }
+
+    fn keys(&self) -> &Vec<MocoKey> {
+        &self.keys
+    }
+
+    fn keys_mut(&mut self) -> &mut Vec<MocoKey> {
+        &mut self.keys
+    }
 }
 
 impl ShotMoco {
-    /// Whether the shot has no keys, so `moco.conf` is left out.
-    pub fn is_empty(&self) -> bool {
-        self.tracks.iter().all(|track| track.keys.is_empty())
-    }
-
-    /// An axis's keys, in frame order.
-    pub fn keys(&self, axis: u32) -> &[MocoKey] {
-        self.tracks
-            .iter()
-            .find(|track| track.axis == axis)
-            .map_or(&[], |track| &track.keys)
-    }
-
-    pub fn key(&self, axis: u32, frame: u32) -> Option<&MocoKey> {
-        self.keys(axis).iter().find(|key| key.frame == frame)
-    }
-
-    /// Puts `key` on its axis's track, in place of a key on that frame.
-    pub fn set_key(&mut self, axis: u32, key: MocoKey) {
-        let index = self
-            .tracks
-            .iter()
-            .position(|t| t.axis == axis)
-            .unwrap_or_else(|| {
-                self.tracks.push(MocoTrack {
-                    axis,
-                    keys: Vec::new(),
-                });
-                self.tracks.len() - 1
-            });
-        let track = &mut self.tracks[index];
-        track.keys.retain(|k| k.frame != key.frame);
-        let at = track.keys.partition_point(|k| k.frame < key.frame);
-        track.keys.insert(at, key);
-    }
-
-    /// Takes away an axis's key on `frame`. Returns it, if there was one.
-    pub fn remove_key(&mut self, axis: u32, frame: u32) -> Option<MocoKey> {
-        let track = self.tracks.iter_mut().find(|t| t.axis == axis)?;
-        let index = track.keys.iter().position(|k| k.frame == frame)?;
-        let key = track.keys.remove(index);
-        self.tracks.retain(|t| !t.keys.is_empty());
-        Some(key)
-    }
-
     /// Where an axis is on `frame`, one based, or `None` when the shot has
     /// no keys for it, which leaves it where it is (MC4).
     pub fn value(&self, axis: u32, frame: u32) -> Option<f32> {
         value_at(self.keys(axis), frame)
-    }
-
-    /// The last frame any axis has a key on, or 0 without keys.
-    pub fn last_frame(&self) -> u32 {
-        self.tracks
-            .iter()
-            .filter_map(|track| track.keys.last())
-            .map(|key| key.frame)
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// Without the keys of axes the project no longer has (MC2).
-    pub fn retain_axes(&mut self, kept: impl Fn(u32) -> bool) {
-        self.tracks.retain(|track| kept(track.axis));
-    }
-
-    /// Keys in frame order, one a frame and a track an axis at most, from
-    /// frame 1 on, in whole steps, as a file edited by hand may not keep
-    /// them. Every value is kept to the widest range an axis has; the
-    /// project keeps each to its axis's (MC4).
-    pub fn tidy(&mut self) {
-        let mut tidied: Vec<MocoTrack> = Vec::new();
-        for track in std::mem::take(&mut self.tracks) {
-            let index = match tidied.iter().position(|t| t.axis == track.axis) {
-                Some(index) => index,
-                None => {
-                    tidied.push(MocoTrack {
-                        axis: track.axis,
-                        keys: Vec::new(),
-                    });
-                    tidied.len() - 1
-                }
-            };
-            for key in track.keys {
-                if key.frame == 0 || tidied[index].keys.iter().any(|k| k.frame == key.frame) {
-                    continue;
-                }
-                tidied[index].keys.push(MocoKey {
-                    value: AxisKind::Motor.clamp(key.value),
-                    ..key
-                });
-            }
-            tidied[index].keys.sort_by_key(|key| key.frame);
-        }
-        tidied.retain(|track| !track.keys.is_empty());
-        self.tracks = tidied;
     }
 }
 
@@ -474,23 +412,12 @@ impl Project {
         };
         // The keys go first, so an axis is never left with keys it lost
         // only in part.
-        let shots: Vec<ShotId> = self
-            .scenes
-            .iter()
-            .enumerate()
-            .flat_map(|(scene, s)| {
-                s.shots
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, shot)| !shot.moco.keys(id).is_empty())
-                    .map(move |(shot, _)| ShotId { scene, shot })
-            })
-            .collect();
+        let shots = self.shots_with(|shot| !shot.moco.keys(id).is_empty());
         for shot in shots {
             let Some(mut moco) = self.shot(shot).map(|s| s.moco.clone()) else {
                 continue;
             };
-            moco.retain_axes(|axis| axis != id);
+            moco.retain(|axis| axis != id);
             self.set_moco(shot, moco)?;
         }
         self.change_conf(|conf| {
@@ -506,7 +433,7 @@ impl Project {
             return Err(Error::Invalid(t!("project-no-shot")));
         };
         moco.tidy();
-        moco.retain_axes(|axis| self.axis(axis).is_some());
+        moco.retain(|axis| self.axis(axis).is_some());
         for track in &mut moco.tracks {
             if let Some(axis) = self.conf.axes.iter().find(|a| a.id == track.axis) {
                 for key in &mut track.keys {
@@ -518,11 +445,7 @@ impl Project {
             return Ok(());
         }
         let path = self.root.join(self.shot_relative(id)).join(MOCO_CONF);
-        if moco.is_empty() {
-            disk::remove_config(&path)?;
-        } else {
-            disk::save_config(&path, &moco)?;
-        }
+        disk::save_or_remove(&path, &moco, moco.is_empty())?;
         self.scenes[id.scene].shots[id.shot].moco = moco;
         Ok(())
     }
