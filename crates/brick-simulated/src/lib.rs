@@ -385,8 +385,6 @@ mod tests {
         assert_eq!(pixels, [64, 0, 0, 64, 128, 0, 0, 128, 64, 0, 0, 64]);
     }
 
-    /// Drawing the moving layer onto a cached exposure, as live view
-    /// does, produces the same picture as a one-shot render.
     #[test]
     fn shift_moves_the_picture() {
         // A 3 by 2 picture whose red channel numbers its pixels.

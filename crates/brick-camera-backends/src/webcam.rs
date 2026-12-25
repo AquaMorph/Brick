@@ -619,7 +619,6 @@ fn kelvin_choices(range: Range) -> Vec<(String, i32)> {
     choices
 }
 
-/// Up to `count + 1` evenly spaced values across a control's range.
 /// The closest value to `value` the control accepts.
 fn snap(range: Range, value: i32) -> i32 {
     let step = i64::from(range.step.max(1));
