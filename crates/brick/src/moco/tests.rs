@@ -888,6 +888,8 @@ fn the_virtual_rig_is_added_in_the_controllers_dialog() {
     // Tests never look through the computer's own ports.
     d.rig.controllers_mut().scan(true, |_| true);
     d.until("the virtual rig", |d| d.rig.controller(VIRTUAL).is_ok());
+    // It may have connected after the last pass was drawn.
+    d.pass(Vec::new());
     // Its page shows, with its motors by number.
     crate::ui_test::named(&d.ctx, &d.last, &t!("moco-motor-item", number = 8));
     d.press(&t!("moco-virtual-rig-remove"));
