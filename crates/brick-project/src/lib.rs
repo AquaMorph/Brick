@@ -1089,16 +1089,32 @@ impl Project {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(Error::io(&dir, e)),
         };
-        if !earlier.is_empty() {
-            disk::move_all_to_trash(&self.root, &earlier)?;
-        }
         disk::create_dir(&dir)?;
-        disk::write_file(&path, contents)?;
+        // The new script is whole on the disk before the earlier one goes,
+        // so a failure never leaves the project without either.
+        let staged = disk::unused_name(&dir, ".incoming");
+        disk::write_file(&staged, contents)?;
+        let (same, others): (Vec<_>, Vec<_>) =
+            (earlier.into_iter()).partition(|e| disk::same_entry(&self.root.join(e), &path));
+        let placed = disk::move_all_to_trash(&self.root, &same).and_then(|trashed| {
+            disk::rename(&staged, &path).inspect_err(|_| {
+                for (kept, was) in trashed.iter().zip(&same) {
+                    let _ = disk::restore_from_trash(kept, &self.root.join(was));
+                }
+            })
+        });
+        if let Err(e) = placed {
+            let _ = disk::remove_partial(&staged);
+            return Err(e);
+        }
         let previous = self.script.replace(name);
         if let Err(e) = self.save_project_conf() {
             self.script = previous;
             return Err(e);
         }
+        // The import is done. Whatever cannot be moved away now goes with
+        // the next one.
+        let _ = disk::move_all_to_trash(&self.root, &others);
         Ok(())
     }
 
