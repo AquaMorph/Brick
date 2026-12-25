@@ -221,7 +221,15 @@ impl DirectTab {
         painter.rect_filled(thumb_rect, 0.0, theme::background());
         match project.take_thumbnail(id) {
             Some(path) => {
-                let image = egui::Image::new(file_uri(&path)).show_loading_spinner(true);
+                let uri = file_uri(&path);
+                // A take removed and made again, or a first frame undone
+                // and captured again, is a new image at the same path.
+                let written = (std::fs::metadata(&path).ok())
+                    .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+                if self.thumbnails.insert(uri.clone(), written) != Some(written) {
+                    ui.ctx().forget_image(&uri);
+                }
+                let image = egui::Image::new(uri).show_loading_spinner(true);
                 let size = image
                     .load_and_calc_size(ui, thumb_rect.size())
                     .unwrap_or(thumb_rect.size());
