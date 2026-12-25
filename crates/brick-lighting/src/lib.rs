@@ -1,4 +1,4 @@
-//! The lights on the set, set to how the Lighting tab keys them (LT1-LT12):
+//! The lights on the set, set to how the Lighting tab keys them:
 //! DMX fixtures through the project's DMX devices (LT18) and lights in Home
 //! Assistant, each from a thread of its own.
 

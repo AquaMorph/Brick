@@ -164,7 +164,7 @@ impl DirectTab {
             return;
         }
         let picker = rfd::AsyncFileDialog::new()
-            .set_title(t!("script-import-pick"))
+            .set_title(t!("script-import-title"))
             .add_filter(t!("script-filter"), script::EXTENSIONS);
         self.picking = Some(file_dialog::pick_file(ctx, picker));
     }

@@ -178,6 +178,28 @@ error-save-orientation = Could not save the camera orientation: { $error }
 error-add-audio = Could not add { $file }: { $error }
 error-add-reference = Could not use { $file } as the reference video: { $error }
 error-save-audio = Could not save the shot's audio: { $error }
+error-replace-frame = Could not replace the frame. Brick added the new frame beside it: { $error }
+error-save-dmx-devices = Could not save the DMX devices: { $error }
+error-dmx-no-device = Choose a DMX device for { $light } and any other DMX light without one. Use Edit Light on the Lighting tab.
+error-dmx-device = { $device }: { $error }
+error-dmx-socket = Could not open a network socket for DMX: { $error }
+error-dmx-send = Could not send DMX: { $error }
+error-dmx-universe = Could not send DMX universe { $universe }: Art-Net's last is { $last }.
+error-dmx-address = Could not find the DMX address { $address }.
+error-dmx-no-port = Choose a serial port for the USB interface in DMX Devices on the Lighting tab.
+error-dmx-unplugged = The DMX USB interface with serial number { $serial } is not connected.
+error-dmx-open-port = Could not open the DMX interface on { $port }: { $error }
+error-dmx-write-port = Could not send DMX to the interface on { $port }: { $error }
+error-ha-not-set-up = Set up a server in Settings > Lighting to control { $light } and other Home Assistant lights.
+error-ha-settings = Home Assistant lights are not set: { $error }
+error-ha-no-server = No Home Assistant server is set up.
+error-ha-https = This processor doesn't support HTTPS connections to Home Assistant. Use the server's local HTTP address, such as http://homeassistant.local:8123.
+error-ha-address = Invalid Home Assistant server address: { $address }
+error-ha-unreachable = Could not reach Home Assistant at { $address }: { $error }
+error-ha-token = Home Assistant refused the access token. Check it in Settings.
+error-ha-light = Home Assistant could not set { $entity } (status { $status }).
+error-ha-status = Home Assistant returned status { $status }.
+error-ha-answer = Could not read the Home Assistant response: { $error }
 
 ## Project picker (P2)
 
@@ -244,6 +266,18 @@ project-settings-empty-trash-warning = This cannot be undone.
 project-settings-delete = Delete Permanently
 project-settings-clear-cache = Clear Cache
 project-settings-save = Save
+size-bytes = { $size } B
+size-kb = { $size } KB
+size-mb = { $size } MB
+size-gb = { $size } GB
+dialog-project-folder = Saved as { $path }
+dialog-error-no-name = Enter a name for the project.
+dialog-error-no-location = Choose a location for the project.
+dialog-error-relative-location = The location must be a full path.
+dialog-error-exists = { $path } already exists.
+
+## Settings dialog (F21)
+
 app-settings-title = Settings
 app-settings-projects = Projects
 app-settings-project-location-detail = Choose where to save new projects. Leave blank to use the default folder.
@@ -350,17 +384,8 @@ app-settings-ha-answered = { $count ->
    *[other] Connected. Found { $count } lights.
 }
 app-settings-ha-explanation = Enter the Home Assistant URL, including http:// or https:// (for example, http://homeassistant.local:8123). For HTTPS, this computer must trust the server certificate. Create a long-lived access token at the bottom of your Home Assistant profile and paste it here. Brick saves the token on this computer only.
-size-bytes = { $size } B
-size-kb = { $size } KB
-size-mb = { $size } MB
-size-gb = { $size } GB
-dialog-project-folder = Saved as { $path }
-dialog-error-no-name = Enter a name for the project.
-dialog-error-no-location = Choose a location for the project.
-dialog-error-relative-location = The location must be a full path.
-dialog-error-exists = { $path } already exists.
 
-## File and Help menus (F1-F16)
+## File and Help menus
 
 menu-file = File
 menu-new-project = New Project…
@@ -439,27 +464,6 @@ keymap-error-full = { $count ->
     [one] A command can have only one shortcut.
    *[other] A command can have at most { $count } shortcuts.
 }
-
-## The title card of About Brick and the project picker (F16, P2)
-
-title-card-byline = An opinionated stop motion program
-title-card-buddy = Make Buddy hop
-
-## About Brick (F16)
-
-about-version = Version
-about-license = License
-about-source = Source code
-about-third-party = Third-party components ({ $count })
-about-edsdk = Canon DSLR support uses the Canon EDSDK. This software is based in part on the work of the Independent JPEG Group.
-error-open-in-browser = Could not open { $url } in the browser: { $error }
-
-## Report a Bug and Open Log Folder (F14, F15)
-
-error-no-log-dir = This system has no log directory.
-error-open-log-folder = Could not open the log folder { $path }: { $error }
-error-crashed-last-time = Brick closed unexpectedly. To report the crash, choose Help > Open Log Folder and attach { $file } to your report.
-
 shortcut-capture = Capture frame
 shortcut-capture-frames = Capture { $count } frames
 shortcut-capture-custom = Capture a number of frames
@@ -501,6 +505,26 @@ shortcut-play-moco = Play / stop the timeline
 shortcut-moco-add-key = Add a key for the selected axis at the playhead
 shortcut-moco-deselect = Cancel a drag, or deselect the key
 
+## The title card of About Brick and the project picker (F16, P2)
+
+title-card-byline = An opinionated stop motion program
+title-card-buddy = Make Buddy hop
+
+## About Brick (F16)
+
+about-version = Version
+about-license = License
+about-source = Source code
+about-third-party = Third-party components ({ $count })
+about-edsdk = Canon DSLR support uses the Canon EDSDK. This software is based in part on the work of the Independent JPEG Group.
+error-open-in-browser = Could not open { $url } in the browser: { $error }
+
+## Report a Bug and Open Log Folder (F14, F15)
+
+error-no-log-dir = This system has no log directory.
+error-open-log-folder = Could not open the log folder { $path }: { $error }
+error-crashed-last-time = Brick closed unexpectedly. To report the crash, choose Help > Open Log Folder and attach { $file } to your report.
+
 ## Counts and names shared by several tabs
 
 take-name = Take { $number }
@@ -523,7 +547,7 @@ count-frames = { $count ->
 # A take's running time under a minute; longer takes are shown as 1:23.4.
 duration-seconds = { $seconds } s
 
-## Direct tab (DT1-DT8)
+## Direct tab (W3)
 
 default-scene-name = Scene { $number }
 default-shot-name = Shot { $number }
@@ -610,10 +634,9 @@ film-length-unknown-hint = The film length excludes unfinished scenes with no sc
 film-scene = Scene { $number } · { $name }
 film-scene-recorded = Recorded: { $length }
 
-script-import-pick = Import Script
+script-import-title = Import Script
 script-filter = Film scripts
 script-reading = Reading script…
-script-import-title = Import Script
 script-found = { $count ->
     [one] The script has { $count } scene.
    *[other] The script has { $count } scenes.
@@ -642,7 +665,7 @@ script-too-large = the file is larger than a script can be
 script-no-scenes = No scene headings found. Check for headings like INT. or EXT.
 error-save-changes = Could not save changes: { $error }
 
-## Export tab (EX1-EX10)
+## Export tab (W6)
 
 export-film = Whole film
 export-no-chosen = NO CHOSEN TAKE
@@ -788,7 +811,7 @@ setting-vibrance-in-sentence = vibrance
 setting-sharpness-in-sentence = sharpness
 setting-frame-averaging-in-sentence = frames averaged
 
-## Cinematography tab (CT1-CT11)
+## Cinematography tab (W4)
 
 cine-compare = Compare
 cine-compare-hint = Compare the selected test shot with live view or another test.
@@ -1002,7 +1025,7 @@ canon-no-lens = No lens is attached to the camera.
 canon-lens-manual-focus = Set the lens switch to AF so Brick can control focus.
 canon-sdk-error = Canon SDK error { $code }.
 
-## Animation tab (AT1-AT18)
+## Animation tab (W5)
 
 anim-no-take = Activate a take on the Direct tab to animate it.
 anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
@@ -1152,7 +1175,7 @@ error-audio-history-out-of-date = the shot's audio changed outside the undo hist
 error-drop-not-audio = { $file } isn't an audio or video file.
 error-drop-videos = Drop one video at a time. Each shot can have one reference video.
 
-## Audio tab (AU1-AU17)
+## Audio tab (W8)
 
 audio-no-take = Activate a take on the Direct tab to add audio to the shot.
 audio-empty = This shot has no sound yet.
@@ -1263,7 +1286,7 @@ audio-unreadable = The file cannot be read: { $error }
 audio-output-none = No audio output available.
 audio-output-unavailable = The shot's audio cannot be played: { $error }
 
-## Lighting tab (LT1-LT12)
+## Lighting tab (W9)
 
 lighting-no-take = Activate a take on the Direct tab to light the shot.
 lighting-empty = There are no lights on the set yet.
@@ -1315,7 +1338,7 @@ lighting-presets-show-hint = Show stops, whites, and gels for this key
 lighting-remove-light = Remove Light
 lighting-remove-light-hint = Remove this light and its keys from all shots
 lighting-remove-title = Remove { $name }?
-lighting-remove-detail = This also removes its keys from every shot. You can't undo this.
+remove-keys-detail = This also removes its keys from every shot. You can't undo this.
 lighting-dmx-summary = DMX on { $device }: universe { $universe }, addresses { $first }–{ $last }
 lighting-dmx-short = U{ $universe } · { $first }–{ $last }
 lighting-ha-summary = Home Assistant { $entity }
@@ -1527,7 +1550,7 @@ error-remove-light = Could not remove the light: { $error }
 error-save-lighting = Could not save the shot's lighting: { $error }
 error-lighting-history-out-of-date = the shot's lighting changed outside the undo history.
 
-## MOCO tab (MC1-MC8)
+## MOCO tab (W11)
 moco-no-take = Activate a take on the Direct tab to key camera moves.
 moco-empty = There is nothing on the rig yet.
 moco-empty-detail = Add an axis to move it from frame to frame, such as the camera's focus.
@@ -1542,7 +1565,6 @@ moco-motor-no-controller = No controller is connected. Plug one in, and find it 
 moco-motor-unnamed = Name this controller in Controllers first, as its motors are known by its name
 moco-motor-item = Motor { $number }
 moco-motor-item-named = Motor { $number } · { $name }
-moco-motor-name = Motor { $number }
 moco-motor-not-ready = The controller has no driver on this motor
 # In these, $at is the position with its sign, and $steps how many steps that
 # is.
@@ -1725,7 +1747,6 @@ moco-remove-axis-hint = Remove this axis and its keys from all shots
 moco-axis-settings = Axis settings
 moco-axis-settings-hint = Show or hide the axis's name, settle time, and motor
 moco-remove-axis-title = Remove “{ $name }”?
-moco-remove-axis-detail = This also removes its keys from every shot. You can't undo this.
 moco-no-camera = No camera connected. You can set keys now and connect a camera with digital focus control later.
 moco-focus-relative = This camera can move focus nearer or farther but doesn't report the lens position. It can't follow focus keys.
 moco-focus-unsupported = This camera lacks the digital focus control needed to follow focus keys.
@@ -1764,28 +1785,17 @@ moco-error-controller-missing = No controller named { $name } is connected.
 moco-error-controller-twice = More than one controller is named { $name }, so neither can be driven. Rename one in Controllers.
 moco-error-stopped = The MOCO rig was stopped before it got there.
 moco-error-refused = The MOCO controller refused: { $message } ({ $code })
-error-replace-frame = Could not replace the frame. Brick added the new frame beside it: { $error }
-error-save-dmx-devices = Could not save the DMX devices: { $error }
-error-dmx-no-device = Choose a DMX device for { $light } and any other DMX light without one. Use Edit Light on the Lighting tab.
-error-dmx-device = { $device }: { $error }
-error-dmx-socket = Could not open a network socket for DMX: { $error }
-error-dmx-send = Could not send DMX: { $error }
-error-dmx-universe = Could not send DMX universe { $universe }: Art-Net's last is { $last }.
-error-dmx-address = Could not find the DMX address { $address }.
-error-dmx-no-port = Choose a serial port for the USB interface in DMX Devices on the Lighting tab.
-error-dmx-unplugged = The DMX USB interface with serial number { $serial } is not connected.
-error-dmx-open-port = Could not open the DMX interface on { $port }: { $error }
-error-dmx-write-port = Could not send DMX to the interface on { $port }: { $error }
-error-ha-not-set-up = Set up a server in Settings > Lighting to control { $light } and other Home Assistant lights.
-error-ha-settings = Home Assistant lights are not set: { $error }
-error-ha-no-server = No Home Assistant server is set up.
-error-ha-https = This processor doesn't support HTTPS connections to Home Assistant. Use the server's local HTTP address, such as http://homeassistant.local:8123.
-error-ha-address = Invalid Home Assistant server address: { $address }
-error-ha-unreachable = Could not reach Home Assistant at { $address }: { $error }
-error-ha-token = Home Assistant refused the access token. Check it in Settings.
-error-ha-light = Home Assistant could not set { $entity } (status { $status }).
-error-ha-status = Home Assistant returned status { $status }.
-error-ha-answer = Could not read the Home Assistant response: { $error }
+moco-set-home = Set Home
+moco-go-home = Go Home
+moco-set-home-hint = Set Home for all project motors. The firmware saves Home automatically on supported boards.
+moco-go-home-hint = Move every project motor to Home together
+moco-go-home-disabled = Set Home first, inside every motor's limits
+moco-points-volatile = Some controllers only remember positions until reset. Check firmware and storage.
+moco-set-rig-zero = Set Rig Zero
+moco-go-zero = Go to Zero
+moco-set-rig-zero-hint = Set all project motors to 0 steps without moving. The firmware saves Zero automatically on supported boards. Keyframes stay unchanged.
+moco-go-zero-hint = Move every project motor to 0 steps together
+moco-go-zero-disabled = 0 is outside a motor's limits
 
 ## Reference video (AU4, AU10, AU11)
 
@@ -1967,7 +1977,7 @@ drawing-tag-correct-live = DRAG TO THE POINT'S CURRENT POSITION
 drawing-tag-locating = FINDING THE POINT…
 error-save-drawings = Could not save the drawings: { $error }
 
-## Project errors (P1-P16)
+## Project errors
 
 project-invalid-config = { $path } is not a valid config file: { $error }
 project-unsupported-fps = Unsupported frame rate of { $fps } fps. Choose from { $supported }
@@ -2014,17 +2024,6 @@ project-motor-exists = Another axis is already that motor of that controller.
 project-no-axis = No such axis on the rig.
 project-no-axis-ids = No axis IDs left. You can't add more axes.
 project-scene-not-complete = Choose a take for every shot before marking the scene as done.
-moco-set-home = Set Home
-moco-go-home = Go Home
-moco-set-home-hint = Set Home for all project motors. The firmware saves Home automatically on supported boards.
-moco-go-home-hint = Move every project motor to Home together
-moco-go-home-disabled = Set Home first, inside every motor's limits
-moco-points-volatile = Some controllers only remember positions until reset. Check firmware and storage.
-moco-set-rig-zero = Set Rig Zero
-moco-go-zero = Go to Zero
-moco-set-rig-zero-hint = Set all project motors to 0 steps without moving. The firmware saves Zero automatically on supported boards. Keyframes stay unchanged.
-moco-go-zero-hint = Move every project motor to 0 steps together
-moco-go-zero-disabled = 0 is outside a motor's limits
 
 ## Settings • Controllers
 app-settings-controllers = Control Pads

@@ -1,5 +1,5 @@
 //! The Direct tab: break the film into scenes, shots, and takes and choose
-//! the active take (W3, DT1-DT15).
+//! the active take (W3).
 
 mod details;
 mod import;
