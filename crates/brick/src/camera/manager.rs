@@ -561,6 +561,12 @@ impl Cameras {
                     )),
                 }
             }
+            Event::LiveViewFailed(e) => {
+                events.push(CameraEvent::Error(t!(
+                    "camera-live-view-failed",
+                    error = e.to_string()
+                )));
+            }
             Event::DepthOfField(result) => {
                 if let Err(e) = result {
                     events.push(CameraEvent::Error(t!(

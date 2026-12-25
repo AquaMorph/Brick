@@ -944,6 +944,7 @@ camera-focus-unsupported = Brick can't control focus on this camera.
 camera-focus-failed = Could not adjust focus: { $error }
 camera-depth-of-field-unsupported = This camera cannot preview the depth of field.
 camera-depth-of-field-failed = Could not preview the depth of field: { $error }
+camera-live-view-failed = Could not start live view: { $error }
 camera-live-view-off = Live view is off.
 camera-no-live-view-frame = No live view frame
 camera-unreadable-live-view = Unreadable live view frame: { $error }

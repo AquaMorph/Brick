@@ -54,6 +54,8 @@ pub enum Event {
         /// Whether live view can preview the depth of field (CT17).
         depth_of_field: bool,
     },
+    /// Live view could not be started.
+    LiveViewFailed(Error),
     /// The lens's focus was moved, or could not be.
     Focused(Result<()>),
     /// The depth of field preview was turned on or off, or could not be
@@ -271,6 +273,10 @@ fn run(
                 match result {
                     Err(Error::Disconnected(e)) => Some(Error::Disconnected(e)),
                     // Without live view the camera can still capture.
+                    Err(e) if on => {
+                        send(Event::LiveViewFailed(e));
+                        None
+                    }
                     _ => None,
                 }
             }
@@ -542,6 +548,48 @@ mod tests {
         fn capture(&mut self) -> Result<Capture> {
             Err(Error::Failed("no capture".into()))
         }
+    }
+
+    /// A camera whose live view does not start.
+    struct NoLiveView;
+
+    impl Camera for NoLiveView {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Err(Error::Failed("busy".into()))
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            Err(Error::Failed("no live view".into()))
+        }
+
+        fn capture(&mut self) -> Result<Capture> {
+            Err(Error::Failed("no capture".into()))
+        }
+    }
+
+    #[test]
+    fn live_view_that_does_not_start_is_reported() {
+        let open = || Ok(Box::new(NoLiveView) as Box<dyn Camera>);
+        let worker = Worker::spawn(Box::new(open), Arc::new(|| {}));
+        assert!(matches!(next(&worker), Event::Opened { .. }));
+        // Only when it is turned on: turning it off is of no concern.
+        worker.send(Command::LiveView(false));
+        worker.send(Command::LiveView(true));
+        worker.send(Command::Set(1, Setting::Iso, "100".into()));
+        assert!(matches!(next(&worker), Event::LiveViewFailed(_)));
+        assert!(matches!(next(&worker), Event::Set { .. }));
     }
 
     /// C21: the filter is put back as it was, even one not offered.
