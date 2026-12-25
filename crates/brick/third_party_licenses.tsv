@@ -84,12 +84,12 @@ document-features	0.2.12	MIT OR Apache-2.0
 downcast-rs	1.2.1	MIT/Apache-2.0
 dpi	0.1.2	Apache-2.0 AND MIT
 ecolor	0.38.1	MIT OR Apache-2.0
-eframe	0.38.0	MIT OR Apache-2.0
+eframe	0.38.1	MIT OR Apache-2.0
 egui	0.38.1	MIT OR Apache-2.0
-egui-wgpu	0.38.0	MIT OR Apache-2.0
-egui-winit	0.38.0	MIT OR Apache-2.0
+egui-wgpu	0.38.1	MIT OR Apache-2.0
+egui-winit	0.38.1	MIT OR Apache-2.0
 egui_extras	0.38.1	MIT OR Apache-2.0
-egui_glow	0.38.0	MIT OR Apache-2.0
+egui_glow	0.38.1	MIT OR Apache-2.0
 either	1.19.0	MIT OR Apache-2.0
 emath	0.38.1	MIT OR Apache-2.0
 endi	1.1.1	MIT
