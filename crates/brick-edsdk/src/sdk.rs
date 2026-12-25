@@ -536,8 +536,16 @@ impl Open {
         while received.len() < files {
             get_event();
             let transfers = std::mem::take(&mut self.events().transfers);
-            for item in transfers {
-                received.push(download(&item)?);
+            let mut transfers = transfers.into_iter();
+            while let Some(item) = transfers.next() {
+                match download(&item) {
+                    Ok(file) => received.push(file),
+                    Err(e) => {
+                        // The camera waits for an answer about each file.
+                        transfers.for_each(|item| cancel_transfer(&item));
+                        return Err(e);
+                    }
+                }
             }
             self.check_connected()?;
             if received.len() < files {
@@ -553,12 +561,7 @@ impl Open {
     /// Tells the camera that files it is waiting to send are not wanted.
     fn cancel_transfers(&self) {
         let transfers = std::mem::take(&mut self.events().transfers);
-        for item in transfers {
-            // SAFETY: The item reference is alive.
-            unsafe {
-                sys::EdsDownloadCancel(item.0);
-            }
-        }
+        transfers.iter().for_each(cancel_transfer);
     }
 
     /// Deals with events that arrived while no call was waiting for them.
@@ -627,10 +630,10 @@ fn download(item: &Ref) -> Result<File> {
         format: 0,
         date_time: 0,
     };
-    // SAFETY: The item reference is alive and `info` has the layout of
-    // `EdsDirectoryItemInfo`.
-    check(unsafe { sys::EdsGetDirectoryItemInfo(item.0, &mut info) })?;
     let result = (|| {
+        // SAFETY: The item reference is alive and `info` has the layout of
+        // `EdsDirectoryItemInfo`.
+        check(unsafe { sys::EdsGetDirectoryItemInfo(item.0, &mut info) })?;
         // SAFETY: Makes a stream with room for the whole file.
         let stream = create(|out| unsafe { sys::EdsCreateMemoryStream(info.size, out) })?;
         // SAFETY: The item and stream are alive, and the stream has room
@@ -650,12 +653,17 @@ fn download(item: &Ref) -> Result<File> {
             data,
         }),
         Err(e) => {
-            // SAFETY: The item reference is alive.
-            unsafe {
-                sys::EdsDownloadCancel(item.0);
-            }
+            cancel_transfer(item);
             Err(e)
         }
+    }
+}
+
+/// Tells the camera that a file it is waiting to send is not wanted.
+fn cancel_transfer(item: &Ref) {
+    // SAFETY: The item reference is alive.
+    unsafe {
+        sys::EdsDownloadCancel(item.0);
     }
 }
 

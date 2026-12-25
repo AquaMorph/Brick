@@ -139,7 +139,7 @@ impl Webcam {
                 io::Error::new(io::ErrorKind::Unsupported, t!("camera-webcam-no-format"))
             })?;
         let mut sizes = device.frame_sizes(fourcc)?;
-        sizes.sort_by_key(|(w, h)| std::cmp::Reverse(u64::from(*w) * u64::from(*h)));
+        sizes.sort_by_key(|&(w, h)| std::cmp::Reverse((u64::from(w) * u64::from(h), w)));
         sizes.dedup();
         let (width, height) = sizes.first().copied().unwrap_or((1280, 720));
         let format = device.set_format(fourcc, width, height)?;
