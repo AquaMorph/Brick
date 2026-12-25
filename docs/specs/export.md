@@ -16,7 +16,7 @@
 
 - **EX8** — The destination must be a full path without `..` in it, outside the project directory, and must be empty (hidden files aside) or not exist yet, so an export never mixes with an earlier one or overwrites other files.
 
-- **EX9** — Exporting runs in the background with a progress bar and can be canceled. A canceled or failed export removes the files it wrote and the folders it made, leaving the destination as it was.
+- **EX9** — Exporting runs in the background with a progress bar and can be canceled. Until it ends, the other tabs can be looked at but nothing in them changed. A canceled or failed export removes the files it wrote and the folders it made, leaving the destination as it was.
 
 - **EX10** — Frames written as JPEG or PNG are made from their final image (P14): a JPEG as it is, and a RAW file developed the way the camera would, with the settings it was taken with, by Canon's EDSDK for RAW Develop when Brick is built with it (B2). Each RAW file is developed by a separate short lived copy of the program, so a file that crashes Canon's RAW engine never stops Brick or the export. Otherwise a RAW file is written from the full size JPEG it holds, which the program reads itself without decoding RAW data, so no other RAW decoder is needed (R6); it is more compressed than the camera's own JPEGs. A RAW file that can be neither developed nor read is written from its high resolution preview. They are turned upright according to the camera's orientation tag, then turned as their previews were for a camera mounted upside down or mirrored (C19), and scaled down to the chosen height keeping their aspect ratio. They are never scaled up.
 

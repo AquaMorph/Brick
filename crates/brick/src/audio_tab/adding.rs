@@ -127,9 +127,12 @@ impl Drops {
     }
 }
 
-/// The files dropped on the window this frame.
-pub(super) fn dropped_files(ctx: &egui::Context) -> Vec<PathBuf> {
-    ctx.input(|i| {
+/// The files dropped on the window this frame, unless the tab is disabled.
+pub(super) fn dropped_files(ui: &egui::Ui) -> Vec<PathBuf> {
+    if !ui.is_enabled() {
+        return Vec::new();
+    }
+    ui.input(|i| {
         i.raw
             .dropped_files
             .iter()
@@ -147,11 +150,11 @@ pub(super) fn file_name(path: &Path) -> String {
 
 /// While files are dragged over the window, says over the tab what
 /// dropping them does (AU2).
-pub(super) fn drop_overlay(ctx: &egui::Context, tab: Rect, playhead: usize) {
-    if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+pub(super) fn drop_overlay(ui: &egui::Ui, tab: Rect, playhead: usize) {
+    if !ui.is_enabled() || ui.input(|i| i.raw.hovered_files.is_empty()) {
         return;
     }
-    let painter = ctx.layer_painter(egui::LayerId::new(
+    let painter = ui.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::unique("audio_drop"),
     ));
