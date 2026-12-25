@@ -36,7 +36,6 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
     E_ACCESSDENIED, ERROR_DEVICE_NOT_CONNECTED, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA,
-    RPC_E_CHANGED_MODE,
 };
 use windows::Win32::Media::DirectShow::{
     CameraControl_Exposure, CameraControl_Flags_Auto, CameraControl_Flags_Manual,
@@ -101,7 +100,7 @@ impl Apartment {
         // keeps it; Media Foundation's objects work from either.
         let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         Self {
-            joined: result.is_ok() && result != RPC_E_CHANGED_MODE,
+            joined: result.is_ok(),
         }
     }
 }
@@ -265,8 +264,6 @@ pub struct Range {
     pub step: i32,
     /// The value the device starts with.
     pub default: i32,
-    /// Whether the device can set the control itself.
-    pub automatic: bool,
     /// Whether the control can be set by hand.
     pub manual: bool,
 }
@@ -522,7 +519,7 @@ impl Device {
     /// The values `control` accepts.
     pub fn range(&self, control: Control) -> io::Result<Range> {
         let (mut minimum, mut maximum, mut step, mut default, mut flags) = (0, 0, 0, 0, 0);
-        let (auto, manual) = self.flags(control);
+        let (_, manual) = self.flags(control);
         // SAFETY: every out pointer points at a valid local.
         unsafe {
             match self.property(control)? {
@@ -550,7 +547,6 @@ impl Device {
             maximum,
             step,
             default,
-            automatic: flags & auto != 0,
             manual: flags & manual != 0,
         })
     }

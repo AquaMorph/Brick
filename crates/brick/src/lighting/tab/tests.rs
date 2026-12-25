@@ -110,11 +110,10 @@ fn key_changes_are_undone_and_redone_in_turn() {
 
     // A key put on frame 3, then made brighter: two changes.
     let mut errors = Vec::new();
-    for (from, intensity) in [(None, 40.0), (Some(3), 80.0)] {
+    for intensity in [40.0, 80.0] {
         let saved = project.shot(shot).unwrap().lighting().clone();
         let change = Change::Key {
             light,
-            from,
             key: key(3, intensity),
         };
         tab.apply(&mut project, shot, &saved, vec![change], &mut errors);
@@ -152,18 +151,6 @@ fn key_changes_are_undone_and_redone_in_turn() {
     frame(&mut tab, &mut project, &[Command::LightingRedo]);
     assert_eq!(on_three(&project), None);
     assert!(tab.history.undo.is_empty() && tab.history.redo.is_empty());
-}
-
-#[test]
-fn a_key_is_never_moved_onto_another() {
-    let mut lighting = ShotLighting::default();
-    lighting.set_key(1, key(1, 10.0));
-    lighting.set_key(1, key(5, 50.0));
-    assert!(!put_key(&mut lighting, 1, Some(1), key(5, 20.0)));
-    assert_eq!(lighting.key(1, 5).unwrap().look.intensity, 50.0);
-    assert!(put_key(&mut lighting, 1, Some(1), key(3, 20.0)));
-    let frames: Vec<u32> = lighting.keys(1).iter().map(|k| k.frame).collect();
-    assert_eq!(frames, [3, 5]);
 }
 
 #[test]
@@ -260,10 +247,9 @@ fn new_keys_look_as_the_light_does_there() {
         timeline: at(5),
         ..LightingTab::default()
     };
-    let Change::Key { key, from, .. } = tab.new_key(&light(1), &lighting) else {
+    let Change::Key { key, .. } = tab.new_key(&light(1), &lighting) else {
         panic!("a key");
     };
-    assert_eq!(from, None);
     assert_eq!(key.frame, 6);
     assert!((key.look.intensity - 50.0).abs() < 1e-3);
     // Without keys, the light's own look.
@@ -492,18 +478,6 @@ fn the_follow_button_turns_following_on_and_off() {
     }
     assert!(remembered.follow);
     assert!(tab.followed().is_some());
-}
-
-#[test]
-fn the_lights_follow_only_while_asked() {
-    let mut tab = LightingTab {
-        timeline: at(9),
-        shown: Some(ShotLighting::default()),
-        ..LightingTab::default()
-    };
-    assert_eq!(tab.followed().map(|(frame, _)| frame), Some(10));
-    tab.follow = false;
-    assert!(tab.followed().is_none());
 }
 
 #[test]

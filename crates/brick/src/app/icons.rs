@@ -169,18 +169,6 @@ fn svg(out: &mut String, shape: &Shape, origin: Pos2) -> Result<(), String> {
                 stroke(c.stroke.width, c.stroke.color)
             );
         }
-        Shape::Ellipse(e) => {
-            let _ = write!(
-                out,
-                "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" {} {}/>",
-                x(e.center.x),
-                y(e.center.y),
-                n(e.radius.x),
-                n(e.radius.y),
-                fill(e.fill),
-                stroke(e.stroke.width, e.stroke.color)
-            );
-        }
         Shape::LineSegment {
             points: [a, b],
             stroke: s,
@@ -237,48 +225,7 @@ fn svg(out: &mut String, shape: &Shape, origin: Pos2) -> Result<(), String> {
                 return Err("a filled rectangle with an edge not on its middle".into());
             }
         }
-        Shape::QuadraticBezier(q) => {
-            let [a, b, c] = q.points;
-            let _ = write!(
-                out,
-                "<path d=\"M{},{} Q{},{} {},{}{}\" {} {}/>",
-                x(a.x),
-                y(a.y),
-                x(b.x),
-                y(b.y),
-                x(c.x),
-                y(c.y),
-                if q.closed { " Z" } else { "" },
-                fill(q.fill),
-                stroke(q.stroke.width, solid(&q.stroke.color)?)
-            );
-        }
-        Shape::CubicBezier(c) => {
-            let [a, b, d, e] = c.points;
-            let _ = write!(
-                out,
-                "<path d=\"M{},{} C{},{} {},{} {},{}{}\" {} {}/>",
-                x(a.x),
-                y(a.y),
-                x(b.x),
-                y(b.y),
-                x(d.x),
-                y(d.y),
-                x(e.x),
-                y(e.y),
-                if c.closed { " Z" } else { "" },
-                fill(c.fill),
-                stroke(c.stroke.width, solid(&c.stroke.color)?)
-            );
-        }
         other => return Err(format!("a shape SVG cannot hold: {other:?}")),
     }
     Ok(())
-}
-
-fn solid(color: &epaint::ColorMode) -> Result<Color32, String> {
-    match color {
-        epaint::ColorMode::Solid(color) => Ok(*color),
-        epaint::ColorMode::UV(_) => Err("a curve colored along its length".into()),
-    }
 }

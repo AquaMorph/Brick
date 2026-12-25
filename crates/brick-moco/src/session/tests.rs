@@ -284,7 +284,6 @@ fn settings_change_in_turn_and_are_read_again() {
     assert_eq!(controller.setup_state(id), Some(SetupState::Done));
     let snapshot = controller.snapshot();
     assert_eq!(controller.name().as_deref(), Some("slider"));
-    assert_eq!(snapshot.axes[&2].speed, 6000);
     assert_eq!(snapshot.axes[&2].unit.as_deref(), Some("mm"));
     // One refused stops the rest, and says why.
     let id = controller.setup(vec![

@@ -121,10 +121,6 @@ pub struct Info {
     pub board: String,
     /// How many axes it has, numbered from 1.
     pub axes: u8,
-    /// The fastest an axis can step, in steps a second.
-    pub rate: u32,
-    /// Its name, to tell two apart (MF11).
-    pub name: Option<String>,
 }
 
 impl Info {
@@ -138,10 +134,6 @@ impl Info {
             firmware: field(words, "fw").unwrap_or_default().to_owned(),
             board: field(words, "board").unwrap_or_default().to_owned(),
             axes: field(words, "axes")?.parse().ok()?,
-            rate: field(words, "rate")
-                .and_then(|r| r.parse().ok())
-                .unwrap_or(0),
-            name: text(words, "name"),
         })
     }
 }
@@ -152,8 +144,6 @@ pub struct AxisConfig {
     pub axis: u8,
     /// Whether its driver started, so it can move.
     pub ready: bool,
-    /// Its top speed, in steps a second.
-    pub speed: u32,
     /// Its soft limits, in steps.
     pub min: i64,
     pub max: i64,
@@ -173,9 +163,6 @@ impl AxisConfig {
         Some(AxisConfig {
             axis: field(words, "axis")?.parse().ok()?,
             ready: field(words, "ready") == Some("1"),
-            speed: number("speed")
-                .and_then(|s| u32::try_from(s).ok())
-                .unwrap_or(0),
             min: number("min").unwrap_or(*POSITIONS.start()),
             max: number("max").unwrap_or(*POSITIONS.end()),
             scale: field(words, "scale")
@@ -375,7 +362,6 @@ mod tests {
         assert_eq!(info.firmware, "2026.11.0");
         assert_eq!(info.board, "teensy40");
         assert_eq!(info.axes, 8);
-        assert_eq!(info.name, None);
         assert_eq!(Info::parse(&words("something proto=1 axes=8")), None);
     }
 
@@ -388,7 +374,6 @@ mod tests {
         .unwrap();
         assert_eq!(config.axis, 1);
         assert!(config.ready);
-        assert_eq!(config.speed, 4000);
         assert!(!config.limited());
         assert!((config.scale - 17.7778).abs() < 1e-9);
         assert_eq!(config.unit.as_deref(), Some("deg"));
