@@ -2,6 +2,7 @@
 //! and opening, creating, copying, and closing projects (F1-F10).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -727,6 +728,7 @@ impl eframe::App for BrickApp {
 
     fn on_exit(&mut self) {
         self.export.cancel_and_wait(&mut self.errors);
+        self.cancel_copy();
         self.finish_capture();
         // A rig still moving is told to stop before the program ends (MC9).
         self.rig.controllers_mut().close(RIG_CLOSE);

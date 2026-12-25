@@ -426,3 +426,24 @@ fn a_new_project_takes_the_open_ones_place() {
     let before = Project::open(&old).unwrap();
     assert_eq!(before.take(t.take).unwrap().frames(), [1]);
 }
+
+/// F7: quitting while Save Project As copies leaves no part of the copy.
+#[test]
+fn quitting_stops_a_copy_and_removes_it() {
+    let mut t = TestApp::new();
+    let raw = t.project().root().join("large.raw");
+    for n in 0..200 {
+        fs::write(raw.with_extension(format!("raw{n}")), [0; 4096]).unwrap();
+    }
+    let ctx = t.app.ctx.clone();
+    t.app.start_copy(t.dir.path().join("Copy"), "Copy".into());
+    while matches!(
+        t.app.copy.as_ref().unwrap().state,
+        CopyState::Preparing { .. }
+    ) {
+        t.app.poll_copy(&ctx, false);
+    }
+    eframe::App::on_exit(&mut t.app);
+    assert!(t.app.copy.is_none());
+    assert!(!t.dir.path().join(".Copy.partial0").exists());
+}

@@ -633,6 +633,7 @@ fn settings_open_neither_behind_a_dialog_nor_during_a_copy() {
     app.copy = Some(CopyJob {
         dest: PathBuf::new(),
         state: CopyState::Writing(done),
+        cancel: Arc::default(),
     });
     app.file_action(&ctx, FileAction::Settings);
     assert!(app.app_settings.is_none());

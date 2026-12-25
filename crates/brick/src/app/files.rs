@@ -2,10 +2,15 @@
 
 use super::*;
 
+/// How long quitting waits for a copy to stop.
+const COPY_CLOSE: Duration = Duration::from_secs(10);
+
 /// A Save Project As copy running on a background thread (F6).
 pub(super) struct CopyJob {
     pub(super) dest: PathBuf,
     pub(super) state: CopyState,
+    /// Set to stop the copy, which then removes what it wrote.
+    pub(super) cancel: Arc<AtomicBool>,
 }
 
 pub(super) enum CopyState {
@@ -275,8 +280,21 @@ impl BrickApp {
                     name,
                     since: Instant::now(),
                 },
+                cancel: Arc::default(),
             });
             self.ctx.request_repaint();
+        }
+    }
+
+    /// Stops a copy under way as the program ends, so no half of one is
+    /// left beside the project (F7). A disk that does not answer is not
+    /// waited for longer than [`COPY_CLOSE`].
+    pub(super) fn cancel_copy(&mut self) {
+        if let Some(copy) = self.copy.take()
+            && let CopyState::Writing(done) = copy.state
+        {
+            copy.cancel.store(true, Ordering::Relaxed);
+            let _ = done.recv_timeout(COPY_CLOSE);
         }
     }
 
@@ -309,10 +327,11 @@ impl BrickApp {
                     let source = project.root().to_owned();
                     let dest = copy.dest.clone();
                     let name = name.clone();
+                    let cancel = Arc::clone(&copy.cancel);
                     let (sender, done) = mpsc::channel();
                     copy.state = CopyState::Writing(done);
                     thread::spawn(move || {
-                        let _ = sender.send(project::copy_project(&source, &dest, &name));
+                        let _ = sender.send(project::copy_project(&source, &dest, &name, &cancel));
                     });
                 }
                 ctx.request_repaint_after(Duration::from_millis(50));
