@@ -8,6 +8,13 @@ Brick moves two kinds of axis: **Focus**, a webcam’s lens, and **Motor**, a st
 
 For a focus pull, set one key with the foreground sharp and a second with the background sharp. The curve between them determines how quickly focus shifts.
 
+## Make a first move
+
+1. Choose **Add Focus** or **Add Motor**. You can plan a focus pull with the camera disconnected.
+2. Choose **Set First Key** and adjust the starting position in the panel on the right. Changing the position on an empty frame also adds a key.
+3. The bar above the lanes suggests a second key one second later. Accept that frame or choose another with the frame field or ruler. Click **Add Key at Frame** and adjust the new key’s position. It starts at the same position as the first key.
+4. Click either frame and position in the bar to edit that end of the move. Use **Curves** below the lanes to change how the axis travels between the two positions.
+
 {{< screenshot name="moco" alt="The Focus lane with a move from 80% to 55% selected and a fitted graph of the move between frames 10 and 16" >}}
 
 ## Adding axes
@@ -43,7 +50,8 @@ Click between two keys, or select a key and pick **In** or **Out** on the **Curv
 Scrubbing leaves the rig in place. Check live view and the current position in the details panel.
 
 - **Move Rig Here** sends the rig to the position at the playhead. Wait for the panel to confirm it has settled.
-- **Record Preview** starts at the playhead. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
+- **Record Move** above the lanes records just the interval between the two displayed keys, including both ends. This moves all keyed axes together and requires live view.
+- **Record Preview** starts at the playhead and runs to the end of the shot, or from the beginning if you’re at or past the last frame. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
 - **Stop Preview** ends the run and keeps the previews collected so far.
 
 ## When you animate

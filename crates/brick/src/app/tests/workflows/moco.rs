@@ -604,6 +604,59 @@ fn the_controllers_dialog_takes_the_keyboard() {
 }
 
 #[test]
+fn build_a_move_without_driving_the_lens() {
+    let (mut t, _) = connected();
+    t.tab(Tab::Moco);
+    t.click("Add Focus");
+    t.click("Set First Key");
+    let end = 1 + t.project().frame_rate().fps();
+    t.click(&t!("moco-second-key", frame = end));
+    let axis = t.project().axes()[0].id;
+    let keys = t
+        .project()
+        .shot(t.take.shot_id())
+        .unwrap()
+        .moco()
+        .keys(axis);
+    assert_eq!(keys.len(), 2);
+    assert_eq!((keys[0].frame, keys[1].frame), (1, end));
+    assert_eq!(keys[0].value, keys[1].value);
+    assert!(t.visible("Record Move"));
+    t.press(Key::ArrowRight);
+    t.press(Key::K);
+    t.step(vec![]);
+    let moco = t.project().shot(t.take.shot_id()).unwrap().moco();
+    assert!(moco.key(axis, end + 1).is_some());
+    assert_eq!(t.app.rig.frame(), None);
+    t.ok();
+}
+
+#[test]
+fn record_only_the_selected_move() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let mut moco = t.project().shot(shot).unwrap().moco().clone();
+    moco.set_key(
+        axis,
+        project::MocoKey {
+            frame: 5,
+            value: 25.0,
+            fade: project::Fade::Linear,
+        },
+    );
+    t.edit().set_moco(shot, moco).unwrap();
+    t.tab(Tab::Moco);
+    t.press(Key::End);
+    t.click("Record Move");
+    t.until("preview of frames 3 through 5", |a| {
+        a.moco.preview_progress() == Some((3, 3))
+    });
+    assert_eq!(focus(&t), Some("25%"));
+    t.ok();
+}
+
+#[test]
 fn fine_adjustments_edit_the_timeline_without_driving_focus() {
     let (mut t, _) = connected();
     let axis = pull(&mut t, 0.0);
@@ -709,5 +762,19 @@ fn a_key_added_while_playing_leaves_it_playing() {
     assert!(t.app.moco.playing());
     let moco = t.project().shot(shot).unwrap().moco();
     assert_eq!(moco.keys(axis).len(), 4);
+    t.ok();
+}
+
+/// MC6: the move nearest the playhead can be recorded from past its end.
+#[test]
+fn a_move_is_recorded_from_past_its_end() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    t.press(Key::End);
+    t.press(Key::ArrowRight);
+    t.press(Key::ArrowRight);
+    t.click("Record Move");
+    t.until("the preview", |a| a.moco.preview_progress() == Some((3, 3)));
     t.ok();
 }
