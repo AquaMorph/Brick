@@ -104,7 +104,7 @@ impl Difference {
         let path = path.to_owned();
         let max_side = ctx.input(|i| i.max_texture_side) as u32;
         thread::spawn(move || {
-            let result = images::load(&path, max_side);
+            let result = brick_background::guarded(|| images::load(&path, max_side), Err);
             let _ = sender.send(Done::Loaded(path, result));
             ctx.request_repaint();
         });

@@ -408,7 +408,8 @@ impl ShotMedia {
         let sender = self.sender.clone();
         let ctx = self.ctx.clone();
         thread::spawn(move || {
-            let result = reference::read_cached(&path, &cache_dir, fps, &progress).map(Arc::new);
+            let read = || reference::read_cached(&path, &cache_dir, fps, &progress);
+            let result = brick_background::guarded(read, Err).map(Arc::new);
             let _ = sender.send(Done::Video {
                 revision,
                 shot: key,

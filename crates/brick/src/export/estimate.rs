@@ -83,7 +83,8 @@ impl Estimate {
             let plan = Arc::clone(plan);
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let size = measure(&plan.frames, options, &cancel);
+                let size =
+                    brick_background::guarded(|| measure(&plan.frames, options, &cancel), |_| None);
                 if !cancel.load(Ordering::Relaxed) {
                     let _ = sender.send(size);
                     ctx.request_repaint();

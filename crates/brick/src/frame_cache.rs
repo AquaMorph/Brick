@@ -281,7 +281,8 @@ impl<K: CacheKey> FrameCache<K> {
             let ctx = ctx.clone();
             thread::spawn(move || {
                 while let Some((key, job)) = next_job(&shared) {
-                    let result = images::load(&job.path, job.side);
+                    let result =
+                        brick_background::guarded(|| images::load(&job.path, job.side), Err);
                     if sender.send((key, job.side, result)).is_err() {
                         return;
                     }
