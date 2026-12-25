@@ -7,10 +7,6 @@
   {{ with site.Taxonomies.topics }}
   <ul class="topics" aria-label="Topics">{{ range .Alphabetical }}<li><a href="{{ .Page.RelPermalink }}">{{ .Page.Title }} · {{ .Count }}</a></li>{{ end }}</ul>
   {{ end }}
-  {{ with .Pages.ByDate.Reverse }}
-  <div class="posts">{{ range . }}{{ partial "post-card.html" . }}{{ end }}</div>
-  {{ else }}
-  <p class="empty">No posts yet. The first frame is on its way.</p>
-  {{ end }}
+  <div class="posts">{{ range .Pages.ByDate.Reverse }}{{ partial "post-card.html" . }}{{ end }}</div>
 </div>
 {{ end }}

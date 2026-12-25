@@ -1,16 +1,16 @@
 {{- /* The Direct tab (DT1): the film's scenes, the selected scene's part of
        the script, and its details. A click on a scene selects it. */ -}}
 {{- $scenes := slice
-  (dict "name" "EXT. CHECKERBOARD PLAIN - SUNSET" "short" "EXT. CHECKERBOARD PLAIN - SUNSET" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:15" "chosen" "1 of 1 shot" "recorded" "0:02" "done" true "notes" "Golden hour on the tabletop. Keep the shadows long."
+  (dict "name" "EXT. CHECKERBOARD PLAIN - SUNSET" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:15" "chosen" "1 of 1 shot" "recorded" "0:02" "done" true "notes" "Golden hour on the tabletop. Keep the shadows long."
     "shot" (dict "no" "1.1" "name" "Ball rolls in" "badge" "ACTIVE")
     "script" "EXT. CHECKERBOARD PLAIN - SUNSET\n\nStepped towers throw long shadows. A clock droops over a ledge, melting\nin the heat.\n\nBUDDY hops. A red and gold BALL rolls in and hops in reply.\n\n                             BALL\n                    (to itself)\n             Right on time.")
-  (dict "name" "EXT. NEON CITY - NIGHT" "short" "EXT. NEON CITY - NIGHT" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:14" "chosen" "1 of 1 shot" "recorded" "0:01" "done" true "notes" ""
+  (dict "name" "EXT. NEON CITY - NIGHT" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:14" "chosen" "1 of 1 shot" "recorded" "0:01" "done" true "notes" ""
     "shot" (dict "no" "2.1" "name" "Hover car" "badge" "1 take")
     "script" "EXT. NEON CITY - NIGHT\n\nRain on the neon signs. A pink hologram of Buddy winks above the diner.\n\nA hover car glides by. Its lights ripple in the puddles.")
-  (dict "name" "EXT. MOON BASE - NIGHT" "short" "EXT. MOON BASE - NIGHT" "badge" "1 shot" "shots" 1 "pages" "1/8 pages · about 0:08" "chosen" "0 of 1 shot" "recorded" "0:00" "done" false "notes" ""
+  (dict "name" "EXT. MOON BASE - NIGHT" "badge" "1 shot" "shots" 1 "pages" "1/8 pages · about 0:08" "chosen" "0 of 1 shot" "recorded" "0:00" "done" false "notes" ""
     "shot" (dict "no" "3.1" "name" "Monorail" "badge" "1 take")
     "script" "EXT. MOON BASE - NIGHT\n\nA monorail climbs the hill. Buddy flies overhead in a blue spaceship.")
-  (dict "name" "INT. CLOCK TOWER - DAWN" "short" "INT. CLOCK TOWER - DAWN" "badge" "0 shots" "shots" 0 "pages" "2/8 pages · about 0:14" "chosen" "–" "recorded" "–" "done" false "notes" ""
+  (dict "name" "INT. CLOCK TOWER - DAWN" "badge" "0 shots" "shots" 0 "pages" "2/8 pages · about 0:14" "chosen" "–" "recorded" "–" "done" false "notes" ""
     "script" "INT. CLOCK TOWER - DAWN\n\nGreat gears turn. The BALL rests beneath them at last.\n\n                             BALL\n             Home.")
 -}}
 <div class="length-band">
@@ -21,7 +21,7 @@
   <div class="direct-list">
     <div class="row head"><span class="caps">Scenes</span><span class="grow"></span><span class="btn">Add scene</span><span class="btn">Add shot</span></div>
     {{- range $i, $s := $scenes }}
-    <button class="scene{{ if eq $i 0 }} on{{ end }}" type="button" data-scene="{{ $i }}"><span class="no">{{ add $i 1 }}</span><span class="name">{{ $s.short }}</span><span class="badge{{ if eq $s.badge "DONE" }} red{{ end }}">{{ $s.badge }}</span></button>
+    <button class="scene{{ if eq $i 0 }} on{{ end }}" type="button" data-scene="{{ $i }}"><span class="no">{{ add $i 1 }}</span><span class="name">{{ $s.name }}</span><span class="badge{{ if eq $s.badge "DONE" }} red{{ end }}">{{ $s.badge }}</span></button>
     {{- with $s.shot }}
     <div class="shot-row"><span class="no">{{ .no }}</span><span class="name">{{ .name }}</span><span class="badge{{ if eq .badge "ACTIVE" }} red{{ end }}">{{ .badge }}</span></div>
     {{- end }}
