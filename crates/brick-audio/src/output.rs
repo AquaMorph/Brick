@@ -223,21 +223,7 @@ impl Player {
             looping: false,
             started: Instant::now().into(),
         };
-        if mix.is_empty() {
-            self.stop();
-            return;
-        }
-        self.played += 1;
-        if let Ok(mut playing) = self.shared.lock() {
-            *playing = Some(Playing {
-                mix,
-                segment,
-                gain: self.gain,
-                at: Some(0.0),
-                id: self.played,
-            });
-        }
-        self.ask(Some(self.played));
+        self.start(mix, segment, Some(0.0));
     }
 
     /// Whether what [`Player::play_whole`] played has been written out
@@ -250,6 +236,12 @@ impl Player {
 
     /// Plays `segment` of `mix`, in place of anything playing.
     pub fn play(&mut self, mix: Mix, segment: Segment) {
+        self.start(mix, segment, None);
+    }
+
+    /// Plays `segment` of `mix`, from the frame `at` or, without one, from
+    /// where its clock is.
+    fn start(&mut self, mix: Mix, segment: Segment, at: Option<f64>) {
         if mix.is_empty() {
             self.stop();
             return;
@@ -260,7 +252,7 @@ impl Player {
                 mix,
                 segment,
                 gain: self.gain,
-                at: None,
+                at,
                 id: self.played,
             });
         }

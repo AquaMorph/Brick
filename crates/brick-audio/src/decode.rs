@@ -20,21 +20,13 @@ use super::{MAX_LENGTH, RATE, Sound};
 /// [`MAX_LENGTH`] is read. The error says why the file cannot be read, ready
 /// to show.
 pub fn decode(path: &Path) -> Result<Sound, String> {
-    read(path).map_err(|failure| match failure {
-        Failure::NoTrack => t!("audio-no-track"),
-        Failure::Empty => t!("audio-silent"),
-        Failure::Unreadable(e) => e,
-    })
+    read(path).map_err(Failure::message)
 }
 
 /// Reads the audio file held in `bytes`, whose kind its `extension` hints
 /// at, as [`decode`] does, such as a sound built into the program (C17).
 pub fn decode_bytes(bytes: &'static [u8], extension: &str) -> Result<Sound, String> {
-    read_from(Box::new(Cursor::new(bytes)), Some(extension)).map_err(|failure| match failure {
-        Failure::NoTrack => t!("audio-no-track"),
-        Failure::Empty => t!("audio-silent"),
-        Failure::Unreadable(e) => e,
-    })
+    read_from(Box::new(Cursor::new(bytes)), Some(extension)).map_err(Failure::message)
 }
 
 /// Reads the audio of the video at `path` as [`decode`] does. A video
@@ -55,6 +47,17 @@ enum Failure {
     Empty,
     /// It cannot be read, said ready to show.
     Unreadable(String),
+}
+
+impl Failure {
+    /// Says why, ready to show.
+    fn message(self) -> String {
+        match self {
+            Self::NoTrack => t!("audio-no-track"),
+            Self::Empty => t!("audio-silent"),
+            Self::Unreadable(e) => e,
+        }
+    }
 }
 
 impl From<Error> for Failure {

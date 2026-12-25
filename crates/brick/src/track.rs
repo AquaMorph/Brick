@@ -318,7 +318,7 @@ impl Pyramid {
     }
 
     /// How far apart two points are, in pixels of the full copy.
-    fn pixels_apart(&self, a: [f32; 2], b: [f32; 2]) -> f32 {
+    pub fn pixels_apart(&self, a: [f32; 2], b: [f32; 2]) -> f32 {
         let full = &self.levels[0];
         let dx = (a[0] - b[0]) * full.width as f32;
         let dy = (a[1] - b[1]) * full.height as f32;
@@ -828,12 +828,11 @@ impl Template {
         });
         // The full copy, or the detail copy, places the point exactly, so
         // one must have a patch.
-        let template = Template {
+        (levels[0].is_some() || detail.is_some()).then_some(Template {
             sizes,
             levels,
             detail,
-        };
-        (template.levels[0].is_some() || template.detail.is_some()).then_some(template)
+        })
     }
 
     /// The picture around `point` of `from`, in the sizes of patch `sizes`,
@@ -846,26 +845,24 @@ impl Template {
         turn: f32,
         growth: f32,
     ) -> Option<Template> {
-        let patch = |gray: &Gray, size: usize| {
-            let radius = PATCH_RADII[size][LEVELS - 1];
-            Patch::turned(gray, gray.to_pixels(point), radius, turn, growth)
-        };
-        let levels = std::array::from_fn(|level| {
-            let gray = &from.levels[level];
-            let radius = PATCH_RADII[sizes.full?][LEVELS - 1 - level];
+        let patch = |gray: &Gray, radius: i32| {
             Patch::turned(gray, gray.to_pixels(point), radius, turn, growth)
                 .map(|patch| (patch, [0.0, 0.0]))
+        };
+        let levels = std::array::from_fn(|level| {
+            patch(
+                &from.levels[level],
+                PATCH_RADII[sizes.full?][LEVELS - 1 - level],
+            )
         });
         let detail = sizes
             .detail
-            .and_then(|size| patch(from.detail.as_ref()?, size))
-            .map(|patch| (patch, [0.0, 0.0]));
-        let template = Template {
+            .and_then(|size| patch(from.detail.as_ref()?, PATCH_RADII[size][LEVELS - 1]));
+        (levels[0].is_some() || detail.is_some()).then_some(Template {
             sizes,
             levels,
             detail,
-        };
-        (template.levels[0].is_some() || template.detail.is_some()).then_some(template)
+        })
     }
 
     /// How alike the picture is where the patch of the smallest copy that
@@ -1001,15 +998,28 @@ fn follow_one(
     reach: Reach,
 ) -> Option<Found> {
     let template = Template::take(from, point)?;
-    let sizes = template.sizes;
+    // How far looking for the point back from where it was found, by patches
+    // turned and grown back, expecting it to have moved back as far as it
+    // was expected to move, lands from where it started.
     let checked = |found: [f32; 2], score: f32, unique: bool, turn: f32, growth: f32| {
-        let looked = Looked {
-            point,
-            near,
-            sizes,
-            reach,
+        let back = if turn == 0.0 && growth == 1.0 {
+            Template::sized(to, found, template.sizes)
+        } else {
+            Template::turned(to, found, template.sizes, -turn, 1.0 / growth)
         };
-        check(from, to, &looked, found, score, unique, turn, growth)
+        let expected = [
+            found[0] - (near[0] - point[0]),
+            found[1] - (near[1] - point[1]),
+        ];
+        let round_trip = back
+            .and_then(|back| back.find(from, expected, found, reach))
+            .map_or(f32::INFINITY, |(back, _, _)| from.pixels_apart(back, point));
+        Found {
+            point: found,
+            score,
+            round_trip,
+            unique,
+        }
     };
     let plain = template
         .find(to, near, point, reach)
@@ -1025,7 +1035,7 @@ fn follow_one(
         .flat_map(|turn| GROWTHS.iter().map(move |growth| (*turn, *growth)))
         .filter(|&(turn, growth)| turn != 0.0 || growth != 1.0)
         .filter_map(|(turn, growth)| {
-            let template = Template::turned(from, point, sizes, turn, growth)?;
+            let template = Template::turned(from, point, template.sizes, turn, growth)?;
             let score = template.rough(to, near, reach)?;
             Some((score, turn, growth, template))
         })
@@ -1081,52 +1091,6 @@ pub fn follow(
     carried(full, to, point, near, radius * 3 / 2).or(alone)
 }
 
-/// How a point was looked for: where it was, where it was expected, by
-/// patches of which sizes, and how far.
-struct Looked {
-    point: [f32; 2],
-    near: [f32; 2],
-    sizes: Sizes,
-    reach: Reach,
-}
-
-/// The point looked for as `looked` says, found at `found` in `to` with
-/// `score`, `unique` or not, turned by `turn` degrees and grown by
-/// `growth`, with how far looking for it back from there, by patches turned
-/// and grown back, expecting it to have moved back as far as it was expected
-/// to move, lands from where it started.
-#[allow(clippy::too_many_arguments)]
-fn check(
-    from: &Pyramid,
-    to: &Pyramid,
-    looked: &Looked,
-    found: [f32; 2],
-    score: f32,
-    unique: bool,
-    turn: f32,
-    growth: f32,
-) -> Found {
-    let (point, sizes) = (looked.point, looked.sizes);
-    let back = if turn == 0.0 && growth == 1.0 {
-        Template::sized(to, found, sizes)
-    } else {
-        Template::turned(to, found, sizes, -turn, 1.0 / growth)
-    };
-    let expected = [
-        found[0] - (looked.near[0] - point[0]),
-        found[1] - (looked.near[1] - point[1]),
-    ];
-    let round_trip = back
-        .and_then(|back| back.find(from, expected, found, looked.reach))
-        .map_or(f32::INFINITY, |(back, _, _)| from.pixels_apart(back, point));
-    Found {
-        point: found,
-        score,
-        round_trip,
-        unique,
-    }
-}
-
 /// Where the point `point` of `key`, a frame it was placed on, is in `to`,
 /// looked for only just around `near`, where it was followed to: so a
 /// point followed through many frames is held to the picture it was placed
@@ -1148,11 +1112,6 @@ pub fn refine(key: &Pyramid, point: [f32; 2], to: &Pyramid, near: [f32; 2]) -> O
         round_trip: 0.0,
         unique: true,
     })
-}
-
-/// How far apart two points of `pyramid` are, in pixels of its full copy.
-pub fn pixels_apart(pyramid: &Pyramid, a: [f32; 2], b: [f32; 2]) -> f32 {
-    pyramid.pixels_apart(a, b)
 }
 
 /// How well the point `point` of `pyramid` can be followed (AT35): as well

@@ -55,6 +55,14 @@ struct Style {
     mark: bool,
 }
 
+/// Lays out a notes field's `text` as it is typed, for its text edit.
+pub fn layout(ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32) -> Arc<egui::Galley> {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let mut job = layout_job(text.as_str(), &body);
+    job.wrap.max_width = wrap_width;
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
 /// Lays out `text` with its Markdown styled, at the size of `body`. The
 /// laid out text is `text` unchanged, byte for byte.
 pub fn layout_job(text: &str, body: &FontId) -> LayoutJob {

@@ -285,7 +285,7 @@ fn step(
     if let Some((key, placed)) = key
         && let Some(held) = track::refine(key, placed, to, found.point)
         && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
-        && track::pixels_apart(to, held.point, found.point) <= MAX_DRIFT
+        && to.pixels_apart(held.point, found.point) <= MAX_DRIFT
     {
         return Some(held.point);
     }

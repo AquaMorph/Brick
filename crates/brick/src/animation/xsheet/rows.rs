@@ -397,21 +397,7 @@ impl AnimationTab {
             let response = ui.interact(rect, row_id.with(column), Sense::click_and_drag());
             let text = sheet.cell(index, column);
             if !text.is_empty() {
-                let mut job = LayoutJob::simple_singleline(
-                    text.to_owned(),
-                    FontId::proportional(CELL_FONT),
-                    theme::text(),
-                );
-                job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * CELL_PADDING);
-                let galley = painter.layout_job(job);
-                let elided = galley.elided;
-                let top = rect.center().y - galley.size().y / 2.0;
-                painter.galley(
-                    egui::pos2(rect.left() + CELL_PADDING, top),
-                    galley,
-                    theme::text(),
-                );
-                if elided {
+                if cell_text(&painter, rect, text, CELL_PADDING, theme::text()) {
                     response.clone().on_hover_text(text);
                 }
                 // Its own line starts under its text.
