@@ -25,6 +25,7 @@ mod mouths;
 mod restore;
 mod scenes;
 mod takes;
+mod tracks;
 mod writer;
 mod xsheet;
 
@@ -902,8 +903,8 @@ impl Project {
         // And of axes it no longer has (MC2).
         let axes: BTreeSet<u32> = project.conf.axes.iter().map(|a| a.id).collect();
         for shot in project.scenes.iter_mut().flat_map(|s| s.shots.iter_mut()) {
-            shot.lighting.retain_lights(|id| lights.contains(&id));
-            shot.moco.retain_axes(|id| axes.contains(&id));
+            shot.lighting.retain(|id| lights.contains(&id));
+            shot.moco.retain(|id| axes.contains(&id));
             // Each key within its own axis's range (MC4).
             for track in &mut shot.moco.tracks {
                 if let Some(axis) = project.conf.axes.iter().find(|a| a.id == track.axis) {
@@ -1090,6 +1091,17 @@ impl Project {
 
     pub fn shot(&self, id: ShotId) -> Option<&Shot> {
         self.scenes.get(id.scene)?.shots.get(id.shot)
+    }
+
+    /// The shots `wanted` accepts.
+    fn shots_with(&self, wanted: impl Fn(&Shot) -> bool) -> Vec<ShotId> {
+        let mut found = Vec::new();
+        for (scene, s) in self.scenes.iter().enumerate() {
+            for (shot, _) in s.shots.iter().enumerate().filter(|(_, shot)| wanted(shot)) {
+                found.push(ShotId { scene, shot });
+            }
+        }
+        found
     }
 
     pub fn take(&self, id: TakeId) -> Option<&Take> {

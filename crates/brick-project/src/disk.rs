@@ -175,6 +175,15 @@ pub fn remove_config(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Saves `value` at `path`, or removes the file there when it is `empty`.
+pub fn save_or_remove<T: Serialize>(path: &Path, value: &T, empty: bool) -> Result<(), Error> {
+    if empty {
+        remove_config(path)
+    } else {
+        save_config(path, value)
+    }
+}
+
 /// Whether there is a config file at `path`, or a copy to restore it from.
 pub fn has_config(path: &Path) -> bool {
     path.is_file() || beside(path, BACKUP_SUFFIX).is_file()

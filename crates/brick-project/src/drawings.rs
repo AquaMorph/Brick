@@ -580,11 +580,7 @@ impl Project {
             return Ok(());
         }
         let path = self.root.join(self.shot_relative(id)).join(DRAWINGS_CONF);
-        if drawings.is_empty() {
-            disk::remove_config(&path)?;
-        } else {
-            disk::save_config(&path, &drawings)?;
-        }
+        disk::save_or_remove(&path, &drawings, drawings.is_empty())?;
         self.scenes[id.scene].shots[id.shot].drawings = drawings;
         Ok(())
     }
