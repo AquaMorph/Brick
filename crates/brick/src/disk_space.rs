@@ -104,6 +104,8 @@ pub struct DiskSpace {
     warned: bool,
     /// The warning shown in the window, taken away once room is made.
     shown: Option<String>,
+    /// The warning shown of another project's disk, to be taken away.
+    outdated: Option<String>,
 }
 
 impl DiskSpace {
@@ -147,6 +149,8 @@ impl DiskSpace {
         {
             // Another project's disk says nothing of this one's.
             self.reading = None;
+            self.warned = false;
+            self.outdated = self.shown.take();
         }
         let due = self
             .checked
@@ -170,6 +174,9 @@ impl DiskSpace {
     /// first time it is, and not again until room is made, when the warning
     /// is taken away (U5).
     pub fn update_warning(&mut self, errors: &mut Vec<String>) {
+        if let Some(outdated) = self.outdated.take() {
+            errors.retain(|error| *error != outdated);
+        }
         let Some(reading) = self.reading else {
             return;
         };
@@ -311,5 +318,28 @@ mod tests {
         assert_eq!(none.per_frame, None);
         let gone = look(&(dir.path().to_owned(), vec![dir.path().join("gone")]), 0).unwrap();
         assert_eq!(gone.per_frame, None);
+    }
+
+    #[test]
+    fn each_project_opened_is_warned_about() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let rate = brick_project::FrameRate::default();
+            Project::create(&dir.path().join(name), name, rate).unwrap()
+        };
+        let (first, second) = (make("First"), make("Second"));
+        let mut space = DiskSpace::default();
+        let mut errors = Vec::new();
+        for project in [first, second] {
+            space.poll(&ctx, &project, 5);
+            space.update_warning(&mut errors);
+            assert!(errors.is_empty(), "the other project's is gone");
+            // The real disk's answer is not waited for.
+            space.working = None;
+            space.reading = Some(reading(400 * MB, Some(30 * MB)));
+            space.update_warning(&mut errors);
+            assert_eq!(errors.len(), 1);
+        }
     }
 }
