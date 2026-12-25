@@ -1,5 +1,7 @@
 use brick_project::FrameRate;
 
+use eframe::egui::{Key, Modifiers};
+
 use super::*;
 
 const ACTION: ColumnId = ColumnId::Builtin(Column::Action);
@@ -58,9 +60,7 @@ fn editing_at(index: usize, column: ColumnId) -> Editing {
     Editing {
         index,
         column,
-        text: String::new(),
-        original: String::new(),
-        focus: true,
+        field: Field::new(""),
     }
 }
 

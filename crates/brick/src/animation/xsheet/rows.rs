@@ -10,11 +10,7 @@ pub(super) struct Editing {
     /// Row, by timeline position.
     pub(super) index: usize,
     pub(super) column: ColumnId,
-    pub(super) text: String,
-    /// What the cell held before, put back by Escape.
-    pub(super) original: String,
-    /// The text field still has to take the keyboard focus.
-    pub(super) focus: bool,
+    pub(super) field: Field,
 }
 
 /// How a take's frame stands on a row of the X-sheet (AT24).
@@ -581,69 +577,26 @@ impl AnimationTab {
             return;
         };
         let id = row_id.with(("edit", column));
-        let just_focused = editing.focus;
-        // The keys that move between cells, taken before the text field
-        // sees them, once it has been shown. egui lets go of the focus as
-        // Escape is pressed, so Escape is read whatever has the focus.
-        let (enter, escape, tab, back_tab) = if !just_focused {
-            ui.input_mut(|i| {
-                // Shift+Tab first, as Tab alone matches it too.
-                let back_tab = i.consume_key(Modifiers::SHIFT, Key::Tab);
-                (
-                    i.consume_key(Modifiers::NONE, Key::Enter),
-                    i.consume_key(Modifiers::NONE, Key::Escape),
-                    i.consume_key(Modifiers::NONE, Key::Tab),
-                    back_tab,
-                )
-            })
-        } else {
-            (false, false, false, false)
-        };
-        let painter = ui.painter_at(row);
-        painter.rect_filled(rect, 0.0, theme::surface());
-        painter.rect_stroke(
-            rect.shrink(0.5),
-            0.0,
-            Stroke::new(1.0, theme::brick()),
-            egui::StrokeKind::Inside,
-        );
-        let field = egui::TextEdit::singleline(&mut editing.text)
-            .id(id)
-            .font(FontId::proportional(CELL_FONT))
-            .frame(egui::Frame::NONE)
-            .margin(Vec2::new(CELL_PADDING, 0.0))
-            .align(Align2::LEFT_CENTER)
-            .lock_focus(true)
-            .desired_width(rect.width());
-        let response = ui.put(rect, field);
-        if just_focused {
-            response.request_focus();
-            editing.focus = false;
+        let done = editing.field.show(ui, id, rect, "");
+        if let Some(text) = &done.typed {
+            self.change_xsheet(project, shot, errors, |s| s.set_cell(index, column, text));
         }
-        let typed = response.changed().then(|| editing.text.clone());
-        let original = editing.original.clone();
-        if let Some(text) = typed {
-            self.change_xsheet(project, shot, errors, |s| s.set_cell(index, column, &text));
-        }
-        let next = if escape {
-            self.change_xsheet(project, shot, errors, |s| {
-                s.set_cell(index, column, &original);
-            });
-            ui.memory_mut(|m| m.surrender_focus(id));
-            None
-        } else if enter {
-            Some((index + 1, column))
-        } else if tab || back_tab {
-            let beside = project
-                .shot(shot)
-                .and_then(|s| s.xsheet().beside(column, back_tab))
-                .unwrap_or(column);
-            Some((index, beside))
-        } else if !just_focused && !response.has_focus() {
-            // Clicked elsewhere: the text is already saved.
-            None
-        } else {
-            return;
+        let next = match done.left {
+            None => return,
+            Some(Left::Escape) => {
+                ui.memory_mut(|m| m.surrender_focus(id));
+                None
+            }
+            Some(Left::Enter) => Some((index + 1, column)),
+            Some(left @ (Left::Tab | Left::BackTab)) => {
+                let beside = project
+                    .shot(shot)
+                    .and_then(|s| s.xsheet().beside(column, left == Left::BackTab))
+                    .unwrap_or(column);
+                Some((index, beside))
+            }
+            // The text is already saved.
+            Some(Left::Elsewhere) => None,
         };
         // Each cell is a change of its own (AT44).
         if next.is_some() {
@@ -652,14 +605,11 @@ impl AnimationTab {
         self.xsheet_view.editing = next.map(|(index, column)| {
             let text = project
                 .shot(shot)
-                .map(|s| s.xsheet().cell(index, column).to_owned())
-                .unwrap_or_default();
+                .map_or("", |s| s.xsheet().cell(index, column));
             Editing {
                 index,
                 column,
-                original: text.clone(),
-                text,
-                focus: true,
+                field: Field::new(text),
             }
         });
         if let Some((index, column)) = next {
@@ -718,16 +668,13 @@ impl AnimationTab {
                 let Some(&id) = columns.get(column) else {
                     return;
                 };
-                let text = sheet.cell(index, id).to_owned();
                 // Each cell is a change of its own, even where the one
                 // edited before let go of its text field first (AT44).
                 self.commit_xsheet(project, shot);
                 self.xsheet_view.editing = Some(Editing {
                     index,
                     column: id,
-                    original: text.clone(),
-                    text,
-                    focus: true,
+                    field: Field::new(sheet.cell(index, id)),
                 });
             }
             RowEvent::Tag => {

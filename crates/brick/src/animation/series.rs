@@ -3,16 +3,11 @@
 //! many seconds (AT46).
 
 use eframe::egui::text_selection::CCursorRange;
-use eframe::egui::{
-    self, Align, Color32, FontId, Key, Layout, Margin, Pos2, Rect, RichText, Sense, UiBuilder, Vec2,
-};
+use eframe::egui::{self, Align, FontId, Key, Layout, Margin, RichText};
 
 use super::*;
 use crate::controls::segmented;
-use crate::project_dialog::{
-    BUDDY_GAP, BUDDY_HEIGHT, CAPTION_GAP, CAPTION_SIZE, CARD_BOTTOM, CARD_TOP, LINE_GAP, MARGIN,
-    NOTE_SIZE, accessible_name, caption,
-};
+use crate::project_dialog::{MARGIN, NOTE_SIZE, accessible_name, caption, field_card};
 use crate::project_settings::{primary, secondary};
 use crate::{theme, title_card};
 
@@ -287,55 +282,17 @@ const PRESETS: [u32; 8] = [2, 3, 4, 5, 6, 8, 12, 24];
 /// count, typed large, with frames after it, and Buddy hopping at the
 /// project frame rate (AT46).
 fn count_card(ui: &mut egui::Ui, dialog: &mut FramesDialog, fps: u32) {
-    let row = |ui: &mut egui::Ui, size: f32| {
-        ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size)))
-    };
-    let caption_height = row(ui, CAPTION_SIZE);
-    let count_height = row(ui, COUNT_SIZE);
-    let height = CARD_TOP + caption_height + CAPTION_GAP + count_height + LINE_GAP + CARD_BOTTOM;
-    let (card, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-    title_card::paint_band(ui, card);
+    let title = t!("anim-frames-title");
+    let buddy = egui::Id::unique("anim_capture_frames_buddy");
+    field_card(ui, &title, COUNT_SIZE, fps, buddy, |ui| {
+        count_field(ui, dialog, fps)
+    });
+}
 
-    let margin = f32::from(MARGIN);
-    let line_y = card.bottom() - CARD_BOTTOM;
-    let buddy = title_card::buddy_size(BUDDY_HEIGHT);
-    let buddy_left = card.right() - margin - buddy.x;
+/// The count on the card, with frames, or what it comes to in frames, after
+/// it (AT46).
+fn count_field(ui: &mut egui::Ui, dialog: &mut FramesDialog, fps: u32) -> egui::Response {
     let ink = theme::on_brick();
-    let line = Rect::from_min_max(
-        Pos2::new(card.left() + margin, line_y),
-        Pos2::new(card.right() - margin, line_y + 1.0),
-    );
-    ui.painter()
-        .rect_filled(line, 0.0, ink.gamma_multiply(0.45));
-
-    let text = Rect::from_min_max(
-        Pos2::new(card.left() + margin, card.top() + CARD_TOP),
-        Pos2::new(buddy_left - BUDDY_GAP, line_y - LINE_GAP),
-    );
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(text)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    let ui = &mut child;
-    ui.spacing_mut().item_spacing.y = 0.0;
-    // Light gray on the brick red, as all text on it is (docs/branding.md).
-    let visuals = ui.visuals_mut();
-    visuals.override_text_color = Some(ink);
-    visuals.weak_text_color = Some(ink.gamma_multiply(0.55));
-    visuals.text_cursor.stroke.color = ink;
-    visuals.selection.bg_fill = Color32::from_black_alpha(90);
-    ui.add(
-        egui::Label::new(
-            RichText::new(t!("anim-frames-title").to_uppercase())
-                .size(CAPTION_SIZE)
-                .strong()
-                .color(ink.gamma_multiply(0.8)),
-        )
-        .selectable(false),
-    );
-    ui.add_space(CAPTION_GAP);
-
     let font = FontId::proportional(COUNT_SIZE);
     let id = egui::Id::unique("anim_capture_frames_count");
     // Opens on the last count, selected, so typing replaces it and Enter
@@ -399,17 +356,7 @@ fn count_card(ui: &mut egui::Ui, dialog: &mut FramesDialog, fps: u32) {
     if ui.memory(|m| m.focused().is_none()) {
         field.request_focus();
     }
-    if field.has_focus() {
-        let under = Rect::from_min_max(
-            Pos2::new(line.left(), line_y - 0.5),
-            Pos2::new(text.right(), line_y + 1.5),
-        );
-        ui.painter().rect_filled(under, 0.0, ink);
-    }
-
-    let feet = Pos2::new(buddy_left, line_y - buddy.y);
-    let buddy_id = egui::Id::unique("anim_capture_frames_buddy");
-    title_card::buddy(ui, buddy_id, feet, BUDDY_HEIGHT, f64::from(fps));
+    field
 }
 
 /// Seconds to two places, without the zeros a whole or a half second

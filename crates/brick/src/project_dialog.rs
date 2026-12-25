@@ -28,17 +28,17 @@ pub(crate) const CAPTION_SIZE: f32 = 11.0;
 /// Size of the name typed on the card.
 const NAME_SIZE: f32 = 26.0;
 /// Space above the caption on the card.
-pub(crate) const CARD_TOP: f32 = 22.0;
+const CARD_TOP: f32 = 22.0;
 /// Space between the caption and the name.
-pub(crate) const CAPTION_GAP: f32 = 8.0;
+const CAPTION_GAP: f32 = 8.0;
 /// Space between the name and the line it is typed on.
-pub(crate) const LINE_GAP: f32 = 6.0;
+const LINE_GAP: f32 = 6.0;
 /// Space below the line.
-pub(crate) const CARD_BOTTOM: f32 = 22.0;
+const CARD_BOTTOM: f32 = 22.0;
 /// How tall Buddy stands on the line.
-pub(crate) const BUDDY_HEIGHT: f32 = 58.0;
+const BUDDY_HEIGHT: f32 = 58.0;
 /// Space between the end of the name and Buddy.
-pub(crate) const BUDDY_GAP: f32 = 20.0;
+const BUDDY_GAP: f32 = 20.0;
 const FIELD_HEIGHT: f32 = 36.0;
 /// Space between the edge of the location field and its folder icon and
 /// Browse button.
@@ -319,26 +319,24 @@ impl ProjectDialog {
 }
 
 /// The brick red card across the top of a dialog drawn with
-/// [`title_card::frame`]: `caption` over the project's name, typed on a
-/// line that runs on under Buddy's feet, and Buddy hopping at `frame_rate`,
-/// its hop kept under `id`. The name takes the focus when `focus`, asked
-/// once the name is in place, says so.
-/// Returns the name field's response. Project Settings opens on it too
-/// (F20).
-pub(crate) fn name_card(
+/// [`title_card::frame`]: `caption` over a field with text of `text_size`,
+/// which `add_field` adds, on a line that runs on under Buddy's feet, and
+/// Buddy hopping at `fps`, its hop kept under `id`. Returns the field's
+/// response.
+pub(crate) fn field_card(
     ui: &mut egui::Ui,
     caption: &str,
-    name: &mut String,
-    frame_rate: FrameRate,
+    text_size: f32,
+    fps: u32,
     id: egui::Id,
-    focus: impl FnOnce(&egui::Ui) -> bool,
+    add_field: impl FnOnce(&mut egui::Ui) -> egui::Response,
 ) -> egui::Response {
     let row = |ui: &mut egui::Ui, size: f32| {
         ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size)))
     };
     let caption_height = row(ui, CAPTION_SIZE);
-    let name_height = row(ui, NAME_SIZE);
-    let height = CARD_TOP + caption_height + CAPTION_GAP + name_height + LINE_GAP + CARD_BOTTOM;
+    let text_height = row(ui, text_size);
+    let height = CARD_TOP + caption_height + CAPTION_GAP + text_height + LINE_GAP + CARD_BOTTOM;
     let (card, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     title_card::paint_band(ui, card);
 
@@ -348,7 +346,7 @@ pub(crate) fn name_card(
     let buddy_left = card.right() - margin - buddy.x;
     let ink = theme::on_brick();
 
-    // The line, across the card from the name to under Buddy.
+    // The line, across the card from the field to under Buddy.
     let line = Rect::from_min_max(
         Pos2::new(card.left() + margin, line_y),
         Pos2::new(card.right() - margin, line_y + 1.0),
@@ -383,20 +381,8 @@ pub(crate) fn name_card(
         .selectable(false),
     );
     ui.add_space(CAPTION_GAP);
-    let field = ui.add(
-        egui::TextEdit::singleline(name)
-            .frame(egui::Frame::NONE)
-            .margin(Margin::ZERO)
-            .font(FontId::proportional(NAME_SIZE))
-            .hint_text(RichText::new(t!("dialog-name-hint")).size(NAME_SIZE))
-            .char_limit(MAX_NAME_LEN)
-            .desired_width(f32::INFINITY),
-    );
-    accessible_name(ui, &field, &t!("name"));
-    if focus(ui) {
-        field.request_focus();
-    }
-    // The line brightens under the name while it is typed in.
+    let field = add_field(ui);
+    // The line brightens under the field while it is typed in.
     if field.has_focus() {
         let under = Rect::from_min_max(
             Pos2::new(line.left(), line_y - 0.5),
@@ -406,8 +392,37 @@ pub(crate) fn name_card(
     }
 
     let feet = Pos2::new(buddy_left, line_y - buddy.y);
-    title_card::buddy(ui, id, feet, BUDDY_HEIGHT, f64::from(frame_rate.fps()));
+    title_card::buddy(ui, id, feet, BUDDY_HEIGHT, f64::from(fps));
     field
+}
+
+/// A [`field_card`] for a project's name. The name takes the focus when
+/// `focus`, asked once the name is in place, says so. Project Settings opens
+/// on it too (F20).
+pub(crate) fn name_card(
+    ui: &mut egui::Ui,
+    caption: &str,
+    name: &mut String,
+    frame_rate: FrameRate,
+    id: egui::Id,
+    focus: impl FnOnce(&egui::Ui) -> bool,
+) -> egui::Response {
+    field_card(ui, caption, NAME_SIZE, frame_rate.fps(), id, |ui| {
+        let field = ui.add(
+            egui::TextEdit::singleline(name)
+                .frame(egui::Frame::NONE)
+                .margin(Margin::ZERO)
+                .font(FontId::proportional(NAME_SIZE))
+                .hint_text(RichText::new(t!("dialog-name-hint")).size(NAME_SIZE))
+                .char_limit(MAX_NAME_LEN)
+                .desired_width(f32::INFINITY),
+        );
+        accessible_name(ui, &field, &t!("name"));
+        if focus(ui) {
+            field.request_focus();
+        }
+        field
+    })
 }
 
 /// Tells screen readers the name of a field whose caption is drawn apart
