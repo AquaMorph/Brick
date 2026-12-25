@@ -159,8 +159,9 @@ fn a_preview_the_camera_refuses_stops_with_one_error() {
     t.app.errors.clear();
     t.tab(Tab::Moco);
     t.click("Record Preview");
-    assert!(t.app.moco.previewing());
-    t.until("the preview stopped", |a| !a.moco.previewing());
+    // The camera may refuse the focus before the click is over.
+    t.until("the refusal", |a| !a.errors.is_empty());
+    assert!(!t.app.moco.previewing(), "the preview stopped");
     t.step(vec![]);
     assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
 }
