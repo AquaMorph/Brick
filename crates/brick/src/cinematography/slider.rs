@@ -12,7 +12,6 @@ use super::{Action, panel};
 const SLIDER_HEIGHT: f32 = 16.0;
 /// Thickness of both solid and color temperature rails.
 const RAIL_HEIGHT: f32 = 3.0;
-/// Width of the outline around a color temperature rail.
 const RAIL_OUTLINE_WIDTH: f32 = 1.0;
 /// Distance the default tick extends above and below the rail center.
 const TICK_RADIUS: f32 = 5.0;

@@ -40,7 +40,6 @@ fn key(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
     }]
 }
 
-/// A project with one shot and one take of it.
 fn shot() -> (tempfile::TempDir, Project, ShotId, TakeId) {
     let dir = tempfile::tempdir().unwrap();
     let mut project =

@@ -263,9 +263,7 @@ fn visuals(p: &Palette) -> Visuals {
     visuals
 }
 
-/// Width of a scroll bar styled by [`scroll_bars`].
 const SCROLL_BAR_WIDTH: f32 = 8.0;
-/// Space between a scroll bar styled by [`scroll_bars`] and the content.
 const SCROLL_BAR_GAP: f32 = 6.0;
 /// Room a scroll bar styled by [`scroll_bars`] takes beside its content.
 pub const SCROLL_BAR_SPACE: f32 = SCROLL_BAR_WIDTH + SCROLL_BAR_GAP;

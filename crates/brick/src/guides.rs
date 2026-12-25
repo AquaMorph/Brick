@@ -11,7 +11,6 @@ use crate::controls::{Icon, PICK_WIDTH, ToolButton};
 use crate::direct::dim;
 use crate::theme;
 
-/// The lines of the guides.
 const LINE: Color32 = Color32::from_rgba_premultiplied(110, 110, 110, 110);
 /// The share of the picture's width and height inside the action safe and
 /// title safe areas (EBU R 95).

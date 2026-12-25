@@ -59,7 +59,6 @@ struct Device {
 pub struct Lights {
     /// The settings the outputs were started with.
     settings: Option<LightingSettings>,
-    /// The DMX devices, by id.
     devices: BTreeMap<u32, Device>,
     /// The threads of USB interfaces no longer sent to, until they end.
     ending: Vec<dmx::Ending>,

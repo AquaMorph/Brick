@@ -14,7 +14,6 @@ use super::{AppSettingsDialog, RESET_WIDTH, ROW_HEIGHT, explanation};
 
 /// Width of a command's name in the shortcut list.
 const COMMAND_WIDTH: f32 = 220.0;
-/// Height of a shortcut chip.
 const CHIP_HEIGHT: f32 = 24.0;
 
 /// A command waiting for a shortcut to be pressed (K3).
@@ -112,7 +111,6 @@ impl Chip {
 }
 
 impl AppSettingsDialog {
-    /// Waits for a shortcut for `command`.
     pub(super) fn start_recording(&mut self, command: Command) {
         self.recording = Some(Recording {
             command,

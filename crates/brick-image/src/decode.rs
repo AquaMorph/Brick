@@ -26,7 +26,6 @@ pub struct Plane {
     pub step: (f64, f64),
 }
 
-/// A decoded JPEG.
 pub struct Decoded {
     pub width: usize,
     pub height: usize,

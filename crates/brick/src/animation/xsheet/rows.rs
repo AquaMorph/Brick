@@ -10,7 +10,6 @@ pub(super) struct Editing {
     /// Row, by timeline position.
     pub(super) index: usize,
     pub(super) column: ColumnId,
-    /// The text as typed.
     pub(super) text: String,
     /// What the cell held before, put back by Escape.
     pub(super) original: String,
@@ -43,7 +42,6 @@ pub(super) fn exposure(frames: &[u32], index: usize) -> Exposure {
     }
 }
 
-/// Where the parts of a row are.
 pub(super) struct RowRects {
     pub(super) number: Rect,
     pub(super) tag: Rect,
@@ -144,7 +142,6 @@ pub(super) fn tag_name(tag: Option<Tag>) -> String {
 /// What was done on a row of the X-sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowEvent {
-    /// The frame number clicked.
     Number {
         shift: bool,
     },

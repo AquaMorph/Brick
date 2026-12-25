@@ -190,8 +190,6 @@ pub fn attribute(path: &Path, name: &str) -> Option<String> {
     String::from_utf8(value).ok()
 }
 
-/// Sets the extended attribute `name` of `path` to `value`. Returns whether
-/// it was set.
 pub fn set_attribute(path: &Path, name: &str, value: &str) -> bool {
     let (Ok(path), Ok(name)) = (
         CString::new(path.as_os_str().as_bytes()),

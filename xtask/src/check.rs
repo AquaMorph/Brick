@@ -30,7 +30,6 @@ impl Step {
     }
 }
 
-/// Whether `program` can be run.
 fn found(program: &str) -> bool {
     Command::new(program)
         .arg("--version")
@@ -47,7 +46,6 @@ fn msrv(root: &std::path::Path) -> Option<String> {
     })
 }
 
-/// Whether rustup has `toolchain` installed.
 fn installed(toolchain: &str) -> bool {
     Command::new("rustup")
         .args(["run", toolchain, "rustc", "--version"])

@@ -124,7 +124,6 @@ fn in_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// The keys looked up in `code`.
 fn keys(code: &str) -> impl Iterator<Item = &str> {
     code.split("t!(")
         .skip(1)

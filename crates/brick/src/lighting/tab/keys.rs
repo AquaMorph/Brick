@@ -4,7 +4,6 @@
 
 use super::*;
 
-/// The frames a key can be on.
 pub(super) const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
 /// The first line of keys copied as text, so only keys are pasted (LT15).

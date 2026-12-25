@@ -363,7 +363,6 @@ impl ShotLighting {
             .map_or(&[], |track| &track.keys)
     }
 
-    /// A light's key on `frame`, if it has one.
     pub fn key(&self, light: u32, frame: u32) -> Option<&Key> {
         self.keys(light).iter().find(|key| key.frame == frame)
     }
@@ -470,7 +469,6 @@ pub fn look_at(keys: &[Key], frame: u32) -> Option<Look> {
 /// One channel of a DMX fixture, from its start address on (LT3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// The light's intensity.
     Intensity,
     /// The intensity's fine byte, after [`Channel::Intensity`], for 16 bit
     /// dimming.

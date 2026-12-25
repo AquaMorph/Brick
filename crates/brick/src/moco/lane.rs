@@ -9,7 +9,6 @@ use crate::curves::fade_label;
 use crate::lane_timeline::{MARKS_HEIGHT, RULER_HEIGHT};
 use crate::lighting::{KEY_SIZE, paint_key};
 
-/// Height of an axis's lane.
 const LANE_HEIGHT: f32 = 88.0;
 
 /// Space between lanes, and between the ruler and the first.
@@ -23,11 +22,9 @@ const LANE_PADDING: f32 = 10.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Drag {
     pub(super) axis: u32,
-    /// The key as saved.
     pub(super) key: MocoKey,
     /// Where the pointer was when the drag started.
     pub(super) origin: Pos2,
-    /// The key where it is dragged to.
     pub(super) moved: MocoKey,
 }
 

@@ -195,7 +195,6 @@ impl Cameras {
         events
     }
 
-    /// Cameras that can be picked.
     pub fn available(&self) -> impl Iterator<Item = &CameraInfo> {
         self.available.iter().map(|(_, info)| info)
     }

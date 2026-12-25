@@ -19,7 +19,6 @@ const OFFSET: [f32; 2] = [17.6, 19.2];
 const SCALE: f32 = 0.8;
 /// The most a round shape is drawn off from where it truly is, in pixels.
 const TOLERANCE: f32 = 0.1;
-/// Lines each curve is drawn as.
 const CURVE_STEPS: u32 = 16;
 
 /// What a shape is filled with. The cutouts are painted in the background's

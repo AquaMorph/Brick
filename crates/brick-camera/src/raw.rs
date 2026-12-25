@@ -13,7 +13,6 @@
 //! JPEG or setting is found: every length and offset is checked against the
 //! file.
 
-/// The start of every JPEG.
 const JPEG_START: [u8; 2] = [0xFF, 0xD8];
 /// How deep boxes are searched for the first track of a CR3 file.
 const MAX_DEPTH: usize = 8;
@@ -114,7 +113,6 @@ fn find<'a>(data: &'a [u8], kind: &[u8; 4], depth: usize) -> Option<&'a [u8]> {
 /// The boxes on the way from a track to its sample table.
 const CONTAINERS: [&[u8; 4]; 3] = [b"mdia", b"minf", b"stbl"];
 
-/// The size of the first sample in a sample size box.
 fn first_sample_size(stsz: &[u8]) -> Option<u32> {
     // Version and flags, then a size shared by every sample or 0, then the
     // sample count, then each sample's size when they differ.

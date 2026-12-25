@@ -103,7 +103,6 @@ pub struct Options {
     pub restarts: bool,
 }
 
-/// The pixels of a picture to encode.
 pub enum Pixels<'a> {
     /// Luma alone, a sample for every pixel, or luma and the two chroma
     /// components, the chroma already sampled as the options ask, each with

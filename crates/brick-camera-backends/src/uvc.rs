@@ -695,7 +695,6 @@ mod tests {
         0x09, 0x04, 0x01, 0x00, 0x00, 0x0e, 0x02, 0x00, 0x00,
     ];
 
-    /// Whether a layout says it has a control.
     fn has(layout: &Layout, control: Control) -> bool {
         let (unit, _, _, bit) = control.spec();
         let found = match unit {

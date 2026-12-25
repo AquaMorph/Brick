@@ -195,7 +195,6 @@ impl Drop for ShotMedia {
     }
 }
 
-/// The active take's shot.
 fn active_shot(project: &Project) -> Option<(ShotId, ShotKey)> {
     let id = project.active()?.shot_id();
     Some((id, project.shot(id)?.key()))
@@ -576,7 +575,6 @@ impl ShotMedia {
         self.player.play(self.mix.clone(), segment);
     }
 
-    /// Stops the audio playing.
     pub fn stop(&mut self) {
         self.follow(None);
     }

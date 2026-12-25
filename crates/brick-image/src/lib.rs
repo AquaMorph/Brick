@@ -295,7 +295,6 @@ pub fn encode(
     encode_with(width, height, pixels, channels, options)
 }
 
-/// [`encode`] with any options.
 pub fn encode_with(
     width: u32,
     height: u32,
@@ -412,7 +411,6 @@ impl Sum {
     /// `u16`.
     pub const MAX_FRAMES: u16 = 256;
 
-    /// A sum of no frames.
     pub fn new() -> Self {
         Self::default()
     }

@@ -30,7 +30,6 @@ pub(super) const DEFAULT_ONION_OPACITY: f32 = 0.5;
 /// How much fainter each older onion skin frame is than the one after it.
 const ONION_FALLOFF: f32 = 0.6;
 
-/// Width of the overlays listed in the overlay menu.
 const OVERLAY_MENU_WIDTH: f32 = 180.0;
 
 /// What is shown over live view while the overlay is on (AT8, AT18).

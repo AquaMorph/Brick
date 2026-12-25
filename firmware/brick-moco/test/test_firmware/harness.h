@@ -17,7 +17,6 @@ std::string boot(bool keepStorage = false);
 // reply, without its line ending.
 std::string request(const std::string& line);
 
-// Runs the board for `ms`.
 void run(uint32_t ms);
 
 // The next event starting with `prefix` that this has not yet returned,

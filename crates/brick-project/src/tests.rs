@@ -2062,7 +2062,6 @@ fn stage(project: &Project, name: &str, contents: &[u8]) -> PathBuf {
     path
 }
 
-/// Files in the project trash, by name.
 fn trashed(project: &Project) -> Vec<String> {
     let mut names = Vec::new();
     let mut dirs = vec![project.root().join(disk::TRASH_DIR)];
@@ -2960,7 +2959,6 @@ fn remade_shot(number: u32) -> (tempfile::TempDir, Project, TakeId) {
     (dir, project, take)
 }
 
-/// The one take in the project trash.
 fn removed_take(project: &Project) -> Removed {
     let mut takes = project.removed();
     takes.retain(|r| matches!(r.kind, RemovedKind::Take { .. }));

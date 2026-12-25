@@ -98,7 +98,6 @@ const THUMB_SIZE: Vec2 = Vec2::new(108.0, 72.0);
 /// frames in view (AT21).
 pub const FRAME_WIDTHS: std::ops::RangeInclusive<u16> = 32..=THUMB_SIZE.x as u16;
 
-/// Width of the slider that sets the width of the timeline's frames.
 const FRAME_WIDTH_SLIDER: f32 = 120.0;
 
 /// How far into the waveform its top edge can be grabbed to make it
@@ -152,7 +151,6 @@ fn dropped<T: std::any::Any + Send + Sync>(response: &egui::Response) -> Option<
     response.dnd_release_payload::<T>()
 }
 
-/// A card in the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Card {
     Frame(usize),
@@ -164,7 +162,6 @@ enum Card {
 struct FrameCard {
     /// Timeline position.
     index: usize,
-    /// Image number.
     number: u32,
     /// Repeats the frame before it (AT10).
     held: bool,

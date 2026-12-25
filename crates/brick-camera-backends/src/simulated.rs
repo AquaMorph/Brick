@@ -187,7 +187,6 @@ const GAIN_PER_STOP: f32 = 85.0;
 /// The color temperature of the light in the scene, which a white balance
 /// set to it shows neutral.
 const SCENE_KELVIN: f32 = 5000.0;
-/// The focus that brings the scene into focus.
 const SHARP_FOCUS: i32 = 125;
 /// The blur radius, as a share of the picture height, at the far ends of the
 /// focus range.
@@ -292,7 +291,6 @@ impl Backend for SimulatedBackend {
     }
 }
 
-/// The name of the camera showing a scene.
 fn name(scene: Scene) -> String {
     match scene {
         Scene::Tabletop => t!("camera-simulated-name"),
@@ -765,7 +763,6 @@ fn f_number(aperture: &str) -> f32 {
     thirds(Setting::Aperture, aperture).map_or(1.0, |t| 2f32.powf(-t as f32 / 6.0))
 }
 
-/// The resolutions and settings of a Canon DSLR.
 fn dslr_settings() -> Offered {
     let (mut sizes, mut labels) = (vec![DSLR_SIZES[0].1], vec![(DSLR_RAW.to_owned(), -1)]);
     for (code, size) in DSLR_SIZES {

@@ -39,7 +39,6 @@ fn image_decode(jpeg: &[u8]) -> image::RgbImage {
         .into_rgb8()
 }
 
-/// The luma of each pixel of an RGB picture.
 fn luma(rgb: &[u8]) -> Vec<u8> {
     rgb.as_chunks::<3>()
         .0

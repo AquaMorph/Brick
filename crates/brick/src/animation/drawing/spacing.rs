@@ -14,7 +14,6 @@ const GRAPH_PADDING: f32 = 10.0;
 /// Width of the ruler at the right of the graph, showing the ticks as they
 /// are spaced along the path.
 const RULER_WIDTH: f32 = 30.0;
-/// Radius of a handle of the curve.
 const HANDLE_RADIUS: f32 = 5.0;
 /// How near the pointer must be to a handle to grab it.
 const GRAB_RADIUS: f32 = 12.0;

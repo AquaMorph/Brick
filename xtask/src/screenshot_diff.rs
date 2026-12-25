@@ -90,7 +90,6 @@ pub fn run(before: &Path, after: &Path, out: &Path) -> Result<(), String> {
     fs::write(&path, summary).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-/// The names of the PNG files in `dir`.
 fn pngs(dir: &Path) -> Result<Vec<String>, String> {
     let fail = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
     let mut names = Vec::new();

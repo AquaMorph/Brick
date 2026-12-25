@@ -630,7 +630,6 @@ mod tests {
         ctx
     }
 
-    /// Whether `output` painted `text`.
     fn painted(output: &egui::FullOutput, text: &str) -> bool {
         output.shapes.iter().any(|clipped| {
             matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)

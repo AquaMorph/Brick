@@ -163,7 +163,6 @@ impl Sampler {
         }
     }
 
-    /// The moment frame `index` is shown.
     fn frame_time(&self, index: usize) -> f64 {
         index as f64 / f64::from(self.fps)
     }
@@ -268,7 +267,6 @@ mod tests {
         Duration::from_millis(ms)
     }
 
-    /// The size of a video's pictures.
     fn size(video: &Video) -> (u32, u32) {
         let picture = image::load_from_memory(&video.frames[0]).unwrap();
         (picture.width(), picture.height())

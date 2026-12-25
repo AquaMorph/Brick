@@ -34,7 +34,6 @@ pub enum AxisKind {
 }
 
 impl AxisKind {
-    /// Every kind of axis, as offered.
     pub const ALL: [AxisKind; 2] = [AxisKind::Focus, AxisKind::Motor];
 
     /// The positions a key of the axis can take, the widest a motor's
@@ -243,7 +242,6 @@ fn is_default_fade(fade: &Fade) -> bool {
 /// The keys of one axis in a shot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MocoTrack {
-    /// The axis's id.
     pub axis: u32,
     /// Its keys, in frame order, one a frame at most. A TOML array of
     /// tables.
@@ -274,7 +272,6 @@ impl ShotMoco {
             .map_or(&[], |track| &track.keys)
     }
 
-    /// An axis's key on `frame`, if it has one.
     pub fn key(&self, axis: u32, frame: u32) -> Option<&MocoKey> {
         self.keys(axis).iter().find(|key| key.frame == frame)
     }

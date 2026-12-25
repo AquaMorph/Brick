@@ -15,7 +15,6 @@ const BUDDY_GAP: f32 = 18.0;
 /// Space between the message and its detail, and before the buttons.
 const DETAIL_GAP: f32 = 4.0;
 const BUTTON_GAP: f32 = 14.0;
-/// Text sizes of the message and its detail.
 const MESSAGE_SIZE: f32 = 17.0;
 const DETAIL_SIZE: f32 = 13.5;
 

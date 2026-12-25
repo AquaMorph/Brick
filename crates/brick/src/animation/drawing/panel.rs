@@ -23,9 +23,7 @@ use super::super::transport::{COUNT_SIZE, frame_count_value};
 use super::super::{AnimationTab, Shown};
 use super::{SWATCHES, Tool, color32, spacing};
 
-/// The narrowest a slider gets.
 const MIN_SLIDER: f32 = 20.0;
-/// Height of a row of the list of drawings.
 const ROW_HEIGHT: f32 = 34.0;
 /// The tallest the list of drawings grows before it scrolls.
 const LIST_HEIGHT: f32 = 6.0 * ROW_HEIGHT;
@@ -37,12 +35,10 @@ const PICKER_WIDTH: f32 = 240.0;
 const LABEL_WIDTH: f32 = 60.0;
 /// Room between the sections of the panel.
 const SECTION_GAP: f32 = 18.0;
-/// Space between tiles.
 const TILE_GAP: f32 = 2.0;
 /// Side of the square an icon is drawn in outside a button.
 const ICON_SIDE: f32 = 16.0;
 
-/// The name a drawing is listed by.
 fn name(drawing: &Drawing) -> String {
     match drawing.kind {
         Kind::Stroke => t!("drawing-name-stroke", number = drawing.id),

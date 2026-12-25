@@ -15,13 +15,11 @@ use crate::theme;
 
 /// Side of the square an icon is drawn in.
 pub const ICON_SIZE: f32 = 16.0;
-/// Height of a tool button.
 pub const BUTTON_HEIGHT: f32 = 28.0;
 /// Width of the arrow beside a toggle that opens its menu.
 pub const PICK_WIDTH: f32 = 20.0;
 /// Space between a tool button's edge and its content.
 const PADDING: f32 = 8.0;
-/// Width of a tool button with an icon alone.
 pub const ICON_BUTTON_WIDTH: f32 = ICON_SIZE + 2.0 * PADDING;
 /// Space between a tool button's icon and its text.
 const ICON_GAP: f32 = 6.0;
@@ -937,7 +935,6 @@ impl Widget for ToolButton {
     }
 }
 
-/// Size of a switch's track.
 pub const SWITCH_SIZE: Vec2 = Vec2::new(30.0, 16.0);
 
 /// Fills `rect` as a switch that is `on` or off, `lit` while hovered: a
@@ -1067,7 +1064,6 @@ pub fn color_tile(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Height of the colored rail of the sliders.
 const RAIL_HEIGHT: f32 = 10.0;
 /// How many bands a colored rail is drawn in.
 const RAIL_BANDS: usize = 48;
@@ -1187,7 +1183,6 @@ pub fn position_slider(
     response
 }
 
-/// Width of the ring of a [`dial`].
 const DIAL_RING: f32 = 3.0;
 
 /// A dial `size` across with `icon` in it, for a position along a range: its
@@ -1226,7 +1221,6 @@ pub fn dial(ui: &mut Ui, size: f32, icon: Icon, zero: f32, at: Option<f32>) {
     icon.paint(painter, square, color);
 }
 
-/// Height of a segmented control.
 pub const SEGMENT_HEIGHT: f32 = 32.0;
 
 /// A choice of one of a few `options`, side by side in one bordered box as

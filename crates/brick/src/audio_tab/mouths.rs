@@ -23,11 +23,9 @@ const CHART_GAP: f32 = 4.0;
 pub(super) struct MouthDrag {
     /// The character whose it is, by id.
     pub(super) character: u32,
-    /// The frame it is marked on.
     pub(super) from: u32,
     /// Where the pointer was when the drag started.
     pub(super) origin: f32,
-    /// The frame it is dragged to.
     pub(super) to: u32,
 }
 

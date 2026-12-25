@@ -59,7 +59,6 @@ pub const LANE_HEIGHTS: RangeInclusive<u16> = 56..=200;
 /// resize the lanes (LT8).
 const RESIZE_EDGE: f32 = 6.0;
 
-/// Space between lanes.
 const LANE_GAP: f32 = 6.0;
 
 /// Width of the column at the left of the timeline, with each light's name

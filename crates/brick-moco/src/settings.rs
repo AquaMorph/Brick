@@ -27,7 +27,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The settings of the controller `snapshot` is of.
     pub fn of(snapshot: &Snapshot) -> Settings {
         Settings {
             board: snapshot

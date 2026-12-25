@@ -83,7 +83,6 @@ void halt();
 // one moment.
 void positions(int32_t* out);
 
-// Where one axis is.
 int32_t position(uint8_t axis);
 
 // Says where an axis is, without moving it.

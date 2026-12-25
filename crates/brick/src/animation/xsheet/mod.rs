@@ -36,7 +36,6 @@ use selection::*;
 /// the narrowest being its default (AT26).
 pub const XSHEET_WIDTHS: std::ops::RangeInclusive<u16> = 400..=720;
 
-/// Height of a row of the X-sheet.
 const ROW_HEIGHT: f32 = 22.0;
 
 /// Width of the frame numbers at the left of the X-sheet.
@@ -69,7 +68,6 @@ fn mouths_width(count: usize, total: f32) -> f32 {
 /// Width of the Audio column, narrow as on a paper exposure sheet.
 const AUDIO_WIDTH: f32 = 72.0;
 
-/// Width of the Camera column.
 const CAMERA_WIDTH: f32 = 96.0;
 
 /// Width of a column of the shot's own (AT42).

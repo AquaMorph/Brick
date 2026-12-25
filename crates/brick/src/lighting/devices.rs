@@ -11,7 +11,6 @@ use brick_project::{DmxConnection, DmxDevice, Light, MAX_NAME_LEN, Output};
 
 use super::dmx::{self, SerialPort, protocol_label};
 
-/// Width of the dialog.
 const WIDTH: f32 = 560.0;
 /// The tallest the list of devices gets before it scrolls.
 const MAX_HEIGHT: f32 = 560.0;
@@ -24,7 +23,6 @@ pub enum DevicesAction {
 }
 
 pub struct DevicesDialog {
-    /// The devices as edited.
     devices: Vec<DmxDevice>,
     /// The serial ports found, once a USB interface is shown.
     ports: Option<Vec<SerialPort>>,

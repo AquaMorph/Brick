@@ -12,13 +12,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use brick_project::{Channel, Color, DmxConnection, Fixture, Look};
 
-/// The channels of a universe.
 pub const UNIVERSE_SIZE: usize = 512;
 
 /// A universe's channel values.
 pub type Universe = [u8; UNIVERSE_SIZE];
 
-/// The port Art-Net is sent to.
 const ART_NET_PORT: u16 = 6454;
 /// The port sACN is sent to.
 const SACN_PORT: u16 = 5568;

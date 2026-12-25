@@ -47,7 +47,6 @@ fn picture(at: [f32; 2]) -> Vec<u8> {
     jpeg
 }
 
-/// A live view frame of the ball at `at`.
 fn live(at: [f32; 2]) -> Arc<Frame> {
     let image = image::load_from_memory(&picture(at)).unwrap().to_rgba8();
     Arc::new(Frame {

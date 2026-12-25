@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 
-/// The last frame a mouth can be marked on.
 pub const LAST_MOUTH_FRAME: u32 = 99_999;
 
 /// A mouth shape of the chart animators use, each for the sounds made with
@@ -14,19 +13,16 @@ pub const LAST_MOUTH_FRAME: u32 = 99_999;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mouth {
-    /// A and I.
     Ai,
     E,
     O,
     U,
     /// C, D, G, K, N, R, S, Th, Y, and Z.
     Consonant,
-    /// F and V.
     Fv,
     L,
     /// M, B, and P.
     Mbp,
-    /// W and Q.
     Wq,
     /// Closed, not speaking.
     Rest,
@@ -77,7 +73,6 @@ impl Character {
     }
 }
 
-/// An id none of `characters` has.
 pub fn next_character_id(characters: &[Character]) -> u32 {
     let used = |id: u32| characters.iter().any(|c| c.id == id);
     (1..).find(|&id| !used(id)).unwrap_or(0)

@@ -20,7 +20,6 @@ use brick_project::{FrameRate, Project, Removed, RemovedKind, RemovedPreview, Us
 
 /// Width of the label column of a settings row.
 pub(crate) const LABEL_WIDTH: f32 = 110.0;
-/// Height of a settings row.
 const ROW_HEIGHT: f32 = 30.0;
 /// Space inside a card around its rows.
 pub(crate) const CARD_MARGIN: i8 = 12;
