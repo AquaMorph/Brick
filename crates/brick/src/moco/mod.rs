@@ -25,6 +25,7 @@ use brick_project::{
 mod controller;
 mod details;
 mod lane;
+mod movement;
 mod preview;
 mod rig;
 
@@ -291,6 +292,12 @@ impl MocoTab {
         self.preview.as_ref().is_some_and(Preview::taking)
     }
 
+    /// Whether the timeline is playing.
+    #[cfg(test)]
+    pub fn playing(&self) -> bool {
+        self.timeline.playing.is_some()
+    }
+
     /// How many frames the preview has taken, of how many, if there is one.
     #[cfg(test)]
     pub fn preview_progress(&self) -> Option<(usize, usize)> {
@@ -321,13 +328,10 @@ impl MocoTab {
         self.timeline.go_to(frame as usize - 1);
     }
 
-    /// The axis keys are added to: the one selected, or the only one.
+    /// The axis selected, which keys are added to. One is selected whenever
+    /// the project has any.
     fn target_axis<'a>(&self, axes: &'a [Axis]) -> Option<&'a Axis> {
-        match self.axis {
-            Some(id) => axes.iter().find(|axis| axis.id == id),
-            None if axes.len() == 1 => axes.first(),
-            None => None,
-        }
+        axes.iter().find(|axis| self.axis == Some(axis.id))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -351,7 +355,8 @@ impl MocoTab {
             no_take(ui, t!("moco-no-take"));
             return;
         };
-        if self.shot != Some(shot_key) {
+        let new_shot = self.shot != Some(shot_key);
+        if new_shot {
             *self = Self {
                 shot: Some(shot_key),
                 timeline: self.timeline.fresh(),
@@ -403,6 +408,10 @@ impl MocoTab {
             .map(|s| s.moco().clone())
             .unwrap_or_default();
         let moco = self.holding(&saved);
+        if new_shot || self.axis.is_none() {
+            self.axis = self.axis.or_else(|| axes.first().map(|axis| axis.id));
+            self.follow_frame(&moco);
+        }
         // A key that has gone is no longer selected.
         if self.drag.is_none()
             && let (Some(axis), Some(frame)) = (self.axis, self.key)
@@ -441,7 +450,11 @@ impl MocoTab {
         }
         let looping = self.timeline.playing.is_some()
             && self.preview.as_ref().and_then(|p| p.replay) == self.timeline.playing;
+        let playing = self.timeline.playing.is_some();
         self.timeline.advance_playback(ui.ctx(), fps, looping);
+        if playing || self.previewing() {
+            self.follow_frame(&moco);
+        }
 
         egui::Panel::top("moco_toolbar")
             .frame(
@@ -468,7 +481,7 @@ impl MocoTab {
         let playhead = self.timeline.playhead;
         let shown = &mut remembered.side;
         if let Some(row) = xsheet.show(ui, "moco_xsheet", project, playhead, shown, errors) {
-            self.timeline.go_to(row);
+            self.seek(row, &moco);
         }
         // Pressing the curve can end a field edit before the pointer
         // travels far enough to start a drag. Save the field separately
@@ -634,22 +647,24 @@ impl MocoTab {
             };
             let response = self.curves.panel(ui, target, &mut self.timeline);
             if let Some(frame) = response.seek {
-                if self.key.is_none() {
-                    self.key = Some(from.frame);
-                    self.side = Side::Out;
-                }
-                self.timeline.go_to(frame as usize - 1);
+                self.seek(frame as usize - 1, moco);
+                self.side = if frame == to.frame {
+                    Side::In
+                } else {
+                    Side::Out
+                };
             }
             if let Some(edit) = response.edit {
                 self.hold_fade(axis.id, from, edit.apply(from.fade));
             }
         } else {
-            let needs_keys = match self.axis {
-                Some(id) => moco.keys(id).len() < 2,
-                None => moco.tracks.iter().all(|track| track.keys.len() < 2),
-            };
-            self.curves
-                .panel(ui, curves::Target::Empty { needs_keys }, &mut self.timeline);
+            self.curves.panel(
+                ui,
+                curves::Target::Empty {
+                    needs_keys: self.axis.is_none_or(|id| moco.keys(id).len() < 2),
+                },
+                &mut self.timeline,
+            );
         }
     }
 
@@ -689,8 +704,7 @@ impl MocoTab {
             .filter(|held| held.axis == axis)
             .map_or(from, |held| held.from);
         self.held = Some(Held { axis, from, key });
-        self.axis = Some(axis);
-        self.key = Some(key.frame);
+        self.select(axis, key.frame);
     }
 
     /// A new key of `axis` at the playhead, where the axis is there, or
@@ -698,6 +712,14 @@ impl MocoTab {
     /// middle of its range, so adding it moves nothing until it is changed
     /// (MC4).
     fn new_key(&self, axis: &Axis, moco: &ShotMoco, movers: Movers<'_>) -> Change {
+        Change::Put {
+            axis: axis.id,
+            from: None,
+            key: self.position_key(axis, moco, movers),
+        }
+    }
+
+    fn position_key(&self, axis: &Axis, moco: &ShotMoco, movers: Movers<'_>) -> MocoKey {
         let frame = self.playhead_frame();
         let value = moco
             .value(axis.id, frame)
@@ -706,14 +728,10 @@ impl MocoTab {
         let fade = moco
             .key(axis.id, frame)
             .map_or(Fade::default(), |key| key.fade);
-        Change::Put {
-            axis: axis.id,
-            from: None,
-            key: MocoKey {
-                frame,
-                value: axis.clamp(value),
-                fade,
-            },
+        MocoKey {
+            frame,
+            value: axis.clamp(value),
+            fade,
         }
     }
 
@@ -748,6 +766,8 @@ impl MocoTab {
                     moco.set_key(axis, key);
                     // An in-place edit can belong to the previous key
                     // (In), or the playhead. Keep that selection intact.
+                    // Adding a key while the timeline plays leaves it
+                    // playing.
                     if from != Some(key.frame) {
                         self.axis = Some(axis);
                         self.key = Some(key.frame);
@@ -910,9 +930,7 @@ impl MocoTab {
             }
             Command::MocoFirst => 0,
             Command::MocoPrevious => self.timeline.playhead.saturating_sub(1),
-            Command::MocoNext => {
-                (self.timeline.playhead + 1).min(end.saturating_sub(1).max(self.timeline.playhead))
-            }
+            Command::MocoNext => (self.timeline.playhead + 1).min(*FRAMES.end() as usize - 1),
             Command::MocoLast => end.saturating_sub(1),
             Command::MocoPreviousKey => return self.go_to_key(axes, moco, false),
             Command::MocoNextKey => return self.go_to_key(axes, moco, true),
@@ -936,24 +954,21 @@ impl MocoTab {
             }
             _ => return,
         };
-        self.timeline.go_to(to);
+        self.seek(to, moco);
     }
 
-    /// The frame of the previous or next key from the playhead, of the
-    /// selected axis, or any axis without one selected, with its axis.
+    /// The frame of the selected axis's previous or next key from the
+    /// playhead, with the axis.
     fn key_beyond(&self, axes: &[Axis], moco: &ShotMoco, next: bool) -> Option<KeyId> {
         let at = self.playhead_frame();
-        let keys = axes
-            .iter()
-            .filter(|axis| self.axis.is_none_or(|selected| selected == axis.id))
-            .flat_map(|axis| moco.keys(axis.id).iter().map(|key| (axis.id, key.frame)));
-        if next {
-            keys.filter(|(_, frame)| *frame > at)
-                .min_by_key(|(_, frame)| *frame)
+        let axis = self.target_axis(axes)?.id;
+        let mut frames = moco.keys(axis).iter().map(|key| key.frame);
+        let frame = if next {
+            frames.find(|frame| *frame > at)
         } else {
-            keys.filter(|(_, frame)| *frame < at)
-                .max_by_key(|(_, frame)| *frame)
-        }
+            frames.rfind(|frame| *frame < at)
+        };
+        frame.map(|frame| (axis, frame))
     }
 
     /// Moves the playhead to the previous or next key, selecting it (MC6).
@@ -979,21 +994,17 @@ impl MocoTab {
                 .add(ToolButton::icon_text(Icon::Plus, t!("moco-add-axis")))
                 .on_hover_text(t!("moco-add-axis-hint"));
             add_axis_menu(&button, axes, movers.rig, changes);
-            let target = self.target_axis(axes);
+            let Some(axis) = self.target_axis(axes) else {
+                self.controllers_button(ui, movers.rig);
+                return;
+            };
+            let keyed = moco.key(axis.id, self.playhead_frame()).is_some();
             let hint = keymap::hint(ui.ctx(), Command::MocoAddKey, t!("moco-add-key-hint"));
             if ui
-                .add_enabled(
-                    target.is_some(),
-                    ToolButton::icon_text(Icon::Keyframe, t!("add-key")),
-                )
+                .add_enabled(!keyed, ToolButton::icon_text(Icon::Keyframe, t!("add-key")))
                 .on_hover_text(hint)
-                .on_disabled_hover_text(if axes.is_empty() {
-                    t!("moco-add-key-no-axis")
-                } else {
-                    t!("moco-add-key-disabled")
-                })
+                .on_disabled_hover_text(t!("moco-already-keyed"))
                 .clicked()
-                && let Some(axis) = target
             {
                 changes.push(self.new_key(axis, moco, movers));
             }
@@ -1048,7 +1059,7 @@ impl MocoTab {
                 let redo = (Command::MocoRedo, tab.can_step(true));
                 tab.commands.extend(history_buttons(ui, undo, redo));
                 ui.add_space(12.0);
-                let taking = tab.preview.as_ref().is_some_and(Preview::taking);
+                let taking = tab.previewing();
                 if taking {
                     if ui
                         .add(ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")))
@@ -1102,10 +1113,15 @@ impl MocoTab {
             self.key_beyond(axes, moco, false).is_some(),
             self.key_beyond(axes, moco, true).is_some(),
         );
+        let steps = (
+            self.timeline.playhead > 0,
+            self.playhead_frame() < *FRAMES.end(),
+        );
         let (play_center, clicked) = lane_timeline::keyed_transport(
             ui,
             &self.timeline,
             span.end(),
+            steps,
             keys,
             KeyedCommands {
                 first: Command::MocoFirst,
