@@ -27,7 +27,7 @@ impl Project {
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let key = shot.key;
         let number = shot.conf.next_test;
-        let next = number_after(number)?;
+        let next = number_after(number, LAST_IMAGE)?;
         let conf = toml::to_string(&TestConf {
             camera: camera.clone(),
         })
@@ -89,7 +89,7 @@ impl Project {
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let number = shot.conf.next_take;
-        let next = number_after(number)?;
+        let next = number_after(number, LAST_TAKE)?;
         // Reserve the number before the directory exists so a crash can never
         // hand it out twice.
         self.update_shot(id, |shot| shot.next_take = next)?;
@@ -150,7 +150,7 @@ impl Project {
             .take_mut(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-take")))?;
         let number = take.next_frame;
-        let next = number_after(number)?;
+        let next = number_after(number, LAST_IMAGE)?;
         // The number is reserved in memory, and on disk by the files written
         // with it, so it is never handed out twice (P5).
         take.next_frame = next;

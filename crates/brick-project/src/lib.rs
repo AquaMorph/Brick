@@ -1614,12 +1614,18 @@ fn kept_name(name: &str) -> Result<String> {
         .ok_or_else(|| Error::Invalid(t!("project-bad-file-name", name = name)))
 }
 
-/// The number after `number`, which is about to be given out. A project
-/// edited by hand may have none left, and numbers are never reused (P5).
-fn number_after(number: u32) -> Result<u32> {
-    number
-        .checked_add(1)
-        .ok_or_else(|| Error::Invalid(t!("project-no-numbers")))
+/// The last number a take's folder, and an image's file, can be named with.
+/// One past it would not be found when the project is opened again.
+const LAST_TAKE: u32 = 9_999;
+const LAST_IMAGE: u32 = 999_999;
+
+/// The number after `number`, which is about to be given out. A project may
+/// have none left up to `last`, and numbers are never reused (P5).
+fn number_after(number: u32, last: u32) -> Result<u32> {
+    if number > last {
+        return Err(Error::Invalid(t!("project-no-numbers")));
+    }
+    Ok(number + 1)
 }
 
 /// The file name of a captured image: a six digit number (P5).
