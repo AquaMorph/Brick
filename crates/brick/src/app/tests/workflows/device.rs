@@ -132,7 +132,10 @@ fn capture_settings_change_the_led_without_changing_the_shot() {
         t.app.cameras.settings().activity_led.as_deref(),
         Some("Off")
     );
-    t.app.settings.set_activity_led("Blink").unwrap();
+    t.app
+        .settings
+        .change(|p| p.activity_led = Some("Blink".into()))
+        .unwrap();
     t.step(vec![]);
     // Wait for a later command so the reading includes the worker's reply.
     set(&mut t, Setting::Gain, "20");

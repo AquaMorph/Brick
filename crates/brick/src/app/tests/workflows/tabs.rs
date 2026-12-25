@@ -84,7 +84,7 @@ fn a_test_shot_is_saved_outside_the_animation() {
 #[test]
 fn leaving_cinematography_cancels_the_test_shot_countdown() {
     let mut t = TestApp::new();
-    t.app.settings.set_capture_delay(60).unwrap();
+    t.app.settings.change(|p| p.capture_delay = 60).unwrap();
     t.tab(Tab::Cinematography);
     t.press(Key::Enter);
     assert!(!t.visible(&t!("cine-capture-test-shot")));

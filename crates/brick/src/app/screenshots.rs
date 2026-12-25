@@ -23,7 +23,6 @@ use crate::camera::Cameras;
 use crate::file_menu::FileAction;
 use crate::help::HelpAction;
 use crate::settings::Settings;
-use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_test;
 use brick_project::{self as project, Column, FrameRate, Project, ShotId};
@@ -505,13 +504,12 @@ impl Session {
 /// the screenshots are taken.
 fn quiet(settings: &mut Settings) -> Result<(), String> {
     settings
-        .set_sounds(SoundSettings {
-            enabled: false,
-            ..SoundSettings::default()
+        .change(|p| {
+            p.sounds.enabled = false;
+            p.keep_awake = false;
+            p.scrub_audio = false;
         })
-        .map_err(|e| e.to_string())?;
-    settings.set_keep_awake(false).map_err(|e| e.to_string())?;
-    settings.set_scrub_audio(false).map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// The simulated camera showing the scene of `id`.

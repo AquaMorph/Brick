@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
 use crate::animation::{self, AnimationTab, Replaces, SidePanel, Sidebar};
-use crate::app_settings::{AppSettingsAction, AppSettingsDialog, CaptureSettings};
+use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
 use crate::backup::Backup;
@@ -822,58 +822,9 @@ impl BrickApp {
             Some(AppSettingsAction::Preview(effect, file, gain)) => {
                 self.sound_effects.preview(effect, file.as_deref(), gain);
             }
-            Some(AppSettingsAction::Save {
-                project_location,
-                backup_folder,
-                frame_rate,
-                keep_awake,
-                scrub_audio,
-                reopen_last_project,
-                remember_window,
-                capture,
-                estimate,
-                xsheet_titles,
-                lighting,
-                sounds,
-                playback_volume,
-                play_side,
-                keymap,
-            }) => {
-                let saved = self
-                    .settings
-                    .set_project_location(project_location)
-                    .and_then(|()| self.settings.set_backup_folder(backup_folder))
-                    .and_then(|()| self.settings.set_frame_rate(frame_rate))
-                    .and_then(|()| self.settings.set_keep_awake(keep_awake))
-                    .and_then(|()| self.settings.set_scrub_audio(scrub_audio))
-                    .and_then(|()| self.settings.set_reopen_last_project(reopen_last_project))
-                    .and_then(|()| self.settings.set_remember_window(remember_window))
-                    .and_then(|()| self.settings.set_capture_delay(capture.delay))
-                    .and_then(|()| self.settings.set_low_disk_minutes(capture.low_disk_minutes))
-                    .and_then(|()| self.settings.set_frame_averaging(capture.frame_averaging))
-                    .and_then(|()| self.settings.set_anti_flicker(capture.anti_flicker))
-                    .and_then(|()| self.settings.set_activity_led(capture.activity_led))
-                    .and_then(|()| {
-                        self.settings
-                            .set_black_while_capturing(capture.black_while_capturing)
-                    })
-                    .and_then(|()| self.settings.set_camera_screen(capture.camera_screen))
-                    .and_then(|()| {
-                        self.settings
-                            .set_turn_off_stabilizer(capture.turn_off_stabilizer)
-                    })
-                    .and_then(|()| {
-                        self.settings
-                            .set_stabilizer_warning(capture.stabilizer_warning)
-                    })
-                    .and_then(|()| self.settings.set_estimate(estimate))
-                    .and_then(|()| self.settings.set_xsheet_titles(xsheet_titles))
-                    .and_then(|()| self.settings.set_lighting(*lighting))
-                    .and_then(|()| self.settings.set_sounds(*sounds))
-                    .and_then(|()| self.settings.set_playback_volume(playback_volume))
-                    .and_then(|()| self.settings.set_play_side(play_side))
-                    .and_then(|()| self.settings.set_keymap(&keymap))
-                    .and_then(|()| self.settings.save_again());
+            Some(AppSettingsAction::Save(saved)) => {
+                let (preferences, keymap) = *saved;
+                let saved = self.settings.set_preferences(preferences, &keymap);
                 keymap::install(ctx, self.settings.keymap());
                 match saved {
                     Ok(()) => return,

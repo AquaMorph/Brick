@@ -167,7 +167,10 @@ fn a_custom_capture_shortcut_replaces_enter() {
     let mut map = t.app.settings.keymap();
     map.remove(Command::Capture, Shortcut::key(Key::Enter));
     map.add(Command::Capture, Shortcut::key(Key::F12)).unwrap();
-    t.app.settings.set_keymap(&map).unwrap();
+    t.app
+        .settings
+        .set_preferences(t.app.settings.preferences(), &map)
+        .unwrap();
     keymap::install(&t.app.ctx, t.app.settings.keymap());
     t.press(Key::Enter);
     t.app.finish_capture();

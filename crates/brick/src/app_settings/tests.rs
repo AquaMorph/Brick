@@ -1,7 +1,10 @@
-use crate::frame_cache::DEFAULT_PLAY_SIDE;
 use crate::keymap::{Command, Shortcut};
 
 use super::*;
+
+fn dialog() -> AppSettingsDialog {
+    AppSettingsDialog::new(Preferences::default(), Keymap::default())
+}
 
 /// Runs the dialog's recording on one frame of input and returns how
 /// many events it left for the rest of the program.
@@ -40,32 +43,7 @@ fn release(k: Key) -> egui::Event {
 
 #[test]
 fn a_pressed_shortcut_is_recorded_when_let_go() {
-    let mut dialog = AppSettingsDialog::new(
-        None,
-        FrameRate::default(),
-        true,
-        true,
-        true,
-        true,
-        CaptureSettings {
-            delay: 0,
-            frame_averaging: 1,
-            anti_flicker: Default::default(),
-            activity_led: brick_camera::OFF,
-            black_while_capturing: true,
-            camera_screen: false,
-            turn_off_stabilizer: true,
-            stabilizer_warning: true,
-            low_disk_minutes: 5,
-        },
-        Estimate::default(),
-        Titles::default(),
-        LightingSettings::default(),
-        SoundSettings::default(),
-        MAX_PLAYBACK_VOLUME,
-        DEFAULT_PLAY_SIDE,
-        Keymap::default(),
-    );
+    let mut dialog = dialog();
     // Nothing is taken until a shortcut is asked for.
     assert_eq!(record(&mut dialog, vec![press(Key::K)]), 1);
 
@@ -93,32 +71,7 @@ fn a_pressed_shortcut_is_recorded_when_let_go() {
 
 #[test]
 fn keys_held_together_are_recorded_as_one_shortcut() {
-    let mut dialog = AppSettingsDialog::new(
-        None,
-        FrameRate::default(),
-        true,
-        true,
-        true,
-        true,
-        CaptureSettings {
-            delay: 0,
-            frame_averaging: 1,
-            anti_flicker: Default::default(),
-            activity_led: brick_camera::OFF,
-            black_while_capturing: true,
-            camera_screen: false,
-            turn_off_stabilizer: true,
-            stabilizer_warning: true,
-            low_disk_minutes: 5,
-        },
-        Estimate::default(),
-        Titles::default(),
-        LightingSettings::default(),
-        SoundSettings::default(),
-        MAX_PLAYBACK_VOLUME,
-        DEFAULT_PLAY_SIDE,
-        Keymap::default(),
-    );
+    let mut dialog = dialog();
     dialog.start_recording(Command::Loop);
     // A held, then S with Shift, then both let go in any order.
     record(&mut dialog, vec![press(Key::A)]);
@@ -168,32 +121,7 @@ fn keys_held_together_are_recorded_as_one_shortcut() {
 
 #[test]
 fn each_sound_effect_has_a_switch_of_its_own() {
-    let mut dialog = AppSettingsDialog::new(
-        None,
-        FrameRate::default(),
-        true,
-        true,
-        true,
-        true,
-        CaptureSettings {
-            delay: 0,
-            frame_averaging: 1,
-            anti_flicker: Default::default(),
-            activity_led: brick_camera::OFF,
-            black_while_capturing: true,
-            camera_screen: false,
-            turn_off_stabilizer: true,
-            stabilizer_warning: true,
-            low_disk_minutes: 5,
-        },
-        Estimate::default(),
-        Titles::default(),
-        LightingSettings::default(),
-        SoundSettings::default(),
-        MAX_PLAYBACK_VOLUME,
-        DEFAULT_PLAY_SIDE,
-        Keymap::default(),
-    );
+    let mut dialog = dialog();
     dialog.page = Page::Sounds;
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
