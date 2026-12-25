@@ -527,7 +527,7 @@ impl MocoTab {
                         let button = ui
                             .button(t!("moco-add-axis"))
                             .on_hover_text(t!("moco-add-axis-hint"));
-                        add_axis_menu(&button, &axes, rig, &mut changes);
+                        add_axis_menu(&button, &axes, rig, &mut changes, self);
                     });
                 } else {
                     let movers = Movers { cameras, rig };
@@ -1033,7 +1033,7 @@ impl MocoTab {
             let button = ui
                 .add(ToolButton::icon_text(Icon::Plus, t!("moco-add-axis")))
                 .on_hover_text(t!("moco-add-axis-hint"));
-            add_axis_menu(&button, axes, movers.rig, changes);
+            add_axis_menu(&button, axes, movers.rig, changes, self);
             let Some(axis) = self.target_axis(axes) else {
                 self.controllers_button(ui, movers.rig);
                 return;
@@ -1251,7 +1251,13 @@ fn frame_field(frame: &mut u32) -> egui::DragValue<'_> {
 
 /// The menu under the Add Axis `button`: the kinds of axes, and for a motor
 /// the controllers' motors (MC2).
-fn add_axis_menu(button: &egui::Response, axes: &[Axis], rig: &Rig, changes: &mut Vec<Change>) {
+fn add_axis_menu(
+    button: &egui::Response,
+    axes: &[Axis],
+    rig: &Rig,
+    changes: &mut Vec<Change>,
+    tab: &mut MocoTab,
+) {
     egui::Popup::menu(button).show(|ui| {
         for kind in AxisKind::ALL {
             match kind {
@@ -1268,7 +1274,7 @@ fn add_axis_menu(button: &egui::Response, axes: &[Axis], rig: &Rig, changes: &mu
                 }
                 AxisKind::Motor => {
                     ui.menu_button(t!("moco-axis-motor"), |ui| {
-                        add_motor_menu(ui, axes, rig, changes);
+                        add_motor_menu(ui, axes, rig, changes, tab);
                     })
                     .response
                     .on_hover_text(t!("moco-axis-motor-hint"));
