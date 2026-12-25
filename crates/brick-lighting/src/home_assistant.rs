@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::lock;
 use brick_project::{Color, Entity, Look};
 
 /// The longest a request to the server may take.
@@ -325,10 +326,8 @@ impl HomeAssistantSender {
     /// Sets `entity` as `call` asks, in place of a request for it not sent
     /// yet.
     pub fn send(&self, entity: &str, call: Call) {
-        let (lock, wake) = &*self.shared;
-        let mut shared = lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (state, wake) = &*self.shared;
+        let mut shared = lock(state);
         shared.retry.remove(entity);
         shared.pending.insert(entity.to_owned(), call);
         wake.notify_one();
@@ -336,11 +335,7 @@ impl HomeAssistantSender {
 
     /// Whether every request asked for has been made, or failed.
     pub fn settled(&self) -> bool {
-        let shared = self
-            .shared
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shared = lock(&self.shared.0);
         shared.pending.is_empty() && !shared.busy
     }
 
@@ -352,24 +347,20 @@ impl HomeAssistantSender {
 
 impl Drop for HomeAssistantSender {
     fn drop(&mut self) {
-        let (lock, wake) = &*self.shared;
-        lock.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .stop = true;
+        let (state, wake) = &*self.shared;
+        lock(state).stop = true;
         wake.notify_one();
     }
 }
 
 fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender<String>) {
-    let (lock, wake) = shared;
+    let (state, wake) = shared;
     // Why each light failing does, so one is told of again only once it has
     // worked, and a server out of reach once for all of them (LT12).
     let mut failing: BTreeMap<String, String> = BTreeMap::new();
     loop {
         let (entity, call) = {
-            let mut state = lock
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = lock(state);
             loop {
                 if state.stop {
                     return;
@@ -404,9 +395,7 @@ fn run(shared: &(Mutex<Shared>, Condvar), server: &Server, report: &mpsc::Sender
             }
         };
         let result = server.call(call.service, &call.body);
-        let mut state = lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = lock(state);
         state.busy = false;
         match result {
             Ok(()) => {

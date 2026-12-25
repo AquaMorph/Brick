@@ -554,10 +554,7 @@ fn write_frames(
                     let result = write_group(source, group, outputs, options, progress);
                     if let Err(e) = result {
                         stop.store(true, Ordering::Relaxed);
-                        let mut failure = failure
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        failure.get_or_insert(e);
+                        crate::logging::lock(&failure).get_or_insert(e);
                         return;
                     }
                 }

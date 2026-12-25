@@ -4,7 +4,7 @@
 //! writes.
 
 use std::cell::Cell;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 static CAPTURES: Mutex<usize> = Mutex::new(0);
@@ -16,6 +16,11 @@ pub const CAPTURE_YIELD: Duration = Duration::from_secs(2);
 #[cfg(test)]
 pub const CAPTURE_YIELD: Duration = Duration::from_millis(200);
 
+/// Locks `mutex`, also one a thread panicked while it held.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 thread_local! {
     /// Captures this thread is processing. It must never wait for itself.
     static HELD: Cell<usize> = const { Cell::new(0) };
@@ -25,9 +30,7 @@ thread_local! {
 pub struct ProcessingCapture(std::marker::PhantomData<std::rc::Rc<()>>);
 
 pub fn processing_capture() -> ProcessingCapture {
-    *CAPTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+    *lock(&CAPTURES) += 1;
     HELD.set(HELD.get() + 1);
     ProcessingCapture(std::marker::PhantomData)
 }
@@ -35,9 +38,7 @@ pub fn processing_capture() -> ProcessingCapture {
 impl Drop for ProcessingCapture {
     fn drop(&mut self) {
         HELD.set(HELD.get() - 1);
-        let mut busy = CAPTURES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut busy = lock(&CAPTURES);
         *busy -= 1;
         if *busy == 0 {
             IDLE.notify_all();
@@ -50,9 +51,7 @@ pub fn yield_to_captures() {
     if HELD.get() > 0 {
         return;
     }
-    let busy = CAPTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let busy = lock(&CAPTURES);
     drop(IDLE.wait_timeout_while(busy, CAPTURE_YIELD, |busy| *busy > 0));
 }
 

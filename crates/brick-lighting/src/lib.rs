@@ -9,6 +9,7 @@ pub mod dmx;
 pub mod home_assistant;
 
 use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,11 @@ pub struct LightingSettings {
     /// Left out of the settings file while no server is set up.
     #[serde(default, skip_serializing_if = "is_default")]
     pub home_assistant: HomeAssistantSettings,
+}
+
+/// Locks `mutex`, also one a thread panicked while it held.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
