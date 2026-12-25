@@ -283,7 +283,10 @@ fn gradient_rail(rect: Rect, color: impl Fn(f32) -> Color32) -> egui::Shape {
 /// the color of light as much cooler than neutral as the white balance is
 /// warmer, so a low white balance tints blue and a high one amber.
 pub(super) fn white_balance_tint(kelvin: f32) -> Color32 {
-    light_color(NEUTRAL_KELVIN * NEUTRAL_KELVIN / kelvin.max(1.0))
+    let light = NEUTRAL_KELVIN * NEUTRAL_KELVIN / kelvin.max(1.0);
+    let [r, g, b] =
+        brick_project::kelvin_rgb(light.round() as u32).map(|c| (c * 255.0).round() as u8);
+    Color32::from_rgb(r, g, b)
 }
 
 /// The green a tint of 0% turns a neutral picture, and the magenta 100% does.
@@ -300,30 +303,4 @@ pub(super) fn tint_cast(share: f32) -> Color32 {
         (TINT_MAGENTA, share * 2.0 - 1.0)
     };
     Color32::WHITE.lerp_to_gamma(cast, amount.clamp(0.0, 1.0))
-}
-
-/// The color of light at a color temperature in Kelvin, as sRGB, following
-/// Tanner Helland's fit of the blackbody colors: orange at 2000 K, white
-/// near 6600 K, and blue above.
-fn light_color(kelvin: f32) -> Color32 {
-    let t = (kelvin / 100.0).clamp(10.0, 400.0);
-    let red = if t <= 66.0 {
-        255.0
-    } else {
-        329.698_73 * (t - 60.0).powf(-0.133_204_76)
-    };
-    let green = if t <= 66.0 {
-        99.470_8 * t.ln() - 161.119_57
-    } else {
-        288.122_17 * (t - 60.0).powf(-0.075_514_85)
-    };
-    let blue = if t >= 66.0 {
-        255.0
-    } else if t <= 19.0 {
-        0.0
-    } else {
-        138.517_73 * (t - 10.0).ln() - 305.044_8
-    };
-    let channel = |c: f32| c.round().clamp(0.0, 255.0) as u8;
-    Color32::from_rgb(channel(red), channel(green), channel(blue))
 }

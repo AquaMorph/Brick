@@ -136,70 +136,45 @@ impl Remembered {
         }
     }
 
-    /// Shows or hides the X-sheet, in the place of the reference video or
-    /// the drawing panel if one is there (AT26, AT28, AU10).
-    pub fn toggle_xsheet(&mut self) {
-        let shown = self.sidebar() != Sidebar::XSheet;
-        self.xsheet_shown = shown;
-        if shown {
-            self.drawing_shown = false;
-            self.notes_shown = false;
-            if self.sidebar() == Sidebar::Reference {
-                self.reference_shown = false;
-            }
+    /// Shows or hides `side`, in the place of any other panel beside the
+    /// viewer (AT26, AT28, AU10, DT16).
+    pub fn toggle(&mut self, side: Sidebar) {
+        let shown = self.sidebar() != side;
+        self.clear_sidebar();
+        match side {
+            Sidebar::XSheet => self.xsheet_shown = shown,
+            Sidebar::Drawing => self.drawing_shown = shown,
+            Sidebar::Notes => self.notes_shown = shown,
+            Sidebar::Reference | Sidebar::None => {}
         }
     }
 
-    /// Shows or hides the drawing panel, in the place of the X-sheet or the
-    /// reference video if one is there (AT28).
-    pub fn toggle_drawing(&mut self) {
-        let shown = self.sidebar() != Sidebar::Drawing;
-        self.drawing_shown = shown;
-        if shown {
-            self.xsheet_shown = false;
-            self.notes_shown = false;
-            if self.sidebar() == Sidebar::Reference {
-                self.reference_shown = false;
-            }
-        }
+    /// Hides what is beside the viewer. A reference video in a window of
+    /// its own stays.
+    fn clear_sidebar(&mut self) {
+        self.xsheet_shown = false;
+        self.drawing_shown = false;
+        self.notes_shown = false;
+        self.reference_shown &= self.reference_window;
     }
 
-    /// Shows or hides the reference video. Beside the viewer it takes the
-    /// place of the X-sheet or the drawing panel (AT28, AU10, AU11).
+    /// Shows or hides the reference video, wherever it is (AU10, AU11).
     pub fn toggle_reference(&mut self) {
-        self.reference_shown = !self.reference_shown;
-        if self.reference_shown && !self.reference_window {
-            self.xsheet_shown = false;
-            self.drawing_shown = false;
-            self.notes_shown = false;
-        }
-    }
-
-    /// Shows or hides the notes, in the place of the X-sheet, the drawing
-    /// panel, or the reference video if one is there (DT16).
-    pub fn toggle_notes(&mut self) {
-        let shown = self.sidebar() != Sidebar::Notes;
-        self.notes_shown = shown;
-        if shown {
-            self.xsheet_shown = false;
-            self.drawing_shown = false;
-            if self.sidebar() == Sidebar::Reference {
-                self.reference_shown = false;
-            }
+        if self.reference_shown {
+            self.reference_shown = false;
+        } else {
+            self.show_reference_in(self.reference_window);
         }
     }
 
     /// Shows the reference video in a window of its own, or beside the
-    /// viewer in the place of the X-sheet or the drawing panel (AT28, AU10,
-    /// AU11).
+    /// viewer in the place of the other panels (AT28, AU10, AU11).
     pub fn show_reference_in(&mut self, window: bool) {
         self.reference_window = window;
-        self.reference_shown = true;
         if !window {
-            self.xsheet_shown = false;
-            self.drawing_shown = false;
-            self.notes_shown = false;
+            self.clear_sidebar();
         }
+        self.reference_shown = true;
     }
 }
 
@@ -699,7 +674,7 @@ impl AnimationTab {
                 continue;
             }
             if command == Command::XSheet {
-                remembered.toggle_xsheet();
+                remembered.toggle(Sidebar::XSheet);
                 continue;
             }
             if command == Command::Reference {
@@ -707,11 +682,11 @@ impl AnimationTab {
                 continue;
             }
             if command == Command::Drawing {
-                remembered.toggle_drawing();
+                remembered.toggle(Sidebar::Drawing);
                 continue;
             }
             if command == Command::Notes {
-                remembered.toggle_notes();
+                remembered.toggle(Sidebar::Notes);
                 continue;
             }
             // While the drawing panel is shown, the selected drawing is
@@ -1339,33 +1314,33 @@ mod tests {
     fn panels_beside_the_viewer_take_each_others_place() {
         let mut remembered = Remembered::default();
         assert_eq!(remembered.sidebar(), Sidebar::None);
-        remembered.toggle_xsheet();
+        remembered.toggle(Sidebar::XSheet);
         assert_eq!(remembered.sidebar(), Sidebar::XSheet);
-        remembered.toggle_drawing();
+        remembered.toggle(Sidebar::Drawing);
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
         assert!(!remembered.xsheet_shown);
         remembered.toggle_reference();
         assert_eq!(remembered.sidebar(), Sidebar::Reference);
         assert!(!remembered.drawing_shown);
-        remembered.toggle_drawing();
+        remembered.toggle(Sidebar::Drawing);
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
         assert!(!remembered.reference_shown);
-        remembered.toggle_drawing();
+        remembered.toggle(Sidebar::Drawing);
         assert_eq!(remembered.sidebar(), Sidebar::None);
-        remembered.toggle_notes();
+        remembered.toggle(Sidebar::Notes);
         assert_eq!(remembered.sidebar(), Sidebar::Notes);
         assert!(!remembered.drawing_shown);
-        remembered.toggle_xsheet();
+        remembered.toggle(Sidebar::XSheet);
         assert_eq!(remembered.sidebar(), Sidebar::XSheet);
         assert!(!remembered.notes_shown);
         remembered.toggle_reference();
-        remembered.toggle_notes();
+        remembered.toggle(Sidebar::Notes);
         assert_eq!(remembered.sidebar(), Sidebar::Notes);
         assert!(!remembered.reference_shown && !remembered.xsheet_shown);
-        remembered.toggle_notes();
+        remembered.toggle(Sidebar::Notes);
         assert_eq!(remembered.sidebar(), Sidebar::None);
         // A reference video in its own window leaves the drawing panel be.
-        remembered.toggle_drawing();
+        remembered.toggle(Sidebar::Drawing);
         remembered.show_reference_in(true);
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
     }

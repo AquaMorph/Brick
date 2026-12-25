@@ -420,8 +420,10 @@ impl ExportTab {
     fn settings(&mut self, ui: &mut egui::Ui, project: &Project, plan: &Arc<Plan>) {
         ui.label(section_title(&t!("export-format")));
         ui.add_space(6.0);
-        segmented(
+        let width = ui.available_width();
+        crate::controls::segmented(
             ui,
+            width,
             &mut self.options.format,
             &[
                 (Format::Original, t!("export-format-original")),
@@ -836,30 +838,6 @@ fn stat_tiles(ui: &mut egui::Ui, stats: &[(String, String)]) {
             painter.galley(label_top, label.clone(), theme::text_dim());
         }
     }
-}
-
-/// Buttons side by side across the width of `ui`, one per choice, the
-/// chosen one filled with the brick accent.
-fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, choices: &[(T, String)]) {
-    const GAP: f32 = 1.0;
-    let count = choices.len().max(1) as f32;
-    let width = (ui.available_width() - GAP * (count - 1.0)) / count;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        for (choice, label) in choices {
-            let chosen = *value == *choice;
-            let button = if chosen {
-                egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
-                    .fill(theme::brick())
-            } else {
-                egui::Button::new(label.as_str())
-            };
-            let response = ui.add(button.truncate().min_size(Vec2::new(width, CONTROL_HEIGHT)));
-            if response.clicked() {
-                *value = *choice;
-            }
-        }
-    });
 }
 
 /// A thin bar of how much of the disk's free space the export fills, in
