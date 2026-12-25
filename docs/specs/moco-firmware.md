@@ -7,7 +7,7 @@
   - `src/stepper`: the step generator, a timer interrupt that pulses the pins (MF15)
   - `src/motion`: the motion planner, which runs in the main loop (MF15)
   - `src/settings`: the controller's and the axes' settings, and saving them (MF11, MF12)
-  - `src/protocol`: the commands (MF3 to MF12)
+  - `src/protocol`: the commands (MF3 to MF12, and MF19)
 
 - **MF2** — A board profile, `src/boards/<board>.h`, says what the firmware needs to know of a board. `src/boards/board.h` picks it from the macros the compiler defines for the board being built. A profile gives the board's name in `info` (MF4), how many axes it drives, from 1 to 8, the rate of its step generator's tick (MF15), from 8 to 200 kHz and a multiple of 200 Hz, its serial speed, the pins no axis may use, and each axis's default step, direction, and enable pins (MF12). An axis's top speed on a board is half its tick rate less 200, in steps a second, which `info` gives as `rate`. A board with no profile does not build, and the error says where to read how to add one (MF16). The boards and their defaults:
   - `uno`, the Arduino Uno: 4 axes wired as on the Arduino CNC Shield V3, whose four StepStick sockets fit the TMC2209: X steps on pin 2 with direction on 5, Y on 3 and 6, Z on 4 and 7, and A on 12 and 13, with the shield's jumpers set to clone A to D12 and D13. All four share the enable pin, 8. Ticks at 20 kHz, so an axis steps up to 9800 times a second. Pins 0 and 1 are the serial port's.
@@ -95,7 +95,7 @@
   - It keeps one request waiting for its reply at a time, except `stop` and `halt`, which it may send at any time (MF9): an Uno's serial port holds only 64 characters while the controller is busy, as it is while saving.
   - It sets positions with `pos` once it knows where the axes are, as after the user lines the rig up, if the rig is away from Home at startup (MF5).
   - To move the rig for a frame, it sends `move`, with `t` when the move has to fill a time, and waits for the `! idle` event with the move's id, taking the frame only after `why=done` and the rig's settle time.
-  - While a jog button is held, it sends `jog` at least twice in each jog time, and `jog` with 0 when the button is let go (MF8).
+  - A host that runs an axis while a button is held sends `jog` at least twice in each jog time, and `jog` with 0 when the button is let go (MF8). Brick's own jog buttons send `move` (MC9).
   - It shows the message of an error to the user and acts on its code (MF6).
 
 - **MF19** — `home` reads every defined Home coordinate in steps. While idle, `home 1=1 2=1` records the current positions of the selected ready axes and returns all Home coordinates. A `pos` change shifts Home by the same offset to preserve its physical location.

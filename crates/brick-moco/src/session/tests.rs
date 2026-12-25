@@ -163,25 +163,6 @@ fn a_move_past_a_limit_fails_with_the_reason() {
 }
 
 #[test]
-fn a_jog_runs_while_held_and_stops_when_let_go() {
-    let Some(controller) = simulated() else {
-        return;
-    };
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(500) {
-        controller.jog(BTreeMap::from([(2, 1000)]));
-        thread::sleep(Duration::from_millis(50));
-    }
-    until(&controller, "the jog to stop", |c| {
-        c.snapshot().motion == Motion::Idle
-    });
-    let moved = controller.snapshot().positions[&2];
-    assert!(moved > 100, "jogged forward: {moved}");
-    thread::sleep(Duration::from_millis(600));
-    assert_eq!(controller.snapshot().positions[&2], moved, "and stays");
-}
-
-#[test]
 fn positions_are_set_without_moving() {
     let Some(controller) = simulated() else {
         return;
@@ -199,7 +180,7 @@ fn positions_are_set_without_moving() {
 /// run it with no motor wired, or one free to turn.
 #[test]
 #[ignore = "needs a controller on BRICK_MOCO_PORT"]
-fn a_real_controller_moves_and_jogs() {
+fn a_real_controller_moves() {
     let port = std::env::var("BRICK_MOCO_PORT").expect("BRICK_MOCO_PORT");
     let mut controller = Controller::open(&port);
     until(&controller, "the controller", Controller::connected);
@@ -211,14 +192,6 @@ fn a_real_controller_moves_and_jogs() {
         panic!("{:?}", controller.move_state(id));
     };
     assert_eq!(controller.snapshot().positions[&1], start + 800);
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(400) {
-        controller.jog(BTreeMap::from([(1, -500)]));
-        thread::sleep(Duration::from_millis(50));
-    }
-    until(&controller, "the jog to stop", |c| {
-        c.snapshot().motion == Motion::Idle
-    });
     let id = controller.move_to(BTreeMap::from([(1, start)]));
     assert!(matches!(ended(&controller, id), MoveState::Done(_)));
     assert_eq!(controller.snapshot().positions[&1], start);
