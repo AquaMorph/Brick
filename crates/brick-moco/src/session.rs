@@ -1,5 +1,5 @@
 //! Talking to one controller from a thread of its own (MF18, MC9): finding
-//! it on its port, learning its axes, sending moves and jogs one request at
+//! it on its port, learning its axes, sending moves one request at
 //! a time, and following where its axes are. The program asks for things
 //! through a [`Controller`] and reads what is known from it, never waiting
 //! on the port.
@@ -31,9 +31,6 @@ const REPLY: Duration = Duration::from_secs(3);
 /// How often where the axes are is read, while they move and at rest.
 const POLL_MOVING: Duration = Duration::from_millis(100);
 const POLL_IDLE: Duration = Duration::from_millis(500);
-/// A jog the program stops asking for for this long is stopped, as when a
-/// button is let go without a word.
-const JOG_HELD: Duration = Duration::from_millis(300);
 
 /// A line connection to a controller: its serial port, or a simulated
 /// board in tests and for the virtual rig (MC13).
@@ -155,7 +152,6 @@ pub enum SetupState {
 enum Order {
     Move { id: u64, targets: BTreeMap<u8, i64> },
     Setup { id: u64, requests: Vec<String> },
-    Jog(BTreeMap<u8, i32>),
     Stop,
     Halt,
     Position(BTreeMap<u8, i64>),
@@ -350,13 +346,6 @@ impl Controller {
         lock(&self.shared).moves.get(&id).cloned()
     }
 
-    /// Runs axes at speeds in steps a second, for as long as this is
-    /// called again within a few tenths of a second, as while a button is
-    /// held, then slows them to a stop (MF8).
-    pub fn jog(&self, speeds: BTreeMap<u8, i32>) {
-        let _ = self.orders.send(Order::Jog(speeds));
-    }
-
     /// Slows everything to a stop (MF9).
     pub fn stop(&self) {
         let _ = self.orders.send(Order::Stop);
@@ -532,7 +521,6 @@ fn wait(time: Duration, orders: &mpsc::Receiver<Order>, shared: &Mutex<Shared>) 
 enum Asked {
     Status,
     Move(u64),
-    Jog,
     Position,
     Home,
     /// One of a change's requests, by the change's id.
@@ -564,14 +552,6 @@ struct Session<'a> {
     /// The move that was waiting for its reply when the rig was stopped,
     /// so it is not sent again if the reply says the rig was busy.
     canceled: Option<u64>,
-    /// The jog the program asks for, and when it last asked.
-    jog: BTreeMap<u8, i32>,
-    jog_asked: Instant,
-    /// The jog last sent, and when.
-    jogging: BTreeMap<u8, i32>,
-    jog_sent: Instant,
-    /// How long a jog runs unless renewed (MF8).
-    jog_time: Duration,
     /// Positions to set once the rig is at rest (MF5).
     points: VecDeque<(Asked, BTreeMap<u8, i64>)>,
     /// Changes to the settings waiting, the first under way, each with its
@@ -594,11 +574,6 @@ impl<'a> Session<'a> {
             wanted: None,
             stopping: false,
             canceled: None,
-            jog: BTreeMap::new(),
-            jog_asked: now,
-            jogging: BTreeMap::new(),
-            jog_sent: now,
-            jog_time: Duration::from_secs(1),
             points: VecDeque::new(),
             setups: VecDeque::new(),
             axes: 0,
@@ -695,9 +670,6 @@ impl<'a> Session<'a> {
         }
         self.axes = info.axes;
         let controller = self.ask("config")?;
-        if let Some(jog) = protocol::field(&controller, "jog").and_then(|j| j.parse().ok()) {
-            self.jog_time = Duration::from_millis(jog);
-        }
         let mut axes = BTreeMap::new();
         for axis in 1..=info.axes {
             let words = self.ask(&format!("config {axis}"))?;
@@ -771,7 +743,7 @@ impl<'a> Session<'a> {
     /// left moving would run on with no one watching, also one that has not
     /// yet said it moves.
     fn stop_moving(&mut self) {
-        if self.motion() != Motion::Idle || !self.sent.is_empty() || !self.jogging.is_empty() {
+        if self.motion() != Motion::Idle || !self.sent.is_empty() {
             let _ = self.send("stop", &BTreeMap::new());
         }
     }
@@ -783,10 +755,6 @@ impl<'a> Session<'a> {
                 Ok(Order::Move { id, targets }) => {
                     self.drop_wanted();
                     self.wanted = Some((id, targets));
-                }
-                Ok(Order::Jog(speeds)) => {
-                    self.jog = speeds;
-                    self.jog_asked = Instant::now();
                 }
                 // Stopping and halting go at once, whatever waits (MF9).
                 Ok(order @ (Order::Stop | Order::Halt)) => {
@@ -800,7 +768,6 @@ impl<'a> Session<'a> {
                         self.canceled = Some(id);
                     }
                     self.stopping = false;
-                    self.jog.clear();
                     self.send(command, &BTreeMap::new())?;
                 }
                 Ok(Order::Position(positions)) => {
@@ -830,7 +797,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Sends the next request, if one is due: the move waiting, the jog,
+    /// Sends the next request, if one is due: the move waiting,
     /// positions to set, or reading where the axes are.
     fn next_request(&mut self) -> Result<(), String> {
         let motion = self.motion();
@@ -858,31 +825,9 @@ impl<'a> Session<'a> {
                 self.send("stop", &none)?;
             }
         }
-        // A jog the program stopped asking for comes to a stop.
-        let held = self.jog_asked.elapsed() < JOG_HELD;
-        let jog: BTreeMap<u8, i32> = self
-            .jog
-            .iter()
-            .filter(|(_, speed)| held && **speed != 0)
-            .map(|(axis, speed)| (*axis, *speed))
-            .collect();
-        let renew = !jog.is_empty() && self.jog_sent.elapsed() >= self.jog_time / 3;
-        if self.wanted.is_none() && motion != Motion::Moving && (jog != self.jogging || renew) {
-            let mut values: BTreeMap<u8, i64> =
-                self.jogging.keys().map(|axis| (*axis, 0)).collect();
-            values.extend(jog.iter().map(|(axis, speed)| (*axis, i64::from(*speed))));
-            self.jogging = jog;
-            self.jog_sent = Instant::now();
-            if !values.is_empty() {
-                let id = self.send("jog", &values)?;
-                self.pending = Some((id, Asked::Jog, Instant::now()));
-                return Ok(());
-            }
-        }
-        // Settings change only at rest (MF11), and no jog is held then.
+        // Settings change only at rest (MF11).
         if motion == Motion::Idle
             && self.wanted.is_none()
-            && self.jogging.is_empty()
             && let Some((id, steps, _)) = self.setups.front_mut()
         {
             let id = *id;
@@ -997,11 +942,6 @@ impl<'a> Session<'a> {
                 shared.set_move(id, MoveState::Failed(why.clone()));
                 shared.errors.push(why);
             }
-            (Asked::Jog, Ok(_)) => {
-                if !self.jogging.is_empty() {
-                    shared.snapshot.motion = Motion::Jogging;
-                }
-            }
             (Asked::Home, Ok(words)) => shared.snapshot.home = protocol::by_axis(&words),
             (Asked::Position, Ok(words)) => {
                 let snapshot = &mut shared.snapshot;
@@ -1022,13 +962,8 @@ impl<'a> Session<'a> {
                 });
                 snapshot.positions = positions;
             }
-            (Asked::Jog | Asked::Position | Asked::Home, Err(refusal)) => {
-                if refusal.code == "busy" && asked == Asked::Jog {
-                    // Sent again once the rig is free.
-                    self.jogging.clear();
-                } else {
-                    shared.errors.push(refused(&refusal));
-                }
+            (Asked::Position | Asked::Home, Err(refusal)) => {
+                shared.errors.push(refused(&refusal));
             }
             (Asked::Status, Err(_)) => {}
             (Asked::Setup(id), Err(refusal)) => {
@@ -1043,9 +978,6 @@ impl<'a> Session<'a> {
             }
             (Asked::Setup(_), Ok(_)) => {}
             (Asked::Read(None), Ok(words)) => {
-                if let Some(jog) = protocol::field(&words, "jog").and_then(|j| j.parse().ok()) {
-                    self.jog_time = Duration::from_millis(jog);
-                }
                 shared.snapshot.controller = ControllerConfig::parse(&words);
             }
             (Asked::Read(Some(axis)), Ok(words)) => {
@@ -1062,7 +994,6 @@ impl<'a> Session<'a> {
         let mut shared = lock(self.shared);
         shared.snapshot.motion = Motion::Idle;
         shared.snapshot.positions.extend(protocol::by_axis(words));
-        self.jogging.clear();
         let Some((move_id, _)) = id.and_then(|id| self.sent.remove(&id)) else {
             return;
         };
