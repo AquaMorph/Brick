@@ -238,13 +238,9 @@ mod tests {
         let mut editor = Editor::default();
         let fade = Fade::Hold;
         let mut pass = |events| {
-            let input = egui::RawInput {
-                events,
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(840.0, 540.0))),
-                ..Default::default()
-            };
+            let input = crate::ui_test::input(Vec2::new(840.0, 540.0), events);
             let mut seek = None;
-            let mut output = ctx.run_ui(input, |ui| {
+            let output = crate::ui_test::run(&ctx, input, |ui| {
                 let segment = Target::Interval {
                     name: "Fill",
                     frames: [12, 30],
@@ -260,7 +256,6 @@ mod tests {
                 assert!(response.edit.is_none());
                 seek = response.seek;
             });
-            output.textures_delta.clear();
             (output, seek)
         };
         let (output, _) = pass(Vec::new());

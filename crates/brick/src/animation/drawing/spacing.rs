@@ -278,16 +278,13 @@ mod tests {
             time += 0.05;
             let input = egui::RawInput {
                 time: Some(time),
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0))),
-                events,
-                ..Default::default()
+                ..crate::ui_test::input(Vec2::new(400.0, 300.0), events)
             };
             let mut rect = Rect::NOTHING;
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 rect = ui.available_rect_before_wrap();
                 graph.ui(ui, ease, 8, Color32::RED);
             });
-            output.textures_delta.clear();
             rect
         };
         let area = frame(Vec::new(), &mut graph, &mut ease);
@@ -304,12 +301,7 @@ mod tests {
             plot.bottom() - plot.height() / 3.0,
         );
         let target = Pos2::new(plot.left() + plot.width() / 2.0, plot.bottom());
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         frame(
             vec![egui::Event::PointerMoved(handle)],
             &mut graph,

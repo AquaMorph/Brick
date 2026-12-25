@@ -87,7 +87,7 @@ fn key_changes_are_undone_and_redone_in_turn() {
     let mut frame = |tab: &mut LightingTab, project: &mut Project, commands: &[Command]| {
         tab.commands.extend_from_slice(commands);
         let mut errors = Vec::new();
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
             tab.ui(
                 ui,
                 project,
@@ -102,7 +102,6 @@ fn key_changes_are_undone_and_redone_in_turn() {
                 &mut remembered,
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
     };
     frame(&mut tab, &mut project, &[]);
@@ -446,12 +445,10 @@ fn the_follow_button_turns_following_on_and_off() {
         time += 0.05;
         let input = egui::RawInput {
             time: Some(time),
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
         };
         let mut errors = Vec::new();
-        let mut output = ctx.run_ui(input, |ui| {
+        let output = crate::ui_test::run(&ctx, input, |ui| {
             tab.ui(
                 ui,
                 &mut project,
@@ -466,7 +463,6 @@ fn the_follow_button_turns_following_on_and_off() {
                 remembered,
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
         output
     };
@@ -504,7 +500,8 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
     let mut keys = ShotLighting::default();
     keys.set_key(1, key(1, 80.0));
     let pass = |tab: &mut LightingTab, events| {
-        let mut output = ctx.run_ui(
+        crate::ui_test::run(
+            &ctx,
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -513,9 +510,7 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
                 let ruler = Rect::from_min_size(ui.clip_rect().min, Vec2::new(600.0, RULER_HEIGHT));
                 tab.headers(ui, &project, &keys, ruler.bottom() + LANE_GAP, ruler);
             },
-        );
-        output.textures_delta.clear();
-        output
+        )
     };
     for (index, name) in [t!("mute"), t!("solo"), t!("lighting-lock")]
         .into_iter()
@@ -651,7 +646,8 @@ fn bending_an_incoming_fade_in_the_lane_does_not_move_or_select_keys() {
     let zoom = tab.timeline.zoom;
     let lane = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(460.0, 118.0));
     let pass = |tab: &mut LightingTab, events| {
-        let mut output = ctx.run_ui(
+        crate::ui_test::run(
+            &ctx,
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -663,7 +659,6 @@ fn bending_an_incoming_fade_in_the_lane_does_not_move_or_select_keys() {
                 assert!(out.grabbed.is_none() && changes.is_empty());
             },
         );
-        output.textures_delta.clear();
     };
     pass(&mut tab, Vec::new());
     // The middle of a descending curve, pulled down. The endpoint values
@@ -734,12 +729,8 @@ fn the_timeline_editor_applies_a_preset_to_mixed_keys_in_one_edit() {
     let mut tab = LightingTab::default();
     let mut pass = |tab: &mut LightingTab, project: &mut Project, events| {
         let mut errors = Vec::new();
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::MIN_WINDOW_SIZE)),
-            events,
-            ..Default::default()
-        };
-        let mut output = ctx.run_ui(input, |ui| {
+        let input = crate::ui_test::input(crate::MIN_WINDOW_SIZE, events);
+        let output = crate::ui_test::run(&ctx, input, |ui| {
             tab.ui(
                 ui,
                 project,
@@ -754,7 +745,6 @@ fn the_timeline_editor_applies_a_preset_to_mixed_keys_in_one_edit() {
                 &mut remembered,
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
         output
     };
@@ -798,13 +788,11 @@ fn a_fixture_added_with_no_device_is_put_on_the_first_one_made() {
         ..LightingTab::default()
     };
     let enter = || egui::RawInput {
-        events: vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        events: vec![crate::ui_test::key(
+            egui::Key::Enter,
+            egui::Modifiers::NONE,
+            true,
+        )],
         ..Default::default()
     };
     let draw = |tab: &mut LightingTab, project: &Project, input| {

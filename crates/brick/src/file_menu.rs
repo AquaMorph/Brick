@@ -765,11 +765,9 @@ mod tests {
             ..Default::default()
         };
         let mut action = None;
-        let mut output = ctx.run_ui(input, |ui| {
+        crate::ui_test::run(&ctx, input, |ui| {
             action = shortcuts(ui.ctx(), has_project, |_, _| false);
         });
-        // No renderer takes the textures in a test.
-        output.textures_delta.clear();
         action
     }
 
@@ -850,30 +848,18 @@ mod tests {
         keymap::install(&ctx, keymap);
         let press = |key, modifiers, in_menu: &dyn Fn(Command, Shortcut) -> bool| {
             let input = RawInput {
-                events: vec![Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                }],
+                events: vec![crate::ui_test::key(key, modifiers, true)],
                 ..Default::default()
             };
             let mut action = None;
-            let mut output = ctx.run_ui(input, |ui| action = shortcuts(ui.ctx(), true, in_menu));
-            output.textures_delta.clear();
+            crate::ui_test::run(&ctx, input, |ui| {
+                action = shortcuts(ui.ctx(), true, in_menu);
+            });
             let release = RawInput {
-                events: vec![Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: false,
-                    repeat: false,
-                    modifiers,
-                }],
+                events: vec![crate::ui_test::key(key, modifiers, false)],
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(release, |_| {});
-            output.textures_delta.clear();
+            crate::ui_test::run(&ctx, release, |_| {});
             action
         };
         let none = |_, _| false;

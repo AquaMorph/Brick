@@ -1054,7 +1054,7 @@ mod tests {
 
     /// Draws the scopes for one UI frame of live view showing `frame`.
     fn draw(ctx: &egui::Context, scopes: &mut Scopes, collapsed: &mut bool, frame: &Arc<Frame>) {
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(ctx, egui::RawInput::default(), |ui| {
             let mut scope = Scope::Waveform;
             let guides = Guides::default();
             let mut height = DEFAULT_SCOPE_HEIGHT;
@@ -1068,8 +1068,6 @@ mod tests {
                 &guides,
             );
         });
-        // No renderer takes the textures in a test.
-        output.textures_delta.clear();
     }
 
     fn gray_frame() -> Arc<Frame> {

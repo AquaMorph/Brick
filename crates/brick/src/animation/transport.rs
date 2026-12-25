@@ -514,7 +514,6 @@ impl AnimationTab {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::Modifiers;
 
     use super::*;
 
@@ -531,7 +530,7 @@ mod tests {
                 ..Default::default()
             };
             let mut menu = Rect::NOTHING;
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 menu = ui
                     .scope(|ui| {
                         // A popup is as wide as what it holds.
@@ -541,19 +540,13 @@ mod tests {
                     .response
                     .rect;
             });
-            output.textures_delta.clear();
             menu
         };
         let menu = frame(Vec::new(), &mut tab);
         assert!(!tab.end_black);
         // The toggle is the menu's last row.
         let at = Pos2::new(menu.center().x, menu.bottom() - 8.0);
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pressed| crate::ui_test::button(at, pressed);
         frame(vec![egui::Event::PointerMoved(at)], &mut tab);
         frame(vec![button(true)], &mut tab);
         frame(vec![button(false)], &mut tab);
@@ -577,7 +570,7 @@ mod tests {
                 ..Default::default()
             };
             let mut menu = Rect::NOTHING;
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 menu = ui
                     .scope(|ui| {
                         // A popup is as wide as what it holds.
@@ -587,7 +580,6 @@ mod tests {
                     .response
                     .rect;
             });
-            output.textures_delta.clear();
             menu
         };
         let menu = frame(Vec::new(), &mut tab);
@@ -597,12 +589,7 @@ mod tests {
             menu.right() - COUNT_SIZE.x / 2.0,
             menu.top() + COUNT_SIZE.y / 2.0,
         );
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         frame(vec![egui::Event::PointerMoved(at)], &mut tab);
         frame(vec![button(at, true)], &mut tab);
         let to = at + Vec2::new(60.0, 0.0);

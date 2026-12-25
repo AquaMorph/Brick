@@ -1276,7 +1276,6 @@ impl AnimationTab {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::Modifiers;
 
     use super::*;
 
@@ -1423,15 +1422,13 @@ mod tests {
             time += 0.05;
             let input = egui::RawInput {
                 time: Some(time),
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
-                events,
-                ..Default::default()
+                ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
             };
             let (mut width, mut shown, mut height) = (64, false, 40);
             let mut errors = Vec::new();
             let len = project.take(take).unwrap().frames().len();
             let view = tab.shown(None, len);
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 tab.timeline(
                     ui,
                     &mut project,
@@ -1445,7 +1442,6 @@ mod tests {
                     &mut height,
                 );
             });
-            output.textures_delta.clear();
             assert!(errors.is_empty(), "{errors:?}");
         };
         frame(Vec::new(), &mut tab);
@@ -1464,12 +1460,7 @@ mod tests {
         // The live card is last; drop it on the left half of the second frame.
         let from = cards[4].center();
         let to = Pos2::new(cards[1].left() + 4.0, cards[1].center().y);
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         frame(vec![egui::Event::PointerMoved(from)], &mut tab);
         frame(vec![button(from, true)], &mut tab);
         let mid = from - Vec2::new(30.0, 0.0);
@@ -1546,23 +1537,16 @@ mod tests {
                 ..Default::default()
             };
             let mut result = (Rect::NOTHING, None);
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 let (response, settled) = frame_width_slider(ui, saved, editing);
                 result = (response.rect, settled);
             });
-            // No renderer takes the font texture.
-            output.textures_delta.clear();
             result
         };
         let widest = *FRAME_WIDTHS.end();
         let (slider, _) = frame(Vec::new(), widest, &mut editing);
         let at = Pos2::new(slider.left() + 2.0, slider.center().y);
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pressed| crate::ui_test::button(at, pressed);
         frame(vec![egui::Event::PointerMoved(at)], widest, &mut editing);
         frame(vec![button(true)], widest, &mut editing);
         let (_, settled) = frame(vec![button(false)], widest, &mut editing);

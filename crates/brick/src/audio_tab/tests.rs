@@ -313,7 +313,7 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
     let mut frame = |tab: &mut AudioTab, project: &mut Project, commands: &[Command]| {
         tab.commands.extend_from_slice(commands);
         let mut errors = Vec::new();
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
             tab.ui(
                 ui,
                 project,
@@ -327,7 +327,6 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
                 &mut Remembered::default(),
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
     };
     let clips = |project: &Project| project.shot(shot).unwrap().audio().clips.len();
@@ -418,7 +417,7 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
     let mut frame = |tab: &mut AudioTab, media: &mut ShotMedia, project: &mut Project| {
         for _ in 0..3 {
             media.update(&ctx, project, &mut errors);
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
                 tab.ui(
                     ui,
                     project,
@@ -432,7 +431,6 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
                     &mut Remembered::default(),
                 );
             });
-            output.textures_delta.clear();
             std::thread::sleep(Duration::from_millis(20));
         }
     };
@@ -553,12 +551,11 @@ fn nothing_is_dropped_on_a_disabled_tab() {
         dropped_files: vec![std::sync::Arc::new(Dropped)],
         ..Default::default()
     };
-    let mut output = egui::Context::default().run_ui(input, |ui| {
+    crate::ui_test::run(&egui::Context::default(), input, |ui| {
         assert_eq!(dropped_files(ui).len(), 1);
         ui.disable();
         assert!(dropped_files(ui).is_empty());
     });
-    output.textures_delta.clear();
 }
 
 /// AU2, AU4: audio dropped on the tab starts where the playhead is, and

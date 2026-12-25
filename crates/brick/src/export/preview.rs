@@ -1251,16 +1251,13 @@ mod tests {
             time += 0.05;
             let input = egui::RawInput {
                 time: Some(time),
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
-                events,
-                ..Default::default()
+                ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
             };
             let (mut action, mut area) = (None, Rect::NOTHING);
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 area = ui.available_rect_before_wrap();
                 action = preview.filmstrip(ui, &project, &plan, 24, &mut Vec::new());
             });
-            output.textures_delta.clear();
             (action, area)
         };
         let (_, area) = pass(&mut preview, Vec::new());

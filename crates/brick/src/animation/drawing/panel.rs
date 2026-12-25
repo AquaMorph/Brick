@@ -1160,15 +1160,11 @@ mod tests {
                 };
                 let input = egui::RawInput {
                     time: Some(f64::from(frame) * 0.05),
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        Vec2::new(1440.0, 860.0),
-                    )),
                     viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
-                    ..Default::default()
+                    ..crate::ui_test::input(Vec2::new(1440.0, 860.0), Vec::new())
                 };
                 let mut width = 0.0;
-                let mut output = ctx.run_ui(input, |ui| {
+                crate::ui_test::run(&ctx, input, |ui| {
                     let widths = f32::from(*super::super::super::XSHEET_WIDTHS.start())
                         ..=f32::from(*super::super::super::XSHEET_WIDTHS.end());
                     width = egui::Panel::right("test_drawing_panel")
@@ -1183,7 +1179,6 @@ mod tests {
                         .rect
                         .width();
                 });
-                output.textures_delta.clear();
                 width
             })
             .collect()

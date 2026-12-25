@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Event, Modifiers, PointerButton, RawInput, Rect};
+use eframe::egui::{Event, RawInput, Rect};
 
 use super::*;
 use crate::camera::{Capture, Original};
@@ -177,9 +177,7 @@ impl Viewer {
         self.time += 0.05;
         let input = RawInput {
             time: Some(self.time),
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0))),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(800.0, 500.0), events)
         };
         let (project, take, tab) = (&self.project, self.take, &mut self.tab);
         let len = project.take(take).unwrap().frames().len();
@@ -189,12 +187,11 @@ impl Viewer {
             .live
             .as_ref()
             .filter(|_| matches!(shown, Shown::Live(_)));
-        let mut output = ctx.run_ui(input, |ui| {
+        crate::ui_test::run(&ctx, input, |ui| {
             tab.follow_drawings(&ctx, project, take, live);
             tab.drawing.mark_placed(ui.painter(), placement());
             tab.drawing_overlay(ui, project, take, shown, live, true);
         });
-        output.textures_delta.clear();
         let mut errors = Vec::new();
         self.tab
             .save_drawings(&self.ctx, &mut self.project, self.take, &mut errors);
@@ -227,12 +224,7 @@ impl Viewer {
     }
 
     fn drag(&mut self, from: Pos2, to: Pos2) {
-        let button = |pos, pressed| Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         self.frame(vec![Event::PointerMoved(from)]);
         self.frame(vec![button(from, true)]);
         let mid = from + (to - from) / 2.0;
@@ -244,12 +236,7 @@ impl Viewer {
     }
 
     fn click(&mut self, at: Pos2) {
-        let button = |pressed| Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pressed| crate::ui_test::button(at, pressed);
         self.frame(vec![Event::PointerMoved(at)]);
         self.frame(vec![button(true)]);
         self.frame(vec![button(false)]);

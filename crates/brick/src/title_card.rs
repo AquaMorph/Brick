@@ -724,7 +724,7 @@ fn white(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_test::{click, named};
+    use crate::ui_test::{click, context, named};
 
     #[test]
     fn hops_on_twos_and_then_stands_still() {
@@ -767,14 +767,6 @@ mod tests {
         assert!(step(8.0) > 2.0 * step(24.0));
     }
 
-    /// A context that tells screen readers what it draws, as the tests find
-    /// Buddy by its name.
-    fn context() -> egui::Context {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        ctx
-    }
-
     /// A pass at `time` with the events given, showing the cards named in
     /// `cards`.
     fn pass(
@@ -788,14 +780,11 @@ mod tests {
             events,
             ..Default::default()
         };
-        let mut output = ctx.run_ui(input, |ui| {
+        crate::ui_test::run(ctx, input, |ui| {
             for card in cards {
                 show(ui, card);
             }
-        });
-        // No renderer takes the textures.
-        output.textures_delta.clear();
-        output
+        })
     }
 
     /// The drawings of the Buddy on `card` painted at `time`, oldest first.

@@ -368,20 +368,14 @@ mod tests {
                 ..Default::default()
             };
             let mut result = (Rect::NOTHING, None);
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 let (response, settled) = shade_slider(ui, saved, editing);
                 result = (response.rect, settled);
             });
-            output.textures_delta.clear();
             result
         };
         let (slider, _) = frame(Vec::new(), saved, &mut editing);
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         let from = slider.center();
         let past_the_end = Pos2::new(slider.right() + 40.0, from.y);
         frame(vec![egui::Event::PointerMoved(from)], saved, &mut editing);
@@ -417,22 +411,16 @@ mod tests {
                     ..Default::default()
                 };
                 let mut menu = Rect::NOTHING;
-                let mut output = ctx.run_ui(input, |ui| {
+                crate::ui_test::run(&ctx, input, |ui| {
                     menu = ui.scope(|ui| control.menu(ui, guides)).response.rect;
                 });
-                output.textures_delta.clear();
                 menu
             };
         let menu = frame(Vec::new(), &mut control, &mut guides);
         assert!(!guides.shown);
         assert!(guides.thirds);
         let mut click = |at: Pos2, control: &mut GuidesControl, guides: &mut Guides| {
-            let button = |pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
+            let button = |pressed| crate::ui_test::button(at, pressed);
             frame(vec![egui::Event::PointerMoved(at)], control, guides);
             frame(vec![button(true)], control, guides);
             frame(vec![button(false)], control, guides);
@@ -476,18 +464,12 @@ mod tests {
                         events,
                         ..Default::default()
                     };
-                    let mut output = ctx.run_ui(input, |ui| {
+                    crate::ui_test::run(&ctx, input, |ui| {
                         ui.with_layout(layout, |ui| control.ui(ui, guides, String::new()));
                     });
-                    output.textures_delta.clear();
                 };
             let mut click = |at: Pos2, control: &mut GuidesControl, guides: &mut Guides| {
-                let button = |pressed| egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                };
+                let button = |pressed| crate::ui_test::button(at, pressed);
                 frame(vec![egui::Event::PointerMoved(at)], control, guides);
                 frame(vec![button(true)], control, guides);
                 frame(vec![button(false)], control, guides);

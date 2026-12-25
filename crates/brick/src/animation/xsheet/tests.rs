@@ -16,30 +16,16 @@ fn frame(
     take: TakeId,
     events: Vec<egui::Event>,
 ) {
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(
-            egui::Pos2::ZERO,
-            Vec2::new(400.0, 600.0),
-        )),
-        events,
-        ..Default::default()
-    };
+    let input = crate::ui_test::input(Vec2::new(400.0, 600.0), events);
     let mut errors = Vec::new();
-    let mut output = ctx.run_ui(input, |ui| {
+    crate::ui_test::run(ctx, input, |ui| {
         tab.xsheet(ui, project, take, Shown::Live(0), &mut errors);
     });
-    output.textures_delta.clear();
     assert!(errors.is_empty(), "{errors:?}");
 }
 
 fn key(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
-    vec![egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }]
+    vec![crate::ui_test::key(key, modifiers, true)]
 }
 
 fn shot() -> (tempfile::TempDir, Project, ShotId, TakeId) {
@@ -505,12 +491,7 @@ fn columns_fill_the_row_without_overlapping() {
 fn pointer(pos: Pos2, pressed: Option<bool>) -> Vec<egui::Event> {
     let mut events = vec![egui::Event::PointerMoved(pos)];
     if let Some(pressed) = pressed {
-        events.push(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        events.push(crate::ui_test::button(pos, pressed));
     }
     events
 }
@@ -714,17 +695,10 @@ fn beside_frame(
     playhead: usize,
     events: Vec<egui::Event>,
 ) -> Option<usize> {
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(
-            egui::Pos2::ZERO,
-            Vec2::new(1280.0, 720.0),
-        )),
-        events,
-        ..Default::default()
-    };
+    let input = crate::ui_test::input(Vec2::new(1280.0, 720.0), events);
     let mut errors = Vec::new();
     let mut picked = None;
-    let mut output = ctx.run_ui(input, |ui| {
+    crate::ui_test::run(ctx, input, |ui| {
         tab.read_xsheet_keys(
             ui.ctx(),
             crate::keymap::Command::AudioRemove,
@@ -742,7 +716,6 @@ fn beside_frame(
             &mut errors,
         );
     });
-    output.textures_delta.clear();
     assert!(errors.is_empty(), "{errors:?}");
     picked
 }

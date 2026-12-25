@@ -49,18 +49,71 @@ pub fn named(ctx: &egui::Context, output: &egui::FullOutput, name: &str) -> Draw
     }
 }
 
-/// The events of the primary button pressed at `at`, and of it let go,
-/// each for a pass of its own.
-pub fn click(at: Pos2) -> [Vec<egui::Event>; 3] {
-    let button = |pressed| egui::Event::PointerButton {
+/// A context that says what it draws, for [`named`] to find.
+#[cfg(test)]
+pub fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    ctx
+}
+
+/// What egui is given for a pass in a window of `size` with `events`.
+pub fn input(size: egui::Vec2, events: Vec<egui::Event>) -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        events,
+        ..Default::default()
+    }
+}
+
+/// Runs `ui` for one pass given `input`. Nothing renders in a test, so the
+/// textures are let go, which egui checks.
+pub fn run(
+    ctx: &egui::Context,
+    input: egui::RawInput,
+    ui: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, ui);
+    output.textures_delta.clear();
+    output
+}
+
+/// Whether `output` drew exactly `text` somewhere.
+#[cfg(test)]
+pub fn painted(output: &egui::FullOutput, text: &str) -> bool {
+    output.shapes.iter().any(
+        |clipped| matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text),
+    )
+}
+
+/// `key` pressed, or let go, with `modifiers` held.
+#[cfg(test)]
+pub fn key(key: egui::Key, modifiers: egui::Modifiers, pressed: bool) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// The primary button pressed, or let go, at `at`.
+pub fn button(at: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,
         pressed,
         modifiers: egui::Modifiers::NONE,
-    };
+    }
+}
+
+/// The events of the primary button pressed at `at`, and of it let go,
+/// each for a pass of its own.
+pub fn click(at: Pos2) -> [Vec<egui::Event>; 3] {
     [
         vec![egui::Event::PointerMoved(at)],
-        vec![button(true)],
-        vec![button(false)],
+        vec![button(at, true)],
+        vec![button(at, false)],
     ]
 }

@@ -261,11 +261,10 @@ mod tests {
     fn bold_font_is_installed() {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
             let job = layout_job("**bold**", &FontId::proportional(14.0));
             let galley = ui.fonts_mut(|f| f.layout_job(job));
             assert!(galley.size().x > 0.0);
         });
-        output.textures_delta.clear();
     }
 }

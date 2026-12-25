@@ -911,10 +911,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| look_fields(ui, look, abilities, true));
-            // No renderer takes the font texture.
-            output.textures_delta.clear();
-            output
+            crate::ui_test::run(&ctx, input, |ui| look_fields(ui, look, abilities, true))
         };
         let (on, off) = (t!("app-settings-on"), t!("app-settings-off"));
         let mut look = Look {

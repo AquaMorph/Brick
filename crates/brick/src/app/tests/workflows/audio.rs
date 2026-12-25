@@ -236,12 +236,7 @@ fn a_mouth_is_dragged_along_the_timeline() {
     let drag = |t: &mut TestApp, cancel: bool| {
         let from = t.button(&on_frame(1, Mouth::O)).rect.left_center() + egui::vec2(20.0, 0.0);
         let to = from + egui::vec2(4.0 * crate::lane_timeline::DEFAULT_ZOOM, 0.0);
-        let button = |pos, pressed| Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pos, pressed| crate::ui_test::button(pos, pressed);
         t.step(vec![Event::PointerMoved(from)]);
         t.step(vec![button(from, true)]);
         t.step(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
@@ -317,12 +312,7 @@ fn a_typed_name_is_saved_when_a_volume_is_dragged() {
     t.step(vec![Event::Text("Clock".into())]);
     let from = t.button("%").rect.center();
     let to = from - egui::vec2(60.0, 0.0);
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pos, pressed| crate::ui_test::button(pos, pressed);
     t.step(vec![Event::PointerMoved(from)]);
     t.step(vec![button(from, true)]);
     for x in [10.0, 30.0, 60.0] {

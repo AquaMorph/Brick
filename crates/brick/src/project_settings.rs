@@ -671,14 +671,7 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_test::{click, named};
-    use eframe::egui::{Pos2, Rect};
-
-    fn context() -> egui::Context {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        ctx
-    }
+    use crate::ui_test::{click, context, named};
 
     fn pass(
         ctx: &egui::Context,
@@ -687,14 +680,11 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> (Option<SettingsAction>, egui::FullOutput) {
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 1000.0))),
             time: Some(time),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(1280.0, 1000.0), events)
         };
         let mut action = None;
-        let mut output = ctx.run_ui(input, |ui| action = dialog.show(ui.ctx()));
-        output.textures_delta.clear();
+        let output = crate::ui_test::run(ctx, input, |ui| action = dialog.show(ui.ctx()));
         (action, output)
     }
 

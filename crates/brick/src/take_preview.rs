@@ -205,7 +205,7 @@ mod tests {
         project: &Project,
         hovered: Option<TakeId>,
     ) {
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(ctx, egui::RawInput::default(), |ui| {
             preview.begin(ui.ctx());
             if let Some(id) = hovered {
                 let area = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(220.0, 124.0));
@@ -213,8 +213,6 @@ mod tests {
             }
             preview.finish();
         });
-        // No renderer takes the textures in a test.
-        output.textures_delta.clear();
     }
 
     #[test]

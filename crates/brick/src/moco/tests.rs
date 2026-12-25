@@ -294,7 +294,7 @@ fn key_commands_step_between_keys_and_select_them() {
 #[test]
 fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
     use crate::ui_test::{click, named};
-    use egui::{Event, Pos2, Rect};
+    use egui::Event;
     let (_dir, mut project, shot, axis) = shot_project();
     let mut saved = ShotMoco::default();
     saved.set_key(axis, key(2, 0.0));
@@ -308,18 +308,14 @@ fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
     let mut remembered = Remembered::default();
     let mut tab = MocoTab::default();
     let mut pass = |tab: &mut MocoTab, project: &mut Project, events| {
-        let mut input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::MIN_WINDOW_SIZE)),
-            events,
-            ..Default::default()
-        };
+        let mut input = crate::ui_test::input(crate::MIN_WINDOW_SIZE, events);
         input
             .viewports
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(2.0);
         let mut errors = Vec::new();
-        let mut output = ctx.run_ui(input, |ui| {
+        let output = crate::ui_test::run(&ctx, input, |ui| {
             tab.ui(
                 ui,
                 project,
@@ -334,7 +330,6 @@ fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
                 &mut remembered,
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
         output
     };
@@ -437,16 +432,9 @@ struct Driver {
 
 impl Driver {
     fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                crate::MIN_WINDOW_SIZE,
-            )),
-            events,
-            ..Default::default()
-        };
+        let input = crate::ui_test::input(crate::MIN_WINDOW_SIZE, events);
         let mut errors = Vec::new();
-        let mut output = self.ctx.run_ui(input, |ui| {
+        let output = crate::ui_test::run(&self.ctx, input, |ui| {
             self.tab.ui(
                 ui,
                 &mut self.project,
@@ -461,7 +449,6 @@ impl Driver {
                 &mut self.remembered,
             );
         });
-        output.textures_delta.clear();
         assert!(errors.is_empty(), "{errors:?}");
         self.last = output.clone();
         output
@@ -521,13 +508,7 @@ impl Driver {
         self.ctx
             .memory_mut(|m| m.request_focus(controller::name_field()));
         self.pass(Vec::new());
-        let key = |pressed| egui::Event::Key {
-            key: egui::Key::A,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::COMMAND,
-        };
+        let key = |pressed| crate::ui_test::key(egui::Key::A, egui::Modifiers::COMMAND, pressed);
         self.pass(vec![key(true), key(false)]);
         self.pass(vec![egui::Event::Text(name.to_owned())]);
         self.press(&t!("moco-controller-rename"));

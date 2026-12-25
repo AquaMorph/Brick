@@ -597,7 +597,7 @@ pub(crate) fn display_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_test::{click, drawn, named};
+    use crate::ui_test::{click, context, drawn, named, painted};
 
     /// A pass at `time` of the picker listing `recent` in a window of the
     /// smallest size (U4), with the events given. Returns what was picked,
@@ -609,31 +609,15 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> (Option<FileAction>, egui::FullOutput) {
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
             time: Some(time),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
         };
         let mut picked = None;
         let mut covers = Images::default();
-        let mut output = ctx.run_ui(input, |ui| picked = super::ui(ui, recent, &mut covers));
-        // No renderer takes the textures.
-        output.textures_delta.clear();
+        let output = crate::ui_test::run(ctx, input, |ui| {
+            picked = super::ui(ui, recent, &mut covers);
+        });
         (picked, output)
-    }
-
-    /// A context that tells screen readers what it draws, as the tests find
-    /// widgets by their names.
-    fn context() -> egui::Context {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        ctx
-    }
-
-    fn painted(output: &egui::FullOutput, text: &str) -> bool {
-        output.shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
-        })
     }
 
     /// A project on disk in `dir`, at the end of `folders`.
