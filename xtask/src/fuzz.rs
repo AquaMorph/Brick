@@ -39,7 +39,7 @@ const SUITES: &[Suite] = &[
     },
     Suite {
         dir: "crates/brick/fuzz",
-        targets: &["project", "raw", "xsheet", "reference-cache"],
+        targets: &["project", "raw", "jpeg", "xsheet", "reference-cache"],
         debug_assertions: true,
         without_edsdk: true,
     },
@@ -421,13 +421,13 @@ mod tests {
                 30,
                 false,
                 None,
-                vec!["project", "raw", "xsheet", "reference-cache"]
+                vec!["project", "raw", "jpeg", "xsheet", "reference-cache"]
             )
         );
         assert_eq!(
             parse_args(&["raw", "crates/brick/fuzz", "crates/brick-script/fuzz"]).unwrap(),
             options(DEFAULT_SECONDS, false, None, {
-                let mut t = vec!["raw", "project", "xsheet", "reference-cache"];
+                let mut t = vec!["raw", "project", "jpeg", "xsheet", "reference-cache"];
                 t.extend(SUITES[0].targets);
                 t
             })
