@@ -354,12 +354,12 @@ fn frames_average_to_the_nearest() {
     assert!(!sum.add(2, 1, &[0; 8]));
     assert_eq!(sum.size(), Some((1, 1)));
     // Luma and chroma are each rounded to the nearest.
-    let average = sum.rgba().unwrap();
+    let average = decode(&sum.encode(100).unwrap()).unwrap();
     for (got, want) in average.pixels.iter().zip([1u8, 15, 191, 255]) {
         assert!(got.abs_diff(want) <= 2, "{:?}", average.pixels);
     }
     let mut empty = Sum::new();
-    assert!(empty.rgba().is_none() && empty.encode(90).is_none() && empty.size().is_none());
+    assert!(empty.encode(90).is_none() && empty.size().is_none());
 }
 
 #[test]
@@ -370,7 +370,7 @@ fn large_sums_share_the_work() {
         let rgba = vec![frame * 10; width as usize * height as usize * 4];
         assert!(sum.add(width, height, &rgba));
     }
-    let average = sum.rgba().unwrap();
+    let average = decode(&sum.encode(100).unwrap()).unwrap();
     // 0 to 150 by 10, averaging 75, and opaque.
     assert!(
         average
@@ -407,8 +407,8 @@ fn jpeg_frames_are_added_as_they_are_stored() {
         let pixels = decode(jpeg).unwrap().pixels;
         assert!(from_pixels.add(width, height, &pixels));
     }
-    let jpegs = from_jpegs.rgba().unwrap().pixels;
-    let pixels = from_pixels.rgba().unwrap().pixels;
+    let jpegs = decode(&from_jpegs.encode(100).unwrap()).unwrap().pixels;
+    let pixels = decode(&from_pixels.encode(100).unwrap()).unwrap().pixels;
     let difference = mean_difference(&jpegs, &pixels);
     assert!(difference < 1.0, "{difference}");
     // The average keeps the frames' chroma as they kept it.

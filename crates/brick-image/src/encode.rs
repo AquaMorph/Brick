@@ -4,9 +4,7 @@
 //! which every JPEG decoder reads, the bands are simply laid end to end: at
 //! a restart marker the DC coefficients start again from zero and the data
 //! starts on a byte, just as a band encoded on its own does. Without them,
-//! as cameras make JPEGs, each band starts from the DC coefficients the
-//! band before ends with and its bits are shifted to follow on from the
-//! last bit of that band.
+//! as cameras make JPEGs, the whole picture is one band.
 
 use crate::dct;
 use crate::header::ZIGZAG;
@@ -142,13 +140,11 @@ impl Codes {
     }
 }
 
-/// Writes bits, with a zero byte after each 0xFF byte (B.1.1.5) when
-/// `stuff`.
+/// Writes bits, with a zero byte after each 0xFF byte (B.1.1.5).
 struct Bits {
     out: Vec<u8>,
     word: u64,
     count: u32,
-    stuff: bool,
 }
 
 /// Whether any byte of `word` is 0xFF.
@@ -159,12 +155,11 @@ fn has_ff(word: u32) -> bool {
 }
 
 impl Bits {
-    fn new(capacity: usize, stuff: bool) -> Self {
+    fn new(capacity: usize) -> Self {
         Self {
             out: pool::BYTES.take(capacity),
             word: 0,
             count: 0,
-            stuff,
         }
     }
 
@@ -176,7 +171,7 @@ impl Bits {
         if self.count >= 32 {
             self.count -= 32;
             let word = (self.word >> self.count) as u32;
-            if self.stuff && has_ff(word) {
+            if has_ff(word) {
                 for byte in word.to_be_bytes() {
                     self.out.push(byte);
                     if byte == 0xFF {
@@ -195,7 +190,7 @@ impl Bits {
             self.count -= 8;
             let byte = (self.word >> self.count) as u8;
             self.out.push(byte);
-            if byte == 0xFF && self.stuff {
+            if byte == 0xFF {
                 self.out.push(0);
             }
         }
@@ -210,16 +205,6 @@ impl Bits {
             self.flush();
         }
         self.out
-    }
-
-    /// The bytes written, the last one partly, and how many bits that is.
-    fn finish_raw(mut self) -> (Vec<u8>, usize) {
-        self.flush();
-        let bits = self.out.len() * 8 + self.count as usize;
-        if self.count > 0 {
-            self.out.push((self.word << (8 - self.count)) as u8);
-        }
-        (self.out, bits)
     }
 }
 
@@ -307,10 +292,12 @@ pub fn encode(width: usize, height: usize, pixels: Pixels, options: Options) -> 
     // restart markers no more MCUs apart than a restart interval counts.
     let across = width.div_ceil(8 * h);
     let down = height.div_ceil(8 * v);
-    let mut rows = down.div_ceil(parallel::threads() * 2).max(1);
-    if options.restarts {
-        rows = rows.min(0xFFFF / across).max(1);
-    }
+    let rows = if options.restarts {
+        let rows = down.div_ceil(parallel::threads() * 2);
+        rows.min(0xFFFF / across).max(1)
+    } else {
+        down
+    };
     let bands: Vec<usize> = (0..down).step_by(rows).collect();
     let count = bands.len();
 
@@ -346,7 +333,7 @@ pub fn encode(width: usize, height: usize, pixels: Pixels, options: Options) -> 
         table(0x11, &CHROMA_AC);
     }
     segment(&mut out, 0xC4, &huffman);
-    if options.restarts && count > 1 {
+    if count > 1 {
         segment(&mut out, 0xDD, &((rows * across) as u16).to_be_bytes());
     }
     let mut scan = vec![components as u8];
@@ -356,40 +343,17 @@ pub fn encode(width: usize, height: usize, pixels: Pixels, options: Options) -> 
     scan.extend([0, 63, 0]);
     segment(&mut out, 0xDA, &scan);
 
-    if options.restarts {
-        let data = parallel::map(bands, |first| {
-            let mut bits = Bits::new(rows * across * 64, true);
-            encoder.band(first, (first + rows).min(down), [0; 3], &mut bits);
-            bits.finish()
-        });
-        for (b, band) in data.into_iter().enumerate() {
-            if b > 0 {
-                out.extend([0xFF, 0xD0 + ((b - 1) % 8) as u8]);
-            }
-            out.extend_from_slice(&band);
-            pool::BYTES.give(band);
+    let data = parallel::map(bands, |first| {
+        let mut bits = Bits::new(rows * across * 64);
+        encoder.band(first, (first + rows).min(down), &mut bits);
+        bits.finish()
+    });
+    for (b, band) in data.into_iter().enumerate() {
+        if b > 0 {
+            out.extend([0xFF, 0xD0 + ((b - 1) % 8) as u8]);
         }
-    } else {
-        let data = parallel::map(bands, |first| {
-            let mut bits = Bits::new(rows * across * 64, false);
-            let previous = encoder.last_dc(first);
-            encoder.band(first, (first + rows).min(down), previous, &mut bits);
-            bits.finish_raw()
-        });
-        let mut bits = Bits::new(data.iter().map(|d| d.0.len()).sum::<usize>() + 1024, true);
-        for (bytes, length) in data {
-            for &byte in &bytes[..length / 8] {
-                bits.put(u32::from(byte), 8);
-            }
-            let rest = (length % 8) as u32;
-            if rest > 0 {
-                bits.put(u32::from(bytes[length / 8] >> (8 - rest)), rest);
-            }
-            pool::BYTES.give(bytes);
-        }
-        let data = bits.finish();
-        out.extend_from_slice(&data);
-        pool::BYTES.give(data);
+        out.extend_from_slice(&band);
+        pool::BYTES.give(band);
     }
     out.extend([0xFF, 0xD9]);
     Some(out)
@@ -403,8 +367,9 @@ fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
 
 impl Encoder<'_> {
     /// Encodes MCU rows `first` to `last`, each component's DC coefficients
-    /// following on from `previous`.
-    fn band(&self, first: usize, last: usize, mut previous: [i32; 3], bits: &mut Bits) {
+    /// starting from zero.
+    fn band(&self, first: usize, last: usize, bits: &mut Bits) {
+        let mut previous = [0; 3];
         let mut blocks = [Block::default(); MCU_BLOCKS];
         let luma_blocks = self.h * self.v;
         for row in first..last {
@@ -420,24 +385,6 @@ impl Encoder<'_> {
                 }
             }
         }
-    }
-
-    /// The DC coefficient each component's last block before MCU row
-    /// `row` ends with.
-    fn last_dc(&self, row: usize) -> [i32; 3] {
-        let mut previous = [0; 3];
-        let Some(row) = row.checked_sub(1) else {
-            return previous;
-        };
-        let mut blocks = [Block::default(); MCU_BLOCKS];
-        let column = self.width.div_ceil(8 * self.h) - 1;
-        let count = self.fetch(column, row, &mut blocks);
-        let luma_blocks = self.h * self.v;
-        for (b, block) in blocks.iter().enumerate().take(count) {
-            let c = b.saturating_sub(luma_blocks - 1);
-            previous[c] = quantize(block, &self.divisors[c.min(1)]).0[0];
-        }
-        previous
     }
 
     /// The blocks of the MCU at `column`, `row`, less 128, in the order the
@@ -625,14 +572,10 @@ mod tests {
 
     #[test]
     fn ff_bytes_are_followed_by_a_zero() {
-        let mut bits = Bits::new(0, true);
+        let mut bits = Bits::new(0);
         bits.put(0xFF, 8);
         bits.put(0b101, 3);
         assert_eq!(bits.finish(), [0xFF, 0x00, 0b1011_1111]);
-        let mut bits = Bits::new(0, false);
-        bits.put(0xFF, 8);
-        bits.put(0b101, 3);
-        assert_eq!(bits.finish_raw(), (vec![0xFF, 0b1010_0000], 11));
     }
 
     #[test]
