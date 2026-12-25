@@ -229,7 +229,7 @@ impl Device {
     /// The frame sizes the device offers, largest first.
     pub fn sizes(&self) -> Vec<(u32, u32)> {
         let mut sizes: Vec<(u32, u32)> = self.formats().iter().map(|f| dimensions(f)).collect();
-        sizes.sort_by_key(|(w, h)| std::cmp::Reverse(u64::from(*w) * u64::from(*h)));
+        sizes.sort_by_key(|&(w, h)| std::cmp::Reverse((u64::from(w) * u64::from(h), w)));
         sizes.dedup();
         sizes
     }
@@ -287,6 +287,9 @@ impl Device {
     pub fn set_running(&mut self, on: bool) -> io::Result<()> {
         if on && !self.is_connected() {
             return Err(disconnected());
+        }
+        if on && !self.is_running() {
+            self.frames.forget();
         }
         // SAFETY: the session was fully configured in `open`. Both calls
         // block until the session has started or stopped.
@@ -389,6 +392,14 @@ struct Bgra {
 }
 
 impl Frames {
+    /// Drops the last frame of an earlier run, so live view never opens on
+    /// what the camera saw then.
+    fn forget(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.newest = None;
+        }
+    }
+
     fn put(&self, frame: Bgra) {
         if let Ok(mut state) = self.state.lock() {
             state.sequence += 1;
