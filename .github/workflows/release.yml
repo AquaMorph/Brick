@@ -151,7 +151,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: sed "s/@VERSION@/$VERSION/" crates/brick/macos/install.sh > dist/install.sh
       # B27: a bill of materials for each platform's packages.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-cyclonedx@0.5.10
       - name: Write the bills of materials (B27)
