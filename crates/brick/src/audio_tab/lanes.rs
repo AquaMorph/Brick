@@ -450,21 +450,7 @@ impl AudioTab {
             self.selected = Some(item.clone());
         }
         let painter = ui.painter();
-        let fill = if selected {
-            theme::border()
-        } else if response.hovered() {
-            theme::surface().gamma_multiply(0.8)
-        } else {
-            theme::surface()
-        };
-        painter.rect_filled(row, 0.0, fill);
-        if selected {
-            painter.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
-                0.0,
-                theme::brick_hover(),
-            );
-        }
+        lane_timeline::paint_header(painter, row, selected, response.hovered());
         let text = if heard {
             theme::text()
         } else {
@@ -507,33 +493,16 @@ impl AudioTab {
             .on_hover_text(t!("audio-header-hint"));
         // Its bottom edge resizes every lane, back to the default on a
         // double click (AU17).
-        let edge = Rect::from_x_y_ranges(
-            row.x_range(),
-            (row.bottom() - RESIZE_EDGE / 2.0)..=(row.bottom() + RESIZE_EDGE / 2.0),
-        );
-        let edge = ui
-            .interact(
-                edge,
-                egui::Id::unique(("audio_lane_edge", item.clone().name())),
-                Sense::click_and_drag(),
-            )
-            .on_hover_cursor(egui::CursorIcon::ResizeVertical);
-        if edge.double_clicked() {
-            self.resizing = Some(f32::from(Remembered::default().lane_height));
-        } else if edge.dragged() {
-            let height = self.resizing.unwrap_or(self.lane_height) + edge.drag_delta().y;
-            self.resizing = Some(height.clamp(
-                f32::from(*LANE_HEIGHTS.start()),
-                f32::from(*LANE_HEIGHTS.end()),
-            ));
-        }
-        if edge.hovered() || edge.dragged() {
-            ui.painter().hline(
-                row.x_range(),
-                row.bottom(),
-                Stroke::new(2.0, theme::brick_hover()),
-            );
-        }
+        let height = self.resizing.unwrap_or(self.lane_height);
+        self.resizing = lane_timeline::resize_edge(
+            ui,
+            egui::Id::unique(("audio_lane_edge", item.clone().name())),
+            row,
+            height,
+            Remembered::default().lane_height,
+            LANE_HEIGHTS,
+        )
+        .or(self.resizing);
         if !buttons {
             return;
         }

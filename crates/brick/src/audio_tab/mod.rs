@@ -51,10 +51,6 @@ const HEADER_WIDTH: f32 = 176.0;
 /// The widths the details at the right can take (AU17).
 pub const DETAILS_WIDTHS: std::ops::RangeInclusive<u16> = 300..=720;
 
-/// Height of the edge at the bottom of a lane's header that is dragged to
-/// resize the lanes (AU17).
-const RESIZE_EDGE: f32 = 6.0;
-
 /// The Audio tab's layout, saved with the application settings (P11,
 /// AU17).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

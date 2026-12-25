@@ -45,19 +45,6 @@ pub(super) struct LaneOutput {
 }
 
 impl LightingTab {
-    /// Moves the playhead where `response` is pressed or dragged on the
-    /// timeline. Pressing stops playback (LT9).
-    pub(super) fn scrub_with(&mut self, response: &egui::Response, left: f32) {
-        if !response.is_pointer_button_down_on() {
-            return;
-        }
-        let Some(pointer) = response.interact_pointer_pos() else {
-            return;
-        };
-        self.timeline.playing = None;
-        self.timeline.playhead = self.timeline.index_at(pointer.x, left);
-    }
-
     /// The ruler and a lane for each light, with the playhead across them,
     /// the keys being dragged, and the box being dragged across them (LT5,
     /// LT13).
@@ -114,35 +101,11 @@ impl LightingTab {
                 Pos2::new(left, area.top().max(clip.top())),
                 Vec2::new(width, RULER_HEIGHT),
             );
-            self.ruler(ui, ruler, fps, reach, left, hovered);
+            self.timeline
+                .ruler(ui, "lighting_ruler", ruler, fps, reach, left, hovered);
             self.headers(ui, project, lighting, lanes_top, ruler);
         });
         self.timeline.scrolled(&output);
-    }
-
-    /// The ruler, as the Audio tab's: seconds labeled as far apart as they
-    /// fit, frames numbered where they are wide enough, and the playhead's
-    /// frame. Pressing or dragging on it moves the playhead (LT5).
-    pub(super) fn ruler(
-        &mut self,
-        ui: &mut egui::Ui,
-        rect: Rect,
-        fps: u32,
-        reach: usize,
-        left: f32,
-        hovered: Option<usize>,
-    ) {
-        let response = ui.interact(
-            rect,
-            egui::Id::unique("lighting_ruler"),
-            Sense::click_and_drag(),
-        );
-        self.scrub_with(&response, left);
-        self.timeline
-            .paint_ruler(ui, rect, fps, reach, left, hovered);
-        response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(t!("lighting-ruler-hint"));
     }
 
     /// A light's lane: a band as tall as the light is bright, in its color,
@@ -552,11 +515,7 @@ impl LightingTab {
         if let Some(pointer) = ui.ctx().pointer_latest_pos() {
             let mut delta = pointer - drag.origin;
             if ui.input(|i| i.modifiers.shift) {
-                if delta.x.abs() >= delta.y.abs() {
-                    delta.y = 0.0;
-                } else {
-                    delta.x = 0.0;
-                }
+                delta = lane_timeline::one_axis(delta);
             }
             let by = (delta.x / zoom).round() as i64;
             let graph = lane_height - 2.0 * LANE_PADDING;
@@ -689,21 +648,7 @@ impl LightingTab {
                 );
             }
             let painter = ui.painter();
-            let fill = if selected {
-                theme::border()
-            } else if response.hovered() {
-                theme::surface().gamma_multiply(0.8)
-            } else {
-                theme::surface()
-            };
-            painter.rect_filled(row, 0.0, fill);
-            if selected {
-                painter.rect_filled(
-                    Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
-                    0.0,
-                    theme::brick_hover(),
-                );
-            }
+            lane_timeline::paint_header(painter, row, selected, response.hovered());
             // Its look at the playhead.
             let look = lighting.look(light.id, frame).or(light.rest);
             let name_y = row.top() + lane_timeline::HEADER_NAME_Y;
@@ -767,33 +712,16 @@ impl LightingTab {
             self.lane_controls(&mut controls, light, look.is_some());
             // Its bottom edge resizes every lane, back to the default on a
             // double click (LT8).
-            let edge = Rect::from_x_y_ranges(
-                row.x_range(),
-                (row.bottom() - RESIZE_EDGE / 2.0)..=(row.bottom() + RESIZE_EDGE / 2.0),
-            );
-            let edge = ui
-                .interact(
-                    edge,
-                    egui::Id::unique(("lighting_lane_edge", light.id)),
-                    Sense::click_and_drag(),
-                )
-                .on_hover_cursor(egui::CursorIcon::ResizeVertical);
-            if edge.double_clicked() {
-                self.resizing = Some(f32::from(Remembered::default().lane_height));
-            } else if edge.dragged() {
-                let height = self.resizing.unwrap_or(self.lane_height) + edge.drag_delta().y;
-                self.resizing = Some(height.clamp(
-                    f32::from(*LANE_HEIGHTS.start()),
-                    f32::from(*LANE_HEIGHTS.end()),
-                ));
-            }
-            if edge.hovered() || edge.dragged() {
-                ui.painter().hline(
-                    row.x_range(),
-                    row.bottom(),
-                    Stroke::new(2.0, theme::brick_hover()),
-                );
-            }
+            let height = self.resizing.unwrap_or(self.lane_height);
+            self.resizing = lane_timeline::resize_edge(
+                ui,
+                egui::Id::unique(("lighting_lane_edge", light.id)),
+                row,
+                height,
+                Remembered::default().lane_height,
+                LANE_HEIGHTS,
+            )
+            .or(self.resizing);
         }
         // The corner beside the ruler.
         let painter = ui.painter();

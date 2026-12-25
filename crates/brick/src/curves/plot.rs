@@ -40,11 +40,7 @@ impl Drag {
         match self.grab {
             Grab::Handle(i) => {
                 if shift {
-                    if delta.x.abs() >= delta.y.abs() {
-                        delta.y = 0.0;
-                    } else {
-                        delta.x = 0.0;
-                    }
+                    delta = crate::lane_timeline::one_axis(delta);
                 }
                 ease.handles[i][0] += delta.x / size.x;
                 // A change of color alone has no vertical scale in the lane.

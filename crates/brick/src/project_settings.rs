@@ -12,6 +12,7 @@ use eframe::egui::{
 };
 
 use crate::controls::{Icon, segmented};
+use crate::direct::dim;
 use crate::images::{Image, Images};
 use crate::picker::{cropped_uv, display_path};
 use crate::project_dialog::{MARGIN, NOTE_SIZE, SECTION_GAP, WIDTH, caption, name_card};
@@ -604,6 +605,43 @@ pub(crate) fn primary(label: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(label).strong().color(theme::on_brick()))
         .fill(theme::brick())
         .min_size(Vec2::new(110.0, 30.0))
+}
+
+/// A dialog asking before something is removed: `true` once its `button` is
+/// pressed, and `false` once it is canceled or closed.
+pub(crate) fn confirm_removal(
+    ctx: &egui::Context,
+    id: &'static str,
+    title: &str,
+    detail: &str,
+    button: String,
+    button_width: f32,
+) -> Option<bool> {
+    let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
+    let modal = egui::Modal::new(egui::Id::unique(id))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(title).size(17.0).strong());
+            ui.add_space(10.0);
+            ui.label(dim(detail));
+            ui.add_space(18.0);
+            let mut answer = None;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let size = Vec2::new(button_width, 30.0);
+                if theme::destructive_button(ui, button, size, true).clicked() {
+                    answer = Some(true);
+                }
+                if ui.add(secondary(&t!("cancel"))).clicked() {
+                    answer = Some(false);
+                }
+            });
+            answer
+        });
+    modal
+        .inner
+        .or_else(|| modal.should_close().then_some(false))
 }
 
 pub(crate) fn secondary(label: &str) -> egui::Button<'static> {
