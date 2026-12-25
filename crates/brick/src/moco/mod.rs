@@ -43,7 +43,6 @@ pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
 /// pinned as the lanes scroll across.
 const HEADER_WIDTH: f32 = 180.0;
 
-/// The frames a key can be put on.
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
 /// The MOCO tab's layout, saved with the application settings (P11, MC3).
@@ -118,7 +117,6 @@ fn format_value(axis: &Axis, value: f32, unit: Option<&MotorUnit>) -> String {
     }
 }
 
-/// What an axis of `kind` is called.
 fn kind_name(kind: AxisKind) -> String {
     match kind {
         AxisKind::Focus => t!("moco-axis-focus"),

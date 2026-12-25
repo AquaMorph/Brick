@@ -167,7 +167,6 @@ impl Rig {
         rig
     }
 
-    /// Every controller found.
     pub fn controllers(&self) -> &Controllers {
         &self.controllers
     }
@@ -755,7 +754,6 @@ mod tests {
         assert_eq!(rig.status(), Status::InPosition);
     }
 
-    /// The simulated controller, named.
     fn named() -> Option<Rig> {
         let mut rig = Rig::with_controller(brick_moco::simulator::controller()?);
         wait(&rig, "the controller", |r| {

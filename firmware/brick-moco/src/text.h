@@ -37,9 +37,7 @@ inline char at(Text text, size_t index) { return reinterpret_cast<const char*>(t
 #endif
 inline Text stored(const char* text) { return reinterpret_cast<Text>(text); }
 
-// Whether `ram` and `text` are the same.
 bool same(const char* ram, Text text);
-// Whether `ram` starts with `text`.
 bool startsWith(const char* ram, Text text);
 
 // Whole numbers in decimal with an optional sign, and nothing else.

@@ -3,7 +3,6 @@ use crate::animation::{AnimationTab, Beside};
 use crate::notes_panel::NotesPanel;
 use brick_project::{Character, Mouth, MouthMark};
 
-/// A timeline with the playhead on `playhead`.
 fn at(playhead: usize) -> LaneTimeline {
     let mut timeline = LaneTimeline::new(HEADER_WIDTH);
     timeline.playhead = playhead;

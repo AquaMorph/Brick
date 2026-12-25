@@ -443,7 +443,6 @@ impl LightingTab {
         }
     }
 }
-/// The device a fixture is on, or `None` when it has none.
 fn device_of<'a>(fixture: &Fixture, devices: &'a [DmxDevice]) -> Option<&'a DmxDevice> {
     devices.iter().find(|d| Some(d.id) == fixture.device)
 }

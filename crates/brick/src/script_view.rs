@@ -83,7 +83,6 @@ pub enum Lookup<'a> {
     },
     /// The script is still being read.
     Reading,
-    /// The scene was not imported from a script.
     NotImported,
     /// The scene is not in the script last imported.
     NotInScript,

@@ -333,7 +333,6 @@ pub struct Scopes {
     /// What was last sent to be measured, so the same picture is not
     /// measured twice.
     sent: Option<(Sent, Guides, Scope)>,
-    /// When the last measurement was sent.
     sent_at: Option<Instant>,
     /// The graph's height while its edge is dragged, saved when let go.
     height_drag: Option<u16>,

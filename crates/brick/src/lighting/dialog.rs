@@ -21,7 +21,6 @@ use super::home_assistant::{Found, HomeAssistantSettings, Server};
 use super::look::{glow_swatch, look_fields};
 use super::tab::abilities_summary;
 
-/// Width of the dialog.
 const WIDTH: f32 = 560.0;
 /// The tallest the dialog's page gets before it scrolls.
 const MAX_HEIGHT: f32 = 680.0;
@@ -102,7 +101,6 @@ impl LightDialog {
         .with_rest(true)
     }
 
-    /// A dialog changing `light`.
     pub fn edit(light: &Light, server: HomeAssistantSettings) -> Self {
         let (kind, fixture, entity) = match &light.output {
             Output::Dmx(fixture) => (Kind::Dmx, fixture.clone(), Entity::default()),
@@ -138,7 +136,6 @@ impl LightDialog {
         self
     }
 
-    /// The light as edited.
     pub(super) fn light(&self) -> Light {
         let output = match self.kind {
             Kind::Dmx => Output::Dmx(self.fixture.clone()),

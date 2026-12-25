@@ -806,7 +806,6 @@ struct Points {
     home_ok: bool,
     /// Whether every motor's limits let it reach 0.
     zero_ok: bool,
-    /// Whether any motor is moving.
     moving: bool,
 }
 

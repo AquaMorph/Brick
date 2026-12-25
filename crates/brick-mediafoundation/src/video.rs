@@ -19,7 +19,6 @@ use windows::core::HSTRING;
 
 use crate::{Layout, STREAM, copy_frame, error, read_layout, startup};
 
-/// A picture of a video.
 pub struct VideoFrame<'a> {
     /// When it starts showing, from the start of the video.
     pub time: Duration,

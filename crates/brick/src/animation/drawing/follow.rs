@@ -217,7 +217,6 @@ struct LivePoint {
 pub(super) enum Source {
     /// A frame's live view image (P14).
     Frame(PathBuf),
-    /// A live view frame.
     Live(Arc<Frame>),
 }
 
@@ -550,7 +549,6 @@ pub(super) enum Setting {
 /// A point set in live view, being found on a frame (AT35, AT38).
 pub(super) struct Locating {
     request: u64,
-    /// The drawing the point is for.
     pub drawing: u32,
     pub setting: Setting,
     /// The live view picture the point was set on, and where on it.

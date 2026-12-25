@@ -15,7 +15,6 @@ const LICENSE: &str = include_str!("../../../LICENSE");
 /// `cargo xtask licenses` (B1).
 const THIRD_PARTY: &str = include_str!("../third_party_licenses.tsv");
 
-/// Width of the dialog.
 const WIDTH: f32 = 620.0;
 /// Space between the dialog's edges and its content below the title card, as
 /// other dialogs leave.

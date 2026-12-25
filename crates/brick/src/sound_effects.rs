@@ -153,7 +153,6 @@ pub struct SoundEffects {
     players: [Player; 2],
     /// Each effect's sound once read, with the file it was read from.
     ready: [Option<(Option<PathBuf>, Arc<Sound>)>; 2],
-    /// The sounds being read.
     reading: Vec<(Effect, Option<PathBuf>)>,
     /// The sound each effect plays once it has been read.
     waiting: [Option<Option<PathBuf>>; 2],

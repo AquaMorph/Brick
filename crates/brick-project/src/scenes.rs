@@ -169,7 +169,6 @@ impl Project {
         renumbered
     }
 
-    /// Appends a shot to a scene and returns its id.
     pub fn add_shot(&mut self, scene: usize, name: &str) -> Result<ShotId> {
         let name = clean_name(name)?;
         let scene_path = self.scene_path(scene);

@@ -18,7 +18,6 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
 use crate::{copy_frame, other};
 
-/// A picture of a video.
 pub struct VideoFrame<'a> {
     /// When it starts showing, from the start of the video.
     pub time: Duration,

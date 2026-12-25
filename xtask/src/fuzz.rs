@@ -53,7 +53,6 @@ fn all_targets() -> Vec<&'static str> {
         .collect()
 }
 
-/// The suite holding `target`.
 fn suite_of(target: &str) -> &'static Suite {
     SUITES
         .iter()
@@ -61,7 +60,6 @@ fn suite_of(target: &str) -> &'static Suite {
         .expect("targets are checked when parsed")
 }
 
-/// Seconds each target runs for by default.
 const DEFAULT_SECONDS: u32 = 60;
 
 /// A file slower than this to read is reported as a hang.
@@ -73,7 +71,6 @@ const MEMORY_LIMIT_MB: u32 = 2048;
 /// What to fuzz, and how.
 #[derive(Debug, PartialEq)]
 struct Options<'a> {
-    /// Seconds each target runs for.
     seconds: u32,
     /// Whether each target's corpus is cut down afterward to a smaller one
     /// that still reaches all the code it reaches.

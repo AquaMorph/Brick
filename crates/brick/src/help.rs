@@ -74,7 +74,6 @@ impl HelpAction {
     }
 }
 
-/// A dialog opened from the Help menu.
 #[derive(Debug, Clone)]
 pub enum HelpDialog {
     Shortcuts(Box<ShortcutsDialog>),
@@ -279,7 +278,6 @@ mod tests {
             .find_map(|pair| pair.strip_prefix(id)?.strip_prefix('='))
     }
 
-    /// Whether an issue form has a field with this id.
     fn form_has_field(form: &str, id: &str) -> bool {
         form.lines().any(|line| line.trim() == format!("id: {id}"))
     }

@@ -207,7 +207,6 @@ struct Tile<T> {
     value: T,
 }
 
-/// Height of a tile in a strip of presets.
 const TILE_HEIGHT: f32 = 36.0;
 /// Space between tiles, and the wider one between groups of them.
 const TILE_GAP: f32 = 3.0;

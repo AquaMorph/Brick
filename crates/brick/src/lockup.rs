@@ -75,7 +75,6 @@ impl Lockup {
         })
     }
 
-    /// The size of the whole lockup.
     pub fn size(&self) -> Vec2 {
         self.bounds.size()
     }
@@ -122,7 +121,6 @@ fn tag<'a>(svg: &'a str, start: &str) -> Option<&'a str> {
     Some(&rest[..rest.find('>')?])
 }
 
-/// The value of the attribute `name` in `tag`.
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let rest = &tag[tag.find(&format!(" {name}=\""))? + name.len() + 3..];
     Some(&rest[..rest.find('"')?])

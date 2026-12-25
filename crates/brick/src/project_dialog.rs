@@ -19,7 +19,6 @@ use crate::project_settings::{fps_label, primary, secondary};
 use crate::{theme, title_card};
 use brick_project::{FrameRate, MAX_NAME_LEN, project_dir_name};
 
-/// Width of the dialog.
 pub(crate) const WIDTH: f32 = 520.0;
 /// Space between the dialog's edges and what it holds, as other dialogs
 /// leave.
@@ -40,7 +39,6 @@ pub(crate) const CARD_BOTTOM: f32 = 22.0;
 pub(crate) const BUDDY_HEIGHT: f32 = 58.0;
 /// Space between the end of the name and Buddy.
 pub(crate) const BUDDY_GAP: f32 = 20.0;
-/// Height of the location field.
 const FIELD_HEIGHT: f32 = 36.0;
 /// Space between the edge of the location field and its folder icon and
 /// Browse button.
@@ -507,7 +505,6 @@ mod tests {
         (picked, output)
     }
 
-    /// Whether `output` painted `text`.
     fn painted(output: &egui::FullOutput, text: &str) -> bool {
         output.shapes.iter().any(|clipped| {
             matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)

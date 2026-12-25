@@ -598,7 +598,6 @@ impl Patch {
     /// creeps a fraction of a pixel each frame. Gives back `start` where
     /// the steps lead nowhere.
     fn polish(&self, gray: &Gray, x: i32, y: i32, start: [f32; 2]) -> [f32; 2] {
-        /// The most steps taken.
         const STEPS: usize = 8;
         /// How far it may move from `start`, in pixels.
         const REACH: f32 = 1.0;
@@ -814,7 +813,6 @@ impl Template {
         Template::sized(from, point, Sizes { full, detail })
     }
 
-    /// The picture around `point` of `from`, in the sizes of patch `sizes`.
     fn sized(from: &Pyramid, point: [f32; 2], sizes: Sizes) -> Option<Template> {
         let levels = std::array::from_fn(|level| {
             let size = sizes.full?;

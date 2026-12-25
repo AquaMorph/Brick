@@ -14,7 +14,6 @@ pub(crate) const KEY_SIZE: f32 = 6.0;
 /// down to other intensities, together (LT7, LT14).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Drag {
-    /// The key the drag started on.
     pub(super) grabbed: KeyId,
     /// Where the pointer was when the drag started.
     pub(super) origin: Pos2,

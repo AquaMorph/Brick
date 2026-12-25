@@ -99,7 +99,6 @@ pub enum Link {
     /// Looking for it on its port.
     #[default]
     Finding,
-    /// Talking to it.
     Connected,
     /// It could not be found or was lost, for the reason given; it is
     /// looked for again every few seconds.
@@ -282,7 +281,6 @@ impl Controller {
         self.ended
     }
 
-    /// The port it is on.
     pub fn port(&self) -> &str {
         &self.port
     }

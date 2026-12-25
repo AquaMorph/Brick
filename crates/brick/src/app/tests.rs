@@ -80,7 +80,6 @@ fn a_default_the_camera_does_not_offer_is_left_out() {
     assert_eq!(complete.get(Setting::FrameAveraging), None);
 }
 
-/// The keys of two shots of a new project.
 fn two_shots() -> (tempfile::TempDir, ShotKey, ShotKey) {
     let dir = tempfile::tempdir().unwrap();
     let mut project = Project::create(
@@ -333,7 +332,6 @@ impl crate::camera::Camera for Still {
     }
 }
 
-/// A gray picture as a JPEG.
 fn gray_jpeg(width: u32, height: u32) -> Vec<u8> {
     let picture = image::RgbImage::from_pixel(width, height, image::Rgb([128, 128, 128]));
     let mut jpeg = Vec::new();

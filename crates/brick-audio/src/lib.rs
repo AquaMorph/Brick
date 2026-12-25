@@ -88,7 +88,6 @@ impl Sound {
         self.samples.len() / 2
     }
 
-    /// Its waveform.
     pub fn peaks(&self) -> &Peaks {
         &self.peaks
     }

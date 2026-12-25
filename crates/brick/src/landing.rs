@@ -17,7 +17,6 @@ const LANDING_WAIT: f64 = 0.5;
 /// A captured picture on its way to its card.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Flight {
-    /// The picture's number.
     number: u32,
     /// When the tab first drew it, in seconds of egui's clock.
     asked: Option<f64>,

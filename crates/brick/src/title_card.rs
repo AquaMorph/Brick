@@ -354,7 +354,6 @@ impl Act {
         }
     }
 
-    /// Seconds the act takes.
     fn seconds(self) -> f64 {
         if let Some(routine) = self.routine() {
             return routine.seconds();
@@ -822,7 +821,6 @@ mod tests {
         (Vec2::new(0.0, at(n)), opacity)
     }
 
-    /// Buddy standing.
     const STANDING: [(Vec2, f32); 1] = [(Vec2::ZERO, 1.0)];
 
     /// Partway through the `n`th drawing of a hop that starts at `start`.

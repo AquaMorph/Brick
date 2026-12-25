@@ -30,7 +30,6 @@ pub const EXTENSIONS: &[&str] = &[
     "txt", "html", "htm",
 ];
 
-/// A scene of a film script.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptScene {
     /// The scene number the script gives the scene, such as `12A`.
@@ -120,7 +119,6 @@ pub enum Error {
     NoContent,
     /// The script inside the archive is larger than any script is.
     TooLarge,
-    /// The script has no scene headings.
     NoScenes,
 }
 
@@ -188,7 +186,6 @@ fn text(bytes: &[u8]) -> String {
     }
 }
 
-/// The character a Windows-1252 byte stands for.
 fn windows_1252(byte: u8) -> char {
     const HIGH: [char; 32] = [
         '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž',
@@ -228,7 +225,6 @@ fn zip_entry(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<String> {
 /// How a format marks a paragraph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// Marked as a scene heading.
     Heading,
     /// Marked as another element of a scene.
     Element(ElementKind),

@@ -19,7 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{folders, help, utc};
 
-/// The log of this run.
 const LOG: &str = "brick.log";
 /// How many runs' logs are kept, this one's among them.
 const KEPT_LOGS: usize = 5;

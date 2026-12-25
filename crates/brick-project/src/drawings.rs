@@ -299,7 +299,6 @@ pub struct Ticks {
     /// The velocity curve the ticks are spaced by (AT33).
     #[serde(default)]
     pub spacing: Ease,
-    /// Whether each tick is numbered.
     #[serde(default, skip_serializing_if = "is_false")]
     pub numbers: bool,
     /// Whether the ticks run from the path's last point to its first, so
@@ -443,7 +442,6 @@ impl Drawing {
         self.follow.iter().find(|a| a.take == take)
     }
 
-    /// Moves every point by `by`.
     pub fn translate(&mut self, by: Point) {
         for point in &mut self.points {
             point[0] += by[0];

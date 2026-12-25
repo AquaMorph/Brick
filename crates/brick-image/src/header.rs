@@ -19,7 +19,6 @@ pub const ZIGZAG: [usize; 64] = [
 /// rare and found bit by bit.
 const FAST_BITS: u32 = 9;
 
-/// A Huffman table, for decoding.
 pub struct Huffman {
     /// For each [`FAST_BITS`] bits, the length of the code they start with
     /// in the high byte and its symbol in the low byte, or 0 for a longer

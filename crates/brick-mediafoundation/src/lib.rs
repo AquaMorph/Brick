@@ -72,7 +72,6 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
-/// The source reader's first video stream.
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
 /// Picture formats the source reader can turn into RGB with the decoders and
@@ -516,7 +515,6 @@ impl Device {
         }
     }
 
-    /// The values `control` accepts.
     pub fn range(&self, control: Control) -> io::Result<Range> {
         let (mut minimum, mut maximum, mut step, mut default, mut flags) = (0, 0, 0, 0, 0);
         let (_, manual) = self.flags(control);

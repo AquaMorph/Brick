@@ -131,7 +131,6 @@ impl Controllers {
             .filter(|c| c.snapshot().link != Link::Absent)
     }
 
-    /// The controller on `port`.
     pub fn on_port(&self, port: &str) -> Option<&Controller> {
         self.found.get(port)
     }

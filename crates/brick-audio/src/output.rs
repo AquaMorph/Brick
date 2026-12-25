@@ -92,7 +92,6 @@ impl Segment {
     }
 }
 
-/// Audio playing.
 struct Playing {
     mix: Mix,
     segment: Segment,
@@ -268,7 +267,6 @@ impl Player {
         self.ask(Some(self.played));
     }
 
-    /// Stops what is playing.
     pub fn stop(&mut self) {
         let was = self
             .shared

@@ -98,7 +98,6 @@ pub type EdsObjectEventHandler =
 pub type EdsStateEventHandler =
     extern "system" fn(event: u32, data: u32, context: *mut c_void) -> EdsError;
 
-// Errors.
 pub const ERR_OK: EdsError = 0x0000_0000;
 pub const ERR_FILE_NOT_FOUND: EdsError = 0x0000_0022;
 pub const ERR_DEVICE_NOT_FOUND: EdsError = 0x0000_0080;
@@ -110,7 +109,6 @@ pub const ERR_COMM_USB_BUS_ERR: EdsError = 0x0000_00C4;
 pub const ERR_SESSION_NOT_OPEN: EdsError = 0x0000_2003;
 pub const ERR_OBJECT_NOTREADY: EdsError = 0x0000_A102;
 
-// Properties.
 pub const PROP_SAVE_TO: EdsPropertyId = 0x0000_000b;
 pub const PROP_ORIENTATION: EdsPropertyId = 0x0000_0102;
 pub const PROP_EVF_OUTPUT_DEVICE: EdsPropertyId = 0x0000_0500;
@@ -136,7 +134,6 @@ pub const FILE_OPEN_EXISTING: u32 = 2;
 pub const ACCESS_READ: u32 = 0;
 pub const TARGET_IMAGE_TYPE_RGB: u32 = 9;
 
-// Commands.
 pub const COMMAND_EXTEND_SHUT_DOWN_TIMER: u32 = 0x0000_0001;
 pub const COMMAND_PRESS_SHUTTER_BUTTON: u32 = 0x0000_0004;
 pub const COMMAND_DO_EVF_AF: u32 = 0x0000_0102;
@@ -146,7 +143,6 @@ pub const EVF_AF_ON: i32 = 1;
 pub const SHUTTER_BUTTON_OFF: i32 = 0x0000_0000;
 pub const SHUTTER_BUTTON_COMPLETELY_NON_AF: i32 = 0x0001_0003;
 
-// Events.
 pub const OBJECT_EVENT_ALL: u32 = 0x0000_0200;
 pub const OBJECT_EVENT_DIR_ITEM_REQUEST_TRANSFER: u32 = 0x0000_0208;
 pub const STATE_EVENT_ALL: u32 = 0x0000_0300;

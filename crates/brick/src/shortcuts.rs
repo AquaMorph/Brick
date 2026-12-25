@@ -16,7 +16,6 @@ use crate::keymap::{self, Command, Group, Keymap, Shortcut, is_modifier};
 use crate::project_settings::{CARD_MARGIN, primary, secondary};
 use crate::theme;
 
-/// Width of the list of groups at the left of the dialog.
 const SIDEBAR_WIDTH: f32 = 184.0;
 /// Space between the list of groups and the shortcuts.
 const SIDEBAR_GAP: f32 = 24.0;
@@ -26,11 +25,8 @@ const LIST_WIDTH: f32 = 580.0;
 const LIST_HEIGHT: f32 = 540.0;
 /// Room the dialog leaves above and below itself, so it fits the window.
 const WINDOW_MARGIN: f32 = 230.0;
-/// Width of the search field.
 const SEARCH_WIDTH: f32 = 250.0;
-/// Height of a group in the list at the left.
 const GROUP_HEIGHT: f32 = 32.0;
-/// Height of a command's row.
 const ROW_HEIGHT: f32 = 36.0;
 /// Least space between a command's name and its keys.
 const NAME_GAP: f32 = 16.0;
@@ -44,7 +40,6 @@ const CAP_MIN_WIDTH: f32 = 22.0;
 const SPACE_WIDTH: f32 = 56.0;
 /// Space either side of a key's name.
 const CAP_PADDING: f32 = 7.0;
-/// Space between the keys of a shortcut.
 const CAP_GAP: f32 = 4.0;
 /// Space either side of the "or" between a command's shortcuts.
 const OR_GAP: f32 = 8.0;
@@ -879,7 +874,6 @@ impl Rows {
             .filter(|group| self.count(*group) > 0)
     }
 
-    /// Whether the search matches a shortcut's keys.
     fn key_matches(&self, ctx: &egui::Context, shortcut: Shortcut) -> bool {
         !self.search.is_empty() && shortcut.format(ctx).to_lowercase().contains(&self.search)
     }
@@ -1081,7 +1075,6 @@ fn paint_cap(
     width
 }
 
-/// An arrow pointing along `direction`, centered on `center`.
 fn paint_arrow(painter: &egui::Painter, center: Pos2, direction: Vec2, color: Color32) {
     let half = 4.5;
     let head = 3.2;

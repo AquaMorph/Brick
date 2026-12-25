@@ -42,7 +42,6 @@ use mouths::*;
 /// take, room for its header's name and buttons at the least (AU17).
 pub const LANE_HEIGHTS: std::ops::RangeInclusive<u16> = 56..=200;
 
-/// Space between lanes.
 const LANE_GAP: f32 = 6.0;
 
 /// Width of the column at the left of the timeline, with each lane's name,
@@ -83,7 +82,6 @@ impl Default for Remembered {
 /// so the next one is heard at once (AU13).
 const SCRUB_HOLD: Duration = Duration::from_millis(1500);
 
-/// Something on the timeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Item {
     Reference,

@@ -21,7 +21,6 @@ type Job = (u64, usize, Arc<[u8]>);
 type Done = (u64, usize, Option<egui::ColorImage>);
 
 pub struct ReferenceView {
-    /// The video the textures are of.
     video: Option<Arc<Video>>,
     /// Counts videos shown, so pictures decoded for an earlier one are
     /// dropped.

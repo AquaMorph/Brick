@@ -272,7 +272,6 @@ pub fn frame_averaging_label(frames: u16) -> String {
     frames.to_string()
 }
 
-/// The label of a resolution setting.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn resolution_label(width: u32, height: u32) -> String {
     format!("{width}x{height}")
@@ -668,7 +667,6 @@ pub trait Camera: Send {
     /// The settings the camera supports and their accepted values.
     fn controls(&self) -> Vec<Control>;
 
-    /// The camera's current settings.
     fn settings(&self) -> CameraSettings;
 
     /// Changes one setting to one of its [`Control::choices`].

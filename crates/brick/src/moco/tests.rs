@@ -488,7 +488,6 @@ impl Driver {
         }
     }
 
-    /// Clicks the widget named `name`.
     fn press(&mut self, name: &str) {
         let output = self.pass(Vec::new());
         // The toolbar's, where the empty tab offers it too (U13).

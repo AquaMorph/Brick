@@ -251,7 +251,6 @@ impl Webcam {
         }
     }
 
-    /// The control's value.
     fn read(&self, source: Source) -> io::Result<i32> {
         match source {
             Source::V4l2(id) => self.device.control(id),
@@ -259,7 +258,6 @@ impl Webcam {
         }
     }
 
-    /// Sends a control its value.
     fn write(&self, source: Source, value: i32) -> io::Result<()> {
         match source {
             Source::V4l2(id) => self.device.set_control(id, value),

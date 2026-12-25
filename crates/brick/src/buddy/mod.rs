@@ -208,7 +208,6 @@ impl Routine {
         self.keys.last().map_or(0.0, |key| key.0)
     }
 
-    /// Seconds the act takes.
     pub fn seconds(&self) -> f64 {
         f64::from(self.end()) / KEY_RATE
     }

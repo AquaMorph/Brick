@@ -405,7 +405,6 @@ fn a_stopped_move_is_never_sent_again() {
     assert!(controller.errors().is_empty(), "stopping is no error");
 }
 
-/// A move the board was too busy for goes once the rig is at rest.
 #[test]
 fn a_move_refused_as_busy_goes_once_the_rig_is_at_rest() {
     let mut tries = 0;
