@@ -81,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny --locked check advisories sources
@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: zizmor@1.33.1
       - name: Install actionlint
@@ -205,7 +205,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --features brick/screenshots --locked
       # B29: the tests run with cargo-nextest, and the documentation's
       # examples, which it does not run, with cargo.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@0.9.152
       # MF17: the tests that drive the MOCO firmware's simulator pass with
@@ -513,7 +513,7 @@ jobs:
           echo "BRICK_APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # B27: the program is built with the crates it holds embedded in it.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-auditable@0.7.8
       - run: cargo xtask package
@@ -618,7 +618,7 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           wix extension add --global WixToolset.UI.wixext/5.0.2
       # B27: the program is built with the crates it holds embedded in it.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-auditable@0.7.8
       - run: cargo xtask package
@@ -679,7 +679,7 @@ jobs:
           token: ${{ secrets.EDSDK_TOKEN }}
           required: ${{ github.event_name != 'pull_request' }}
       # B27: the program is built with the crates it holds embedded in it.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-auditable@0.7.8
       - run: cargo xtask package
