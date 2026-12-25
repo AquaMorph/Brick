@@ -495,19 +495,34 @@ pub struct Settings {
     unsaved: bool,
 }
 
+/// Whether nothing is at `path`, rather than something that cannot be looked
+/// at now.
+fn is_missing(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    std::fs::metadata(path).is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
+}
+
 impl Settings {
     /// Loads the settings from the config directory. A missing file gives the
-    /// defaults. A file that cannot be read gives the defaults and the error.
+    /// defaults. A file that cannot be read gives the defaults and the error,
+    /// and is copied aside first.
     pub fn load() -> (Self, Option<project::Error>) {
         let path = folders::config_dir().map(|dir| dir.join("settings.toml"));
         Self::load_from(path)
     }
 
-    fn load_from(path: Option<PathBuf>) -> (Self, Option<project::Error>) {
+    fn load_from(mut path: Option<PathBuf>) -> (Self, Option<project::Error>) {
         let (file, error) = match &path {
-            Some(p) if p.exists() => match disk::read_config(p) {
+            Some(p) if !is_missing(p) => match disk::read_config(p) {
                 Ok(file) => (file, None),
-                Err(e) => (SettingsFile::default(), Some(e)),
+                Err(e) => {
+                    // The next change saved would write over it. Where no
+                    // copy is made, nothing is saved instead.
+                    if !matches!(disk::keep_damaged(p), Ok(Some(_))) {
+                        path = None;
+                    }
+                    (SettingsFile::default(), Some(e))
+                }
             },
             _ => (SettingsFile::default(), None),
         };
@@ -1241,6 +1256,19 @@ impl Settings {
 mod tests {
     use super::*;
     use brick_project::Column;
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_beside_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "theme = 3 # mine").unwrap();
+        let (mut settings, error) = Settings::load_from(Some(path.clone()));
+        assert!(error.is_some());
+        settings.add_recent(Path::new("/a"), "A").unwrap();
+        assert!(Settings::load_from(Some(path)).1.is_none());
+        let kept = std::fs::read_to_string(dir.path().join("settings.toml.damaged"));
+        assert_eq!(kept.unwrap(), "theme = 3 # mine");
+    }
 
     #[test]
     fn recent_projects_are_most_recent_first_and_unique() {
