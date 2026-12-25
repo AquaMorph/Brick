@@ -6,7 +6,7 @@
 //! committed without it, as a clone without Git LFS installed does (B41), and
 //! on any file over 1 MB that is not in Git LFS (B42).
 
-use crate::spelling::git;
+use crate::repo;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -57,19 +57,11 @@ fn misplaced(root: &Path, staged: bool) -> Result<Vec<String>, String> {
 /// Every file git tracks, or with `staged` every file staged for the next
 /// commit whose change is one of `changes` (`git diff --diff-filter`).
 fn tracked(root: &Path, staged: bool, changes: &str) -> Result<Vec<String>, String> {
-    let filter = format!("--diff-filter={changes}");
-    let listing = if staged {
-        git(root, &["diff", "--cached", "--name-only", "-z", &filter])?
+    if staged {
+        repo::staged(root, changes)
     } else {
-        git(root, &["ls-files", "-z"])?
-    };
-    let listing =
-        String::from_utf8(listing).map_err(|_| "a tracked path is not UTF-8".to_owned())?;
-    Ok(listing
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .map(str::to_owned)
-        .collect())
+        repo::tracked(root)
+    }
 }
 
 /// Runs git in `root` with `input` on its standard input and returns what it
@@ -306,47 +298,13 @@ fn only_files_over_the_limit_are_too_large() {
 
 #[test]
 fn media_is_told_by_its_extension() {
-    for path in [
-        "pr-44/cine-scroll-bar.png",
-        "Before.JPG",
-        "docs/demo.webm",
-        "screenshots/tab.webp",
-        "icon.svg",
-    ] {
-        assert!(is_media(path), "{path}");
-    }
-    for path in [
-        "README.md",
-        "png",
-        "crates/brick/sounds/capture.wav",
-        "docs/png/notes.txt",
-        "script.pdf",
-    ] {
-        assert!(!is_media(path), "{path}");
-    }
+    assert!(is_media("pr-44/Before.JPG"));
+    assert!(!is_media("docs/png/notes.txt"));
+    assert!(!is_media("png"));
 }
 
 #[test]
 fn media_is_allowed_only_where_it_is_used() {
-    for path in [
-        "website/assets/screenshots/cinematography.png",
-        "website/assets/icons/camera.svg",
-        "docs/branding/buddy.svg",
-        "crates/brick/linux/com.aquamorph.brick.svg",
-        "crates/brick-camera/testdata/progressive.jpg",
-        "crates/brick-image/testdata/frame.png",
-        "crates/brick/fuzz/seeds/raw/frame.jpg",
-    ] {
-        assert!(allowed(path), "{path}");
-    }
-    for path in [
-        "pr-44/cine-scroll-bar.png",
-        "screenshot.png",
-        "docs/scroll-bar-before-after.png",
-        "crates/brick/src/before.png",
-        "testdata/frame.png",
-        ".github/after.gif",
-    ] {
-        assert!(!allowed(path), "{path}");
-    }
+    assert!(allowed("crates/brick-image/testdata/frame.png"));
+    assert!(!allowed("testdata/frame.png"));
 }

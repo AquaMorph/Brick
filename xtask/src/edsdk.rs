@@ -31,6 +31,8 @@ use std::process::Command;
 
 use zip::ZipArchive;
 
+use crate::repo::remove_dir;
+
 const HEADERS: [&str; 3] = ["EDSDK.h", "EDSDKErrors.h", "EDSDKTypes.h"];
 
 #[derive(Clone, Copy)]
@@ -470,13 +472,6 @@ fn verify(platform: Platform, staging: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("archive is missing {}", missing.join(", ")))
-    }
-}
-
-fn remove_dir(path: &Path) -> Result<(), String> {
-    match fs::remove_dir_all(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
-        _ => Ok(()),
     }
 }
 

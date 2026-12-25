@@ -4,7 +4,8 @@
 //! the British way, in prose, identifiers, and file names alike.
 
 use std::path::Path;
-use std::process::Command;
+
+use crate::repo;
 
 /// This file lists the British spellings it looks for, so it is not read.
 const SELF: &str = "xtask/src/spelling.rs";
@@ -259,52 +260,24 @@ fn british(text: &str) -> Vec<String> {
     found
 }
 
-/// Runs git in `root` and returns what it prints.
-pub fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("cannot run git: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(output.stdout)
-}
-
 /// Every British spelling in the files git tracks, one `path:line: ...`
 /// line each, file names included. With `staged`, only the files staged
 /// for the next commit are read, as they are staged rather than as they
 /// are in the working tree, which is what the `pre-commit` hook commits.
 fn british_in_repo(root: &Path, staged: bool) -> Result<Vec<String>, String> {
-    let listing = if staged {
-        git(
-            root,
-            &[
-                "diff",
-                "--cached",
-                "--name-only",
-                "-z",
-                "--diff-filter=ACMR",
-            ],
-        )?
+    let paths = if staged {
+        repo::staged(root, "ACMR")?
     } else {
-        git(root, &["ls-files", "-z"])?
+        repo::tracked(root)?
     };
-    let listing =
-        String::from_utf8(listing).map_err(|_| "a tracked path is not UTF-8".to_owned())?;
 
     let mut problems = Vec::new();
-    for path in listing.split('\0').filter(|p| !p.is_empty() && !exempt(p)) {
+    for path in paths.iter().filter(|path| !exempt(path)) {
         for found in british(path) {
             problems.push(format!("{path}: file name: {found}"));
         }
         let bytes = if staged {
-            git(root, &["show", &format!(":{path}")])?
+            repo::git_bytes(root, &["show", &format!(":{path}")])?
         } else {
             // A tracked file deleted but not yet staged has nothing to read.
             std::fs::read(root.join(path)).unwrap_or_default()

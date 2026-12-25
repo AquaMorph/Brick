@@ -141,16 +141,13 @@ fn check(files: &[(String, String)]) -> Vec<String> {
 
 /// Reads every file git tracks that can define or cite a spec.
 fn tracked(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let listing = crate::spelling::git(root, &["ls-files", "-z"])?;
-    let listing =
-        String::from_utf8(listing).map_err(|_| "a tracked path is not UTF-8".to_owned())?;
-    Ok(listing
-        .split('\0')
+    Ok(crate::repo::tracked(root)?
+        .into_iter()
         .filter(|path| checked(path))
         .filter_map(|path| {
             // A tracked file deleted but not yet staged has nothing to read.
-            let text = std::fs::read_to_string(root.join(path)).ok()?;
-            Some((path.to_owned(), text))
+            let text = std::fs::read_to_string(root.join(&path)).ok()?;
+            Some((path, text))
         })
         .collect())
 }

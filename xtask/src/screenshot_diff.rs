@@ -11,11 +11,11 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 
-/// One screenshot, as 8-bit RGBA.
-struct Picture {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
+/// One screenshot, or a size of the app's icon, as 8-bit RGBA.
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// What became of one screenshot.
@@ -199,7 +199,8 @@ fn read(path: &Path) -> Result<Picture, String> {
     })
 }
 
-fn write(path: &Path, picture: &Picture) -> Result<(), String> {
+/// Writes `picture` as a PNG.
+pub fn write(path: &Path, picture: &Picture) -> Result<(), String> {
     let fail = |e: &dyn std::fmt::Display| format!("cannot write {}: {e}", path.display());
     let file = File::create(path).map_err(|e| fail(&e))?;
     let mut encoder = png::Encoder::new(BufWriter::new(file), picture.width, picture.height);

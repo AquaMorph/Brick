@@ -18,6 +18,18 @@ struct Step {
     args: Vec<&'static str>,
 }
 
+impl Step {
+    /// A check run by the workspace's own cargo.
+    fn cargo(name: &'static str, args: &[&'static str]) -> Self {
+        Self {
+            name,
+            toolchain: None,
+            program: None,
+            args: args.to_vec(),
+        }
+    }
+}
+
 /// Whether `program` can be run.
 fn found(program: &str) -> bool {
     Command::new(program)
@@ -47,18 +59,11 @@ pub fn run() -> Result<(), String> {
     let root = crate::edsdk::workspace_root();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut steps = vec![
-        Step {
-            name: "format",
-            toolchain: None,
-            program: None,
-            args: vec!["fmt", "--all", "--check"],
-        },
-        Step {
-            name: "clippy",
-            toolchain: None,
-            program: None,
-            // With the screenshots' feature, so they keep building (B22).
-            args: vec![
+        Step::cargo("format", &["fmt", "--all", "--check"]),
+        // With the screenshots' feature, so they keep building (B22).
+        Step::cargo(
+            "clippy",
+            &[
                 "clippy",
                 "--workspace",
                 "--all-targets",
@@ -66,58 +71,37 @@ pub fn run() -> Result<(), String> {
                 "brick/screenshots",
                 "--locked",
             ],
-        },
-        Step {
-            name: "licenses (R6)",
-            toolchain: None,
-            program: None,
-            args: vec!["xtask", "licenses", "--check"],
-        },
-        Step {
-            name: "other platforms",
-            toolchain: None,
-            program: None,
-            args: vec!["xtask", "cross"],
-        },
+        ),
+        Step::cargo("licenses (R6)", &["xtask", "licenses", "--check"]),
+        Step::cargo("other platforms", &["xtask", "cross"]),
     ];
     // The tests that drive the MOCO firmware's simulator pass with nothing
     // checked where it is not built (MF17), and it does not build on Windows.
     let simulator = cfg!(unix) && found("c++");
     if simulator {
-        steps.push(Step {
-            name: "MOCO simulator (MF17)",
-            toolchain: None,
-            program: None,
-            args: vec!["xtask", "simulator"],
-        });
+        steps.push(Step::cargo(
+            "MOCO simulator (MF17)",
+            &["xtask", "simulator"],
+        ));
     } else {
         eprintln!("skipping the MOCO simulator: its tests need a C++ compiler, c++ (MF17)");
     }
     // The tests run with cargo-nextest as in CI (B29) when it is installed,
     // and the documentation's examples, which it does not run, with cargo.
     if found("cargo-nextest") {
-        steps.push(Step {
-            name: "tests",
-            toolchain: None,
-            program: None,
-            args: vec!["nextest", "run", "--workspace", "--locked"],
-        });
-        steps.push(Step {
-            name: "documentation examples",
-            toolchain: None,
-            program: None,
-            args: vec!["test", "--workspace", "--locked", "--doc"],
-        });
+        steps.push(Step::cargo(
+            "tests",
+            &["nextest", "run", "--workspace", "--locked"],
+        ));
+        steps.push(Step::cargo(
+            "documentation examples",
+            &["test", "--workspace", "--locked", "--doc"],
+        ));
     } else {
         eprintln!(
             "running the tests with cargo test: install cargo-nextest to run them as CI does (B29)"
         );
-        steps.push(Step {
-            name: "tests",
-            toolchain: None,
-            program: None,
-            args: vec!["test", "--workspace", "--locked"],
-        });
+        steps.push(Step::cargo("tests", &["test", "--workspace", "--locked"]));
     }
     match msrv(&root) {
         Some(version) if installed(&version) => steps.push(Step {
@@ -133,22 +117,15 @@ pub fn run() -> Result<(), String> {
         None => return Err("Cargo.toml has no rust-version".into()),
     }
     if found("cargo-deny") {
-        steps.push(Step {
-            name: "dependencies (B25)",
-            toolchain: None,
-            program: None,
-            args: vec!["deny", "--locked", "check", "advisories", "sources"],
-        });
+        steps.push(Step::cargo(
+            "dependencies (B25)",
+            &["deny", "--locked", "check", "advisories", "sources"],
+        ));
     } else {
         eprintln!("skipping the dependency check: install cargo-deny to run it (B25)");
     }
     if found("pio") {
-        steps.push(Step {
-            name: "MOCO firmware (MF17)",
-            toolchain: None,
-            program: None,
-            args: vec!["xtask", "firmware"],
-        });
+        steps.push(Step::cargo("MOCO firmware (MF17)", &["xtask", "firmware"]));
     } else {
         eprintln!("skipping the MOCO firmware: install PlatformIO to build it (MF17)");
     }

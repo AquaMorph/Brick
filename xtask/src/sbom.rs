@@ -23,7 +23,7 @@ pub fn run() -> Result<(), String> {
     let version = env!("CARGO_PKG_VERSION");
     let dist = root.join("dist");
     fs::create_dir_all(&dist).map_err(|e| format!("cannot create {}: {e}", dist.display()))?;
-    let members = member_dirs(&root, &cargo)?;
+    let members = member_dirs(&root)?;
     let program = root.join("crates/brick");
     if !members.contains(&program) {
         return Err(format!("{} is not a workspace member", program.display()));
@@ -69,20 +69,8 @@ pub fn run() -> Result<(), String> {
 }
 
 /// The folder of each package of the workspace, from cargo metadata.
-fn member_dirs(root: &Path, cargo: &str) -> Result<Vec<PathBuf>, String> {
-    let output = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps", "--locked"])
-        .current_dir(root)
-        .output()
-        .map_err(|e| format!("cannot run cargo metadata: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("cargo metadata printed invalid JSON: {e}"))?;
+fn member_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let metadata = crate::repo::cargo_metadata(root, &["--no-deps", "--locked"])?;
     Ok(metadata["packages"]
         .as_array()
         .into_iter()

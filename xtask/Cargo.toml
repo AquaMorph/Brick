@@ -7,8 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-# Reads and writes the screenshots it compares (B32).
+# The screenshots it compares (B32) and the macOS app's icon (U7).
 png = "0.18"
 serde_json = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

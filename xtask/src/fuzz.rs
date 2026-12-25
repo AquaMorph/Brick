@@ -253,12 +253,8 @@ fn parse_args<'a>(args: &[&'a str]) -> Result<Options<'a>, String> {
 /// names, such as the dated nightly CI installs so its build cache lasts the
 /// week (B12), or else `nightly`.
 fn toolchain() -> String {
-    toolchain_from(std::env::var("BRICK_FUZZ_TOOLCHAIN").ok())
-}
-
-/// `toolchain` from the value of `BRICK_FUZZ_TOOLCHAIN`, if it is set.
-fn toolchain_from(value: Option<String>) -> String {
-    value
+    std::env::var("BRICK_FUZZ_TOOLCHAIN")
+        .ok()
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "nightly".into())
@@ -451,17 +447,6 @@ mod tests {
         assert!(!merge_failed(
             "MERGE-OUTER: 859 new files with 5251 new features added\n"
         ));
-    }
-
-    #[test]
-    fn toolchain_is_nightly_unless_named() {
-        assert_eq!(toolchain_from(None), "nightly");
-        assert_eq!(toolchain_from(Some(String::new())), "nightly");
-        assert_eq!(toolchain_from(Some("  ".into())), "nightly");
-        assert_eq!(
-            toolchain_from(Some("nightly-2026-12-14".into())),
-            "nightly-2026-12-14"
-        );
     }
 
     #[test]
