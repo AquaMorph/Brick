@@ -54,6 +54,16 @@ impl Default for ReferenceView {
     }
 }
 
+fn decode(jpeg: &[u8]) -> Option<egui::ColorImage> {
+    let image = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?;
+    let rgba = image.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        rgba.as_raw(),
+    ))
+}
+
 impl ReferenceView {
     /// The picture shown `index` frames after `video` starts, or `None`
     /// when the video does not run over that frame. Until it is decoded the
@@ -98,16 +108,7 @@ impl ReferenceView {
             let ctx = ctx.clone();
             thread::spawn(move || {
                 while let Ok((generation, index, jpeg)) = asked.recv() {
-                    let image =
-                        image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
-                            .ok()
-                            .map(|image| {
-                                let rgba = image.to_rgba8();
-                                egui::ColorImage::from_rgba_unmultiplied(
-                                    [rgba.width() as usize, rgba.height() as usize],
-                                    rgba.as_raw(),
-                                )
-                            });
+                    let image = brick_background::guarded(|| decode(&jpeg), |_| None);
                     if done.send((generation, index, image)).is_err() {
                         return;
                     }
@@ -124,8 +125,10 @@ impl ReferenceView {
             if generation != self.generation {
                 continue;
             }
-            self.asked.remove(&index);
+            // One that cannot be decoded stays asked for, so it is not tried
+            // again and again.
             if let Some(image) = image {
+                self.asked.remove(&index);
                 let texture = ctx.load_texture(
                     format!("reference_{generation}_{index}"),
                     image,
@@ -153,5 +156,31 @@ impl ReferenceView {
                 None => break,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[test]
+    fn a_picture_that_cannot_be_decoded_is_tried_once() {
+        let ctx = egui::Context::default();
+        let mut view = ReferenceView::default();
+        let video = Arc::new(Video {
+            frames: vec![Arc::from(&b"not a jpeg"[..])],
+        });
+        assert!(view.picture(&ctx, &video, Some(0)).is_none());
+        let sent = Instant::now();
+        // Wait for the answer, then hand it back to be received.
+        let answer = view.done.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(sent.elapsed() < Duration::from_secs(10));
+        view.done_sender.send(answer).unwrap();
+        assert!(view.picture(&ctx, &video, Some(0)).is_none());
+        assert!(view.asked.contains(&0));
+        let again = view.done.recv_timeout(Duration::from_millis(200));
+        assert!(again.is_err(), "decoded again");
     }
 }

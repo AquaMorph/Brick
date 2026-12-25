@@ -586,7 +586,10 @@ impl Scopes {
                 let source = source.clone();
                 let path: PathBuf = path.clone();
                 thread::spawn(move || {
-                    let result = measure_test(&path, &guides, scope).map(Box::new);
+                    let result = brick_background::guarded(
+                        || measure_test(&path, &guides, scope).map(Box::new),
+                        Err,
+                    );
                     let _ = sender.send(Done(source, scope, result));
                     repaint.request_repaint();
                 });

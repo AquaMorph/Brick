@@ -219,7 +219,8 @@ impl TakePreview {
                         if sent_for != generation.load(Ordering::Relaxed) {
                             continue;
                         }
-                        let result = images::load(&path, PREVIEW_SIDE);
+                        let result =
+                            brick_background::guarded(|| images::load(&path, PREVIEW_SIDE), Err);
                         if sender.send((sent_for, path, result)).is_err() {
                             return;
                         }
