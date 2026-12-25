@@ -311,6 +311,16 @@ fn damaged_jpegs_are_refused_without_panicking() {
 }
 
 #[test]
+fn huffman_tables_with_too_many_codes_are_refused() {
+    // Three codes of one bit, where one fits.
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xC4, 0, 22, 0, 3];
+    jpeg.extend([0; 15]);
+    jpeg.extend([0, 1, 2, 0xFF, 0xD9]);
+    assert!(!is_baseline(&jpeg));
+    assert!(decode(&jpeg).is_none());
+}
+
+#[test]
 fn motion_jpeg_frames_without_huffman_tables_use_the_standard_ones() {
     let (width, height) = (320, 240);
     let rgb = picture(width, height, 23);
