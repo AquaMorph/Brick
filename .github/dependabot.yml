@@ -1,12 +1,12 @@
 version: 2
+# B24: a release is taken only once it has been out a week, so one published
+# by a compromised account is likely pulled first. Security updates are not
+# held back.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    # B24: a release is taken only once it has been out a week, so one
-    # published by a compromised account is likely pulled first. Security
-    # updates are not held back.
     cooldown:
       default-days: 7
     commit-message:
@@ -25,9 +25,6 @@ updates:
       - /crates/brick-script/fuzz
     schedule:
       interval: weekly
-    # B24: a release is taken only once it has been out a week, so one
-    # published by a compromised account is likely pulled first. Security
-    # updates are not held back.
     cooldown:
       default-days: 7
     commit-message:
@@ -56,9 +53,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # B24: a release is taken only once it has been out a week, so one
-    # published by a compromised account is likely pulled first. Security
-    # updates are not held back.
     cooldown:
       default-days: 7
     commit-message:

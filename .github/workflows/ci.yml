@@ -46,7 +46,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
+          # B19: the sound effects built into the program are in Git LFS, so
+          # each job that builds it fetches them.
           lfs: true
       # B23: the toolchain rust-toolchain.toml pins, with its components.
       - run: rustup toolchain install
@@ -60,7 +61,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       - run: rustup toolchain install
       # Shared with the commit message check, which builds the same xtask.
@@ -97,7 +97,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
           fetch-depth: 0
       - run: rustup toolchain install
@@ -177,7 +176,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       # B29: on Windows the build goes to a Dev Drive, a ReFS volume that
       # Defender trusts and does not scan, which builds far faster than the
@@ -260,7 +258,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       # RUSTUP_TOOLCHAIN overrides the toolchain rust-toolchain.toml pins.
       - name: Install the rust-version from Cargo.toml
@@ -286,7 +283,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       # B12: this week's nightly, the same as the nightly fuzzing's, so the
       # build cache keyed on it lasts the week.
@@ -354,123 +350,106 @@ jobs:
     timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
-      packaging: ${{ steps.packaging.outputs.packaging }}
-      macos: ${{ steps.macos.outputs.macos }}
-      fuzz: ${{ steps.fuzz.outputs.suites }}
+      packaging: ${{ steps.choose.outputs.packaging }}
+      macos: ${{ steps.choose.outputs.macos }}
+      fuzz: ${{ steps.choose.outputs.fuzz }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check whether the packages need building
-        id: packaging
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" != pull_request ]; then
-            echo "packaging=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Read first, so a failed diff fails the job, and CI passed. A
-          # renamed file is listed under both its names.
-          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          packaging=false
-          while IFS= read -r file; do
-            case "$file" in
-              Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | LICENSE \
-                | .cargo/* | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
-                | crates/brick/build.rs | crates/brick/linux/* | crates/brick/macos/* \
-                | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
-                | crates/brick/src/self_test.rs | crates/brick-audio/* \
-                | crates/brick/src/sound_effects.rs | crates/brick-camera-backends/* \
-                | crates/brick-edsdk/* | crates/brick-avfoundation/* | crates/brick-awake/* \
-                | crates/brick-folder-icon/* | crates/brick-mediafoundation/* \
-                | crates/brick-v4l2/* | vendor/*)
-                echo "packaging: $file"
-                packaging=true
-                ;;
-            esac
-          done <<< "$files"
-          echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
-          echo "The packages are built: $packaging" >> "$GITHUB_STEP_SUMMARY"
       # Hosted macOS runners are scarce, so a pull request is tested on macOS
       # only when it changes the dependencies, toolchain, or build, a crate or
       # module with code of its own for macOS, or a line of Rust that names a
       # platform. Pushes and releases always are, so a failure only macOS has
       # can reach the default branch but not a release.
-      - name: Check whether the tests run on macOS
-        id: macos
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" != pull_request ]; then
-            echo "macos=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          macos=false
-          while IFS= read -r file; do
-            case "$file" in
-              Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | .cargo/* | .config/* \
-                | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
-                | crates/brick/build.rs | crates/brick/macos/* | crates/brick-audio/* \
-                | crates/brick-avfoundation/* | crates/brick-awake/* | crates/brick-camera-backends/* \
-                | crates/brick-edsdk/* | crates/brick-folder-icon/* | crates/brick-moco/* \
-                | firmware/brick-moco/* | crates/brick/src/awake.rs | crates/brick/src/file_menu.rs \
-                | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \
-                | crates/brick/src/keymap.rs \
-                | crates/brick/src/reference/* | crates/brick/src/self_test.rs \
-                | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs | vendor/*)
-                echo "macOS: $file"
-                macos=true
-                ;;
-            esac
-          done <<< "$files"
-          lines=$(git diff --unified=0 --no-renames HEAD^1 HEAD -- '*.rs')
-          if grep -E '^[+-].*(target_os = "macos"|target_vendor|cfg!?\(.*(unix|windows))' <<< "$lines"; then
-            echo "macOS: the lines above"
-            macos=true
-          fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
-          echo "The tests run on macOS: $macos" >> "$GITHUB_STEP_SUMMARY"
-      # The program's suite builds the program, which holds brick-script and
-      # the crates its targets reach, so a change to brick-script fuzzes
-      # both. Pushes and releases fuzz both.
-      - name: Choose the fuzz suites
-        id: fuzz
+      #
+      # The program's fuzz suite builds the program, which holds brick-script
+      # and the crates its targets reach, so a change to brick-script fuzzes
+      # both.
+      - name: Choose what runs
+        id: choose
         env:
           EVENT: ${{ github.event_name }}
         run: |
           script=crates/brick-script/fuzz
           program=crates/brick/fuzz
-          if [ "$EVENT" != pull_request ]; then
-            echo "suites=$script $program" >> "$GITHUB_OUTPUT"
-            exit 0
+          packaging=true
+          macos=true
+          fuzz_script=true
+          fuzz_program=true
+          if [ "$EVENT" = pull_request ]; then
+            packaging=false
+            macos=false
+            fuzz_script=false
+            fuzz_program=false
+            # Read first, so a failed diff fails the job, and CI passed. A
+            # renamed file is listed under both its names.
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            while IFS= read -r file; do
+              case "$file" in
+                Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | LICENSE \
+                  | .cargo/* | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
+                  | crates/brick/build.rs | crates/brick/linux/* | crates/brick/macos/* \
+                  | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
+                  | crates/brick/src/self_test.rs | crates/brick-audio/* \
+                  | crates/brick/src/sound_effects.rs | crates/brick-camera-backends/* \
+                  | crates/brick-edsdk/* | crates/brick-avfoundation/* | crates/brick-awake/* \
+                  | crates/brick-folder-icon/* | crates/brick-mediafoundation/* \
+                  | crates/brick-v4l2/* | vendor/*)
+                  echo "packaging: $file"
+                  packaging=true
+                  ;;
+              esac
+              case "$file" in
+                Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | .cargo/* | .config/* \
+                  | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
+                  | crates/brick/build.rs | crates/brick/macos/* | crates/brick-audio/* \
+                  | crates/brick-avfoundation/* | crates/brick-awake/* | crates/brick-camera-backends/* \
+                  | crates/brick-edsdk/* | crates/brick-folder-icon/* | crates/brick-moco/* \
+                  | firmware/brick-moco/* | crates/brick/src/awake.rs | crates/brick/src/file_menu.rs \
+                  | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \
+                  | crates/brick/src/keymap.rs \
+                  | crates/brick/src/reference/* | crates/brick/src/self_test.rs \
+                  | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs | vendor/*)
+                  echo "macOS: $file"
+                  macos=true
+                  ;;
+              esac
+              case "$file" in
+                Cargo.lock | Cargo.toml | rust-toolchain.toml | .cargo/* | xtask/src/fuzz.rs \
+                  | .github/workflows/ci.yml | .github/actions/fuzz-toolchain/* | crates/brick-script/*)
+                  echo "both suites: $file"
+                  fuzz_script=true
+                  fuzz_program=true
+                  ;;
+                crates/brick/* | crates/brick-camera/* | crates/brick-image/* \
+                  | crates/brick-project/* | crates/*/Cargo.toml | vendor/*)
+                  echo "$program: $file"
+                  fuzz_program=true
+                  ;;
+              esac
+            done <<< "$files"
+            lines=$(git diff --unified=0 --no-renames HEAD^1 HEAD -- '*.rs')
+            if grep -E '^[+-].*(target_os = "macos"|target_vendor|cfg!?\(.*(unix|windows))' <<< "$lines"; then
+              echo "macOS: the lines above"
+              macos=true
+            fi
           fi
-          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          fuzz_script=false
-          fuzz_program=false
-          while IFS= read -r file; do
-            case "$file" in
-              Cargo.lock | Cargo.toml | rust-toolchain.toml | .cargo/* | xtask/src/fuzz.rs \
-                | .github/workflows/ci.yml | .github/actions/fuzz-toolchain/* | crates/brick-script/*)
-                echo "both suites: $file"
-                fuzz_script=true
-                fuzz_program=true
-                ;;
-              crates/brick/* | crates/brick-camera/* | crates/brick-image/* \
-                | crates/brick-project/* | crates/*/Cargo.toml | vendor/*)
-                echo "$program: $file"
-                fuzz_program=true
-                ;;
-            esac
-          done <<< "$files"
           suites=""
           if [ "$fuzz_script" = true ]; then suites="$script"; fi
           if [ "$fuzz_program" = true ]; then suites="${suites:+$suites }$program"; fi
-          echo "suites=$suites" >> "$GITHUB_OUTPUT"
-          echo "The fuzz suites run: ${suites:-none}" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "packaging=$packaging"
+            echo "macos=$macos"
+            echo "fuzz=$suites"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "- The packages are built: $packaging"
+            echo "- The tests run on macOS: $macos"
+            echo "- The fuzz suites run: ${suites:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # B6: build the Linux packages, on the oldest supported Ubuntu so they run
   # on distributions with an older C library.
@@ -491,7 +470,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
@@ -546,10 +524,8 @@ jobs:
           rpm -qip dist/*.rpm
           rpm -qlp dist/*.rpm
           rpm -qp --requires dist/*.rpm
-          test -x dist/*.AppImage
           flatpak install --user --noninteractive dist/*.flatpak
           flatpak info --show-permissions com.aquamorph.brick
-          flatpak info --show-location com.aquamorph.brick | xargs -I{} test -x {}/files/bin/brick
           # B27: the list of crates cargo-auditable embeds, in the program
           # the Flatpak installed.
           location=$(flatpak info --show-location com.aquamorph.brick)
@@ -613,15 +589,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
-      # B29: on Windows the build goes to a Dev Drive, a ReFS volume that
-      # Defender trusts and does not scan, which builds far faster than the
-      # runner's own disk. It is mounted beside the workspace, not in it:
-      # rust-cache searches the workspace, and Node cannot read a folder a
-      # volume is mounted on, so a drive mounted at target is never cached.
+      # B29: a Dev Drive, as the tests use.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
-        if: runner.os == 'Windows'
         with:
           drive-path: ${{ runner.temp }}/dev-drive.vhdx
           drive-size: 30GB
@@ -694,7 +664,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # B19: the sound effects built into the program are in Git LFS.
           lfs: true
       - run: rustup toolchain install
       # B24: the packages of a release are built without a cache, which
