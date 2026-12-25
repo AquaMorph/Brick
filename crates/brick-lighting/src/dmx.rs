@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use super::lock;
 use brick_project::{Channel, Color, DmxConnection, Fixture, Look};
 
 pub const UNIVERSE_SIZE: usize = 512;
@@ -310,10 +311,8 @@ impl DmxSender {
     /// Sends `universes` from now on, and those sent before that are not
     /// among them dark, once.
     pub fn send(&self, universes: &BTreeMap<u16, Box<Universe>>) {
-        let (lock, wake) = &*self.shared;
-        let mut shared = lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (state, wake) = &*self.shared;
+        let mut shared = lock(state);
         let before = std::mem::replace(&mut shared.universes, universes.clone());
         shared.leaving.extend(before.into_keys());
         shared
@@ -326,11 +325,7 @@ impl DmxSender {
     /// Whether the universes last asked for have been sent, or failed to
     /// be.
     pub fn settled(&self) -> bool {
-        let shared = self
-            .shared
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shared = lock(&self.shared.0);
         shared.sent >= shared.changed
     }
 
@@ -341,10 +336,8 @@ impl DmxSender {
 
     /// Tells the thread to stop, without waiting for it.
     fn stop(&self) {
-        let (lock, wake) = &*self.shared;
-        lock.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .stop = true;
+        let (state, wake) = &*self.shared;
+        lock(state).stop = true;
         wake.notify_one();
     }
 
@@ -550,25 +543,19 @@ fn source_id() -> [u8; 16] {
 
 /// Whether the sender was told to stop.
 fn stopped(shared: &(Mutex<Shared>, Condvar)) -> bool {
-    shared
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .stop
+    lock(&shared.0).stop
 }
 
 /// Sends the universes whenever they change, and every [`REFRESH`]
 /// meanwhile, no faster than [`MIN_INTERVAL`], until told to stop.
 fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mpsc::Sender<String>) {
-    let (lock, wake) = shared;
+    let (state, wake) = shared;
     let mut sequences = BTreeMap::new();
     let mut last: Option<Instant> = None;
     let mut failing = false;
     loop {
         let (universes, change) = {
-            let mut state = lock
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = lock(state);
             loop {
                 if state.stop {
                     return;
@@ -610,9 +597,7 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut transport: Transport, report: &mps
         }
         // A failure is reported rather than waited on, so it never holds up
         // a capture (LT11).
-        lock.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sent = change;
+        lock(state).sent = change;
     }
 }
 

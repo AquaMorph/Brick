@@ -74,9 +74,7 @@ pub fn develop(path: &Path) -> Option<DynamicImage> {
     }
     let program = std::env::current_exe().ok()?;
     let output = {
-        let _turn = ONE_AT_A_TIME
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _turn = crate::logging::lock(&ONE_AT_A_TIME);
         Command::new(program)
             .arg(ARG)
             .arg(path)
