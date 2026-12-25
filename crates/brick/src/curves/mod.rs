@@ -278,7 +278,8 @@ pub enum Target<'a> {
         suffix: &'static str,
         summary: &'a dyn Fn(f32) -> String,
         fade: Fade,
-        locked: bool,
+        /// Why the fade cannot be changed, if it cannot.
+        locked: Option<String>,
     },
     Selection {
         count: usize,
@@ -308,12 +309,9 @@ impl Target<'_> {
                         sides.buttons(ui);
                         ui.separator();
                     }
-                    if *locked {
-                        ui.add_enabled(
-                            false,
-                            ToolButton::icon(Icon::Locked, t!("lighting-locked")),
-                        )
-                        .on_disabled_hover_text(t!("lighting-locked"));
+                    if let Some(why) = locked {
+                        ui.add_enabled(false, ToolButton::icon(Icon::Locked, why.as_str()))
+                            .on_disabled_hover_text(why.as_str());
                     }
                     ui.add(
                         egui::Label::new(t!("lighting-fade-span", from = *from, to = *to))
@@ -524,7 +522,7 @@ impl Editor {
                 locked,
                 ..
             } => {
-                if *locked {
+                if locked.is_some() {
                     ui.disable();
                 }
                 let scale = if self.progress || !changes_value(*values) {
@@ -604,7 +602,7 @@ mod tests {
                         suffix: "%",
                         summary: &|t| format!("{t:.2}"),
                         fade: Fade::Linear,
-                        locked: false,
+                        locked: None,
                     }
                 } else {
                     Target::Empty { needs_keys: false }

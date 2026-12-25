@@ -397,6 +397,10 @@ impl MocoTab {
             }
             commands.clear();
         }
+        // A recording is of the keys as they were when it started.
+        if self.previewing() {
+            commands.retain(|command| !edits_keys(*command));
+        }
         // Whatever comes after a position stepped with a held key finds it
         // saved.
         if self.stepping
@@ -673,6 +677,7 @@ impl MocoTab {
             && let Some([from, to]) = self.interval(moco, axis.id)
         {
             let keys = moco.keys(axis.id);
+            let locked = self.previewing().then(|| t!("moco-recording"));
             let sides = self.key.map(|frame| curves::Sides {
                 picked: &mut self.side,
                 into: keys.first().is_some_and(|k| k.frame < frame),
@@ -697,7 +702,7 @@ impl MocoTab {
                     format_value(axis, egui::lerp(from.value..=to.value, t), unit.as_ref())
                 },
                 fade: from.fade,
-                locked: false,
+                locked,
             };
             let response = self.curves.panel(ui, target, &mut self.timeline);
             if let Some(frame) = response.seek {
@@ -1070,12 +1075,20 @@ impl MocoTab {
                 self.controllers_button(ui, movers.rig);
                 return;
             };
+            let taking = self.previewing();
             let keyed = moco.key(axis.id, self.playhead_frame()).is_some();
             let hint = keymap::hint(ui.ctx(), Command::MocoAddKey, t!("moco-add-key-hint"));
             if ui
-                .add_enabled(!keyed, ToolButton::icon_text(Icon::Keyframe, t!("add-key")))
+                .add_enabled(
+                    !keyed && !taking,
+                    ToolButton::icon_text(Icon::Keyframe, t!("add-key")),
+                )
                 .on_hover_text(hint)
-                .on_disabled_hover_text(t!("moco-already-keyed"))
+                .on_disabled_hover_text(if taking {
+                    t!("moco-recording")
+                } else {
+                    t!("moco-already-keyed")
+                })
                 .clicked()
             {
                 changes.push(self.new_key(axis, moco, movers));
@@ -1083,11 +1096,15 @@ impl MocoTab {
             let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("remove-key-hint"));
             if ui
                 .add_enabled(
-                    self.key.is_some(),
+                    self.key.is_some() && !taking,
                     ToolButton::icon_text(Icon::Trash, t!("remove-key")),
                 )
                 .on_hover_text(hint)
-                .on_disabled_hover_text(t!("moco-remove-key-disabled"))
+                .on_disabled_hover_text(if taking {
+                    t!("moco-recording")
+                } else {
+                    t!("moco-remove-key-disabled")
+                })
                 .clicked()
                 && let (Some(axis), Some(frame)) = (self.axis, self.key)
             {
@@ -1129,11 +1146,11 @@ impl MocoTab {
             Some(span.end()).filter(|&end| end > 0),
             ui.ctx().content_rect().center().x,
             |tab, ui| {
-                let undo = (Command::MocoUndo, tab.can_step(false));
-                let redo = (Command::MocoRedo, tab.can_step(true));
+                let taking = tab.previewing();
+                let undo = (Command::MocoUndo, !taking && tab.can_step(false));
+                let redo = (Command::MocoRedo, !taking && tab.can_step(true));
                 tab.commands.extend(history_buttons(ui, undo, redo));
                 ui.add_space(12.0);
-                let taking = tab.previewing();
                 if taking {
                     if ui
                         .add(ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")))
@@ -1258,6 +1275,19 @@ fn step_of(command: Command) -> Option<f32> {
 /// `value` after a command steps it, within the axis's range (MC4).
 fn stepped(axis: &Axis, value: f32, command: Command) -> f32 {
     axis.clamp(value + step_of(command).unwrap_or_default())
+}
+
+/// Whether a command changes the shot's keys, which a recording is of.
+fn edits_keys(command: Command) -> bool {
+    matches!(
+        command,
+        Command::MocoUndo
+            | Command::MocoRedo
+            | Command::MocoAddKey
+            | Command::MocoRemove
+            | Command::MocoIncrease
+            | Command::MocoDecrease
+    )
 }
 
 /// Why the move cannot be recorded, if it cannot: there is no live view, or

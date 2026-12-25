@@ -59,11 +59,13 @@ impl MocoTab {
         };
         theme::scroll_panel(ui, |ui| {
             self.axis_header(ui, &axis, moco, Movers { cameras, rig });
+            let taking = self.previewing();
             if self.setup {
                 ui.add_space(6.0);
-                details_card(ui, |ui| self.axis_settings(ui, &axis, rig, changes));
+                ui.add_enabled_ui(!taking, |ui| {
+                    details_card(ui, |ui| self.axis_settings(ui, &axis, rig, changes));
+                });
             }
-            let taking = self.previewing();
             if let Some(value) = motor_card(ui, &axis, rig, busy, taking) {
                 let frame = self.playhead_frame();
                 changes.push(Change::Put {
@@ -77,6 +79,9 @@ impl MocoTab {
                 });
             }
             ui.add_space(6.0);
+            if taking {
+                ui.disable();
+            }
             let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
             let movers = Movers { cameras, rig };
             match selected {

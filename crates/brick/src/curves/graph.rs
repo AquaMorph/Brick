@@ -245,7 +245,7 @@ mod tests {
                     name: "Fill",
                     frames: [12, 30],
                     sides: None,
-                    locked: false,
+                    locked: None,
                     fade,
                     property: t!("lighting-intensity"),
                     values: [65.0, 65.0],

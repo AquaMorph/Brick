@@ -1570,6 +1570,7 @@ moco-record-move = Record Move
 moco-record-hint = Move the rig through frames { $start }–{ $end } on all keyed axes and record a live view preview.
 moco-preview-range = Record frames { $start }–{ $end } on all keyed axes.
 moco-preview-camera = Connect a camera for live view to record a preview.
+moco-recording = Stop the preview to change keys
 moco-already-keyed = This frame already has a key. Adjust its position in the panel on the right.
 moco-empty-detail = Plan a focus pull offline or choose a motor from a connected controller.
 moco-add-axis = Add Axis
