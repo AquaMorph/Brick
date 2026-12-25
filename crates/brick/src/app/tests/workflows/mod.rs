@@ -1,7 +1,6 @@
 //! Drive real window passes, without a display, audio output or user settings.
 use super::*;
 use crate::camera::{self, Camera};
-use crate::sound_effects::SoundSettings;
 use crate::ui_test;
 use brick_project::TakeId;
 use egui::{Event, Key, Modifiers};
@@ -50,13 +49,12 @@ impl TestApp {
         ctx.enable_accesskit();
         let mut settings = Settings::unsaved();
         settings
-            .set_sounds(SoundSettings {
-                enabled: false,
-                ..Default::default()
+            .change(|p| {
+                p.sounds.enabled = false;
+                p.keep_awake = false;
+                p.scrub_audio = false;
             })
             .unwrap();
-        settings.set_keep_awake(false).unwrap();
-        settings.set_scrub_audio(false).unwrap();
         let cameras = Cameras::with_backends(&ctx, Some(id.into()), vec![backend]);
         let mut app = BrickApp::with(&ctx, settings, cameras);
         app.set_project(project);

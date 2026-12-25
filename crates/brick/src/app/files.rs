@@ -51,33 +51,10 @@ impl BrickApp {
         // (F21).
         if action == FileAction::Settings {
             if !self.dialog_open() && self.copy.is_none() {
-                let dialog = AppSettingsDialog::new(
-                    self.settings.project_location(),
-                    self.settings.frame_rate(),
-                    self.settings.keep_awake(),
-                    self.settings.scrub_audio(),
-                    self.settings.reopen_last_project(),
-                    self.settings.remember_window(),
-                    CaptureSettings {
-                        delay: self.settings.capture_delay(),
-                        frame_averaging: self.settings.frame_averaging(),
-                        anti_flicker: self.settings.anti_flicker(),
-                        activity_led: self.settings.activity_led(),
-                        black_while_capturing: self.settings.black_while_capturing(),
-                        camera_screen: self.settings.camera_screen(),
-                        turn_off_stabilizer: self.settings.turn_off_stabilizer(),
-                        stabilizer_warning: self.settings.stabilizer_warning(),
-                        low_disk_minutes: self.settings.low_disk_minutes(),
-                    },
-                    self.settings.estimate(),
-                    self.settings.xsheet_titles(),
-                    self.settings.lighting().clone(),
-                    self.settings.sounds().clone(),
-                    self.settings.playback_volume(),
-                    self.settings.play_side(),
+                self.app_settings = Some(AppSettingsDialog::new(
+                    self.settings.preferences(),
                     self.settings.keymap(),
-                );
-                self.app_settings = Some(dialog.with_backup_folder(self.settings.backup_folder()));
+                ));
             }
             return;
         }

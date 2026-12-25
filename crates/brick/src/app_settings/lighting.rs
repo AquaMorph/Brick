@@ -25,9 +25,10 @@ impl AppSettingsDialog {
         section(ui, &t!("home-assistant"));
         card(ui, |ui| {
             row(ui, &t!("app-settings-ha-address"), |ui| {
-                let field = egui::TextEdit::singleline(&mut self.lighting.home_assistant.url)
-                    .hint_text("http://homeassistant.local:8123")
-                    .desired_width(f32::INFINITY);
+                let field =
+                    egui::TextEdit::singleline(&mut self.edited.lighting.home_assistant.url)
+                        .hint_text("http://homeassistant.local:8123")
+                        .desired_width(f32::INFINITY);
                 if ui.add(field).changed() {
                     self.server_test = None;
                 }
@@ -35,10 +36,13 @@ impl AppSettingsDialog {
             divider(ui);
             row(ui, &t!("app-settings-ha-token"), |ui| {
                 let test_width = 80.0;
-                let field = egui::TextEdit::singleline(&mut self.lighting.home_assistant.token)
-                    .password(true)
-                    .hint_text(t!("app-settings-ha-token-hint"))
-                    .desired_width(ui.available_width() - test_width - ui.spacing().item_spacing.x);
+                let field =
+                    egui::TextEdit::singleline(&mut self.edited.lighting.home_assistant.token)
+                        .password(true)
+                        .hint_text(t!("app-settings-ha-token-hint"))
+                        .desired_width(
+                            ui.available_width() - test_width - ui.spacing().item_spacing.x,
+                        );
                 if ui.add(field).changed() {
                     self.server_test = None;
                 }
@@ -46,7 +50,10 @@ impl AppSettingsDialog {
                 let test = egui::Button::new(t!("app-settings-ha-test"))
                     .min_size(Vec2::new(test_width, 0.0));
                 if ui
-                    .add_enabled(self.lighting.home_assistant.is_set() && !running, test)
+                    .add_enabled(
+                        self.edited.lighting.home_assistant.is_set() && !running,
+                        test,
+                    )
                     .on_hover_text(t!("app-settings-ha-test-tooltip"))
                     .clicked()
                 {
@@ -80,7 +87,7 @@ impl AppSettingsDialog {
     /// Asks the server for its lights in the background, to say whether it
     /// answers and the token is taken (F31).
     fn test_server(&mut self) {
-        let server = match Server::new(&self.lighting.home_assistant) {
+        let server = match Server::new(&self.edited.lighting.home_assistant) {
             Ok(server) => server,
             Err(e) => {
                 self.server_test = Some(ServerTest::Done(Err(e)));

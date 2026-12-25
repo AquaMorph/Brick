@@ -87,7 +87,7 @@ fn captures_are_backed_up_as_they_are_made() {
     fs::create_dir(&folder).unwrap();
     t.app
         .settings
-        .set_backup_folder(Some(folder.clone()))
+        .change(|p| p.backup_folder = Some(folder.clone()))
         .unwrap();
     t.capture();
     t.capture();
@@ -403,7 +403,10 @@ fn a_new_project_takes_the_open_ones_place() {
     let (mut t, port) = device::connected();
     let old = t.project().root().to_owned();
     let folder = t.dir.path().to_owned();
-    t.app.settings.set_project_location(Some(folder)).unwrap();
+    t.app
+        .settings
+        .change(|p| p.project_location = Some(folder))
+        .unwrap();
     let make = |t: &mut TestApp, name: &str| {
         t.file(FileAction::New);
         // The name has the focus.

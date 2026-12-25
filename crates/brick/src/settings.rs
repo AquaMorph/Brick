@@ -177,6 +177,16 @@ impl Default for Preferences {
     }
 }
 
+impl Preferences {
+    /// The mode of a webcam's activity light, off for one not known (C20).
+    pub fn activity_led(&self) -> &'static str {
+        brick_camera::ACTIVITY_LED_MODES
+            .into_iter()
+            .find(|mode| Some(*mode) == self.activity_led.as_deref())
+            .unwrap_or(brick_camera::OFF)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct SettingsFile {
@@ -703,17 +713,48 @@ impl Settings {
         self.save()
     }
 
+    /// What the Settings dialog edits (F21), each value as it is used rather
+    /// than one the file holds that is not offered.
+    pub fn preferences(&self) -> Preferences {
+        Preferences {
+            frame_rate: self.frame_rate().fps(),
+            playback_volume: self.playback_volume(),
+            play_side: self.play_side(),
+            capture_delay: self.capture_delay(),
+            low_disk_minutes: self.low_disk_minutes(),
+            frame_averaging: self.frame_averaging(),
+            estimate: self.estimate(),
+            xsheet_titles: self.xsheet_titles(),
+            ..self.file.preferences.clone()
+        }
+    }
+
+    /// Remembers what the user set in the Settings dialog (F21, K3). Asked
+    /// for the same settings again after they could not be written, it
+    /// writes them again.
+    pub fn set_preferences(
+        &mut self,
+        preferences: Preferences,
+        keymap: &Keymap,
+    ) -> project::Result<()> {
+        let shortcuts = keymap.to_config();
+        if !self.unsaved
+            && self.preferences() == preferences
+            && self.file.shortcuts == shortcuts
+            && self.file.controllers == keymap.controllers
+        {
+            return Ok(());
+        }
+        self.file.preferences = preferences;
+        self.file.preferences = self.preferences();
+        self.file.shortcuts = shortcuts;
+        self.file.controllers.clone_from(&keymap.controllers);
+        self.save()
+    }
+
     /// The Home Assistant server (F31).
     pub fn lighting(&self) -> &LightingSettings {
         &self.file.preferences.lighting
-    }
-
-    pub fn set_lighting(&mut self, lighting: LightingSettings) -> project::Result<()> {
-        if self.file.preferences.lighting == lighting {
-            return Ok(());
-        }
-        self.file.preferences.lighting = lighting;
-        self.save()
     }
 
     /// Whether the sound effects are heard and the sound each plays (C17,
@@ -722,40 +763,14 @@ impl Settings {
         &self.file.preferences.sounds
     }
 
-    pub fn set_sounds(&mut self, sounds: SoundSettings) -> project::Result<()> {
-        if self.file.preferences.sounds == sounds {
-            return Ok(());
-        }
-        self.file.preferences.sounds = sounds;
-        self.save()
-    }
-
     /// The folder the user picked for new projects, if any (F22).
     pub fn project_location(&self) -> Option<&Path> {
         self.file.preferences.project_location.as_deref()
     }
 
-    /// Remembers the folder for new projects, or the default with `None`
-    /// (F22).
-    pub fn set_project_location(&mut self, location: Option<PathBuf>) -> project::Result<()> {
-        if self.file.preferences.project_location == location {
-            return Ok(());
-        }
-        self.file.preferences.project_location = location;
-        self.save()
-    }
-
     /// The folder the open project is backed up in, if any (P22, F43).
     pub fn backup_folder(&self) -> Option<&Path> {
         self.file.preferences.backup_folder.as_deref()
-    }
-
-    pub fn set_backup_folder(&mut self, folder: Option<PathBuf>) -> project::Result<()> {
-        if self.file.preferences.backup_folder == folder {
-            return Ok(());
-        }
-        self.file.preferences.backup_folder = folder;
-        self.save()
     }
 
     /// Where New Project offers to save the project (P3): the folder picked
@@ -772,39 +787,15 @@ impl Settings {
         FrameRate::try_from(self.file.preferences.frame_rate).unwrap_or_default()
     }
 
-    pub fn set_frame_rate(&mut self, rate: FrameRate) -> project::Result<()> {
-        if self.file.preferences.frame_rate == rate.fps() {
-            return Ok(());
-        }
-        self.file.preferences.frame_rate = rate.fps();
-        self.save()
-    }
-
     /// Whether the computer is kept awake while a project is open (F25).
     pub fn keep_awake(&self) -> bool {
         self.file.preferences.keep_awake
-    }
-
-    pub fn set_keep_awake(&mut self, keep_awake: bool) -> project::Result<()> {
-        if self.file.preferences.keep_awake == keep_awake {
-            return Ok(());
-        }
-        self.file.preferences.keep_awake = keep_awake;
-        self.save()
     }
 
     /// Whether the Audio tab plays each frame the playhead is stepped or
     /// dragged to (AU13, F30).
     pub fn scrub_audio(&self) -> bool {
         self.file.preferences.scrub_audio
-    }
-
-    pub fn set_scrub_audio(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.scrub_audio == on {
-            return Ok(());
-        }
-        self.file.preferences.scrub_audio = on;
-        self.save()
     }
 
     /// How loud the project's audio plays, in percent of its mix (F36).
@@ -820,15 +811,6 @@ impl Settings {
         f32::from(self.playback_volume()) / 100.0
     }
 
-    pub fn set_playback_volume(&mut self, volume: u8) -> project::Result<()> {
-        let volume = volume.min(MAX_PLAYBACK_VOLUME);
-        if self.file.preferences.playback_volume == volume {
-            return Ok(());
-        }
-        self.file.preferences.playback_volume = volume;
-        self.save()
-    }
-
     /// The longest side, in pixels, of a frame decoded for playback (F38).
     pub fn play_side(&self) -> u32 {
         if PLAY_SIDES.contains(&self.file.preferences.play_side) {
@@ -838,30 +820,9 @@ impl Settings {
         }
     }
 
-    pub fn set_play_side(&mut self, side: u32) -> project::Result<()> {
-        let side = if PLAY_SIDES.contains(&side) {
-            side
-        } else {
-            DEFAULT_PLAY_SIDE
-        };
-        if self.file.preferences.play_side == side {
-            return Ok(());
-        }
-        self.file.preferences.play_side = side;
-        self.save()
-    }
-
     /// Whether the last project is opened again at launch (R9, F33).
     pub fn reopen_last_project(&self) -> bool {
         self.file.preferences.reopen_last_project
-    }
-
-    pub fn set_reopen_last_project(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.reopen_last_project == on {
-            return Ok(());
-        }
-        self.file.preferences.reopen_last_project = on;
-        self.save()
     }
 
     /// Whether the window opens where it was last closed (U11, F34).
@@ -869,25 +830,9 @@ impl Settings {
         self.file.preferences.remember_window
     }
 
-    pub fn set_remember_window(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.remember_window == on {
-            return Ok(());
-        }
-        self.file.preferences.remember_window = on;
-        self.save()
-    }
-
     /// The seconds a capture waits before it is taken (F26).
     pub fn capture_delay(&self) -> u8 {
         self.file.preferences.capture_delay.min(MAX_DELAY)
-    }
-
-    pub fn set_capture_delay(&mut self, seconds: u8) -> project::Result<()> {
-        if self.file.preferences.capture_delay == seconds {
-            return Ok(());
-        }
-        self.file.preferences.capture_delay = seconds;
-        self.save()
     }
 
     /// The minutes of frames left below which the room on the project's
@@ -898,14 +843,6 @@ impl Settings {
             .preferences
             .low_disk_minutes
             .min(MAX_LOW_DISK_MINUTES)
-    }
-
-    pub fn set_low_disk_minutes(&mut self, minutes: u8) -> project::Result<()> {
-        if self.file.preferences.low_disk_minutes == minutes {
-            return Ok(());
-        }
-        self.file.preferences.low_disk_minutes = minutes;
-        self.save()
     }
 
     /// The frames a webcam averages for each capture in a shot that has not
@@ -922,35 +859,8 @@ impl Settings {
         self.file.preferences.anti_flicker
     }
 
-    pub fn set_anti_flicker(&mut self, mode: brick_camera::AntiFlicker) -> project::Result<()> {
-        if self.file.preferences.anti_flicker == mode {
-            return Ok(());
-        }
-        self.file.preferences.anti_flicker = mode;
-        self.save()
-    }
-
     pub fn activity_led(&self) -> &'static str {
-        brick_camera::ACTIVITY_LED_MODES
-            .into_iter()
-            .find(|mode| Some(*mode) == self.file.preferences.activity_led.as_deref())
-            .unwrap_or(brick_camera::OFF)
-    }
-
-    pub fn set_activity_led(&mut self, mode: &str) -> project::Result<()> {
-        if self.activity_led() == mode {
-            return Ok(());
-        }
-        self.file.preferences.activity_led = Some(mode.to_owned());
-        self.save()
-    }
-
-    pub fn set_frame_averaging(&mut self, frames: u16) -> project::Result<()> {
-        if self.file.preferences.frame_averaging == frames {
-            return Ok(());
-        }
-        self.file.preferences.frame_averaging = frames;
-        self.save()
+        self.file.preferences.activity_led()
     }
 
     /// Whether a DSLR shows live view on its own screen too (C15, F28).
@@ -958,25 +868,9 @@ impl Settings {
         self.file.preferences.camera_screen
     }
 
-    pub fn set_camera_screen(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.camera_screen == on {
-            return Ok(());
-        }
-        self.file.preferences.camera_screen = on;
-        self.save()
-    }
-
     /// Whether live view is shown black while a capture runs (C18, F37).
     pub fn black_while_capturing(&self) -> bool {
         self.file.preferences.black_while_capturing
-    }
-
-    pub fn set_black_while_capturing(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.black_while_capturing == on {
-            return Ok(());
-        }
-        self.file.preferences.black_while_capturing = on;
-        self.save()
     }
 
     /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
@@ -984,26 +878,10 @@ impl Settings {
         self.file.preferences.turn_off_stabilizer
     }
 
-    pub fn set_turn_off_stabilizer(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.turn_off_stabilizer == on {
-            return Ok(());
-        }
-        self.file.preferences.turn_off_stabilizer = on;
-        self.save()
-    }
-
     /// Whether a picture taken with the lens stabilizer on is warned about
     /// (C16, F32).
     pub fn stabilizer_warning(&self) -> bool {
         self.file.preferences.stabilizer_warning
-    }
-
-    pub fn set_stabilizer_warning(&mut self, on: bool) -> project::Result<()> {
-        if self.file.preferences.stabilizer_warning == on {
-            return Ok(());
-        }
-        self.file.preferences.stabilizer_warning = on;
-        self.save()
     }
 
     /// The camera settings a shot starts with where it has saved none
@@ -1023,28 +901,10 @@ impl Settings {
         self.file.preferences.estimate.clamped()
     }
 
-    pub fn set_estimate(&mut self, estimate: Estimate) -> project::Result<()> {
-        let estimate = estimate.clamped();
-        if self.file.preferences.estimate == estimate {
-            return Ok(());
-        }
-        self.file.preferences.estimate = estimate;
-        self.save()
-    }
-
     /// The default titles of the X-sheet's columns, each empty where the
     /// program's own is used (AT27, F29).
     pub fn xsheet_titles(&self) -> Titles {
         self.file.preferences.xsheet_titles.clone().trimmed()
-    }
-
-    pub fn set_xsheet_titles(&mut self, titles: Titles) -> project::Result<()> {
-        let titles = titles.trimmed();
-        if self.file.preferences.xsheet_titles == titles {
-            return Ok(());
-        }
-        self.file.preferences.xsheet_titles = titles;
-        self.save()
     }
 
     /// Forgets the recent project in `path`, leaving the project itself
@@ -1075,23 +935,6 @@ impl Settings {
         map
     }
 
-    /// Remembers the keyboard shortcuts the user set in Settings (K3).
-    pub fn set_keymap(&mut self, keymap: &Keymap) -> project::Result<()> {
-        let shortcuts = keymap.to_config();
-        if self.file.shortcuts == shortcuts && self.file.controllers == keymap.controllers {
-            return Ok(());
-        }
-        self.file.shortcuts = shortcuts;
-        self.file.controllers.clone_from(&keymap.controllers);
-        self.save()
-    }
-
-    /// Writes again what the last change could not, as when the user asks
-    /// for the same settings a second time (F21).
-    pub fn save_again(&mut self) -> project::Result<()> {
-        if self.unsaved { self.save() } else { Ok(()) }
-    }
-
     fn save(&mut self) -> project::Result<()> {
         self.unsaved = true;
         self.write()?;
@@ -1115,6 +958,13 @@ impl Settings {
     /// The default settings, which are never saved.
     pub fn unsaved() -> Self {
         Self::load_from(None).0
+    }
+
+    /// Changes some of the preferences, as in the Settings dialog.
+    pub fn change(&mut self, change: impl FnOnce(&mut Preferences)) -> project::Result<()> {
+        let mut preferences = self.preferences();
+        change(&mut preferences);
+        self.set_preferences(preferences, &self.keymap())
     }
 }
 
@@ -1249,7 +1099,7 @@ mod tests {
         let save = |settings: &mut Settings| {
             settings
                 .set_ui_scale(UiScale::from(150))
-                .and_then(|()| settings.save_again())
+                .and_then(|()| settings.change(|_| {}))
         };
         assert!(save(&mut settings).is_err());
         assert!(save(&mut settings).is_err());
@@ -1271,7 +1121,7 @@ mod tests {
         let projects = dir.path().join("films");
         std::fs::create_dir(&projects).unwrap();
         settings
-            .set_project_location(Some(projects.clone()))
+            .change(|p| p.project_location = Some(projects.clone()))
             .unwrap();
         let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.project_location(), Some(projects.as_path()));
@@ -1282,7 +1132,7 @@ mod tests {
         assert_eq!(reloaded.project_location(), Some(projects.as_path()));
         assert_eq!(reloaded.new_project_location(), default_project_location());
 
-        reloaded.set_project_location(None).unwrap();
+        reloaded.change(|p| p.project_location = None).unwrap();
         assert!(
             !std::fs::read_to_string(&path)
                 .unwrap()
@@ -1297,10 +1147,12 @@ mod tests {
         let (mut settings, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(settings.backup_folder(), None);
         let drive = dir.path().join("unplugged");
-        settings.set_backup_folder(Some(drive.clone())).unwrap();
+        settings
+            .change(|p| p.backup_folder = Some(drive.clone()))
+            .unwrap();
         let (mut reloaded, _) = Settings::load_from(Some(path.clone()));
         assert_eq!(reloaded.backup_folder(), Some(drive.as_path()));
-        reloaded.set_backup_folder(None).unwrap();
+        reloaded.change(|p| p.backup_folder = None).unwrap();
         assert_eq!(Settings::load_from(Some(path)).0.backup_folder(), None);
     }
 
@@ -1334,7 +1186,9 @@ mod tests {
         let buttons = crate::controllers::Pad::Numpad.buttons();
         keymap.controllers.set(&buttons[0], Some(Command::Live));
         keymap.controllers.set(&buttons[1], None);
-        settings.set_keymap(&keymap).unwrap();
+        settings
+            .set_preferences(settings.preferences(), &keymap)
+            .unwrap();
         // Saved beside the other settings, which are still read.
         settings.set_theme(ThemeChoice::Light).unwrap();
         let (reloaded, error) = Settings::load_from(Some(path.clone()));
@@ -1342,7 +1196,9 @@ mod tests {
         assert_eq!(reloaded.keymap(), keymap);
         assert_eq!(reloaded.theme(), ThemeChoice::Light);
 
-        settings.set_keymap(&Keymap::default()).unwrap();
+        settings
+            .set_preferences(settings.preferences(), &Keymap::default())
+            .unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("shortcuts"), "{text}");
     }
@@ -1424,18 +1280,21 @@ mod tests {
         s.set_lighting_tab(lights).unwrap();
         s.set_cinematography(cinematography).unwrap();
         s.set_notes_split([0.5, 0.75]).unwrap();
-        s.set_lighting(lighting.clone()).unwrap();
-        s.set_sounds(sounds.clone()).unwrap();
-        s.set_xsheet_titles(titles.clone()).unwrap();
-        s.set_estimate(estimate).unwrap();
-        s.set_frame_rate(rate).unwrap();
-        s.set_play_side(1920).unwrap();
-        s.set_playback_volume(40).unwrap();
-        s.set_low_disk_minutes(9).unwrap();
-        s.set_capture_delay(7).unwrap();
-        s.set_frame_averaging(8).unwrap();
-        s.set_anti_flicker(brick_camera::AntiFlicker::Hz50).unwrap();
-        s.set_activity_led("Auto").unwrap();
+        s.change(|p| {
+            p.lighting = lighting.clone();
+            p.sounds = sounds.clone();
+            p.xsheet_titles = titles.clone();
+            p.estimate = estimate;
+            p.frame_rate = rate.fps();
+            p.play_side = 1920;
+            p.playback_volume = 40;
+            p.low_disk_minutes = 9;
+            p.capture_delay = 7;
+            p.frame_averaging = 8;
+            p.anti_flicker = brick_camera::AntiFlicker::Hz50;
+            p.activity_led = Some("Auto".into());
+        })
+        .unwrap();
 
         let (r, error) = Settings::load_from(Some(path.clone()));
         assert!(error.is_none());
@@ -1467,49 +1326,41 @@ mod tests {
     /// not show if both were flipped.
     #[test]
     fn each_switch_is_remembered_by_itself() {
-        type Switch = (
-            fn(&Settings) -> bool,
-            fn(&mut Settings, bool) -> project::Result<()>,
-            bool,
-        );
+        type Switch = (fn(&Settings) -> bool, fn(&mut Preferences) -> &mut bool);
         let switches: [Switch; 8] = [
-            (Settings::keep_awake, Settings::set_keep_awake, true),
-            (Settings::scrub_audio, Settings::set_scrub_audio, true),
-            (
-                Settings::reopen_last_project,
-                Settings::set_reopen_last_project,
-                true,
-            ),
-            (
-                Settings::remember_window,
-                Settings::set_remember_window,
-                true,
-            ),
-            (Settings::camera_screen, Settings::set_camera_screen, false),
-            (
-                Settings::black_while_capturing,
-                Settings::set_black_while_capturing,
-                true,
-            ),
-            (
-                Settings::turn_off_stabilizer,
-                Settings::set_turn_off_stabilizer,
-                true,
-            ),
-            (
-                Settings::stabilizer_warning,
-                Settings::set_stabilizer_warning,
-                true,
-            ),
+            (Settings::keep_awake, |p| &mut p.keep_awake),
+            (Settings::scrub_audio, |p| &mut p.scrub_audio),
+            (Settings::reopen_last_project, |p| {
+                &mut p.reopen_last_project
+            }),
+            (Settings::remember_window, |p| &mut p.remember_window),
+            (Settings::camera_screen, |p| &mut p.camera_screen),
+            (Settings::black_while_capturing, |p| {
+                &mut p.black_while_capturing
+            }),
+            (Settings::turn_off_stabilizer, |p| {
+                &mut p.turn_off_stabilizer
+            }),
+            (Settings::stabilizer_warning, |p| &mut p.stabilizer_warning),
         ];
         for changed in 0..switches.len() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.toml");
             let (mut settings, _) = Settings::load_from(Some(path.clone()));
-            (switches[changed].1)(&mut settings, !switches[changed].2).unwrap();
+            settings
+                .change(|p| {
+                    let on = switches[changed].1(p);
+                    *on = !*on;
+                })
+                .unwrap();
             let (reloaded, _) = Settings::load_from(Some(path));
-            for (i, (get, _, default)) in switches.iter().enumerate() {
-                assert_eq!(get(&reloaded), default ^ (i == changed), "{changed}, {i}");
+            let defaults = Settings::unsaved();
+            for (i, (get, _)) in switches.iter().enumerate() {
+                assert_eq!(
+                    get(&reloaded),
+                    get(&defaults) ^ (i == changed),
+                    "{changed}, {i}"
+                );
             }
         }
     }

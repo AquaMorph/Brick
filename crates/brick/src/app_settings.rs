@@ -1,12 +1,5 @@
 //! The Settings dialog (F21) for application settings that are not project
-//! data (P11), such as where new projects are saved (F22) and their frame
-//! rate (F24), whether the last project is reopened at launch (F33),
-//! whether the window opens where it was last closed (F34),
-//! whether the computer is kept awake (F25), the playback resolution
-//! (F38), the assumptions
-//! behind script length estimates (F23), the default X-sheet column titles
-//! (F29), the capture page (F26-F28), the sound effects (F35), the lights
-//! (F31), and the keyboard shortcuts (K3).
+//! data (P11), a page for each kind.
 
 mod controllers;
 mod lighting;
@@ -30,12 +23,12 @@ use crate::countdown::MAX_DELAY;
 use crate::file_dialog;
 use crate::frame_cache::{PLAY_SIDES, play_side_label};
 use crate::keymap::Keymap;
-use crate::lighting::LightingSettings;
 use crate::project_settings::{CARD_MARGIN, card, divider, fps_label, primary, secondary, section};
 use crate::script::Estimate;
-use crate::settings::MAX_LOW_DISK_MINUTES;
-use crate::settings::{MAX_PLAYBACK_VOLUME, default_project_location};
-use crate::sound_effects::{Effect, MAX_VOLUME, SoundSettings};
+use crate::settings::{
+    MAX_LOW_DISK_MINUTES, MAX_PLAYBACK_VOLUME, Preferences, default_project_location,
+};
+use crate::sound_effects::{Effect, MAX_VOLUME};
 use crate::theme;
 use brick_audio as audio;
 use brick_camera::ACTIVITY_LED_MODES;
@@ -124,62 +117,11 @@ impl Page {
     }
 }
 
-/// The settings on the Capture page (F26-F28, F32, F37).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CaptureSettings {
-    /// The seconds a capture counts down before it is taken (F26).
-    pub delay: u8,
-    /// The frames a webcam averages for each capture by default (F27).
-    pub frame_averaging: u16,
-    /// One of the supported webcam activity light modes (C20).
-    pub activity_led: &'static str,
-    /// How a webcam's power-line filter is set (C21).
-    pub anti_flicker: brick_camera::AntiFlicker,
-    /// Whether live view is shown black while a capture runs (C18, F37).
-    pub black_while_capturing: bool,
-    /// Whether a DSLR shows live view on its own screen too (F28).
-    pub camera_screen: bool,
-    /// Whether a DSLR's lens stabilizer is turned off (C16, F32).
-    pub turn_off_stabilizer: bool,
-    /// Whether a picture taken with the lens stabilizer on is warned about
-    /// (C16, F32).
-    pub stabilizer_warning: bool,
-    /// The minutes of frames left below which the room on the project's
-    /// disk is shown (P18, F42).
-    pub low_disk_minutes: u8,
-}
-
 /// What the user asked the dialog to do.
 pub enum AppSettingsAction {
-    /// Save the folder for new projects, or `None` for the default (F22),
-    /// their frame rate (F24), whether the computer is kept awake (F25), the
-    /// estimate assumptions (F23), the default X-sheet column titles (F29),
-    /// whether frames are heard while scrubbing audio (F30), whether the
-    /// window opens where it was last closed (F34), and the Capture page
-    /// (F26-F28, F32, F37).
-    Save {
-        project_location: Option<PathBuf>,
-        /// The folder the open project is backed up in, or `None` for no
-        /// backup (F43).
-        backup_folder: Option<PathBuf>,
-        frame_rate: FrameRate,
-        keep_awake: bool,
-        scrub_audio: bool,
-        reopen_last_project: bool,
-        remember_window: bool,
-        capture: CaptureSettings,
-        estimate: Estimate,
-        xsheet_titles: Titles,
-        /// The Lighting page (F31), boxed as it is large.
-        lighting: Box<LightingSettings>,
-        /// The Sounds page (F35), boxed as it is large.
-        sounds: Box<SoundSettings>,
-        /// How loud the project's audio plays, in percent (F36).
-        playback_volume: u8,
-        /// The longest side of a frame decoded for playback (F38).
-        play_side: u32,
-        keymap: Box<Keymap>,
-    },
+    /// Save the preferences and the keyboard shortcuts (K3), boxed as they
+    /// are large.
+    Save(Box<(Preferences, Keymap)>),
     /// Play a sound effect with the sound in a file, or Brick's own with
     /// `None`, at a gain, to hear it before saving (F35).
     Preview(Effect, Option<PathBuf>, f32),
@@ -187,75 +129,22 @@ pub enum AppSettingsAction {
 }
 
 pub struct AppSettingsDialog {
-    /// The folder picked when the dialog opened.
-    current: Option<PathBuf>,
-    /// The folder as edited in the dialog. Empty means the default.
+    /// The preferences when the dialog opened.
+    current: Preferences,
+    /// The preferences as edited in the dialog, but for the folders below.
+    edited: Preferences,
+    /// The folder for new projects as typed (F22). Empty means the default.
     location: String,
     /// The system's dialog for choosing the folder, while it is open.
     browsing: Option<file_dialog::Pending<PathBuf>>,
-    /// The backup folder picked when the dialog opened.
-    current_backup: Option<PathBuf>,
-    /// The backup folder as edited in the dialog (F43). Empty means none.
+    /// The backup folder as typed (F43). Empty means none.
     backup: String,
     /// The system's dialog for choosing the backup folder, while it is open.
     browsing_backup: Option<file_dialog::Pending<PathBuf>>,
     /// How the open project's backup is doing, if there is one.
     backup_status: Option<String>,
-    /// The frame rate for new projects when the dialog opened.
-    current_frame_rate: FrameRate,
-    /// The frame rate for new projects as edited in the dialog (F24).
-    frame_rate: FrameRate,
-    /// Whether the computer is kept awake when the dialog opened.
-    current_keep_awake: bool,
-    /// Whether the computer is kept awake as edited in the dialog (F25).
-    keep_awake: bool,
-    /// Whether frames are heard while scrubbing when the dialog opened.
-    current_scrub_audio: bool,
-    /// Whether frames are heard while scrubbing as edited in the dialog
-    /// (F30).
-    scrub_audio: bool,
-    /// Whether the last project is reopened at launch when the dialog
-    /// opened.
-    current_reopen_last_project: bool,
-    /// Whether the last project is reopened at launch as edited in the
-    /// dialog (F33).
-    reopen_last_project: bool,
-    /// Whether the window opens where it was last closed when the dialog
-    /// opened.
-    current_remember_window: bool,
-    /// Whether the window opens where it was last closed as edited in the
-    /// dialog (F34).
-    remember_window: bool,
-    /// The Capture page when the dialog opened.
-    current_capture: CaptureSettings,
-    /// The Capture page as edited in the dialog (F26-F28).
-    capture: CaptureSettings,
-    /// The estimate assumptions when the dialog opened.
-    current_estimate: Estimate,
-    /// The estimate assumptions as edited in the dialog.
-    estimate: Estimate,
-    /// The default X-sheet column titles when the dialog opened.
-    current_xsheet_titles: Titles,
-    /// The default X-sheet column titles as edited in the dialog (F29).
-    xsheet_titles: Titles,
-    /// The Lighting page when the dialog opened.
-    current_lighting: LightingSettings,
-    /// The Lighting page as edited in the dialog (F31).
-    lighting: LightingSettings,
     /// The Home Assistant server's answer to Test (F31).
     server_test: Option<ServerTest>,
-    /// The sound effects when the dialog opened.
-    current_sounds: SoundSettings,
-    /// The sound effects as edited in the dialog (F35).
-    sounds: SoundSettings,
-    /// How loud the project's audio plays when the dialog opened.
-    current_playback_volume: u8,
-    /// How loud the project's audio plays as edited in the dialog (F36).
-    playback_volume: u8,
-    /// The playback resolution when the dialog opened.
-    current_play_side: u32,
-    /// The playback resolution as edited in the dialog (F38).
-    play_side: u32,
     /// The system's dialog for choosing a sound effect's sound, while it is
     /// open.
     choosing_sound: Option<(Effect, file_dialog::Pending<PathBuf>)>,
@@ -278,56 +167,21 @@ pub struct AppSettingsDialog {
 }
 
 impl AppSettingsDialog {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        project_location: Option<&Path>,
-        frame_rate: FrameRate,
-        keep_awake: bool,
-        scrub_audio: bool,
-        reopen_last_project: bool,
-        remember_window: bool,
-        capture: CaptureSettings,
-        estimate: Estimate,
-        xsheet_titles: Titles,
-        lighting: LightingSettings,
-        sounds: SoundSettings,
-        playback_volume: u8,
-        play_side: u32,
-        keymap: Keymap,
-    ) -> Self {
+    pub fn new(preferences: Preferences, keymap: Keymap) -> Self {
+        let typed = |folder: &Option<PathBuf>| {
+            folder
+                .as_ref()
+                .map_or_else(String::new, |p| p.display().to_string())
+        };
         Self {
-            current: project_location.map(Path::to_owned),
-            location: project_location.map_or_else(String::new, |p| p.display().to_string()),
+            location: typed(&preferences.project_location),
             browsing: None,
-            current_backup: None,
-            backup: String::new(),
+            backup: typed(&preferences.backup_folder),
             browsing_backup: None,
             backup_status: None,
-            current_frame_rate: frame_rate,
-            frame_rate,
-            current_keep_awake: keep_awake,
-            keep_awake,
-            current_scrub_audio: scrub_audio,
-            scrub_audio,
-            current_reopen_last_project: reopen_last_project,
-            reopen_last_project,
-            current_remember_window: remember_window,
-            remember_window,
-            current_capture: capture,
-            capture,
-            current_estimate: estimate,
-            estimate,
-            current_xsheet_titles: xsheet_titles.clone(),
-            xsheet_titles,
-            current_lighting: lighting.clone(),
-            lighting,
+            current: preferences.clone(),
+            edited: preferences,
             server_test: None,
-            current_sounds: sounds.clone(),
-            sounds,
-            current_playback_volume: playback_volume,
-            playback_volume,
-            current_play_side: play_side,
-            play_side,
             choosing_sound: None,
             preview: None,
             current_keymap: keymap.clone(),
@@ -339,13 +193,6 @@ impl AppSettingsDialog {
             keymap_error: None,
             error: None,
         }
-    }
-
-    /// The dialog with the backup folder picked before (F43).
-    pub fn with_backup_folder(mut self, folder: Option<&Path>) -> Self {
-        self.current_backup = folder.map(Path::to_owned);
-        self.backup = folder.map_or_else(String::new, |p| p.display().to_string());
-        self
     }
 
     /// Says how the open project's backup is doing under its folder.
@@ -384,7 +231,7 @@ impl AppSettingsDialog {
             && let Some(answer) = pending.poll()
         {
             if let Some(file) = answer {
-                self.sounds.effect_mut(*effect).file = Some(file.clone());
+                self.edited.sounds.effect_mut(*effect).file = Some(file.clone());
                 // Heard as it is picked.
                 self.preview = Some((*effect, Some(file)));
             }
@@ -458,7 +305,11 @@ impl AppSettingsDialog {
         if action.is_none()
             && let Some((effect, file)) = self.preview.take()
         {
-            action = Some(AppSettingsAction::Preview(effect, file, self.sounds.gain()));
+            action = Some(AppSettingsAction::Preview(
+                effect,
+                file,
+                self.edited.sounds.gain(),
+            ));
         }
         action
     }
@@ -523,7 +374,7 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-reopen-last-project"),
                 &t!("app-settings-reopen-last-project-detail"),
-                &mut self.reopen_last_project,
+                &mut self.edited.reopen_last_project,
             );
         });
 
@@ -533,7 +384,7 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-remember-window"),
                 &t!("app-settings-remember-window-detail"),
-                &mut self.remember_window,
+                &mut self.edited.remember_window,
             );
         });
 
@@ -543,7 +394,7 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-keep-awake"),
                 &t!("app-settings-keep-awake-detail"),
-                &mut self.keep_awake,
+                &mut self.edited.keep_awake,
             );
         });
 
@@ -560,7 +411,7 @@ impl AppSettingsDialog {
                         .into_iter()
                         .map(|side| (side, play_side_label(side)))
                         .collect();
-                    segmented(ui, width, &mut self.play_side, &options);
+                    segmented(ui, width, &mut self.edited.play_side, &options);
                 },
             );
         });
@@ -571,7 +422,7 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-scrub-audio"),
                 &t!("app-settings-scrub-audio-detail"),
-                &mut self.scrub_audio,
+                &mut self.edited.scrub_audio,
             );
         });
 
@@ -579,20 +430,20 @@ impl AppSettingsDialog {
         if section_with_default(
             ui,
             &t!("app-settings-estimates"),
-            self.estimate != default,
+            self.edited.estimate != default,
             &t!("app-settings-estimates-reset-tooltip"),
         ) {
-            self.estimate = default;
+            self.edited.estimate = default;
         }
         card(ui, |ui| self.estimate_rows(ui));
 
         if section_with_default(
             ui,
             &t!("xsheet-title"),
-            !self.xsheet_titles.is_empty(),
+            !self.edited.xsheet_titles.is_empty(),
             &t!("app-settings-xsheet-reset-tooltip"),
         ) {
-            self.xsheet_titles = Titles::default();
+            self.edited.xsheet_titles = Titles::default();
         }
         card(ui, |ui| self.xsheet_title_rows(ui));
     }
@@ -613,7 +464,7 @@ impl AppSettingsDialog {
                 |ui| {
                     ui.add_sized(
                         Vec2::new(DELAY_WIDTH, SEGMENT_HEIGHT),
-                        egui::DragValue::new(&mut self.capture.delay)
+                        egui::DragValue::new(&mut self.edited.capture_delay)
                             .range(0..=MAX_DELAY)
                             .speed(0.1)
                             .suffix(t!("app-settings-seconds-suffix")),
@@ -633,7 +484,7 @@ impl AppSettingsDialog {
                 |ui| {
                     ui.add_sized(
                         Vec2::new(DELAY_WIDTH, SEGMENT_HEIGHT),
-                        egui::DragValue::new(&mut self.capture.low_disk_minutes)
+                        egui::DragValue::new(&mut self.edited.low_disk_minutes)
                             .range(0..=MAX_LOW_DISK_MINUTES)
                             .speed(0.1)
                             .suffix(t!("app-settings-minutes-suffix")),
@@ -649,7 +500,7 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-black-while-capturing"),
                 &t!("app-settings-black-while-capturing-detail"),
-                &mut self.capture.black_while_capturing,
+                &mut self.edited.black_while_capturing,
             );
         });
 
@@ -666,7 +517,7 @@ impl AppSettingsDialog {
                         .into_iter()
                         .map(|frames| (frames, frame_averaging_label(frames)))
                         .collect();
-                    segmented(ui, width, &mut self.capture.frame_averaging, &options);
+                    segmented(ui, width, &mut self.edited.frame_averaging, &options);
                 },
             );
             divider(ui);
@@ -677,7 +528,10 @@ impl AppSettingsDialog {
                 width,
                 |ui| {
                     let options = ACTIVITY_LED_MODES.map(|mode| (mode, activity_led_label(mode)));
-                    segmented(ui, width, &mut self.capture.activity_led, &options);
+                    let mut mode = self.edited.activity_led();
+                    if segmented(ui, width, &mut mode, &options) {
+                        self.edited.activity_led = Some(mode.to_owned());
+                    }
                 },
             );
             divider(ui);
@@ -693,7 +547,7 @@ impl AppSettingsDialog {
                         (AntiFlicker::Hz50, t!("app-settings-anti-flicker-50")),
                         (AntiFlicker::Hz60, t!("app-settings-anti-flicker-60")),
                     ];
-                    segmented(ui, width, &mut self.capture.anti_flicker, &options);
+                    segmented(ui, width, &mut self.edited.anti_flicker, &options);
                 },
             );
         });
@@ -704,21 +558,21 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-camera-screen"),
                 &t!("app-settings-camera-screen-detail"),
-                &mut self.capture.camera_screen,
+                &mut self.edited.camera_screen,
             );
             divider(ui);
             switch_row(
                 ui,
                 &t!("app-settings-turn-off-stabilizer"),
                 &t!("app-settings-turn-off-stabilizer-detail"),
-                &mut self.capture.turn_off_stabilizer,
+                &mut self.edited.turn_off_stabilizer,
             );
             divider(ui);
             switch_row(
                 ui,
                 &t!("app-settings-stabilizer-warning"),
                 &t!("app-settings-stabilizer-warning-detail"),
-                &mut self.capture.stabilizer_warning,
+                &mut self.edited.stabilizer_warning,
             );
         });
     }
@@ -738,7 +592,7 @@ impl AppSettingsDialog {
                 VOLUME_WIDTH,
                 |ui| {
                     ui.add(
-                        egui::DragValue::new(&mut self.playback_volume)
+                        egui::DragValue::new(&mut self.edited.playback_volume)
                             .range(0..=MAX_PLAYBACK_VOLUME)
                             .suffix("%"),
                     );
@@ -752,9 +606,9 @@ impl AppSettingsDialog {
                 ui,
                 &t!("app-settings-sounds-enabled"),
                 &t!("app-settings-sounds-enabled-detail"),
-                &mut self.sounds.enabled,
+                &mut self.edited.sounds.enabled,
             );
-            let enabled = self.sounds.enabled;
+            let enabled = self.edited.sounds.enabled;
             divider(ui);
             ui.add_enabled_ui(enabled, |ui| {
                 setting_row(
@@ -764,7 +618,7 @@ impl AppSettingsDialog {
                     VOLUME_WIDTH,
                     |ui| {
                         ui.add(
-                            egui::DragValue::new(&mut self.sounds.volume)
+                            egui::DragValue::new(&mut self.edited.sounds.volume)
                                 .range(0..=MAX_VOLUME)
                                 .suffix("%"),
                         );
@@ -782,7 +636,7 @@ impl AppSettingsDialog {
     /// Brick's own), actions to hear it, pick another file, and return to
     /// Brick's own, and a switch for whether it is heard (F35).
     fn sound_row(&mut self, ui: &mut egui::Ui, effect: Effect) {
-        let file = self.sounds.effect(effect).file.clone();
+        let file = self.edited.sounds.effect(effect).file.clone();
         let detail = match &file {
             // The folder is where Browse opens.
             Some(file) => file.file_name().map_or_else(
@@ -798,7 +652,7 @@ impl AppSettingsDialog {
         let title = effect.title();
         setting_row(ui, &title, &detail, width, |ui| {
             // Laid out from the right.
-            let on = &mut self.sounds.effect_mut(effect).enabled;
+            let on = &mut self.edited.sounds.effect_mut(effect).enabled;
             switch(ui, &title, on).on_hover_text(effect.detail());
             ui.add_space(SETTING_GAP - gap);
             let on = *on;
@@ -810,7 +664,7 @@ impl AppSettingsDialog {
                     .on_hover_text(t!("app-settings-sound-reset-tooltip"))
                     .clicked()
                 {
-                    self.sounds.effect_mut(effect).file = None;
+                    self.edited.sounds.effect_mut(effect).file = None;
                 }
                 let choose = egui::Button::new(t!("dialog-browse")).min_size(size);
                 if ui
@@ -879,8 +733,8 @@ impl AppSettingsDialog {
             &mut self.browsing_backup,
         );
         // Only the folder in use has anything to say.
-        if parse_backup(&self.backup, self.current_backup.as_deref())
-            .is_ok_and(|folder| folder == self.current_backup)
+        if parse_backup(&self.backup, self.current.backup_folder.as_deref())
+            .is_ok_and(|folder| folder == self.current.backup_folder)
             && let Some(status) = &self.backup_status
         {
             explanation(ui, status);
@@ -898,13 +752,17 @@ impl AppSettingsDialog {
             |ui| {
                 egui::ComboBox::from_id_salt("app_settings_fps")
                     .width(FRAME_RATE_WIDTH)
-                    .selected_text(fps_label(self.frame_rate))
+                    .selected_text(t!("fps", fps = self.edited.frame_rate))
                     .show_ui(ui, |ui| {
                         for rate in FrameRate::SUPPORTED
                             .into_iter()
                             .filter_map(|fps| FrameRate::try_from(fps).ok())
                         {
-                            ui.selectable_value(&mut self.frame_rate, rate, fps_label(rate));
+                            ui.selectable_value(
+                                &mut self.edited.frame_rate,
+                                rate.fps(),
+                                fps_label(rate),
+                            );
                         }
                     });
             },
@@ -922,7 +780,7 @@ impl AppSettingsDialog {
             |ui| {
                 ui.add_sized(
                     Vec2::new(NUMBER_WIDTH, SEGMENT_HEIGHT),
-                    egui::DragValue::new(&mut self.estimate.seconds_per_page)
+                    egui::DragValue::new(&mut self.edited.estimate.seconds_per_page)
                         .range(Estimate::SECONDS_PER_PAGE)
                         .speed(0.5)
                         .suffix(t!("app-settings-seconds-suffix")),
@@ -938,7 +796,7 @@ impl AppSettingsDialog {
             |ui| {
                 ui.add_sized(
                     Vec2::new(NUMBER_WIDTH, SEGMENT_HEIGHT),
-                    egui::DragValue::new(&mut self.estimate.lines_per_page)
+                    egui::DragValue::new(&mut self.edited.estimate.lines_per_page)
                         .range(Estimate::LINES_PER_PAGE)
                         .speed(0.2),
                 );
@@ -966,7 +824,7 @@ impl AppSettingsDialog {
                 &detail,
                 TITLE_WIDTH,
                 |ui| {
-                    let mut title = self.xsheet_titles.get(column).to_owned();
+                    let mut title = self.edited.xsheet_titles.get(column).to_owned();
                     let field = egui::TextEdit::singleline(&mut title)
                         .hint_text(&builtin)
                         .align(Align2::LEFT_CENTER);
@@ -974,7 +832,7 @@ impl AppSettingsDialog {
                         .add_sized(Vec2::new(TITLE_WIDTH, SEGMENT_HEIGHT), field)
                         .changed()
                     {
-                        self.xsheet_titles.set(column, &title);
+                        self.edited.xsheet_titles.set(column, &title);
                     }
                 },
             );
@@ -983,56 +841,29 @@ impl AppSettingsDialog {
 
     /// Cancel and Save. Save is offered once a setting changed.
     fn footer(&mut self, ui: &mut egui::Ui) -> Option<AppSettingsAction> {
-        let folders = parse_location(&self.location).and_then(|location| {
-            let backup = parse_backup(&self.backup, self.current_backup.as_deref())?;
-            Ok((location, backup))
+        let edited = parse_location(&self.location).and_then(|project_location| {
+            Ok(Preferences {
+                project_location,
+                backup_folder: parse_backup(&self.backup, self.current.backup_folder.as_deref())?,
+                ..self.edited.clone()
+            })
         });
-        let changed = self.estimate != self.current_estimate
-            || self.xsheet_titles != self.current_xsheet_titles
-            || self.frame_rate != self.current_frame_rate
-            || self.keep_awake != self.current_keep_awake
-            || self.scrub_audio != self.current_scrub_audio
-            || self.reopen_last_project != self.current_reopen_last_project
-            || self.remember_window != self.current_remember_window
-            || self.capture != self.current_capture
-            || self.lighting != self.current_lighting
-            || self.sounds != self.current_sounds
-            || self.playback_volume != self.current_playback_volume
-            || self.play_side != self.current_play_side
-            || self.keymap != self.current_keymap
-            || match &folders {
-                Ok((location, backup)) => {
-                    *location != self.current || *backup != self.current_backup
-                }
-                Err(_) => true,
-            };
+        let changed = self.keymap != self.current_keymap
+            || edited
+                .as_ref()
+                .map_or(true, |edited| *edited != self.current);
         let mut action = None;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let enter = ui.input(|i| i.key_pressed(Key::Enter));
             let save = ui.add_enabled(changed, primary(&t!("project-settings-save")));
             if save.clicked() || (enter && changed) {
-                match &folders {
-                    Ok((location, backup)) => {
-                        action = Some(AppSettingsAction::Save {
-                            project_location: location.clone(),
-                            backup_folder: backup.clone(),
-                            frame_rate: self.frame_rate,
-                            keep_awake: self.keep_awake,
-                            scrub_audio: self.scrub_audio,
-                            reopen_last_project: self.reopen_last_project,
-                            remember_window: self.remember_window,
-                            capture: self.capture,
-                            estimate: self.estimate,
-                            xsheet_titles: self.xsheet_titles.clone(),
-                            lighting: Box::new(self.lighting.clone()),
-                            sounds: Box::new(self.sounds.clone()),
-                            playback_volume: self.playback_volume,
-                            play_side: self.play_side,
-                            keymap: Box::new(self.keymap.clone()),
-                        });
+                match edited {
+                    Ok(edited) => {
+                        let saved = Box::new((edited, self.keymap.clone()));
+                        action = Some(AppSettingsAction::Save(saved));
                     }
-                    Err(e) => self.error = Some(e.clone()),
+                    Err(e) => self.error = Some(e),
                 }
             }
             if ui.add(secondary(&t!("cancel"))).clicked() {

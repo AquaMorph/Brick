@@ -494,11 +494,11 @@ fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
     let (url, answer) = held_server();
     let mut settings = Settings::unsaved();
     settings
-        .set_lighting(lighting::LightingSettings {
-            home_assistant: lighting::home_assistant::HomeAssistantSettings {
+        .change(|p| {
+            p.lighting.home_assistant = lighting::home_assistant::HomeAssistantSettings {
                 url,
                 token: "token".into(),
-            },
+            }
         })
         .unwrap();
     let ctx = egui::Context::default();

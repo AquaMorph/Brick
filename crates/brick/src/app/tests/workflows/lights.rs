@@ -55,11 +55,11 @@ fn fade(t: &mut TestApp) -> Sent {
     let (url, sent) = server();
     t.app
         .settings
-        .set_lighting(lighting::LightingSettings {
-            home_assistant: lighting::home_assistant::HomeAssistantSettings {
+        .change(|p| {
+            p.lighting.home_assistant = lighting::home_assistant::HomeAssistantSettings {
                 url,
                 token: "token".into(),
-            },
+            }
         })
         .unwrap();
     let shot = t.take.shot_id();
@@ -166,9 +166,11 @@ fn a_capture_waits_at_most_five_seconds_for_the_lights() {
     let mut t = TestApp::new();
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     fade(&mut t);
-    let mut settings = t.app.settings.lighting().clone();
-    settings.home_assistant.url = format!("http://{}", silent.local_addr().unwrap());
-    t.app.settings.set_lighting(settings).unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    t.app
+        .settings
+        .change(|p| p.lighting.home_assistant.url = url)
+        .unwrap();
     t.press(Key::Enter);
     let mut waited = |seconds| {
         let since = Instant::now().checked_sub(Duration::from_secs(seconds));
