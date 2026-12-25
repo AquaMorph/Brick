@@ -60,8 +60,7 @@ impl AnimationTab {
             return;
         };
         self.halt();
-        self.countdown = None;
-        self.series = None;
+        self.stop_capturing();
         self.replacing = Some(Replace {
             at: run.start,
             replaces: Replaces {
@@ -102,6 +101,7 @@ impl AnimationTab {
         take: TakeId,
         edit: impl FnOnce(&mut Self, &mut Project),
     ) {
+        self.stop_capturing();
         let Some(mut replace) = self.replacing.take() else {
             return edit(self, project);
         };
