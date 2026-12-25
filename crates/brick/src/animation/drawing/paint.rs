@@ -169,6 +169,19 @@ fn numbers_shown(numbers: &[Rect], marked: Option<usize>) -> Vec<bool> {
 /// a light picture.
 const EDGE: Color32 = Color32::from_black_alpha(90);
 
+/// A circle `width` thick, with a dark edge so it shows on any picture.
+fn edged_ring(shapes: &mut Vec<Shape>, at: Pos2, radius: f32, width: f32, color: Color32) {
+    for stroke in [Stroke::new(width + 2.0, EDGE), Stroke::new(width, color)] {
+        shapes.push(Shape::circle_stroke(at, radius, stroke));
+    }
+}
+
+/// A filled circle with a dark edge.
+fn edged_dot(shapes: &mut Vec<Shape>, at: Pos2, radius: f32, color: Color32) {
+    shapes.push(Shape::circle_filled(at, radius + 1.0, EDGE));
+    shapes.push(Shape::circle_filled(at, radius, color));
+}
+
 /// One tick drawn in its style (AT37), on a line `width` wide. Returns how
 /// far it reaches from the path, for its number and its mark (AT34).
 fn paint_tick(
@@ -214,16 +227,7 @@ fn paint_tick(
             line([tick.at, tick.at + tick.across * reach], stroke);
             if tick.key {
                 let radius = size * (5.0 + width / 2.0);
-                shapes.push(Shape::circle_stroke(
-                    tick.at,
-                    radius,
-                    Stroke::new(stroke + 2.0, EDGE),
-                ));
-                shapes.push(Shape::circle_stroke(
-                    tick.at,
-                    radius,
-                    Stroke::new(stroke, color),
-                ));
+                edged_ring(shapes, tick.at, radius, stroke, color);
             }
             reach
         }
@@ -234,12 +238,10 @@ fn paint_tick(
                 } else {
                     2.5 + width * 0.4
                 };
-            shapes.push(Shape::circle_filled(tick.at, radius + 1.0, EDGE));
-            shapes.push(Shape::circle_filled(tick.at, radius, color));
+            edged_dot(shapes, tick.at, radius, color);
             if tick.key {
                 let ring = radius + 3.0;
-                shapes.push(Shape::circle_stroke(tick.at, ring, Stroke::new(3.5, EDGE)));
-                shapes.push(Shape::circle_stroke(tick.at, ring, Stroke::new(1.5, color)));
+                edged_ring(shapes, tick.at, ring, 1.5, color);
                 ring
             } else {
                 radius
@@ -256,16 +258,7 @@ fn paint_tick(
                     color.gamma_multiply(0.18),
                 ));
             }
-            shapes.push(Shape::circle_stroke(
-                tick.at,
-                radius,
-                Stroke::new(thickness + 2.0, EDGE),
-            ));
-            shapes.push(Shape::circle_stroke(
-                tick.at,
-                radius,
-                Stroke::new(thickness, color),
-            ));
+            edged_ring(shapes, tick.at, radius, thickness, color);
             radius
         }
     }
@@ -413,8 +406,7 @@ pub(super) fn paint_trail(
             shapes.push(Shape::circle_stroke(at, r, Stroke::new(1.5, LOST)));
         } else {
             let r = 2.0 * grow;
-            shapes.push(Shape::circle_filled(at, r + 1.0, EDGE));
-            shapes.push(Shape::circle_filled(at, r, Color32::from_white_alpha(230)));
+            edged_dot(shapes, at, r, Color32::from_white_alpha(230));
         }
     }
 }

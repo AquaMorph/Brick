@@ -32,6 +32,7 @@ mod sidebar;
 mod timeline;
 mod transport;
 mod viewer;
+pub(crate) use viewer::around;
 mod waveform;
 mod xsheet;
 
