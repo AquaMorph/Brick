@@ -185,7 +185,7 @@ pub trait Transport {
 
 /// Where a webcam's controls are found, read from its configuration
 /// descriptor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Layout {
     interface: u8,
     /// The camera terminal's ID and the controls it has.
@@ -240,6 +240,20 @@ impl Transport for Usb {
             self.index(unit),
             value,
         )
+    }
+}
+
+impl Layout {
+    /// The ID of the unit that has a control, if the webcam has the control.
+    fn address(&self, control: Control) -> Option<u8> {
+        let (unit, _, _, bit) = control.spec();
+        let (id, controls) = match unit {
+            Entity::CameraTerminal => self.terminal,
+            Entity::ProcessingUnit => self.processing,
+            Entity::VideoPipe => self.video_pipe,
+            Entity::Peripheral => self.peripheral,
+        }?;
+        (controls & (1 << bit) != 0).then_some(id)
     }
 }
 
@@ -299,11 +313,8 @@ impl<T: Transport> Uvc<T> {
         Self::new(
             transport,
             Layout {
-                interface: 0,
-                terminal: None,
-                processing: None,
                 video_pipe: Some((0, bits)),
-                peripheral: None,
+                ..Layout::default()
             },
         )
     }
@@ -313,18 +324,15 @@ impl<T: Transport> Uvc<T> {
         Self::new(
             transport,
             Layout {
-                interface: 0,
-                terminal: None,
-                processing: None,
-                video_pipe: None,
                 peripheral: Some((0, 1 << Control::ActivityLed.spec().3)),
+                ..Layout::default()
             },
         )
     }
 
     /// Whether the webcam says it has the control.
     pub fn has(&self, control: Control) -> bool {
-        self.address(control).is_some()
+        self.layout.address(control).is_some()
     }
 
     /// Whether the webcam has Logitech's video pipe with any of the
@@ -344,7 +352,7 @@ impl<T: Transport> Uvc<T> {
         };
         for control in Control::VIDEO_PIPE {
             let (_, selector, length, bit) = control.spec();
-            let Some(unit) = self.address(control) else {
+            let Some(unit) = self.layout.address(control) else {
                 continue;
             };
             let size = self
@@ -362,7 +370,7 @@ impl<T: Transport> Uvc<T> {
 
     fn led_packet(&self) -> io::Result<[u8; 5]> {
         let control = Control::ActivityLed;
-        let unit = self.address(control).ok_or_else(unsupported)?;
+        let unit = self.layout.address(control).ok_or_else(unsupported)?;
         let (_, selector, length, _) = control.spec();
         self.transport
             .get(unit, selector, GET_CUR, length)?
@@ -372,7 +380,7 @@ impl<T: Transport> Uvc<T> {
 
     pub fn has_activity_led(&self) -> bool {
         let control = Control::ActivityLed;
-        let Some(unit) = self.address(control) else {
+        let Some(unit) = self.layout.address(control) else {
             return false;
         };
         let (_, selector, length, _) = control.spec();
@@ -416,7 +424,7 @@ impl<T: Transport> Uvc<T> {
 
     pub fn set(&self, control: Control, value: i32) -> io::Result<()> {
         let (_, selector, length, _) = control.spec();
-        let unit = self.address(control).ok_or_else(unsupported)?;
+        let unit = self.layout.address(control).ok_or_else(unsupported)?;
         if control == Control::ActivityLed {
             if !(0..=3).contains(&value) {
                 return Err(unsupported());
@@ -453,7 +461,7 @@ impl<T: Transport> Uvc<T> {
 
     fn read(&self, control: Control, request: u8) -> io::Result<i32> {
         let (_, selector, length, _) = control.spec();
-        let unit = self.address(control).ok_or_else(unsupported)?;
+        let unit = self.layout.address(control).ok_or_else(unsupported)?;
         let data = self.transport.get(unit, selector, request, length)?;
         if data.len() != usize::from(length) {
             return Err(io::Error::new(
@@ -461,23 +469,10 @@ impl<T: Transport> Uvc<T> {
                 t!("camera-webcam-short-answer"),
             ));
         }
-        Ok(if control.signed() {
-            signed(&data)
-        } else {
-            unsigned(&data)
+        Ok(match *data {
+            [low, high] if control.signed() => i16::from_le_bytes([low, high]).into(),
+            _ => unsigned(&data),
         })
-    }
-
-    /// The ID of the unit that has a control, if the webcam has the control.
-    fn address(&self, control: Control) -> Option<u8> {
-        let (unit, _, _, bit) = control.spec();
-        let (id, controls) = match unit {
-            Entity::CameraTerminal => self.layout.terminal,
-            Entity::ProcessingUnit => self.layout.processing,
-            Entity::VideoPipe => self.layout.video_pipe,
-            Entity::Peripheral => self.layout.peripheral,
-        }?;
-        (controls & (1 << bit) != 0).then_some(id)
     }
 }
 
@@ -492,19 +487,6 @@ fn unsigned(data: &[u8]) -> i32 {
     let n = data.len().min(4);
     bytes[..n].copy_from_slice(&data[..n]);
     i32::try_from(u32::from_le_bytes(bytes)).unwrap_or(i32::MAX)
-}
-
-/// A little endian two's complement value of up to four bytes.
-fn signed(data: &[u8]) -> i32 {
-    let n = data.len().min(4);
-    if n == 0 {
-        return 0;
-    }
-    let mut bytes = [0u8; 4];
-    bytes[..n].copy_from_slice(&data[..n]);
-    let shift = 32 - 8 * n as u32;
-    // Moving the value to the top and back copies its sign bit down.
-    ((u32::from_le_bytes(bytes) << shift) as i32) >> shift
 }
 
 /// The USB location ID, vendor ID, and product ID in an AVFoundation unique
@@ -575,10 +557,7 @@ mod descriptor {
                     if in_video_control {
                         found = Some(Layout {
                             interface: d[2],
-                            terminal: None,
-                            processing: None,
-                            video_pipe: None,
-                            peripheral: None,
+                            ..Layout::default()
                         });
                     }
                 }
@@ -695,17 +674,6 @@ mod tests {
         0x09, 0x04, 0x01, 0x00, 0x00, 0x0e, 0x02, 0x00, 0x00,
     ];
 
-    fn has(layout: &Layout, control: Control) -> bool {
-        let (unit, _, _, bit) = control.spec();
-        let found = match unit {
-            Entity::CameraTerminal => layout.terminal,
-            Entity::ProcessingUnit => layout.processing,
-            Entity::VideoPipe => layout.video_pipe,
-            Entity::Peripheral => layout.peripheral,
-        };
-        found.is_some_and(|(_, bits)| bits & (1 << bit) != 0)
-    }
-
     #[test]
     fn layout_finds_the_terminal_and_processing_unit() {
         let layout = layout(DESCRIPTOR, None).unwrap();
@@ -725,10 +693,10 @@ mod tests {
         // after it.
         assert_eq!(brio.video_pipe, Some((10, 0x1e1fba)));
         for control in Control::VIDEO_PIPE {
-            assert!(has(&brio, control), "{control:?}");
+            assert!(brio.address(control).is_some(), "{control:?}");
         }
-        assert!(has(&brio, Control::BacklightCompensation));
-        assert!(has(&brio, Control::ZoomAbsolute));
+        assert!(brio.address(Control::BacklightCompensation).is_some());
+        assert!(brio.address(Control::ZoomAbsolute).is_some());
         // A video pipe cut short, or whose inputs run past its end, is left
         // out rather than read past.
         assert_eq!(layout(&MX_BRIO[..90], None).unwrap().video_pipe, None);
@@ -886,7 +854,7 @@ mod tests {
     #[test]
     fn controls_follow_the_descriptor_bits() {
         let layout = layout(DESCRIPTOR, None).unwrap();
-        let has = |control: Control| has(&layout, control);
+        let has = |control: Control| layout.address(control).is_some();
         assert!(has(Control::AutoExposureMode));
         assert!(has(Control::ExposureTime));
         assert!(has(Control::Gain));
@@ -952,10 +920,13 @@ mod tests {
 
     #[test]
     fn brightness_is_signed() {
-        assert_eq!(signed(&[0xc0, 0xff]), -64);
-        assert_eq!(signed(&[0x40, 0x00]), 64);
-        assert_eq!(signed(&[0x80]), -128);
-        assert_eq!(signed(&[0xff, 0xff, 0xff, 0xff]), -1);
-        assert_eq!(signed(&[]), 0);
+        let fake = Fake {
+            lengths: vec![(0x02, 2), (0x03, 2)],
+            sent: Default::default(),
+        };
+        // The webcam answers 0xffff as the most of either.
+        let uvc = Uvc::new(fake, layout(MX_BRIO, None).unwrap());
+        assert_eq!(uvc.range(Control::Brightness).unwrap().maximum, -1);
+        assert_eq!(uvc.range(Control::Contrast).unwrap().maximum, 65535);
     }
 }

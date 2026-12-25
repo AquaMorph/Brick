@@ -130,50 +130,19 @@ fn first_sample_size(stsz: &[u8]) -> Option<u32> {
 /// A CR2 file's first image, the full size JPEG: the strip of its first
 /// TIFF directory.
 fn cr2_jpeg(file: &[u8]) -> Option<&[u8]> {
-    let little = match file.get(0..4)? {
-        [b'I', b'I', 0x2A, 0x00] => true,
-        [b'M', b'M', 0x00, 0x2A] => false,
-        _ => return None,
-    };
-    let u16_at = |at: usize| {
-        let bytes: [u8; 2] = file.get(at..at.checked_add(2)?)?.try_into().ok()?;
-        Some(if little {
-            u16::from_le_bytes(bytes)
-        } else {
-            u16::from_be_bytes(bytes)
-        })
-    };
-    let u32_at = |at: usize| {
-        let bytes: [u8; 4] = file.get(at..at.checked_add(4)?)?.try_into().ok()?;
-        Some(if little {
-            u32::from_le_bytes(bytes)
-        } else {
-            u32::from_be_bytes(bytes)
-        })
-    };
-    let directory = usize::try_from(u32_at(4)?).ok()?;
-    let entries = usize::from(u16_at(directory)?);
-    let mut offset = None;
-    let mut length = None;
-    for index in 0..entries {
-        let entry = directory
-            .checked_add(2)?
-            .checked_add(index.checked_mul(12)?)?;
-        // Only a single SHORT (3) or LONG (4) value is a strip this file can
-        // hold; the value sits in the entry itself.
-        let value = match (u16_at(entry + 2)?, u32_at(entry + 4)?) {
-            (3, 1) => u32::from(u16_at(entry + 8)?),
-            (4, 1) => u32_at(entry + 8)?,
-            _ => continue,
-        };
-        match u16_at(entry)? {
-            0x0111 => offset = Some(value),
-            0x0117 => length = Some(value),
-            _ => {}
-        }
+    const STRIP_OFFSETS: u16 = 0x0111;
+    const STRIP_BYTE_COUNTS: u16 = 0x0117;
+    // The number every TIFF file has after its byte order.
+    const TIFF: u16 = 42;
+    let tiff = Tiff::new(file)?;
+    if tiff.u16(2)? != TIFF {
+        return None;
     }
-    let start = usize::try_from(offset?).ok()?;
-    let end = start.checked_add(usize::try_from(length?).ok()?)?;
+    let directory = tiff.first_ifd()?;
+    let offset = tiff.number(STRIP_OFFSETS, directory)?;
+    let length = tiff.number(STRIP_BYTE_COUNTS, directory)?;
+    let start = usize::try_from(offset).ok()?;
+    let end = start.checked_add(usize::try_from(length).ok()?)?;
     file.get(start..end)
 }
 
@@ -256,6 +225,9 @@ struct Tiff<'a> {
 }
 
 impl<'a> Tiff<'a> {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+
     fn new(data: &'a [u8]) -> Option<Self> {
         let little = match data.get(..2)? {
             b"II" => true,
@@ -304,11 +276,19 @@ impl<'a> Tiff<'a> {
         self.u32(value)
     }
 
+    /// A tag's value, if it is a single SHORT or LONG.
+    fn number(&self, tag: u16, ifd: usize) -> Option<u32> {
+        match self.entry(tag, ifd)? {
+            (Self::SHORT, 1, value) => self.u16(value).map(u32::from),
+            (Self::LONG, 1, value) => self.u32(value),
+            _ => None,
+        }
+    }
+
     /// The SHORT at `index` of a tag holding several.
     fn short_at(&self, tag: u16, ifd: usize, index: usize) -> Option<u16> {
-        const SHORT: u16 = 3;
         let (kind, count, value) = self.entry(tag, ifd)?;
-        if kind != SHORT || index >= usize::try_from(count).ok()? {
+        if kind != Self::SHORT || index >= usize::try_from(count).ok()? {
             return None;
         }
         let values = if count > 2 {
@@ -420,6 +400,10 @@ mod tests {
         assert_eq!(embedded_jpeg(JPEG), None);
         // A track that holds no JPEG.
         assert_eq!(embedded_jpeg(&cr3(b"not a jpeg", b"")), None);
+        // A file laid out as a CR2 without TIFF's number.
+        let mut other = cr2(JPEG);
+        other[2] = 0x2B;
+        assert_eq!(embedded_jpeg(&other), None);
     }
 
     /// No damaged file panics or reads past its end.

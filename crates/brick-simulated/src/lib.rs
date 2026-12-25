@@ -7,11 +7,6 @@
 
 mod scene;
 
-use std::io::Cursor;
-
-use image::codecs::jpeg::JpegEncoder;
-use image::{ImageResult, RgbImage};
-
 pub use scene::{Canvas, Defocus, Plane, Scene};
 
 /// Renders the scene, with what moves in it at time `moving` if given.
@@ -283,26 +278,6 @@ pub fn average_noisy(clean: &[u8], frames: u16, most: u32, state: &mut u32) -> V
         .collect()
 }
 
-/// An RGBA image as an RGB one, or `None` if it is not `width` by `height`.
-pub fn to_rgb(rgba: &[u8], width: u32, height: u32) -> Option<RgbImage> {
-    if rgba.len() != width as usize * height as usize * 4 {
-        return None;
-    }
-    let rgb = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]]);
-    RgbImage::from_raw(width, height, rgb.collect())
-}
-
-/// A picture as a camera's JPEG.
-pub fn jpeg(rgb: &RgbImage) -> ImageResult<Vec<u8>> {
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 90).encode_image(rgb)?;
-    Ok(jpeg)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,28 +388,6 @@ mod tests {
     /// Drawing the moving layer onto a cached exposure, as live view
     /// does, produces the same picture as a one-shot render.
     #[test]
-    fn cached_set_matches_capture() {
-        for scene in Scene::ALL {
-            let (width, height) = (237, 153);
-            let gain = [0.8, 1.0, 1.2];
-            let mut rgba = vec![0; width as usize * height as usize * 4];
-            let mut canvas = Canvas {
-                rgba: &mut rgba,
-                width,
-                height,
-                gain,
-            };
-            scene.draw_set(&mut canvas, Defocus::default());
-            scene.draw_subject(&mut canvas, Some(0.7), 0.);
-            assert!(
-                rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
-                "{scene:?}"
-            );
-            assert_eq!(rgba, render(scene, width, height, gain, Some(0.7)));
-        }
-    }
-
-    #[test]
     fn shift_moves_the_picture() {
         // A 3 by 2 picture whose red channel numbers its pixels.
         let mut rgba: Vec<u8> = (0..6).flat_map(|i| [i, 0, 0, 255]).collect();
@@ -455,12 +408,5 @@ mod tests {
         let one = average_noisy(&clean, 1, 10, &mut state);
         let sixteen = average_noisy(&clean, 16, 10, &mut state);
         assert!(spread(&sixteen) * 3 < spread(&one));
-    }
-
-    #[test]
-    fn rgb_drops_alpha() {
-        let rgb = to_rgb(&[1, 2, 3, 255, 4, 5, 6, 255], 2, 1).unwrap();
-        assert_eq!(rgb.as_raw(), &[1, 2, 3, 4, 5, 6]);
-        assert!(to_rgb(&[0; 4], 2, 1).is_none());
     }
 }

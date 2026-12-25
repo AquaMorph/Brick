@@ -9,7 +9,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 # Use the same vector rasterizer as egui for the miniature sets, at egui's
 # version so it is built once (moves when egui's does).
 vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "u8_pipeline"] }

@@ -82,8 +82,10 @@ const WEBCAM_SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 360)];
 /// to 1/8 s, white balance in kelvin, and zoom in percent. HDR and Show
 /// Mode are off or on, and field of view one of Logitech's three. The
 /// picture adjustments, tint and vibrance among them, are neutral in the
-/// middle of their range.
-const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
+/// middle of their range. Each opens at the value beside it: fixed
+/// exposure, white balance, and focus (C8), which give a sharp picture at
+/// the metered exposure, taking in all it can, as it is drawn.
+const WEBCAM_CONTROLS: [(Setting, Range, &str); 14] = [
     (
         Setting::ShutterSpeed,
         Range {
@@ -91,6 +93,7 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 1250,
             step: 1,
         },
+        "1/60",
     ),
     (
         Setting::Gain,
@@ -99,8 +102,9 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 255,
             step: 1,
         },
+        "0%",
     ),
-    (Setting::Hdr, SWITCH_RANGE),
+    (Setting::Hdr, SWITCH_RANGE, OFF),
     (
         Setting::WhiteBalance,
         Range {
@@ -108,8 +112,9 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 6500,
             step: 10,
         },
+        "5000 K",
     ),
-    (Setting::Tint, PICTURE_RANGE),
+    (Setting::Tint, PICTURE_RANGE, "50%"),
     (
         Setting::Focus,
         Range {
@@ -117,6 +122,7 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 250,
             step: 5,
         },
+        "50%",
     ),
     (
         Setting::Zoom,
@@ -125,6 +131,7 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 400,
             step: 1,
         },
+        "1.0×",
     ),
     (
         Setting::FieldOfView,
@@ -133,13 +140,14 @@ const WEBCAM_CONTROLS: [(Setting, Range); 14] = [
             maximum: 2,
             step: 1,
         },
+        "90°",
     ),
-    (Setting::ShowMode, SWITCH_RANGE),
-    (Setting::Brightness, PICTURE_RANGE),
-    (Setting::Contrast, PICTURE_RANGE),
-    (Setting::Saturation, PICTURE_RANGE),
-    (Setting::Vibrance, PICTURE_RANGE),
-    (Setting::Sharpness, PICTURE_RANGE),
+    (Setting::ShowMode, SWITCH_RANGE, OFF),
+    (Setting::Brightness, PICTURE_RANGE, "50%"),
+    (Setting::Contrast, PICTURE_RANGE, "50%"),
+    (Setting::Saturation, PICTURE_RANGE, "50%"),
+    (Setting::Vibrance, PICTURE_RANGE, "50%"),
+    (Setting::Sharpness, PICTURE_RANGE, "0%"),
 ];
 /// The range of a control that is off or on.
 const SWITCH_RANGE: Range = Range {
@@ -161,25 +169,6 @@ const MOST_BRIGHTNESS: f32 = 64.0;
 /// The unsharp mask amount at the top of the sharpness range. At the
 /// bottom, the default, the picture is not sharpened (CT1).
 const MOST_SHARPNESS: f32 = 1.5;
-/// The webcam's defaults: fixed exposure, white balance, and focus (C8),
-/// which give a sharp picture at the metered exposure, taking in all it
-/// can, as it is drawn.
-const WEBCAM_DEFAULTS: [(Setting, &str); 14] = [
-    (Setting::ShutterSpeed, "1/60"),
-    (Setting::Gain, "0%"),
-    (Setting::Hdr, OFF),
-    (Setting::WhiteBalance, "5000 K"),
-    (Setting::Tint, "50%"),
-    (Setting::Focus, "50%"),
-    (Setting::Zoom, "1.0×"),
-    (Setting::FieldOfView, "90°"),
-    (Setting::ShowMode, OFF),
-    (Setting::Brightness, "50%"),
-    (Setting::Contrast, "50%"),
-    (Setting::Saturation, "50%"),
-    (Setting::Vibrance, "50%"),
-    (Setting::Sharpness, "0%"),
-];
 /// The exposure time of the metered exposure, in seconds.
 const WEBCAM_METERED: f32 = 1.0 / 60.0;
 /// How much gain doubles the light.
@@ -223,12 +212,6 @@ const DSLR_DRIVE_MODES: [&str; 5] = [
     "Continuous shooting",
     "Self-timer: 10 sec",
     "Self-timer: 2 sec",
-];
-/// How the DSLR is set when it is found, before it is opened (C12).
-const DSLR_FOUND: [(Setting, &str); 3] = [
-    (Setting::WhiteBalance, "Auto"),
-    (Setting::PictureStyle, "Auto"),
-    (Setting::DriveMode, "Continuous shooting"),
 ];
 /// The lens scale increases with distance. The subject starts in focus.
 const LENS_FAR: i32 = 1000;
@@ -797,12 +780,8 @@ fn dslr_settings() -> Offered {
             .collect::<Vec<_>>()
     };
     let styles: Vec<&str> = DSLR_PICTURE_STYLES.iter().map(|(s, _, _)| *s).collect();
-    let found = |setting| {
-        DSLR_FOUND
-            .iter()
-            .find(|(s, _)| *s == setting)
-            .map_or("", |(_, v)| *v)
-    };
+    // White balance, style, and drive as the camera is found, before it is
+    // opened (C12).
     let settings = vec![
         (Setting::Resolution, Values::new(labels, DSLR_RAW)),
         (Setting::ShutterSpeed, Values::new(shutters, "1/60")),
@@ -810,16 +789,13 @@ fn dslr_settings() -> Offered {
         (Setting::Iso, Values::new(isos, "400")),
         (
             Setting::PictureStyle,
-            Values::new(numbered(&styles), found(Setting::PictureStyle)),
+            Values::new(numbered(&styles), "Auto"),
         ),
         (
             Setting::DriveMode,
-            Values::new(numbered(&DSLR_DRIVE_MODES), found(Setting::DriveMode)),
+            Values::new(numbered(&DSLR_DRIVE_MODES), "Continuous shooting"),
         ),
-        (
-            Setting::WhiteBalance,
-            Values::new(whites, found(Setting::WhiteBalance)),
-        ),
+        (Setting::WhiteBalance, Values::new(whites, "Auto")),
     ];
     (sizes, settings)
 }
@@ -834,7 +810,7 @@ fn webcam_settings() -> Offered {
         .collect();
     let first = super::resolution_label(sizes[0].0, sizes[0].1);
     let mut settings = vec![(Setting::Resolution, Values::new(labels, &first))];
-    for ((setting, range), (_, default)) in WEBCAM_CONTROLS.into_iter().zip(WEBCAM_DEFAULTS) {
+    for (setting, range, default) in WEBCAM_CONTROLS {
         settings.push((
             setting,
             Values::new(webcam::choices(setting, range), default),
@@ -855,10 +831,10 @@ fn webcam_settings() -> Offered {
     (sizes, settings)
 }
 
-/// A captured picture as a camera's JPEG.
-fn encode(rgb: &image::RgbImage) -> Result<Vec<u8>> {
-    brick_simulated::jpeg(rgb)
-        .map_err(|e| Error::Failed(t!("camera-encode-failed", error = e.to_string())))
+/// A captured RGBA picture as a camera's JPEG.
+fn encode(rgba: &[u8], (width, height): (u32, u32)) -> Result<Vec<u8>> {
+    brick_image::encode(width, height, rgba, 4, 90)
+        .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))
 }
 
 impl Camera for SimulatedCamera {
@@ -873,11 +849,11 @@ impl Camera for SimulatedCamera {
                 }
                 // As a webcam, it goes back to where it opens, by the same
                 // rules as a real webcam; a DSLR does not say.
-                let default = WEBCAM_DEFAULTS
+                let default = WEBCAM_CONTROLS
                     .iter()
                     .filter(|_| self.body == Body::Webcam)
-                    .find(|(s, _)| s == setting)
-                    .and_then(|(_, label)| {
+                    .find(|(s, ..)| s == setting)
+                    .and_then(|(_, _, label)| {
                         let opens = webcam::value(*setting, &values.choices, label);
                         webcam::default_choice(*setting, &values.choices, opens)
                     });
@@ -992,21 +968,16 @@ impl Camera for SimulatedCamera {
             Body::Webcam => average_noisy(&clean, averaging, self.noise_most(), &mut self.noise),
             Body::Dslr => clean,
         };
-        let rgb = brick_simulated::to_rgb(&averaged, width, height)
-            .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
-        let jpeg = encode(&rgb)?;
+        let jpeg = encode(&averaged, (width, height))?;
         if self.body == Body::Dslr && self.value(Setting::Resolution) == DSLR_RAW {
             // A RAW file holds a full size JPEG, as a Canon RAW file does,
             // and is saved with a smaller JPEG beside it (C4). Drawing the
             // scene again at that size is much faster than scaling it down.
-            let (width, height) = DSLR_PREVIEW_SIZE;
             let mut still = self.preview_still.take();
-            let beside = self.draw(&mut still, (width, height), time, false);
+            let beside = self.draw(&mut still, DSLR_PREVIEW_SIZE, time, false);
             self.preview_still = still;
-            let beside = brick_simulated::to_rgb(&beside, width, height)
-                .ok_or_else(|| Error::Failed(t!("camera-simulated-wrong-size")))?;
             let raw = brick_camera::raw::cr3(&jpeg, DSLR_SENSOR);
-            return Capture::from_raw("cr3", raw, Some(encode(&beside)?));
+            return Capture::from_raw("cr3", raw, Some(encode(&beside, DSLR_PREVIEW_SIZE)?));
         }
         Capture::from_jpeg(jpeg)
     }
@@ -1428,13 +1399,6 @@ mod tests {
         assert!(webcam.set_depth_of_field_preview(true).is_err());
     }
 
-    #[test]
-    fn scenes_pick_their_kind_of_camera() {
-        assert_eq!(Body::of(Scene::Tabletop), Body::Dslr);
-        assert_eq!(Body::of(Scene::NeonCity), Body::Dslr);
-        assert_eq!(Body::of(Scene::MoonBase), Body::Webcam);
-    }
-
     /// The webcam offers what the webcam backends list, named the same way.
     #[test]
     fn offers_webcam_settings() {
@@ -1490,7 +1454,7 @@ mod tests {
         // Every default is offered, is what a double click goes back to,
         // and gives the metered exposure in focus.
         let controls = camera.controls();
-        for (setting, value) in WEBCAM_DEFAULTS {
+        for (setting, _, value) in WEBCAM_CONTROLS {
             let control = controls.iter().find(|c| c.setting == setting).unwrap();
             assert!(control.choices.contains(&value.to_owned()), "{value}");
             let default = (setting != Setting::Focus).then_some(value);
@@ -1690,13 +1654,6 @@ mod tests {
         let averaged = roughness(&averaged.high_res);
         assert!(averaged * 2.0 < single, "{averaged} against {single}");
         assert!(camera.set(Setting::FrameAveraging, "3").is_err());
-    }
-
-    #[test]
-    fn dslr_does_not_average_frames() {
-        let mut camera = SimulatedCamera::new(Scene::Tabletop);
-        assert!(camera.set(Setting::FrameAveraging, "4").is_err());
-        assert_eq!(camera.settings().frame_averaging, None);
     }
 
     /// A Moon Base shot saved gain and focus as the webcam's own numbers

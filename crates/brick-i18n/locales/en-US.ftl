@@ -955,7 +955,6 @@ camera-raw-cut-off = The camera's RAW file didn't arrive whole. Capture the fram
 camera-raw-without-jpeg = The RAW file has no embedded JPEG preview.
 camera-incomplete-jpeg = The camera sent an incomplete JPEG.
 camera-unreadable-capture = The captured image could not be read: { $error }
-camera-encode-failed = Could not encode the image: { $error }
 camera-turn-failed = Could not orient the image to match the camera.
 camera-webcam-not-connected = The webcam is not connected.
 camera-webcam-disconnected = The webcam was disconnected.
