@@ -804,3 +804,38 @@ fn keys_are_kept_while_a_preview_records() {
     assert!(moco.key(axis, 1).is_none());
     t.ok();
 }
+
+/// MC6, MC9: a keyed motor that cannot be moved would stop the recording,
+/// so it is not offered, though the focus could be recorded.
+#[test]
+fn a_move_with_a_motor_offline_is_not_recorded() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let motor = project::Axis {
+        motor: Some(project::Motor {
+            controller: "gone".into(),
+            axis: 1,
+            min: -100.0,
+            max: 100.0,
+        }),
+        ..project::Axis::new(project::AxisKind::Motor, "Pan".into())
+    };
+    let motor = t.edit().add_axis(motor).unwrap();
+    t.tab(Tab::Moco);
+    assert!(!t.button("Record Move").disabled);
+    let mut moco = t.project().shot(shot).unwrap().moco().clone();
+    moco.set_key(
+        motor,
+        project::MocoKey {
+            frame: 1,
+            value: 0.0,
+            fade: project::Fade::Linear,
+        },
+    );
+    t.edit().set_moco(shot, moco).unwrap();
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.button("Record Move").disabled);
+    assert!(t.button(&t!("moco-preview")).disabled);
+}
