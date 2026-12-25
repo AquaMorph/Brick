@@ -232,6 +232,8 @@ enum Job {
         from: PathBuf,
         steps: VecDeque<Image>,
     },
+    /// Stop following chains whose point was placed elsewhere since.
+    Stop(Vec<ChainId>),
     /// Follow points into a live view frame.
     Live {
         frame: Arc<Frame>,
@@ -421,6 +423,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                         steps,
                     });
                 }
+                Job::Stop(ids) => chains.retain(|c| !ids.contains(&c.id)),
                 // Only the newest live view frame, and the newest point
                 // probed, are worth answering.
                 Job::Live { .. } => {
@@ -479,7 +482,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     let quality = pyramid.map_or(Quality::Plain, |p| track::quality(&p, point));
                     Done::Probed(point, quality)
                 }
-                Job::Chain { .. } => continue,
+                Job::Chain { .. } | Job::Stop(_) => continue,
             }
         } else if let Some(mut chain) = chains.pop_front() {
             // A chain is worked through to its end before the next.
@@ -654,10 +657,15 @@ impl Follow {
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
         let mut distinct = frames.to_vec();
         distinct.dedup();
-        self.tracks.retain(|id, _| {
-            drawings
+        let mut stopped = Vec::new();
+        self.tracks.retain(|id, track| {
+            let followed = drawings
                 .iter()
-                .any(|d| d.id == *id && d.anchor(take.take).is_some())
+                .any(|d| d.id == *id && d.anchor(take.take).is_some());
+            if !followed {
+                stopped.extend(track.sent.keys().copied());
+            }
+            followed
         });
         let path = |n: u32| project.frame_path(take, n, Preview::Low);
         let live_from = live_from(frames, point);
@@ -694,6 +702,7 @@ impl Follow {
             let track = self.tracks.entry(drawing.id).or_default();
             if track.from != from {
                 track.from = from;
+                let mut wanted = Vec::new();
                 let mut chains = Vec::with_capacity(keys.len());
                 track.pending = false;
                 for (i, &(at, frame, point)) in keys.iter().enumerate() {
@@ -729,6 +738,7 @@ impl Follow {
                             key: frame,
                             way,
                         };
+                        wanted.push(id);
                         let mut hasher = DefaultHasher::new();
                         (&order, frame, bits(point)).hash(&mut hasher);
                         let sent = hasher.finish();
@@ -746,6 +756,14 @@ impl Follow {
                     }
                     chains.push(chain);
                 }
+                // Forgotten too, so a point placed there again is followed.
+                track.sent.retain(|id, _| {
+                    let kept = wanted.contains(id);
+                    if !kept {
+                        stopped.push(*id);
+                    }
+                    kept
+                });
                 let (on, complete) = combine(&distinct, &chains);
                 track.on = on;
                 track.complete = complete;
@@ -799,6 +817,9 @@ impl Follow {
                     });
                 }
             }
+        }
+        if !stopped.is_empty() {
+            self.send(ctx, Job::Stop(stopped));
         }
         for job in jobs {
             self.send(ctx, job);
@@ -1428,6 +1449,81 @@ mod tests {
                 "{frame}: {off:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_chain_cut_short_by_a_point_placed_after_it_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let rate = brick_project::FrameRate::default();
+        let mut project = Project::create(&dir.path().join("Film"), "Film", rate).unwrap();
+        let scene = project.add_scene("Scene").unwrap();
+        let shot = project.add_shot(scene, "Shot").unwrap();
+        let take = project.add_take(shot).unwrap();
+        let capture = brick_camera::Capture::from_rgba(16, 16, vec![90; 16 * 16 * 4]).unwrap();
+        for i in 0..4 {
+            project.add_frame_now(take, i, &capture, None).unwrap();
+        }
+        let frames = project.take(take).unwrap().frames().to_vec();
+        let mut drawing = Drawing {
+            id: 1,
+            kind: brick_project::Kind::Line,
+            color: brick_project::Rgb([0; 3]),
+            width: 3.0,
+            hidden: false,
+            points: vec![[0.1, 0.1], [0.3, 0.2]],
+            ticks: None,
+            follow: vec![Anchor {
+                take: take.take,
+                frame: frames[0],
+                point: [0.5, 0.5],
+                shift: [0.0, 0.0],
+                keys: Vec::new(),
+            }],
+        };
+        let ctx = egui::Context::default();
+        let mut follow = Follow::default();
+        let sent = |follow: &Follow| {
+            let mut keys: Vec<_> = follow.tracks[&1].sent.keys().map(|id| id.key).collect();
+            keys.sort_unstable();
+            keys
+        };
+        // The answers are left unread, so nothing is known to be done.
+        follow.update(&ctx, &project, take, &[drawing.clone()], 4, None);
+        assert_eq!(sent(&follow), [frames[0]]);
+        drawing.follow[0].place(frames[1], [0.4, 0.4]);
+        follow.steps.clear();
+        follow.update(&ctx, &project, take, &[drawing], 4, None);
+        assert_eq!(sent(&follow), [frames[1]]);
+    }
+
+    #[test]
+    fn a_point_placed_elsewhere_does_not_wait_for_its_old_chain() {
+        let id = |key| ChainId {
+            drawing: 1,
+            key,
+            way: Way::Forward,
+        };
+        let chain = |key: u32| Job::Chain {
+            id: id(key),
+            key: ((key, PathBuf::from("none")), [0.5, 0.5]),
+            at: At::start((key, [0.5, 0.5])),
+            from: PathBuf::from("none"),
+            steps: (key + 1..key + 20)
+                .map(|n| (n, PathBuf::from("none")))
+                .collect(),
+        };
+        let (jobs, job_receiver) = mpsc::channel();
+        let (done_sender, done) = mpsc::channel();
+        for job in [chain(1), Job::Stop(vec![id(1)]), chain(1000)] {
+            jobs.send(job).unwrap();
+        }
+        let worker = thread::spawn(move || {
+            run(&job_receiver, &done_sender, &egui::Context::default());
+        });
+        let first = done.recv_timeout(std::time::Duration::from_secs(30));
+        assert!(matches!(first, Ok(Done::Step(key, _)) if key.key == 1000));
+        drop(jobs);
+        worker.join().unwrap();
     }
 
     #[test]
