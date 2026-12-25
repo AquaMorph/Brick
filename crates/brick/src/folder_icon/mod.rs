@@ -23,12 +23,6 @@ use crate::logging;
 /// Where Buddy goes on a folder's art, as shares of its side: the center of
 /// Buddy's bounds (`icon::BUDDY_BOUNDS`), and how tall Buddy is.
 #[derive(Clone, Copy)]
-// Each platform places Buddy on its own folder art; the tests place it on
-// every platform.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
-    allow(dead_code)
-)]
 pub struct Place {
     pub center: [f32; 2],
     pub height: f32,
@@ -69,11 +63,6 @@ use macos::set;
 #[cfg(target_os = "windows")]
 use windows::set;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn set(_root: &Path) -> Result<(), String> {
-    Ok(())
-}
-
 /// Makes the folder art in `pixels`, `size` by `size` RGBA pixels with
 /// straight alpha, row by row from the top, Brick's: its colored parts
 /// brick red (U2), keeping the system's shading, and Buddy on its front at
@@ -81,11 +70,6 @@ fn set(_root: &Path) -> Result<(), String> {
 /// the gaps between its faces are cut out, so the red shows through them.
 /// Only the color changes, never the alpha, so the folder keeps its
 /// outline.
-// Each platform draws on its own folder art.
-#[cfg_attr(
-    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
-    allow(dead_code)
-)]
 pub fn brand(pixels: &mut [u8], size: u32, place: Place) {
     let side = size as usize;
     let [_, _, _, tall] = icon::BUDDY_BOUNDS;

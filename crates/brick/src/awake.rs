@@ -166,17 +166,6 @@ mod sys {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-mod sys {
-    pub struct Inhibitor;
-
-    impl super::Hold for Inhibitor {
-        fn acquire(_: &str) -> Result<Self, String> {
-            Ok(Inhibitor)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;

@@ -213,11 +213,6 @@ fn os_version() -> Option<String> {
     (!version.is_empty()).then_some(version)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn os_version() -> Option<String> {
-    None
-}
-
 /// Shows the log directory in the file manager, creating it if no log has
 /// been written yet (F15).
 pub fn open_log_folder() -> Result<(), String> {
