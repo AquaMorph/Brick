@@ -7,7 +7,9 @@ mod takes;
 
 use import::{Import, import_dialog};
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Vec2};
 
@@ -102,6 +104,9 @@ pub struct DirectTab {
     confirm_remove: Option<Selection>,
     /// Whether the selection has been set up for the open project.
     started: bool,
+    /// When each thumbnail shown was written and its size, by its URI, so
+    /// one that is written again is read again.
+    thumbnails: HashMap<String, Option<(SystemTime, u64)>>,
     /// Plays the take under the pointer in its card (DT8).
     preview: TakePreview,
     /// The film script being imported (DT10).
