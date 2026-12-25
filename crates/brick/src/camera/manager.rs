@@ -2,7 +2,7 @@
 //! cameras come and go (C6).
 
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -649,12 +649,7 @@ impl Cameras {
         self.retry_at = None;
         let backends = Arc::clone(&self.backends);
         let id = info.id.clone();
-        let open = Box::new(move || {
-            let mut backends = backends
-                .lock()
-                .map_err(|_| super::Error::Failed(t!("camera-backend-stopped")))?;
-            backends[backend].open(&id)
-        });
+        let open = Box::new(move || lock(&backends)[backend].open(&id));
         self.worker = Some(Worker::spawn(open, Arc::clone(&self.wake)));
         self.connection = Connection::Connecting(info);
     }
@@ -687,14 +682,21 @@ impl Cameras {
     }
 }
 
+/// The camera backends, which a panic in one while it was asked for its
+/// cameras or opened one does not take from the rest.
+fn lock(backends: &Backends) -> MutexGuard<'_, Vec<Box<dyn Backend>>> {
+    backends.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn detect(backends: &Backends) -> Vec<(usize, CameraInfo)> {
-    let Ok(mut backends) = backends.lock() else {
-        return Vec::new();
-    };
-    backends
+    lock(backends)
         .iter_mut()
         .enumerate()
-        .flat_map(|(index, backend)| backend.detect().into_iter().map(move |info| (index, info)))
+        .flat_map(|(index, backend)| {
+            // One that panics finds none, and the rest are still asked.
+            let found = brick_background::guarded(|| backend.detect(), |_| Vec::new());
+            found.into_iter().map(move |info| (index, info))
+        })
         .collect()
 }
 
@@ -1247,5 +1249,58 @@ mod tests {
             *there.lock().unwrap() = false;
             poll_until(&mut cameras, |c, _| c.available().count() == 0);
         }
+    }
+
+    /// Panics the first time it opens a camera.
+    struct PanicsOnce(bool);
+
+    impl Backend for PanicsOnce {
+        fn detect(&mut self) -> Vec<CameraInfo> {
+            vec![CameraInfo {
+                id: ID.into(),
+                name: ID.into(),
+            }]
+        }
+
+        fn open(&mut self, _: &str) -> Result<Box<dyn Camera>> {
+            assert!(std::mem::replace(&mut self.0, true), "a backend bug");
+            Err(Error::Failed("asked again".into()))
+        }
+    }
+
+    struct NeverDetects;
+
+    impl Backend for NeverDetects {
+        fn detect(&mut self) -> Vec<CameraInfo> {
+            panic!("a backend bug")
+        }
+
+        fn open(&mut self, _: &str) -> Result<Box<dyn Camera>> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn a_backend_that_panics_hides_no_other_cameras() {
+        let backends: Backends = Arc::new(Mutex::new(vec![
+            Box::new(NeverDetects),
+            Box::new(PanicsOnce(false)),
+        ]));
+        for _ in 0..2 {
+            let found = detect(&backends);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].0, 1);
+        }
+    }
+
+    #[test]
+    fn a_backend_that_panicked_is_asked_again() {
+        let backends: Vec<Box<dyn Backend>> = vec![Box::new(PanicsOnce(false))];
+        let ctx = egui::Context::default();
+        let mut cameras = Cameras::with_backends(&ctx, Some(ID.into()), backends);
+        poll_until(
+            &mut cameras,
+            |c, _| matches!(c.connection(), Connection::Lost(_, e) if e.contains("asked again")),
+        );
     }
 }
