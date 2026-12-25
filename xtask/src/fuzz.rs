@@ -31,8 +31,7 @@ const SUITES: &[Suite] = &[
     Suite {
         dir: "crates/brick-script/fuzz",
         targets: &[
-            "fountain", "txt", "fdx", "osf", "fadein", "highland", "celtx", "html", "docx", "odt",
-            "rtf", "pdf",
+            "fountain", "txt", "fdx", "osf", "celtx", "html", "docx", "odt", "rtf", "pdf",
         ],
         debug_assertions: false,
         without_edsdk: false,

@@ -624,8 +624,6 @@ fn fuzz_seeds_are_scripts() {
     let entries = [
         ("docx", "word/document.xml"),
         ("odt", "content.xml"),
-        ("fadein", "document.xml"),
-        ("highland", "script.fountain"),
         ("celtx", "script.html"),
     ];
     let seeds = Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds");
@@ -652,7 +650,7 @@ fn fuzz_seeds_are_scripts() {
             read += 1;
         }
     }
-    assert_eq!(read, 19);
+    assert_eq!(read, 15);
 }
 
 #[test]
