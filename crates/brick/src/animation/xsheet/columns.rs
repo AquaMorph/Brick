@@ -301,52 +301,22 @@ impl AnimationTab {
         let written = (0..sheet.written())
             .filter(|&i| !sheet.cell(i, column).is_empty())
             .count();
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
-        let modal = egui::Modal::new(egui::Id::unique("xsheet_remove_column"))
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.set_width(420.0);
-                ui.label(
-                    RichText::new(t!("xsheet-remove-title", name = name.as_str()))
-                        .size(17.0)
-                        .strong(),
-                );
-                ui.add_space(10.0);
-                ui.label(dim(t!("xsheet-remove-detail", count = written)));
-                ui.add_space(18.0);
-                let mut answer = None;
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if theme::destructive_button(
-                        ui,
-                        t!("xsheet-remove-column"),
-                        Vec2::new(130.0, 30.0),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        answer = Some(true);
-                    }
-                    if ui
-                        .add(crate::project_settings::secondary(&t!("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(false);
-                    }
-                });
-                answer
-            });
-        match modal.inner {
-            Some(true) => {
-                self.xsheet_view.removing = None;
-                self.stop_editing_xsheet();
-                self.xsheet_view.selection = None;
-                self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
-                self.commit_xsheet(project, shot);
-            }
-            Some(false) => self.xsheet_view.removing = None,
-            None if modal.should_close() => self.xsheet_view.removing = None,
-            None => {}
+        let answer = crate::project_settings::confirm_removal(
+            ctx,
+            "xsheet_remove_column",
+            &t!("xsheet-remove-title", name = name.as_str()),
+            &t!("xsheet-remove-detail", count = written),
+            t!("xsheet-remove-column"),
+            130.0,
+        );
+        if answer.is_some() {
+            self.xsheet_view.removing = None;
+        }
+        if answer == Some(true) {
+            self.stop_editing_xsheet();
+            self.xsheet_view.selection = None;
+            self.change_xsheet(project, shot, errors, |s| s.remove_column(column));
+            self.commit_xsheet(project, shot);
         }
     }
 

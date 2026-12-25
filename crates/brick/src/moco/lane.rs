@@ -29,19 +29,6 @@ pub(super) struct Drag {
 }
 
 impl MocoTab {
-    /// Moves the playhead where `response` is pressed or dragged on the
-    /// timeline. Pressing stops playback (MC3).
-    fn scrub_with(&mut self, response: &egui::Response, left: f32) {
-        if !response.is_pointer_button_down_on() {
-            return;
-        }
-        let Some(pointer) = response.interact_pointer_pos() else {
-            return;
-        };
-        self.timeline.playing = None;
-        self.timeline.playhead = self.timeline.index_at(pointer.x, left);
-    }
-
     /// The ruler and a lane for each axis, with the playhead across them
     /// and the key being dragged (MC3, MC4).
     #[allow(clippy::too_many_arguments)]
@@ -90,17 +77,8 @@ impl MocoTab {
                 Pos2::new(left, area.top().max(clip.top())),
                 Vec2::new(width, RULER_HEIGHT),
             );
-            let response = ui.interact(
-                ruler,
-                egui::Id::unique("moco_ruler"),
-                Sense::click_and_drag(),
-            );
-            self.scrub_with(&response, left);
             self.timeline
-                .paint_ruler(ui, ruler, fps, reach, left, hovered);
-            response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(t!("lighting-ruler-hint"));
+                .ruler(ui, "moco_ruler", ruler, fps, reach, left, hovered);
             for (axis, lane) in rows {
                 if lane.bottom() > ruler.bottom() {
                     self.header(ui, lane, axis, moco, movers);
@@ -289,11 +267,7 @@ impl MocoTab {
         if let Some(pointer) = ui.ctx().pointer_latest_pos() {
             let mut delta = pointer - drag.origin;
             if ui.input(|i| i.modifiers.shift) {
-                if delta.x.abs() >= delta.y.abs() {
-                    delta.y = 0.0;
-                } else {
-                    delta.x = 0.0;
-                }
+                delta = lane_timeline::one_axis(delta);
             }
             let by = (delta.x / zoom).round() as i64;
             let range = axis.range();
@@ -368,21 +342,7 @@ impl MocoTab {
         }
         let selected = self.axis == Some(axis.id);
         let painter = ui.painter();
-        let fill = if selected {
-            theme::border()
-        } else if response.hovered() {
-            theme::surface().gamma_multiply(0.8)
-        } else {
-            theme::surface()
-        };
-        painter.rect_filled(row, 0.0, fill);
-        if selected {
-            painter.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
-                0.0,
-                theme::brick_hover(),
-            );
-        }
+        lane_timeline::paint_header(painter, row, selected, response.hovered());
         let name_y = row.top() + lane_timeline::HEADER_NAME_Y;
         painter.text(
             Pos2::new(row.left() + 12.0, name_y),

@@ -26,6 +26,9 @@ pub const RULER_HEIGHT: f32 = 34.0;
 /// of the planned length are labeled clear of what is on the lanes.
 pub const MARKS_HEIGHT: f32 = 16.0;
 
+/// How near a header's bottom edge the pointer resizes the lanes.
+const RESIZE_EDGE: f32 = 6.0;
+
 /// Space between a mark's line and its label, and between two labels.
 const MARK_GAP: f32 = 4.0;
 const MARK_LABEL_GAP: f32 = 10.0;
@@ -354,6 +357,37 @@ impl LaneTimeline {
         );
     }
 
+    /// Moves the playhead where `response` is pressed or dragged. Pressing
+    /// stops playback (LT9, MC3).
+    pub fn scrub(&mut self, response: &egui::Response, left: f32) {
+        if response.is_pointer_button_down_on()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            self.playing = None;
+            self.playhead = self.index_at(pointer.x, left);
+        }
+    }
+
+    /// The ruler, which moves the playhead where it is pressed or dragged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ruler(
+        &mut self,
+        ui: &egui::Ui,
+        id: &'static str,
+        rect: Rect,
+        fps: u32,
+        reach: usize,
+        left: f32,
+        hovered: Option<usize>,
+    ) {
+        let response = ui.interact(rect, egui::Id::unique(id), Sense::click_and_drag());
+        self.scrub(&response, left);
+        self.paint_ruler(ui, rect, fps, reach, left, hovered);
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(t!("lighting-ruler-hint"));
+    }
+
     /// Draws the ruler in `rect`: the seconds labeled as far apart as they
     /// fit, a tick on every frame and their numbers where frames are wide
     /// enough, the frame under the pointer, and the playhead's frame.
@@ -471,6 +505,69 @@ impl LaneTimeline {
     }
 }
 
+/// The background of a lane's header, marked at its left edge when selected.
+pub fn paint_header(painter: &egui::Painter, row: Rect, selected: bool, hovered: bool) {
+    let fill = if selected {
+        theme::border()
+    } else if hovered {
+        theme::surface().gamma_multiply(0.8)
+    } else {
+        theme::surface()
+    };
+    painter.rect_filled(row, 0.0, fill);
+    if selected {
+        painter.rect_filled(
+            Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+            0.0,
+            theme::brick_hover(),
+        );
+    }
+}
+
+/// The bottom edge of a lane's header, which resizes every lane, and puts
+/// them back to `default` on a double click (LT8, AU17). `height` is what
+/// they are now. Returns the height they are dragged to.
+pub fn resize_edge(
+    ui: &egui::Ui,
+    id: egui::Id,
+    row: Rect,
+    height: f32,
+    default: u16,
+    heights: RangeInclusive<u16>,
+) -> Option<f32> {
+    let edge = Rect::from_x_y_ranges(
+        row.x_range(),
+        (row.bottom() - RESIZE_EDGE / 2.0)..=(row.bottom() + RESIZE_EDGE / 2.0),
+    );
+    let edge = ui
+        .interact(edge, id, Sense::click_and_drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+    if edge.hovered() || edge.dragged() {
+        ui.painter().hline(
+            row.x_range(),
+            row.bottom(),
+            Stroke::new(2.0, theme::brick_hover()),
+        );
+    }
+    if edge.double_clicked() {
+        Some(f32::from(default))
+    } else if edge.dragged() {
+        let range = f32::from(*heights.start())..=f32::from(*heights.end());
+        Some((height + edge.drag_delta().y).clamp(*range.start(), *range.end()))
+    } else {
+        None
+    }
+}
+
+/// `delta` along only the axis it is longer on, for a drag with Shift held.
+pub fn one_axis(delta: Vec2) -> Vec2 {
+    if delta.x.abs() >= delta.y.abs() {
+        Vec2::new(delta.x, 0.0)
+    } else {
+        Vec2::new(0.0, delta.y)
+    }
+}
+
 /// The bar under the timeline, laid out as the Animation tab's transport
 /// bar (AT14): at its left the playhead's position as a timecode and as its
 /// frame of `end` if there is one, then the transport controls `tab` draws
@@ -584,6 +681,98 @@ pub fn transport_buttons(
         }
     }
     (play_center, clicked)
+}
+
+/// The commands of a tab whose lanes have keys, as its transport buttons
+/// run them.
+pub struct KeyedCommands {
+    pub first: Command,
+    pub previous_key: Command,
+    pub previous: Command,
+    pub play: Command,
+    pub next: Command,
+    pub next_key: Command,
+    pub last: Command,
+}
+
+/// What the previous key, play, and next key buttons do, as their tooltips
+/// say it.
+pub struct KeyedHints {
+    pub previous_key: String,
+    pub play: String,
+    pub next_key: String,
+}
+
+/// The buttons going to the first frame, the previous key, a frame back,
+/// playing, a frame on, the next key, and to the `end` (LT9, MC6). `keys`
+/// is whether there is a key before the playhead and one after it. Returns
+/// where the play button's center is and the command clicked.
+pub fn keyed_transport(
+    ui: &mut egui::Ui,
+    timeline: &LaneTimeline,
+    end: usize,
+    keys: (bool, bool),
+    run: KeyedCommands,
+    hints: KeyedHints,
+) -> (f32, Option<Command>) {
+    let moves = end > 0 || timeline.playhead > 0;
+    let play = if timeline.playing.is_some() {
+        (
+            Icon::Stop,
+            t!("audio-stop"),
+            t!("audio-stop-hint"),
+            run.play,
+            true,
+        )
+    } else {
+        (Icon::Play, t!("play"), hints.play, run.play, end > 0)
+    };
+    let buttons: [TransportButton; 7] = [
+        (
+            Icon::First,
+            t!("first-frame"),
+            t!("first-frame-hint"),
+            run.first,
+            moves,
+        ),
+        (
+            Icon::PreviousKey,
+            t!("shortcut-lighting-previous-key"),
+            hints.previous_key,
+            run.previous_key,
+            keys.0,
+        ),
+        (
+            Icon::Previous,
+            t!("previous-frame"),
+            t!("step-back-hint"),
+            run.previous,
+            moves,
+        ),
+        play,
+        (
+            Icon::Next,
+            t!("next-frame"),
+            t!("step-forward-hint"),
+            run.next,
+            moves,
+        ),
+        (
+            Icon::NextKey,
+            t!("shortcut-lighting-next-key"),
+            hints.next_key,
+            run.next_key,
+            keys.1,
+        ),
+        (
+            Icon::Last,
+            t!("shortcut-lighting-last"),
+            t!("lighting-last-hint"),
+            run.last,
+            end > 0,
+        ),
+    ];
+    transport_buttons(ui, buttons, run.play)
 }
 
 /// Undo and redo, at the right of the transport bar, each with its command

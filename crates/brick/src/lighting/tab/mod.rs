@@ -23,8 +23,8 @@ use crate::direct::{dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
-    self, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
-    lane_height_of, transport_buttons,
+    self, KeyedCommands, KeyedHints, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, history_buttons,
+    lane_height_of,
 };
 use crate::theme;
 use brick_project::{
@@ -54,10 +54,6 @@ use super::look::{
 /// The heights a light's lane can take, room for its header's name and
 /// buttons at the least (LT8, LT16).
 pub const LANE_HEIGHTS: RangeInclusive<u16> = 56..=200;
-
-/// Height of the edge at the bottom of a light's header that is dragged to
-/// resize the lanes (LT8).
-const RESIZE_EDGE: f32 = 6.0;
 
 const LANE_GAP: f32 = 6.0;
 
@@ -1143,71 +1139,30 @@ impl LightingTab {
     /// playing, a frame on, the next key, and to the end (LT9). Returns
     /// where the play button's center is.
     fn transport(&mut self, ui: &mut egui::Ui, span: Span, lighting: &ShotLighting) -> f32 {
-        let playing = self.timeline.playing.is_some();
-        let end = span.end();
-        let moves = end > 0 || self.timeline.playhead > 0;
-        let buttons: [TransportButton; 7] = [
-            (
-                Icon::First,
-                t!("first-frame"),
-                t!("first-frame-hint"),
-                Command::LightingFirst,
-                moves,
-            ),
-            (
-                Icon::PreviousKey,
-                t!("shortcut-lighting-previous-key"),
-                t!("lighting-previous-key-hint"),
-                Command::LightingPreviousKey,
-                self.key_beyond(lighting, false).is_some(),
-            ),
-            (
-                Icon::Previous,
-                t!("previous-frame"),
-                t!("step-back-hint"),
-                Command::LightingPrevious,
-                moves,
-            ),
-            if playing {
-                (
-                    Icon::Stop,
-                    t!("audio-stop"),
-                    t!("audio-stop-hint"),
-                    Command::PlayLighting,
-                    true,
-                )
-            } else {
-                (
-                    Icon::Play,
-                    t!("play"),
-                    t!("lighting-play-hint"),
-                    Command::PlayLighting,
-                    end > 0,
-                )
+        let keys = (
+            self.key_beyond(lighting, false).is_some(),
+            self.key_beyond(lighting, true).is_some(),
+        );
+        let (play_center, clicked) = lane_timeline::keyed_transport(
+            ui,
+            &self.timeline,
+            span.end(),
+            keys,
+            KeyedCommands {
+                first: Command::LightingFirst,
+                previous_key: Command::LightingPreviousKey,
+                previous: Command::LightingPrevious,
+                play: Command::PlayLighting,
+                next: Command::LightingNext,
+                next_key: Command::LightingNextKey,
+                last: Command::LightingLast,
             },
-            (
-                Icon::Next,
-                t!("next-frame"),
-                t!("step-forward-hint"),
-                Command::LightingNext,
-                moves,
-            ),
-            (
-                Icon::NextKey,
-                t!("shortcut-lighting-next-key"),
-                t!("lighting-next-key-hint"),
-                Command::LightingNextKey,
-                self.key_beyond(lighting, true).is_some(),
-            ),
-            (
-                Icon::Last,
-                t!("shortcut-lighting-last"),
-                t!("lighting-last-hint"),
-                Command::LightingLast,
-                end > 0,
-            ),
-        ];
-        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayLighting);
+            KeyedHints {
+                previous_key: t!("lighting-previous-key-hint"),
+                play: t!("lighting-play-hint"),
+                next_key: t!("lighting-next-key-hint"),
+            },
+        );
         match clicked {
             Some(Command::LightingPreviousKey) => self.go_to_key(lighting, false),
             Some(Command::LightingNextKey) => self.go_to_key(lighting, true),
@@ -1254,49 +1209,19 @@ impl LightingTab {
             self.removing = None;
             return;
         };
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
-        let modal = egui::Modal::new(egui::Id::unique("lighting_remove"))
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.set_width(420.0);
-                ui.label(
-                    RichText::new(t!("lighting-remove-title", name = light.name.as_str()))
-                        .size(17.0)
-                        .strong(),
-                );
-                ui.add_space(10.0);
-                ui.label(dim(t!("lighting-remove-detail")));
-                ui.add_space(18.0);
-                let mut answer = None;
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if theme::destructive_button(
-                        ui,
-                        t!("lighting-remove-light"),
-                        Vec2::new(110.0, 30.0),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        answer = Some(true);
-                    }
-                    if ui
-                        .add(crate::project_settings::secondary(&t!("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(false);
-                    }
-                });
-                answer
-            });
-        match modal.inner {
-            Some(true) => {
-                changes.push(Change::RemoveLight(id));
-                self.removing = None;
-            }
-            Some(false) => self.removing = None,
-            None if modal.should_close() => self.removing = None,
-            None => {}
+        let answer = crate::project_settings::confirm_removal(
+            ctx,
+            "lighting_remove",
+            &t!("lighting-remove-title", name = light.name.as_str()),
+            &t!("lighting-remove-detail"),
+            t!("lighting-remove-light"),
+            110.0,
+        );
+        if answer.is_some() {
+            self.removing = None;
+        }
+        if answer == Some(true) {
+            changes.push(Change::RemoveLight(id));
         }
     }
 }

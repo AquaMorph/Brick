@@ -16,9 +16,7 @@ use crate::curves::{self, Side, shown_side};
 use crate::direct::{dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
-use crate::lane_timeline::{
-    self, LaneTimeline, TransportButton, history_buttons, transport_buttons,
-};
+use crate::lane_timeline::{self, KeyedCommands, KeyedHints, LaneTimeline, history_buttons};
 use crate::theme;
 use brick_project::{
     Axis, AxisKind, Fade, MOTORS, MocoKey, Motor, Project, ShotId, ShotKey, ShotMoco,
@@ -1119,71 +1117,30 @@ impl MocoTab {
     /// playing, a frame on, the next key, and to the end (MC6). Returns
     /// where the play button's center is.
     fn transport(&mut self, ui: &mut egui::Ui, span: Span, axes: &[Axis], moco: &ShotMoco) -> f32 {
-        let playing = self.timeline.playing.is_some();
-        let end = span.end();
-        let moves = end > 0 || self.timeline.playhead > 0;
-        let buttons: [TransportButton; 7] = [
-            (
-                Icon::First,
-                t!("first-frame"),
-                t!("first-frame-hint"),
-                Command::MocoFirst,
-                moves,
-            ),
-            (
-                Icon::PreviousKey,
-                t!("shortcut-lighting-previous-key"),
-                t!("moco-previous-key-hint"),
-                Command::MocoPreviousKey,
-                self.key_beyond(axes, moco, false).is_some(),
-            ),
-            (
-                Icon::Previous,
-                t!("previous-frame"),
-                t!("step-back-hint"),
-                Command::MocoPrevious,
-                moves,
-            ),
-            if playing {
-                (
-                    Icon::Stop,
-                    t!("audio-stop"),
-                    t!("audio-stop-hint"),
-                    Command::PlayMoco,
-                    true,
-                )
-            } else {
-                (
-                    Icon::Play,
-                    t!("play"),
-                    t!("moco-play-hint"),
-                    Command::PlayMoco,
-                    end > 0,
-                )
+        let keys = (
+            self.key_beyond(axes, moco, false).is_some(),
+            self.key_beyond(axes, moco, true).is_some(),
+        );
+        let (play_center, clicked) = lane_timeline::keyed_transport(
+            ui,
+            &self.timeline,
+            span.end(),
+            keys,
+            KeyedCommands {
+                first: Command::MocoFirst,
+                previous_key: Command::MocoPreviousKey,
+                previous: Command::MocoPrevious,
+                play: Command::PlayMoco,
+                next: Command::MocoNext,
+                next_key: Command::MocoNextKey,
+                last: Command::MocoLast,
             },
-            (
-                Icon::Next,
-                t!("next-frame"),
-                t!("step-forward-hint"),
-                Command::MocoNext,
-                moves,
-            ),
-            (
-                Icon::NextKey,
-                t!("shortcut-lighting-next-key"),
-                t!("moco-next-key-hint"),
-                Command::MocoNextKey,
-                self.key_beyond(axes, moco, true).is_some(),
-            ),
-            (
-                Icon::Last,
-                t!("shortcut-lighting-last"),
-                t!("lighting-last-hint"),
-                Command::MocoLast,
-                end > 0,
-            ),
-        ];
-        let (play_center, clicked) = transport_buttons(ui, buttons, Command::PlayMoco);
+            KeyedHints {
+                previous_key: t!("moco-previous-key-hint"),
+                play: t!("moco-play-hint"),
+                next_key: t!("moco-next-key-hint"),
+            },
+        );
         if let Some(command) = clicked {
             self.commands.push(command);
         }
@@ -1205,49 +1162,19 @@ impl MocoTab {
             self.removing = None;
             return;
         };
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(22));
-        let modal = egui::Modal::new(egui::Id::unique("moco_remove"))
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.set_width(420.0);
-                ui.label(
-                    RichText::new(t!("moco-remove-axis-title", name = axis.name.as_str()))
-                        .size(17.0)
-                        .strong(),
-                );
-                ui.add_space(10.0);
-                ui.label(dim(t!("moco-remove-axis-detail")));
-                ui.add_space(18.0);
-                let mut answer = None;
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if theme::destructive_button(
-                        ui,
-                        t!("moco-remove-axis"),
-                        Vec2::new(110.0, 30.0),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        answer = Some(true);
-                    }
-                    if ui
-                        .add(crate::project_settings::secondary(&t!("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(false);
-                    }
-                });
-                answer
-            });
-        match modal.inner {
-            Some(true) => {
-                changes.push(Change::RemoveAxis(id));
-                self.removing = None;
-            }
-            Some(false) => self.removing = None,
-            None if modal.should_close() => self.removing = None,
-            None => {}
+        let answer = crate::project_settings::confirm_removal(
+            ctx,
+            "moco_remove",
+            &t!("moco-remove-axis-title", name = axis.name.as_str()),
+            &t!("moco-remove-axis-detail"),
+            t!("moco-remove-axis"),
+            110.0,
+        );
+        if answer.is_some() {
+            self.removing = None;
+        }
+        if answer == Some(true) {
+            changes.push(Change::RemoveAxis(id));
         }
     }
 }
