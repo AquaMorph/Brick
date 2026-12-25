@@ -3,6 +3,6 @@
 # Dependabot proposes each new release; the minimum supported version is the
 # rust-version in Cargo.toml.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["clippy", "rustfmt"]
 profile = "minimal"
