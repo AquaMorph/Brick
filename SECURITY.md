@@ -46,7 +46,7 @@ The following are out of scope:
 
 For context on what Brick already does:
 
-- The program, the image and script readers, and the simulated camera forbid `unsafe` code. Only the camera backends (AVFoundation, Media Foundation, V4L2, and the EDSDK) use it, and each `unsafe` block there must document why it is sound.
+- The program, the image and script readers, and the simulated camera forbid `unsafe` code. Only the crates that wrap system and vendor APIs use it: the camera backends (AVFoundation, Media Foundation, V4L2, and the EDSDK), `brick-awake`, and `brick-folder-icon`. Each `unsafe` block there must document why it is sound.
 - Every script importer and the readers for projects, RAW images, and caches are fuzzed in CI.
 - Release packages are built in GitHub Actions from a tagged commit and published with SHA-256 checksums, which `install.sh` checks before installing. Every file of a release has signed build provenance, which `gh attestation verify` checks, and `install.sh` too when the GitHub CLI is signed in. Releases are immutable once published.
 - Each release has a CycloneDX bill of materials for each platform, and the program embeds the list of crates it was built from, so `cargo audit bin` can check an installed copy.

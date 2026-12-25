@@ -23,7 +23,7 @@
 <div class="side moco-side">
   <span class="caps">Live view</span>
   <div class="preview"><img src="{{ .moon }}" alt="" loading="lazy" decoding="async" data-focus></div>
-  <p class="note">The rig moves only when asked: Move Rig Here, Preview Move, or capturing on the Animation tab.</p>
+  <p class="note">Scrubbing leaves the rig where it is. Move Rig Here sends it to the playhead.</p>
   <hr>
   <div class="row"><span class="caps">Axis</span><span class="grow"></span>{{ partial "icon.html" "trash" }}</div>
   <div class="row"><span>Name</span><span class="grow"></span><span class="field name">Focus</span></div>
@@ -37,6 +37,6 @@
   <span class="timecode" data-timecode>00:00:00:09</span><span class="dim frame-of" data-frame-of="16">Frame 10 of 16</span>
   {{ partial "app/transport.html" true }}
   <span class="btn plain rig">{{ partial "icon.html" "moco-rig" }}Move Rig Here</span>
-  <span class="btn plain rig">{{ partial "icon.html" "high-res" }}Preview Move</span>
+  <span class="btn plain rig">{{ partial "icon.html" "high-res" }}Record Preview</span>
   <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>
 </div>

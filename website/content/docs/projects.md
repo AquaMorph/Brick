@@ -42,6 +42,7 @@ The Clockwork Moon/
         ├── shot.conf
         ├── drawings.conf
         ├── lighting.conf
+        ├── moco.conf
         ├── audio/
         ├── reference/
         ├── tests/

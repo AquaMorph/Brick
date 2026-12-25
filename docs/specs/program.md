@@ -16,7 +16,7 @@
 
 - **R8** — All project data must be self contained in the project save directory.
 
-- **R9** — When the program is opened by default it will open the last project that was opened, unless that project was closed with Close Project (F8) before the program was closed, or Settings says to start at the project picker (F33); then it shows the project picker (P2). If that project no longer exists or cannot be opened, the program shows the project picker (P2) with an error explaining why.
+- **R9** — By default the program opens the last project that was opened, unless that project was closed with Close Project (F8) before the program was closed, or Settings says to start at the project picker (F33); then it shows the project picker (P2). If that project no longer exists or cannot be opened, the program shows the project picker (P2) with an error explaining why.
 
 - **R10** — DSLR support for Canon is done with the EDSDK. The source code for which must not be included in this project. Documentation about how do take a download from Canon and install it into the build should be provided.
 
