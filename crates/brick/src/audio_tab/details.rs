@@ -154,7 +154,16 @@ impl AudioTab {
         let item = Item::Clip(clip.file.clone());
         let peaks = sound.as_ref().map(|sound| sound.peaks());
         let audible = edited.heard && (self.solo.is_empty() || self.solo.contains(&item));
-        self.overview(ui, peaks, edited.frame, len, edited.volume, audible, None);
+        self.overview(
+            ui,
+            peaks,
+            edited.frame,
+            len,
+            fps,
+            edited.volume,
+            audible,
+            None,
+        );
         placement(ui, &mut edited.frame, len);
         level(
             ui,
@@ -212,7 +221,16 @@ impl AudioTab {
         };
         let audible =
             edited.audio && (self.solo.is_empty() || self.solo.contains(&Item::Reference));
-        self.overview(ui, peaks, edited.frame, len, edited.volume, audible, note);
+        self.overview(
+            ui,
+            peaks,
+            edited.frame,
+            len,
+            fps,
+            edited.volume,
+            audible,
+            note,
+        );
         placement(ui, &mut edited.frame, len);
         level(
             ui,
@@ -238,6 +256,7 @@ impl AudioTab {
         peaks: Option<&Peaks>,
         start: i32,
         len: Option<usize>,
+        fps: u32,
         volume: u16,
         audible: bool,
         note: Option<String>,
@@ -266,7 +285,9 @@ impl AudioTab {
         match (peaks, len) {
             (Some(peaks), Some(len)) if !peaks.is_empty() => {
                 let gain = f32::from(volume) / 100.0;
-                let seconds = peaks.seconds() as f32;
+                // The width is the frames the playhead goes over, which are
+                // more than the sound's when a video's audio ends first.
+                let seconds = len as f32 / fps as f32;
                 let color = if audible {
                     theme::brick_hover()
                 } else {
