@@ -11,7 +11,7 @@ mod slider;
 mod test_shots;
 
 use compare::{Comparison, Mode};
-use controls::{ImageGroup, ROW_HEIGHT, controls_panel, setting_line};
+use controls::{ImageGroup, ROW_HEIGHT, setting_line};
 use exposure::{RULER_HEIGHT, direction};
 pub(crate) use monitor::Monitor;
 use monitor::{Effect, Pixels, Processor};
@@ -26,7 +26,7 @@ use crate::animation::{Beside, SidePanel};
 use crate::camera::{Cameras, Connection, Control, FocusDrive, OFF, ON, Orientation, Setting};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::Countdown;
-use crate::direct::{dim, no_take, panel_frame, section_title};
+use crate::direct::{details_panel, dim, no_take, panel_frame, section_title};
 use crate::guides::{self, Guides, GuidesControl};
 use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
@@ -369,19 +369,26 @@ impl CinematographyTab {
         let scope = &mut remembered.scope;
         let collapsed = &mut remembered.scopes_collapsed;
         let height = &mut remembered.scopes_height;
-        controls_panel(ui, &mut remembered.controls_width, |ui| {
-            // The test shot button is docked below the settings, so it is
-            // in reach however far they scroll (CT5).
-            self.capture_dock(ui, project, cameras, actions);
-            // In a child of the room left, so settings a little too wide
-            // cannot widen the panel beside the dock.
-            let rest = ui.available_rect_before_wrap();
-            let mut settings = ui.new_child(egui::UiBuilder::new().max_rect(rest));
-            theme::scroll_panel(&mut settings, |ui| {
-                self.controls(ui, project, cameras, scope, collapsed, height, actions);
-            });
-            ui.allocate_rect(rest, Sense::hover());
-        });
+        // The camera controls (CT14).
+        details_panel(
+            ui,
+            "cinematography_controls",
+            &mut remembered.controls_width,
+            CONTROLS_WIDTHS,
+            |ui| {
+                // The test shot button is docked below the settings, so it is
+                // in reach however far they scroll (CT5).
+                self.capture_dock(ui, project, cameras, actions);
+                // In a child of the room left, so settings a little too wide
+                // cannot widen the panel beside the dock.
+                let rest = ui.available_rect_before_wrap();
+                let mut settings = ui.new_child(egui::UiBuilder::new().max_rect(rest));
+                theme::scroll_panel(&mut settings, |ui| {
+                    self.controls(ui, project, cameras, scope, collapsed, height, actions);
+                });
+                ui.allocate_rect(rest, Sense::hover());
+            },
+        );
 
         // The strip and the comparison menus share a thumbnail cache.
         let mut keep = std::collections::HashSet::new();
@@ -793,6 +800,35 @@ pub(crate) fn fit(rect: Rect, aspect: f32) -> Rect {
         Vec2::new(rect.width(), rect.width() / aspect)
     };
     Rect::from_center_size(rect.center(), size)
+}
+
+/// Draws live view in `area` as a small monitor, framed in brick red (U6),
+/// or why there is none.
+pub(crate) fn live_monitor(
+    painter: &egui::Painter,
+    area: Rect,
+    live: Option<&egui::TextureHandle>,
+    cameras: &Cameras,
+) {
+    if let Some(texture) = live {
+        let frame = fit(area, texture.aspect_ratio());
+        let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        painter.image(texture.id(), frame, whole, Color32::WHITE);
+        theme::live_border(painter, frame);
+        return;
+    }
+    let text = match cameras.connection() {
+        Connection::None => t!("no-camera-connected"),
+        Connection::Lost(info, _) => t!("cine-live-lost", name = info.name.as_str()),
+        Connection::Connecting(_) | Connection::Connected(_) => t!("lighting-camera-starting"),
+    };
+    painter.text(
+        area.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(13.0),
+        theme::text_dim(),
+    );
 }
 
 /// Tags a pane with its test shot number and the magnification. Live view

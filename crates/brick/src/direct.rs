@@ -713,6 +713,32 @@ pub(crate) fn panel_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(14))
 }
 
+/// A tab's panel `id` at its right, which can be dragged wider by its left
+/// edge, within `widths`. `width` starts it, and takes its width once the
+/// pointer is let go, so it is saved once for each drag.
+pub(crate) fn details_panel(
+    ui: &mut egui::Ui,
+    id: &'static str,
+    width: &mut u16,
+    widths: std::ops::RangeInclusive<u16>,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    let (low, high) = widths.into_inner();
+    let shown = egui::Panel::right(id)
+        .resizable(true)
+        .default_size(f32::from(*width))
+        .size_range(f32::from(low)..=f32::from(high))
+        .frame(panel_frame())
+        .show(ui, add_contents)
+        .response
+        .rect
+        .width();
+    if !ui.input(|i| i.pointer.any_down()) {
+        // In range, so the cast cannot overflow.
+        *width = (shown.round() as u16).clamp(low, high);
+    }
+}
+
 /// A take's running time at the project frame rate (DT5).
 pub(crate) fn format_duration(frames: usize, fps: u32) -> String {
     // Rounded as it is shown first, so it is never 60 seconds of a minute.

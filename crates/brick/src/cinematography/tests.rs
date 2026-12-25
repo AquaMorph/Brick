@@ -26,7 +26,7 @@ fn controls_panel_is_dragged_wider_and_saved_when_let_go() {
         };
         let mut shown = Rect::NOTHING;
         let mut output = ctx.run_ui(input, |ui| {
-            controls_panel(ui, width, |ui| {
+            details_panel(ui, "controls", width, CONTROLS_WIDTHS, |ui| {
                 shown = ui.max_rect();
                 ui.allocate_space(ui.available_size());
             });
@@ -68,7 +68,7 @@ fn controls_panel_is_dragged_wider_and_saved_when_let_go() {
     let ctx = egui::Context::default();
     let mut width = 400;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        controls_panel(ui, &mut width, |ui| {
+        details_panel(ui, "controls", &mut width, CONTROLS_WIDTHS, |ui| {
             ui.allocate_space(ui.available_size());
         });
     });

@@ -24,6 +24,47 @@ pub const ICON_BUTTON_WIDTH: f32 = ICON_SIZE + 2.0 * PADDING;
 /// Space between a tool button's icon and its text.
 const ICON_GAP: f32 = 6.0;
 
+/// A slider without its number, which a double click returns to `default`.
+pub fn slider<Num: egui::emath::Numeric>(
+    ui: &mut Ui,
+    value: &mut Num,
+    range: RangeInclusive<Num>,
+    default: Num,
+) -> Response {
+    let slider = egui::Slider::new(value, range)
+        .show_value(false)
+        .trailing_fill(true);
+    // A slider only senses drags, so it never reports a double click
+    // without sensing clicks as well.
+    let mut response = ui.add(slider).interact(Sense::click());
+    if response.double_clicked() {
+        *value = default;
+        response.mark_changed();
+    }
+    response
+}
+
+/// A [`slider`] for a value saved to disk. `editing` holds the value while
+/// the slider is dragged, so it is saved once, when it is let go. Returns
+/// the value to save, if one was settled on.
+pub fn settling_slider<Num: egui::emath::Numeric>(
+    ui: &mut Ui,
+    saved: Num,
+    editing: &mut Option<Num>,
+    range: RangeInclusive<Num>,
+    default: Num,
+) -> (Response, Option<Num>) {
+    let mut value = editing.unwrap_or(saved);
+    let response = slider(ui, &mut value, range, default);
+    if response.dragged() {
+        *editing = Some(value);
+        return (response, None);
+    }
+    *editing = None;
+    let settled = (value != saved).then_some(value);
+    (response, settled)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     /// A bar and two triangles pointing left.

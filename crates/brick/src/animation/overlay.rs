@@ -1,13 +1,13 @@
 //! The live view overlay: onion skinning or the difference from the frame
 //! before the capture point, and its menu (AT8, AT18).
 
-use eframe::egui::{self, Color32, Rect, Sense, Vec2};
+use eframe::egui::{self, Color32, Rect, Vec2};
 
 use serde::{Deserialize, Serialize};
 
 use crate::camera::{Cameras, Connection};
 use crate::cinematography::{placeholder, spinner};
-use crate::controls::{Icon, ToolButton};
+use crate::controls::{Icon, ToolButton, slider};
 use crate::difference::{self, Difference};
 use crate::theme;
 use brick_project::{Preview, Project, TakeId};
@@ -69,17 +69,7 @@ impl Overlay {
 /// The onion skin opacity slider (AT8). A double click returns it to its
 /// default.
 fn opacity_slider(ui: &mut egui::Ui, opacity: &mut f32) -> egui::Response {
-    let slider = egui::Slider::new(opacity, ONION_OPACITY)
-        .show_value(false)
-        .trailing_fill(true);
-    // A slider only senses drags, so it never reports a double click
-    // without sensing clicks as well.
-    let mut response = ui.add(slider).interact(Sense::click());
-    if response.double_clicked() {
-        *opacity = DEFAULT_ONION_OPACITY;
-        response.mark_changed();
-    }
-    response
+    slider(ui, opacity, ONION_OPACITY, DEFAULT_ONION_OPACITY)
 }
 
 impl AnimationTab {

@@ -82,34 +82,7 @@ impl LightingTab {
         let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, theme::surface());
-        match &texture {
-            Some(texture) => {
-                let frame = fit(area, texture.aspect_ratio());
-                painter.image(
-                    texture.id(),
-                    frame,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-                theme::live_border(&painter, frame);
-            }
-            None => {
-                let text = match cameras.connection() {
-                    Connection::None => t!("no-camera-connected"),
-                    Connection::Lost(info, _) => t!("cine-live-lost", name = info.name.as_str()),
-                    Connection::Connecting(_) | Connection::Connected(_) => {
-                        t!("lighting-camera-starting")
-                    }
-                };
-                painter.text(
-                    area.center(),
-                    Align2::CENTER_CENTER,
-                    text,
-                    FontId::proportional(13.0),
-                    theme::text_dim(),
-                );
-            }
-        }
+        live_monitor(&painter, area, texture.as_ref(), cameras);
     }
 
     /// The selected light: a swatch glowing as it looks at the playhead, its

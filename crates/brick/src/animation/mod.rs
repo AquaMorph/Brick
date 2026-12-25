@@ -12,7 +12,7 @@ use crate::countdown::{self, Countdown};
 use crate::difference::Difference;
 use crate::direct::no_take;
 use crate::guides::GuidesControl;
-use crate::keymap::{self, Command, Group};
+use crate::keymap::{self, Clip, Command, Group, take_clips};
 use crate::media::{Cue, ShotMedia};
 use crate::notes_panel::NotesPanel;
 use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
@@ -56,7 +56,7 @@ use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
 use waveform::{WAVE_GAP, wave_open};
-use xsheet::{Clip, XSheetView, xsheet_frame};
+use xsheet::{XSheetView, xsheet_frame};
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -447,22 +447,6 @@ fn slid<R>(ui: &mut egui::Ui, dx: f32, add_contents: impl FnOnce(&mut egui::Ui) 
         });
     }
     inner
-}
-
-/// Takes the clipboard commands out of `input`, for the X-sheet (AT40).
-fn take_clips(input: &mut egui::InputState) -> Vec<Clip> {
-    let mut clips = Vec::new();
-    input.events.retain(|event| {
-        let clip = match event {
-            egui::Event::Copy => Clip::Copy,
-            egui::Event::Cut => Clip::Cut,
-            egui::Event::Paste(text) => Clip::Paste(text.clone()),
-            _ => return true,
-        };
-        clips.push(clip);
-        false
-    });
-    clips
 }
 
 /// Identifies a take by its shot's key and its take number, which stay the

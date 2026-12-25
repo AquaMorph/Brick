@@ -44,6 +44,15 @@ pub(super) struct History {
 }
 
 impl History {
+    /// The edits to redo when going `forward`, or to undo.
+    fn side(&mut self, forward: bool) -> &mut Vec<Edit> {
+        if forward {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        }
+    }
+
     pub(super) fn order_changed(&mut self, previous: u64, version: u64) {
         if self.order_version.is_some_and(|v| v != previous) {
             *self = Self::default();
@@ -352,33 +361,37 @@ impl AnimationTab {
     }
 
     pub(super) fn undo(&mut self, project: &mut Project, take: TakeId, errors: &mut Vec<String>) {
-        let Some(mut edit) = self.history.undo.pop() else {
-            return;
-        };
-        self.beside_replace(project, take, |tab, project| {
-            match tab.step(project, take, &mut edit, false) {
-                Ok(()) => tab.history.redo.push(edit),
-                Err(failed) => {
-                    errors.push(t!("error-undo", error = failed.message()));
-                    if let Failed::Saving(_) = failed {
-                        tab.history.undo.push(edit);
-                    }
-                }
-            }
-        });
+        self.travel(project, take, false, errors);
     }
 
     pub(super) fn redo(&mut self, project: &mut Project, take: TakeId, errors: &mut Vec<String>) {
-        let Some(mut edit) = self.history.redo.pop() else {
+        self.travel(project, take, true, errors);
+    }
+
+    /// Redoes the last edit undone when going `forward`, or undoes the last
+    /// one made. An edit that could not be saved stays to be tried again.
+    fn travel(
+        &mut self,
+        project: &mut Project,
+        take: TakeId,
+        forward: bool,
+        errors: &mut Vec<String>,
+    ) {
+        let Some(mut edit) = self.history.side(forward).pop() else {
             return;
         };
         self.beside_replace(project, take, |tab, project| {
-            match tab.step(project, take, &mut edit, true) {
-                Ok(()) => tab.history.undo.push(edit),
+            match tab.step(project, take, &mut edit, forward) {
+                Ok(()) => tab.history.side(!forward).push(edit),
                 Err(failed) => {
-                    errors.push(t!("error-redo", error = failed.message()));
+                    let error = failed.message();
+                    errors.push(if forward {
+                        t!("error-redo", error = error)
+                    } else {
+                        t!("error-undo", error = error)
+                    });
                     if let Failed::Saving(_) = failed {
-                        tab.history.redo.push(edit);
+                        tab.history.side(forward).push(edit);
                     }
                 }
             }

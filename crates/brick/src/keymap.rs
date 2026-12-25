@@ -1223,6 +1223,17 @@ impl Keymap {
         found
     }
 
+    /// Takes the shortcuts of `group` pressed out of `input` and returns
+    /// their commands in order. A key held down repeats only the commands
+    /// that do.
+    pub fn pressed(&self, input: &mut egui::InputState, group: Group) -> Vec<Command> {
+        self.consume(input, |command, _| command.group() == group)
+            .into_iter()
+            .filter(|(command, repeat)| !repeat || command.repeats())
+            .map(|(command, _)| command)
+            .collect()
+    }
+
     /// Reads the shortcuts saved in the application settings (P11). A
     /// command that is not saved has its defaults, and a shortcut that
     /// cannot be read or given to the command is left out. A saved shortcut
@@ -1268,6 +1279,31 @@ impl Keymap {
             })
             .collect()
     }
+}
+
+/// A clipboard command, from Ctrl+C, Ctrl+X, and Ctrl+V (Cmd on macOS),
+/// which the system sends as such rather than as keys (AT40, LT15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Clip {
+    Copy,
+    Cut,
+    Paste(String),
+}
+
+/// Takes the clipboard commands out of `input`.
+pub fn take_clips(input: &mut egui::InputState) -> Vec<Clip> {
+    let mut clips = Vec::new();
+    input.events.retain(|event| {
+        let clip = match event {
+            egui::Event::Copy => Clip::Copy,
+            egui::Event::Cut => Clip::Cut,
+            egui::Event::Paste(text) => Clip::Paste(text.clone()),
+            _ => return true,
+        };
+        clips.push(clip);
+        false
+    });
+    clips
 }
 
 fn id() -> egui::Id {
