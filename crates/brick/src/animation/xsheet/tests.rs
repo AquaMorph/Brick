@@ -811,6 +811,45 @@ fn a_frame_number_on_another_tab_moves_its_playhead() {
     assert_eq!(tab.view, View::Frame(1));
 }
 
+/// AT25: the shortcuts are on again once the cell is out of sight.
+#[test]
+fn scrolling_a_cell_out_of_sight_stops_editing_it() {
+    let (_dir, mut project, shot, take) = shot();
+    let mut long = sheet(&project, shot);
+    long.set_length(500);
+    project.set_xsheet(shot, long).unwrap();
+    let ctx = egui::Context::default();
+    let mut tab = AnimationTab::default();
+    tab.xsheet_view.editing = Some(editing_at(0, ACTION));
+    frame(&ctx, &mut tab, &mut project, take, Vec::new());
+    frame(&ctx, &mut tab, &mut project, take, Vec::new());
+    assert!(ctx.text_edit_focused());
+    // The row just below the last one seen is drawn too.
+    let below = (tab.xsheet_view.viewport / ROW_HEIGHT).ceil() as usize;
+    tab.xsheet_view.editing.as_mut().unwrap().index = below;
+    frame(&ctx, &mut tab, &mut project, take, Vec::new());
+    assert!(!tab.editing_xsheet());
+
+    tab.xsheet_view.editing = Some(editing_at(0, ACTION));
+    frame(&ctx, &mut tab, &mut project, take, Vec::new());
+    frame(&ctx, &mut tab, &mut project, take, Vec::new());
+    assert!(tab.editing_xsheet());
+    for _ in 0..30 {
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -80.0),
+            modifiers: Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        };
+        let over = egui::Event::PointerMoved(egui::pos2(200.0, 400.0));
+        frame(&ctx, &mut tab, &mut project, take, vec![over, wheel]);
+    }
+    assert!(tab.xsheet_view.offset > 100.0);
+    assert!(!tab.editing_xsheet());
+    assert!(!ctx.text_edit_focused());
+}
+
 #[test]
 fn another_tab_marks_its_playhead_row() {
     let (_dir, mut project, _, take) = shot();
