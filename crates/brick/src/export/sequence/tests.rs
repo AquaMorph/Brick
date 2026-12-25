@@ -44,6 +44,38 @@ fn new_project() -> (tempfile::TempDir, Project) {
     (dir, project)
 }
 
+/// A project with one shot.
+fn new_shot() -> (tempfile::TempDir, Project, ShotId) {
+    let (dir, mut project) = new_project();
+    let scene = project.add_scene("One").unwrap();
+    let shot = project.add_shot(scene, "Wide").unwrap();
+    (dir, project, shot)
+}
+
+/// A picture red on the left half and blue on the right.
+fn two_tone_jpeg() -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(128, 96, |x, _| {
+        if x < 64 {
+            image::Rgb([200, 40, 20])
+        } else {
+            image::Rgb([20, 40, 200])
+        }
+    });
+    let mut stored = Vec::new();
+    JpegEncoder::new(Cursor::new(&mut stored))
+        .encode_image(&picture)
+        .unwrap();
+    stored
+}
+
+/// Every frame in `format`, at its own size.
+fn options(format: Format) -> Options {
+    Options {
+        format,
+        height: None,
+    }
+}
+
 /// A take with `count` frames, the second of them held once.
 fn take_with_frames(project: &mut Project, shot: ShotId, count: u8, raw: bool) -> TakeId {
     let take = project.add_take(shot).unwrap();
@@ -148,9 +180,7 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[test]
 fn redraws_reuse_the_plan_until_the_scope_or_sequence_changes() {
-    let (_dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (_dir, mut project, shot) = new_shot();
     let first = take_with_frames(&mut project, shot, 2, false);
     let second = take_with_frames(&mut project, shot, 1, true);
     project.set_chosen_take(shot, Some(first.take)).unwrap();
@@ -207,9 +237,7 @@ fn cached_plan_follows_paths_and_hierarchy_edits() {
 
 #[test]
 fn take_plan_repeats_held_frames_in_order() {
-    let (_dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (_dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 3, false);
 
     let plan = Plan::new(&project, Scope::Take(take));
@@ -325,18 +353,13 @@ fn destination_must_be_empty_and_outside_the_project() {
 
 #[test]
 fn original_export_copies_files_unchanged_and_writes_holds_separately() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 3, true);
     let before = snapshot(project.root());
 
     let plan = Plan::new(&project, Scope::Take(take));
     let dest = dir.path().join("out");
-    let options = Options {
-        format: Format::Original,
-        height: None,
-    };
+    let options = options(Format::Original);
     assert_eq!(
         run(&plan.frames, &dest, options, false),
         Ok(Outcome::Finished)
@@ -372,9 +395,7 @@ fn original_export_copies_files_unchanged_and_writes_holds_separately() {
 /// partly as RAW and partly as JPEG gives both.
 #[test]
 fn original_export_keeps_each_extension() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = project.add_take(shot).unwrap();
     project
         .add_frame_now(take, usize::MAX, &capture(10, true), None)
@@ -401,15 +422,10 @@ fn original_export_keeps_each_extension() {
 /// preview, and from its preview when it holds none.
 #[test]
 fn raw_frames_are_written_from_the_jpeg_they_hold() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 1, true);
     let mut frames = Plan::new(&project, Scope::Take(take)).frames;
-    let options = Options {
-        format: Format::Png,
-        height: None,
-    };
+    let options = options(Format::Png);
     let dest = dir.path().join("out");
     assert_eq!(run(&frames, &dest, options, false), Ok(Outcome::Finished));
     let image = image::open(dest.join("frame_00001.png")).unwrap();
@@ -431,9 +447,7 @@ fn raw_frames_are_written_from_the_jpeg_they_hold() {
 
 #[test]
 fn reencoded_frames_are_scaled_down_but_never_up() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 2, false);
     let plan = Plan::new(&project, Scope::Take(take));
 
@@ -477,18 +491,13 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
 /// its holds repeating it.
 #[test]
 fn reencoded_frames_keep_their_colors_and_order() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     // Shades 0, 40, 40 held, and 80.
     let take = take_with_frames(&mut project, shot, 3, false);
     let plan = Plan::new(&project, Scope::Take(take));
     for (format, extension) in [(Format::Png, "png"), (Format::Jpeg, "jpg")] {
         let dest = dir.path().join(extension);
-        let options = Options {
-            format,
-            height: None,
-        };
+        let options = options(format);
         assert_eq!(
             run(&plan.frames, &dest, options, false),
             Ok(Outcome::Finished)
@@ -503,22 +512,10 @@ fn reencoded_frames_keep_their_colors_and_order() {
 /// EX10: a frame captured with the camera on its side is written upright.
 #[test]
 fn frames_are_written_upright() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = project.add_take(shot).unwrap();
     // Red on the left half and blue on the right, as stored.
-    let picture = image::RgbImage::from_fn(128, 96, |x, _| {
-        if x < 64 {
-            image::Rgb([200, 40, 20])
-        } else {
-            image::Rgb([20, 40, 200])
-        }
-    });
-    let mut stored = Vec::new();
-    JpegEncoder::new(Cursor::new(&mut stored))
-        .encode_image(&picture)
-        .unwrap();
+    let stored = two_tone_jpeg();
     let capture = Capture {
         orientation: Default::default(),
         full: Original {
@@ -530,10 +527,7 @@ fn frames_are_written_upright() {
     project.add_frame_now(take, 0, &capture, None).unwrap();
     let plan = Plan::new(&project, Scope::Take(take));
     let dest = dir.path().join("out");
-    let options = Options {
-        format: Format::Png,
-        height: None,
-    };
+    let options = options(Format::Png);
     assert_eq!(
         run(&plan.frames, &dest, options, false),
         Ok(Outcome::Finished)
@@ -551,22 +545,10 @@ fn frames_are_written_upright() {
 /// original.
 #[test]
 fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = project.add_take(shot).unwrap();
     // Red on the left half and blue on the right, as the camera gave it.
-    let picture = image::RgbImage::from_fn(128, 96, |x, _| {
-        if x < 64 {
-            image::Rgb([200, 40, 20])
-        } else {
-            image::Rgb([20, 40, 200])
-        }
-    });
-    let mut stored = Vec::new();
-    JpegEncoder::new(Cursor::new(&mut stored))
-        .encode_image(&picture)
-        .unwrap();
+    let stored = two_tone_jpeg();
     for raw in [false, true] {
         let capture = Capture {
             orientation: Orientation {
@@ -591,10 +573,7 @@ fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
     let plan = Plan::new(&project, Scope::Take(take));
     for (format, extension) in [(Format::Png, "png"), (Format::Jpeg, "jpg")] {
         let dest = dir.path().join(extension);
-        let options = Options {
-            format,
-            height: None,
-        };
+        let options = options(format);
         assert_eq!(
             run(&plan.frames, &dest, options, false),
             Ok(Outcome::Finished)
@@ -606,10 +585,7 @@ fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
         }
     }
     let dest = dir.path().join("originals");
-    let options = Options {
-        format: Format::Original,
-        height: None,
-    };
+    let options = options(Format::Original);
     assert_eq!(
         run(&plan.frames, &dest, options, false),
         Ok(Outcome::Finished)
@@ -619,9 +595,7 @@ fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
 
 #[test]
 fn cancel_keeps_files_added_while_the_export_runs() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 1, false);
     project.set_frames(take, vec![1, 1]).unwrap();
     let plan = Plan::new(&project, Scope::Take(take));
@@ -674,9 +648,7 @@ fn cleanup_removes_partial_files_after_a_write_error() {
 
 #[test]
 fn a_late_collision_never_overwrites_or_removes_another_file() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 1, false);
     project.set_frames(take, vec![1, 1]).unwrap();
     let plan = Plan::new(&project, Scope::Take(take));
@@ -690,10 +662,7 @@ fn a_late_collision_never_overwrites_or_removes_another_file() {
         fs::create_dir(&dest).unwrap();
         check_destination(project.root(), &dest).unwrap();
         fs::write(dest.join(name), "keep").unwrap();
-        let options = Options {
-            format,
-            height: None,
-        };
+        let options = options(format);
         assert!(run(&plan.frames, &dest, options, false).is_err());
         assert_eq!(names(&dest), [name]);
         assert_eq!(fs::read(dest.join(name)).unwrap(), b"keep");
@@ -751,9 +720,7 @@ fn job_runs_in_the_background() {
 
 #[test]
 fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 1, false);
     // One image with holds is one worker group. Pause after the first
     // write, so even the fastest disk cannot race the cancel request.
@@ -805,9 +772,7 @@ fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
 /// left never look like a whole sequence.
 #[test]
 fn quitting_waits_for_a_running_export_to_clean_up() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 1, false);
     project.set_frames(take, vec![1; 4]).unwrap();
     let plan = Arc::new(Plan::new(&project, Scope::Take(take)));
@@ -852,9 +817,7 @@ fn quitting_waits_for_a_running_export_to_clean_up() {
 /// with those before it, whether the folder was there or not.
 #[test]
 fn a_frame_that_fails_part_way_is_removed_with_those_before_it() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 2, false);
     let mut frames = Plan::new(&project, Scope::Take(take)).frames;
     // Wider than a JPEG can be, which its encoder finds out as it writes.
@@ -865,10 +828,7 @@ fn a_frame_that_fails_part_way_is_removed_with_those_before_it() {
         high_res: wide,
         full: None,
     });
-    let options = Options {
-        format: Format::Jpeg,
-        height: None,
-    };
+    let options = options(Format::Jpeg);
     let made = dir.path().join("made");
     let error = run(&frames, &made, options, false).unwrap_err();
     assert!(error.contains("frame_00004.jpg"), "{error}");
@@ -882,9 +842,7 @@ fn a_frame_that_fails_part_way_is_removed_with_those_before_it() {
 
 #[test]
 fn a_canceled_export_removes_the_folders_it_made() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
+    let (dir, mut project, shot) = new_shot();
     let take = take_with_frames(&mut project, shot, 2, false);
     let plan = Plan::new(&project, Scope::Take(take));
     let mine = dir.path().join("exports");

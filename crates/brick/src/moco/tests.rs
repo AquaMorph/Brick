@@ -22,7 +22,8 @@ fn focus_axis(id: u32) -> Axis {
     }
 }
 
-fn shot_project() -> (tempfile::TempDir, Project, ShotId, u32) {
+/// A project with one shot and an active take, and no axes.
+fn bare_project() -> (tempfile::TempDir, Project, ShotId) {
     let dir = tempfile::tempdir().unwrap();
     let mut project = Project::create(
         &dir.path().join("Film"),
@@ -34,6 +35,11 @@ fn shot_project() -> (tempfile::TempDir, Project, ShotId, u32) {
     let shot = project.add_shot(scene, "Shot").unwrap();
     let take = project.add_take(shot).unwrap();
     project.set_active(Some(take)).unwrap();
+    (dir, project, shot)
+}
+
+fn shot_project() -> (tempfile::TempDir, Project, ShotId, u32) {
+    let (dir, mut project, shot) = bare_project();
     let axis = project
         .add_axis(Axis::new(AxisKind::Focus, "Focus".into()))
         .unwrap();
@@ -431,6 +437,18 @@ struct Driver {
 }
 
 impl Driver {
+    fn new(project: Project, rig: Rig) -> Self {
+        Self {
+            ctx: crate::ui_test::context(),
+            cameras: no_camera(),
+            rig,
+            tab: MocoTab::default(),
+            project,
+            remembered: Remembered::default(),
+            last: egui::FullOutput::default(),
+        }
+    }
+
     fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         let input = crate::ui_test::input(crate::MIN_WINDOW_SIZE, events);
         let mut errors = Vec::new();
@@ -531,28 +549,9 @@ impl Driver {
 /// real controller with [`a_real_controller_follows_the_tab`].
 fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     use crate::ui_test::{click, drawn, named};
-    let dir = tempfile::tempdir().unwrap();
-    let mut project = Project::create(
-        &dir.path().join("Film"),
-        "Film",
-        brick_project::FrameRate::default(),
-    )
-    .unwrap();
-    let scene = project.add_scene("Scene").unwrap();
-    let shot = project.add_shot(scene, "Shot").unwrap();
-    let take = project.add_take(shot).unwrap();
-    project.set_active(Some(take)).unwrap();
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut d = Driver {
-        ctx: ctx.clone(),
-        cameras: no_camera(),
-        rig: Rig::with_controller(controller),
-        tab: MocoTab::default(),
-        project,
-        remembered: Remembered::default(),
-        last: egui::FullOutput::default(),
-    };
+    let (_dir, project, shot) = bare_project();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    let ctx = d.ctx.clone();
     d.until("the controller", |d| d.controller().connected());
     let before = d.controller().name();
     // Named, so its motors can be told from another's.
@@ -827,20 +826,8 @@ fn a_motor_without_its_controller_says_what_to_do() {
             ..Axis::new(AxisKind::Motor, "Dolly".into())
         })
         .unwrap();
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut d = Driver {
-        ctx,
-        cameras: no_camera(),
-        rig: Rig::default(),
-        tab: MocoTab {
-            axis: Some(axis),
-            ..MocoTab::default()
-        },
-        project,
-        remembered: Remembered::default(),
-        last: egui::FullOutput::default(),
-    };
+    let mut d = Driver::new(project, Rig::default());
+    d.tab.axis = Some(axis);
     d.pass(Vec::new());
     // Labels have no names, so any text drawn is looked for.
     fn holds(shape: &egui::Shape, text: &str) -> bool {
@@ -894,28 +881,8 @@ fn the_virtual_rig_is_added_in_the_controllers_dialog() {
     if !built() {
         return;
     }
-    let dir = tempfile::tempdir().unwrap();
-    let mut project = Project::create(
-        &dir.path().join("Film"),
-        "Film",
-        brick_project::FrameRate::default(),
-    )
-    .unwrap();
-    let scene = project.add_scene("Scene").unwrap();
-    let shot = project.add_shot(scene, "Shot").unwrap();
-    let take = project.add_take(shot).unwrap();
-    project.set_active(Some(take)).unwrap();
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut d = Driver {
-        ctx,
-        cameras: no_camera(),
-        rig: Rig::default(),
-        tab: MocoTab::default(),
-        project,
-        remembered: Remembered::default(),
-        last: egui::FullOutput::default(),
-    };
+    let (_dir, project, _) = bare_project();
+    let mut d = Driver::new(project, Rig::default());
     d.press(&t!("moco-controllers-none"));
     d.press(&t!("moco-virtual-rig-add"));
     // Tests never look through the computer's own ports.

@@ -341,21 +341,24 @@ fn gray_jpeg(width: u32, height: u32) -> Vec<u8> {
     jpeg
 }
 
-/// Always finds the one camera, [`Still`].
-struct StillPort;
+/// Always finds the one camera with this id, opened by the function.
+struct Port(&'static str, fn() -> Box<dyn crate::camera::Camera>);
 
-impl crate::camera::Backend for StillPort {
+impl crate::camera::Backend for Port {
     fn detect(&mut self) -> Vec<crate::camera::CameraInfo> {
         vec![crate::camera::CameraInfo {
-            id: STILL.into(),
-            name: "Still".into(),
+            id: self.0.into(),
+            name: self.0.into(),
         }]
     }
 
     fn open(&mut self, _: &str) -> crate::camera::Result<Box<dyn crate::camera::Camera>> {
-        Ok(Box::new(Still))
+        Ok(self.1())
     }
 }
+
+/// The port [`Still`] is on.
+const STILL_PORT: Port = Port(STILL, || Box::new(Still));
 
 const RAW: &str = "raw";
 
@@ -392,22 +395,6 @@ impl crate::camera::Camera for Raw {
 
     fn capture(&mut self) -> crate::camera::Result<Capture> {
         Capture::from_raw("CR3", raw_file(), Some(gray_jpeg(48, 32)))
-    }
-}
-
-/// Always finds the one camera, [`Raw`].
-struct RawPort;
-
-impl crate::camera::Backend for RawPort {
-    fn detect(&mut self) -> Vec<crate::camera::CameraInfo> {
-        vec![crate::camera::CameraInfo {
-            id: RAW.into(),
-            name: "Raw".into(),
-        }]
-    }
-
-    fn open(&mut self, _: &str) -> crate::camera::Result<Box<dyn crate::camera::Camera>> {
-        Ok(Box::new(Raw))
     }
 }
 
@@ -502,7 +489,7 @@ fn a_capture_waits_for_the_lights_and_keeps_its_live_view_preview() {
         })
         .unwrap();
     let ctx = egui::Context::default();
-    let cameras = Cameras::with_backends(&ctx, Some(STILL.into()), vec![Box::new(StillPort)]);
+    let cameras = Cameras::with_backends(&ctx, Some(STILL.into()), vec![Box::new(STILL_PORT)]);
     let mut app = BrickApp::with(&ctx, settings, cameras);
     app.set_project(project);
     app.tab = Tab::Animation;
@@ -567,7 +554,11 @@ fn raw_captures_are_kept_in_full_res() {
     let shot_dir = project.root().join("0001_SCENE/0001_SHOT");
 
     let ctx = egui::Context::default();
-    let cameras = Cameras::with_backends(&ctx, Some(RAW.into()), vec![Box::new(RawPort)]);
+    let cameras = Cameras::with_backends(
+        &ctx,
+        Some(RAW.into()),
+        vec![Box::new(Port(RAW, || Box::new(Raw)))],
+    );
     let mut app = BrickApp::with(&ctx, Settings::unsaved(), cameras);
     app.set_project(project);
     app.tab = Tab::Animation;

@@ -28,7 +28,7 @@ struct TestApp {
 
 impl TestApp {
     fn new() -> Self {
-        Self::with_camera(STILL, Box::new(StillPort))
+        Self::with_camera(STILL, Box::new(STILL_PORT))
     }
 
     fn with_camera(id: &str, backend: Box<dyn camera::Backend>) -> Self {

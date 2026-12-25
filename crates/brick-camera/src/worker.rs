@@ -427,6 +427,48 @@ fn disconnected<T>(result: &Result<T>) -> Option<Error> {
     }
 }
 
+/// The methods named, for a fake camera on which they do nothing.
+#[cfg(test)]
+macro_rules! plain {
+    ($($name:ident)*) => { $(plain!(@$name);)* };
+    (@controls) => {
+        fn controls(&self) -> Vec<Control> {
+            Vec::new()
+        }
+    };
+    (@settings) => {
+        fn settings(&self) -> CameraSettings {
+            CameraSettings::default()
+        }
+    };
+    (@set) => {
+        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
+            Ok(())
+        }
+    };
+    (@set_live_view) => {
+        fn set_live_view(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+    };
+    (@live_view) => {
+        fn live_view(&mut self) -> Result<Frame> {
+            Err(Error::Failed("no live view".into()))
+        }
+    };
+    (@capture) => {
+        fn capture(&mut self) -> Result<Capture> {
+            Err(Error::Failed("no capture".into()))
+        }
+    };
+}
+
+/// A worker for `camera`, already plugged in.
+#[cfg(test)]
+fn spawn(camera: impl Camera + 'static) -> Worker {
+    Worker::spawn(Box::new(move || Ok(Box::new(camera))), Arc::new(|| {}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,20 +479,10 @@ mod tests {
     }
 
     impl Camera for Unplugged {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
-
-        fn settings(&self) -> CameraSettings {
-            CameraSettings::default()
-        }
+        plain!(controls settings set_live_view capture);
 
         fn set(&mut self, _: Setting, _: &str) -> Result<()> {
             Err(Error::Failed("read only".into()))
-        }
-
-        fn set_live_view(&mut self, _: bool) -> Result<()> {
-            Ok(())
         }
 
         fn live_view(&mut self) -> Result<Frame> {
@@ -464,10 +496,6 @@ mod tests {
                 rgba: vec![0; 4],
             })
         }
-
-        fn capture(&mut self) -> Result<Capture> {
-            Err(Error::Failed("no capture".into()))
-        }
     }
 
     fn next(worker: &Worker) -> Event {
@@ -476,10 +504,7 @@ mod tests {
 
     #[test]
     fn disconnect_stops_the_worker() {
-        let worker = Worker::spawn(
-            Box::new(|| Ok(Box::new(Unplugged { frames: 3 }) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(Unplugged { frames: 3 });
         assert!(matches!(next(&worker), Event::Opened { .. }));
 
         worker.send(Command::Capture { preview: true });
@@ -507,21 +532,7 @@ mod tests {
     }
 
     impl Camera for Screened {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
-
-        fn settings(&self) -> CameraSettings {
-            CameraSettings::default()
-        }
-
-        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-            Ok(())
-        }
-
-        fn set_live_view(&mut self, _: bool) -> Result<()> {
-            Ok(())
-        }
+        plain!(controls settings set set_live_view live_view capture);
 
         fn power_line_frequency(&self) -> Option<i32> {
             self.frequencies.lock().unwrap().last().copied()
@@ -540,49 +551,22 @@ mod tests {
                 Err(Error::Disconnected("unplugged".into()))
             }
         }
-
-        fn live_view(&mut self) -> Result<Frame> {
-            Err(Error::Failed("no live view".into()))
-        }
-
-        fn capture(&mut self) -> Result<Capture> {
-            Err(Error::Failed("no capture".into()))
-        }
     }
 
     /// A camera whose live view does not start.
     struct NoLiveView;
 
     impl Camera for NoLiveView {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
-
-        fn settings(&self) -> CameraSettings {
-            CameraSettings::default()
-        }
-
-        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-            Ok(())
-        }
+        plain!(controls settings set live_view capture);
 
         fn set_live_view(&mut self, _: bool) -> Result<()> {
             Err(Error::Failed("busy".into()))
-        }
-
-        fn live_view(&mut self) -> Result<Frame> {
-            Err(Error::Failed("no live view".into()))
-        }
-
-        fn capture(&mut self) -> Result<Capture> {
-            Err(Error::Failed("no capture".into()))
         }
     }
 
     #[test]
     fn live_view_that_does_not_start_is_reported() {
-        let open = || Ok(Box::new(NoLiveView) as Box<dyn Camera>);
-        let worker = Worker::spawn(Box::new(open), Arc::new(|| {}));
+        let worker = spawn(NoLiveView);
         assert!(matches!(next(&worker), Event::Opened { .. }));
         // Only when it is turned on: turning it off is of no concern.
         worker.send(Command::LiveView(false));
@@ -600,7 +584,7 @@ mod tests {
             screen: Default::default(),
             frequencies: frequencies.clone(),
         };
-        let worker = Worker::spawn(Box::new(move || Ok(Box::new(camera))), Arc::new(|| {}));
+        let worker = spawn(camera);
         assert!(matches!(next(&worker), Event::Opened { .. }));
         use AntiFlicker::{Camera, Hz50, Hz60};
         for mode in [Camera, Hz50, Hz50, Hz60, Camera, Hz60] {
@@ -621,7 +605,7 @@ mod tests {
             screen: Default::default(),
             frequencies: frequencies.clone(),
         };
-        let worker = Worker::spawn(Box::new(move || Ok(Box::new(camera))), Arc::new(|| {}));
+        let worker = spawn(camera);
         assert!(matches!(next(&worker), Event::Opened { .. }));
         let set = |request| {
             worker.send(Command::Set(request, Setting::Iso, "100".into()));
@@ -643,17 +627,7 @@ mod tests {
     fn anti_flicker_is_put_back_after_a_failed_change() {
         struct Refusing(i32);
         impl Camera for Refusing {
-            fn controls(&self) -> Vec<Control> {
-                Vec::new()
-            }
-
-            fn settings(&self) -> CameraSettings {
-                CameraSettings::default()
-            }
-
-            fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-                Ok(())
-            }
+            plain!(controls settings set set_live_view live_view capture);
 
             fn power_line_frequency(&self) -> Option<i32> {
                 Some(self.0)
@@ -662,18 +636,6 @@ mod tests {
             fn set_power_line_frequency(&mut self, value: i32) -> Result<()> {
                 self.0 = value;
                 Err(Error::Failed("no answer".into()))
-            }
-
-            fn set_live_view(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-
-            fn live_view(&mut self) -> Result<Frame> {
-                Err(Error::Failed("no live view".into()))
-            }
-
-            fn capture(&mut self) -> Result<Capture> {
-                Err(Error::Failed("no capture".into()))
             }
         }
         let mut camera = Refusing(3);
@@ -692,10 +654,7 @@ mod tests {
             screen: Arc::clone(&screen),
             frequencies: Default::default(),
         };
-        let worker = Worker::spawn(
-            Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(camera);
         assert!(matches!(next(&worker), Event::Opened { .. }));
         worker.send(Command::CameraScreen(true));
         // A setting is answered after the screen was switched.
@@ -711,10 +670,7 @@ mod tests {
 
     #[test]
     fn focus_is_answered() {
-        let worker = Worker::spawn(
-            Box::new(|| Ok(Box::new(Unplugged { frames: 0 }) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(Unplugged { frames: 0 });
         assert!(matches!(next(&worker), Event::Opened { focus: false, .. }));
         worker.send(Command::Focus(FocusDrive::Auto(0.5, 0.5)));
         assert!(matches!(
@@ -734,31 +690,13 @@ mod tests {
     }
 
     impl Camera for Lit {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
+        plain!(controls set set_live_view live_view capture);
 
         fn settings(&self) -> CameraSettings {
             CameraSettings {
                 activity_led: Some(crate::OFF.into()),
                 ..CameraSettings::default()
             }
-        }
-
-        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-            Ok(())
-        }
-
-        fn set_live_view(&mut self, _: bool) -> Result<()> {
-            Ok(())
-        }
-
-        fn live_view(&mut self) -> Result<Frame> {
-            Err(Error::Failed("no frame".into()))
-        }
-
-        fn capture(&mut self) -> Result<Capture> {
-            Err(Error::Failed("no capture".into()))
         }
     }
 
@@ -769,10 +707,7 @@ mod tests {
         for live_view in [false, true] {
             let gone = Arc::new(Mutex::new(false));
             let camera = Lit(Arc::clone(&gone));
-            let worker = Worker::spawn(
-                Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
-                Arc::new(|| {}),
-            );
+            let worker = spawn(camera);
             let Event::Opened { settings, .. } = next(&worker) else {
                 panic!("not opened");
             };
@@ -838,21 +773,7 @@ mod preview_tests {
     struct Small;
 
     impl Camera for Small {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
-
-        fn settings(&self) -> CameraSettings {
-            CameraSettings::default()
-        }
-
-        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-            Ok(())
-        }
-
-        fn set_live_view(&mut self, _: bool) -> Result<()> {
-            Ok(())
-        }
+        plain!(controls settings set set_live_view);
 
         fn live_view(&mut self) -> Result<Frame> {
             Ok(Frame {
@@ -882,20 +803,14 @@ mod preview_tests {
 
     #[test]
     fn preview_is_the_live_view_frame() {
-        let worker = Worker::spawn(
-            Box::new(|| Ok(Box::new(Small) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(Small);
         worker.send(Command::LiveView(true));
         assert_eq!(size(&captured(&worker).unwrap()), (64, 48));
     }
 
     #[test]
     fn no_preview_is_made_from_the_capture() {
-        let worker = Worker::spawn(
-            Box::new(|| Ok(Box::new(Small) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(Small);
         assert_eq!(captured(&worker), None);
     }
 }
@@ -933,21 +848,7 @@ mod orientation_tests {
     }
 
     impl Camera for Mounted {
-        fn controls(&self) -> Vec<Control> {
-            Vec::new()
-        }
-
-        fn settings(&self) -> CameraSettings {
-            CameraSettings::default()
-        }
-
-        fn set(&mut self, _: Setting, _: &str) -> Result<()> {
-            Ok(())
-        }
-
-        fn set_live_view(&mut self, _: bool) -> Result<()> {
-            Ok(())
-        }
+        plain!(controls settings set set_live_view);
 
         fn live_view(&mut self) -> Result<Frame> {
             std::thread::sleep(Duration::from_millis(5));
@@ -997,10 +898,7 @@ mod orientation_tests {
         let camera = Mounted {
             focused: Arc::clone(&focused),
         };
-        let worker = Worker::spawn(
-            Box::new(move || Ok(Box::new(camera) as Box<dyn Camera>)),
-            Arc::new(|| {}),
-        );
+        let worker = spawn(camera);
         assert!(matches!(next(&worker), Event::Opened { .. }));
         let upside_down = Orientation {
             upside_down: true,
