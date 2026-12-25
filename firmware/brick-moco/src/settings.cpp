@@ -46,11 +46,9 @@ bool nameCharacter(char c) {
          c == '.' || c == '_' || c == '-';
 }
 
-}  // namespace
-
+// One axis's settings with no driver.
 void clearAxis(Axis& axis) {
   memset(&axis, 0, sizeof axis);
-  axis.driver = 0;
   memset(axis.data, kNoPin, sizeof axis.data);
   axis.speed = 2000;
   axis.accel = 4000;
@@ -59,7 +57,6 @@ void clearAxis(Axis& axis) {
   axis.scale = 1.0f;
 }
 
-namespace {
 constexpr size_t kPrefix = offsetof(Settings, references);
 size_t savedBytes;
 uint16_t savedCrc;

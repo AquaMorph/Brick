@@ -221,11 +221,6 @@ Text endName(motion::End end) {
   return TEXT("done");
 }
 
-uint32_t topSpeed(uint8_t axis) {
-  uint32_t speed = settings::current.axes[axis].speed;
-  return speed > stepper::kMaxRate ? stepper::kMaxRate : speed;
-}
-
 // Who the controller is: the protocol's name and version, the firmware's,
 // and the board's (MF4).
 void identify() {
@@ -387,7 +382,7 @@ void jog(const Request& request) {
       failAxis(request, TEXT("state"), axis, TEXT("is disabled"));
       return;
     }
-    int32_t top = static_cast<int32_t>(topSpeed(axis));
+    int32_t top = static_cast<int32_t>(motion::topSpeed(axis));
     if (speeds[axis] > top || speeds[axis] < -top) {
       failAxis(request, TEXT("range"), axis, TEXT("speed is over its top speed"));
       return;

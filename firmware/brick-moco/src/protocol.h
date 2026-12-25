@@ -1,4 +1,4 @@
-// The MOCO protocol (MF3 to MF12): lines of text from the host, a reply to
+// The MOCO protocol (MF3 to MF12, and MF19): lines of text from the host, a reply to
 // each, and events when motion ends.
 #pragma once
 

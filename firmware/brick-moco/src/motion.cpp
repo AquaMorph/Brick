@@ -135,12 +135,6 @@ int32_t approach(int32_t from, int32_t to, int32_t by) {
   return from - by > to ? from - by : to;
 }
 
-uint32_t topSpeed(uint8_t axis) {
-  uint32_t speed = settings::current.axes[axis].speed;
-  return speed > stepper::kMaxRate ? stepper::kMaxRate : speed;
-}
-
-void syncPositions() { stepper::positions(positions); }
 
 void finish(End why) {
   current = State::kIdle;
@@ -151,7 +145,7 @@ void finish(End why) {
     jogWant[axis] = 0;
     jogCarry[axis] = 0;
   }
-  syncPositions();
+  resync();
 }
 
 float curvePosition(const Move& m, float t) {
@@ -210,201 +204,208 @@ bool shape(Move& m, float cruise, float accel, float least) {
   return stretched;
 }
 
-// Segments planned in one pass of the main loop at most, so the serial
-// port is read between them, before its buffer can fill, and a halt or a
-// jog's timeout is never kept waiting behind a full queue's.
-constexpr uint8_t kSegmentsAPass = 1;
-
 void planMove() {
   Move& m = move_;
-  for (uint8_t n = 0; n < kSegmentsAPass && !queuedAll && stepper::room() > 0; n++) {
-    hal::keepInput();
-    if (takeup.elapsed < takeup.end) {
-      planTakeup();
-      continue;
-    }
-    m.segments++;
-    float t = static_cast<float>(m.segments) * kSegment;
-    float s;
-    bool last = false;
-    if (m.stopping) {
-      float since = t - m.stopTime;
-      if (since >= m.stopSpeed / m.accel) {
-        s = m.stopAt;
-        last = true;
-      } else {
-        s = m.stopFrom + m.stopSpeed * since - 0.5f * m.accel * since * since;
-      }
-    } else if (m.segments >= m.lastSegment) {
-      s = 1;
+  // One segment a pass, so the serial port is read between them, before
+  // its buffer can fill, and a halt or a jog's timeout is never kept waiting
+  // behind a full queue's (MF15).
+  if (queuedAll || stepper::room() == 0) {
+    return;
+  }
+  hal::keepInput();
+  if (takeup.elapsed < takeup.end) {
+    planTakeup();
+    return;
+  }
+  m.segments++;
+  float t = static_cast<float>(m.segments) * kSegment;
+  float s;
+  bool last = false;
+  if (m.stopping) {
+    float since = t - m.stopTime;
+    if (since >= m.stopSpeed / m.accel) {
+      s = m.stopAt;
       last = true;
     } else {
-      s = curvePosition(m, t);
+      s = m.stopFrom + m.stopSpeed * since - 0.5f * m.accel * since * since;
     }
-    // Over the second half, where each axis is is counted back from its
-    // target by what is left, which the curve, the same backward, gives
-    // from the time left, counted in whole segments. So the error a float
-    // makes shrinks with the distance left, and the axes come to their
-    // targets on time on the longest move, as the reply said.
-    bool fromEnd = !m.stopping && !last && 2 * m.segments > m.lastSegment;
-    float left = 0;
-    if (fromEnd) {
-      float tail = static_cast<float>(m.lastSegment - m.segments) * kSegment +
-                   (m.total - static_cast<float>(m.lastSegment) * kSegment);
-      left = curvePosition(m, tail);
+  } else if (m.segments >= m.lastSegment) {
+    s = 1;
+    last = true;
+  } else {
+    s = curvePosition(m, t);
+  }
+  // Over the second half, where each axis is is counted back from its
+  // target by what is left, which the curve, the same backward, gives
+  // from the time left, counted in whole segments. So the error a float
+  // makes shrinks with the distance left, and the axes come to their
+  // targets on time on the longest move, as the reply said.
+  bool fromEnd = !m.stopping && !last && 2 * m.segments > m.lastSegment;
+  float left = 0;
+  if (fromEnd) {
+    float tail = static_cast<float>(m.lastSegment - m.segments) * kSegment +
+                 (m.total - static_cast<float>(m.lastSegment) * kSegment);
+    left = curvePosition(m, tail);
+  }
+  stepper::Segment segment;
+  memset(&segment, 0, sizeof segment);
+  bool behind = false;
+  for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+    if ((m.axes & bit(axis)) == 0) {
+      continue;
     }
-    stepper::Segment segment;
-    memset(&segment, 0, sizeof segment);
-    bool behind = false;
-    for (uint8_t axis = 0; axis < board::kAxes; axis++) {
-      if ((m.axes & bit(axis)) == 0) {
-        continue;
-      }
-      int32_t want = last       ? m.target[axis]
-                     : fromEnd  ? m.target[axis] - roundToInt(m.distance[axis] * left)
-                                : m.start[axis] + roundToInt(m.distance[axis] * s);
-      // Never past either end, which float rounding could ask for on a
-      // long move.
-      if (m.distance[axis] > 0) {
-        want = clamp(want, m.start[axis], m.target[axis]);
-      } else {
-        want = clamp(want, m.target[axis], m.start[axis]);
-      }
-      // Never backward, and never more than a segment holds: rounding
-      // could ask for either. What is left over goes in the next segment.
-      int32_t steps = want - positions[axis];
-      steps = m.distance[axis] > 0 ? clamp(steps, 0, kSegmentSteps)
-                                   : clamp(steps, -kSegmentSteps, 0);
-      positions[axis] += steps;
-      if (steps < 0) {
-        segment.negative |= bit(axis);
-        segment.steps[axis] = static_cast<uint16_t>(-steps);
-      } else {
-        segment.steps[axis] = static_cast<uint16_t>(steps);
-      }
-      if (positions[axis] != want) {
-        behind = true;
-      }
+    int32_t want = last       ? m.target[axis]
+                   : fromEnd  ? m.target[axis] - roundToInt(m.distance[axis] * left)
+                              : m.start[axis] + roundToInt(m.distance[axis] * s);
+    // Never past either end, which float rounding could ask for on a
+    // long move.
+    if (m.distance[axis] > 0) {
+      want = clamp(want, m.start[axis], m.target[axis]);
+    } else {
+      want = clamp(want, m.target[axis], m.start[axis]);
     }
-    stepper::push(segment);
-    if (last && !behind) {
-      queuedAll = true;
+    // Never backward, and never more than a segment holds: rounding
+    // could ask for either. What is left over goes in the next segment.
+    int32_t steps = want - positions[axis];
+    steps = m.distance[axis] > 0 ? clamp(steps, 0, kSegmentSteps)
+                                 : clamp(steps, -kSegmentSteps, 0);
+    positions[axis] += steps;
+    if (steps < 0) {
+      segment.negative |= bit(axis);
+      segment.steps[axis] = static_cast<uint16_t>(-steps);
+    } else {
+      segment.steps[axis] = static_cast<uint16_t>(steps);
     }
+    if (positions[axis] != want) {
+      behind = true;
+    }
+  }
+  stepper::push(segment);
+  if (last && !behind) {
+    queuedAll = true;
   }
 }
 
 void planJog() {
-  for (uint8_t n = 0; n < kSegmentsAPass && !queuedAll && stepper::room() > 0; n++) {
-    hal::keepInput();
-    stepper::Segment segment;
-    memset(&segment, 0, sizeof segment);
-    bool going = false;
-    for (uint8_t axis = 0; axis < board::kAxes; axis++) {
-      if (!axes::ready(axis) || (jogSpeed[axis] == 0 && jogWant[axis] == 0)) {
-        // At rest and asked to stay: nothing moves it, wherever it is.
-        continue;
-      }
-      const settings::Axis& a = settings::current.axes[axis];
-      float accel = static_cast<float>(a.accel);
-      int32_t speed = jogSpeed[axis];
-      int32_t want = jogWant[axis] * kSpeedUnits;
-      // Slow in time to stop at a soft limit: no faster than stopping in
-      // the room left after this segment allows, which slowing from v at
-      // the axis's acceleration takes v^2 / (2 accel) of. Near the limit
-      // the axis speeds up or holds its speed while that fits and slows at
-      // its acceleration when it does not, so it rides the curve down to rest
-      // on the limit. Only multiplications: on an AVR board, with eight
-      // axes slowing at once, a square root or a division for each would
-      // leave the planner behind the step generator.
-      if (want != 0) {
-        int32_t held = speed < 0 ? -speed : speed;
-        float carry = static_cast<float>(jogCarry[axis]) * kCarryStep;
-        float room = want > 0 ? static_cast<float>(a.max - positions[axis]) - carry
-                              : static_cast<float>(positions[axis] - a.min) + carry;
-        room -= static_cast<float>(held) * kSpeedStep * kSegment;
-        float most = static_cast<float>(want < 0 ? -want : want) * kSpeedStep;
-        float fits = 2 * accel * room;
-        if (room <= 0) {
-          want = 0;
-        } else if (most * most > fits) {
-          float now = static_cast<float>(held) * kSpeedStep;
-          float faster = now + accel * kSegment;
-          if (faster * faster > fits) {
-            // Hold what fits, or slow by as much as the acceleration
-            // allows; speeding up, as from rest, when even that fits. At
-            // rest with less than a step's speeding up left, it creeps,
-            // at the speed that covers the room left in one segment, onto
-            // the limit, never stopping short of it.
-            int32_t capped = now * now <= fits ? held : 0;
-            if (held == 0) {
-              int32_t creep = static_cast<int32_t>(room * kCarryUnits) + 1;
-              capped = creep < static_cast<int32_t>(a.accel) ? creep : static_cast<int32_t>(a.accel);
-            }
-            want = want > 0 ? capped : -capped;
-          }
-        }
-      }
-      // An acceleration of up to 10000000 changes a speed by that many
-      // 200ths a segment, which a 32 bit speed holds.
-      int32_t next = approach(speed, want, static_cast<int32_t>(a.accel));
-      jogCarry[axis] += speed + next;
-      int32_t steps = clamp(jogCarry[axis] / kCarryUnits, -kSegmentSteps, kSegmentSteps);
-      int32_t from = positions[axis];
-      stepper::Play play = jogPlay[axis];
-      int32_t travel = play.advance(axis, steps);
-      int32_t to = from + travel;
-      if ((steps > 0 && to > a.max) || (steps < 0 && to < a.min)) {
-        // A last resort that the slowing above leaves only for limits
-        // changed while moving: stop at the limit, or where the axis is
-        // if it is already past it, and never move toward it.
-        to = steps > 0 ? (from > a.max ? from : a.max) : (from < a.min ? from : a.min);
-        steps -= travel - (to - from);
-        jogPlay[axis].advance(axis, steps);
-        next = 0;
-        jogCarry[axis] = 0;
-      } else {
-        jogPlay[axis] = play;
-        jogCarry[axis] -= steps * kCarryUnits;
-      }
-      positions[axis] = to;
-      jogSpeed[axis] = next;
-      // An axis arrives at a limit on the step that takes it there, however
-      // the jog is slowing, and only by moving toward it, so one resting on
-      // a limit, or turned back without yet leaving it, does not arrive
-      // again. Nothing moves it past, so it rests there. The event waits
-      // for this segment to run (MF8).
-      if ((to > from && to >= a.max) || (to < from && to <= a.min)) {
-        segment.limits |= bit(axis);
-      }
-      if (steps < 0) {
-        segment.negative |= bit(axis);
-        segment.steps[axis] = static_cast<uint16_t>(-steps);
-      } else {
-        segment.steps[axis] = static_cast<uint16_t>(steps);
-      }
-      if (next != 0 || jogWant[axis] != 0) {
-        going = true;
-      }
-    }
-    if (!going) {
-      queuedAll = true;
-      bool empty = segment.limits == 0;
-      for (uint8_t axis = 0; axis < board::kAxes; axis++) {
-        if (segment.steps[axis] != 0) {
-          empty = false;
-        }
-      }
-      if (empty) {
-        // Every axis is at rest and asked to stay: nothing to wait for, so
-        // a stop or jog 0 repeated never keeps the jog from ending.
-        break;
-      }
-    }
-    stepper::push(segment);
+  if (queuedAll || stepper::room() == 0) {
+    return;
   }
+  hal::keepInput();
+  stepper::Segment segment;
+  memset(&segment, 0, sizeof segment);
+  bool going = false;
+  for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+    if (!axes::ready(axis) || (jogSpeed[axis] == 0 && jogWant[axis] == 0)) {
+      // At rest and asked to stay: nothing moves it, wherever it is.
+      continue;
+    }
+    const settings::Axis& a = settings::current.axes[axis];
+    float accel = static_cast<float>(a.accel);
+    int32_t speed = jogSpeed[axis];
+    int32_t want = jogWant[axis] * kSpeedUnits;
+    // Slow in time to stop at a soft limit: no faster than stopping in
+    // the room left after this segment allows, which slowing from v at
+    // the axis's acceleration takes v^2 / (2 accel) of. Near the limit
+    // the axis speeds up or holds its speed while that fits and slows at
+    // its acceleration when it does not, so it rides the curve down to rest
+    // on the limit. Only multiplications: on an AVR board, with eight
+    // axes slowing at once, a square root or a division for each would
+    // leave the planner behind the step generator.
+    if (want != 0) {
+      int32_t held = speed < 0 ? -speed : speed;
+      float carry = static_cast<float>(jogCarry[axis]) * kCarryStep;
+      float room = want > 0 ? static_cast<float>(a.max - positions[axis]) - carry
+                            : static_cast<float>(positions[axis] - a.min) + carry;
+      room -= static_cast<float>(held) * kSpeedStep * kSegment;
+      float most = static_cast<float>(want < 0 ? -want : want) * kSpeedStep;
+      float fits = 2 * accel * room;
+      if (room <= 0) {
+        want = 0;
+      } else if (most * most > fits) {
+        float now = static_cast<float>(held) * kSpeedStep;
+        float faster = now + accel * kSegment;
+        if (faster * faster > fits) {
+          // Hold what fits, or slow by as much as the acceleration
+          // allows; speeding up, as from rest, when even that fits. At
+          // rest with less than a step's speeding up left, it creeps,
+          // at the speed that covers the room left in one segment, onto
+          // the limit, never stopping short of it.
+          int32_t capped = now * now <= fits ? held : 0;
+          if (held == 0) {
+            int32_t creep = static_cast<int32_t>(room * kCarryUnits) + 1;
+            capped = creep < static_cast<int32_t>(a.accel) ? creep : static_cast<int32_t>(a.accel);
+          }
+          want = want > 0 ? capped : -capped;
+        }
+      }
+    }
+    // An acceleration of up to 10000000 changes a speed by that many
+    // 200ths a segment, which a 32 bit speed holds.
+    int32_t next = approach(speed, want, static_cast<int32_t>(a.accel));
+    jogCarry[axis] += speed + next;
+    int32_t steps = clamp(jogCarry[axis] / kCarryUnits, -kSegmentSteps, kSegmentSteps);
+    int32_t from = positions[axis];
+    stepper::Play play = jogPlay[axis];
+    int32_t travel = play.advance(axis, steps);
+    int32_t to = from + travel;
+    if ((steps > 0 && to > a.max) || (steps < 0 && to < a.min)) {
+      // A last resort that the slowing above leaves only for limits
+      // changed while moving: stop at the limit, or where the axis is
+      // if it is already past it, and never move toward it.
+      to = steps > 0 ? (from > a.max ? from : a.max) : (from < a.min ? from : a.min);
+      steps -= travel - (to - from);
+      jogPlay[axis].advance(axis, steps);
+      next = 0;
+      jogCarry[axis] = 0;
+    } else {
+      jogPlay[axis] = play;
+      jogCarry[axis] -= steps * kCarryUnits;
+    }
+    positions[axis] = to;
+    jogSpeed[axis] = next;
+    // An axis arrives at a limit on the step that takes it there, however
+    // the jog is slowing, and only by moving toward it, so one resting on
+    // a limit, or turned back without yet leaving it, does not arrive
+    // again. Nothing moves it past, so it rests there. The event waits
+    // for this segment to run (MF8).
+    if ((to > from && to >= a.max) || (to < from && to <= a.min)) {
+      segment.limits |= bit(axis);
+    }
+    if (steps < 0) {
+      segment.negative |= bit(axis);
+      segment.steps[axis] = static_cast<uint16_t>(-steps);
+    } else {
+      segment.steps[axis] = static_cast<uint16_t>(steps);
+    }
+    if (next != 0 || jogWant[axis] != 0) {
+      going = true;
+    }
+  }
+  if (!going) {
+    queuedAll = true;
+    bool empty = segment.limits == 0;
+    for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+      if (segment.steps[axis] != 0) {
+        empty = false;
+      }
+    }
+    if (empty) {
+      // Every axis is at rest and asked to stay: nothing to wait for, so
+      // a stop or jog 0 repeated never keeps the jog from ending.
+      return;
+    }
+  }
+  stepper::push(segment);
 }
 
 }  // namespace
+
+void resync() { stepper::positions(positions); }
+
+uint32_t topSpeed(uint8_t axis) {
+  uint32_t speed = settings::current.axes[axis].speed;
+  return speed > stepper::kMaxRate ? stepper::kMaxRate : speed;
+}
 
 void begin() {
   current = State::kIdle;
@@ -412,17 +413,15 @@ void begin() {
   reason = End::kDone;
   queuedAll = false;
   endPending = false;
-  stepper::reachedLimits();
   memset(&move_, 0, sizeof move_);
   for (uint8_t axis = 0; axis < board::kAxes; axis++) {
     jogSpeed[axis] = 0;
     jogWant[axis] = 0;
     jogCarry[axis] = 0;
   }
-  syncPositions();
+  resync();
 }
 
-void resync() { syncPositions(); }
 
 State state() { return current; }
 
@@ -445,7 +444,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
   if (current != State::kIdle) {
     return false;
   }
-  syncPositions();
+  resync();
   Move& m = move_;
   memset(&m, 0, sizeof m);
   takeup = {};
@@ -529,7 +528,7 @@ bool move(Mask mask, const int32_t* targets, uint32_t minMs, uint32_t& ms) {
 
 void jog(Mask mask, const int32_t* speeds) {
   if (current == State::kIdle) {
-    syncPositions();
+    resync();
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
       jogPlay[axis] = stepper::play(axis);
       jogSpeed[axis] = 0;
@@ -652,8 +651,6 @@ uint32_t remaining() {
   left += static_cast<float>(stepper::queued()) * kSegment;
   return static_cast<uint32_t>(ceilf(left * 1000.0f)) + (m.stopping ? 0 : m.settleMs);
 }
-
-int32_t planned(uint8_t axis) { return axis < board::kAxes ? positions[axis] : 0; }
 
 void poll() {
   if (current == State::kIdle) {

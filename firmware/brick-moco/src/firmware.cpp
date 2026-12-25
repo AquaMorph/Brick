@@ -24,7 +24,6 @@ void setup() {
     }
   }
   motion::begin();
-  motion::resync();
   protocol::begin(loaded);
   hal::onWait(motion::refill);
 }

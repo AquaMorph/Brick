@@ -2,7 +2,7 @@
 
 Firmware for do-it-yourself motion control rigs. It drives up to eight stepper motors from an Arduino Uno, an Arduino Mega 2560, or a Teensy, through stepper drivers such as the TMC2209 wired to STEP and DIR pins. A host, such as Brick, a script, or you at a serial monitor, tells it where to move in lines of text, and the firmware plans the motion and makes every step itself.
 
-The full specification is [MOCO Firmware](../../docs/specs/moco-firmware.md) (MF1 to MF18): the protocol, the timing guarantees, and how to extend the firmware. This guide is the practical side.
+The full specification is [MOCO Firmware](../../docs/specs/moco-firmware.md) (MF1 to MF19): the protocol, the timing guarantees, and how to extend the firmware. This guide is the practical side.
 
 ## Boards
 

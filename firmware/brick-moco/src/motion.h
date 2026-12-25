@@ -44,6 +44,10 @@ void begin();
 // said where the axes are. Only while idle.
 void resync();
 
+// The fastest an axis may go, in steps a second: its own limit, or the
+// step generator's.
+uint32_t topSpeed(uint8_t axis);
+
 State state();
 
 // Whether the motion is a jog, which `jog` may change.
@@ -68,9 +72,6 @@ void halt();
 
 // About how long the motion has left, in milliseconds; 0 for a jog.
 uint32_t remaining();
-
-// Where an axis will be once the segments queued so far have run.
-int32_t planned(uint8_t axis);
 
 // Keeps the step generator fed. Called on every pass of the main loop.
 void poll();
