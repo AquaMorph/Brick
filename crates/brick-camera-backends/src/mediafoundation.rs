@@ -13,24 +13,18 @@
 //! frames to lower the noise (C11).
 
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use brick_mediafoundation::{self as mf, Device};
 
 use super::uvc::{self, Uvc};
-use super::webcam::{self, Range, Restart};
+use super::webcam::{self, BLACK, Controls, FRAME_TIMEOUT, Range, Restart, WARM_UP_FRAMES};
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
 use super::{Setting, resolution_label};
 
 const ID_PREFIX: &str = "mediafoundation:";
-const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
-/// Frames dropped after the camera starts for a capture, while the sensor
-/// settles.
-const WARM_UP_FRAMES: usize = 3;
 /// Frames read before judging the exposure, so it has time to settle.
 const SETTLE_FRAMES: usize = 15;
-/// A mean brightness below this is a black frame.
-const BLACK: f64 = 3.0;
 
 /// The settings offered and the control behind each, in the order they
 /// are shown in (CT1).
@@ -139,15 +133,6 @@ fn camera_info(device: &mf::DeviceInfo) -> CameraInfo {
     }
 }
 
-struct WebcamControl {
-    setting: Setting,
-    source: Source,
-    /// Labels and the control values they stand for, in increasing order.
-    choices: Vec<(String, i32)>,
-    /// The choice nearest the device's own default (CT1).
-    default: Option<String>,
-}
-
 struct Webcam {
     /// Whether the activity light can be set (C20).
     led_enabled: bool,
@@ -156,7 +141,7 @@ struct Webcam {
     video_pipe: Option<Uvc<mf::ExtensionUnit>>,
     /// Logitech's peripheral extension unit, on a webcam that has it.
     peripheral: Option<Uvc<mf::ExtensionUnit>>,
-    controls: Vec<WebcamControl>,
+    controls: Controls<Source>,
     /// Whether live view is on, as asked for. The webcam may stream with
     /// it off, for a change or a capture, or while its picture has not
     /// come back after a change ([`Self::settle`]).
@@ -188,16 +173,18 @@ impl Webcam {
             peripheral,
             device,
             video_pipe,
-            controls: Vec::new(),
+            controls: Controls::new(),
             averaging: 1,
             live: false,
             unrecovered: None,
         };
         webcam.fix_automatic();
         webcam.find_controls();
-        webcam.turn_off_sharpening_and_show_mode();
+        for (control, off) in webcam.controls.start_off() {
+            let _ = webcam.set_control(control, off);
+        }
         // A webcam whose picture did not come back is sent no requests.
-        if webcam.offers(Setting::ShutterSpeed) && webcam.unrecovered.is_none() {
+        if webcam.controls.offers(Setting::ShutterSpeed) && webcam.unrecovered.is_none() {
             webcam
                 .device
                 .set_running(true)
@@ -209,26 +196,6 @@ impl Webcam {
                 .map_err(|e| error(&e, &t!("camera-webcam-stop-failed")))?;
         }
         Ok(webcam)
-    }
-
-    fn offers(&self, setting: Setting) -> bool {
-        self.controls.iter().any(|c| c.setting == setting)
-    }
-
-    /// Sharpening is better done when the film is finished, where it can
-    /// be undone, and Show Mode reframes and turns the picture over by
-    /// itself when the webcam is tilted, so the webcam starts with neither
-    /// (CT1). The first choice of each is none or off.
-    fn turn_off_sharpening_and_show_mode(&mut self) {
-        let off: Vec<(Source, i32)> = self
-            .controls
-            .iter()
-            .filter(|c| matches!(c.setting, Setting::Sharpness | Setting::ShowMode))
-            .filter_map(|c| Some((c.source, c.choices.first()?.1)))
-            .collect();
-        for (source, none) in off {
-            let _ = self.set_control(source, none);
-        }
     }
 
     /// The control's value.
@@ -377,15 +344,8 @@ impl Webcam {
                 Setting::ShutterSpeed => webcam::log2_exposure_choices(range),
                 _ => webcam::choices(setting, range),
             };
-            let default = webcam::default_choice(setting, &choices, device_default);
-            if !choices.is_empty() {
-                self.controls.push(WebcamControl {
-                    setting,
-                    source,
-                    choices,
-                    default,
-                });
-            }
+            self.controls
+                .offer(setting, source, choices, device_default);
         }
     }
 
@@ -424,7 +384,7 @@ impl Webcam {
             return;
         }
         if self.brightness().is_some_and(|b| b > BLACK) {
-            self.controls.retain(|c| c.setting != Setting::ShutterSpeed);
+            self.controls.withdraw(Setting::ShutterSpeed);
         } else {
             let _ = self.device.fix(mf::Control::Exposure);
         }
@@ -500,51 +460,17 @@ impl Drop for Webcam {
 
 impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
-        let resolution = Control {
-            setting: Setting::Resolution,
-            default: None,
-            choices: self
-                .device
-                .sizes()
-                .into_iter()
-                .map(|(w, h)| resolution_label(w, h))
-                .collect(),
-        };
-        let others = self.controls.iter().map(|c| Control {
-            setting: c.setting,
-            choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
-            default: c.default.clone(),
-        });
-        std::iter::once(resolution)
-            .chain(others)
-            .chain([webcam::averaging_control()])
-            .collect()
+        self.controls.list(&self.device.sizes())
     }
 
     fn settings(&self) -> CameraSettings {
-        let (width, height) = self.device.size();
-        let mut settings = CameraSettings {
-            activity_led: self.led().and_then(Uvc::led_mode),
-            ..CameraSettings::default()
-        };
-        settings.set(Setting::Resolution, Some(resolution_label(width, height)));
-        settings.set(
-            Setting::FrameAveraging,
-            Some(super::frame_averaging_label(self.averaging)),
-        );
-        // An unrecovered webcam's controls are unknown, as it may or may not
-        // have made the change it did not come back from.
-        if self.unrecovered.is_some() {
-            return settings;
-        }
-        for control in &self.controls {
-            let Ok(value) = self.read(control.source) else {
-                continue;
-            };
-            let nearest = webcam::nearest(&control.choices, value);
-            settings.set(control.setting, nearest.map(str::to_owned));
-        }
-        settings
+        let led = self.led().and_then(Uvc::led_mode);
+        let read = self
+            .unrecovered
+            .is_none()
+            .then_some(|source| self.read(source));
+        self.controls
+            .settings(self.device.size(), self.averaging, led, read)
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
@@ -563,21 +489,7 @@ impl Camera for Webcam {
             }
             _ => {}
         }
-        let (source, raw) = self
-            .controls
-            .iter()
-            .filter(|c| c.setting == setting)
-            .find_map(|c| {
-                let raw = webcam::value(setting, &c.choices, value)?;
-                Some((c.source, raw))
-            })
-            .ok_or_else(|| {
-                Error::Failed(t!(
-                    "camera-webcam-unsupported-setting",
-                    setting = setting.in_sentence(),
-                    value = value
-                ))
-            })?;
+        let (source, raw) = self.controls.raw(setting, value)?;
         self.set_control(source, raw)
     }
 

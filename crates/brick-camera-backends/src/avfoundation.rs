@@ -14,25 +14,19 @@
 //! webcam can average several frames for a capture to lower the noise (C11).
 
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use brick_avfoundation::{self as avf, Device};
 
 use super::uvc::{self, Uvc};
-use super::webcam::{self, Restart};
+use super::webcam::{self, BLACK, Controls, FRAME_TIMEOUT, Restart, WARM_UP_FRAMES};
 use super::{Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, Frame, Result};
 use super::{Setting, resolution_label};
 
 const ID_PREFIX: &str = "avfoundation:";
-const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
-/// Frames dropped after the camera starts for a capture, while the sensor
-/// settles.
-const WARM_UP_FRAMES: usize = 3;
 /// Frames read before judging or locking the exposure, so it has time to
 /// settle.
 const SETTLE_FRAMES: usize = 15;
-/// A mean brightness below this is a black frame.
-const BLACK: f64 = 3.0;
 pub struct AvFoundationBackend;
 
 impl Backend for AvFoundationBackend {
@@ -59,23 +53,13 @@ fn camera_info(device: &avf::DeviceInfo) -> CameraInfo {
     }
 }
 
-/// A setting offered through a USB Video Class control.
-struct WebcamControl {
-    setting: Setting,
-    control: uvc::Control,
-    /// Labels and the control values they stand for, in increasing order.
-    choices: Vec<(String, i32)>,
-    /// The choice nearest the device's own default (CT1).
-    default: Option<String>,
-}
-
 struct Webcam {
     /// Whether the activity light can be set (C20).
     led_enabled: bool,
     device: Device,
     /// Reached through [`Self::uvc`].
     uvc: Option<Uvc<uvc::Usb>>,
-    controls: Vec<WebcamControl>,
+    controls: Controls<uvc::Control>,
     /// Whether live view is on, as asked for. The webcam may stream with
     /// it off, for a change or a capture, or while its picture has not
     /// come back after a change ([`Self::settle`]).
@@ -95,7 +79,7 @@ impl Webcam {
             led_enabled: uvc.as_ref().is_some_and(Uvc::has_activity_led),
             device,
             uvc,
-            controls: Vec::new(),
+            controls: Controls::new(),
             averaging: 1,
             live: false,
             unrecovered: None,
@@ -104,7 +88,9 @@ impl Webcam {
             if webcam.uvc.is_some() {
                 webcam.fix_automatic();
                 webcam.find_controls();
-                webcam.turn_off_sharpening_and_show_mode();
+                for (control, off) in webcam.controls.start_off() {
+                    let _ = webcam.set_control(control, off);
+                }
                 webcam.check_manual_exposure();
             } else {
                 // Without USB Video Class controls, the automatic settings
@@ -216,32 +202,10 @@ impl Webcam {
                 continue;
             };
             let choices = webcam::choices(setting, range);
-            let default = webcam::default_choice(setting, &choices, uvc.default(control).ok());
-            if !choices.is_empty() {
-                found.push(WebcamControl {
-                    setting,
-                    control,
-                    choices,
-                    default,
-                });
-            }
+            found.push((setting, control, choices, uvc.default(control).ok()));
         }
-        self.controls.extend(found);
-    }
-
-    /// Sharpening is better done when the film is finished, where it can be
-    /// undone, and Show Mode reframes and turns the picture over by itself
-    /// when the webcam is tilted, so the webcam starts with neither (CT1).
-    /// The first choice of each is none or off. Called while streaming.
-    fn turn_off_sharpening_and_show_mode(&mut self) {
-        let off: Vec<(uvc::Control, i32)> = self
-            .controls
-            .iter()
-            .filter(|c| matches!(c.setting, Setting::Sharpness | Setting::ShowMode))
-            .filter_map(|c| Some((c.control, c.choices.first()?.1)))
-            .collect();
-        for (control, none) in off {
-            let _ = self.set_control(control, none);
+        for (setting, control, choices, default) in found {
+            self.controls.offer(setting, control, choices, default);
         }
     }
 
@@ -301,11 +265,7 @@ impl Webcam {
     /// and the exposure time is not offered, since the device does not really
     /// allow fixing it (C8). Called while streaming.
     fn check_manual_exposure(&mut self) {
-        if !self
-            .controls
-            .iter()
-            .any(|c| c.setting == Setting::ShutterSpeed)
-        {
+        if !self.controls.offers(Setting::ShutterSpeed) {
             return;
         }
         if self.brightness().is_some_and(|b| b > BLACK) {
@@ -325,7 +285,7 @@ impl Webcam {
             return;
         }
         if self.brightness().is_some_and(|b| b > BLACK) {
-            self.controls.retain(|c| c.setting != Setting::ShutterSpeed);
+            self.controls.withdraw(Setting::ShutterSpeed);
         } else if let Some(uvc) = self.uvc() {
             let _ = uvc.set(uvc::Control::AutoExposureMode, uvc::EXPOSURE_MANUAL);
         }
@@ -379,50 +339,14 @@ impl Drop for Webcam {
 
 impl Camera for Webcam {
     fn controls(&self) -> Vec<Control> {
-        let resolution = Control {
-            setting: Setting::Resolution,
-            default: None,
-            choices: self
-                .device
-                .sizes()
-                .into_iter()
-                .map(|(w, h)| resolution_label(w, h))
-                .collect(),
-        };
-        let others = self.controls.iter().map(|c| Control {
-            setting: c.setting,
-            choices: c.choices.iter().map(|(label, _)| label.clone()).collect(),
-            default: c.default.clone(),
-        });
-        std::iter::once(resolution)
-            .chain(others)
-            .chain([webcam::averaging_control()])
-            .collect()
+        self.controls.list(&self.device.sizes())
     }
 
     fn settings(&self) -> CameraSettings {
-        let (width, height) = self.device.size();
-        let mut settings = CameraSettings {
-            activity_led: self.led().and_then(Uvc::led_mode),
-            ..CameraSettings::default()
-        };
-        settings.set(Setting::Resolution, Some(resolution_label(width, height)));
-        settings.set(
-            Setting::FrameAveraging,
-            Some(super::frame_averaging_label(self.averaging)),
-        );
-        // An unrecovered webcam's controls are unknown, as it may or may not
-        // have made the change it did not come back from.
-        if let Some(uvc) = self.uvc() {
-            for control in &self.controls {
-                let Ok(value) = uvc.get(control.control) else {
-                    continue;
-                };
-                let nearest = webcam::nearest(&control.choices, value);
-                settings.set(control.setting, nearest.map(str::to_owned));
-            }
-        }
-        settings
+        let led = self.led().and_then(Uvc::led_mode);
+        let read = self.uvc().map(|uvc| |control| uvc.get(control));
+        self.controls
+            .settings(self.device.size(), self.averaging, led, read)
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
@@ -449,25 +373,7 @@ impl Camera for Webcam {
             }
             _ => {}
         }
-        let unsupported = || {
-            Error::Failed(t!(
-                "camera-webcam-unsupported-setting",
-                setting = setting.in_sentence(),
-                value = value
-            ))
-        };
-        let (control, raw) = self
-            .controls
-            .iter()
-            .filter(|c| c.setting == setting)
-            .find_map(|c| {
-                let raw = webcam::value(setting, &c.choices, value)?;
-                Some((c.control, raw))
-            })
-            .ok_or_else(unsupported)?;
-        if self.uvc.is_none() {
-            return Err(unsupported());
-        }
+        let (control, raw) = self.controls.raw(setting, value)?;
         self.streaming(|webcam| {
             // Only steady frames tell an unrecovered webcam's picture is
             // back, so it is sent no request until they come.
