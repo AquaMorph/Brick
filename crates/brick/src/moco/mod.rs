@@ -302,9 +302,16 @@ impl MocoTab {
         self.preview.as_ref().map(Preview::progress)
     }
 
+    /// Selects a key and opens the Controllers dialog over it.
+    #[cfg(test)]
+    pub fn open_controllers(&mut self, axis: Option<u32>, key: Option<u32>) {
+        (self.axis, self.key) = (axis, key);
+        self.controllers = Some(controller::Dialog::new());
+    }
+
     /// Whether a dialog of the tab is open, which takes the keyboard.
     pub fn dialog_open(&self) -> bool {
-        self.removing.is_some()
+        self.removing.is_some() || self.controllers.is_some()
     }
 
     /// The frame, one based, the playhead is on.
