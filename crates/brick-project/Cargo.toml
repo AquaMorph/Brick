@@ -18,8 +18,7 @@ toml = "1.2.3"
 # The X-sheet's fuzz target (B12), which the program's `fuzzing` feature
 # turns on.
 fuzzing = []
-# Helpers that save a capture at once, and edit the X-sheet directly, for
-# the program's tests.
+# Helpers that save a capture at once, for the program's tests.
 test-support = []
 
 [dev-dependencies]

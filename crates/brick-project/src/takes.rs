@@ -14,8 +14,8 @@ impl Project {
     }
 
     /// Writes a captured test shot and the camera settings it was taken with
-    /// to the shot's `tests/` folder and returns its number (CT5, P15). The
-    /// files are flushed to disk before the test shot is listed (P7).
+    /// to the shot's `tests/` folder (CT5, P15). The files are flushed to
+    /// disk before the test shot is listed (P7).
     pub fn add_test_shot(
         &mut self,
         id: ShotId,

@@ -224,15 +224,9 @@ impl Project {
     pub fn set_reference(&mut self, id: ShotId, staged: &Path, name: &str) -> Result<()> {
         let mut audio = self.shot_audio(id)?;
         let name = kept_name(name)?;
-        let dir = self.root.join(self.shot_relative(id)).join(REFERENCE_DIR);
-        let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries
-                .flatten()
-                .map(|e| Path::new(REFERENCE_DIR).join(e.file_name()))
-                .collect(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(Error::io(&dir, e)),
-        };
+        let shot = self.root.join(self.shot_relative(id));
+        let dir = shot.join(REFERENCE_DIR);
+        let earlier = disk::entries(&shot, Path::new(REFERENCE_DIR))?;
         disk::create_dir(&dir)?;
         let path = dir.join(&name);
         let trashed = self.trash_audio_files(id, earlier)?;

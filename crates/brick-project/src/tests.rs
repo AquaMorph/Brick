@@ -1540,25 +1540,6 @@ fn saved(project: &mut Project) -> Vec<Saved> {
 }
 
 #[test]
-fn captures_join_the_take_once_written() {
-    let (_dir, mut project, take) = new_take();
-    project
-        .add_frame(take, 0, capture(1), Some(vec![9]))
-        .unwrap();
-    let saved = saved(&mut project);
-    assert!(matches!(
-        saved.as_slice(),
-        [Saved::Frame {
-            at: 0,
-            number: 1,
-            ..
-        }]
-    ));
-    assert_eq!(frames(&project, take), [1]);
-    assert!(project.poll_saved().is_empty());
-}
-
-#[test]
 fn the_last_capture_files_are_those_of_the_newest_image() {
     let (_dir, mut project, take) = new_take();
     assert!(project.last_capture_files(take).is_empty());
@@ -1597,6 +1578,7 @@ fn writer_publishes_the_order_before_waking_the_ui() {
         [Saved::Frame { number: 1, .. }]
     ));
     assert_eq!(frames(&project, take), [1]);
+    assert!(project.poll_saved().is_empty());
 }
 
 /// The files flushed to disk under `root` since `from`, in order, as they
@@ -1869,24 +1851,6 @@ fn a_capture_cut_off_part_way_keeps_its_number() {
 }
 
 #[test]
-fn a_failed_capture_leaves_the_take_unchanged() {
-    // The image's number is already taken by a file, so writing it fails (C7).
-    let (_dir, mut project, take) = new_take();
-    let high_res = project
-        .root()
-        .join("0001_SCENE/0001_SHOT/0001_TAKE/frames/preview/high_res");
-    fs::create_dir_all(&high_res).unwrap();
-    fs::write(high_res.join("000001.jpg"), [0]).unwrap();
-    project.add_frame(take, 0, capture(1), None).unwrap();
-    let saved = saved(&mut project);
-    assert!(
-        matches!(saved.as_slice(), [Saved::FrameFailed(_)]),
-        "{saved:?}"
-    );
-    assert!(frames(&project, take).is_empty());
-}
-
-#[test]
 fn a_shot_change_that_cannot_be_saved_is_undone() {
     let (_dir, mut project, take) = new_take();
     let shot = take.shot_id();
@@ -1996,16 +1960,12 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
     // An empty X-sheet is left out of `shot.conf`.
     assert!(!fs::read_to_string(&conf).unwrap().contains("xsheet"));
 
-    project.set_xsheet_length(shot, 36).unwrap();
-    project
-        .set_xsheet_cell(shot, 0, Column::Action, "reach for the cup")
-        .unwrap();
-    project
-        .set_xsheet_cell(shot, 11, Column::Audio, " M ")
-        .unwrap();
-    project
-        .set_xsheet_title(shot, Column::Audio, "Sound")
-        .unwrap();
+    let mut xsheet = XSheet::default();
+    xsheet.set_length(36);
+    xsheet.set_cell(0, Column::Action, "reach for the cup");
+    xsheet.set_cell(11, Column::Audio, " M ");
+    xsheet.set_title(Column::Audio, "Sound");
+    project.set_xsheet(shot, xsheet).unwrap();
     let text = fs::read_to_string(&conf).unwrap();
     assert!(text.contains("[xsheet]\nlength = 36\n"), "{text}");
     assert!(
@@ -2029,7 +1989,7 @@ fn xsheet_is_the_shots_and_round_trips_through_disk() {
     assert_eq!(xsheet.cell(0, Column::Action), "reach for the cup");
     assert_eq!(xsheet.cell(11, Column::Audio), "M");
     assert_eq!(xsheet.written(), 12);
-    assert_eq!(xsheet.titles().get(Column::Audio), "Sound");
+    assert_eq!(xsheet.title(Column::Audio.into()), "Sound");
 }
 
 #[test]
@@ -2091,37 +2051,6 @@ fn drawings_are_the_shots_and_round_trip_through_disk() {
     reopened.set_drawings(shot, Drawings::default()).unwrap();
     assert!(!conf.exists());
     assert!(reopened.shot(shot).unwrap().drawings().is_empty());
-}
-
-#[test]
-fn xsheet_moves_with_its_shot() {
-    let (_dir, mut project) = new_project();
-    let one = project.add_scene("One").unwrap();
-    let two = project.add_scene("Two").unwrap();
-    let shot = project.add_shot(one, "Shot").unwrap();
-    project
-        .set_xsheet_cell(shot, 4, Column::Camera, "push in")
-        .unwrap();
-    let moved = project.move_shot_to(shot, two, 0).unwrap();
-    assert_eq!(
-        project
-            .shot(moved)
-            .unwrap()
-            .xsheet()
-            .cell(4, Column::Camera),
-        "push in"
-    );
-    let root = project.root().to_owned();
-    drop(project);
-    let reopened = Project::open(&root).unwrap();
-    assert_eq!(
-        reopened
-            .shot(moved)
-            .unwrap()
-            .xsheet()
-            .cell(4, Column::Camera),
-        "push in"
-    );
 }
 
 /// Stages a file to import, as importing an audio file or video does.
@@ -2474,21 +2403,6 @@ fn audio_of_a_moved_shot_is_not_given_to_its_neighbor() {
         assert!(!project.reference_path(neighbor, "walk.mp4").exists());
         assert!(scene == one || !project.root().join(old).exists());
     }
-}
-
-#[test]
-fn audio_moves_with_its_shot() {
-    let (_dir, mut project) = new_project();
-    let one = project.add_scene("One").unwrap();
-    let two = project.add_scene("Two").unwrap();
-    let shot = project.add_shot(one, "Shot").unwrap();
-    let staged = stage(&project, "line.wav", b"line");
-    project
-        .add_audio_clip(shot, &staged, "line.wav", 3)
-        .unwrap();
-    let moved = project.move_shot_to(shot, two, 0).unwrap();
-    assert_eq!(project.shot(moved).unwrap().audio().clips[0].frame, 3);
-    assert!(project.audio_path(moved, "line.wav").is_file());
 }
 
 fn dmx_light(name: &str) -> Light {
@@ -3323,6 +3237,7 @@ fn a_failed_capture_is_never_listed_on_disk() {
             matches!(saved.as_slice(), [Saved::FrameFailed(_)]),
             "{in_the_way}: {saved:?}"
         );
+        assert_eq!(frames(&project, take), [1], "{in_the_way}");
         let root = project.root().to_owned();
         drop(project);
         let conf: TakeConf = disk::read_config(&folder.join(TAKE_CONF)).unwrap();
@@ -3476,4 +3391,50 @@ fn a_script_that_cannot_be_kept_leaves_the_earlier_one() {
         .unwrap();
     assert!(project.has_script("Final.fountain", b"draft three"));
     assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn xsheet_moves_with_its_shot() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("One").unwrap();
+    let two = project.add_scene("Two").unwrap();
+    let shot = project.add_shot(one, "Shot").unwrap();
+    let mut xsheet = XSheet::default();
+    xsheet.set_cell(4, Column::Camera, "push in");
+    project.set_xsheet(shot, xsheet).unwrap();
+    let moved = project.move_shot_to(shot, two, 0).unwrap();
+    assert_eq!(
+        project
+            .shot(moved)
+            .unwrap()
+            .xsheet()
+            .cell(4, Column::Camera),
+        "push in"
+    );
+    let root = project.root().to_owned();
+    drop(project);
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(
+        reopened
+            .shot(moved)
+            .unwrap()
+            .xsheet()
+            .cell(4, Column::Camera),
+        "push in"
+    );
+}
+
+#[test]
+fn audio_moves_with_its_shot() {
+    let (_dir, mut project) = new_project();
+    let one = project.add_scene("One").unwrap();
+    let two = project.add_scene("Two").unwrap();
+    let shot = project.add_shot(one, "Shot").unwrap();
+    let staged = stage(&project, "line.wav", b"line");
+    project
+        .add_audio_clip(shot, &staged, "line.wav", 3)
+        .unwrap();
+    let moved = project.move_shot_to(shot, two, 0).unwrap();
+    assert_eq!(project.shot(moved).unwrap().audio().clips[0].frame, 3);
+    assert!(project.audio_path(moved, "line.wav").is_file());
 }
