@@ -1103,10 +1103,12 @@ impl LightingTab {
             self.key_beyond(lighting, false).is_some(),
             self.key_beyond(lighting, true).is_some(),
         );
+        let moves = span.end() > 0 || self.timeline.playhead > 0;
         let (play_center, clicked) = lane_timeline::keyed_transport(
             ui,
             &self.timeline,
             span.end(),
+            (moves, moves),
             keys,
             KeyedCommands {
                 first: Command::LightingFirst,

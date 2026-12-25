@@ -77,8 +77,13 @@ impl MocoTab {
                 Pos2::new(left, area.top().max(clip.top())),
                 Vec2::new(width, RULER_HEIGHT),
             );
-            self.timeline
-                .ruler(ui, "moco_ruler", ruler, fps, reach, left, hovered);
+            if self
+                .timeline
+                .ruler(ui, "moco_ruler", ruler, fps, reach, left, hovered)
+            {
+                self.timeline.playhead = self.timeline.playhead.min(*FRAMES.end() as usize - 1);
+                self.follow_frame(moco);
+            }
             for (axis, lane) in rows {
                 if lane.bottom() > ruler.bottom() {
                     self.header(ui, lane, axis, moco, movers);
@@ -124,7 +129,6 @@ impl MocoTab {
             let share = (value - range.start()) / (range.end() - range.start());
             graph.bottom() - share * graph.height()
         };
-        let index_at = |x: f32| ((x - left) / zoom).max(0.0).floor() as usize;
         let key_x = |frame: u32| left + (frame as f32 - 0.5) * zoom;
 
         let background = ui.interact(
@@ -136,15 +140,15 @@ impl MocoTab {
             && let Some(pointer) = background.interact_pointer_pos()
         {
             self.axis = Some(axis.id);
-            self.key = None;
             self.timeline.playing = None;
-            self.timeline.playhead = index_at(pointer.x);
-        }
-        if background.double_clicked()
-            && let Some(pointer) = background.interact_pointer_pos()
-        {
-            self.timeline.playhead = index_at(pointer.x);
-            changes.push(self.new_key(axis, moco, movers));
+            self.timeline.playhead = self
+                .timeline
+                .index_at(pointer.x, left)
+                .min(*FRAMES.end() as usize - 1);
+            self.follow_frame(moco);
+            if background.double_clicked() {
+                changes.push(self.new_key(axis, moco, movers));
+            }
         }
 
         let keys = moco.keys(axis.id);
@@ -338,7 +342,7 @@ impl MocoTab {
         );
         if response.clicked() {
             self.axis = Some(axis.id);
-            self.key = None;
+            self.follow_frame(moco);
         }
         let selected = self.axis == Some(axis.id);
         let painter = ui.painter();

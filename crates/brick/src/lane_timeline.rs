@@ -359,16 +359,19 @@ impl LaneTimeline {
 
     /// Moves the playhead where `response` is pressed or dragged. Pressing
     /// stops playback (LT9, MC3).
-    pub fn scrub(&mut self, response: &egui::Response, left: f32) {
+    pub fn scrub(&mut self, response: &egui::Response, left: f32) -> bool {
         if response.is_pointer_button_down_on()
             && let Some(pointer) = response.interact_pointer_pos()
         {
             self.playing = None;
             self.playhead = self.index_at(pointer.x, left);
+            return true;
         }
+        false
     }
 
     /// The ruler, which moves the playhead where it is pressed or dragged.
+    /// Returns whether it moved it.
     #[allow(clippy::too_many_arguments)]
     pub fn ruler(
         &mut self,
@@ -379,13 +382,14 @@ impl LaneTimeline {
         reach: usize,
         left: f32,
         hovered: Option<usize>,
-    ) {
+    ) -> bool {
         let response = ui.interact(rect, egui::Id::unique(id), Sense::click_and_drag());
-        self.scrub(&response, left);
+        let scrubbed = self.scrub(&response, left);
         self.paint_ruler(ui, rect, fps, reach, left, hovered);
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(t!("lighting-ruler-hint"));
+        scrubbed
     }
 
     /// Draws the ruler in `rect`: the seconds labeled as far apart as they
@@ -704,13 +708,15 @@ pub struct KeyedHints {
 }
 
 /// The buttons going to the first frame, the previous key, a frame back,
-/// playing, a frame on, the next key, and to the `end` (LT9, MC6). `keys`
+/// playing, a frame on, the next key, and to the `end` (LT9, MC6). `steps`
+/// is whether the playhead can go a frame back and a frame on, and `keys`
 /// is whether there is a key before the playhead and one after it. Returns
 /// where the play button's center is and the command clicked.
 pub fn keyed_transport(
     ui: &mut egui::Ui,
     timeline: &LaneTimeline,
     end: usize,
+    steps: (bool, bool),
     keys: (bool, bool),
     run: KeyedCommands,
     hints: KeyedHints,
@@ -747,7 +753,7 @@ pub fn keyed_transport(
             t!("previous-frame"),
             t!("step-back-hint"),
             run.previous,
-            moves,
+            steps.0,
         ),
         play,
         (
@@ -755,7 +761,7 @@ pub fn keyed_transport(
             t!("next-frame"),
             t!("step-forward-hint"),
             run.next,
-            moves,
+            steps.1,
         ),
         (
             Icon::NextKey,

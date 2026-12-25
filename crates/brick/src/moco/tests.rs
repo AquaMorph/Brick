@@ -83,14 +83,13 @@ fn a_new_key_moves_nothing_until_it_is_changed() {
 }
 
 #[test]
-fn keys_go_on_the_selected_axis_or_the_only_one() {
+fn keys_go_on_the_selected_axis() {
     let tab = MocoTab::default();
     assert!(
         tab.target_axis(&[]).is_none(),
         "nothing until an axis is added"
     );
     let one = [focus_axis(1)];
-    assert_eq!(tab.target_axis(&one).map(|a| a.id), Some(1));
     let tab = MocoTab {
         axis: Some(1),
         ..MocoTab::default()
@@ -262,7 +261,10 @@ fn key_commands_step_between_keys_and_select_them() {
     let mut moco = ShotMoco::default();
     moco.set_key(1, key(3, 0.0));
     moco.set_key(1, key(9, 100.0));
-    let mut tab = MocoTab::default();
+    let mut tab = MocoTab {
+        axis: Some(1),
+        ..MocoTab::default()
+    };
     let mut changes = Vec::new();
     let span = Span {
         keys: 9,
@@ -290,6 +292,11 @@ fn key_commands_step_between_keys_and_select_them() {
     run(&mut tab, Command::MocoPreviousKey);
     assert_eq!(tab.key, Some(3));
     run(&mut tab, Command::MocoRemove);
+    run(&mut tab, Command::MocoNext);
+    assert_eq!((tab.key, tab.playhead_frame()), (None, 4));
+    run(&mut tab, Command::MocoRemove);
+    run(&mut tab, Command::MocoPrevious);
+    assert_eq!(tab.key, Some(3));
     run(&mut tab, Command::MocoDeselect);
     assert_eq!(tab.key, None);
     run(&mut tab, Command::MocoLast);

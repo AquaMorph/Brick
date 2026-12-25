@@ -1553,6 +1553,7 @@ error-lighting-history-out-of-date = the shot's lighting changed outside the und
 ## MOCO tab (W11)
 moco-no-take = Activate a take on the Direct tab to key camera moves.
 moco-empty = There is nothing on the rig yet.
+moco-already-keyed = This frame already has a key. Adjust its position in the panel on the right.
 moco-empty-detail = Add an axis to move it from frame to frame, such as the camera's focus.
 moco-add-axis = Add Axis
 moco-add-axis-hint = Add a rig axis with its own timeline lane in every shot
@@ -1572,9 +1573,7 @@ moco-steps = { $steps ->
     [one] { $at } step
    *[other] { $at } steps
 }
-moco-add-key-hint = Set a key at the playhead using the selected axis's current position
-moco-add-key-disabled = Select an axis on the timeline first
-moco-add-key-no-axis = Add an axis first
+moco-add-key-hint = Keep the timeline position at this frame. For the first key, use the rig position if available.
 moco-remove-key-disabled = Select a key on the timeline first
 moco-play-hint = Play from the playhead using preview frames where available
 moco-previous-key-hint = Go to the previous key and select it
@@ -1750,7 +1749,6 @@ moco-remove-axis-title = Remove “{ $name }”?
 moco-no-camera = No camera connected. You can set keys now and connect a camera with digital focus control later.
 moco-focus-relative = This camera can move focus nearer or farther but doesn't report the lens position. It can't follow focus keys.
 moco-focus-unsupported = This camera lacks the digital focus control needed to follow focus keys.
-moco-select-axis = Select an axis on the timeline to see its keys.
 moco-add-axis-first = Use Add Axis to put a rig control on the timeline.
 moco-playhead-hint = Change this value to set a key on the current frame.
 moco-focus-field-hint = Drag or enter a focus position from 0% (nearest) to 100% (farthest)

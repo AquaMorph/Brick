@@ -53,19 +53,8 @@ impl MocoTab {
         ui.add_space(6.0);
         ui.separator();
         ui.add_space(4.0);
-        let Some(axis) = self
-            .axis
-            .and_then(|id| axes.iter().find(|a| a.id == id))
-            .cloned()
-        else {
-            ui.add(
-                egui::Label::new(dim(if axes.is_empty() {
-                    t!("moco-add-axis-first")
-                } else {
-                    t!("moco-select-axis")
-                }))
-                .wrap(),
-            );
+        let Some(axis) = self.target_axis(axes).cloned() else {
+            ui.add(egui::Label::new(dim(t!("moco-add-axis-first"))).wrap());
             return;
         };
         theme::scroll_panel(ui, |ui| {
@@ -74,7 +63,7 @@ impl MocoTab {
                 ui.add_space(6.0);
                 details_card(ui, |ui| self.axis_settings(ui, &axis, rig, changes));
             }
-            let taking = self.preview.as_ref().is_some_and(Preview::taking);
+            let taking = self.previewing();
             if let Some(value) = motor_card(ui, &axis, rig, busy, taking) {
                 let frame = self.playhead_frame();
                 changes.push(Change::Put {
@@ -331,7 +320,7 @@ impl MocoTab {
             });
             return;
         }
-        let taking = self.preview.as_ref().is_some_and(Preview::taking);
+        let taking = self.previewing();
         ui.scope(|ui| points.grid(ui, !busy && !taking, rig));
     }
 
@@ -548,20 +537,11 @@ impl MocoTab {
             }
         });
         ui.add_space(4.0);
-        let value = axis.clamp(
-            moco.value(axis.id, frame)
-                .or_else(|| movers.rig.current(axis, movers.cameras))
-                .unwrap_or_else(|| axis.middle()),
-        );
-        let mut edited = value;
+        let mut key = self.position_key(axis, moco, movers);
+        let value = key.value;
         let hint = keyed.is_none().then(|| t!("moco-playhead-hint"));
-        value_card(ui, axis, &mut edited, movers, hint);
-        if edited != value {
-            let key = MocoKey {
-                frame,
-                value: edited,
-                fade: keyed.map_or(Fade::default(), |key| key.fade),
-            };
+        value_card(ui, axis, &mut key.value, movers, hint);
+        if key.value != value {
             self.hold(moco, axis.id, frame, key);
         }
     }

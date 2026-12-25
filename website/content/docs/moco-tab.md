@@ -18,9 +18,10 @@ Select the axis and click the pencil to rename it or change **settle time**. All
 
 ## Keys
 
-- Select the axis and press {{< kbd "K" >}} or click **Add Key** to record the position at the playhead. Double-click the lane to add a key elsewhere.
-- Drag a key horizontally to change its frame or vertically to change focus. Hold {{< kbd "Shift" >}} to constrain the drag to one direction.
-- Select a key to edit its frame and position in the details panel. With no key selected, adjusting focus creates a key at the playhead.
+- Select the axis and press {{< kbd "K" >}} or click **Add Key** to keep its timeline position at the playhead. For the first key, Brick uses the rig’s position if available. Double-click the lane to add a key elsewhere.
+- Step forward with the right arrow even past the last key. The details panel follows the playhead.
+- Drag a key horizontally to change its frame or vertically to change its position. Hold {{< kbd "Shift" >}} to constrain the drag to one direction.
+- Select a key to edit its frame and position in the details panel. With no key selected, changing the position creates a key at the playhead.
 - Compare the pointer above the slider (current rig position) with the target value.
 
 ### Shaping a move

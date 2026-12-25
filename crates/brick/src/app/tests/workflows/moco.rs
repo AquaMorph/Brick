@@ -602,3 +602,32 @@ fn the_controllers_dialog_takes_the_keyboard() {
     assert!(!t.app.moco.dialog_open());
     t.ok();
 }
+
+/// MC4: keys can be tapped in as the timeline plays.
+#[test]
+fn a_key_added_while_playing_leaves_it_playing() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let mut moco = t.project().shot(shot).unwrap().moco().clone();
+    moco.set_key(
+        axis,
+        project::MocoKey {
+            frame: 5000,
+            value: 0.0,
+            fade: project::Fade::Linear,
+        },
+    );
+    t.edit().set_moco(shot, moco).unwrap();
+    t.tab(Tab::Moco);
+    for _ in 0..3 {
+        t.press(Key::ArrowRight);
+    }
+    t.press(Key::Space);
+    assert!(t.app.moco.playing());
+    t.press(Key::K);
+    assert!(t.app.moco.playing());
+    let moco = t.project().shot(shot).unwrap().moco();
+    assert_eq!(moco.keys(axis).len(), 4);
+    t.ok();
+}
