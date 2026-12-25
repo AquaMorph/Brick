@@ -296,10 +296,7 @@ fn refining_holds_a_point_to_the_frame_it_was_placed_on() {
     let near = [truth[0] + 2.4 / 640.0, truth[1] - 1.7 / 360.0];
     let refined = refine(&key, point, &to, near).unwrap();
     assert!(refined.sure(), "{refined:?}");
-    assert!(
-        pixels_apart(&to, refined.point, truth) < 0.15,
-        "{refined:?}"
-    );
+    assert!(to.pixels_apart(refined.point, truth) < 0.15, "{refined:?}");
 }
 
 #[test]

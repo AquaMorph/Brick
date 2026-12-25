@@ -155,16 +155,7 @@ impl AnimationTab {
             } else {
                 speaker.name.clone()
             };
-            let mut job =
-                LayoutJob::simple_singleline(title.clone(), font.clone(), theme::text_dim());
-            job.wrap = TextWrapping::truncate_at_width(cell.width() - CELL_PADDING);
-            let galley = painter.layout_job(job);
-            let top = cell.center().y - galley.size().y / 2.0;
-            painter.galley(
-                egui::pos2(cell.left() + CELL_PADDING, top),
-                galley,
-                theme::text_dim(),
-            );
+            cell_text(&painter, cell, &title, 0.0, theme::text_dim());
             let id = ui.scope_id().with(("xsheet_mouth_title", speaker.id));
             let response = ui.interact(cell, id, Sense::hover());
             response
@@ -225,20 +216,9 @@ impl AnimationTab {
                     removed = Some(column);
                 }
             }
-            let mut job = LayoutJob::simple_singleline(
-                shown_title(column, sheet, &self.xsheet_titles),
-                font.clone(),
-                theme::text_dim(),
-            );
-            let room = if cross_shown { 18.0 } else { 0.0 };
-            job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * CELL_PADDING - room);
-            let galley = painter.layout_job(job);
-            let top = rect.center().y - galley.size().y / 2.0;
-            painter.galley(
-                egui::pos2(rect.left() + CELL_PADDING, top),
-                galley,
-                theme::text_dim(),
-            );
+            let title = shown_title(column, sheet, &self.xsheet_titles);
+            let room = CELL_PADDING + if cross_shown { 18.0 } else { 0.0 };
+            cell_text(&painter, rect, &title, room, theme::text_dim());
             if response.hovered() {
                 painter.rect_stroke(
                     rect.shrink(0.5),

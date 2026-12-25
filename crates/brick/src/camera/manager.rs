@@ -234,20 +234,23 @@ impl Cameras {
     pub fn set_depth_of_field_preview(&mut self, on: bool) {
         if self.depth_of_field != on {
             self.depth_of_field = on;
-            if self.previews_depth_of_field
-                && let Some(worker) = self.connected_worker()
-            {
-                worker.send(Command::DepthOfField(on));
+            if self.previews_depth_of_field {
+                self.send(Command::DepthOfField(on));
             }
         }
     }
 
     /// Moves the lens's focus. A failure arrives as a [`CameraEvent`].
     pub fn drive_focus(&mut self, drive: FocusDrive) {
-        if self.drives_focus
-            && let Some(worker) = self.connected_worker()
-        {
-            worker.send(Command::Focus(drive));
+        if self.drives_focus {
+            self.send(Command::Focus(drive));
+        }
+    }
+
+    /// Sends `command` to the connected camera, if there is one.
+    fn send(&self, command: Command) {
+        if let Some(worker) = self.connected_worker() {
+            worker.send(command);
         }
     }
 
@@ -326,9 +329,7 @@ impl Cameras {
     pub fn set_anti_flicker(&mut self, mode: brick_camera::AntiFlicker) {
         if self.anti_flicker != mode {
             self.anti_flicker = mode;
-            if let Some(worker) = self.connected_worker() {
-                worker.send(Command::AntiFlicker(mode));
-            }
+            self.send(Command::AntiFlicker(mode));
         }
     }
 
@@ -337,9 +338,7 @@ impl Cameras {
     pub fn set_camera_screen(&mut self, on: bool) {
         if self.camera_screen != on {
             self.camera_screen = on;
-            if let Some(worker) = self.connected_worker() {
-                worker.send(Command::CameraScreen(on));
-            }
+            self.send(Command::CameraScreen(on));
         }
     }
 
@@ -348,9 +347,7 @@ impl Cameras {
     pub fn set_turn_off_stabilizer(&mut self, off: bool) {
         if self.turn_off_stabilizer != off {
             self.turn_off_stabilizer = off;
-            if let Some(worker) = self.connected_worker() {
-                worker.send(Command::TurnOffStabilizer(off));
-            }
+            self.send(Command::TurnOffStabilizer(off));
         }
     }
 
@@ -364,9 +361,7 @@ impl Cameras {
     pub fn set_orientation(&mut self, orientation: Orientation) {
         if self.orientation != orientation {
             self.orientation = orientation;
-            if let Some(worker) = self.connected_worker() {
-                worker.send(Command::Orientation(orientation));
-            }
+            self.send(Command::Orientation(orientation));
         }
     }
 

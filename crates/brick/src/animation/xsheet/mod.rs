@@ -585,5 +585,18 @@ impl AnimationTab {
     }
 }
 
+/// Draws `text` on one line in `cell`, cut off with an ellipsis where it
+/// would come within `room` of the right edge. Returns whether it was.
+fn cell_text(painter: &egui::Painter, cell: Rect, text: &str, room: f32, color: Color32) -> bool {
+    let font = FontId::proportional(CELL_FONT);
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(cell.width() - CELL_PADDING - room);
+    let galley = painter.layout_job(job);
+    let elided = galley.elided;
+    let top = cell.center().y - galley.size().y / 2.0;
+    painter.galley(egui::pos2(cell.left() + CELL_PADDING, top), galley, color);
+    elided
+}
+
 #[cfg(test)]
 mod tests;

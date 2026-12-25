@@ -252,12 +252,6 @@ impl NotesPanel {
             _ => current.to_owned(),
         };
         let id = owner.field_id();
-        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
-            let body = egui::TextStyle::Body.resolve(ui.style());
-            let mut job = markdown::layout_job(text.as_str(), &body);
-            job.wrap.max_width = wrap_width;
-            ui.fonts_mut(|f| f.layout_job(job))
-        };
         let response = egui::ScrollArea::vertical()
             .id_salt(("notes_field_scroll", id))
             .min_scrolled_height(height)
@@ -268,7 +262,7 @@ impl NotesPanel {
                     .id(id)
                     .frame(egui::Frame::NONE)
                     .margin(0)
-                    .layouter(&mut layouter)
+                    .layouter(&mut markdown::layout)
                     .desired_width(f32::INFINITY)
                     .min_size(Vec2::new(0.0, height))
                     .show(ui);

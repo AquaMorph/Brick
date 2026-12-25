@@ -372,12 +372,6 @@ impl DirectTab {
         let height = (ui.available_height() - frame.total_margin().sum().y - below)
             .floor()
             .max(min_height);
-        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
-            let body = egui::TextStyle::Body.resolve(ui.style());
-            let mut job = markdown::layout_job(text.as_str(), &body);
-            job.wrap.max_width = wrap_width;
-            ui.fonts_mut(|f| f.layout_job(job))
-        };
         let response = frame
             .show(ui, |ui| {
                 theme::scroll_bars(ui);
@@ -393,7 +387,7 @@ impl DirectTab {
                         let output = egui::TextEdit::multiline(&mut self.notes)
                             .id(id)
                             .frame(egui::Frame::NONE)
-                            .layouter(&mut layouter)
+                            .layouter(&mut markdown::layout)
                             .desired_width(f32::INFINITY)
                             .min_size(Vec2::new(0.0, height))
                             .show(ui);
