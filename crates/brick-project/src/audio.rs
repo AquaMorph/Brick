@@ -158,9 +158,9 @@ impl Project {
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let dir = self.root.join(self.shot_relative(id)).join(AUDIO_DIR);
         let file = audio::unique_name(&kept_name(name)?, |n| {
-            dir.join(n).exists() || shot.audio.clip(n).is_some()
+            dir.join(n).exists() || shot.conf.audio.clip(n).is_some()
         });
-        let mut audio = shot.audio.clone();
+        let mut audio = shot.conf.audio.clone();
         audio.clips.push(Clip {
             file: file.clone(),
             frame,
@@ -289,12 +289,12 @@ impl Project {
 
     pub(super) fn shot_audio(&self, id: ShotId) -> Result<ShotAudio> {
         self.shot(id)
-            .map(|shot| shot.audio.clone())
+            .map(|shot| shot.conf.audio.clone())
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))
     }
 
     pub(super) fn set_audio(&mut self, id: ShotId, audio: ShotAudio) -> Result<()> {
-        if self.shot(id).is_some_and(|shot| shot.audio == audio) {
+        if self.shot(id).is_some_and(|shot| shot.conf.audio == audio) {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.audio = audio)

@@ -183,7 +183,7 @@ impl Project {
         // it before the take is back, so a new take is never made over it, and
         // one that cannot be reserved is still in the trash.
         let reserved = number + 1;
-        if self.scenes[id.scene].shots[id.shot].next_take < reserved {
+        if self.scenes[id.scene].shots[id.shot].conf.next_take < reserved {
             self.update_shot(id, |shot| shot.next_take = reserved)?;
         }
         let target = self.take_path(id.take(number));
@@ -212,7 +212,7 @@ impl Project {
             Found::Shot(scene_dir, name) => match self.scene_by_dir(&scene_dir) {
                 Some(scene) => (
                     RemovedKind::Shot {
-                        scene: self.scenes[scene].name.clone(),
+                        scene: self.scenes[scene].conf.name.clone(),
                         name,
                     },
                     None,
@@ -234,8 +234,8 @@ impl Project {
                             .map(|_| t!("project-restore-take-exists", number = number));
                         (
                             RemovedKind::Take {
-                                scene: self.scenes[id.scene].name.clone(),
-                                shot: shot.name.clone(),
+                                scene: self.scenes[id.scene].conf.name.clone(),
+                                shot: shot.conf.name.clone(),
                                 number,
                             },
                             blocked,

@@ -30,15 +30,17 @@ impl Project {
         let index = self.scenes.len();
         let scene = Scene {
             dir: disk::level_dir_name(index + 1, &name),
-            name,
-            notes: notes.to_owned(),
-            done: false,
-            script,
+            conf: SceneConf {
+                name,
+                notes: notes.to_owned(),
+                done: false,
+                script,
+            },
             shots: Vec::new(),
         };
         let path = self.root.join(&scene.dir);
         disk::create_dir(&path)?;
-        disk::save_config(&path.join(SCENE_CONF), &scene.conf())?;
+        disk::save_config(&path.join(SCENE_CONF), &scene.conf)?;
         self.scenes.push(scene);
         self.sequence_version = next_sequence_version();
         Ok(index)
@@ -50,8 +52,8 @@ impl Project {
         self.sequence_version = next_sequence_version();
         let root = self.root.clone();
         let entry = self.scene_mut(scene)?;
-        let mut conf = entry.conf();
-        conf.name = name.clone();
+        let mut conf = entry.conf.clone();
+        name.clone_into(&mut conf.name);
         disk::rename_level(
             &root,
             &mut entry.dir,
@@ -59,57 +61,41 @@ impl Project {
             SCENE_CONF,
             &conf,
         )?;
-        entry.name = name;
+        entry.conf = conf;
         Ok(())
     }
 
     pub fn set_scene_notes(&mut self, scene: usize, notes: &str) -> Result<()> {
-        let path = self.scene_path(scene);
-        let entry = self.scene_mut(scene)?;
-        let mut conf = entry.conf();
-        notes.clone_into(&mut conf.notes);
-        disk::save_config(&path.join(SCENE_CONF), &conf)?;
-        entry.notes = conf.notes;
-        Ok(())
+        self.update_scene(scene, |conf| notes.clone_into(&mut conf.notes))
     }
 
     /// Records the script scene a scene was imported from (DT10).
     pub fn set_scene_script(&mut self, scene: usize, script: Option<ScriptLink>) -> Result<()> {
-        let path = self.scene_path(scene);
         let entry = self.scene_mut(scene)?;
-        if entry.script == script {
+        if entry.conf.script == script {
             return Ok(());
         }
-        let mut conf = entry.conf();
-        conf.script = script;
-        disk::save_config(&path.join(SCENE_CONF), &conf)?;
-        entry.script = conf.script;
-        Ok(())
+        self.update_scene(scene, |conf| conf.script = script)
     }
 
     /// Marks a scene as done or not done (DT14). Only a scene whose shots
     /// all have a chosen take can be done.
     pub fn set_scene_done(&mut self, scene: usize, done: bool) -> Result<()> {
-        let path = self.scene_path(scene);
         let entry = self.scene_mut(scene)?;
-        if entry.done == done {
+        if entry.conf.done == done {
             return Ok(());
         }
         if done && !entry.complete() {
             return Err(Error::Invalid(t!("project-scene-not-complete")));
         }
-        let mut conf = entry.conf();
-        conf.done = done;
-        disk::save_config(&path.join(SCENE_CONF), &conf)?;
-        entry.done = done;
-        Ok(())
+        self.update_scene(scene, |conf| conf.done = done)
     }
 
     /// Marks a done scene as not done once a shot of it has no chosen take
     /// (DT14).
     pub(super) fn undo_incomplete(&mut self, scene: usize) -> Result<()> {
         match self.scenes.get(scene) {
-            Some(s) if s.done && !s.complete() => self.set_scene_done(scene, false),
+            Some(s) if s.conf.done && !s.complete() => self.set_scene_done(scene, false),
             _ => Ok(()),
         }
     }
@@ -193,15 +179,7 @@ impl Project {
             media_versions: Default::default(),
             key: ShotKey::new(),
             dir: disk::level_dir_name(index + 1, &name),
-            name,
-            notes: String::new(),
-            chosen_take: None,
-            next_take: 1,
-            next_test: 1,
-            camera: CameraSettings::default(),
-            orientation: None,
-            xsheet: XSheet::default(),
-            audio: ShotAudio::default(),
+            conf: ShotConf::new(name),
             drawings: Drawings::default(),
             lighting: ShotLighting::default(),
             moco: ShotMoco::default(),
@@ -210,7 +188,7 @@ impl Project {
         };
         let path = scene_path.join(&shot.dir);
         disk::create_dir(&path)?;
-        disk::save_config(&path.join(SHOT_CONF), &shot.conf())?;
+        disk::save_config(&path.join(SHOT_CONF), &shot.conf)?;
         entry.shots.push(shot);
         self.sequence_version = next_sequence_version();
         self.undo_incomplete(scene)?;
@@ -227,8 +205,8 @@ impl Project {
             .shots
             .get_mut(id.shot)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
-        let mut conf = entry.conf();
-        conf.name = name.clone();
+        let mut conf = entry.conf.clone();
+        name.clone_into(&mut conf.name);
         disk::rename_level(
             &parent,
             &mut entry.dir,
@@ -236,7 +214,7 @@ impl Project {
             SHOT_CONF,
             &conf,
         )?;
-        entry.name = name;
+        entry.conf = conf;
         Ok(())
     }
 
@@ -265,7 +243,10 @@ impl Project {
 
     /// Saves the camera settings for a shot (CT7).
     pub fn set_shot_camera(&mut self, id: ShotId, settings: &CameraSettings) -> Result<()> {
-        if self.shot(id).is_some_and(|shot| shot.camera == *settings) {
+        if self
+            .shot(id)
+            .is_some_and(|shot| shot.conf.camera == *settings)
+        {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.camera = settings.clone())
@@ -275,7 +256,7 @@ impl Project {
     pub fn set_shot_orientation(&mut self, id: ShotId, orientation: Orientation) -> Result<()> {
         if self
             .shot(id)
-            .is_some_and(|shot| shot.orientation == Some(orientation))
+            .is_some_and(|shot| shot.conf.orientation == Some(orientation))
         {
             return Ok(());
         }
@@ -320,6 +301,7 @@ impl Project {
         let name = self
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?
+            .conf
             .name
             .clone();
         let target_len = self

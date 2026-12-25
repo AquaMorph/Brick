@@ -381,11 +381,11 @@ pub fn value_at(keys: &[MocoKey], frame: u32) -> Option<f32> {
 impl Project {
     /// The axes of the rig, in the order they were added (MC2).
     pub fn axes(&self) -> &[Axis] {
-        &self.axes
+        &self.conf.axes
     }
 
     pub fn axis(&self, id: u32) -> Option<&Axis> {
-        self.axes.iter().find(|axis| axis.id == id)
+        self.conf.axes.iter().find(|axis| axis.id == id)
     }
 
     /// Adds an axis to the rig, giving it the next id (MC2). Returns its
@@ -393,26 +393,23 @@ impl Project {
     pub fn add_axis(&mut self, axis: Axis) -> super::Result<u32> {
         let mut axis = axis.tidied();
         axis.name = clean_name(&axis.name)?;
-        if axis.kind.single() && self.axes.iter().any(|a| a.kind == axis.kind) {
+        if axis.kind.single() && self.conf.axes.iter().any(|a| a.kind == axis.kind) {
             return Err(Error::Invalid(t!("project-axis-exists")));
         }
         if self.motor_taken(&axis) {
             return Err(Error::Invalid(t!("project-motor-exists")));
         }
-        let id = self.next_axis;
+        let id = self.conf.next_axis;
         // A project edited by hand may have given out the last id.
         let next = id
             .checked_add(1)
-            .filter(|_| self.axes.iter().all(|a| a.id != id))
+            .filter(|_| self.conf.axes.iter().all(|a| a.id != id))
             .ok_or_else(|| Error::Invalid(t!("project-no-axis-ids")))?;
         axis.id = id;
-        self.axes.push(axis);
-        self.next_axis = next;
-        if let Err(e) = self.save_project_conf() {
-            self.axes.pop();
-            self.next_axis = id;
-            return Err(e);
-        }
+        self.change_conf(|conf| {
+            conf.axes.push(axis);
+            conf.next_axis = next;
+        })?;
         Ok(id)
     }
 
@@ -420,23 +417,18 @@ impl Project {
     pub fn set_axis(&mut self, axis: Axis) -> super::Result<()> {
         let mut axis = axis.tidied();
         axis.name = clean_name(&axis.name)?;
-        let Some(index) = self.axes.iter().position(|a| a.id == axis.id) else {
+        let Some(index) = self.conf.axes.iter().position(|a| a.id == axis.id) else {
             return Err(Error::Invalid(t!("project-no-axis")));
         };
-        axis.kind = self.axes[index].kind;
+        axis.kind = self.conf.axes[index].kind;
         let axis = axis.tidied();
         if self.motor_taken(&axis) {
             return Err(Error::Invalid(t!("project-motor-exists")));
         }
-        if self.axes[index] == axis {
+        if self.conf.axes[index] == axis {
             return Ok(());
         }
-        let previous = std::mem::replace(&mut self.axes[index], axis);
-        if let Err(e) = self.save_project_conf() {
-            self.axes[index] = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.axes[index] = axis)
     }
 
     /// Says the controller named `from` is now named `to`, so its motors'
@@ -445,38 +437,34 @@ impl Project {
         if from == to || from.is_empty() {
             return Ok(());
         }
-        let previous = self.axes.clone();
-        for axis in &mut self.axes {
+        let mut axes = self.conf.axes.clone();
+        for axis in &mut axes {
             if let Some(motor) = &mut axis.motor
                 && motor.controller == from
             {
                 to.clone_into(&mut motor.controller);
             }
         }
-        if self.axes == previous {
+        if self.conf.axes == axes {
             return Ok(());
         }
         // Two motors cannot become one.
         let mut seen: Vec<&Motor> = Vec::new();
-        for motor in self.axes.iter().filter_map(|a| a.motor.as_ref()) {
+        for motor in axes.iter().filter_map(|a| a.motor.as_ref()) {
             if seen.iter().any(|m| m.same(motor)) {
-                self.axes = previous;
                 return Err(Error::Invalid(t!("project-motor-exists")));
             }
             seen.push(motor);
         }
-        if let Err(e) = self.save_project_conf() {
-            self.axes = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.axes = axes)
     }
 
     /// Whether another axis is `axis`'s motor already: each of the
     /// controller's is one axis (MC10).
     fn motor_taken(&self, axis: &Axis) -> bool {
         axis.motor.as_ref().is_some_and(|motor| {
-            self.axes
+            self.conf
+                .axes
                 .iter()
                 .any(|a| a.id != axis.id && a.motor.as_ref().is_some_and(|m| m.same(motor)))
         })
@@ -484,7 +472,7 @@ impl Project {
 
     /// Takes an axis off the rig, with its keys in every shot (MC2).
     pub fn remove_axis(&mut self, id: u32) -> super::Result<()> {
-        let Some(index) = self.axes.iter().position(|a| a.id == id) else {
+        let Some(index) = self.conf.axes.iter().position(|a| a.id == id) else {
             return Ok(());
         };
         // The keys go first, so an axis is never left with keys it lost
@@ -508,12 +496,9 @@ impl Project {
             moco.retain_axes(|axis| axis != id);
             self.set_moco(shot, moco)?;
         }
-        let axis = self.axes.remove(index);
-        if let Err(e) = self.save_project_conf() {
-            self.axes.insert(index, axis);
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| {
+            conf.axes.remove(index);
+        })
     }
 
     /// Saves a shot's MOCO keys in its `moco.conf`, which is removed when
@@ -526,7 +511,7 @@ impl Project {
         moco.tidy();
         moco.retain_axes(|axis| self.axis(axis).is_some());
         for track in &mut moco.tracks {
-            if let Some(axis) = self.axes.iter().find(|a| a.id == track.axis) {
+            if let Some(axis) = self.conf.axes.iter().find(|a| a.id == track.axis) {
                 for key in &mut track.keys {
                     key.value = axis.clamp(key.value);
                 }

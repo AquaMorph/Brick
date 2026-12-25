@@ -2543,7 +2543,7 @@ fn a_project_that_gave_out_the_last_light_id_opens_and_adds_no_more() {
     // Found by fuzzing (B12): opening it overflowed the next id.
     let (_dir, mut project) = new_project();
     project.add_light(dmx_light("Key")).unwrap();
-    project.lights[0].id = u32::MAX;
+    project.conf.lights[0].id = u32::MAX;
     project.save_project_conf().unwrap();
     let root = project.root().to_owned();
     drop(project);

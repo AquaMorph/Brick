@@ -119,14 +119,14 @@ pub(super) fn tidy_devices(mut devices: Vec<DmxDevice>) -> Vec<DmxDevice> {
 impl Project {
     /// The DMX devices, in the order they were added (LT18).
     pub fn dmx_devices(&self) -> &[DmxDevice] {
-        &self.dmx_devices
+        &self.conf.dmx_devices
     }
 
     /// Replaces the DMX devices with `devices`, giving those with id 0 the
     /// next ids (LT18). A fixture on one that is gone stays without a device
     /// until it is given another.
     pub fn set_dmx_devices(&mut self, mut devices: Vec<DmxDevice>) -> super::Result<()> {
-        let mut next = self.next_dmx_device;
+        let mut next = self.conf.next_dmx_device;
         for device in &mut devices {
             device.name = clean_name(&device.name)?;
             if device.id == 0 {
@@ -136,17 +136,13 @@ impl Project {
                     .ok_or_else(|| Error::Invalid(t!("project-no-device-ids")))?;
             }
         }
-        if devices == self.dmx_devices {
+        if devices == self.conf.dmx_devices {
             return Ok(());
         }
-        let previous = std::mem::replace(&mut self.dmx_devices, devices);
-        let previous_next = std::mem::replace(&mut self.next_dmx_device, next);
-        if let Err(e) = self.save_project_conf() {
-            self.dmx_devices = previous;
-            self.next_dmx_device = previous_next;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| {
+            conf.dmx_devices = devices;
+            conf.next_dmx_device = next;
+        })
     }
 }
 
