@@ -169,8 +169,11 @@ pub enum Command {
     /// Undo or redo a change to the shot's MOCO keys (MC7).
     MocoUndo,
     MocoRedo,
-    /// Add a focus key at the playhead (MC4).
+    /// Add a key at the playhead (MC4).
     MocoAddKey,
+    /// Adjust the timeline position by one whole step (MC4).
+    MocoIncrease,
+    MocoDecrease,
     /// Remove the selected key, or deselect it (MC4).
     MocoRemove,
     MocoDeselect,
@@ -234,7 +237,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 108] = [
+    pub const ALL: [Command; 110] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -298,6 +301,8 @@ impl Command {
         Command::MocoUndo,
         Command::MocoRedo,
         Command::MocoAddKey,
+        Command::MocoIncrease,
+        Command::MocoDecrease,
         Command::MocoRemove,
         Command::MocoDeselect,
         Command::MocoPreviousKey,
@@ -395,6 +400,8 @@ impl Command {
             | Command::MocoUndo
             | Command::MocoRedo
             | Command::MocoAddKey
+            | Command::MocoIncrease
+            | Command::MocoDecrease
             | Command::MocoRemove
             | Command::MocoDeselect
             | Command::MocoPreviousKey
@@ -460,6 +467,8 @@ impl Command {
             Command::MocoLast => t!("shortcut-lighting-last"),
             Command::MocoUndo => t!("undo"),
             Command::MocoRedo => t!("redo"),
+            Command::MocoIncrease => t!("shortcut-moco-increase"),
+            Command::MocoDecrease => t!("shortcut-moco-decrease"),
             Command::MocoAddKey => t!("shortcut-moco-add-key"),
             Command::MocoRemove => t!("remove-key-hint"),
             Command::MocoDeselect => t!("shortcut-moco-deselect"),
@@ -571,6 +580,8 @@ impl Command {
             Command::MocoLast => "moco-end",
             Command::MocoUndo => "moco-undo",
             Command::MocoRedo => "moco-redo",
+            Command::MocoIncrease => "moco-increase",
+            Command::MocoDecrease => "moco-decrease",
             Command::MocoAddKey => "moco-add-key",
             Command::MocoRemove => "moco-remove-key",
             Command::MocoDeselect => "moco-deselect",
@@ -642,6 +653,8 @@ impl Command {
                 | Command::MocoNext
                 | Command::MocoPreviousKey
                 | Command::MocoNextKey
+                | Command::MocoIncrease
+                | Command::MocoDecrease
                 | Command::ExportPrevious
                 | Command::ExportNext
         )
@@ -738,8 +751,8 @@ impl Command {
             Command::AudioDeselect | Command::LightingDeselect | Command::MocoDeselect => {
                 vec![key(Key::Escape)]
             }
-            Command::AudioPreviousCharacter => vec![key(Key::ArrowUp)],
-            Command::AudioNextCharacter => vec![key(Key::ArrowDown)],
+            Command::AudioPreviousCharacter | Command::MocoIncrease => vec![key(Key::ArrowUp)],
+            Command::AudioNextCharacter | Command::MocoDecrease => vec![key(Key::ArrowDown)],
             // In the order of the chart, as a keyboard's digits run.
             Command::AudioMouth(mouth) => vec![key(match mouth {
                 Mouth::Ai => Key::Num1,

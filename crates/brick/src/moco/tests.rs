@@ -861,6 +861,13 @@ fn a_motor_without_its_controller_says_what_to_do() {
     }
     assert!(shows(&d, &t!("moco-motor-position")));
 
+    // An offline motor can still be keyed precisely without a controller.
+    let shot = d.project.active().unwrap().shot_id();
+    d.press("+");
+    let key = d.project.shot(shot).unwrap().moco().key(axis, 1).unwrap();
+    assert_eq!(key.value, 1.0);
+    assert_eq!(d.rig.frame(), None);
+
     let settle = t!("moco-axis-settle");
     assert!(!shows(&d, &settle));
     d.press(&t!("moco-axis-settings"));

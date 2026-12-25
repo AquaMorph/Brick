@@ -88,6 +88,7 @@ For a [capture series](../animation-tab/#capture-a-series), enter a frame count 
 |---|---|
 | Play or stop | {{< kbd "Space" >}} |
 | Add a key to the selected axis | {{< kbd "K" >}} |
+| Increase or decrease the position by one step | {{< kbd "Up" >}} {{< kbd "Down" >}} |
 | Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
 | Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
 | First frame or end of the shot | {{< kbd "Home" >}} {{< kbd "End" >}} |
