@@ -74,9 +74,6 @@ extern Settings current;
 // The board profile's settings.
 void defaults(Settings& settings);
 
-// One axis's settings with no driver.
-void clearAxis(Axis& axis);
-
 // Reads the saved settings. False when none were saved, or by a firmware
 // laid out differently, or they are damaged; `settings` then holds the
 // defaults.
