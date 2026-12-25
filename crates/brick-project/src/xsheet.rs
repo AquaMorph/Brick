@@ -811,7 +811,10 @@ impl Project {
         column: impl Into<ColumnId>,
         text: &str,
     ) -> Result<()> {
-        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        let mut xsheet = self
+            .shot(id)
+            .map(|s| s.conf.xsheet.clone())
+            .unwrap_or_default();
         xsheet.set_cell(index, column, text);
         self.set_xsheet(id, xsheet)
     }
@@ -825,7 +828,10 @@ impl Project {
         column: impl Into<ColumnId>,
         title: &str,
     ) -> Result<()> {
-        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        let mut xsheet = self
+            .shot(id)
+            .map(|s| s.conf.xsheet.clone())
+            .unwrap_or_default();
         xsheet.set_title(column, title);
         self.set_xsheet(id, xsheet)
     }
@@ -833,7 +839,10 @@ impl Project {
     /// Sets the planned length of a shot's X-sheet, in frames (AT23).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_xsheet_length(&mut self, id: ShotId, length: u32) -> Result<()> {
-        let mut xsheet = self.shot(id).map(|s| s.xsheet.clone()).unwrap_or_default();
+        let mut xsheet = self
+            .shot(id)
+            .map(|s| s.conf.xsheet.clone())
+            .unwrap_or_default();
         xsheet.set_length(length);
         self.set_xsheet(id, xsheet)
     }
@@ -841,7 +850,7 @@ impl Project {
     /// Gives a shot `xsheet` in place of the one it has, as a change to it
     /// is made or undone (AT40-AT44).
     pub fn set_xsheet(&mut self, id: ShotId, xsheet: XSheet) -> Result<()> {
-        if self.shot(id).is_some_and(|shot| shot.xsheet == xsheet) {
+        if self.shot(id).is_some_and(|shot| shot.conf.xsheet == xsheet) {
             return Ok(());
         }
         self.update_shot(id, |shot| shot.xsheet = xsheet)

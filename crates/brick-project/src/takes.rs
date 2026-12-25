@@ -26,7 +26,7 @@ impl Project {
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
         let key = shot.key;
-        let number = shot.next_test;
+        let number = shot.conf.next_test;
         let next = number_after(number)?;
         let conf = toml::to_string(&TestConf {
             camera: camera.clone(),
@@ -37,7 +37,7 @@ impl Project {
         })?;
         // The number is reserved in memory, and on disk by the files written
         // with it, so it is never handed out twice (P5).
-        self.scenes[id.scene].shots[id.shot].next_test = next;
+        self.scenes[id.scene].shots[id.shot].conf.next_test = next;
         let dir = self.root.join(self.shot_relative(id)).join(TESTS_DIR);
         let full = dir.join(TEST_FULL_RES_DIR);
         let steps = vec![
@@ -73,7 +73,7 @@ impl Project {
         let test = shot
             .test(number)
             .ok_or_else(|| Error::Invalid(t!("project-no-test-shot")))?;
-        let mut camera = shot.camera.clone();
+        let mut camera = shot.conf.camera.clone();
         for setting in Setting::ALL {
             if let Some(value) = test.camera.get(setting) {
                 camera.set(setting, Some(value.to_owned()));
@@ -88,7 +88,7 @@ impl Project {
         let shot = self
             .shot(id)
             .ok_or_else(|| Error::Invalid(t!("project-no-shot")))?;
-        let number = shot.next_take;
+        let number = shot.conf.next_take;
         let next = number_after(number)?;
         // Reserve the number before the directory exists so a crash can never
         // hand it out twice.

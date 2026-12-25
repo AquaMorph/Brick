@@ -791,31 +791,28 @@ pub fn to_srgb(c: f32) -> f32 {
 impl Project {
     /// The lights on the set, in the order they were added (LT2).
     pub fn lights(&self) -> &[Light] {
-        &self.lights
+        &self.conf.lights
     }
 
     pub fn light(&self, id: u32) -> Option<&Light> {
-        self.lights.iter().find(|light| light.id == id)
+        self.conf.lights.iter().find(|light| light.id == id)
     }
 
     /// Adds a light to the project, giving it the next id (LT2). Returns
     /// its id.
     pub fn add_light(&mut self, mut light: Light) -> super::Result<u32> {
         light.name = clean_name(&light.name)?;
-        let id = self.next_light;
+        let id = self.conf.next_light;
         // A project edited by hand may have given out the last id.
         let next = id
             .checked_add(1)
-            .filter(|_| self.lights.iter().all(|l| l.id != id))
+            .filter(|_| self.conf.lights.iter().all(|l| l.id != id))
             .ok_or_else(|| Error::Invalid(t!("project-no-light-ids")))?;
         light.id = id;
-        self.lights.push(light);
-        self.next_light = next;
-        if let Err(e) = self.save_project_conf() {
-            self.lights.pop();
-            self.next_light = id;
-            return Err(e);
-        }
+        self.change_conf(|conf| {
+            conf.lights.push(light);
+            conf.next_light = next;
+        })?;
         Ok(id)
     }
 
@@ -823,23 +820,18 @@ impl Project {
     /// keys (LT2).
     pub fn set_light(&mut self, mut light: Light) -> super::Result<()> {
         light.name = clean_name(&light.name)?;
-        let Some(index) = self.lights.iter().position(|l| l.id == light.id) else {
+        let Some(index) = self.conf.lights.iter().position(|l| l.id == light.id) else {
             return Err(Error::Invalid(t!("project-no-light")));
         };
-        if self.lights[index] == light {
+        if self.conf.lights[index] == light {
             return Ok(());
         }
-        let previous = std::mem::replace(&mut self.lights[index], light);
-        if let Err(e) = self.save_project_conf() {
-            self.lights[index] = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.lights[index] = light)
     }
 
     /// Takes a light off the set, with its keys in every shot (LT2).
     pub fn remove_light(&mut self, id: u32) -> super::Result<()> {
-        let Some(index) = self.lights.iter().position(|l| l.id == id) else {
+        let Some(index) = self.conf.lights.iter().position(|l| l.id == id) else {
             return Ok(());
         };
         // The keys go first, so a light is never left with keys it lost
@@ -863,12 +855,9 @@ impl Project {
             lighting.retain_lights(|light| light != id);
             self.set_lighting(shot, lighting)?;
         }
-        let light = self.lights.remove(index);
-        if let Err(e) = self.save_project_conf() {
-            self.lights.insert(index, light);
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| {
+            conf.lights.remove(index);
+        })
     }
 
     /// Saves a shot's lighting keys in its `lighting.conf`, which is removed

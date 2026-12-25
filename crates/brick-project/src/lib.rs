@@ -52,7 +52,7 @@ pub use drawings::{
 pub use lighting::{
     ADDRESSES, Abilities, Channel, Color, Entity, Fade, Fixture, KELVINS, Key, Light, Look,
     MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look, hsv_to_rgb,
-    rgb_to_hsv,
+    kelvin_rgb, rgb_to_hsv,
 };
 pub use moco::{Axis, AxisKind, MOTORS, MocoKey, Motor, SETTLE_TIMES, STEPS, ShotMoco};
 pub use mouths::{Character, LAST_MOUTH_FRAME, Mouth, MouthMark, next_character_id};
@@ -257,7 +257,7 @@ struct FormatConf {
     format: u32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ProjectConf {
     /// The version of the project's files (P20). Projects made before it was
     /// kept are version 1.
@@ -298,14 +298,14 @@ struct ProjectConf {
     axes: Vec<Axis>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ActiveConf {
     scene: usize,
     shot: usize,
     take: u32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SceneConf {
     name: String,
     #[serde(default)]
@@ -317,6 +317,17 @@ struct SceneConf {
     /// table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     script: Option<ScriptLink>,
+}
+
+impl SceneConf {
+    fn new(name: String) -> Self {
+        Self {
+            name,
+            notes: String::new(),
+            done: false,
+            script: None,
+        }
+    }
 }
 
 /// The scene of a film script that a project scene was imported from, so
@@ -332,7 +343,7 @@ pub struct ScriptLink {
     pub number: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ShotConf {
     name: String,
     #[serde(default)]
@@ -359,6 +370,22 @@ struct ShotConf {
     /// The shot's audio and reference video (AU1). Last, as a TOML table.
     #[serde(default, skip_serializing_if = "ShotAudio::is_empty")]
     audio: ShotAudio,
+}
+
+impl ShotConf {
+    fn new(name: String) -> Self {
+        Self {
+            name,
+            notes: String::new(),
+            chosen_take: None,
+            next_take: 1,
+            next_test: 1,
+            camera: CameraSettings::default(),
+            orientation: None,
+            xsheet: XSheet::default(),
+            audio: ShotAudio::default(),
+        }
+    }
 }
 
 fn first_number() -> u32 {
@@ -426,20 +453,17 @@ impl TakeConf {
 
 pub struct Scene {
     dir: String,
-    name: String,
-    notes: String,
-    done: bool,
-    script: Option<ScriptLink>,
+    conf: SceneConf,
     shots: Vec<Shot>,
 }
 
 impl Scene {
     pub fn name(&self) -> &str {
-        &self.name
+        &self.conf.name
     }
 
     pub fn notes(&self) -> &str {
-        &self.notes
+        &self.conf.notes
     }
 
     pub fn shots(&self) -> &[Shot] {
@@ -448,18 +472,18 @@ impl Scene {
 
     /// The script scene this scene was imported from (DT10).
     pub fn script(&self) -> Option<&ScriptLink> {
-        self.script.as_ref()
+        self.conf.script.as_ref()
     }
 
     /// Whether the scene is marked as done (DT14).
     pub fn done(&self) -> bool {
-        self.done
+        self.conf.done
     }
 
     /// Whether the scene can be marked as done: it has shots, and every one
     /// has a chosen take (DT14).
     pub fn complete(&self) -> bool {
-        !self.shots.is_empty() && self.shots.iter().all(|s| s.chosen_take.is_some())
+        !self.shots.is_empty() && self.shots.iter().all(|s| s.conf.chosen_take.is_some())
     }
 
     /// How many frames the chosen takes of the scene's shots hold, holds
@@ -467,18 +491,9 @@ impl Scene {
     pub fn chosen_frames(&self) -> usize {
         self.shots
             .iter()
-            .filter_map(|shot| shot.take(shot.chosen_take?))
+            .filter_map(|shot| shot.take(shot.conf.chosen_take?))
             .map(|take| take.frames.len())
             .sum()
-    }
-
-    fn conf(&self) -> SceneConf {
-        SceneConf {
-            name: self.name.clone(),
-            notes: self.notes.clone(),
-            done: self.done,
-            script: self.script.clone(),
-        }
     }
 }
 
@@ -488,15 +503,7 @@ pub struct Shot {
     // Versions distinguish the bytes throughout this session.
     media_versions: BTreeMap<String, u64>,
     dir: String,
-    name: String,
-    notes: String,
-    chosen_take: Option<u32>,
-    next_take: u32,
-    next_test: u32,
-    camera: CameraSettings,
-    orientation: Option<Orientation>,
-    xsheet: XSheet,
-    audio: ShotAudio,
+    conf: ShotConf,
     /// Reference drawings over the Animation tab's viewer (AT29), saved
     /// in `drawings.conf` rather than `shot.conf`.
     drawings: Drawings,
@@ -517,11 +524,11 @@ impl Shot {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        &self.conf.name
     }
 
     pub fn notes(&self) -> &str {
-        &self.notes
+        &self.conf.notes
     }
 
     pub fn takes(&self) -> &[Take] {
@@ -534,7 +541,7 @@ impl Shot {
 
     /// The take export uses by default (DT6).
     pub fn chosen_take(&self) -> Option<u32> {
-        self.chosen_take
+        self.conf.chosen_take
     }
 
     pub fn key(&self) -> ShotKey {
@@ -543,13 +550,13 @@ impl Shot {
 
     /// The camera settings saved for this shot (CT7).
     pub fn camera(&self) -> &CameraSettings {
-        &self.camera
+        &self.conf.camera
     }
 
     /// How the camera is mounted for this shot (C19), or `None` before it
     /// has been used with a camera.
     pub fn orientation(&self) -> Option<Orientation> {
-        self.orientation
+        self.conf.orientation
     }
 
     /// Test shots, oldest first (CT5).
@@ -559,7 +566,7 @@ impl Shot {
 
     /// The number the next test shot will be given (CT5).
     pub fn next_test(&self) -> u32 {
-        self.next_test
+        self.conf.next_test
     }
 
     pub fn test(&self, number: u32) -> Option<&TestShot> {
@@ -568,12 +575,12 @@ impl Shot {
 
     /// The shot's plan, frame by frame (AT23).
     pub fn xsheet(&self) -> &XSheet {
-        &self.xsheet
+        &self.conf.xsheet
     }
 
     /// The shot's audio files and reference video (AU1).
     pub fn audio(&self) -> &ShotAudio {
-        &self.audio
+        &self.conf.audio
     }
 
     /// The shot's reference drawings (AT29).
@@ -589,20 +596,6 @@ impl Shot {
     /// How the camera is moved and set on each of the shot's frames (MC1).
     pub fn moco(&self) -> &ShotMoco {
         &self.moco
-    }
-
-    fn conf(&self) -> ShotConf {
-        ShotConf {
-            name: self.name.clone(),
-            notes: self.notes.clone(),
-            chosen_take: self.chosen_take,
-            next_take: self.next_take,
-            next_test: self.next_test,
-            camera: self.camera.clone(),
-            orientation: self.orientation,
-            xsheet: self.xsheet.clone(),
-            audio: self.audio.clone(),
-        }
     }
 }
 
@@ -790,23 +783,9 @@ pub struct Project {
     /// releases the lock when the file is dropped or the process exits.
     _lock: File,
     root: PathBuf,
-    name: String,
-    frame_rate: FrameRate,
-    /// The file name of the imported film script in `script/` (DT12).
-    script: Option<String>,
-    guides: Guides,
-    /// The lights on the set (LT2).
-    lights: Vec<Light>,
-    /// The id the next light added gets (LT2).
-    next_light: u32,
-    /// The DMX devices fixtures are reached through (LT18).
-    dmx_devices: Vec<DmxDevice>,
-    /// The id the next DMX device added gets (LT18).
-    next_dmx_device: u32,
-    /// The axes of the MOCO rig (MC2).
-    axes: Vec<Axis>,
-    /// The id the next axis added gets (MC2).
-    next_axis: u32,
+    /// What `project.conf` holds, but for `active`, which is filled in as
+    /// it is saved.
+    conf: ProjectConf,
     scenes: Vec<Scene>,
     /// Changes with the hierarchy, chosen takes, image paths and frame order.
     sequence_version: u64,
@@ -835,16 +814,20 @@ impl Project {
             wake: None,
             _lock: lock(root)?,
             root: root.to_owned(),
-            name,
-            frame_rate,
-            script: None,
-            guides: Guides::default(),
-            lights: Vec::new(),
-            next_light: 1,
-            dmx_devices: Vec::new(),
-            next_dmx_device: 1,
-            axes: Vec::new(),
-            next_axis: 1,
+            conf: ProjectConf {
+                format: FORMAT,
+                name,
+                frame_rate,
+                script: None,
+                active: None,
+                guides: Guides::default(),
+                lights: Vec::new(),
+                next_light: 1,
+                dmx_devices: Vec::new(),
+                next_dmx_device: 1,
+                axes: Vec::new(),
+                next_axis: 1,
+            },
             scenes: Vec::new(),
             sequence_version: next_sequence_version(),
             active: None,
@@ -870,7 +853,7 @@ impl Project {
             return Err(Error::Invalid(t!("project-newer")));
         }
         let mut repairs = Vec::new();
-        let conf: ProjectConf = match disk::recover_config(&conf_path)? {
+        let mut conf: ProjectConf = match disk::recover_config(&conf_path)? {
             Recovered::Good(conf) => conf,
             Recovered::Restored(conf, note) => {
                 repairs.push(Error::Invalid(note));
@@ -883,6 +866,23 @@ impl Project {
         for dir in disk::level_dirs(root, SCENE_CONF, holds_shots)? {
             scenes.push(load_scene(&root.join(&dir), dir, &mut repairs)?);
         }
+        conf.format = FORMAT;
+        conf.guides.shade = conf.guides.shade.clamp(0.0, 1.0);
+        let next_id =
+            |ids: &mut dyn Iterator<Item = u32>| ids.max().map_or(1, |id| id.saturating_add(1));
+        conf.next_light = (conf.next_light).max(next_id(&mut conf.lights.iter().map(|l| l.id)));
+        conf.next_axis = (conf.next_axis).max(next_id(&mut conf.axes.iter().map(|a| a.id)));
+        // Past the devices fixtures are on too, some of which may be gone.
+        let used = conf.lights.iter().filter_map(|light| match &light.output {
+            Output::Dmx(fixture) => fixture.device,
+            Output::HomeAssistant(_) => None,
+        });
+        let devices = conf.dmx_devices.iter().map(|device| device.id);
+        conf.next_dmx_device = (conf.next_dmx_device).max(next_id(&mut devices.chain(used)));
+        conf.dmx_devices = dmx::tidy_devices(conf.dmx_devices);
+        conf.lights = tidy_lights(conf.lights);
+        conf.axes = moco::tidy_axes(conf.axes);
+        let active = conf.active.take();
         let mut project = Project {
             writer: Writer::default(),
             recovery_errors: repairs,
@@ -892,63 +892,28 @@ impl Project {
             wake: None,
             _lock: lock,
             root: root.to_owned(),
-            name: conf.name,
-            frame_rate: conf.frame_rate,
-            script: conf.script,
-            guides: Guides {
-                shade: conf.guides.shade.clamp(0.0, 1.0),
-                ..conf.guides
-            },
-            next_light: conf.next_light.max(
-                conf.lights
-                    .iter()
-                    .map(|l| l.id.saturating_add(1))
-                    .max()
-                    .unwrap_or(1),
-            ),
-            // Past the devices fixtures are on too, some of which may be gone.
-            next_dmx_device: conf.next_dmx_device.max(
-                conf.dmx_devices
-                    .iter()
-                    .map(|device| device.id)
-                    .chain(conf.lights.iter().filter_map(|light| match &light.output {
-                        Output::Dmx(fixture) => fixture.device,
-                        Output::HomeAssistant(_) => None,
-                    }))
-                    .max()
-                    .map_or(1, |id| id.saturating_add(1)),
-            ),
-            dmx_devices: dmx::tidy_devices(conf.dmx_devices),
-            lights: tidy_lights(conf.lights),
-            next_axis: conf.next_axis.max(
-                conf.axes
-                    .iter()
-                    .map(|a| a.id.saturating_add(1))
-                    .max()
-                    .unwrap_or(1),
-            ),
-            axes: moco::tidy_axes(conf.axes),
+            conf,
             scenes,
             sequence_version: next_sequence_version(),
             active: None,
         };
         // Keys of lights the project no longer has are left out (LT2).
-        let lights: BTreeSet<u32> = project.lights.iter().map(|l| l.id).collect();
+        let lights: BTreeSet<u32> = project.conf.lights.iter().map(|l| l.id).collect();
         // And of axes it no longer has (MC2).
-        let axes: BTreeSet<u32> = project.axes.iter().map(|a| a.id).collect();
+        let axes: BTreeSet<u32> = project.conf.axes.iter().map(|a| a.id).collect();
         for shot in project.scenes.iter_mut().flat_map(|s| s.shots.iter_mut()) {
             shot.lighting.retain_lights(|id| lights.contains(&id));
             shot.moco.retain_axes(|id| axes.contains(&id));
             // Each key within its own axis's range (MC4).
             for track in &mut shot.moco.tracks {
-                if let Some(axis) = project.axes.iter().find(|a| a.id == track.axis) {
+                if let Some(axis) = project.conf.axes.iter().find(|a| a.id == track.axis) {
                     for key in &mut track.keys {
                         key.value = axis.clamp(key.value);
                     }
                 }
             }
         }
-        project.active = conf.active.and_then(|a| {
+        project.active = active.and_then(|a| {
             let id = TakeId {
                 scene: a.scene.checked_sub(1)?,
                 shot: a.shot.checked_sub(1)?,
@@ -988,47 +953,36 @@ impl Project {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        &self.conf.name
     }
 
     /// Renames the project (F20). Only the name shown in the program changes;
     /// the project directory keeps its name.
     pub fn set_name(&mut self, name: &str) -> Result<()> {
         let name = clean_name(name)?;
-        if name == self.name {
+        if name == self.conf.name {
             return Ok(());
         }
-        let previous = std::mem::replace(&mut self.name, name);
-        if let Err(e) = self.save_project_conf() {
-            self.name = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.name = name)
     }
 
     pub fn frame_rate(&self) -> FrameRate {
-        self.frame_rate
+        self.conf.frame_rate
     }
 
     /// Changes the project frame rate (P3, F20). Captured frames are left as
     /// they are; only how fast they play changes.
     pub fn set_frame_rate(&mut self, frame_rate: FrameRate) -> Result<()> {
-        if frame_rate == self.frame_rate {
+        if frame_rate == self.conf.frame_rate {
             return Ok(());
         }
-        let previous = self.frame_rate;
-        self.frame_rate = frame_rate;
-        if let Err(e) = self.save_project_conf() {
-            self.frame_rate = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.frame_rate = frame_rate)
     }
 
     /// The composition guides shown over camera images, shared by the
     /// Cinematography and Animation tabs (CT4, AT20).
     pub fn guides(&self) -> Guides {
-        self.guides
+        self.conf.guides
     }
 
     pub fn set_guides(&mut self, guides: Guides) -> Result<()> {
@@ -1036,29 +990,24 @@ impl Project {
             shade: guides.shade.clamp(0.0, 1.0),
             ..guides
         };
-        if guides == self.guides {
+        if guides == self.conf.guides {
             return Ok(());
         }
-        let previous = self.guides;
-        self.guides = guides;
-        if let Err(e) = self.save_project_conf() {
-            self.guides = previous;
-            return Err(e);
-        }
-        Ok(())
+        self.change_conf(|conf| conf.guides = guides)
     }
 
     /// The copy of the film script last imported (DT12), if there is one.
     /// The file may be missing if it was removed outside Brick.
     pub fn script_path(&self) -> Option<PathBuf> {
-        Some(self.root.join(SCRIPT_DIR).join(self.script.as_ref()?))
+        Some(self.root.join(SCRIPT_DIR).join(self.conf.script.as_ref()?))
     }
 
     /// Whether the copy of the film script the project keeps is named
     /// `name` and holds `contents` (DT12).
     pub fn has_script(&self, name: &str, contents: &[u8]) -> bool {
         let name = Path::new(name).file_name().and_then(|n| n.to_str());
-        self.script
+        self.conf
+            .script
             .as_deref()
             .is_some_and(|kept| Some(kept) == name)
             && self
@@ -1107,11 +1056,7 @@ impl Project {
             let _ = disk::remove_partial(&staged);
             return Err(e);
         }
-        let previous = self.script.replace(name);
-        if let Err(e) = self.save_project_conf() {
-            self.script = previous;
-            return Err(e);
-        }
+        self.change_conf(|conf| conf.script = Some(name))?;
         // The import is done. Whatever cannot be moved away now goes with
         // the next one.
         let _ = disk::move_all_to_trash(&self.root, &others);
@@ -1262,51 +1207,54 @@ impl Project {
             .join(disk::take_dir_name(id.take))
     }
 
+    /// Applies `change` to a scene after writing it to `scene.conf`.
+    fn update_scene(&mut self, scene: usize, change: impl FnOnce(&mut SceneConf)) -> Result<()> {
+        let path = self.scene_path(scene);
+        let entry = self.scene_mut(scene)?;
+        let mut conf = entry.conf.clone();
+        change(&mut conf);
+        disk::save_config(&path.join(SCENE_CONF), &conf)?;
+        entry.conf = conf;
+        Ok(())
+    }
+
     /// Applies `change` to a shot after writing it to `shot.conf`.
-    fn update_shot(&mut self, id: ShotId, change: impl FnOnce(&mut Shot)) -> Result<()> {
+    fn update_shot(&mut self, id: ShotId, change: impl FnOnce(&mut ShotConf)) -> Result<()> {
         if self.shot(id).is_none() {
             return Err(Error::Invalid(t!("project-no-shot")));
         }
         let path = self.root.join(self.shot_relative(id)).join(SHOT_CONF);
         let shot = &mut self.scenes[id.scene].shots[id.shot];
-        let old = shot.conf();
-        change(shot);
-        if let Err(e) = disk::save_config(&path, &shot.conf()) {
-            shot.name = old.name;
-            shot.notes = old.notes;
-            shot.chosen_take = old.chosen_take;
-            shot.next_take = old.next_take;
-            shot.next_test = old.next_test;
-            shot.camera = old.camera;
-            shot.orientation = old.orientation;
-            shot.xsheet = old.xsheet;
-            shot.audio = old.audio;
-            return Err(e);
-        }
-        if shot.chosen_take != old.chosen_take {
+        let mut conf = shot.conf.clone();
+        change(&mut conf);
+        disk::save_config(&path, &conf)?;
+        if shot.conf.chosen_take != conf.chosen_take {
             self.sequence_version = next_sequence_version();
         }
+        shot.conf = conf;
         Ok(())
+    }
+
+    /// Applies `change` to the project after writing it to `project.conf`.
+    fn change_conf(&mut self, change: impl FnOnce(&mut ProjectConf)) -> Result<()> {
+        let mut conf = self.conf.clone();
+        change(&mut conf);
+        let previous = std::mem::replace(&mut self.conf, conf);
+        let saved = self.save_project_conf();
+        if saved.is_err() {
+            self.conf = previous;
+        }
+        saved
     }
 
     fn save_project_conf(&self) -> Result<()> {
         let conf = ProjectConf {
-            format: FORMAT,
-            name: self.name.clone(),
-            frame_rate: self.frame_rate,
-            script: self.script.clone(),
             active: self.active.map(|a| ActiveConf {
                 scene: a.scene + 1,
                 shot: a.shot + 1,
                 take: a.take,
             }),
-            next_light: self.next_light,
-            guides: self.guides,
-            next_dmx_device: self.next_dmx_device,
-            dmx_devices: self.dmx_devices.clone(),
-            lights: self.lights.clone(),
-            next_axis: self.next_axis,
-            axes: self.axes.clone(),
+            ..self.conf.clone()
         };
         disk::save_config(&self.root.join(PROJECT_CONF), &conf)
     }
@@ -1320,7 +1268,7 @@ impl Project {
             .scenes
             .iter()
             .enumerate()
-            .map(|(i, s)| disk::level_dir_name(i + 1, &s.name))
+            .map(|(i, s)| disk::level_dir_name(i + 1, &s.conf.name))
             .collect();
         let mut current: Vec<&mut String> = self.scenes.iter_mut().map(|s| &mut s.dir).collect();
         disk::sync_dir_names(&self.root, &mut current, &wanted)
@@ -1336,7 +1284,7 @@ impl Project {
             .shots
             .iter()
             .enumerate()
-            .map(|(i, s)| disk::level_dir_name(i + 1, &s.name))
+            .map(|(i, s)| disk::level_dir_name(i + 1, &s.conf.name))
             .collect();
         let mut current: Vec<&mut String> = scene.shots.iter_mut().map(|s| &mut s.dir).collect();
         disk::sync_dir_names(&path, &mut current, &wanted)
@@ -1447,27 +1395,15 @@ fn config_lost(path: String, kept: Option<String>) -> String {
 
 fn load_scene(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Scene> {
     let conf = load_level(&path.join(SCENE_CONF), repairs, config_lost, || {
-        Ok(SceneConf {
-            name: name_from_dir(&dir),
-            notes: String::new(),
-            done: false,
-            script: None,
-        })
+        Ok(SceneConf::new(name_from_dir(&dir)))
     })?;
     let mut shots = Vec::new();
     for shot_dir in disk::level_dirs(path, SHOT_CONF, holds_takes)? {
         shots.push(load_shot(&path.join(&shot_dir), shot_dir, repairs)?);
     }
-    let mut scene = Scene {
-        dir,
-        name: conf.name,
-        notes: conf.notes,
-        done: conf.done,
-        script: conf.script,
-        shots,
-    };
+    let mut scene = Scene { dir, conf, shots };
     // A chosen take removed outside Brick leaves the scene unfinished.
-    scene.done &= scene.complete();
+    scene.conf.done &= scene.complete();
     Ok(scene)
 }
 
@@ -1517,17 +1453,7 @@ fn load_take(take_path: &Path, number: u32, repairs: &mut Vec<Error>) -> Result<
 
 fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot> {
     let mut conf = load_level(&path.join(SHOT_CONF), repairs, config_lost, || {
-        Ok(ShotConf {
-            name: name_from_dir(&dir),
-            notes: String::new(),
-            chosen_take: None,
-            next_take: 1,
-            next_test: 1,
-            camera: CameraSettings::default(),
-            orientation: None,
-            xsheet: XSheet::default(),
-            audio: ShotAudio::default(),
-        })
+        Ok(ShotConf::new(name_from_dir(&dir)))
     })?;
     conf.xsheet.tidy();
     conf.audio.tidy();
@@ -1551,7 +1477,7 @@ fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot>
         takes.push(load_take(&path.join(&take_dir), number, repairs)?);
     }
     let highest = takes.iter().map(|t| t.number).max().unwrap_or(0);
-    let chosen_take = conf
+    conf.chosen_take = conf
         .chosen_take
         .filter(|n| takes.iter().any(|t| t.number == *n));
     let tests_dir = path.join(TESTS_DIR);
@@ -1562,11 +1488,11 @@ fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot>
         if extension != "jpg" {
             continue;
         }
-        let conf = tests_dir.join(image_name(number, TEST_CONF_EXTENSION));
+        let test_conf = tests_dir.join(image_name(number, TEST_CONF_EXTENSION));
         // A test shot without its config file, or with one that cannot be
         // read, still shows; it just has no settings to offer. Nothing saves
         // over the file, so reading it as empty loses nothing (P15).
-        let camera = disk::read_config::<TestConf>(&conf)
+        let camera = disk::read_config::<TestConf>(&test_conf)
             .map(|conf| conf.camera)
             .unwrap_or_default();
         tests.push(TestShot { number, camera });
@@ -1575,19 +1501,13 @@ fn load_shot(path: &Path, dir: String, repairs: &mut Vec<Error>) -> Result<Shot>
     if let Some((last, _)) = disk::image_files(&tests_dir.join(TEST_FULL_RES_DIR))?.last() {
         highest_test = highest_test.max(*last);
     }
+    conf.next_take = conf.next_take.max(highest + 1);
+    conf.next_test = conf.next_test.max(highest_test + 1);
     Ok(Shot {
         media_versions: Default::default(),
         key: ShotKey::new(),
         dir,
-        name: conf.name,
-        notes: conf.notes,
-        chosen_take,
-        next_take: conf.next_take.max(highest + 1),
-        next_test: conf.next_test.max(highest_test + 1),
-        camera: conf.camera,
-        orientation: conf.orientation,
-        xsheet: conf.xsheet,
-        audio: conf.audio,
+        conf,
         drawings,
         lighting,
         moco,
