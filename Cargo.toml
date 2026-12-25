@@ -37,161 +37,79 @@ uninlined_format_args = "warn"
 # development without optimizing the dependencies that do it. Only those are
 # optimized: optimizing every dependency (the GUI, wgpu, D-Bus, TLS, PDF)
 # made a first build three times as long for no speed anyone notices.
-
+[profile.dev.package]
 # Pictures: PNG and JPEG files, their compression, and color profiles.
-[profile.dev.package.image]
-opt-level = 2
-
-[profile.dev.package.zune-core]
-opt-level = 2
-
-[profile.dev.package.zune-jpeg]
-opt-level = 2
-
-[profile.dev.package.png]
-opt-level = 2
-
-[profile.dev.package.fdeflate]
-opt-level = 2
-
-[profile.dev.package.miniz_oxide]
-opt-level = 2
-
-[profile.dev.package.flate2]
-opt-level = 2
-
-[profile.dev.package.zlib-rs]
-opt-level = 2
-
-[profile.dev.package.adler2]
-opt-level = 2
-
-[profile.dev.package.simd-adler32]
-opt-level = 2
-
-[profile.dev.package.crc32fast]
-opt-level = 2
-
-[profile.dev.package.moxcms]
-opt-level = 2
+image = { opt-level = 2 }
+zune-core = { opt-level = 2 }
+zune-jpeg = { opt-level = 2 }
+png = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+zlib-rs = { opt-level = 2 }
+adler2 = { opt-level = 2 }
+simd-adler32 = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+moxcms = { opt-level = 2 }
 
 # The worker pools the pixel loops run on.
-[profile.dev.package.rayon-core]
-opt-level = 2
+rayon-core = { opt-level = 2 }
 
 # Vector drawing: the simulated camera's sets, and egui's own drawing.
-[profile.dev.package.vello_cpu]
-opt-level = 2
-
-[profile.dev.package.vello_common]
-opt-level = 2
-
-[profile.dev.package.fearless_simd]
-opt-level = 2
-
-[profile.dev.package.kurbo]
-opt-level = 2
-
-[profile.dev.package.peniko]
-opt-level = 2
+vello_cpu = { opt-level = 2 }
+vello_common = { opt-level = 2 }
+fearless_simd = { opt-level = 2 }
+kurbo = { opt-level = 2 }
+peniko = { opt-level = 2 }
 
 # Text and the shapes of the first frame: reading, shaping, and drawing the
 # fonts and tessellating, which unoptimized take the program's part of
 # launching past half of 100 ms (R14).
-[profile.dev.package.read-fonts]
-opt-level = 2
-
-[profile.dev.package.skrifa]
-opt-level = 2
-
-[profile.dev.package.harfrust]
-opt-level = 2
-
-[profile.dev.package.epaint]
-opt-level = 2
-
-[profile.dev.package.emath]
-opt-level = 2
-
-[profile.dev.package.ecolor]
-opt-level = 2
+read-fonts = { opt-level = 2 }
+skrifa = { opt-level = 2 }
+harfrust = { opt-level = 2 }
+epaint = { opt-level = 2 }
+emath = { opt-level = 2 }
+ecolor = { opt-level = 2 }
 
 # Sound files and the audio of a reference video (AU2, AU4).
-[profile.dev.package.symphonia-core]
-opt-level = 2
-
-[profile.dev.package.symphonia-bundle-flac]
-opt-level = 2
-
-[profile.dev.package.symphonia-bundle-mp3]
-opt-level = 2
-
-[profile.dev.package.symphonia-codec-aac]
-opt-level = 2
-
-[profile.dev.package.symphonia-codec-adpcm]
-opt-level = 2
-
-[profile.dev.package.symphonia-codec-alac]
-opt-level = 2
-
-[profile.dev.package.symphonia-codec-pcm]
-opt-level = 2
-
-[profile.dev.package.symphonia-codec-vorbis]
-opt-level = 2
-
-[profile.dev.package.symphonia-format-caf]
-opt-level = 2
-
-[profile.dev.package.symphonia-format-isomp4]
-opt-level = 2
-
-[profile.dev.package.symphonia-format-ogg]
-opt-level = 2
-
-[profile.dev.package.symphonia-format-riff]
-opt-level = 2
+symphonia-core = { opt-level = 2 }
+symphonia-bundle-flac = { opt-level = 2 }
+symphonia-bundle-mp3 = { opt-level = 2 }
+symphonia-codec-aac = { opt-level = 2 }
+symphonia-codec-adpcm = { opt-level = 2 }
+symphonia-codec-alac = { opt-level = 2 }
+symphonia-codec-pcm = { opt-level = 2 }
+symphonia-codec-vorbis = { opt-level = 2 }
+symphonia-format-caf = { opt-level = 2 }
+symphonia-format-isomp4 = { opt-level = 2 }
+symphonia-format-ogg = { opt-level = 2 }
+symphonia-format-riff = { opt-level = 2 }
 
 # Audio playback (AU8). Unoptimized, the PulseAudio client sends the sound
 # server about three quarters of what plays, so the sound breaks up.
-[profile.dev.package.pulseaudio]
-opt-level = 2
-
-[profile.dev.package.cpal]
-opt-level = 2
+pulseaudio = { opt-level = 2 }
+cpal = { opt-level = 2 }
 
 # The reference video's H.264 pictures (AU4), built from C source with the
 # same optimization.
-[profile.dev.package.openh264]
-opt-level = 2
-
-[profile.dev.package.openh264-sys2]
-opt-level = 2
+openh264 = { opt-level = 2 }
+openh264-sys2 = { opt-level = 2 }
 
 # The camera backends convert every live view frame pixel by pixel.
-[profile.dev.package.brick-v4l2]
-opt-level = 2
-
-[profile.dev.package.brick-avfoundation]
-opt-level = 2
-
-[profile.dev.package.brick-mediafoundation]
-opt-level = 2
+brick-v4l2 = { opt-level = 2 }
+brick-avfoundation = { opt-level = 2 }
+brick-mediafoundation = { opt-level = 2 }
 
 # Captures are shrunk, encoded, and averaged pixel by pixel, which must take
 # under 100 ms (R15) and takes seconds unoptimized. Overflow checks and debug
 # assertions are left out as they are from release builds, since they keep
 # the pixel loops from being vectorized.
-[profile.dev.package.brick-image]
-opt-level = 2
-overflow-checks = false
-debug-assertions = false
+brick-image = { opt-level = 2, overflow-checks = false, debug-assertions = false }
 
 # The simulated camera draws and encodes full size pictures pixel by pixel,
 # which takes many seconds a capture unoptimized.
-[profile.dev.package.brick-simulated]
-opt-level = 2
+brick-simulated = { opt-level = 2 }
 
 # Preserve physical keypad input before egui merges it with the number row.
 [patch.crates-io]
