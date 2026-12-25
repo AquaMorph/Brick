@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, SidePanel, WAVE_HEIGHTS, XSHEET_WIDTHS};
+use crate::animation::{FRAME_WIDTHS, Overlay, Remembered, Sidebar, WAVE_HEIGHTS, XSHEET_WIDTHS};
 use crate::app::Tab;
 use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
@@ -334,13 +334,13 @@ impl Default for SettingsFile {
 
 /// What the panel beside a tab's details shows, saved as whether it shows
 /// the X-sheet (AT48) and whether it shows the notes (DT16) in its place.
-fn side(xsheet: bool, notes: bool) -> SidePanel {
+fn side(xsheet: bool, notes: bool) -> Sidebar {
     if notes {
-        SidePanel::Notes
+        Sidebar::Notes
     } else if xsheet {
-        SidePanel::XSheet
+        Sidebar::XSheet
     } else {
-        SidePanel::None
+        Sidebar::None
     }
 }
 
@@ -648,8 +648,8 @@ impl Settings {
         }
         self.file.audio_details_width = remembered.details_width;
         self.file.audio_lane_height = remembered.lane_height;
-        self.file.audio_xsheet_shown = remembered.side == SidePanel::XSheet;
-        self.file.audio_notes_shown = remembered.side == SidePanel::Notes;
+        self.file.audio_xsheet_shown = remembered.side == Sidebar::XSheet;
+        self.file.audio_notes_shown = remembered.side == Sidebar::Notes;
         self.save()
     }
 
@@ -685,8 +685,8 @@ impl Settings {
         self.file.lighting_lane_height = remembered.lane_height;
         self.file.lights_follow = remembered.follow;
         self.file.lighting_presets_shown = remembered.presets_shown;
-        self.file.lighting_xsheet_shown = remembered.side == SidePanel::XSheet;
-        self.file.lighting_notes_shown = remembered.side == SidePanel::Notes;
+        self.file.lighting_xsheet_shown = remembered.side == Sidebar::XSheet;
+        self.file.lighting_notes_shown = remembered.side == Sidebar::Notes;
         self.save()
     }
 
@@ -708,8 +708,8 @@ impl Settings {
             return Ok(());
         }
         self.file.moco_details_width = remembered.details_width;
-        self.file.moco_xsheet_shown = remembered.side == SidePanel::XSheet;
-        self.file.moco_notes_shown = remembered.side == SidePanel::Notes;
+        self.file.moco_xsheet_shown = remembered.side == Sidebar::XSheet;
+        self.file.moco_notes_shown = remembered.side == Sidebar::Notes;
         self.save()
     }
 
@@ -1239,18 +1239,18 @@ mod tests {
         let audio = audio_tab::Remembered {
             details_width: 520,
             lane_height: 120,
-            side: SidePanel::XSheet,
+            side: Sidebar::XSheet,
         };
         let moco = moco::Remembered {
             details_width: 480,
-            side: SidePanel::Notes,
+            side: Sidebar::Notes,
         };
         let lights = lighting::Remembered {
             details_width: 500,
             lane_height: 110,
             follow: false,
             presets_shown: false,
-            side: SidePanel::XSheet,
+            side: Sidebar::XSheet,
         };
         let cinematography = cinematography::Remembered {
             monitor: toml::from_str("peaking = true\nsensitivity = 84\nhidden = true").unwrap(),

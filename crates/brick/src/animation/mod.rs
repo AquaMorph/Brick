@@ -28,17 +28,19 @@ mod reference;
 mod replace;
 mod rig;
 mod series;
+mod sidebar;
 mod timeline;
 mod transport;
 mod viewer;
 mod waveform;
 mod xsheet;
 
-pub use beside::{Beside, SidePanel};
+pub use beside::Beside;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
 pub use replace::Replaces;
 pub use rig::RigMove;
+pub use sidebar::Sidebar;
 pub use timeline::FRAME_WIDTHS;
 pub(crate) use transport::{
     BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame,
@@ -52,11 +54,12 @@ use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
 use series::{FramesDialog, LONG_PRESS, Series};
+use sidebar::PanelSlide;
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use viewer::viewer_frame;
 pub use waveform::{DEFAULT_WAVE_HEIGHT, WAVE_HEIGHTS};
 use waveform::{WAVE_GAP, wave_open};
-use xsheet::{XSheetView, xsheet_frame};
+use xsheet::XSheetView;
 
 /// What the tab keeps in the application settings rather than the project
 /// (P11).
@@ -107,16 +110,6 @@ impl Default for Remembered {
             notes_shown: false,
         }
     }
-}
-
-/// What the panel at the right of the viewer shows (AT26, AT28, AU10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sidebar {
-    None,
-    XSheet,
-    Reference,
-    Drawing,
-    Notes,
 }
 
 impl Remembered {
@@ -269,9 +262,6 @@ pub struct AnimationTab {
     last_series: u32,
     /// The X-sheet's cell being edited and where it is scrolled (AT23-AT26).
     xsheet_view: XSheetView,
-    /// The X-sheet's width as last drawn, so it is saved only once it
-    /// stops changing, not while it slides in or out (AT26).
-    xsheet_drawn: f32,
     /// The default X-sheet column titles, picked in Settings (F29).
     xsheet_titles: Titles,
     /// The X-sheet as it was before the change under way, to undo it as
@@ -287,16 +277,8 @@ pub struct AnimationTab {
     xsheet_clear: bool,
     /// The X-sheet as another tab shows it beside its details (AT48).
     beside: beside::Host,
-    /// What the panel at the right of the viewer showed last, kept in it
-    /// while it slides away.
-    sidebar_drawn: Sidebar,
-    /// When the panel at the right of the viewer last switched from one
-    /// panel to another, in seconds of egui's clock, so the new one fades
-    /// in.
-    sidebar_switched: f64,
-    /// The panel whose place the panel beside the viewer last took, which
-    /// says the side it slides in from.
-    sidebar_from: Sidebar,
+    /// The panel at the right of the viewer as it slides.
+    sidebar: PanelSlide,
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
@@ -347,16 +329,13 @@ impl Default for AnimationTab {
             frames_dialog: None,
             last_series: Self::DEFAULT_SERIES,
             xsheet_view: XSheetView::default(),
-            xsheet_drawn: 0.0,
             xsheet_titles: Titles::default(),
             xsheet_before: None,
             xsheet_copied: None,
             xsheet_clips: Vec::new(),
             xsheet_clear: false,
             beside: beside::Host::default(),
-            sidebar_drawn: Sidebar::XSheet,
-            sidebar_switched: f64::NEG_INFINITY,
-            sidebar_from: Sidebar::XSheet,
+            sidebar: PanelSlide::default(),
             drawing: DrawingView::default(),
             replacing: None,
             landing: Default::default(),
@@ -384,70 +363,6 @@ const PANEL_MARGIN: i8 = 14;
 /// The most seconds between the two presses that remove the previous frame
 /// (AT39).
 const DOUBLE_TAP: f64 = 0.5;
-
-/// Seconds a panel taking another's place beside the viewer takes to fade
-/// in, as long as a tab switch (U12).
-const SIDEBAR_SWITCH: f32 = 0.15;
-
-/// How opaque the panel beside the viewer is at `now`, having taken another
-/// panel's place at `since`: it fades in, quick at first and slowing to a
-/// stop (U12).
-fn switch_opacity(since: f64, now: f64) -> f32 {
-    let t = ((now - since) as f32 / SIDEBAR_SWITCH).clamp(0.0, 1.0);
-    egui::emath::easing::cubic_out(t)
-}
-
-/// Points a panel beside the viewer slides in from as it takes another's
-/// place.
-const SIDEBAR_SLIDE: f32 = 24.0;
-
-impl Sidebar {
-    /// Where the panel's button is in the tab bar, from the left (U3).
-    fn place(self) -> i8 {
-        match self {
-            Sidebar::None => 0,
-            Sidebar::Reference => 1,
-            Sidebar::Drawing => 2,
-            Sidebar::XSheet => 3,
-            Sidebar::Notes => 4,
-        }
-    }
-}
-
-/// How far across the panel beside the viewer is drawn, `progress` of the
-/// way through taking the place of `from`: it comes in from the side its
-/// button is on, from `from`'s, as the tab bar's highlight moves (U12).
-fn switch_offset(from: Sidebar, to: Sidebar, progress: f32) -> f32 {
-    let side = f32::from((to.place() - from.place()).signum());
-    side * SIDEBAR_SLIDE * (1.0 - progress)
-}
-
-/// Draws `add_contents` moved `dx` points across, kept within where it would
-/// have been drawn. Only what is drawn moves, not where it is laid out or
-/// clicked, which a slide this short and quick never shows.
-fn slid<R>(ui: &mut egui::Ui, dx: f32, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    use egui::layers::ShapeIdx;
-    let layer = ui.layer_id();
-    let bounds = ui.clip_rect();
-    let start = ui.ctx().graphics(|g| {
-        g.get(layer)
-            .map_or(ShapeIdx(0), egui::layers::PaintList::next_idx)
-    });
-    let inner = add_contents(ui);
-    if dx != 0.0 {
-        let move_by = egui::emath::TSTransform::from_translation(egui::vec2(dx, 0.0));
-        ui.ctx().graphics_mut(|g| {
-            let list = g.entry(layer);
-            for i in start.0..list.next_idx().0 {
-                list.mutate_shape(ShapeIdx(i), |shape| {
-                    shape.transform(move_by);
-                    shape.clip_rect = shape.clip_rect.intersect(bounds);
-                });
-            }
-        });
-    }
-    inner
-}
 
 /// Identifies a take by its shot's key and its take number, which stay the
 /// same while shots are renamed or reordered.
@@ -807,58 +722,25 @@ impl AnimationTab {
         // viewer, above the transport bar, slides in and out as the
         // timeline does (AT26, AU10).
         let sidebar = remembered.sidebar();
-        let now = ui.input(|i| i.time);
-        // One panel taking another's place, while the sidebar is open,
-        // slides in from the side of its button and fades in, as a tab
-        // does (U12).
-        if sidebar != Sidebar::None && sidebar != self.sidebar_drawn && self.xsheet_drawn > 0.0 {
-            self.sidebar_switched = now;
-            self.sidebar_from = self.sidebar_drawn;
-        }
-        if sidebar != Sidebar::None {
-            self.sidebar_drawn = sidebar;
-        }
-        let fade = switch_opacity(self.sidebar_switched, now);
-        let slide = switch_offset(self.sidebar_from, self.sidebar_drawn, fade);
-        if fade < 1.0 {
-            ui.ctx().request_repaint();
-        }
-        let drawing = self.sidebar_drawn;
-        let hidden = egui::Panel::right("animation_xsheet_hidden")
-            .resizable(false)
-            .show_separator_line(false)
-            .exact_size(0.0)
-            .frame(egui::Frame::NONE);
-        // It can be dragged wider by its left edge (AT26).
-        let widths = f32::from(*XSHEET_WIDTHS.start())..=f32::from(*XSHEET_WIDTHS.end());
-        let full = egui::Panel::right("animation_xsheet")
-            .resizable(true)
-            .default_size(f32::from(remembered.xsheet_width))
-            .size_range(widths.clone())
-            .frame(xsheet_frame());
-        let open = sidebar != Sidebar::None;
-        let mut still_open = open;
-        let drawn =
-            egui::Panel::show_switched(ui, &mut still_open, hidden, full, |ui, expanded| {
-                if !expanded {
-                    return;
+        let mut slide = std::mem::take(&mut self.sidebar);
+        let width = &mut remembered.xsheet_width;
+        let shut = slide.show(
+            ui,
+            "animation_xsheet",
+            sidebar,
+            width,
+            |ui, drawing| match drawing {
+                Sidebar::Reference => self.reference_panel(ui, project, media, shown),
+                Sidebar::Drawing => {
+                    let live_ready = cameras.live_frame().is_some();
+                    self.drawing_panel(ui, project, take, shown, live_ready);
                 }
-                ui.multiply_opacity(fade);
-                slid(ui, slide, |ui| match drawing {
-                    Sidebar::Reference => self.reference_panel(ui, project, media, shown),
-                    Sidebar::Drawing => {
-                        let live_ready = cameras.live_frame().is_some();
-                        self.drawing_panel(ui, project, take, shown, live_ready);
-                    }
-                    Sidebar::Notes => notes.contents(ui, project, errors),
-                    _ => self.xsheet(ui, project, take, shown, errors),
-                });
-            })
-            .response
-            .rect
-            .width();
-        // Dragged shut.
-        if open && !still_open {
+                Sidebar::Notes => notes.contents(ui, project, errors),
+                _ => self.xsheet(ui, project, take, shown, errors),
+            },
+        );
+        self.sidebar = slide;
+        if shut {
             match sidebar {
                 Sidebar::Reference => remembered.reference_shown = false,
                 Sidebar::Drawing => remembered.drawing_shown = false,
@@ -870,14 +752,6 @@ impl AnimationTab {
             self.reset_xsheet();
             self.xsheet_clips.clear();
         }
-        // The width is saved once the pointer is let go and the panel has
-        // stopped sliding.
-        let settled = drawn == self.xsheet_drawn && !ui.input(|i| i.pointer.any_down());
-        if open && settled && widths.contains(&drawn) {
-            // In range, so the cast cannot overflow.
-            remembered.xsheet_width = drawn.round() as u16;
-        }
-        self.xsheet_drawn = drawn;
 
         // The drawings are drawn and changed on the viewer while the drawing
         // panel is shown and nothing plays (AT29).
@@ -1330,27 +1204,6 @@ mod tests {
         remembered.toggle(Sidebar::Drawing);
         remembered.show_reference_in(true);
         assert_eq!(remembered.sidebar(), Sidebar::Drawing);
-    }
-
-    #[test]
-    fn a_panel_taking_anothers_place_fades_in() {
-        assert_eq!(switch_opacity(f64::NEG_INFINITY, 0.0), 1.0);
-        assert_eq!(switch_opacity(10.0, 10.0), 0.0);
-        let halfway = switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH) / 2.0);
-        assert!(halfway > 0.5 && halfway < 1.0, "eases out: {halfway}");
-        assert_eq!(switch_opacity(10.0, 10.0 + f64::from(SIDEBAR_SWITCH)), 1.0);
-    }
-
-    #[test]
-    fn a_panel_slides_in_from_the_side_of_its_button() {
-        // The drawing panel's button is left of the X-sheet's.
-        let from_left = switch_offset(Sidebar::XSheet, Sidebar::Drawing, 0.0);
-        assert_eq!(from_left, -SIDEBAR_SLIDE);
-        let from_right = switch_offset(Sidebar::Reference, Sidebar::XSheet, 0.0);
-        assert_eq!(from_right, SIDEBAR_SLIDE);
-        let halfway = switch_offset(Sidebar::Reference, Sidebar::XSheet, 0.5);
-        assert_eq!(halfway, SIDEBAR_SLIDE / 2.0);
-        assert_eq!(switch_offset(Sidebar::XSheet, Sidebar::Drawing, 1.0), 0.0);
     }
 
     #[test]

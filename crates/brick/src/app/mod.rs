@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
-use crate::animation::{self, AnimationTab, Replaces, SidePanel, Sidebar};
+use crate::animation::{self, AnimationTab, Replaces, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
@@ -1113,22 +1113,22 @@ impl BrickApp {
     /// What the panel beside the details of the tab shown shows: the
     /// X-sheet (AT48) or the notes (DT16), or `None` on a tab that has no
     /// such panel. The Cinematography tab's shows only the notes.
-    fn side(&self) -> Option<SidePanel> {
+    fn side(&self) -> Option<Sidebar> {
         match self.tab {
             Tab::Audio => Some(self.settings.audio().side),
             Tab::Lighting => Some(self.settings.lighting_tab().side),
             Tab::Moco => Some(self.settings.moco().side),
             Tab::Cinematography => Some(if self.settings.cinematography().notes_shown {
-                SidePanel::Notes
+                Sidebar::Notes
             } else {
-                SidePanel::None
+                Sidebar::None
             }),
             _ => None,
         }
     }
 
     /// Shows `side` beside the details of the tab shown (AT48, DT16).
-    fn set_side(&mut self, side: SidePanel) {
+    fn set_side(&mut self, side: Sidebar) {
         let error = match self.tab {
             Tab::Audio => {
                 let mut remembered = self.settings.audio();
@@ -1153,7 +1153,7 @@ impl BrickApp {
             }
             Tab::Cinematography => {
                 let mut remembered = self.settings.cinematography();
-                remembered.notes_shown = side == SidePanel::Notes;
+                remembered.notes_shown = side == Sidebar::Notes;
                 self.settings
                     .set_cinematography(remembered)
                     .map_err(|e| t!("error-save-cinematography", error = e.to_string()))
@@ -1168,7 +1168,7 @@ impl BrickApp {
     /// The shortcuts that clear and let go of the X-sheet's selection on
     /// the tab shown, while it shows the X-sheet beside its details (AT48).
     fn xsheet_keys(&self) -> Option<(Command, Command)> {
-        self.side().filter(|side| *side == SidePanel::XSheet)?;
+        self.side().filter(|side| *side == Sidebar::XSheet)?;
         match self.tab {
             Tab::Audio => Some((Command::AudioRemove, Command::AudioDeselect)),
             Tab::Lighting => Some((Command::LightingRemove, Command::LightingDeselect)),
@@ -1195,14 +1195,14 @@ impl BrickApp {
         let before = side;
         // The notes' button at the far right, where it is on every tab
         // (DT16).
-        let response = notes_button(ui, side == SidePanel::Notes, notes);
+        let response = notes_button(ui, side == Sidebar::Notes, notes);
         if response.clicked() {
-            side.toggle(SidePanel::Notes);
+            side.toggle(Sidebar::Notes);
         }
         buttons.push((Sidebar::Notes, response.rect));
         if let Some(command) = xsheet {
             ui.add_space(4.0);
-            let shown = side == SidePanel::XSheet;
+            let shown = side == Sidebar::XSheet;
             let (name, hint) = if shown {
                 (t!("xsheet-hide"), t!("xsheet-hide-hint"))
             } else {
@@ -1215,19 +1215,14 @@ impl BrickApp {
                 .on_fill(false);
             let response = ui.add(button).on_hover_text(hint);
             if response.clicked() {
-                side.toggle(SidePanel::XSheet);
+                side.toggle(Sidebar::XSheet);
             }
             buttons.push((Sidebar::XSheet, response.rect));
         }
         if side != before {
             self.set_side(side);
         }
-        let shown = match side {
-            SidePanel::None => Sidebar::None,
-            SidePanel::XSheet => Sidebar::XSheet,
-            SidePanel::Notes => Sidebar::Notes,
-        };
-        self.slide_highlight(ui, under, shown, &buttons, now);
+        self.slide_highlight(ui, under, side, &buttons, now);
     }
 
     /// The button at the right of the tab bar that shows and hides the

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, Sidebar, TRANSPORT_HEIGHT, transport_frame};
 use crate::cinematography::fit;
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::direct::{details_panel, dim, format_duration, no_take, panel_frame};
@@ -61,7 +61,7 @@ pub struct Remembered {
     pub lane_height: u16,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
-    pub side: SidePanel,
+    pub side: Sidebar,
 }
 
 impl Default for Remembered {
@@ -69,7 +69,7 @@ impl Default for Remembered {
         Self {
             details_width: 340,
             lane_height: 58,
-            side: SidePanel::None,
+            side: Sidebar::None,
         }
     }
 }
@@ -436,11 +436,11 @@ impl AudioTab {
                 false
             }
             Command::AudioXSheet => {
-                remembered.side.toggle(SidePanel::XSheet);
+                remembered.side.toggle(Sidebar::XSheet);
                 false
             }
             Command::AudioNotes => {
-                remembered.side.toggle(SidePanel::Notes);
+                remembered.side.toggle(Sidebar::Notes);
                 false
             }
             _ => true,
