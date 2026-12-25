@@ -3433,3 +3433,27 @@ fn what_comes_in_ahead_of_the_active_take_leaves_it_active() {
     drop(project);
     still(&Project::open(&root).unwrap(), "reopening");
 }
+
+/// DT12: a script that cannot be kept leaves the one before it.
+#[cfg(unix)]
+#[test]
+fn a_script_that_cannot_be_kept_leaves_the_earlier_one() {
+    let (_dir, mut project) = new_project();
+    project.set_script("Film.fountain", b"draft one").unwrap();
+    // A name too long for the disk.
+    let long = format!("{}.fountain", "x".repeat(300));
+    assert!(project.set_script(&long, b"draft two").is_err());
+    assert!(project.has_script("Film.fountain", b"draft one"));
+    let dir = project.script_path().unwrap();
+    assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+
+    project.set_script("Film.fountain", b"draft two").unwrap();
+    // One file on most Macs and on Windows.
+    project.set_script("FILM.fountain", b"draft two").unwrap();
+    assert!(project.has_script("FILM.fountain", b"draft two"));
+    project
+        .set_script("Final.fountain", b"draft three")
+        .unwrap();
+    assert!(project.has_script("Final.fountain", b"draft three"));
+    assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+}
