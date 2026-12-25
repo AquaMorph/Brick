@@ -346,7 +346,7 @@ pub struct Sum {
     width: usize,
     height: usize,
     planes: Vec<PlaneSum>,
-    /// How the chroma is kept, if a JPEG can keep it so.
+    /// How the chroma is kept, once a frame was added.
     sampling: Option<Sampling>,
     frames: u16,
     /// Whether each plane's average is up to date with its sum.
@@ -505,12 +505,16 @@ impl Sum {
     }
 
     /// Adds a baseline JPEG's picture, decoded on every core and added as
-    /// it is stored. `None` if it is not a baseline JPEG or is damaged, and
-    /// `Some(false)`, adding nothing, if it is not laid out as the frames
+    /// it is stored. `None` if it is not a baseline JPEG, is damaged, or keeps
+    /// chroma as Brick writes no JPEG, and `Some(false)`, adding nothing, if it is not laid out as the frames
     /// before or the sum is full.
     pub fn add_jpeg(&mut self, jpeg: &[u8]) -> Option<bool> {
         let decoded = decode::decode(jpeg, 8)?;
         let layout: Vec<Layout> = decoded.planes.iter().map(Layout::of).collect();
+        if sampling_of(decoded.width, decoded.height, &layout).is_none() {
+            decoded.recycle();
+            return None;
+        }
         if !self.fits(decoded.width, decoded.height, &layout) {
             decoded.recycle();
             return Some(false);
@@ -568,34 +572,9 @@ impl Sum {
     /// The average encoded as a JPEG at `quality`, 1 to 100, its chroma
     /// kept as the frames kept it. `None` if no frame was added.
     pub fn encode(&mut self, quality: u8) -> Option<Vec<u8>> {
-        if self.frames == 0 {
-            return None;
-        }
+        let sampling = self.sampling?;
         self.average();
         let (width, height) = (self.width, self.height);
-        let Some(sampling) = self.sampling else {
-            // Chroma a JPEG does not keep as it is, grown to the picture's
-            // size.
-            let target = || Target {
-                width,
-                height,
-                extent: (width as f64, height as f64),
-            };
-            let jobs: Vec<(&Plane, Target)> =
-                self.planes.iter().map(|p| (&p.average, target())).collect();
-            let planes = resample::resample(&jobs);
-            let slices = planes.iter().map(|p| (p.as_slice(), width)).collect();
-            let options = Options {
-                quality,
-                sampling: Sampling::Full,
-                restarts: true,
-            };
-            let jpeg = encode::encode(width, height, Pixels::Planes(slices), options);
-            for plane in planes {
-                pool::BYTES.give(plane);
-            }
-            return jpeg;
-        };
         let slices = self
             .planes
             .iter()
