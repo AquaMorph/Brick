@@ -16,10 +16,6 @@ inputs:
     description: Fail when the token is missing, rather than building without the SDK.
     required: false
     default: "false"
-  repository:
-    description: The private repository holding the EDSDK downloads.
-    required: false
-    default: AquaMorph/Brick-Restricted
 
 outputs:
   installed:
@@ -51,7 +47,7 @@ runs:
       if: steps.key.outputs.present == 'true'
       with:
         persist-credentials: false
-        repository: ${{ inputs.repository }}
+        repository: AquaMorph/Brick-Restricted
         token: ${{ inputs.token }}
         path: edsdk-restricted
         lfs: false
@@ -63,8 +59,6 @@ runs:
       if: steps.key.outputs.present == 'true'
       shell: bash
       working-directory: edsdk-restricted
-      env:
-        REPOSITORY: ${{ inputs.repository }}
       run: |
         case "$RUNNER_OS" in
           Linux) pattern='EDSDK_v*_Linux.zip' ;;
@@ -75,7 +69,7 @@ runs:
         shopt -s nullglob
         matches=($pattern)
         if [ "${#matches[@]}" -ne 1 ]; then
-          echo "::error::expected one $pattern in $REPOSITORY, found ${#matches[@]}"
+          echo "::error::expected one $pattern in the EDSDK repository, found ${#matches[@]}"
           exit 1
         fi
         oid=$(sed -n 's/^oid sha256://p' "${matches[0]}")
