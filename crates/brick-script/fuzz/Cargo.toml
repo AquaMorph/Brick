@@ -51,20 +51,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "fadein"
-path = "fuzz_targets/fadein.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "highland"
-path = "fuzz_targets/highland.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "celtx"
 path = "fuzz_targets/celtx.rs"
 test = false
