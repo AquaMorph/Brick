@@ -1456,6 +1456,11 @@ impl BrickApp {
         // Notes whose field lost its focus while not drawn are written
         // (DT16).
         self.notes.settle(ui.ctx(), project, &mut self.errors);
+        // An export reads the project's files as it goes, so the tabs can be
+        // looked at but nothing in them changed (EX9).
+        if self.export.is_running() && self.tab != Tab::Export {
+            ui.disable();
+        }
         match self.tab {
             Tab::Direct => {
                 let estimate = self.settings.estimate();

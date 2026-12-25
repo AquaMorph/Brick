@@ -404,7 +404,7 @@ impl AudioTab {
             .map(brick_project::TakeId::shot_id)
             .and_then(|id| Some((id, project.shot(id)?.key())));
         let tab = ui.max_rect();
-        let dropped = dropped_files(ui.ctx());
+        let dropped = dropped_files(ui);
         let Some((id, key)) = active else {
             self.shot = None;
             self.stop();
@@ -567,7 +567,7 @@ impl AudioTab {
                     self.lanes(ui, &lanes, media, &audio, fps, span, &mut changes);
                 }
             });
-        drop_overlay(ui.ctx(), tab, self.timeline.playhead);
+        drop_overlay(ui, tab, self.timeline.playhead);
         // Held settings are saved once the slider or field is let go, or
         // typing in it ends, as one change (AU6, AU14).
         let letting_go = !ui.input(|i| i.pointer.any_down()) && !ui.ctx().text_edit_focused();

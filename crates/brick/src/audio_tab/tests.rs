@@ -534,6 +534,34 @@ fn typed_volumes_read_back() {
     assert_eq!(lanes::parse_percent("loud"), None);
 }
 
+/// EX9: nothing is dropped into the project while an export reads it.
+#[test]
+fn nothing_is_dropped_on_a_disabled_tab() {
+    #[derive(Debug)]
+    struct Dropped;
+
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            Path::new("/a.wav")
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+    }
+
+    let input = egui::RawInput {
+        dropped_files: vec![std::sync::Arc::new(Dropped)],
+        ..Default::default()
+    };
+    let mut output = egui::Context::default().run_ui(input, |ui| {
+        assert_eq!(dropped_files(ui).len(), 1);
+        ui.disable();
+        assert!(dropped_files(ui).is_empty());
+    });
+    output.textures_delta.clear();
+}
+
 /// AU2, AU4: audio dropped on the tab starts where the playhead is, and
 /// what cannot be used is said without losing the rest.
 #[test]

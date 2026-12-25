@@ -203,8 +203,13 @@ fn a_canceled_export_cleans_up_on_another_tab() {
     t.edit().set_frames(take, vec![1; 2000]).unwrap();
     let dest = t.destination();
     start_and_leave(&mut t);
+    // Nothing it is reading can be changed meanwhile.
+    t.step(vec![]);
+    assert!(t.button(&t!("direct-add-scene")).disabled);
     t.app.export.cancel();
     t.until("canceled export", |a| !a.busy());
+    t.step(vec![]);
+    assert!(!t.button(&t!("direct-add-scene")).disabled);
     assert!(!dest.exists() || fs::read_dir(dest).unwrap().next().is_none());
     t.ok();
 }
