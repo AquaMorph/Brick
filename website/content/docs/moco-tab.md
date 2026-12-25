@@ -12,7 +12,9 @@ For a focus pull, set one key with the foreground sharp and a second with the ba
 
 ## Adding axes
 
-Choose **Add Axis → Focus** to create a timeline lane for the lens. For a motor, plug in its controller and give it a name of its own under **Controllers**, then choose **Add Axis → Motor**, the controller, and the motor’s number. Focus positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
+Choose **Add Axis → Focus** to create a timeline lane for the lens. Focus positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
+
+For a motor, choose **Add Axis → Motor → Open Controllers** to find and name a controller. If only one named controller is connected, its motors appear directly in the menu. With several controllers, choose the controller first. After jogging a motor, **Key Motor Position** saves its physical position at the playhead.
 
 Select the axis and click the pencil to rename it or change **settle time**. Allow enough time for the lens to reach each position. **Remove Axis** deletes the axis and its keys across every shot.
 

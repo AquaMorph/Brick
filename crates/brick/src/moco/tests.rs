@@ -692,10 +692,9 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     assert_eq!(dialog(), bounds);
     d.press(&t!("moco-controllers-close"));
     assert!(d.tab.controllers.is_none());
-    // Add Axis > Motor > brick-test > Motor 2.
+    // With one controller its motors appear directly under Motor.
     d.press(&t!("moco-add-axis"));
     d.press(&t!("moco-axis-motor"));
-    d.press("brick-test");
     let motor = match snapshot.axes[&2].name.as_deref() {
         Some(name) => t!("moco-motor-item-named", number = 2, name = name),
         None => t!("moco-motor-item", number = 2),

@@ -1203,12 +1203,13 @@ pub(super) fn add_motor_menu(
     axes: &[Axis],
     rig: &Rig,
     changes: &mut Vec<Change>,
+    tab: &mut MocoTab,
 ) {
     let connected: Vec<&Controller> = rig.controllers().all().filter(|c| c.connected()).collect();
     if connected.is_empty() {
         ui.add(egui::Label::new(dim(t!("moco-motor-no-controller")).size(12.0)).wrap());
-        return;
     }
+    let single = connected.len() == 1;
     for controller in connected {
         let Some(name) = controller.name() else {
             ui.add_enabled(
@@ -1223,9 +1224,19 @@ pub(super) fn add_motor_menu(
                 .on_disabled_hover_text(t!("moco-error-controller-twice", name = name.as_str()));
             continue;
         }
-        ui.menu_button(name.as_str(), |ui| {
+        if single {
+            ui.label(dim(&name));
             motor_items(ui, axes, &name, &controller.snapshot(), changes);
-        });
+        } else {
+            ui.menu_button(name.as_str(), |ui| {
+                motor_items(ui, axes, &name, &controller.snapshot(), changes);
+            });
+        }
+    }
+    ui.separator();
+    if ui.button(t!("moco-open-controllers")).clicked() {
+        tab.controllers = Some(Dialog::new());
+        ui.close();
     }
 }
 

@@ -1592,7 +1592,7 @@ moco-preview-hint = Starting at the playhead, move the rig to each frame and wai
 moco-preview-stop = Stop Preview
 moco-preview-stop-hint = Stop the preview and keep the frames recorded so far
 moco-rig-disabled = Key an axis the rig can move first: a camera's focus, or a motor of a connected controller. A preview needs a camera too
-moco-controllers-none = No Controllers
+moco-controllers-none = Set Up Controllers
 moco-controllers-count = { $count ->
     [one] 1 Controller
    *[other] { $count } Controllers
@@ -1730,7 +1730,7 @@ moco-focus-minus = Decrease focus by one percentage point at this frame
 moco-position-plus = Add one motor step at this frame without moving the rig
 moco-position-minus = Subtract one motor step at this frame without moving the rig
 moco-motor-field-hint = Drag for fine adjustments or type the position measured from zero
-moco-set-keyframe = Set Keyframe
+moco-set-keyframe = Key Motor Position
 moco-set-keyframe-hint = Set a key at the playhead where the motor is now
 moco-set-keyframe-moving = Wait for the motor to stop first
 moco-set-keyframe-outside = The motor is outside its lane. Move it back, or widen the lane in the axis settings
