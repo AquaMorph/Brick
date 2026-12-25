@@ -1,0 +1,103 @@
+name: Dependabot Update
+
+# B26: the default branch only takes a pull request that is up to date with
+# it, so each merge leaves the Dependabot updates that merge by themselves
+# behind, and GitHub does not bring them up to date. This asks Dependabot to
+# recreate one of them, whose merge then starts this again for the next.
+#
+# Dependabot recreates the update, rather than this rebasing it, so that the
+# Dependabot workflow runs again: it reads the update from a commit Dependabot
+# signed, regenerates its files, and marks the new commit as reviewed.
+on:
+  push:
+    branches: [main]
+  # Goes on to the next update when one failed its checks instead of merging.
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Bring the next update up to date
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Nothing is checked out. Only the pull requests, as the API reports
+      # them, decide what happens.
+      - name: Ask Dependabot to recreate the oldest update that is behind
+        env:
+          # Dependabot only listens to people who can push, so the comment is
+          # made with a person's token, given to that one command.
+          COMMENT_TOKEN: ${{ secrets.DEPENDABOT_COMMENT_TOKEN }}
+        # Named, so that a failed request fails the step (pipefail).
+        shell: bash
+        run: |
+          if [ -z "$COMMENT_TOKEN" ]; then
+            echo "::error::Add a DEPENDABOT_COMMENT_TOKEN Actions secret: a fine-grained token with read and write access to this repository's pull requests."
+            exit 1
+          fi
+          # Those a person must merge, or whose required checks failed, are
+          # left alone. `asked` is when Dependabot was last asked to recreate
+          # the current commit, if it was.
+          updates=$(gh pr list --author app/dependabot --base main --limit 20 \
+            --json number,headRefOid,autoMergeRequest,statusCheckRollup,commits,comments | jq -c '
+              ["CI passed", "Human reviewed", "No AI attribution"] as $required
+              | map(select(.autoMergeRequest != null))
+              | map(select(any(.statusCheckRollup[];
+                  ((.name // .context) | IN($required[]))
+                  and ((.conclusion // .state) | IN("FAILURE", "ERROR", "TIMED_OUT"))) | not))
+              | sort_by(.number) | .[]
+              | .commits[-1].committedDate as $committed
+              | {number, head: .headRefOid,
+                 running: any(.statusCheckRollup[]; .status != null and .status != "COMPLETED"),
+                 asked: ([.comments[]
+                   | select(.authorAssociation == "OWNER" and .body == "@dependabot recreate"
+                       and .createdAt > $committed)
+                   | .createdAt | fromdateiso8601] | max)}')
+          next=""
+          while read -r update; do
+            [ -n "$update" ] || continue
+            number=$(jq -r .number <<< "$update")
+            head=$(jq -r .head <<< "$update")
+            asked=$(jq -r '.asked // empty' <<< "$update")
+            behind=$(gh api "repos/$GH_REPO/compare/main...$head" --jq .behind_by)
+            if [ "$behind" -eq 0 ]; then
+              if [ "$(jq -r .running <<< "$update")" = true ]; then
+                echo "#$number is up to date and its checks are running, so the others wait for it."
+                exit 0
+              fi
+              echo "#$number is up to date."
+            elif [ -n "$asked" ]; then
+              if [ $(($(date +%s) - asked)) -lt 3600 ]; then
+                echo "Dependabot was already asked to recreate #$number, so the others wait for it."
+                exit 0
+              fi
+              # Asking again would get the same answer.
+              echo "::warning::Dependabot was asked to recreate #$number and did not, so it waits for a person."
+            elif [ -z "$next" ]; then
+              echo "#$number is behind by $behind commits."
+              next=$number
+            fi
+          done <<< "$updates"
+          if [ -z "$next" ]; then
+            echo "No update to bring up to date."
+            exit 0
+          fi
+          GH_TOKEN=$COMMENT_TOKEN gh api "repos/$GH_REPO/issues/$next/comments" \
+            -f body="@dependabot recreate" --silent
+          echo "::notice::Asked Dependabot to recreate #$next."
