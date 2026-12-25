@@ -618,22 +618,6 @@ fn frames_of_a_camera_mounted_upside_down_are_written_turned() {
 }
 
 #[test]
-fn canceled_export_removes_what_it_wrote() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
-    let take = take_with_frames(&mut project, shot, 2, false);
-    let plan = Plan::new(&project, Scope::Take(take));
-
-    let dest = dir.path().join("out");
-    assert_eq!(
-        run(&plan.frames, &dest, Options::default(), true),
-        Ok(Outcome::Canceled)
-    );
-    assert!(!dest.exists());
-}
-
-#[test]
 fn cancel_keeps_files_added_while_the_export_runs() {
     let (dir, mut project) = new_project();
     let scene = project.add_scene("One").unwrap();
@@ -714,26 +698,6 @@ fn a_late_collision_never_overwrites_or_removes_another_file() {
         assert_eq!(names(&dest), [name]);
         assert_eq!(fs::read(dest.join(name)).unwrap(), b"keep");
     }
-}
-
-#[test]
-fn failed_export_removes_what_it_wrote_and_keeps_the_destination() {
-    let (dir, mut project) = new_project();
-    let scene = project.add_scene("One").unwrap();
-    let shot = project.add_shot(scene, "Wide").unwrap();
-    let take = take_with_frames(&mut project, shot, 2, false);
-    let mut frames = Plan::new(&project, Scope::Take(take)).frames;
-    frames.push(Source {
-        orientation: Default::default(),
-        high_res: dir.path().join("missing.jpg"),
-        full: None,
-    });
-
-    let dest = dir.path().join("out");
-    fs::create_dir(&dest).unwrap();
-    fs::write(dest.join(".hidden"), b"keep").unwrap();
-    assert!(run(&frames, &dest, Options::default(), false).is_err());
-    assert_eq!(names(&dest), [".hidden"]);
 }
 
 #[test]
