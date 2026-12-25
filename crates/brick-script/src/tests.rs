@@ -148,6 +148,36 @@ fn final_draft() {
 }
 
 #[test]
+fn final_draft_dual_dialogue() {
+    let line = |kind: &str, text: &str| {
+        format!(r#"<Paragraph Type="{kind}"><Text>{text}</Text></Paragraph>"#)
+    };
+    let fdx = format!(
+        "<FinalDraft><Content>{}<Paragraph><DualDialogue>{}{}{}{}</DualDialogue></Paragraph>{}</Content></FinalDraft>",
+        line("Scene Heading", "INT. KITCHEN"),
+        line("Character", "ANA"),
+        line("Dialogue", "Look!"),
+        line("Character", "BEN"),
+        line("Dialogue", "Where?"),
+        line("Action", "They run."),
+    );
+    let scenes = parse("fdx", fdx.as_bytes()).unwrap();
+    let body: Vec<_> = (scenes[0].body.iter())
+        .map(|e| (e.kind, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        body,
+        [
+            (ElementKind::Character, "ANA"),
+            (ElementKind::Dialogue, "Look!"),
+            (ElementKind::Character, "BEN"),
+            (ElementKind::Dialogue, "Where?"),
+            (ElementKind::Action, "They run."),
+        ]
+    );
+}
+
+#[test]
 fn fade_in_and_open_screenplay_format() {
     let osf = r#"<?xml version="1.0" encoding="UTF-8"?>
 <document type="Open Screenplay Format document" version="40">

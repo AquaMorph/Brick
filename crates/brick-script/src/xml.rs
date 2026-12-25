@@ -117,7 +117,7 @@ fn style_kind(style: &str) -> Option<Kind> {
 /// script's `<Content>`, with the scene's summary in its `<SceneProperties>`.
 /// The `<TitlePage>` after it has a `<Content>` too, which is no scene's.
 pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
-    let mut paragraphs = Vec::new();
+    let mut paragraphs: Vec<Paragraph> = Vec::new();
     let mut path: Vec<String> = Vec::new();
     let mut titles = 0usize;
     for node in nodes(xml)? {
@@ -126,7 +126,16 @@ pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
             Node::End { name } if name == "TitlePage" => titles = titles.saturating_sub(1),
             _ if titles > 0 => {}
             Node::Start { name, attrs } => {
-                if name == "Paragraph" && path.last().is_some_and(|p| p == "Content") {
+                // Two characters speaking at once are paragraphs inside an
+                // empty one, which is no paragraph of the script.
+                if name == "DualDialogue"
+                    && paragraphs.last().is_some_and(|p| p.text.trim().is_empty())
+                {
+                    paragraphs.pop();
+                }
+                if name == "Paragraph"
+                    && (path.last()).is_some_and(|p| p == "Content" || p == "DualDialogue")
+                {
                     let kind = match attr(&attrs, "Type") {
                         Some("Scene Heading") => Kind::Heading,
                         style => Kind::Element(
