@@ -313,6 +313,18 @@ fn shortcuts_edit_the_selected_keys() {
     assert_eq!(remove.len(), 3);
     assert!(put.is_empty());
 
+    // Escape during a box puts back what was selected before it.
+    tab.picked = BTreeSet::from([(1, 4)]);
+    tab.marquee = Some(lanes::Marquee {
+        origin: Pos2::ZERO,
+        before: BTreeSet::new(),
+        prior: (BTreeSet::from([(1, 10)]), Some(1), Some(10)),
+    });
+    tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
+    assert!(tab.marquee.is_none());
+    assert_eq!(tab.picked, BTreeSet::from([(1, 10)]));
+    assert_eq!((tab.selected, tab.key), (Some(1), Some(10)));
+
     tab.edit_selected(Command::LightingDeselect, &project, &lighting, &mut changes);
     assert!(tab.picked.is_empty());
     assert_eq!((tab.selected.is_some(), tab.key), (true, None));

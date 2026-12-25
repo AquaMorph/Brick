@@ -34,7 +34,12 @@ pub(super) struct Marquee {
     pub(super) origin: Pos2,
     /// The keys selected before, kept when Shift or Ctrl was held.
     pub(super) before: BTreeSet<KeyId>,
+    /// The selection as it was, put back when the drag is canceled.
+    pub(super) prior: Selected,
 }
+
+/// The keys selected, with the light and the key the details show.
+pub(super) type Selected = (BTreeSet<KeyId>, Option<u32>, Option<u32>);
 
 /// What a lane gives back once drawn: where its keys are, for a box to
 /// select them, and the key a drag started on, with where.
@@ -250,6 +255,7 @@ impl LightingTab {
                 } else {
                     BTreeSet::new()
                 },
+                prior: (self.picked.clone(), self.selected, self.key),
             });
         }
         if !locked
