@@ -1,6 +1,6 @@
 # Fuzz targets for the program's own readers and the X-sheet (B12): project
 # files, which a crash or a hand edit may leave in any state (R13), Canon RAW
-# files, which come from anywhere, the reference video cache, and the
+# files and JPEGs, which come from anywhere, the reference video cache, and the
 # X-sheet's edits. Run them with `cargo xtask fuzz`, which needs a nightly
 # toolchain and `cargo install cargo-fuzz`.
 
@@ -36,6 +36,13 @@ bench = false
 [[bin]]
 name = "raw"
 path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jpeg"
+path = "fuzz_targets/jpeg.rs"
 test = false
 doc = false
 bench = false

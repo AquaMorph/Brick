@@ -17,6 +17,18 @@ pub fn raw(data: &[u8]) {
     let _ = brick_camera::raw::stabilizer(data);
 }
 
+/// Reads `data` as a camera's JPEG with the fast decoder, whole, shrunk,
+/// and added to an average of frames (R15).
+pub fn jpeg(data: &[u8]) {
+    let readable = brick_image::readable(data);
+    let decoded = brick_image::decode(data);
+    assert_eq!(readable, decoded.is_some());
+    let _ = brick_image::shrink(data, 64, 80);
+    let mut sum = brick_image::Sum::new();
+    let _ = sum.add_jpeg(data);
+    let _ = sum.encode(80);
+}
+
 /// Reads `data` as the body of a reference video's cache file (P9).
 pub fn reference_cache(data: &[u8]) {
     crate::reference::fuzz_cache(data);
