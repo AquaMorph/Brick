@@ -76,16 +76,22 @@ pub enum ElementKind {
     Transition,
 }
 
+/// A style name in lower case, with only its letters and digits.
+fn fold_style(style: &str) -> String {
+    // OpenDocument writes spaces in style names as `_20_`.
+    style
+        .replace("_20_", " ")
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_lowercase()
+}
+
 impl ElementKind {
     /// The element a style name stands for, such as Final Draft's `Action`
     /// or a Word style `Dialogue`.
     fn from_style(style: &str) -> Option<Self> {
-        let style: String = style
-            .replace("_20_", " ")
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_lowercase();
+        let style = fold_style(style);
         let kind = if style.contains("character") {
             ElementKind::Character
         } else if style.contains("parenthetical") {
@@ -241,6 +247,17 @@ struct Paragraph {
     number: Option<String>,
     /// The synopsis the format gives a scene heading.
     synopsis: String,
+}
+
+impl Paragraph {
+    fn new(kind: Kind) -> Self {
+        Self {
+            text: String::new(),
+            kind,
+            number: None,
+            synopsis: String::new(),
+        }
+    }
 }
 
 fn from_paragraphs(paragraphs: Vec<Paragraph>) -> Vec<ScriptScene> {
