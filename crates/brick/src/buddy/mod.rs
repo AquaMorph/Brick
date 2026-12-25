@@ -4,6 +4,7 @@
 //! the key poses of each act. At [`REST`] the parts are the logo's own
 //! shapes, where every act starts and ends.
 
+#[rustfmt::skip]
 pub(crate) mod acts;
 mod draw;
 
