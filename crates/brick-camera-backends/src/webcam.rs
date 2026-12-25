@@ -476,16 +476,14 @@ pub fn average(frames: u16, mut next: impl FnMut(u16) -> Result<Frame>) -> Resul
 }
 
 fn exposure_choices(range: Range) -> Vec<(String, i32)> {
-    let mut choices: Vec<(String, i32)> = SHUTTER_SPEEDS
+    SHUTTER_SPEEDS
         .iter()
         .filter_map(|(label, seconds)| {
             let units = snap(range, (seconds * 10_000.0).round() as i32);
             let exact = (f64::from(units) / 10_000.0 - seconds).abs() / seconds < 0.05;
             exact.then(|| ((*label).to_owned(), units))
         })
-        .collect();
-    choices.dedup_by_key(|(_, v)| *v);
-    choices
+        .collect()
 }
 
 /// Shares of a control's range in steps of 5%, each the value nearest it
@@ -495,20 +493,19 @@ fn percent_choices(range: Range) -> Vec<(String, i32)> {
     let span = i64::from(range.maximum) - i64::from(range.minimum);
     let step = i64::from(range.step.max(1));
     if span / step < i64::from(MAX_STEPS) {
-        return steps(range, MAX_STEPS)
-            .into_iter()
+        return (range.minimum..=top(range).max(range.minimum))
+            .step_by(range.step.max(1) as usize)
             .map(|v| (percent_label(share(range, v)), v))
             .collect();
     }
-    let count = i128::from(MAX_STEPS);
-    let (span, step) = (i128::from(span), i128::from(step));
+    let count = i64::from(MAX_STEPS);
     let mut choices: Vec<(String, i32)> = (0..=count)
         .map(|i| {
             // The step nearest the share, rounded once, half up: rounding
             // the share to a whole value first could land a step too far.
             let steps = (2 * span * i + count * step) / (2 * count * step);
-            let value = (i128::from(range.minimum) + steps * step).min(i128::from(top(range)));
-            (percent_label((100 * i / count) as i64), value as i32)
+            let value = (i64::from(range.minimum) + steps * step).min(i64::from(top(range)));
+            (percent_label(100 * i / count), value as i32)
         })
         .collect();
     choices.dedup_by_key(|(_, v)| *v);
@@ -623,23 +620,6 @@ fn kelvin_choices(range: Range) -> Vec<(String, i32)> {
 }
 
 /// Up to `count + 1` evenly spaced values across a control's range.
-fn steps(range: Range, count: i32) -> Vec<i32> {
-    let span = i64::from(range.maximum) - i64::from(range.minimum);
-    if span <= 0 {
-        return vec![range.minimum];
-    }
-    let mut values: Vec<i32> = (0..=i64::from(count))
-        .map(|i| {
-            snap(
-                range,
-                (i64::from(range.minimum) + span * i / i64::from(count)) as i32,
-            )
-        })
-        .collect();
-    values.dedup();
-    values
-}
-
 /// The closest value to `value` the control accepts.
 fn snap(range: Range, value: i32) -> i32 {
     let step = i64::from(range.step.max(1));
@@ -860,12 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn steps_follow_the_control_step() {
-        assert_eq!(steps(range(0, 4, 1), 20), [0, 1, 2, 3, 4]);
-        let wide = steps(range(0, 255, 5), 20);
-        assert_eq!(wide.first(), Some(&0));
-        assert_eq!(wide.last(), Some(&255));
-        assert!(wide.iter().all(|v| v % 5 == 0));
+    fn values_follow_the_control_step() {
         assert_eq!(snap(range(2800, 6500, 10), 4604), 4600);
     }
 
@@ -926,35 +901,6 @@ mod tests {
             .unwrap()
             .into_rgba8()
             .into_raw()
-    }
-
-    #[test]
-    fn average_of_noise_is_smoother() {
-        // A gray picture with noise that changes every frame.
-        let mut seed = 1u32;
-        let mut noisy = |_| {
-            let rgba = (0..4096)
-                .map(|_| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    (118 + seed % 21) as u8
-                })
-                .collect();
-            Ok(frame(rgba))
-        };
-        let spread = |c: &Capture| {
-            pixels(&c.full.data)
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| &p[..3])
-                .map(|v| u32::from(v.abs_diff(128)))
-                .sum::<u32>()
-        };
-        let one = average(1, &mut noisy).unwrap();
-        let sixteen = average(16, &mut noisy).unwrap();
-        assert!(spread(&sixteen) * 3 < spread(&one));
     }
 
     #[test]

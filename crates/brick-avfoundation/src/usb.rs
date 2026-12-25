@@ -290,52 +290,23 @@ fn check(result: i32) -> io::Result<()> {
     Err(io::Error::new(kind, message))
 }
 
-fn uuid(bytes: [u8; 16]) -> CFRetained<CFUUID> {
-    let [
-        b0,
-        b1,
-        b2,
-        b3,
-        b4,
-        b5,
-        b6,
-        b7,
-        b8,
-        b9,
-        b10,
-        b11,
-        b12,
-        b13,
-        b14,
-        b15,
-    ] = bytes;
-    CFUUID::constant_uuid_with_bytes(
-        None, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
-    )
-    .expect("CoreFoundation creates constant UUIDs")
+fn uuid(text: &str) -> CFRetained<CFUUID> {
+    CFUUID::from_string(None, Some(&CFString::from_str(text)))
+        .expect("CoreFoundation reads UUIDs written as in its headers")
 }
 
 /// `kIOUSBDeviceUserClientTypeID` from `IOUSBLib.h`.
 fn device_user_client_type() -> CFRetained<CFUUID> {
-    uuid([
-        0x9d, 0xc7, 0xb7, 0x80, 0x9e, 0xc0, 0x11, 0xd4, 0xa5, 0x4f, 0x00, 0x0a, 0x27, 0x05, 0x28,
-        0x61,
-    ])
+    uuid("9DC7B780-9EC0-11D4-A54F-000A27052861")
 }
 
 /// `kIOCFPlugInInterfaceID` from `IOCFPlugIn.h`.
 fn plugin_interface() -> CFRetained<CFUUID> {
-    uuid([
-        0xc2, 0x44, 0xe8, 0x58, 0x10, 0x9c, 0x11, 0xd4, 0x91, 0xd4, 0x00, 0x50, 0xe4, 0xc6, 0x42,
-        0x6f,
-    ])
+    uuid("C244E858-109C-11D4-91D4-0050E4C6426F")
 }
 
 /// `kIOUSBDeviceInterfaceID182` from `IOUSBLib.h`, the first version with
 /// `DeviceRequestTO`.
 fn device_interface() -> CFRetained<CFUUID> {
-    uuid([
-        0x15, 0x2f, 0xc4, 0x96, 0x48, 0x91, 0x11, 0xd5, 0x9d, 0x52, 0x00, 0x0a, 0x27, 0x80, 0x1e,
-        0x86,
-    ])
+    uuid("152FC496-4891-11D5-9D52-000A27801E86")
 }
