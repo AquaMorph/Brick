@@ -296,6 +296,11 @@ impl MocoTab {
         }
     }
 
+    /// Whether a preview is taking its frames (MC6).
+    pub fn previewing(&self) -> bool {
+        self.preview.as_ref().is_some_and(Preview::taking)
+    }
+
     /// How many frames the preview has taken, of how many, if there is one.
     #[cfg(test)]
     pub fn preview_progress(&self) -> Option<(usize, usize)> {
@@ -441,7 +446,7 @@ impl MocoTab {
             let movers = Movers { cameras, rig };
             self.run(command, span, &axes, &moco, movers, &mut changes);
         }
-        if self.preview.as_ref().is_some_and(Preview::taking) {
+        if self.previewing() {
             self.timeline.playing = None;
         }
         let looping = self.timeline.playing.is_some()
