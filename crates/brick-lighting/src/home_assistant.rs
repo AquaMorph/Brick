@@ -272,9 +272,9 @@ pub fn call(entity: &Entity, look: &Look) -> Call {
         body["brightness"] = json!(((look.level() * 255.0).round() as u8).max(1));
     }
     match look.color {
-        Some(Color::Kelvin(kelvin)) if entity.kelvin.is_some() => {
-            let [warm, cool] = entity.kelvin.unwrap_or_default();
-            body["color_temp_kelvin"] = json!(kelvin.clamp(warm, cool));
+        Some(Color::Kelvin(kelvin)) if let Some([a, b]) = entity.kelvin => {
+            // The range is saved as it was typed, in either order.
+            body["color_temp_kelvin"] = json!(kelvin.clamp(a.min(b), a.max(b)));
         }
         Some(color) if entity.color => {
             body["rgb_color"] = json!(color.rgb().map(|c| (c * 255.0).round() as u8));
@@ -485,6 +485,8 @@ mod tests {
         assert!(bicolor.body.get("rgb_color").is_none());
 
         // A color light without whites of its own mixes them.
+        let backward = call(&entity(true, false, Some([6_500, 2_000])), &warm);
+        assert_eq!(backward.body, bicolor.body);
         let mixed = call(&entity(true, true, None), &warm);
         assert!(mixed.body.get("rgb_color").is_some());
 
