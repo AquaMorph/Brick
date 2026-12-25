@@ -1,14 +1,14 @@
 //! Readies a release (B17): works out the next version (B8) from today's
 //! date and the version tags of this month, writes it to the workspace,
-//! its lock file, and the MOCO firmware, then tags the release commit
+//! its lock files, and the MOCO firmware, then tags the release commit
 //! (B9). Nothing is pushed.
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::edsdk::workspace_root;
+use crate::repo::{cargo_metadata, git};
 
 /// The subject of the commit that sets the version, which the commit rules
 /// accept (B11) and the release notes leave out (B10).
@@ -31,7 +31,6 @@ pub fn run() -> Result<(), String> {
     let tag = format!("v{version}");
 
     let manifest = root.join("Cargo.toml");
-    let lock = root.join("Cargo.lock");
     let old = workspace_version(&read(&manifest)?)
         .ok_or("Cargo.toml has no version under [workspace.package]")?;
     let header = root.join(FIRMWARE_HEADER);
@@ -42,14 +41,18 @@ pub fn run() -> Result<(), String> {
             &set_workspace_version(&read(&manifest)?, &version)?,
         )?;
         let members = members(&root)?;
-        write(
-            &lock,
-            &set_lock_versions(&read(&lock)?, &members, &old, &version),
-        )?;
+        for lock in LOCKS {
+            let lock = root.join(lock);
+            write(
+                &lock,
+                &set_lock_versions(&read(&lock)?, &members, &old, &version),
+            )?;
+        }
     }
     if old != version || read(&header)? != firmware {
         write(&header, &firmware)?;
-        git(&root, &["add", "Cargo.toml", "Cargo.lock", FIRMWARE_HEADER])?;
+        git(&root, &["add", "Cargo.toml", FIRMWARE_HEADER])?;
+        git(&root, &[&["add"], &LOCKS[..]].concat())?;
         git(&root, &["commit", "--quiet", "-m", &subject(&version)])?;
         eprintln!("set Brick and MOCO firmware to {version}");
     }
@@ -62,6 +65,14 @@ pub fn run() -> Result<(), String> {
     println!("{version}");
     Ok(())
 }
+
+/// The lock files that hold the workspace's packages. Each fuzz suite (B12)
+/// is a workspace of its own.
+const LOCKS: [&str; 3] = [
+    "Cargo.lock",
+    "crates/brick/fuzz/Cargo.lock",
+    "crates/brick-script/fuzz/Cargo.lock",
+];
 
 const FIRMWARE_HEADER: &str = "firmware/brick-moco/src/version.h";
 
@@ -159,25 +170,7 @@ fn set_lock_versions(lock: &str, members: &[String], old: &str, version: &str) -
 
 /// The names of the workspace's packages.
 fn members(root: &Path) -> Result<Vec<String>, String> {
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args([
-            "metadata",
-            "--format-version",
-            "1",
-            "--no-deps",
-            "--offline",
-        ])
-        .current_dir(root)
-        .output()
-        .map_err(|e| format!("cannot run cargo metadata: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("cargo metadata printed invalid JSON: {e}"))?;
+    let metadata = cargo_metadata(root, &["--no-deps", "--offline"])?;
     Ok(metadata["packages"]
         .as_array()
         .into_iter()
@@ -206,22 +199,6 @@ fn read(path: &Path) -> Result<String, String> {
 
 fn write(path: &Path, contents: &str) -> Result<(), String> {
     fs::write(path, contents).map_err(|e| format!("cannot write {}: {e}", path.display()))
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    String::from_utf8(output.stdout).map_err(|e| format!("git printed invalid UTF-8: {e}"))
 }
 
 #[cfg(test)]
