@@ -180,19 +180,16 @@ fn encode_upright(
     jpeg
 }
 
-/// Calls `sink` with each row of a picture of `width` by `height`, whose
-/// components are `planes` spanning `extent` pixels, as RGBA pixels, and
-/// the row of `out` it goes to, `per_row` values long, each band of rows on
+/// Fills `out` with a picture of `width` by `height`, whose components are
+/// `planes` spanning `extent` pixels, as RGBA pixels, each band of rows on
 /// whichever core is free.
 /// Each chroma row is grown to the picture's width as it is needed, so no
 /// plane of the picture's full size is made.
-fn rgba_rows<T: Send>(
+fn rgba_rows(
     (width, height): (usize, usize),
     extent: (f64, f64),
     planes: &[&Plane],
-    out: &mut [T],
-    per_row: usize,
-    sink: impl Fn(&[u8], &mut [T]) + Sync,
+    out: &mut [u8],
 ) {
     let target = Target {
         width,
@@ -204,17 +201,16 @@ fn rgba_rows<T: Send>(
         .map(|plane| Resampler::new(plane, &target))
         .collect();
     let rows = height.div_ceil(parallel::threads() * 3).max(1);
-    let bands: Vec<_> = out.chunks_mut(rows * per_row).enumerate().collect();
+    let bands: Vec<_> = out.chunks_mut(rows * width * 4).enumerate().collect();
     parallel::each(bands, |(b, band)| {
         let mut lines = vec![vec![0u8; width]; resamplers.len()];
         let mut column = Vec::new();
-        let mut rgba = vec![255u8; width * 4];
-        for (i, out_row) in band.chunks_exact_mut(per_row).enumerate() {
+        for (i, out_row) in band.chunks_exact_mut(width * 4).enumerate() {
             for (resampler, line) in resamplers.iter().zip(&mut lines) {
                 resampler.row(b * rows + i, line, &mut column);
             }
             if let [luma, cb, cr] = lines.as_slice() {
-                for (((pixel, &y), &cb), &cr) in rgba
+                for (((pixel, &y), &cb), &cr) in out_row
                     .as_chunks_mut::<4>()
                     .0
                     .iter_mut()
@@ -230,13 +226,13 @@ fn rgba_rows<T: Send>(
                     pixel[0] = channel(y + 1.402 * cr);
                     pixel[1] = channel(y - 0.344_136 * cb - 0.714_136 * cr);
                     pixel[2] = channel(y + 1.772 * cb);
+                    pixel[3] = 255;
                 }
             } else {
-                for (pixel, &y) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&lines[0]) {
-                    pixel[..3].fill(y);
+                for (pixel, &y) in out_row.as_chunks_mut::<4>().0.iter_mut().zip(&lines[0]) {
+                    *pixel = [y, y, y, 255];
                 }
             }
-            sink(&rgba, out_row);
         }
     });
 }
@@ -271,16 +267,7 @@ fn decode_rgba(jpeg: &[u8], fit: impl FnOnce((usize, usize)) -> (usize, usize)) 
     let extent = (decoded.width as f64, decoded.height as f64);
     let mut pixels = vec![0u8; width * height * 4];
     let planes: Vec<&Plane> = decoded.planes.iter().collect();
-    rgba_rows(
-        (width, height),
-        extent,
-        &planes,
-        &mut pixels,
-        width * 4,
-        |rgba, out| {
-            out.copy_from_slice(rgba);
-        },
-    );
+    rgba_rows((width, height), extent, &planes, &mut pixels);
     decoded.recycle();
     Some(Rgba {
         width: width as u32,
@@ -637,32 +624,6 @@ impl Sum {
         let planes: Vec<&Plane> = self.planes.iter().map(|p| &p.average).collect();
         let shrunk = shrink_planes(&planes, size, (self.width as f64, self.height as f64));
         encode_upright(shrunk, size, 1, quality)
-    }
-
-    /// The average as RGBA pixels, or `None` if no frame was added.
-    pub fn rgba(&mut self) -> Option<Rgba> {
-        if self.frames == 0 {
-            return None;
-        }
-        self.average();
-        let (width, height) = (self.width, self.height);
-        let planes: Vec<&Plane> = self.planes.iter().map(|p| &p.average).collect();
-        let mut pixels = vec![0u8; width * height * 4];
-        rgba_rows(
-            (width, height),
-            (width as f64, height as f64),
-            &planes,
-            &mut pixels,
-            width * 4,
-            |rgba, out| {
-                out.copy_from_slice(rgba);
-            },
-        );
-        Some(Rgba {
-            width: width as u32,
-            height: height as u32,
-            pixels,
-        })
     }
 }
 
