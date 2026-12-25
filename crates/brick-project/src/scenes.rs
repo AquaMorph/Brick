@@ -177,8 +177,10 @@ impl Project {
             active.scene = removed_index(active.scene, scene)?;
             Some(active)
         });
-        self.sync_scene_dirs()?;
-        self.save_project_conf()
+        // The scene is gone even if the others cannot be renumbered.
+        let renumbered = self.sync_scene_dirs();
+        self.save_project_conf()?;
+        renumbered
     }
 
     /// Appends a shot to a scene and returns its id.
@@ -409,8 +411,10 @@ impl Project {
             }
             Some(active)
         });
-        self.sync_shot_dirs(id.scene)?;
+        // The shot is gone even if the others cannot be renumbered.
+        let renumbered = self.sync_shot_dirs(id.scene);
         self.save_project_conf()?;
+        renumbered?;
         self.undo_incomplete(id.scene)
     }
 }

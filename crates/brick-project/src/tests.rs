@@ -1764,6 +1764,26 @@ fn editing_during_a_capture_cannot_overwrite_the_new_order() {
     assert_eq!(frames(&reopened, other), [1, 1]);
 }
 
+/// P13: a disk may store an accent apart from its letter (as HFS+ does).
+#[test]
+fn accents_stored_apart_do_not_stop_renumbering() {
+    let (_dir, mut project) = new_project();
+    project.add_scene("Opening").unwrap();
+    project.add_scene("Caf\u{e9}").unwrap();
+    let root = project.root().to_owned();
+    drop(project);
+    fs::rename(root.join("0002_CAF\u{c9}"), root.join("moving")).unwrap();
+    fs::rename(root.join("moving"), root.join("0002_CAFE\u{301}")).unwrap();
+
+    let mut project = Project::open(&root).unwrap();
+    project.add_scene("End").unwrap();
+    project.remove_scene(2).unwrap();
+    project.remove_scene(0).unwrap();
+    let names: Vec<_> = project.scenes().iter().map(Scene::name).collect();
+    assert_eq!(names, ["Caf\u{e9}"]);
+    assert!(root.join("0001_CAF\u{c9}").is_dir());
+}
+
 #[test]
 fn captures_queued_together_keep_their_order() {
     // Each capture is placed at the capture point as it was when it was

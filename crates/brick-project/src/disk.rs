@@ -1,6 +1,7 @@
 //! Low level file system helpers for the project directory: atomic config
 //! writes (P6), directory naming (P13), and the project trash (P8).
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -458,11 +459,53 @@ pub fn rename(from: &Path, to: &Path) -> Result<(), Error> {
     sync_parent(to).map_err(|e| Error::io(to, e))
 }
 
+/// What tells one file or directory on this computer from another.
+#[cfg(unix)]
+type Identity = (u64, u64);
+#[cfg(not(unix))]
+type Identity = PathBuf;
+
+/// Which file or directory `path` names, if there is one. macOS finds a name
+/// whether its accents are stored joined to their letters or apart, and most
+/// Macs and Windows whatever its case, so two spellings can be one entry.
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<Identity> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(path: &Path) -> Option<Identity> {
+    path.canonicalize().ok()
+}
+
+/// Whether `a` and `b` name the same file or directory, which exists.
+pub fn same_entry(a: &Path, b: &Path) -> bool {
+    a == b || identity(a).is_some_and(|a| Some(a) == identity(b))
+}
+
+/// A path in `dir` starting with `prefix` that nothing is at, nor at the
+/// temporary name [`write_file`] writes it under.
+pub fn unused_name(dir: &Path, prefix: &str) -> PathBuf {
+    let mut attempt = 0;
+    loop {
+        let path = dir.join(format!("{prefix}{attempt}"));
+        let free = |path: &Path| path.symlink_metadata().is_err();
+        if free(&path) && free(&beside(&path, ".tmp")) {
+            return path;
+        }
+        attempt += 1;
+    }
+}
+
 // Record the actual path even if flushing the directory entry fails.
 fn move_level(parent: &Path, current: &mut String, wanted: String) -> Result<(), Error> {
     let from = parent.join(&*current);
     let to = parent.join(&wanted);
-    check_free(&to)?;
+    if !same_entry(&from, &to) {
+        check_free(&to)?;
+    }
     fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
     *current = wanted;
     sync_parent(&to).map_err(|e| Error::io(&to, e))
@@ -617,10 +660,23 @@ pub fn sync_dir_names(
 ) -> Result<(), Error> {
     debug_assert_eq!(current.len(), wanted.len());
     // Check for unrelated destinations before moving anything out of place.
-    let owned: std::collections::HashSet<_> = current.iter().map(|s| s.as_str()).collect();
+    let owned: HashSet<_> = current.iter().map(|s| s.as_str()).collect();
+    let mut identities = None;
     for want in wanted {
-        if !owned.contains(want.as_str()) {
-            check_free(&parent.join(want))?;
+        let to = parent.join(want);
+        if owned.contains(want.as_str()) {
+            continue;
+        }
+        if let Err(taken) = check_free(&to) {
+            // Its own directory, spelled another way, is not in the way.
+            let ours = identities.get_or_insert_with(|| {
+                (owned.iter())
+                    .filter_map(|name| identity(&parent.join(name)))
+                    .collect::<HashSet<_>>()
+            });
+            if !identity(&to).is_some_and(|there| ours.contains(&there)) {
+                return Err(taken);
+            }
         }
     }
     let mut moving = Vec::new();
