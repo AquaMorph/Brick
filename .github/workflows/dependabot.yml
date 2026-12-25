@@ -91,7 +91,7 @@ jobs:
           TOKEN: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::Add a DEPENDABOT_PUSH_TOKEN Dependabot secret: a fine-grained token with read and write access to this repository's contents."
+            echo "::error::Add a DEPENDABOT_PUSH_TOKEN Dependabot secret: a fine-grained token with read and write access to this repository's contents, pull requests, and workflows."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,8 +140,6 @@ jobs:
     if: needs.metadata.outputs.automerge == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
       statuses: write
     steps:
       # B34: an update that qualifies stands in for a person's review, on
@@ -154,10 +152,18 @@ jobs:
         run: |
           gh api "repos/$GH_REPO/statuses/$HEAD" -f state=success \
             -f context="Human reviewed" -f description="A patch or minor update that merges by itself (B26)" > /dev/null
+      # A merge made with GITHUB_TOKEN starts no workflow on the default
+      # branch, neither its checks nor the one that brings the next update up
+      # to date, and the merge is made as whoever turned auto-merge on. So
+      # this uses the push token, and turns off any auto-merge already on.
       - name: Turn on auto-merge
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
           GH_REPO: ${{ github.repository }}
           HEAD: ${{ needs.push.outputs.head }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PULL_REQUEST" --auto --rebase --match-head-commit "$HEAD"
+        run: |
+          if [ "$(gh pr view "$PULL_REQUEST" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            gh pr merge "$PULL_REQUEST" --disable-auto
+          fi
+          gh pr merge "$PULL_REQUEST" --auto --rebase --match-head-commit "$HEAD"
