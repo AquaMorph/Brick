@@ -1,4 +1,5 @@
 use std::fs;
+use std::sync::atomic::AtomicBool;
 
 use super::*;
 use crate::guides::AspectGuide;
@@ -375,7 +376,7 @@ fn copy_leaves_out_the_folder_icon() {
     fs::write(root.join(".directory"), "[Dolphin]\nViewMode=1\n").unwrap();
 
     let dest = dir.path().join("Copy");
-    copy_project(&root, &dest, "Copy").unwrap();
+    copy_project(&root, &dest, "Copy", &AtomicBool::new(false)).unwrap();
 
     for file in &files {
         assert!(!dest.join(file).exists(), "{file:?} was copied");
@@ -396,7 +397,7 @@ fn copy_includes_trash_but_not_cache() {
     fs::write(root.join(CACHE_DIR).join("thumb.jpg"), "x").unwrap();
 
     let dest = dir.path().join("Copy");
-    copy_project(&root, &dest, "Copy").unwrap();
+    copy_project(&root, &dest, "Copy", &AtomicBool::new(false)).unwrap();
 
     assert_eq!(dirs(&dest), [".trash", "0001_B"]);
     assert!(!dest.join(LOCK_FILE).exists());
@@ -427,7 +428,7 @@ fn copy_includes_read_only_files() {
     let before = fs::metadata(&source).unwrap().permissions();
 
     let dest = dir.path().join("Copy");
-    copy_project(project.root(), &dest, "Copy").unwrap();
+    copy_project(project.root(), &dest, "Copy", &AtomicBool::new(false)).unwrap();
 
     let copy = dest.join("walk.mov");
     assert_eq!(fs::read(&copy).unwrap(), b"walk");
@@ -448,13 +449,13 @@ fn copy_refuses_destinations_inside_the_source_before_creating_anything() {
     let root = project.root();
     for dest in [root.join("Copy"), root.join("Backups/Copy")] {
         assert!(matches!(
-            copy_project(root, &dest, "Copy"),
+            copy_project(root, &dest, "Copy", &AtomicBool::new(false)),
             Err(Error::Invalid(_))
         ));
     }
     assert!(dirs(root).is_empty());
     let dest = dir.path().join("Film backups/Copy");
-    copy_project(root, &dest, "Copy").unwrap();
+    copy_project(root, &dest, "Copy", &AtomicBool::new(false)).unwrap();
     assert!(Project::exists(&dest));
 }
 
@@ -465,7 +466,12 @@ fn copy_checks_where_a_link_points() {
     let alias = dir.path().join("Alias");
     std::os::unix::fs::symlink(project.root(), &alias).unwrap();
     assert!(matches!(
-        copy_project(project.root(), &alias.join("Copy"), "Copy"),
+        copy_project(
+            project.root(),
+            &alias.join("Copy"),
+            "Copy",
+            &AtomicBool::new(false)
+        ),
         Err(Error::Invalid(_))
     ));
     assert!(dirs(project.root()).is_empty());
@@ -478,7 +484,7 @@ fn copy_refuses_existing_destination() {
     fs::create_dir(&dest).unwrap();
     fs::write(dest.join("keep"), "x").unwrap();
 
-    assert!(copy_project(project.root(), &dest, "Taken").is_err());
+    assert!(copy_project(project.root(), &dest, "Taken", &AtomicBool::new(false)).is_err());
     assert!(dest.join("keep").is_file());
     assert_eq!(dirs(dir.path()), ["Film", "Taken"]);
 }
@@ -549,6 +555,19 @@ const DAMAGE: [&[u8]; 4] = [b"this is = = not toml [", b"", &[0; 64], &[0xff, 0x
 
 /// A damaged config file is put back as it was last saved, and what was in
 /// it is kept (P21).
+/// F7: a copy that is canceled leaves nothing behind.
+#[test]
+fn a_canceled_copy_is_removed() {
+    let (dir, project) = new_project();
+    let dest = dir.path().join("Copy");
+    assert!(copy_project(project.root(), &dest, "Copy", &AtomicBool::new(true)).is_err());
+    let left: Vec<_> = (fs::read_dir(dir.path()).unwrap().flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("Copy"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 #[test]
 fn a_damaged_config_file_is_restored_from_its_copy() {
     for file in every_config() {
@@ -1227,7 +1246,7 @@ fn an_unfinished_discard_is_deleted_on_open_and_never_copied() {
     fs::write(leftover.join("batch/000001.jpg"), "x").unwrap();
 
     let dest = dir.path().join("Copy");
-    copy_project(&root, &dest, "Copy").unwrap();
+    copy_project(&root, &dest, "Copy", &AtomicBool::new(false)).unwrap();
     assert!(dirs(&dest).is_empty(), "{:?}", dirs(&dest));
 
     drop(project);
@@ -1252,7 +1271,7 @@ fn cleanup_and_copy_preserve_other_names_with_the_discard_marker() {
     fs::write(root.join(".trash.discard-7"), "file").unwrap();
     fs::create_dir(root.join(".cache.discard-2")).unwrap();
     let dest = dir.path().join("Copy");
-    copy_project(&root, &dest, "Copy").unwrap();
+    copy_project(&root, &dest, "Copy", &AtomicBool::new(false)).unwrap();
     drop(project);
     let _reopened = Project::open(&root).unwrap();
     wait_until_gone(&root);
@@ -3344,7 +3363,7 @@ fn a_copy_that_fails_part_way_leaves_nothing() {
     let conf = project.root().join(PROJECT_CONF);
     fs::write(&conf, "[").unwrap();
     let dest = dir.path().join("Copy");
-    assert!(copy_project(project.root(), &dest, "Copy").is_err());
+    assert!(copy_project(project.root(), &dest, "Copy", &AtomicBool::new(false)).is_err());
     assert_eq!(dirs(dir.path()), ["Film"]);
     assert_eq!(fs::read(&conf).unwrap(), b"[");
     assert_eq!(

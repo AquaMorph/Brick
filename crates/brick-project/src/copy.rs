@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::backup::MARKER;
 use crate::folder_icon;
@@ -16,8 +17,9 @@ use super::{CACHE_DIR, Error, LOCK_FILE, PROJECT_CONF, ProjectConf, Result, clea
 ///
 /// The copy is built in a temporary directory next to `dest` and renamed into
 /// place once every file is flushed, so `dest` never holds a partial project
-/// (F7). The source project is only read.
-pub fn copy_project(source: &Path, dest: &Path, name: &str) -> Result<()> {
+/// (F7). The source project is only read. Once `cancel` is set, the copy stops
+/// after the file it is on and is removed.
+pub fn copy_project(source: &Path, dest: &Path, name: &str, cancel: &AtomicBool) -> Result<()> {
     let name = clean_name(name)?;
     if dest.exists() {
         return Err(Error::Invalid(t!(
@@ -55,11 +57,12 @@ pub fn copy_project(source: &Path, dest: &Path, name: &str) -> Result<()> {
     check_parent(parent)?;
     let temp = temp_dir(dest);
 
-    let result = copy_dir(source, &temp, true).and_then(|()| {
+    let result = copy_dir(source, &temp, true, cancel).and_then(|()| {
         let conf_path = temp.join(PROJECT_CONF);
         let mut conf: ProjectConf = disk::read_config(&conf_path)?;
         conf.name = name;
         disk::save_config(&conf_path, &conf)?;
+        check_canceled(cancel, &temp)?;
         disk::rename(&temp, dest)
     });
     if result.is_err() {
@@ -82,10 +85,19 @@ fn temp_dir(dest: &Path) -> PathBuf {
     }
 }
 
-fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
+/// An error once `cancel` is set.
+fn check_canceled(cancel: &AtomicBool, path: &Path) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::io(path, io::ErrorKind::Interrupted.into()));
+    }
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path, is_root: bool, cancel: &AtomicBool) -> Result<()> {
     fs::create_dir(to).map_err(|e| Error::io(to, e))?;
     let entries = fs::read_dir(from).map_err(|e| Error::io(from, e))?;
     for entry in entries {
+        check_canceled(cancel, to)?;
         let entry = entry.map_err(|e| Error::io(from, e))?;
         let name = entry.file_name();
         let icon = || folder_icon::FILES.iter().any(|file| name == *file);
@@ -102,7 +114,7 @@ fn copy_dir(from: &Path, to: &Path, is_root: bool) -> Result<()> {
         let target = to.join(&name);
         let kind = entry.file_type().map_err(|e| Error::io(&source, e))?;
         if kind.is_dir() {
-            copy_dir(&source, &target, false)?;
+            copy_dir(&source, &target, false, cancel)?;
         } else {
             copy_file(&source, &target).map_err(|e| Error::io(&source, e))?;
         }
