@@ -226,7 +226,7 @@ impl Webcam {
             if setting == Setting::Hdr && !logitech {
                 continue;
             }
-            let Some((range, device_default)) = webcam.range(source)? else {
+            let Some((range, device_default)) = webcam.range(source) else {
                 continue;
             };
             let choices = webcam::choices(setting, range);
@@ -251,24 +251,21 @@ impl Webcam {
 
     /// The values a control takes and the one it starts with, or `None` if
     /// the webcam does not have it.
-    fn range(&self, source: Source) -> io::Result<Option<(Range, Option<i32>)>> {
+    /// One that cannot be asked about is left out, not the whole webcam.
+    fn range(&self, source: Source) -> Option<(Range, Option<i32>)> {
         match source {
-            Source::V4l2(id) => Ok(self.device.query_control(id)?.map(|info| {
+            Source::V4l2(id) => {
+                let info = self.device.query_control(id).ok().flatten()?;
                 let range = Range {
                     minimum: info.minimum,
                     maximum: info.maximum,
                     step: info.step,
                 };
-                (range, Some(info.default))
-            })),
+                Some((range, Some(info.default)))
+            }
             Source::VideoPipe(control) => {
-                let Some(uvc) = self.extensions.as_ref().filter(|uvc| uvc.has(control)) else {
-                    return Ok(None);
-                };
-                Ok(uvc
-                    .range(control)
-                    .ok()
-                    .map(|range| (range, uvc.default(control).ok())))
+                let uvc = self.extensions.as_ref().filter(|uvc| uvc.has(control))?;
+                Some((uvc.range(control).ok()?, uvc.default(control).ok()))
             }
         }
     }
@@ -418,10 +415,8 @@ impl Webcam {
         {
             return;
         }
-        let Some(manual) = self.brightness() else {
-            return;
-        };
-        if manual > BLACK {
+        // No picture at all is as good a reason to try auto as a black one.
+        if self.brightness().is_some_and(|manual| manual > BLACK) {
             return;
         }
         if self
@@ -448,7 +443,11 @@ impl Webcam {
         let stream = self.start().ok()?;
         let mut data = Vec::new();
         for _ in 0..SETTLE_FRAMES {
-            data = stream.next_frame(FRAME_TIMEOUT).ok()?;
+            match stream.next_frame(FRAME_TIMEOUT) {
+                Ok(frame) => data = frame,
+                // The last frame that came is judged.
+                Err(_) => break,
+            }
         }
         let frame = decode(format, &data).ok()?;
         Some(webcam::mean_brightness(&frame.rgba))
@@ -488,11 +487,18 @@ impl Webcam {
         let format = self
             .device
             .set_format(self.format.fourcc, width, height)
-            .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")))?;
-        self.format = format;
-        if streaming {
-            self.start()?;
+            .map_err(|e| error(&e, &t!("camera-webcam-refused-resolution")));
+        if let Ok(format) = format {
+            self.format = format;
         }
+        // Live view goes on at the size before where the new one is refused.
+        let started = if streaming {
+            self.start().map(|_| ())
+        } else {
+            Ok(())
+        };
+        let format = format?;
+        started?;
         if (format.width, format.height) != (width, height) {
             return Err(Error::Failed(t!(
                 "camera-webcam-chose-resolution",
