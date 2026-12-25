@@ -1,7 +1,7 @@
 //! The Animation tab: live view with onion skinning or the difference from
 //! the previous frame (AT8, AT18), composition guides (AT20), capture, the
 //! timeline, frame edits with undo, playback, and the transport bar and ruler
-//! (W5, AT1-AT20, K1, K2), with the shot's audio heard as it plays and seen
+//! (W5, K1, K2), with the shot's audio heard as it plays and seen
 //! under the timeline, its reference video beside it (AU8-AU11), and
 //! reference drawings over the viewer (AT28-AT38).
 

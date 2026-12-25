@@ -1,7 +1,7 @@
 //! The Lighting tab: the project's lights, each with a lane of keys on a
 //! timeline of the active shot, a small live view to watch the set as the
 //! lights change, playback through the keys at the project frame rate, and
-//! undo for changes to the keys (W9, LT1-LT10). Keys are selected one or
+//! undo for changes to the keys (W9). Keys are selected one or
 //! many at a time, by clicking, with Shift or Ctrl held, or by dragging a
 //! box around them, and moved, changed, copied, and pasted together
 //! (LT13-LT15).
@@ -1173,7 +1173,7 @@ impl LightingTab {
             ctx,
             "lighting_remove",
             &t!("lighting-remove-title", name = light.name.as_str()),
-            &t!("lighting-remove-detail"),
+            &t!("remove-keys-detail"),
             t!("lighting-remove-light"),
             110.0,
         );

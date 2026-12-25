@@ -1,4 +1,4 @@
-//! The Lighting tab and its dialog (LT1-LT12), keying the lights on the set
+//! The Lighting tab and its dialog, keying the lights on the set
 //! that `brick-lighting` sets.
 
 mod devices;

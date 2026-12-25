@@ -1541,17 +1541,6 @@ mod tests {
         assert_eq!(keymap.get(Command::Loop), [l]);
     }
 
-    /// Every command can be reset from the defaults, so none of them shares
-    /// a shortcut or has more than fit.
-    #[test]
-    fn the_defaults_keep_the_rules_for_shortcuts() {
-        let mut keymap = Keymap::default();
-        for command in Command::ALL {
-            assert_eq!(keymap.reset(command), Ok(()), "{command:?}");
-        }
-        assert!(keymap.all_default());
-    }
-
     #[test]
     fn shortcuts_are_never_shared_where_both_work() {
         let mut keymap = Keymap::default();

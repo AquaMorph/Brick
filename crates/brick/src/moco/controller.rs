@@ -1275,7 +1275,7 @@ fn motor_items(
                 motor: Some(motor),
                 ..Axis::new(
                     AxisKind::Motor,
-                    named.unwrap_or_else(|| t!("moco-motor-name", number = number)),
+                    named.unwrap_or_else(|| t!("moco-motor-item", number = number)),
                 )
             }));
             ui.close();

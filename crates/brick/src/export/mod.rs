@@ -1,5 +1,5 @@
 //! The Export tab: writes frames out of the project as a numbered image
-//! sequence (W6, EX1-EX10), with a preview of what is exported and how
+//! sequence (W6), with a preview of what is exported and how
 //! much room it takes (EX11-EX13).
 //!
 //! Exporting only reads the project (EX5). The one change the tab asks for

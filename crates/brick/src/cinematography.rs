@@ -1,5 +1,5 @@
 //! The Cinematography tab: live view, camera settings for the active shot,
-//! test shots, and the scopes (W4, CT1-CT22).
+//! test shots, and the scopes (W4).
 
 mod compare;
 mod controls;

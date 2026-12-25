@@ -1,7 +1,7 @@
 //! The MOCO tab: motion control. The rig's axes, which the user adds, each
 //! with a lane of keys on a timeline of the active shot, a small monitor of
 //! live view, moving the rig to a frame and previewing a move at the pace
-//! the rig can keep, and undo for changes to the keys (W11, MC1-MC10). An
+//! the rig can keep, and undo for changes to the keys (W11). An
 //! axis is the lens's focus where the camera sets it digitally (MC2), or a
 //! motor of a Brick MOCO controller (MC9, MC10).
 
@@ -1147,7 +1147,7 @@ impl MocoTab {
             ctx,
             "moco_remove",
             &t!("moco-remove-axis-title", name = axis.name.as_str()),
-            &t!("moco-remove-axis-detail"),
+            &t!("remove-keys-detail"),
             t!("moco-remove-axis"),
             110.0,
         );

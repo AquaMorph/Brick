@@ -370,7 +370,7 @@ impl MocoTab {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let (kind, on) = match &axis.motor {
                             Some(motor) => (
-                                t!("moco-motor-name", number = motor.axis),
+                                t!("moco-motor-item", number = motor.axis),
                                 if motor.controller.is_empty() {
                                     t!("moco-motor-no-controller-picked")
                                 } else {
