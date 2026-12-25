@@ -20,50 +20,45 @@ pub(super) enum CopyState {
 
 impl BrickApp {
     pub(super) fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
-        // The theme is not project data, so it can change at any time.
-        if let FileAction::Theme(choice) = action {
-            if let Err(e) = self.settings.set_theme(choice) {
-                self.errors
-                    .push(t!("error-save-theme", error = e.to_string()));
-            }
-            theme::apply(ctx, choice);
-            return;
-        }
-        // Neither is the UI scale (U10).
-        if let FileAction::UiScale(scale) = action {
-            if let Err(e) = self.settings.set_ui_scale(scale) {
-                self.errors
-                    .push(t!("error-save-ui-scale", error = e.to_string()));
-            }
-            ui_scale::apply(ctx, scale);
-            return;
-        }
-        // Switching tabs changes no project data, so it works during an
-        // export, but not behind a dialog or while copying (F18).
-        if let FileAction::Tab(tab) = action {
-            if self.project.is_some() && !self.dialog_open() && self.copy.is_none() {
-                self.show_tab(tab);
-            }
-            return;
-        }
-        // Application settings are not project data, so they can be changed
-        // during an export, but not behind another dialog or while copying
-        // (F21).
-        if action == FileAction::Settings {
-            if !self.dialog_open() && self.copy.is_none() {
-                self.app_settings = Some(AppSettingsDialog::new(
-                    self.settings.preferences(),
-                    self.settings.keymap(),
-                ));
-            }
-            return;
-        }
-        // Nothing may change the open project while it is being copied or
-        // exported.
-        if self.busy() && action != FileAction::Quit {
-            return;
-        }
         match action {
+            // The theme is not project data, so it can change at any time.
+            FileAction::Theme(choice) => {
+                if let Err(e) = self.settings.set_theme(choice) {
+                    self.errors
+                        .push(t!("error-save-theme", error = e.to_string()));
+                }
+                theme::apply(ctx, choice);
+            }
+            // Neither is the UI scale (U10).
+            FileAction::UiScale(scale) => {
+                if let Err(e) = self.settings.set_ui_scale(scale) {
+                    self.errors
+                        .push(t!("error-save-ui-scale", error = e.to_string()));
+                }
+                ui_scale::apply(ctx, scale);
+            }
+            // Switching tabs changes no project data, so it works during an
+            // export, but not behind a dialog or while copying (F18).
+            FileAction::Tab(tab) => {
+                if self.project.is_some() && !self.dialog_open() && self.copy.is_none() {
+                    self.show_tab(tab);
+                }
+            }
+            // Application settings are not project data, so they can be
+            // changed during an export, but not behind another dialog or
+            // while copying (F21).
+            FileAction::Settings => {
+                if !self.dialog_open() && self.copy.is_none() {
+                    self.app_settings = Some(AppSettingsDialog::new(
+                        self.settings.preferences(),
+                        self.settings.keymap(),
+                    ));
+                }
+            }
+            FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            // Nothing may change the open project while it is being copied
+            // or exported.
+            _ if self.busy() => {}
             FileAction::New => {
                 let location = self.settings.new_project_location();
                 self.dialog = Some(ProjectDialog::new(
@@ -128,7 +123,6 @@ impl BrickApp {
                         .push(t!("error-save-recent", error = e.to_string()));
                 }
             }
-            FileAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             FileAction::Help(action) => self.help_action(action),
             // Only on the Animation tab, and not behind a dialog (F40).
             FileAction::Capture(count) => {
@@ -140,12 +134,6 @@ impl BrickApp {
                 if file_menu::can_capture(self.project.is_some(), self.tab) && !self.dialog_open() {
                     self.animation.ask_frames();
                 }
-            }
-            FileAction::Theme(_)
-            | FileAction::UiScale(_)
-            | FileAction::Tab(_)
-            | FileAction::Settings => {
-                unreachable!("handled above")
             }
         }
     }

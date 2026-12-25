@@ -89,6 +89,21 @@ impl Followed {
             placed: false,
         }
     }
+
+    /// Lost, so shown where it was last found.
+    fn lost(point: Point) -> Followed {
+        Followed {
+            lost: true,
+            ..Followed::found(point)
+        }
+    }
+
+    pub fn placed(point: Point) -> Followed {
+        Followed {
+            placed: true,
+            ..Followed::found(point)
+        }
+    }
 }
 
 /// Which way through the take's frames a chain of steps goes.
@@ -188,14 +203,7 @@ impl At {
                 },
                 Followed::found(point),
             ),
-            None => (
-                At { lost: true, ..self },
-                Followed {
-                    point: self.point,
-                    lost: true,
-                    placed: false,
-                },
-            ),
+            None => (At { lost: true, ..self }, Followed::lost(self.point)),
         }
     }
 }
@@ -220,17 +228,21 @@ pub(super) enum Source {
     Live(Arc<Frame>),
 }
 
+/// A chain of steps the background thread works through.
+struct Running {
+    id: ChainId,
+    /// The frame the point was placed on, and where, which it is held to.
+    key: (Image, Point),
+    at: At,
+    /// Where the image of the frame the point was last found on is.
+    from: PathBuf,
+    steps: VecDeque<Image>,
+}
+
 enum Job {
-    /// Follow a drawing's point from `at`, on the frame at `from`, through
-    /// `steps` in turn, held to the frame `key` it was placed on. A new
-    /// chain with the same id replaces this one.
-    Chain {
-        id: ChainId,
-        key: (Image, Point),
-        at: At,
-        from: PathBuf,
-        steps: VecDeque<Image>,
-    },
+    /// Follow a drawing's point through its steps in turn. A new chain with
+    /// the same id replaces this one.
+    Chain(Running),
     /// Stop following chains whose point was placed elsewhere since.
     Stop(Vec<ChainId>),
     /// Follow points into a live view frame.
@@ -306,33 +318,19 @@ struct Kept {
 
 impl Kept {
     fn get(&mut self, path: &PathBuf) -> Option<Arc<Pyramid>> {
-        if let Some(at) = self.frames.iter().position(|(p, _)| p == path) {
-            let entry = self.frames.remove(at);
-            let pyramid = Arc::clone(&entry.1);
-            self.frames.push(entry);
-            return Some(pyramid);
-        }
-        let pyramid = Arc::new(Pyramid::load(path).ok()?);
-        if self.frames.len() >= KEPT_FRAMES {
-            self.frames.remove(0);
-        }
-        self.frames.push((path.clone(), Arc::clone(&pyramid)));
-        Some(pyramid)
+        kept(
+            &mut self.frames,
+            KEPT_FRAMES,
+            path,
+            |a, b| a == b,
+            || Pyramid::load(path).ok(),
+        )
     }
 
     fn live(&mut self, frame: &Arc<Frame>) -> Option<Arc<Pyramid>> {
-        if let Some(at) = self.live.iter().position(|(f, _)| Arc::ptr_eq(f, frame)) {
-            let entry = self.live.remove(at);
-            let pyramid = Arc::clone(&entry.1);
-            self.live.push(entry);
-            return Some(pyramid);
-        }
-        let pyramid = Arc::new(Pyramid::from_rgba(frame.width, frame.height, &frame.rgba)?);
-        if self.live.len() >= KEPT_LIVE {
-            self.live.remove(0);
-        }
-        self.live.push((Arc::clone(frame), Arc::clone(&pyramid)));
-        Some(pyramid)
+        kept(&mut self.live, KEPT_LIVE, frame, Arc::ptr_eq, || {
+            Pyramid::from_rgba(frame.width, frame.height, &frame.rgba)
+        })
     }
 
     fn picture(&mut self, source: &Source) -> Option<Arc<Pyramid>> {
@@ -343,14 +341,25 @@ impl Kept {
     }
 }
 
-/// A chain of steps the background thread is working through.
-struct Running {
-    id: ChainId,
-    key: (Image, Point),
-    at: At,
-    /// Where the image of the frame the point was last found on is.
-    from: PathBuf,
-    steps: VecDeque<Image>,
+/// What `list` holds for `key`, made with `make` when it holds nothing,
+/// letting go of the one used longest ago once it holds `most`.
+fn kept<K: Clone>(
+    list: &mut Vec<(K, Arc<Pyramid>)>,
+    most: usize,
+    key: &K,
+    same: impl Fn(&K, &K) -> bool,
+    make: impl FnOnce() -> Option<Pyramid>,
+) -> Option<Arc<Pyramid>> {
+    let entry = match list.iter().position(|(k, _)| same(k, key)) {
+        Some(at) => list.remove(at),
+        None => (key.clone(), Arc::new(make()?)),
+    };
+    if list.len() >= most {
+        list.remove(0);
+    }
+    let pyramid = Arc::clone(&entry.1);
+    list.push(entry);
+    Some(pyramid)
 }
 
 impl Running {
@@ -406,21 +415,9 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
         };
         if let Some(job) = next {
             match job {
-                Job::Chain {
-                    id,
-                    key,
-                    at,
-                    from,
-                    steps,
-                } => {
-                    chains.retain(|c| c.id != id);
-                    chains.push_back(Running {
-                        id,
-                        key,
-                        at,
-                        from,
-                        steps,
-                    });
+                Job::Chain(chain) => {
+                    chains.retain(|c| c.id != chain.id);
+                    chains.push_back(chain);
                 }
                 Job::Stop(ids) => chains.retain(|c| !ids.contains(&c.id)),
                 // Only the newest live view frame, and the newest point
@@ -481,7 +478,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
                     let quality = pyramid.map_or(Quality::Plain, |p| track::quality(&p, point));
                     Done::Probed(point, quality)
                 }
-                Job::Chain { .. } | Job::Stop(_) => continue,
+                Job::Chain(_) | Job::Stop(_) => continue,
             }
         } else if let Some(mut chain) = chains.pop_front() {
             // A chain is worked through to its end before the next.
@@ -506,12 +503,7 @@ struct Track {
     /// Where the point is on each frame it has been followed to, by image
     /// number.
     on: HashMap<u32, Followed>,
-    /// How many of the take's frames, holds aside, the point has been
-    /// followed to every way it is followed there, and how many there are.
-    complete: usize,
-    total: usize,
-    /// Whether steps are still on their way.
-    pending: bool,
+    progress: Progress,
     /// What `on` was worked out from, so it is worked out again only when
     /// that changes.
     from: u64,
@@ -526,7 +518,8 @@ struct Track {
 /// How following a drawing's point through the take is going (AT35).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Progress {
-    /// How many of the take's frames, holds aside, it has been followed to.
+    /// How many of the take's frames, holds aside, it has been followed to
+    /// every way it is followed there.
     pub done: usize,
     pub total: usize,
     /// Whether it is still being followed.
@@ -702,7 +695,7 @@ impl Follow {
                 track.from = from;
                 let mut wanted = Vec::new();
                 let mut chains = Vec::with_capacity(keys.len());
-                track.pending = false;
+                track.progress.working = false;
                 for (i, &(at, frame, point)) in keys.iter().enumerate() {
                     let point = point.map(f32::from_bits);
                     // As far as the next frame the point was placed on,
@@ -727,7 +720,7 @@ impl Follow {
                         let Some((stopped, rest)) = missing else {
                             continue;
                         };
-                        track.pending = true;
+                        track.progress.working = true;
                         // A chain already sent for the same frames from the
                         // same point is still on its way, or left a step
                         // out that sending it again would not fill.
@@ -744,13 +737,13 @@ impl Follow {
                             continue;
                         }
                         track.sent.insert(id, sent);
-                        jobs.push(Job::Chain {
+                        jobs.push(Job::Chain(Running {
                             id,
                             key: ((frame, path(frame)), point),
                             at: stopped,
                             from: path(stopped.frame),
                             steps: rest.into_iter().map(|n| (n, path(n))).collect(),
-                        });
+                        }));
                     }
                     chains.push(chain);
                 }
@@ -764,8 +757,8 @@ impl Follow {
                 });
                 let (on, complete) = combine(&distinct, &chains);
                 track.on = on;
-                track.complete = complete;
-                track.total = distinct.len();
+                track.progress.done = complete;
+                track.progress.total = distinct.len();
             }
             // In live view the point is looked for around where it was
             // last seen there, so it is followed however far it is moved
@@ -877,11 +870,7 @@ impl Follow {
     pub fn progress(&self, drawing: u32) -> Progress {
         self.tracks
             .get(&drawing)
-            .map_or(Progress::default(), |track| Progress {
-                done: track.complete,
-                total: track.total,
-                working: track.pending,
-            })
+            .map_or(Progress::default(), |track| track.progress)
     }
 
     /// Starts finding where the point set at `picked` in the live view
@@ -962,11 +951,7 @@ impl Follow {
     /// Shows the point `drawing` follows at `point` in live view, where it
     /// was just set, until the next live view frame is followed.
     pub fn show_live(&mut self, drawing: u32, point: Point) {
-        self.tracks.entry(drawing).or_default().live = Some(Followed {
-            point,
-            lost: false,
-            placed: true,
-        });
+        self.tracks.entry(drawing).or_default().live = Some(Followed::placed(point));
     }
 
     /// Starts working out how well the point `point` of `source` can be
@@ -1004,11 +989,7 @@ impl Follow {
 /// shimmer.
 fn still(shown: Option<Followed>, from: Point, found: Option<Point>) -> Followed {
     let Some(point) = found else {
-        return Followed {
-            point: from,
-            lost: true,
-            placed: false,
-        };
+        return Followed::lost(from);
     };
     match shown {
         Some(shown)
@@ -1092,14 +1073,7 @@ fn combine(frames: &[u32], chains: &[Walked]) -> (HashMap<u32, Followed>, usize)
         return (on, 0);
     };
     for chain in chains {
-        on.insert(
-            chain.frame,
-            Followed {
-                point: chain.point,
-                lost: false,
-                placed: true,
-            },
-        );
+        on.insert(chain.frame, Followed::placed(chain.point));
         complete += 1;
     }
     // Before the first frame placed on and after the last, followed one
@@ -1401,7 +1375,7 @@ mod tests {
         let worker = thread::spawn(move || {
             run(&job_receiver, &done_sender, &egui::Context::default());
         });
-        jobs.send(Job::Chain {
+        jobs.send(Job::Chain(Running {
             id: ChainId {
                 drawing: 1,
                 key: 0,
@@ -1411,7 +1385,7 @@ mod tests {
             at: At::start(key),
             from: images[0].1.clone(),
             steps: images[1..].iter().cloned().collect(),
-        })
+        }))
         .unwrap();
         let mut steps = HashMap::new();
         while steps.len() < order.len() {
@@ -1501,14 +1475,16 @@ mod tests {
             key,
             way: Way::Forward,
         };
-        let chain = |key: u32| Job::Chain {
-            id: id(key),
-            key: ((key, PathBuf::from("none")), [0.5, 0.5]),
-            at: At::start((key, [0.5, 0.5])),
-            from: PathBuf::from("none"),
-            steps: (key + 1..key + 20)
-                .map(|n| (n, PathBuf::from("none")))
-                .collect(),
+        let chain = |key: u32| {
+            Job::Chain(Running {
+                id: id(key),
+                key: ((key, PathBuf::from("none")), [0.5, 0.5]),
+                at: At::start((key, [0.5, 0.5])),
+                from: PathBuf::from("none"),
+                steps: (key + 1..key + 20)
+                    .map(|n| (n, PathBuf::from("none")))
+                    .collect(),
+            })
         };
         let (jobs, job_receiver) = mpsc::channel();
         let (done_sender, done) = mpsc::channel();

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
-use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, tag, transport_frame, until_next};
+use crate::animation::{BAR_MARGIN, TRANSPORT_HEIGHT, around, tag, transport_frame, until_next};
 use crate::cinematography::{fit, placeholder, spinner};
 use crate::controls::{Icon, ToolButton};
 use crate::direct::panel_frame;
@@ -330,7 +330,7 @@ impl Preview {
             // The frame shown in high resolution, its neighbors ready to
             // step to, and the frame shown before it is.
             keys.extend(frame_path(project, plan, self.position, Resolution::High).map(play));
-            for i in around(self.position, len) {
+            for i in around(self.position, len, AROUND) {
                 keys.extend(frame_path(project, plan, i, Resolution::Low).map(play));
             }
         }
@@ -665,20 +665,6 @@ impl Preview {
 /// How many frames ahead of the one playing are decoded.
 fn ahead(fps: u32) -> usize {
     ((AHEAD.as_secs_f64() * f64::from(fps)).ceil() as usize).max(8)
-}
-
-/// The positions decoded while the frame at `index` of `len` is shown, it
-/// first, then the others nearest first.
-fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
-    (0..=AROUND)
-        .flat_map(move |d| {
-            [
-                index.checked_add(d),
-                (d > 0).then(|| index.checked_sub(d)).flatten(),
-            ]
-        })
-        .flatten()
-        .filter(move |i| *i < len)
 }
 
 /// The offsets within `reach` of `offset` in a take of `len` frames, nearest
@@ -1319,8 +1305,6 @@ mod tests {
 
     #[test]
     fn decodes_the_frame_shown_first_then_its_neighbors() {
-        assert_eq!(around(5, 100).take(3).collect::<Vec<_>>(), [5, 6, 4]);
-        assert_eq!(around(0, 2).collect::<Vec<_>>(), [0, 1]);
         assert!(ahead(1) >= 8);
         assert_eq!(ahead(24), 36);
     }

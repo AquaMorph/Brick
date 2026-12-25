@@ -18,11 +18,11 @@ use super::{AnimationTab, PANEL_MARGIN, View};
 /// so stepping through the timeline shows each frame at once (AT9).
 const DECODE_AROUND: usize = 8;
 
-/// The timeline positions decoded while the frame at `index` of `len` is in
-/// the viewer: it first, then the others nearest first, the next frame
+/// The positions decoded while the frame at `index` of `len` is in view: it
+/// first, then the others up to `reach` away, nearest first, the next frame
 /// before the previous one.
-fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
-    (0..=DECODE_AROUND)
+pub(crate) fn around(index: usize, len: usize, reach: usize) -> impl Iterator<Item = usize> {
+    (0..=reach)
         .flat_map(move |d| {
             [
                 index.checked_add(d),
@@ -179,7 +179,9 @@ impl AnimationTab {
         index: usize,
         preview: Preview,
     ) {
-        let wanted: Vec<u32> = around(index, frames.len()).map(|i| frames[i]).collect();
+        let wanted: Vec<u32> = around(index, frames.len(), DECODE_AROUND)
+            .map(|i| frames[i])
+            .collect();
         self.decode_kept(project, take, frames, &wanted, preview);
     }
 
@@ -290,12 +292,21 @@ mod tests {
 
     #[test]
     fn decodes_the_viewed_frame_first_then_its_neighbors() {
-        let order: Vec<usize> = around(5, 100).take(5).collect();
+        let order: Vec<usize> = around(5, 100, DECODE_AROUND).take(5).collect();
         assert_eq!(order, vec![5, 6, 4, 7, 3]);
-        assert_eq!(around(50, 100).count(), 2 * DECODE_AROUND + 1);
+        assert_eq!(
+            around(50, 100, DECODE_AROUND).count(),
+            2 * DECODE_AROUND + 1
+        );
         // Clipped to the take.
-        assert_eq!(around(0, 3).collect::<Vec<_>>(), vec![0, 1, 2]);
-        assert_eq!(around(2, 3).collect::<Vec<_>>(), vec![2, 1, 0]);
+        assert_eq!(
+            around(0, 3, DECODE_AROUND).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            around(2, 3, DECODE_AROUND).collect::<Vec<_>>(),
+            vec![2, 1, 0]
+        );
     }
 
     #[test]

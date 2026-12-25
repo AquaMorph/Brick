@@ -496,22 +496,17 @@ impl AnimationTab {
             Some(Gesture::Target { id, frame, at, .. }) if id == drawing.id => Some((frame, at)),
             _ => None,
         };
-        let placed = |at: Point| Followed {
-            point: at,
-            lost: false,
-            placed: true,
-        };
         let followed = match (showing, dragged) {
             // Where the target is being dragged to (AT38).
             (Showing::Frame(number), Some((Some(frame), at))) if frame == number => {
-                Some(placed(at))
+                Some(Followed::placed(at))
             }
-            (Showing::Live, Some((None, at))) => Some(placed(at)),
+            (Showing::Live, Some((None, at))) => Some(Followed::placed(at)),
             (Showing::Frame(number), _) => follow.on_frame(drawing.id, number),
             // Where it was let go while it is still being found.
             (Showing::Live, _) => follow
                 .placing(drawing.id)
-                .map(placed)
+                .map(Followed::placed)
                 .or_else(|| follow.in_live_view(drawing.id))
                 .or_else(|| live_from(frames, point).and_then(|n| follow.on_frame(drawing.id, n))),
             (Showing::Nothing, _) => None,
