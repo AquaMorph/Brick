@@ -15,22 +15,15 @@ fn record(dialog: &mut AppSettingsDialog, events: Vec<egui::Event>) -> usize {
         ..Default::default()
     };
     let mut left = 0;
-    let mut output = ctx.run_ui(input, |ui| {
+    crate::ui_test::run(&ctx, input, |ui| {
         dialog.record(ui.ctx());
         left = ui.input(|i| i.events.len());
     });
-    output.textures_delta.clear();
     left
 }
 
 fn key(key: Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers,
-    }
+    crate::ui_test::key(key, modifiers, pressed)
 }
 
 fn press(k: Key) -> egui::Event {
@@ -125,19 +118,14 @@ fn each_sound_effect_has_a_switch_of_its_own() {
     dialog.page = Page::Sounds;
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
-    let input = || egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 1000.0))),
-        ..Default::default()
-    };
+    let input = || crate::ui_test::input(Vec2::new(1400.0, 1000.0), Vec::new());
     // The first pass lays the modal out.
-    let mut first = ctx.run_ui(input(), |ui| {
+    crate::ui_test::run(&ctx, input(), |ui| {
         dialog.show(ui.ctx());
     });
-    first.textures_delta.clear();
-    let mut output = ctx.run_ui(input(), |ui| {
+    let output = crate::ui_test::run(&ctx, input(), |ui| {
         dialog.show(ui.ctx());
     });
-    output.textures_delta.clear();
     let drawn = crate::ui_test::drawn(&ctx, &output);
     let switches: Vec<_> = drawn.iter().filter(|d| d.on.is_some()).collect();
     let names: Vec<&str> = switches.iter().map(|d| d.name.as_str()).collect();

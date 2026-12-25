@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use eframe::egui::Rect;
-
 use super::details::{NOTES_MIN_ROWS, remove_button};
 use super::*;
 
@@ -114,14 +112,8 @@ fn notes_layout(tab: &mut DirectTab, panel: f32) -> (f32, f32) {
     let mut layout = (0.0, 0.0);
     // Twice, so the scroll area has measured its contents.
     for _ in 0..2 {
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(340.0, panel),
-            )),
-            ..Default::default()
-        };
-        let mut output = ctx.run_ui(input, |ui| {
+        let input = crate::ui_test::input(Vec2::new(340.0, panel), Vec::new());
+        crate::ui_test::run(&ctx, input, |ui| {
             let bottom = ui.max_rect().bottom();
             let top = ui.cursor().top();
             tab.notes_field(ui, "", &mut Vec::new());
@@ -132,8 +124,6 @@ fn notes_layout(tab: &mut DirectTab, panel: f32) -> (f32, f32) {
                 field,
             );
         });
-        // No renderer takes the font texture.
-        output.textures_delta.clear();
     }
     layout
 }
@@ -166,14 +156,8 @@ fn notes_keep_a_few_lines_in_a_short_panel() {
 fn only_a_name_too_long_for_its_row_is_cut_off() {
     let ctx = egui::Context::default();
     let mut cut = (true, false);
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(
-            egui::Pos2::ZERO,
-            Vec2::new(800.0, 600.0),
-        )),
-        ..Default::default()
-    };
-    let mut output = ctx.run_ui(input, |ui| {
+    let input = crate::ui_test::input(Vec2::new(800.0, 600.0), Vec::new());
+    crate::ui_test::run(&ctx, input, |ui| {
         let right = RichText::new("DONE");
         let short = RichText::new("1   EXT. MOON BASE - NIGHT").strong();
         let long = RichText::new("1   EXT. CHECKERBOARD PLAIN - SUNSET AND THEN SOME").strong();
@@ -182,7 +166,6 @@ fn only_a_name_too_long_for_its_row_is_cut_off() {
             super::cut_off(ui, &long, &right, 300.0),
         );
     });
-    output.textures_delta.clear();
     assert_eq!(cut, (false, true));
 }
 

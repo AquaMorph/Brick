@@ -165,9 +165,7 @@ mod tests {
                 ..Default::default()
             };
             let mut open = 0.0;
-            let mut output = ctx.run_ui(input, |ui| open = wave_open(ui.ctx(), shown));
-            // No renderer takes the font texture.
-            output.textures_delta.clear();
+            crate::ui_test::run(&ctx, input, |ui| open = wave_open(ui.ctx(), shown));
             open
         };
         assert_eq!(after(0.0, true), 1.0);

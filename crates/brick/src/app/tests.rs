@@ -687,12 +687,8 @@ fn launch(scale: f32) -> Duration {
         ..Default::default()
     };
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            crate::MIN_WINDOW_SIZE,
-        )),
         viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
-        ..Default::default()
+        ..crate::ui_test::input(crate::MIN_WINDOW_SIZE, Vec::new())
     };
     let mut frame = eframe::Frame::_new_kittest();
     let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));

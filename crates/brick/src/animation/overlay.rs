@@ -241,7 +241,7 @@ impl AnimationTab {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Modifiers, Pos2};
+    use eframe::egui::Pos2;
 
     use super::*;
 
@@ -291,23 +291,16 @@ mod tests {
                 ..Default::default()
             };
             let mut slider = Rect::NOTHING;
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 slider = opacity_slider(ui, opacity).rect;
             });
-            // No renderer takes the font texture.
-            output.textures_delta.clear();
             slider
         };
         let slider = frame(Vec::new(), &mut opacity);
         // Near the low end, so the clicks themselves move the handle away
         // from the default.
         let at = Pos2::new(slider.left() + 12.0, slider.center().y);
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let button = |pressed| crate::ui_test::button(at, pressed);
         frame(vec![egui::Event::PointerMoved(at)], &mut opacity);
         frame(vec![button(true)], &mut opacity);
         frame(vec![button(false)], &mut opacity);

@@ -20,30 +20,21 @@ fn controls_panel_is_dragged_wider_and_saved_when_let_go() {
         time += 0.05;
         let input = egui::RawInput {
             time: Some(time),
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
         };
         let mut shown = Rect::NOTHING;
-        let mut output = ctx.run_ui(input, |ui| {
+        crate::ui_test::run(&ctx, input, |ui| {
             details_panel(ui, "controls", width, CONTROLS_WIDTHS, |ui| {
                 shown = ui.max_rect();
                 ui.allocate_space(ui.available_size());
             });
         });
-        // No renderer takes the font texture.
-        output.textures_delta.clear();
         shown
     };
     let mut width = *CONTROLS_WIDTHS.start();
     let panel = frame(Vec::new(), &mut width);
     let edge = Pos2::new(1280.0 - f32::from(width), panel.center().y);
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |pos, pressed| crate::ui_test::button(pos, pressed);
     frame(vec![egui::Event::PointerMoved(edge)], &mut width);
     frame(vec![button(edge, true)], &mut width);
     let to = edge - Vec2::new(120.0, 0.0);
@@ -67,12 +58,11 @@ fn controls_panel_is_dragged_wider_and_saved_when_let_go() {
     // A saved width starts a new panel at it.
     let ctx = egui::Context::default();
     let mut width = 400;
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+    crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
         details_panel(ui, "controls", &mut width, CONTROLS_WIDTHS, |ui| {
             ui.allocate_space(ui.available_size());
         });
     });
-    output.textures_delta.clear();
     assert_eq!(width, 400);
 }
 
@@ -94,27 +84,19 @@ fn enter_captures_a_test_shot() {
             ..Default::default()
         };
         let mut left = 0;
-        let mut output = ctx.run_ui(input, |ui| {
+        crate::ui_test::run(&ctx, input, |ui| {
             tab.read_keys(ui.ctx());
             left = ui.input(|i| i.events.len());
         });
-        output.textures_delta.clear();
         left
     };
     // Lets a key go, or egui reads the next press of it as a repeat.
     let release = |key| {
         let input = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            }],
+            events: vec![crate::ui_test::key(key, Modifiers::NONE, false)],
             ..Default::default()
         };
-        let mut output = ctx.run_ui(input, |_| {});
-        output.textures_delta.clear();
+        crate::ui_test::run(&ctx, input, |_| {});
     };
     // The key is taken before any widget sees it.
     assert_eq!(read(vec![enter(false)], &mut tab), 0);

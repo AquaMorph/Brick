@@ -1062,31 +1062,17 @@ mod tests {
     fn press(ctx: &egui::Context, key: Key, modifiers: Modifiers) -> Vec<Command> {
         let mut tab = AnimationTab::default();
         let input = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers,
-            }],
+            events: vec![crate::ui_test::key(key, modifiers, true)],
             ..Default::default()
         };
-        let mut output = ctx.run_ui(input, |ui| tab.read_keys(ui.ctx()));
-        output.textures_delta.clear();
+        crate::ui_test::run(ctx, input, |ui| tab.read_keys(ui.ctx()));
         // Let the key go, or egui reads the next press of it as a repeat.
         let release = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers,
-            }],
+            events: vec![crate::ui_test::key(key, modifiers, false)],
             ..Default::default()
         };
         // The capture key captures once it is let go (AT46).
-        let mut output = ctx.run_ui(release, |ui| tab.read_keys(ui.ctx()));
-        output.textures_delta.clear();
+        crate::ui_test::run(ctx, release, |ui| tab.read_keys(ui.ctx()));
         tab.commands
     }
 
@@ -1141,17 +1127,10 @@ mod tests {
         for pressed in [true, false] {
             let input = egui::RawInput {
                 time: Some(time),
-                events: vec![egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers: Modifiers::NONE,
-                }],
+                events: vec![crate::ui_test::key(key, Modifiers::NONE, pressed)],
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| tab.read_keys(ui.ctx()));
-            output.textures_delta.clear();
+            crate::ui_test::run(ctx, input, |ui| tab.read_keys(ui.ctx()));
         }
         std::mem::take(&mut tab.commands)
     }

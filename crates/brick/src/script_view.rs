@@ -456,16 +456,8 @@ mod tests {
             kind: ElementKind::Action,
             text: "A brick falls.".into(),
         });
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(60.0, 400.0),
-            )),
-            ..Default::default()
-        };
-        let mut output = egui::Context::default().run_ui(input, |ui| page(ui, &scene));
-        // No renderer takes the textures in a test.
-        output.textures_delta.clear();
+        let input = crate::ui_test::input(Vec2::new(60.0, 400.0), Vec::new());
+        crate::ui_test::run(&egui::Context::default(), input, |ui| page(ui, &scene));
     }
 
     #[test]

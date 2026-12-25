@@ -105,14 +105,8 @@ mod tests {
         ctx.enable_accesskit();
         let mut output = None;
         for _ in 0..2 {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    Vec2::new(800.0, height),
-                )),
-                ..Default::default()
-            };
-            let mut pass = ctx.run_ui(input, |ui| {
+            let input = crate::ui_test::input(Vec2::new(800.0, height), Vec::new());
+            let pass = crate::ui_test::run(&ctx, input, |ui| {
                 show(ui, "test", "Nothing here", "Yet", |ui| {
                     buttons(ui, |ui| {
                         let _ = ui.button("One");
@@ -120,8 +114,6 @@ mod tests {
                     });
                 });
             });
-            // No renderer takes the textures.
-            pass.textures_delta.clear();
             output = Some(pass);
         }
         (ctx, output.unwrap())

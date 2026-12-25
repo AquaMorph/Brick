@@ -96,14 +96,9 @@ impl TestApp {
             ..Default::default()
         };
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1600.0, 1300.0),
-            )),
             viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
             focused: true,
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(egui::vec2(1600.0, 1300.0), events)
         };
         let mut output = ctx.run_ui(input, |ui| {
             eframe::App::ui(&mut self.app, ui, &mut self.frame);

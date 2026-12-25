@@ -493,7 +493,7 @@ mod tests {
         let step = id.with(("step", true));
         let rect = Rect::from_min_size(egui::pos2(40.0, 40.0), Vec2::new(240.0, 24.0));
         for steps in [[Some(-19), Some(-17)], [Some(-19), None]] {
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
                 pair_strip(
                     ui,
                     id,
@@ -507,7 +507,6 @@ mod tests {
                     ui.memory_mut(|m| m.request_focus(step));
                 }
             });
-            output.textures_delta.clear();
             assert!(ctx.memory(|m| m.has_focus(step)));
         }
     }
@@ -518,7 +517,7 @@ mod tests {
         let id = egui::Id::unique("exposure-pair");
         let rect = Rect::from_min_size(egui::pos2(40.0, 40.0), Vec2::new(240.0, 24.0));
         ctx.memory_mut(|m| m.set_everything_is_visible(true));
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
             pair_strip(
                 ui,
                 id,
@@ -529,7 +528,6 @@ mod tests {
                 [Some(-19), Some(-17)],
             );
         });
-        output.textures_delta.clear();
 
         assert!(egui::Tooltip::was_tooltip_open_last_frame(&ctx, id));
     }

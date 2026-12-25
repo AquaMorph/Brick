@@ -338,10 +338,9 @@ mod tests {
             tab.estimate.size = Some(size);
             tab.estimate.free = Some((dest.clone(), Instant::now(), Some(100)));
             let mut errors = vec![];
-            let mut output = ctx.run_ui(Default::default(), |ui| {
+            let output = crate::ui_test::run(&ctx, Default::default(), |ui| {
                 tab.export_button(ui, &project, &plan, &mut errors);
             });
-            output.textures_delta.clear();
             assert_eq!(
                 ui_test::named(&ctx, &output, &t!("export-start")).disabled,
                 disabled,

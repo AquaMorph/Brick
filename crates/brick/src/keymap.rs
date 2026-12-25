@@ -1634,7 +1634,7 @@ mod tests {
     #[test]
     fn hints_name_every_shortcut() {
         let ctx = egui::Context::default();
-        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
             let ctx = ui.ctx();
             let mut keymap = Keymap::default();
             keymap.add(Command::Loop, Shortcut::key(Key::K)).unwrap();
@@ -1650,7 +1650,6 @@ mod tests {
             assert_eq!(hint(ctx, Command::Loop, "Loop"), "Loop");
             assert_eq!(menu_text(ctx, Command::Loop), "");
         });
-        output.textures_delta.clear();
     }
 
     #[test]
@@ -1686,24 +1685,17 @@ mod tests {
         let mut keymap = Keymap::default();
         let space_right = Shortcut::key(Key::Space).with_key(Key::ArrowRight).unwrap();
         keymap.add(Command::Last, space_right).unwrap();
-        let event = |key, pressed| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
+        let event = |key, pressed| crate::ui_test::key(key, Modifiers::NONE, pressed);
         let frame = |events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 events,
                 ..Default::default()
             };
             let mut found = Vec::new();
-            let mut output = ctx.run_ui(input, |ui| {
+            crate::ui_test::run(&ctx, input, |ui| {
                 found = ui
                     .input_mut(|input| keymap.consume(input, |c, _| c.group() == Group::Animation));
             });
-            output.textures_delta.clear();
             found.into_iter().map(|(c, _)| c).collect::<Vec<_>>()
         };
         // Space alone plays; Right pressed while it is held runs the

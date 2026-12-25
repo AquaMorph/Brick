@@ -76,16 +76,11 @@ pub fn write(dir: &Path) -> Result<(), String> {
     // The square each icon is drawn in, apart from anything else drawn.
     let square = Rect::from_min_size(Pos2::new(100.0, 100.0), egui::Vec2::splat(ICON_SIZE));
     for &(name, icon) in ICONS {
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 400.0))),
-            ..Default::default()
-        };
-        let mut output = ctx.run_ui(input, |ui| {
+        let input = crate::ui_test::input(egui::vec2(400.0, 400.0), Vec::new());
+        let output = crate::ui_test::run(&ctx, input, |ui| {
             let painter = ui.painter().with_clip_rect(square);
             icon.paint(&painter, square, Color32::WHITE);
         });
-        // Nothing draws the fonts egui sets up.
-        output.textures_delta.clear();
         let mut body = String::new();
         for clipped in output.shapes.iter().filter(|s| s.clip_rect == square) {
             svg(&mut body, &clipped.shape, square.min)

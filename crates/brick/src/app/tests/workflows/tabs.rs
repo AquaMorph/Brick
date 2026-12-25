@@ -601,12 +601,7 @@ fn the_lines_between_the_notes_are_dragged_and_remembered() {
     let x = t.inputs[0].1.x;
     let from = egui::pos2(x, before[1] + field / 2.0 + DIVIDER_HEIGHT / 2.0);
     let to = from - egui::vec2(0.0, 100.0);
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pos, pressed| crate::ui_test::button(pos, pressed);
     t.step(vec![Event::PointerMoved(from)]);
     t.step(vec![button(from, true)]);
     for step in 1..=5 {

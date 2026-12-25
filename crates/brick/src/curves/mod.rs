@@ -588,12 +588,8 @@ mod tests {
         let mut timeline = LaneTimeline::new(204.0);
         let mut side = Side::Out;
         let mut pass = |selected: bool, events| {
-            let input = egui::RawInput {
-                events,
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(540.0, 600.0))),
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
+            let input = crate::ui_test::input(Vec2::new(540.0, 600.0), events);
+            crate::ui_test::run(&ctx, input, |ui| {
                 let target = if selected {
                     Target::Interval {
                         name: "Fill",
@@ -615,9 +611,7 @@ mod tests {
                 };
                 let response = editor.panel(ui, target, &mut timeline);
                 assert!(response.edit.is_none() && response.seek.is_none());
-            });
-            output.textures_delta.clear();
-            output
+            })
         };
         let output = pass(true, Vec::new());
         let graph = |output| named(&ctx, output, &t!("curve-graph")).rect;

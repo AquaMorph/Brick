@@ -488,15 +488,7 @@ fn destination(ui: &mut egui::Ui, dest: &Result<PathBuf, DestError>, location: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_test::{click, named};
-
-    /// A context that tells screen readers what it draws, as the tests find
-    /// widgets by their names.
-    fn context() -> egui::Context {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        ctx
-    }
+    use crate::ui_test::{click, context, named, painted};
 
     /// Shows `dialog` in a window of the smallest size (U4) at `time`, with
     /// the events given. Returns what the user picked, and the output to find
@@ -508,22 +500,12 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> (Option<DialogResult>, egui::FullOutput) {
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
             time: Some(time),
-            events,
-            ..Default::default()
+            ..crate::ui_test::input(Vec2::new(1280.0, 720.0), events)
         };
         let mut picked = None;
-        let mut output = ctx.run_ui(input, |ui| picked = dialog.show(ui.ctx()));
-        // No renderer takes the textures.
-        output.textures_delta.clear();
+        let output = crate::ui_test::run(ctx, input, |ui| picked = dialog.show(ui.ctx()));
         (picked, output)
-    }
-
-    fn painted(output: &egui::FullOutput, text: &str) -> bool {
-        output.shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
-        })
     }
 
     fn typed(text: &str) -> Vec<egui::Event> {
@@ -531,13 +513,7 @@ mod tests {
     }
 
     fn enter() -> Vec<egui::Event> {
-        vec![egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]
+        vec![crate::ui_test::key(Key::Enter, egui::Modifiers::NONE, true)]
     }
 
     fn new_dialog(location: &Path) -> ProjectDialog {
