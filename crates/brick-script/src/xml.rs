@@ -5,7 +5,7 @@
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
-use super::{ElementKind, Error, Kind, Paragraph, Result};
+use super::{ElementKind, Error, Kind, Paragraph, Result, fold_style};
 
 /// An XML element or text, with namespace prefixes left off names.
 enum Node {
@@ -90,16 +90,18 @@ fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
+/// A scene's number, if it has one.
+fn number(attrs: &[(String, String)]) -> Option<String> {
+    attr(attrs, "number")
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+}
+
 /// Whether a style name is a scene heading style, such as `Scene Heading`,
 /// `SceneHeading`, or `Slugline`.
 fn is_heading_style(style: &str) -> bool {
-    // OpenDocument writes spaces in style names as `_20_`.
-    let style: String = style
-        .replace("_20_", " ")
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_lowercase();
+    let style = fold_style(style);
     style.contains("sceneheading") || style.contains("slugline") || style == "sceneheader"
 }
 
@@ -145,13 +147,8 @@ pub fn final_draft(xml: &str) -> Result<Vec<Paragraph>> {
                         ),
                     };
                     paragraphs.push(Paragraph {
-                        text: String::new(),
-                        kind,
-                        number: attr(&attrs, "Number")
-                            .map(str::trim)
-                            .filter(|n| !n.is_empty())
-                            .map(str::to_owned),
-                        synopsis: String::new(),
+                        number: number(&attrs),
+                        ..Paragraph::new(kind)
                     });
                 }
                 if name == "Paragraph"
@@ -196,13 +193,8 @@ pub fn open_screenplay(xml: &str) -> Result<Vec<Paragraph>> {
             Node::Start { name, attrs } => {
                 if name == "para" {
                     paragraphs.push(Paragraph {
-                        text: String::new(),
-                        kind: Kind::Unmarked,
-                        number: attr(&attrs, "number")
-                            .map(str::trim)
-                            .filter(|n| !n.is_empty())
-                            .map(str::to_owned),
-                        synopsis: String::new(),
+                        number: number(&attrs),
+                        ..Paragraph::new(Kind::Unmarked)
                     });
                 } else if name == "style"
                     && path.last().is_some_and(|p| p == "para")
@@ -249,12 +241,7 @@ pub fn word(xml: &str) -> Result<Vec<Paragraph>> {
                 let in_run = path.last().is_some_and(|p| p == "r");
                 match name.as_str() {
                     "p" => {
-                        current = Some(Paragraph {
-                            text: String::new(),
-                            kind: Kind::Unmarked,
-                            number: None,
-                            synopsis: String::new(),
-                        });
+                        current = Some(Paragraph::new(Kind::Unmarked));
                     }
                     "pStyle" => {
                         if let (Some(p), Some(kind)) =
@@ -299,12 +286,7 @@ pub fn open_document(xml: &str) -> Result<Vec<Paragraph>> {
                 match name.as_str() {
                     "p" | "h" if !in_paragraph => {
                         let kind = attr(&attrs, "style-name").and_then(style_kind);
-                        current = Some(Paragraph {
-                            text: String::new(),
-                            kind: kind.unwrap_or(Kind::Unmarked),
-                            number: None,
-                            synopsis: String::new(),
-                        });
+                        current = Some(Paragraph::new(kind.unwrap_or(Kind::Unmarked)));
                     }
                     "s" if in_paragraph => {
                         // The count comes from the file, so a huge one must
@@ -362,9 +344,7 @@ pub fn celtx(html: &str) -> Vec<Paragraph> {
         .into_iter()
         .map(|block| Paragraph {
             text: block.text,
-            kind: style_kind(&block.class).unwrap_or(Kind::Unmarked),
-            number: None,
-            synopsis: String::new(),
+            ..Paragraph::new(style_kind(&block.class).unwrap_or(Kind::Unmarked))
         })
         .collect()
 }
