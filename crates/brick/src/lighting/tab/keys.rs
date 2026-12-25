@@ -89,7 +89,11 @@ impl LightingTab {
     ) {
         match command {
             Command::LightingDeselect => {
-                if self.drag.take().is_some() || self.marquee.take().is_some() {
+                if self.drag.take().is_some() {
+                    return;
+                }
+                if let Some(marquee) = self.marquee.take() {
+                    (self.picked, self.selected, self.key) = marquee.prior;
                     return;
                 }
                 if self.picked.is_empty() && self.key.is_none() {
