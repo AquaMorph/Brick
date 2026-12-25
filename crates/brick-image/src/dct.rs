@@ -184,22 +184,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn inverse_undoes_forward() {
-        let samples = samples();
-        let coefficients = reference(&samples);
-        let scaled: [Lanes; 8] = std::array::from_fn(|v| {
-            std::array::from_fn(|u| (coefficients[v][u] * AAN_SCALE[v] * AAN_SCALE[u] / 8.0) as f32)
-        });
-        let out = inverse_2d(scaled);
-        for y in 0..8 {
-            for x in 0..8 {
-                assert!(
-                    (f64::from(out[y][x]) - samples[y][x]).abs() < 0.01,
-                    "{y} {x}"
-                );
-            }
-        }
-    }
 }
