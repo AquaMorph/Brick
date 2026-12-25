@@ -202,6 +202,7 @@ impl BrickApp {
     /// Makes `project` the open project and remembers it as the most recent
     /// one (R9, P11).
     pub(super) fn set_project(&mut self, mut project: Project) {
+        debug_assert!(self.project.is_none());
         self.errors
             .extend(project.recovery_errors().map(|e| e.to_string()));
         logging::info(&format!("Opened project {}", project.root().display()));
@@ -213,19 +214,6 @@ impl BrickApp {
                 .push(t!("error-save-recent", error = e.to_string()));
         }
         self.project = Some(project);
-        self.direct = DirectTab::default();
-        self.audio = AudioTab::default();
-        self.lighting = LightingTab::default();
-        self.lights.forget();
-        self.moco = MocoTab::default();
-        self.rig.forget();
-        self.frame_replaces.clear();
-        self.held_capture = None;
-        self.media = ShotMedia::default();
-        self.cinematography = CinematographyTab::default();
-        self.animation = AnimationTab::default();
-        self.export = ExportTab::default();
-        self.applied_shot = None;
         // The tab last shown, even in another project or before the
         // program was closed (W10).
         self.tab = self.settings.tab();

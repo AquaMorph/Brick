@@ -1118,7 +1118,7 @@ impl BrickApp {
         let shown = remembered.sidebar() == Sidebar::Notes;
         let notes = notes_button(ui, shown, Command::Notes);
         if notes.clicked() {
-            remembered.toggle_notes();
+            remembered.toggle(Sidebar::Notes);
             self.save_animation(remembered);
         }
         ui.add_space(4.0);
@@ -1296,7 +1296,7 @@ impl BrickApp {
             .on_fill(false);
         let response = ui.add(button).on_hover_text(hint);
         if response.clicked() {
-            remembered.toggle_xsheet();
+            remembered.toggle(Sidebar::XSheet);
             self.save_animation(remembered);
         }
         response.rect
@@ -1319,7 +1319,7 @@ impl BrickApp {
             .on_fill(false);
         let response = ui.add(button).on_hover_text(hint);
         if response.clicked() {
-            remembered.toggle_drawing();
+            remembered.toggle(Sidebar::Drawing);
             self.save_animation(remembered);
         }
         response.rect
@@ -1485,10 +1485,7 @@ impl BrickApp {
                     &mut self.errors,
                     &mut remembered,
                 );
-                if let Err(e) = self.settings.set_animation(animation) {
-                    self.errors
-                        .push(t!("error-save-animation", error = e.to_string()));
-                }
+                self.save_animation(animation);
                 if let Err(e) = self.settings.set_audio(remembered) {
                     self.errors
                         .push(t!("error-save-audio-layout", error = e.to_string()));
@@ -1514,10 +1511,7 @@ impl BrickApp {
                     &mut self.errors,
                     &mut remembered,
                 );
-                if let Err(e) = self.settings.set_animation(animation) {
-                    self.errors
-                        .push(t!("error-save-animation", error = e.to_string()));
-                }
+                self.save_animation(animation);
                 if let Err(e) = self.settings.set_lighting_tab(remembered) {
                     self.errors
                         .push(t!("error-save-lighting-layout", error = e.to_string()));
@@ -1544,10 +1538,7 @@ impl BrickApp {
                     &mut self.errors,
                     &mut actions,
                 );
-                if let Err(e) = self.settings.set_animation(animation) {
-                    self.errors
-                        .push(t!("error-save-animation", error = e.to_string()));
-                }
+                self.save_animation(animation);
                 if let Err(e) = self.settings.set_cinematography(remembered) {
                     self.errors
                         .push(t!("error-save-cinematography", error = e.to_string()));
@@ -1575,10 +1566,7 @@ impl BrickApp {
                     &mut self.errors,
                     &mut remembered,
                 );
-                if let Err(e) = self.settings.set_animation(animation) {
-                    self.errors
-                        .push(t!("error-save-animation", error = e.to_string()));
-                }
+                self.save_animation(animation);
                 if let Err(e) = self.settings.set_moco(remembered) {
                     self.errors
                         .push(t!("error-save-moco-layout", error = e.to_string()));
@@ -1617,10 +1605,7 @@ impl BrickApp {
                     &mut actions,
                     &mut remembered,
                 );
-                if let Err(e) = self.settings.set_animation(remembered) {
-                    self.errors
-                        .push(t!("error-save-animation", error = e.to_string()));
-                }
+                self.save_animation(remembered);
                 for action in actions {
                     self.animation_action(action);
                 }

@@ -2,7 +2,7 @@
 //! the playhead, and under it the selected sound's settings (AU3-AU6).
 
 use super::*;
-use crate::controls::{SWITCH_SIZE, paint_switch};
+use crate::controls::switch_row;
 
 /// The most of the details' height the reference video's preview takes.
 pub(super) const PREVIEW_SHARE: f32 = 0.5;
@@ -541,33 +541,7 @@ fn level(
 ) {
     section(ui, t!("audio-level"), |ui| {
         let on = *heard;
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), BUTTON_HEIGHT),
-            Sense::click(),
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &heard_label)
-        });
-        let lit = response.hovered();
-        let color = if lit {
-            theme::text()
-        } else {
-            theme::text_dim()
-        };
-        let galley = ui.painter().layout_no_wrap(
-            heard_label,
-            egui::TextStyle::Body.resolve(ui.style()),
-            color,
-        );
-        let at = Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, color);
-        let track = Rect::from_center_size(
-            Pos2::new(rect.right() - SWITCH_SIZE.x / 2.0, rect.center().y),
-            SWITCH_SIZE,
-        );
-        paint_switch(ui, track, response.id, on, lit);
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
+        if switch_row(ui, heard_label, on, theme::text_dim())
             .on_hover_text(heard_hint)
             .clicked()
         {
