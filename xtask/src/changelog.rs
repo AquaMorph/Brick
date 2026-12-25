@@ -3,67 +3,59 @@
 //! standard output. Features, fixes, and performance changes are listed under
 //! their own headings, with changes to the build, CI, and packaging apart from
 //! the program's. Other kinds of commits, such as docs and refactors, are left
-//! out. A commit marked breaking (`feat!:` or a `BREAKING CHANGE:` footer) is
-//! listed under breaking changes first.
+//! out. A commit marked breaking (`feat!:`) is listed under breaking changes
+//! first.
 
-use std::process::Command;
+use std::path::Path;
 
 use crate::edsdk::workspace_root;
+use crate::repo::git;
 
 /// Scopes of commits that change how Brick is built rather than the program.
 const BUILD_SCOPES: [&str; 3] = ["build", "ci", "xtask"];
 
-/// Separates the fields of one commit and the commits in `git log` output.
+/// Separates a commit's hash from its subject in `git log` output, which
+/// lists one commit a line.
 const FIELD: char = '\x1f';
-const RECORD: char = '\x1e';
 
 pub fn run() -> Result<(), String> {
-    let head = git(&["rev-parse", "HEAD"])?;
-    let since = previous_tag(head.trim())?;
+    let root = &workspace_root();
+    let head = git(root, &["rev-parse", "HEAD"])?;
+    let since = previous_tag(root, head.trim())?;
     let range = match &since {
         Some(tag) => format!("{tag}..HEAD"),
         None => "HEAD".into(),
     };
-    let log = git(&[
-        "log",
-        "--no-merges",
-        &format!("--format=%h{FIELD}%s{FIELD}%b{RECORD}"),
-        &range,
-    ])?;
+    let log = git(
+        root,
+        &[
+            "log",
+            "--no-merges",
+            &format!("--format=%h{FIELD}%s"),
+            &range,
+        ],
+    )?;
     print!("{}", notes(&parse_log(&log), since.as_deref()));
     Ok(())
 }
 
 /// The newest version tag before HEAD. When HEAD is itself a version tag, as
 /// it is when a release is built, the tag before it.
-fn previous_tag(head: &str) -> Result<Option<String>, String> {
+fn previous_tag(root: &Path, head: &str) -> Result<Option<String>, String> {
     for from in ["HEAD", "HEAD^"] {
-        let Ok(tag) = git(&["describe", "--tags", "--abbrev=0", "--match", "v*", from]) else {
+        let Ok(tag) = git(
+            root,
+            &["describe", "--tags", "--abbrev=0", "--match", "v*", from],
+        ) else {
             return Ok(None);
         };
         let tag = tag.trim().to_owned();
-        let target = git(&["rev-list", "-n", "1", &tag])?;
+        let target = git(root, &["rev-list", "-n", "1", &tag])?;
         if target.trim() != head {
             return Ok(Some(tag));
         }
     }
     Ok(None)
-}
-
-fn git(args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(workspace_root())
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    String::from_utf8(output.stdout).map_err(|e| format!("git printed invalid UTF-8: {e}"))
 }
 
 #[derive(Debug, PartialEq)]
@@ -76,22 +68,19 @@ struct Commit {
 }
 
 fn parse_log(log: &str) -> Vec<Commit> {
-    log.split(RECORD)
-        .filter_map(|record| {
-            let mut fields = record.trim_start_matches('\n').splitn(3, FIELD);
-            let hash = fields.next()?;
-            let subject = fields.next()?;
-            let body = fields.next().unwrap_or("");
-            parse_commit(hash, subject, body)
+    log.lines()
+        .filter_map(|line| {
+            let (hash, subject) = line.split_once(FIELD)?;
+            parse_commit(hash, subject)
         })
         .collect()
 }
 
 /// Reads a `type(scope)!: description` subject. Subjects that do not follow
 /// the format are skipped.
-fn parse_commit(hash: &str, subject: &str, body: &str) -> Option<Commit> {
+fn parse_commit(hash: &str, subject: &str) -> Option<Commit> {
     let (head, description) = subject.split_once(": ")?;
-    let (head, bang) = match head.strip_suffix('!') {
+    let (head, breaking) = match head.strip_suffix('!') {
         Some(head) => (head, true),
         None => (head, false),
     };
@@ -102,10 +91,6 @@ fn parse_commit(hash: &str, subject: &str, body: &str) -> Option<Commit> {
     if kind.is_empty() || !kind.chars().all(|c| c.is_ascii_lowercase()) {
         return None;
     }
-    let breaking = bang
-        || body.lines().any(|line| {
-            line.starts_with("BREAKING CHANGE:") || line.starts_with("BREAKING-CHANGE:")
-        });
     Some(Commit {
         hash: hash.to_owned(),
         kind: kind.to_owned(),
@@ -184,7 +169,7 @@ mod tests {
     use super::*;
 
     fn commit(subject: &str) -> Commit {
-        parse_commit("abc1234", subject, "").expect(subject)
+        parse_commit("abc1234", subject).expect(subject)
     }
 
     #[test]
@@ -214,26 +199,13 @@ mod tests {
             "feat(ui: x",
             ": x",
         ] {
-            assert_eq!(parse_commit("abc1234", subject, ""), None, "{subject}");
+            assert_eq!(parse_commit("abc1234", subject), None, "{subject}");
         }
     }
 
     #[test]
-    fn breaking_change_footer() {
-        let c = parse_commit(
-            "abc1234",
-            "feat(project): new layout",
-            "Text\n\nBREAKING CHANGE: old projects",
-        )
-        .unwrap();
-        assert!(c.breaking);
-    }
-
-    #[test]
     fn parses_git_log_output() {
-        let log = format!(
-            "aaa{FIELD}feat(ui): a{FIELD}{RECORD}\nbbb{FIELD}fix: b{FIELD}body\nmore\n{RECORD}\n"
-        );
+        let log = format!("aaa{FIELD}feat(ui): a\nbbb{FIELD}fix: b\n");
         let commits = parse_log(&log);
         assert_eq!(commits.len(), 2);
         assert_eq!(commits[0].hash, "aaa");

@@ -206,17 +206,17 @@ fn button_labels(code: &str) -> Vec<(usize, &str)> {
 fn problems(root: &Path) -> Result<Vec<String>, String> {
     let text = std::fs::read_to_string(root.join(TEXT)).map_err(|e| format!("{TEXT}: {e}"))?;
     let messages = messages(&text);
-    let listing = crate::spelling::git(root, &["ls-files", "-z", "crates/brick/src/*.rs"])?;
-    let listing =
-        String::from_utf8(listing).map_err(|_| "a tracked path is not UTF-8".to_owned())?;
     let mut problems = Vec::new();
     let mut excused = Vec::new();
-    for path in listing.split('\0').filter(|p| !p.is_empty()) {
+    for path in crate::repo::tracked(root)? {
+        if !path.starts_with("crates/brick/src/") || !path.ends_with(".rs") {
+            continue;
+        }
         if path.contains("/tests/") || path.ends_with("/tests.rs") {
             continue;
         }
         // A tracked file deleted but not yet staged has nothing to read.
-        let code = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+        let code = std::fs::read_to_string(root.join(&path)).unwrap_or_default();
         for (line, key) in button_labels(&code) {
             let Some(message) = messages.get(key) else {
                 continue;

@@ -26,8 +26,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{copy, create_dir, output, remove_dir, run_command, target_dir, write};
+use super::{copy, create_dir, output, run_command, target_dir, write};
 use crate::edsdk::workspace_root;
+use crate::repo::remove_dir;
 
 /// The application ID, which names the desktop entry and icon. The program
 /// uses it as its window's app ID so the desktop matches them up.

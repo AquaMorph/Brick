@@ -25,8 +25,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{create_dir, icon, output, remove_dir, run_command, target_dir, write};
+use super::{create_dir, icon, output, run_command, target_dir, write};
 use crate::edsdk::workspace_root;
+use crate::repo::remove_dir;
 
 const UI_EXTENSION: &str = "WixToolset.UI.wixext";
 const INSTALL_WIX: &str = "dotnet tool install --global wix --version 5.0.2";

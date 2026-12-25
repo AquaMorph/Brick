@@ -252,10 +252,10 @@ fn names_file(word: &str) -> bool {
 /// merges aside, so a commit made without the hook is still caught (B11).
 pub fn run_range(range: &str) -> Result<(), String> {
     let root = workspace_root();
-    let listing = crate::spelling::git(&root, &["rev-list", "--no-merges", range])?;
+    let listing = crate::repo::git_bytes(&root, &["rev-list", "--no-merges", range])?;
     let mut report = String::new();
     for sha in String::from_utf8_lossy(&listing).split_whitespace() {
-        let message = crate::spelling::git(&root, &["log", "-1", "--format=%B", sha])?;
+        let message = crate::repo::git_bytes(&root, &["log", "-1", "--format=%B", sha])?;
         let message = String::from_utf8_lossy(&message);
         let problems = check(&message);
         if problems.is_empty() {

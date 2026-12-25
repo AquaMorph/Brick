@@ -19,6 +19,7 @@ mod licenses;
 mod media;
 mod package;
 mod release;
+mod repo;
 mod sbom;
 mod screenshot_diff;
 mod screenshots;

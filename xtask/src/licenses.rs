@@ -6,9 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde_json::Value;
+
+use crate::repo::cargo_metadata;
 
 pub fn run(check: bool) -> Result<(), String> {
     let metadata = metadata(None)?;
@@ -116,22 +117,11 @@ fn bundled_path() -> PathBuf {
 /// The workspace's packages and dependency graph, only with the
 /// dependencies built for `target` when one is given.
 fn metadata(target: Option<&str>) -> Result<Value, String> {
-    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    command.args(["metadata", "--format-version", "1", "--locked"]);
-    if let Some(target) = target {
-        command.args(["--filter-platform", target]);
+    let root = crate::edsdk::workspace_root();
+    match target {
+        Some(target) => cargo_metadata(&root, &["--locked", "--filter-platform", target]),
+        None => cargo_metadata(&root, &["--locked"]),
     }
-    let output = command
-        .output()
-        .map_err(|e| format!("failed to run cargo metadata: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo metadata failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("cargo metadata returned invalid JSON: {e}"))
 }
 
 /// The third party packages the program is built from on any platform, and

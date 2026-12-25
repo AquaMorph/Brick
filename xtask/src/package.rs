@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::edsdk::workspace_root;
+use crate::repo::remove_dir;
 
 mod icns;
 mod linux;
@@ -254,13 +255,7 @@ fn release_build(root: &Path) -> Result<Command, String> {
 }
 
 fn target_dir(root: &Path) -> Result<PathBuf, String> {
-    let metadata = output(
-        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["metadata", "--format-version", "1", "--no-deps"])
-            .current_dir(root),
-    )?;
-    let metadata: serde_json::Value =
-        serde_json::from_str(&metadata).map_err(|e| format!("cannot read cargo metadata: {e}"))?;
+    let metadata = crate::repo::cargo_metadata(root, &["--no-deps"])?;
     metadata["target_directory"]
         .as_str()
         .map(PathBuf::from)
@@ -291,15 +286,6 @@ fn output(command: &mut Command) -> Result<String, String> {
         ));
     }
     String::from_utf8(output.stdout).map_err(|e| format!("{e}"))
-}
-
-fn remove_dir(dir: &Path) -> Result<(), String> {
-    match fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("cannot remove {}: {e}", dir.display()))
-        }
-        _ => Ok(()),
-    }
 }
 
 fn create_dir(dir: &Path) -> Result<(), String> {
