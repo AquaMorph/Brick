@@ -119,6 +119,40 @@ enum Done {
     Import(Import),
 }
 
+/// Plays a mix that can change as it plays.
+#[derive(Default)]
+pub struct MixPlayer {
+    pub player: Player,
+    /// What is playing, and the version of the mix it plays.
+    cue: Option<Cue>,
+    played: u64,
+}
+
+impl MixPlayer {
+    /// Plays `cue` of `mix`, whose frames are at `fps`, or stops with
+    /// `None`. Asking for what is already playing changes nothing, unless
+    /// the mix's `version` changed since.
+    pub fn follow(&mut self, cue: Option<Cue>, mix: &Mix, version: u64, fps: u32) {
+        if cue == self.cue && (cue.is_none() || self.played == version) {
+            return;
+        }
+        self.cue = cue;
+        self.played = version;
+        let Some(cue) = cue else {
+            self.player.stop();
+            return;
+        };
+        let fps = fps.max(1);
+        let segment = Segment {
+            from: audio::frames_at_rate(cue.from as i64, fps),
+            len: audio::frames_at_rate(cue.frames as i64, fps).max(0) as u64,
+            looping: cue.looping,
+            started: cue.started,
+        };
+        self.player.play(mix.clone(), segment);
+    }
+}
+
 /// How the sounds were placed when a waveform was made, to know when it
 /// needs making again.
 type Arrangement = Vec<(SoundKey, u64, i64, u32)>;
@@ -148,10 +182,7 @@ pub struct ShotMedia {
     remake: bool,
     /// Imports still copying, by shot.
     importing: Vec<ShotKey>,
-    player: Player,
-    /// What is playing, and the arrangement it plays.
-    cue: Option<Cue>,
-    played: u64,
+    player: MixPlayer,
     view: ReferenceView,
     sender: Sender<Done>,
     receiver: Receiver<Done>,
@@ -176,9 +207,7 @@ impl Default for ShotMedia {
             making: None,
             remake: false,
             importing: Vec::new(),
-            player: Player::default(),
-            cue: None,
-            played: 0,
+            player: MixPlayer::default(),
             view: ReferenceView::default(),
             sender,
             receiver,
@@ -207,7 +236,7 @@ impl ShotMedia {
 
     /// How loud the shot's audio plays, 1 being as mixed (F36).
     pub fn set_playback_gain(&mut self, gain: f32) {
-        self.player.set_gain(gain);
+        self.player.player.set_gain(gain);
     }
 
     /// Keeps up with the active shot's audio and reference video, and
@@ -220,7 +249,7 @@ impl ShotMedia {
         errors: &mut Vec<String>,
     ) -> bool {
         self.ctx = Some(ctx.clone());
-        errors.extend(self.player.errors());
+        errors.extend(self.player.player.errors());
         let fps = project.frame_rate().fps();
         let active = active_shot(project);
         let key = active.map(|(_, key)| key);
@@ -552,27 +581,9 @@ impl ShotMedia {
         }
     }
 
-    /// Plays `cue` of the shot's audio, or stops it with `None`. Asking for
-    /// what is already playing changes nothing, unless the sounds were
-    /// moved or changed since (AU8).
+    /// Plays `cue` of the shot's audio, or stops it with `None` (AU8).
     pub fn follow(&mut self, cue: Option<Cue>) {
-        if cue == self.cue && (cue.is_none() || self.played == self.version) {
-            return;
-        }
-        self.cue = cue;
-        self.played = self.version;
-        let Some(cue) = cue else {
-            self.player.stop();
-            return;
-        };
-        let fps = self.fps.max(1);
-        let segment = Segment {
-            from: audio::frames_at_rate(cue.from as i64, fps),
-            len: audio::frames_at_rate(cue.frames as i64, fps).max(0) as u64,
-            looping: cue.looping,
-            started: cue.started,
-        };
-        self.player.play(self.mix.clone(), segment);
+        self.player.follow(cue, &self.mix, self.version, self.fps);
     }
 
     pub fn stop(&mut self) {

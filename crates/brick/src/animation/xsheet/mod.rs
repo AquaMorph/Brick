@@ -6,8 +6,7 @@
 use std::ops::Range;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, RichText, Sense,
-    Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
     text::{LayoutJob, TextWrapping},
 };
 
@@ -26,10 +25,12 @@ use super::transport::{COUNT_SIZE, frame_count_value};
 use super::{AnimationTab, PANEL_MARGIN, Shown, View};
 
 mod columns;
+mod field;
 mod rows;
 mod selection;
 
 use columns::*;
+use field::{Field, Left};
 use rows::*;
 use selection::*;
 
@@ -345,7 +346,7 @@ impl AnimationTab {
             let top = index as f32 * ROW_HEIGHT - view.offset;
             top + ROW_HEIGHT <= 0.0 || top >= view.viewport
         };
-        if (view.editing.as_ref()).is_some_and(|e| !e.focus && hidden(e.index)) {
+        if (view.editing.as_ref()).is_some_and(|e| !e.field.focus && hidden(e.index)) {
             self.stop_editing_cell(ui.ctx());
         }
         self.selection_outline(ui, output.inner_rect, columns.len());

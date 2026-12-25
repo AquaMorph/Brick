@@ -19,7 +19,7 @@ use crate::keymap::{self, Command, Group};
 use crate::lane_timeline;
 use crate::media;
 use crate::theme;
-use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound};
+use brick_audio::{self as audio, Mix, Peaks, Sound};
 use brick_project::{Preview as Resolution, Project, ShotId, TakeId};
 
 use super::Action;
@@ -123,7 +123,7 @@ pub struct Preview {
 impl Preview {
     /// How loud its audio plays, 1 being as mixed (F36).
     pub fn set_playback_gain(&mut self, gain: f32) {
-        self.audio.player.set_gain(gain);
+        self.audio.player.player.set_gain(gain);
     }
 
     /// The longest side of a frame in the viewer (F38).
@@ -1004,9 +1004,7 @@ struct FilmAudio {
     /// The waveform job for the mix of this version. Replaced when the
     /// mix changes, which skips the old job if it has not started yet.
     making: Option<(u64, brick_background::Request)>,
-    player: Player,
-    cue: Option<media::Cue>,
-    played: u64,
+    player: media::MixPlayer,
     fps: u32,
     sender: Sender<Done>,
     receiver: Receiver<Done>,
@@ -1024,9 +1022,7 @@ impl Default for FilmAudio {
             version: 0,
             waveform: None,
             making: None,
-            player: Player::default(),
-            cue: None,
-            played: 0,
+            player: media::MixPlayer::default(),
             fps: 0,
             sender,
             receiver,
@@ -1042,7 +1038,7 @@ impl FilmAudio {
         plan: &Plan,
         errors: &mut Vec<String>,
     ) {
-        errors.extend(self.player.errors());
+        errors.extend(self.player.player.errors());
         self.fps = project.frame_rate().fps();
         let placed = arrange(project, plan);
         let wanted: HashMap<_, _> = placed
@@ -1171,26 +1167,9 @@ impl FilmAudio {
             .map(|(_, peaks)| peaks.clone())
     }
 
-    /// Plays `cue`, or stops with `None`. Asking for what already plays
-    /// changes nothing, unless the mix changed since.
+    /// Plays `cue`, or stops with `None`.
     fn follow(&mut self, cue: Option<media::Cue>) {
-        if cue == self.cue && (cue.is_none() || self.played == self.version) {
-            return;
-        }
-        self.cue = cue;
-        self.played = self.version;
-        let Some(cue) = cue else {
-            self.player.stop();
-            return;
-        };
-        let fps = self.fps.max(1);
-        let segment = Segment {
-            from: audio::frames_at_rate(cue.from as i64, fps),
-            len: audio::frames_at_rate(cue.frames as i64, fps).max(0) as u64,
-            looping: cue.looping,
-            started: cue.started,
-        };
-        self.player.play(self.mix.clone(), segment);
+        self.player.follow(cue, &self.mix, self.version, self.fps);
     }
 }
 

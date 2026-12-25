@@ -7,12 +7,8 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TitleEditing {
     pub(super) column: ColumnId,
-    /// The shot's own title as typed, empty for the default.
-    pub(super) text: String,
-    /// The shot's own title before, put back by Escape.
-    pub(super) original: String,
-    /// The text field still has to take the keyboard focus.
-    pub(super) focus: bool,
+    /// The shot's own title, empty for the default.
+    pub(super) field: Field,
 }
 
 /// The edge between two columns being dragged (AT42).
@@ -413,66 +409,20 @@ impl AnimationTab {
             return;
         };
         let id = ui.scope_id().with(("xsheet_title_edit", column));
-        let just_focused = editing.focus;
-        let (enter, escape, tab, back_tab) = if !just_focused {
-            ui.input_mut(|i| {
-                let back_tab = i.consume_key(Modifiers::SHIFT, Key::Tab);
-                (
-                    i.consume_key(Modifiers::NONE, Key::Enter),
-                    i.consume_key(Modifiers::NONE, Key::Escape),
-                    i.consume_key(Modifiers::NONE, Key::Tab),
-                    back_tab,
-                )
-            })
-        } else {
-            (false, false, false, false)
-        };
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::surface());
-        painter.rect_stroke(
-            rect.shrink(0.5),
-            0.0,
-            Stroke::new(1.0, theme::brick()),
-            egui::StrokeKind::Inside,
-        );
-        let field = egui::TextEdit::singleline(&mut editing.text)
-            .id(id)
-            .hint_text(hint)
-            .font(FontId::proportional(CELL_FONT))
-            .frame(egui::Frame::NONE)
-            .margin(Vec2::new(CELL_PADDING, 0.0))
-            .align(Align2::LEFT_CENTER)
-            .lock_focus(true)
-            .desired_width(rect.width());
-        let response = ui.put(rect, field);
-        if just_focused {
-            response.request_focus();
-            editing.focus = false;
+        let done = editing.field.show(ui, id, rect, &hint);
+        if let Some(text) = &done.typed {
+            self.change_xsheet(project, shot, errors, |s| s.set_title(column, text));
         }
-        let typed = response.changed().then(|| editing.text.clone());
-        let original = editing.original.clone();
-        let next = if escape {
-            ui.memory_mut(|m| m.surrender_focus(id));
-            None
-        } else if enter {
-            ui.memory_mut(|m| m.surrender_focus(id));
-            None
-        } else if tab || back_tab {
-            Some(column)
-        } else if !just_focused && !response.has_focus() {
-            None
-        } else {
-            if let Some(text) = typed {
-                self.change_xsheet(project, shot, errors, |s| s.set_title(column, &text));
+        let back_tab = done.left == Some(Left::BackTab);
+        let next = match done.left {
+            None => return,
+            Some(Left::Tab | Left::BackTab) => Some(column),
+            Some(Left::Enter | Left::Escape) => {
+                ui.memory_mut(|m| m.surrender_focus(id));
+                None
             }
-            return;
+            Some(Left::Elsewhere) => None,
         };
-        if let Some(text) = typed {
-            self.change_xsheet(project, shot, errors, |s| s.set_title(column, &text));
-        }
-        if escape {
-            self.change_xsheet(project, shot, errors, |s| s.set_title(column, &original));
-        }
         let Some(sheet) = project.shot(shot).map(|s| s.xsheet().clone()) else {
             self.xsheet_view.title = None;
             return;
@@ -489,11 +439,8 @@ impl AnimationTab {
 }
 /// Starts editing a column's title, from the shot's own.
 pub(super) fn title_editing(sheet: &XSheet, column: ColumnId) -> TitleEditing {
-    let text = sheet.title(column).to_owned();
     TitleEditing {
         column,
-        original: text.clone(),
-        text,
-        focus: true,
+        field: Field::new(sheet.title(column)),
     }
 }
