@@ -32,7 +32,9 @@ env:
   GUNGRAUN_HOME: ${{ github.workspace }}/../gungraun
 
 jobs:
-  compare:
+  # Not named as another workflow's job, whose build cache would then be
+  # taken for the same kind and one of the two deleted (B39).
+  instructions:
     name: Compare
     timeout-minutes: 45
     runs-on: ubuntu-latest
