@@ -59,6 +59,10 @@ impl Huffman {
             table.offset[length as usize] = index as i32 - code as i32;
             for _ in 0..count {
                 let symbol = *symbols.get(index)?;
+                // A code may not be all ones (Annex C).
+                if code + 1 >= 1 << length {
+                    return None;
+                }
                 if length <= FAST_BITS {
                     let shift = FAST_BITS - length;
                     let first = (code << shift) as usize;
@@ -69,10 +73,6 @@ impl Huffman {
                 index += 1;
             }
             if count > 0 {
-                // A code may not be all ones (Annex C).
-                if code >= 1 << length {
-                    return None;
-                }
                 table.max[length as usize] = code as i32 - 1;
             }
             code <<= 1;
