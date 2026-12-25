@@ -505,13 +505,19 @@ mod tests {
         let full = project.full_path(take, 2).unwrap();
         let mut tab = AnimationTab::default();
         let mut errors = Vec::new();
+        let series = Some(super::super::series::Series { total: 5, taken: 1 });
 
+        // An edit stops the captures under way (AT45).
+        tab.series = series;
         tab.remove(&mut project, take, 1, &mut errors);
+        assert!(tab.series.is_none());
         assert_eq!(frames_of(&project, take), [1, 3, 4]);
         // In the trash (P8).
         assert!(!image.exists() && !full.exists());
 
+        tab.series = series;
         tab.undo(&mut project, take, &mut errors);
+        assert!(tab.series.is_none());
         assert_eq!(frames_of(&project, take), [1, 2, 3, 4]);
         assert!(image.exists() && full.exists());
         // The viewer shows where the change was.

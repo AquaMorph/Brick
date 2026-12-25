@@ -932,6 +932,13 @@ impl AnimationTab {
         self.black = None;
     }
 
+    /// Stops a capture counting down, and a series of captures, as doing
+    /// anything else on the tab does (F26, AT45).
+    fn stop_capturing(&mut self) {
+        self.countdown = None;
+        self.series = None;
+    }
+
     /// Forgets everything about the previous take.
     fn reset(&mut self, take: Option<(ShotKey, u32)>) {
         self.take = take;
@@ -1004,15 +1011,11 @@ impl AnimationTab {
         // of captures (F26, AT45).
         let capture = matches!(command, Command::Capture | Command::CaptureFrames(_));
         if !capture {
-            self.countdown = None;
-            self.series = None;
+            self.stop_capturing();
         }
         match command {
             // Capturing during a series stops it (AT45).
-            _ if capture && self.series.is_some() => {
-                self.series = None;
-                self.countdown = None;
-            }
+            _ if capture && self.series.is_some() => self.stop_capturing(),
             Command::Capture => self.capture(project, take, cameras, errors, actions),
             Command::CaptureFrames(count) => {
                 let count = u32::from(count);
@@ -1128,8 +1131,7 @@ impl AnimationTab {
         actions: &mut Vec<Action>,
     ) {
         if !cameras.is_connected() {
-            self.countdown = None;
-            self.series = None;
+            self.stop_capturing();
             errors.push(t!("anim-no-camera"));
             return;
         }

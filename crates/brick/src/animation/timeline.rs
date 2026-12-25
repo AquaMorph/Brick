@@ -645,6 +645,7 @@ impl AnimationTab {
                         .clicked()
                     {
                         self.cancel_replace();
+                        self.stop_capturing();
                     }
                     ui.label(
                         RichText::new(t!("anim-replacing", frame = frame))
@@ -660,6 +661,7 @@ impl AnimationTab {
                         .clicked()
                     {
                         self.capture_at = None;
+                        self.stop_capturing();
                     }
                     ui.label(
                         RichText::new(t!("anim-capturing-before", frame = point + 1))
@@ -891,6 +893,11 @@ impl AnimationTab {
                             if response.clicked() {
                                 clicked = Some(Card::Frame(gap));
                             }
+                            // A frame captured now could take the place of the one
+                            // the menu is about.
+                            if response.secondary_clicked() {
+                                self.stop_capturing();
+                            }
                             response.context_menu(|ui| {
                                 if ui.button(t!("anim-hold-frame")).clicked() {
                                     menu = Some(MenuChoice::Hold(gap));
@@ -966,6 +973,13 @@ impl AnimationTab {
                 }
             });
         self.follow = false;
+        // A frame captured during a drag could move the ones picked up.
+        if self.hold_drag.is_some()
+            || egui::DragAndDrop::has_payload_of_type::<usize>(&ctx)
+            || egui::DragAndDrop::has_payload_of_type::<LiveDrag>(&ctx)
+        {
+            self.stop_capturing();
+        }
         // A hold drag whose frame went away, or whose release was missed,
         // ends without changing anything.
         if self.hold_drag.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
@@ -985,20 +999,21 @@ impl AnimationTab {
             self.capture_at = (gap < len).then_some(gap);
             self.view = View::Live;
             self.halt();
+            self.stop_capturing();
+        }
+        if clicked.is_some() {
+            self.halt();
+            self.stop_capturing();
         }
         match clicked {
             Some(Card::Frame(i)) => {
-                self.halt();
                 self.view = if selected == Some(i) {
                     View::Live
                 } else {
                     View::Frame(i)
                 };
             }
-            Some(Card::Live) => {
-                self.halt();
-                self.view = View::Live;
-            }
+            Some(Card::Live) => self.view = View::Live,
             None => {}
         }
         match menu {
@@ -1010,6 +1025,7 @@ impl AnimationTab {
                 self.capture_at = (i + 1 < len).then_some(i + 1);
                 self.view = View::Live;
                 self.halt();
+                self.stop_capturing();
             }
             None => {}
         }
