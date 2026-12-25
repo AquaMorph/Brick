@@ -473,10 +473,11 @@ impl LaneTimeline {
 
 /// The bar under the timeline, laid out as the Animation tab's transport
 /// bar (AT14): at its left the playhead's position as a timecode and as its
-/// frame of `end`, then the transport controls `tab` draws with `controls`,
-/// which returns where its play button's center is, put so that button
-/// sits in the center of the window, and what `tab` draws with `right` at
-/// the right, from right to left. `id` tells the bar apart from other tabs'.
+/// frame of `end` if there is one, then the transport controls `tab` draws
+/// with `controls`, which returns where its play button's center is, put so
+/// that button sits at `center` across the window, and what `tab` draws with
+/// `right` at the right, from right to left. `id` tells the bar apart from
+/// other tabs'.
 #[allow(clippy::too_many_arguments)]
 pub fn transport_bar<T>(
     ui: &mut egui::Ui,
@@ -484,20 +485,22 @@ pub fn transport_bar<T>(
     id: &'static str,
     fps: u32,
     playhead: usize,
-    end: usize,
+    end: Option<usize>,
+    center: f32,
     right: impl FnOnce(&mut T, &mut egui::Ui),
     controls: impl FnOnce(&mut T, &mut egui::Ui) -> f32,
 ) {
     let bar = ui.max_rect();
     let readout_end = readout(ui.painter(), bar, fps, playhead, READOUT_SIZE);
-    let position = if end > 0 {
-        t!("frame-position", frame = playhead + 1, frames = end)
-    } else {
-        t!("frame-number", frame = playhead + 1)
+    let position = match end {
+        Some(0) => t!("frame-position", frame = 0, frames = 0),
+        Some(end) => t!("frame-position", frame = playhead + 1, frames = end),
+        None => t!("frame-number", frame = playhead + 1),
     };
+    let end = end.unwrap_or(1);
     // As wide as the longest position the shot can have, so the controls
     // beside it never move as the playhead does.
-    let widest = t!("frame-position", frame = end.max(1), frames = end.max(1));
+    let widest = t!("frame-position", frame = end, frames = end);
     let width = ui
         .painter()
         .layout_no_wrap(widest, TextStyle::Body.resolve(ui.style()), theme::text())
@@ -520,14 +523,13 @@ pub fn transport_bar<T>(
         .rect
         .left();
 
-    // The play button sits in the center of the window, as on the Animation
-    // tab, kept clear of the groups beside it where the window is narrow.
+    // The play button is kept clear of the groups beside it where the window
+    // is narrow.
     // Where it is in its group and how wide the group is are measured as
     // they are drawn and used from the next frame on.
     let layout_id = egui::Id::unique(id);
     let measured = ui.data(|d| d.get_temp::<(f32, f32)>(layout_id));
     let (play_offset, group_width) = measured.unwrap_or((0.0, 0.0));
-    let center = ui.ctx().content_rect().center().x;
     let left = (center - play_offset)
         .min(right_start - BAR_GROUP_GAP - group_width)
         .max(label.right() + BAR_GROUP_GAP);

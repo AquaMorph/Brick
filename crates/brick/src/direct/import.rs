@@ -9,6 +9,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
 use crate::file_dialog;
+use crate::project_settings::{primary, secondary};
 use crate::script::{self, Change, Plan, ScriptScene};
 use crate::theme;
 use brick_project::Project;
@@ -55,10 +56,7 @@ pub(super) fn import_dialog(
                 ui.label(dim(file_name(path)));
                 ui.add_space(16.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
-                        .clicked()
-                    {
+                    if ui.add(secondary(&t!("cancel"))).clicked() {
                         actions.push(Action::CancelImport);
                     }
                 });
@@ -108,20 +106,11 @@ pub(super) fn import_dialog(
                 ui.label(dim(t!("script-import-note")));
                 ui.add_space(16.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let import = egui::Button::new(
-                        RichText::new(t!("script-import-confirm"))
-                            .strong()
-                            .color(theme::on_brick()),
-                    )
-                    .fill(theme::brick())
-                    .min_size(Vec2::new(120.0, 30.0));
+                    let import = primary(&t!("script-import-confirm"));
                     if ui.add_enabled(!unchanged, import).clicked() {
                         actions.push(Action::ApplyImport);
                     }
-                    if ui
-                        .add(egui::Button::new(t!("cancel")).min_size(Vec2::new(90.0, 30.0)))
-                        .clicked()
-                    {
+                    if ui.add(secondary(&t!("cancel"))).clicked() {
                         actions.push(Action::CancelImport);
                     }
                 });

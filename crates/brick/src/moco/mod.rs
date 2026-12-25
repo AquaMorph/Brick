@@ -1064,7 +1064,8 @@ impl MocoTab {
             "moco_transport_layout",
             fps,
             playhead,
-            span.end(),
+            Some(span.end()).filter(|&end| end > 0),
+            ui.ctx().content_rect().center().x,
             |tab, ui| {
                 let undo = (Command::MocoUndo, tab.can_step(false));
                 let redo = (Command::MocoRedo, tab.can_step(true));

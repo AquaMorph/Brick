@@ -5,17 +5,17 @@
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Stroke, Vec2};
 
 use crate::markdown;
+use crate::project_settings::primary;
 use crate::script_view::{self, Length, Lookup};
 use crate::theme;
 use brick_project::{self as project, Project, ShotId};
 
-use super::{Action, DirectTab, Selection, dim, format_duration, section_title};
+use super::{Action, DirectTab, Selection, dim, format_duration, section_title, toggle_chosen};
 
 /// Fewest lines of notes the notes field shows when the details panel has
 /// no room to spare (DT3).
 pub(super) const NOTES_MIN_ROWS: usize = 4;
 
-/// Space above the remove button at the bottom of the details panel.
 const REMOVE_GAP: f32 = 16.0;
 
 /// Height of the remove button at the bottom of the details panel.
@@ -198,7 +198,11 @@ impl DirectTab {
                 scene_picker(ui, project, id, actions);
                 ui.add_space(8.0);
                 reorder_buttons(ui, id.shot, shot_count, |to| {
-                    actions.push(Action::MoveShot { shot: id, to });
+                    actions.push(Action::MoveShotTo {
+                        shot: id,
+                        scene: id.scene,
+                        position: to,
+                    });
                 });
                 self.notes_field(ui, &t!("direct-notes-hint-shot"), actions);
                 remove_button(ui, &t!("direct-remove-shot"), Selection::Shot(id), actions);
@@ -228,18 +232,11 @@ impl DirectTab {
                 ui.add_space(12.0);
 
                 let is_active = project.active() == Some(id);
-                let is_chosen = shot.chosen_take() == Some(id.take);
                 let full = Vec2::new(ui.available_width(), 32.0);
                 if is_active {
                     active_status(ui);
                 } else {
-                    let activate = egui::Button::new(
-                        RichText::new(t!("direct-make-active"))
-                            .strong()
-                            .color(theme::on_brick()),
-                    )
-                    .fill(theme::brick())
-                    .min_size(full);
+                    let activate = primary(&t!("direct-make-active")).min_size(full);
                     if ui
                         .add(activate)
                         .on_hover_text(t!("direct-make-active-hint"))
@@ -248,20 +245,13 @@ impl DirectTab {
                         actions.push(Action::SetActive(id));
                     }
                 }
-                let chosen_label = if is_chosen {
-                    t!("direct-clear-chosen")
-                } else {
-                    t!("direct-mark-chosen")
-                };
+                let (label, chosen) = toggle_chosen(shot.chosen_take() == Some(id.take), id);
                 if ui
-                    .add(egui::Button::new(chosen_label).min_size(full))
+                    .add(egui::Button::new(label).min_size(full))
                     .on_hover_text(t!("direct-chosen-hint"))
                     .clicked()
                 {
-                    actions.push(Action::SetChosen(
-                        id.shot_id(),
-                        (!is_chosen).then_some(id.take),
-                    ));
+                    actions.push(Action::SetChosen(id.shot_id(), chosen));
                 }
                 self.notes_field(ui, &t!("direct-notes-hint-take"), actions);
                 remove_button(ui, &t!("direct-remove-take"), Selection::Take(id), actions);
@@ -324,13 +314,7 @@ impl DirectTab {
                 actions.push(Action::SetDone(index, false));
             }
         } else {
-            let button = egui::Button::new(
-                RichText::new(t!("direct-mark-done"))
-                    .strong()
-                    .color(theme::on_brick()),
-            )
-            .fill(theme::brick())
-            .min_size(full);
+            let button = primary(&t!("direct-mark-done")).min_size(full);
             if ui
                 .add_enabled(scene.complete(), button)
                 .on_hover_text(t!("direct-mark-done-hint"))

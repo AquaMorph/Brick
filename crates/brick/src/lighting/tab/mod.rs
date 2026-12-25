@@ -1117,7 +1117,8 @@ impl LightingTab {
             "lighting_transport_layout",
             fps,
             playhead,
-            span.end(),
+            Some(span.end()).filter(|&end| end > 0),
+            ui.ctx().content_rect().center().x,
             |tab, ui| {
                 let undo = (Command::LightingUndo, tab.can_step(false));
                 let redo = (Command::LightingRedo, tab.can_step(true));

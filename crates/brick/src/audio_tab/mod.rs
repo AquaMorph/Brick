@@ -953,7 +953,8 @@ impl AudioTab {
             "audio_transport_layout",
             fps,
             playhead,
-            span.end,
+            Some(span.end).filter(|&end| end > 0),
+            ui.ctx().content_rect().center().x,
             |tab, ui| {
                 let undo = (Command::AudioUndo, !tab.history.undo.is_empty());
                 let redo = (Command::AudioRedo, !tab.history.redo.is_empty());
