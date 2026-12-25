@@ -47,7 +47,7 @@ Switch tabs at any time using the tab bar, the **Window** menu, or {{< kbd "Ctrl
 | [Audio](../audio-tab/) | Time dialogue, music, and reference footage. |
 | [Lighting](../lighting-tab/) | Program fades and color changes. |
 | [Cinematography](../cinematography-tab/) | Set up the camera and compare test shots. |
-| [MOCO](../moco-tab/) | Plan and preview focus pulls. |
+| [MOCO](../moco-tab/) | Plan and preview focus pulls and motor moves. |
 | [Animation](../animation-tab/) | Capture, edit, and play frames. |
 | [Export](../export-tab/) | Preview the film and export image sequences. |
 

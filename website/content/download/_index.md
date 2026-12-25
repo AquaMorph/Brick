@@ -60,4 +60,4 @@ Every download includes Canon DSLR support, through Canon's EDSDK. Connect the c
 
 ## Building from source
 
-Brick is written in Rust and builds with `cargo`. The [development guide](https://github.com/AquaMorph/Brick/blob/rust/docs/development.md) sets up a machine to build and run it.
+Brick is written in Rust and builds with `cargo`. The [development guide](https://github.com/AquaMorph/Brick/blob/main/docs/development.md) sets up a machine to build and run it.

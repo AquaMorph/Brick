@@ -1,10 +1,10 @@
 ---
 title: MOCO tab
-description: Plan and preview a focus pull with motion control (MOCO).
+description: Plan and preview moves with motion control (MOCO).
 weight: 7
 ---
 
-Brick currently supports one motion control axis, **Focus**. Use a webcam with digital focus control. Canon DSLRs can move the lens nearer or farther but don’t report the absolute position needed to repeat a keyed move.
+Brick moves two kinds of axis: **Focus**, a webcam’s lens, and **Motor**, a stepper motor of a do-it-yourself rig, such as a slider or a pan head, on a controller running the [Brick MOCO firmware](https://github.com/AquaMorph/Brick/tree/main/firmware/brick-moco). Focus needs a webcam with digital focus control. Canon DSLRs can move the lens nearer or farther but don’t report the absolute position needed to repeat a keyed move.
 
 For a focus pull, set one key with the foreground sharp and a second with the background sharp. The curve between them determines how quickly focus shifts.
 
@@ -12,7 +12,7 @@ For a focus pull, set one key with the foreground sharp and a second with the ba
 
 ## Adding axes
 
-Choose **Add Axis → Focus** to create a timeline lane. Positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
+Choose **Add Axis → Focus** to create a timeline lane for the lens. For a motor, plug in its controller and give it a name of its own under **Controllers**, then choose **Add Axis → Motor**, the controller, and the motor’s number. Focus positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
 
 Select the axis and click the pencil to rename it or change **settle time**. Allow enough time for the lens to reach each position. **Remove Axis** deletes the axis and its keys across every shot.
 
@@ -34,7 +34,7 @@ Click between two keys, or select a key and pick **In** or **Out** on the **Curv
 Scrubbing leaves the rig in place. Check live view and the current position in the details panel.
 
 - **Move Rig Here** sends the rig to the position at the playhead. Wait for the panel to confirm it has settled.
-- **Preview Move** starts at the playhead. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
+- **Record Preview** starts at the playhead. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
 - **Stop Preview** ends the run and keeps the previews collected so far.
 
 ## When you animate

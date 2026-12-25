@@ -713,7 +713,7 @@ export-preview-empty = Nothing to play
 export-preview-empty-detail = Capture frames for these shots to see them here.
 export-preview-empty-skipped = Click a shot in the filmstrip to choose a take on the Direct tab.
 export-preview-unreadable = This frame could not be read
-export-play-hint = Play the export with audio. At the end, click to replay.
+export-play-hint = Play the frames to export with audio. At the end, click to replay.
 export-last-hint = Go to the last frame
 export-reading-sound = Reading the shots' audio…
 # A shot left out of the export, in the filmstrip, for example
