@@ -22,7 +22,7 @@ use brick_project::{
 
 use super::edit::Edit;
 use super::transport::{COUNT_SIZE, frame_count_value};
-use super::{AnimationTab, PANEL_MARGIN, Shown, View};
+use super::{AnimationTab, Shown, View};
 
 mod columns;
 mod field;
@@ -208,17 +208,6 @@ fn first_difference(a: &XSheet, b: &XSheet) -> Option<usize> {
                 .iter()
                 .any(|&c| a.cell(i, c) != b.cell(i, c) || a.lasts(i, c) != b.lasts(i, c))
     })
-}
-
-pub(super) fn xsheet_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(theme::background())
-        .inner_margin(egui::Margin {
-            left: PANEL_MARGIN,
-            right: PANEL_MARGIN,
-            top: PANEL_MARGIN,
-            bottom: 0,
-        })
 }
 
 impl AnimationTab {

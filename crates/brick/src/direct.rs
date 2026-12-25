@@ -659,6 +659,11 @@ fn confirm_remove(
     }
 }
 
+/// Dim text explaining a setting, smaller than its label.
+pub(crate) fn hint(text: impl Into<String>) -> RichText {
+    dim(text).size(12.5)
+}
+
 pub(crate) fn section_title(text: &str) -> RichText {
     RichText::new(text.to_uppercase())
         .size(11.0)

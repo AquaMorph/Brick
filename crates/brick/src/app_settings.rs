@@ -23,7 +23,9 @@ use crate::countdown::MAX_DELAY;
 use crate::file_dialog;
 use crate::frame_cache::{PLAY_SIDES, play_side_label};
 use crate::keymap::Keymap;
-use crate::project_settings::{CARD_MARGIN, card, divider, fps_label, primary, secondary, section};
+use crate::project_settings::{
+    CARD_MARGIN, card, divider, explanation, fps_label, primary, secondary, section,
+};
 use crate::script::Estimate;
 use crate::settings::{
     MAX_LOW_DISK_MINUTES, MAX_PLAYBACK_VOLUME, Preferences, default_project_location,
@@ -1116,11 +1118,6 @@ fn switch(ui: &mut egui::Ui, title: &str, on: &mut bool) -> egui::Response {
     }
     paint_switch(ui, rect, response.id, *on, response.hovered());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// A note under a group of settings.
-fn explanation(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
 }
 
 /// The folder typed in the dialog: `None` when empty, for the default, and

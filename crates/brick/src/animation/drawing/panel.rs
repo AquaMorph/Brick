@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton, color_tile, switch, switch_row};
-use crate::direct::{dim, section_title};
+use crate::direct::{dim, hint, section_title};
 use crate::theme;
 use brick_project::{
     Drawing, Ease, Kind, MAX_SPACES, MAX_WIDTH, MIN_WIDTH, Project, Rgb, TICK_SIZES, TakeId,
@@ -54,11 +54,6 @@ fn kind_icon(kind: Kind) -> Icon {
         Kind::Line => Icon::Line,
         Kind::Curve => Icon::Curve,
     }
-}
-
-/// Explanatory text, a step quieter than other dim text.
-fn hint(text: impl Into<String>) -> RichText {
-    dim(text).size(12.5)
 }
 
 /// A section's title in small capitals, with `right` added at its right.
@@ -812,9 +807,7 @@ impl AnimationTab {
             settings.reversed = !settings.reversed;
         }
         // The frame in the viewer, counted from 1 (AT34).
-        let here = match shown {
-            Shown::Frame(i) | Shown::Live(i) | Shown::Black(i) => i as u32 + 1,
-        };
+        let here = shown.position() as u32 + 1;
         let on = settings.first_frame.is_some();
         if switch_row(ui, t!("drawing-frame-tick"), on, theme::text_dim())
             .on_hover_text(t!("drawing-frame-tick-hint"))
@@ -1182,7 +1175,7 @@ mod tests {
                         .resizable(true)
                         .default_size(*widths.start())
                         .size_range(widths)
-                        .frame(super::super::super::xsheet::xsheet_frame())
+                        .frame(crate::animation::viewer::viewer_frame())
                         .show(ui, |ui| {
                             tab.drawing_panel(ui, project, take, Shown::Live(0), true);
                         })

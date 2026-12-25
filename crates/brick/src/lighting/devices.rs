@@ -5,7 +5,7 @@
 use eframe::egui::{self, Align, Key as KeyPress, Layout, Margin, RichText, Vec2};
 
 use crate::controls::{Icon, ToolButton};
-use crate::project_settings::{card, divider, primary, row, secondary};
+use crate::project_settings::{card, divider, explanation, primary, row, secondary};
 use crate::theme;
 use brick_project::{DmxConnection, DmxDevice, Light, MAX_NAME_LEN, Output};
 
@@ -85,7 +85,7 @@ impl DevicesDialog {
                         .strong(),
                 );
                 ui.add_space(6.0);
-                note(ui, t!("lighting-devices-detail"));
+                explanation(ui, &t!("lighting-devices-detail"));
                 ui.add_space(14.0);
                 let height = (ctx.content_rect().height() - 260.0).clamp(160.0, MAX_HEIGHT);
                 egui::ScrollArea::vertical()
@@ -284,7 +284,7 @@ fn port_row(ui: &mut egui::Ui, connection: &mut DmxConnection, ports: &mut Vec<S
             .selected_text(current)
             .show_ui(ui, |ui| {
                 if ports.is_empty() {
-                    note(ui, t!("lighting-device-no-ports"));
+                    explanation(ui, &t!("lighting-device-no-ports"));
                 }
                 for port in ports.iter() {
                     if ui.selectable_label(here(&port), &port.label).clicked() {
@@ -308,11 +308,6 @@ fn port_row(ui: &mut egui::Ui, connection: &mut DmxConnection, ports: &mut Vec<S
             *ports = dmx::serial_ports();
         }
     });
-}
-
-/// A dim line of explanation.
-fn note(ui: &mut egui::Ui, text: String) {
-    ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
 }
 
 #[cfg(test)]

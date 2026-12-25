@@ -169,10 +169,8 @@ struct FrameCard {
     in_run: bool,
     /// The first of its frame's holds, where their label goes (AT22).
     first_hold: bool,
-    /// The frame after it is one of its holds, joined to it (AT22).
-    joined_right: bool,
     /// The last of a frame and its holds, whose right quarter is the hold
-    /// handle (AT22).
+    /// handle, and which the frame after is not joined to (AT22).
     handle: bool,
     /// Its hold handle is being dragged (AT22).
     resizing: bool,
@@ -789,7 +787,6 @@ impl AnimationTab {
                                 held: gap > run.start,
                                 in_run: run.len() > 1,
                                 first_hold: gap == run.start + 1,
-                                joined_right: gap + 1 < run.end,
                                 handle: gap + 1 == run.end,
                                 resizing: self
                                     .hold_drag
@@ -1253,7 +1250,7 @@ impl AnimationTab {
             };
             // A frame and its holds share one outline, open where they
             // join (AT22).
-            strip_outline(&painter, rect, card.held, card.joined_right, color);
+            strip_outline(&painter, rect, card.held, !card.handle, color);
         }
 
         // A grip shows where the hold handle is (AT22).

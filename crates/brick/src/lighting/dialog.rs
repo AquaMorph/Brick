@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 use crate::controls::{Icon, ToolButton, segmented};
-use crate::project_settings::{card, divider, primary, row, secondary, section};
+use crate::project_settings::{card, divider, explanation, primary, row, secondary, section};
 use crate::theme;
 use brick_project::{
     ADDRESSES, Abilities, Channel, DmxDevice, Entity, Fixture, KELVINS, Light, Look, MAX_CHANNELS,
@@ -96,9 +96,9 @@ impl LightDialog {
         };
         Self {
             rest: default_look(light.abilities()),
+            rest_set: true,
             ..Self::edit(&light, server)
         }
-        .with_rest(true)
     }
 
     pub fn edit(light: &Light, server: HomeAssistantSettings) -> Self {
@@ -129,11 +129,6 @@ impl LightDialog {
             dialog.read_lights();
         }
         dialog
-    }
-
-    fn with_rest(mut self, set: bool) -> Self {
-        self.rest_set = set;
-        self
     }
 
     pub(super) fn light(&self) -> Light {
@@ -978,11 +973,6 @@ fn link(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let text = RichText::new(text).size(12.0).color(color).underline();
     ui.add(egui::Label::new(text).sense(Sense::click()))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// A note under a group of settings.
-fn explanation(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
 }
 
 #[cfg(test)]

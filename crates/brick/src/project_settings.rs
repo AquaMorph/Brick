@@ -296,13 +296,13 @@ impl ProjectSettingsDialog {
 /// A section heading above a card.
 pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(16.0);
-    ui.label(
-        RichText::new(title.to_uppercase())
-            .size(11.0)
-            .color(theme::text_dim())
-            .strong(),
-    );
+    ui.label(crate::direct::section_title(title));
     ui.add_space(6.0);
+}
+
+/// A note under a group of settings.
+pub(crate) fn explanation(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
 }
 
 /// A flat bordered panel holding settings rows.

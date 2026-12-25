@@ -5,6 +5,8 @@ use eframe::egui::{Pos2, Rect, TextureId, Vec2};
 
 use brick_project::{Kind, Point, Ticks};
 
+use super::add;
+
 /// How many straight pieces a curve is drawn with.
 const CURVE_PIECES: usize = 64;
 
@@ -28,6 +30,14 @@ impl Placement {
             frame.left() + (point[0] - uv.left()) / uv.width() * frame.width(),
             frame.top() + (point[1] - uv.top()) / uv.height() * frame.height(),
         )
+    }
+
+    /// `points` of the picture, each moved by `offset`, on screen.
+    pub fn all_to_screen(self, points: &[Point], offset: Point) -> Vec<Pos2> {
+        points
+            .iter()
+            .map(|p| self.to_screen(add(*p, offset)))
+            .collect()
     }
 
     pub fn to_picture(self, pos: Pos2) -> Point {

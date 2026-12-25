@@ -10,28 +10,8 @@ use crate::media::{ShotMedia, Slot};
 use crate::theme;
 use brick_project::Project;
 
-use super::xsheet::xsheet_frame;
-use super::{AnimationTab, Shown, full_uv};
-
-/// The timeline position the viewer shows.
-fn position(shown: Shown) -> usize {
-    match shown {
-        Shown::Frame(index) | Shown::Live(index) | Shown::Black(index) => index,
-    }
-}
-
-impl AnimationTab {
-    /// The reference video in the X-sheet's place beside the viewer (AU10).
-    pub(super) fn reference_panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        project: &Project,
-        media: &mut ShotMedia,
-        shown: Shown,
-    ) {
-        reference_view(ui, project, media, position(shown));
-    }
-}
+use super::viewer::viewer_frame;
+use super::{Shown, full_uv};
 
 /// Shows the reference video in a window of its own (AU11). Returns false
 /// once the user closes the window.
@@ -50,9 +30,9 @@ pub(super) fn reference_window(
         builder,
         |ui, _| {
             egui::CentralPanel::no_frame()
-                .frame(xsheet_frame())
+                .frame(viewer_frame())
                 .show(ui, |ui| {
-                    reference_view(ui, project, media, position(shown));
+                    reference_view(ui, project, media, shown.position());
                 });
             !ui.ctx().input(|i| i.viewport().close_requested())
         },
@@ -62,7 +42,12 @@ pub(super) fn reference_window(
 /// The reference video's picture for the frame at timeline position
 /// `index`, filling the room there is, with its name and where it starts
 /// above it.
-fn reference_view(ui: &mut egui::Ui, project: &Project, media: &mut ShotMedia, index: usize) {
+pub(super) fn reference_view(
+    ui: &mut egui::Ui,
+    project: &Project,
+    media: &mut ShotMedia,
+    index: usize,
+) {
     let reference = project
         .active()
         .and_then(|take| project.shot(take.shot_id()))

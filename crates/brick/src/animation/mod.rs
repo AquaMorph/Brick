@@ -224,8 +224,7 @@ pub struct AnimationTab {
     /// The captured frame the viewer last drew, kept in sight while the
     /// next one stepped to is decoded (AT9).
     viewed: Option<FrameKey>,
-    /// What the frames kept decoded while nothing plays were last chosen
-    /// for, and from which preview (AT6, AT9).
+    /// The frames kept decoded while nothing plays (AT6, AT9).
     kept: std::collections::HashSet<FrameKey>,
     commands: Vec<Command>,
     /// When the shortcut that removes the previous frame was last pressed,
@@ -355,6 +354,15 @@ enum Shown {
     /// The black frame playback ends on, at this timeline position (AT7).
     /// It is not live view, so nothing shows live view as picked.
     Black(usize),
+}
+
+impl Shown {
+    /// The timeline position the viewer shows.
+    fn position(self) -> usize {
+        match self {
+            Self::Frame(index) | Self::Live(index) | Self::Black(index) => index,
+        }
+    }
 }
 
 /// Space around the timeline and the viewer.
@@ -730,7 +738,9 @@ impl AnimationTab {
             sidebar,
             width,
             |ui, drawing| match drawing {
-                Sidebar::Reference => self.reference_panel(ui, project, media, shown),
+                Sidebar::Reference => {
+                    reference::reference_view(ui, project, media, shown.position());
+                }
                 Sidebar::Drawing => {
                     let live_ready = cameras.live_frame().is_some();
                     self.drawing_panel(ui, project, take, shown, live_ready);
@@ -969,10 +979,7 @@ impl AnimationTab {
             }
             Command::Undo => self.undo(project, take, errors),
             Command::Redo => self.redo(project, take, errors),
-            // Handled in `ui`, which holds whether the timeline is collapsed
-            // and the X-sheet shown.
-            Command::Timeline | Command::XSheet => {}
-            // Not the Animation tab's.
+            // Handled in `ui`, or not the Animation tab's.
             _ => {}
         }
     }

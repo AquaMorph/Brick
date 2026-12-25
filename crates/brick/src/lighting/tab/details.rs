@@ -3,6 +3,7 @@
 //! selected together (LT7, LT8, LT14).
 
 use super::*;
+use crate::direct::section_title;
 
 /// The most of the details' height the live view takes.
 pub(super) const PREVIEW_SHARE: f32 = 0.42;
@@ -567,11 +568,6 @@ pub(super) fn fade_picks(ui: &mut egui::Ui, current: Option<Fade>) -> Option<Fad
         ui.close();
     }
     picked
-}
-
-/// A small heading in capitals, as the other tabs' panels have.
-pub(super) fn section_title(text: &str) -> RichText {
-    crate::direct::section_title(text)
 }
 
 /// A small bordered tag, for something a light can do, led by a dot of

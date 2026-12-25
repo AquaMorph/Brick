@@ -632,7 +632,8 @@ impl eframe::App for BrickApp {
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.project.is_some() {
                 if self.copy.is_none() {
-                    ui.multiply_opacity(self.motion.opacity(now));
+                    // The tab fades in as it is switched to.
+                    ui.multiply_opacity(self.motion.progress(now));
                     self.tab_content(ui);
                 }
             } else {
@@ -672,12 +673,8 @@ impl eframe::App for BrickApp {
         self.drop_stopped_capture();
         self.drive_moco();
         self.release_capture();
-        for error in self.lights.errors().into_iter().chain(self.rig.errors()) {
-            if !self.errors.contains(&error) {
-                self.errors.push(error);
-            }
-        }
-        for error in self.sound_effects.poll() {
+        let errors = self.lights.errors().into_iter().chain(self.rig.errors());
+        for error in errors.chain(self.sound_effects.poll()) {
             if !self.errors.contains(&error) {
                 self.errors.push(error);
             }

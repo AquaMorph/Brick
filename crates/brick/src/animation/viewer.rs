@@ -33,8 +33,8 @@ fn around(index: usize, len: usize) -> impl Iterator<Item = usize> {
         .filter(move |i| *i < len)
 }
 
-/// The viewer, framed on every side but the bottom, where the transport bar
-/// sits against it.
+/// The viewer, and each panel beside it, framed on every side but the bottom,
+/// where the transport bar sits against it.
 pub(super) fn viewer_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(theme::background())
