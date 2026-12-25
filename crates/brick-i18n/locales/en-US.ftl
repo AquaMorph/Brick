@@ -2008,7 +2008,6 @@ project-no-test-shot = No such test shot.
 project-image-not-in-take = Image { $image } is not in this take.
 project-name-empty = A name cannot be empty.
 project-name-too-long = Use no more than { $max } characters.
-project-bad-script-name = “{ $name }” isn't a valid script filename.
 project-bad-file-name = “{ $name }” isn't a valid project filename.
 project-no-audio = This audio isn't in the shot.
 project-axis-exists = The rig already has this axis.

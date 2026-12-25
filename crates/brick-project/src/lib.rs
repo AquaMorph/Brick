@@ -1019,25 +1019,13 @@ impl Project {
     /// (DT12). The copy it replaces, and anything else in `script/`, goes to
     /// the trash (P8). A script the same as the copy is left as it is.
     pub fn set_script(&mut self, name: &str, contents: &[u8]) -> Result<()> {
-        let name = Path::new(name)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.starts_with('.'))
-            .ok_or_else(|| Error::Invalid(t!("project-bad-script-name", name = name)))?
-            .to_owned();
+        let name = kept_name(name)?;
         if self.has_script(&name, contents) {
             return Ok(());
         }
         let dir = self.root.join(SCRIPT_DIR);
         let path = dir.join(&name);
-        let earlier: Vec<PathBuf> = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries
-                .flatten()
-                .map(|e| Path::new(SCRIPT_DIR).join(e.file_name()))
-                .collect(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(Error::io(&dir, e)),
-        };
+        let earlier = disk::entries(&self.root, Path::new(SCRIPT_DIR))?;
         disk::create_dir(&dir)?;
         // The new script is whole on the disk before the earlier one goes,
         // so a failure never leaves the project without either.

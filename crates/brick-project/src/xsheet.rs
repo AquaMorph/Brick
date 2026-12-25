@@ -427,13 +427,6 @@ impl XSheet {
         self.widths.clear();
     }
 
-    /// The titles the shot gives the built-in columns, each empty where the
-    /// default is used (AT27).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn titles(&self) -> &Titles {
-        &self.titles
-    }
-
     /// The title the shot gives a column, empty for its default (AT27).
     pub fn title(&self, column: ColumnId) -> &str {
         match column {
@@ -801,52 +794,6 @@ impl XSheet {
 }
 
 impl Project {
-    /// Writes `text` in a cell of a shot's X-sheet, on the row at timeline
-    /// position `index` (AT23, AT25).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_xsheet_cell(
-        &mut self,
-        id: ShotId,
-        index: usize,
-        column: impl Into<ColumnId>,
-        text: &str,
-    ) -> Result<()> {
-        let mut xsheet = self
-            .shot(id)
-            .map(|s| s.conf.xsheet.clone())
-            .unwrap_or_default();
-        xsheet.set_cell(index, column, text);
-        self.set_xsheet(id, xsheet)
-    }
-
-    /// Gives a column of a shot's X-sheet `title`, or its default when
-    /// empty (AT27).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_xsheet_title(
-        &mut self,
-        id: ShotId,
-        column: impl Into<ColumnId>,
-        title: &str,
-    ) -> Result<()> {
-        let mut xsheet = self
-            .shot(id)
-            .map(|s| s.conf.xsheet.clone())
-            .unwrap_or_default();
-        xsheet.set_title(column, title);
-        self.set_xsheet(id, xsheet)
-    }
-
-    /// Sets the planned length of a shot's X-sheet, in frames (AT23).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_xsheet_length(&mut self, id: ShotId, length: u32) -> Result<()> {
-        let mut xsheet = self
-            .shot(id)
-            .map(|s| s.conf.xsheet.clone())
-            .unwrap_or_default();
-        xsheet.set_length(length);
-        self.set_xsheet(id, xsheet)
-    }
-
     /// Gives a shot `xsheet` in place of the one it has, as a change to it
     /// is made or undone (AT40-AT44).
     pub fn set_xsheet(&mut self, id: ShotId, xsheet: XSheet) -> Result<()> {
@@ -1058,8 +1005,8 @@ mod tests {
     fn titles_are_trimmed_and_empty_ones_left_out() {
         let mut sheet = XSheet::default();
         sheet.set_title(Column::Audio, "  Sound ");
-        assert_eq!(sheet.titles().get(Column::Audio), "Sound");
-        assert_eq!(sheet.titles().get(Column::Action), "");
+        assert_eq!(sheet.title(Column::Audio.into()), "Sound");
+        assert_eq!(sheet.title(Column::Action.into()), "");
         assert!(!sheet.is_empty());
         let text = toml::to_string(&sheet).unwrap();
         assert_eq!(text, "[titles]\naudio = \"Sound\"\n");
@@ -1084,7 +1031,7 @@ mod tests {
         assert_eq!(sheet.cell(1, ColumnId::Own(7)), "");
         assert_eq!(sheet.written(), 9);
         assert_eq!(sheet.rows.len(), 2);
-        assert_eq!(sheet.titles().get(Column::Action), "Move");
+        assert_eq!(sheet.title(Column::Action.into()), "Move");
     }
 
     #[test]

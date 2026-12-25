@@ -71,15 +71,7 @@ pub fn discard(root: &Path, name: &str) -> Result<(), Error> {
     if !path.exists() {
         return Ok(());
     }
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let mut stamp = millis;
-    let mut target = root.join(format!("{name}{DISCARD_MARK}{stamp}"));
-    while target.exists() {
-        stamp += 1;
-        target = root.join(format!("{name}{DISCARD_MARK}{stamp}"));
-    }
+    let target = stamped(|stamp| root.join(format!("{name}{DISCARD_MARK}{stamp}")));
     rename(&path, &target)?;
     std::thread::spawn(move || {
         let _ = fs::remove_dir_all(&target);
@@ -565,10 +557,13 @@ pub mod flushed {
 /// Flushes the directory entry of `path` so a rename or create survives power
 /// loss (R13). Only possible on Unix; Windows flushes metadata on its own.
 pub fn sync_parent(path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), sync_dir)
+}
+
+/// Flushes the entries of a directory, as [`sync_parent`] does.
+pub fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    if let Some(parent) = path.parent() {
-        flush(&File::open(parent)?, parent)?;
-    }
+    flush(&File::open(path)?, path)?;
     #[cfg(not(unix))]
     let _ = path;
     Ok(())
@@ -705,20 +700,38 @@ pub fn move_to_trash(root: &Path, relative: &Path) -> Result<PathBuf, Error> {
     Ok(moved.remove(0))
 }
 
+/// The path `named` gives the time now, in milliseconds, or the first time
+/// after it whose path is free.
+pub fn stamped(named: impl Fn(&str) -> PathBuf) -> PathBuf {
+    let mut stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    loop {
+        let path = named(&stamp.to_string());
+        if !path.exists() {
+            return path;
+        }
+        stamp += 1;
+    }
+}
+
+/// What `dir`, a folder in `root`, holds, each from `root` on. Nothing when
+/// it is not there.
+pub fn entries(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, Error> {
+    let path = root.join(dir);
+    match fs::read_dir(&path) {
+        Ok(entries) => Ok(entries.flatten().map(|e| dir.join(e.file_name())).collect()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(Error::io(&path, e)),
+    }
+}
+
 /// Moves several files or directories into one time stamped folder in the
 /// project trash (P8) and returns where each one went. If one cannot be
 /// moved, the ones already moved are put back.
 pub fn move_all_to_trash(root: &Path, relative: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
     let trash = root.join(TRASH_DIR);
-    let mut stamp = millis;
-    let mut batch = trash.join(stamp.to_string());
-    while batch.exists() {
-        stamp += 1;
-        batch = trash.join(stamp.to_string());
-    }
+    let batch = stamped(|stamp| trash.join(stamp));
     let mut moved: Vec<PathBuf> = Vec::new();
     for path in relative {
         let target = batch.join(path);

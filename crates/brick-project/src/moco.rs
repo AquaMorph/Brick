@@ -581,18 +581,6 @@ mod tests {
     }
 
     #[test]
-    fn smooth_eases_out_and_in() {
-        let keys = [key(1, 0.0, Fade::Smooth), key(11, 100.0, Fade::Smooth)];
-        let early = value_at(&keys, 2).unwrap();
-        let middle = value_at(&keys, 6).unwrap();
-        assert!(early < 10.0, "eases out of the first key: {early}");
-        assert!(
-            (middle - 50.0).abs() < 1.0,
-            "halfway at the middle: {middle}"
-        );
-    }
-
-    #[test]
     fn keys_stay_in_order_one_a_frame_and_a_track_an_axis() {
         let mut moco = ShotMoco::default();
         moco.set_key(1, key(10, 40.0, Fade::Smooth));

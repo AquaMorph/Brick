@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use crate::folder_icon;
 
@@ -175,7 +175,7 @@ fn update(
     kept.retain(|path, _| !(is_config(path) && source.contains_key(path)));
 
     let trash = dest.join(disk::TRASH_DIR);
-    let batch = new_batch(&trash);
+    let batch = disk::stamped(|stamp| trash.join(stamp));
     // Where a copy waits that cannot have its place until the end.
     let waiting = batch.join(PARTIAL);
     let mut spare = if wanted.iter().all(|path| is_config(path)) {
@@ -414,18 +414,6 @@ fn spare_images(dest: &Path, kept: &Files, trash: &Path, batch: &Path) -> Result
     Ok(spare)
 }
 
-/// A free time stamped folder in `trash`, named as
-/// [`disk::move_all_to_trash`] names it.
-fn new_batch(trash: &Path) -> PathBuf {
-    let mut stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    while trash.join(stamp.to_string()).exists() {
-        stamp += 1;
-    }
-    trash.join(stamp.to_string())
-}
-
 /// Removes the folders a pass left empty.
 fn remove_emptied(dest: &Path) {
     for entry in fs::read_dir(dest).into_iter().flatten().flatten() {
@@ -440,6 +428,7 @@ mod tests {
     use super::*;
     use crate::{FrameRate, Project};
     use brick_camera::{CameraSettings, Capture, Original};
+    use std::time::UNIX_EPOCH;
 
     fn capture(byte: u8) -> Capture {
         Capture {
