@@ -13,7 +13,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
-use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, Sidebar, TRANSPORT_HEIGHT, transport_frame};
 use crate::audio_tab::preview_size;
 use crate::camera::Cameras;
 use crate::cinematography::live_monitor;
@@ -78,7 +78,7 @@ pub struct Remembered {
     pub presets_shown: bool,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
-    pub side: SidePanel,
+    pub side: Sidebar,
 }
 
 impl Default for Remembered {
@@ -89,7 +89,7 @@ impl Default for Remembered {
             lane_height: 58,
             follow: true,
             presets_shown: true,
-            side: SidePanel::None,
+            side: Sidebar::None,
         }
     }
 }
@@ -616,11 +616,11 @@ impl LightingTab {
                 false
             }
             Command::LightingXSheet => {
-                remembered.side.toggle(SidePanel::XSheet);
+                remembered.side.toggle(Sidebar::XSheet);
                 false
             }
             Command::LightingNotes => {
-                remembered.side.toggle(SidePanel::Notes);
+                remembered.side.toggle(Sidebar::Notes);
                 false
             }
             _ => true,

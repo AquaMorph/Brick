@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
-use crate::animation::{BAR_MARGIN, Beside, SidePanel, TRANSPORT_HEIGHT, transport_frame};
+use crate::animation::{BAR_MARGIN, Beside, Sidebar, TRANSPORT_HEIGHT, transport_frame};
 use crate::camera::Cameras;
 use crate::controls::{Icon, ToolButton};
 use crate::curves::{self, Side, shown_side};
@@ -50,14 +50,14 @@ pub struct Remembered {
     pub details_width: u16,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
-    pub side: SidePanel,
+    pub side: Sidebar,
 }
 
 impl Default for Remembered {
     fn default() -> Self {
         Self {
             details_width: 320,
-            side: SidePanel::None,
+            side: Sidebar::None,
         }
     }
 }
@@ -387,11 +387,11 @@ impl MocoTab {
                 false
             }
             Command::MocoXSheet => {
-                remembered.side.toggle(SidePanel::XSheet);
+                remembered.side.toggle(Sidebar::XSheet);
                 false
             }
             Command::MocoNotes => {
-                remembered.side.toggle(SidePanel::Notes);
+                remembered.side.toggle(Sidebar::Notes);
                 false
             }
             _ => true,

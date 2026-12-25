@@ -22,7 +22,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
-use crate::animation::{Beside, SidePanel};
+use crate::animation::{Beside, Sidebar};
 use crate::camera::{Cameras, Connection, Control, FocusDrive, OFF, ON, Orientation, Setting};
 use crate::controls::{BUTTON_HEIGHT, Icon, ToolButton};
 use crate::countdown::Countdown;
@@ -360,12 +360,12 @@ impl CinematographyTab {
             remembered.notes_shown = !remembered.notes_shown;
         }
         let mut side = if remembered.notes_shown {
-            SidePanel::Notes
+            Sidebar::Notes
         } else {
-            SidePanel::None
+            Sidebar::None
         };
         beside.show(ui, "cinematography_notes", project, 0, &mut side, errors);
-        remembered.notes_shown = side == SidePanel::Notes;
+        remembered.notes_shown = side == Sidebar::Notes;
         let scope = &mut remembered.scope;
         let collapsed = &mut remembered.scopes_collapsed;
         let height = &mut remembered.scopes_height;

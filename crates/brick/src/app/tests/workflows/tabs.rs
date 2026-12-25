@@ -551,13 +551,13 @@ fn notes_take_the_place_of_the_other_panels() {
     // Beside the Audio tab's details, in the X-sheet's place.
     t.tab(Tab::Audio);
     t.click(&t!("xsheet-show"));
-    assert_eq!(t.app.settings.audio().side, SidePanel::XSheet);
+    assert_eq!(t.app.settings.audio().side, Sidebar::XSheet);
     t.click(&t!("notes-show"));
-    assert_eq!(t.app.settings.audio().side, SidePanel::Notes);
+    assert_eq!(t.app.settings.audio().side, Sidebar::Notes);
     t.press(Key::X);
-    assert_eq!(t.app.settings.audio().side, SidePanel::XSheet);
+    assert_eq!(t.app.settings.audio().side, Sidebar::XSheet);
     t.press(Key::N);
-    assert_eq!(t.app.settings.audio().side, SidePanel::Notes);
+    assert_eq!(t.app.settings.audio().side, Sidebar::Notes);
 
     // The Cinematography tab has only the notes there.
     t.tab(Tab::Cinematography);
