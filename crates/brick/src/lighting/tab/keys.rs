@@ -10,25 +10,6 @@ pub(super) const FRAMES: RangeInclusive<u32> = 1..=99_999;
 /// The first line of keys copied as text, so only keys are pasted (LT15).
 pub(super) const CLIPBOARD_HEADER: &str = "# Brick lighting keys";
 
-/// `lighting` with a light's key put in place, moved from `from` when it
-/// was elsewhere, unless another of its keys is where it goes. Returns
-/// whether it was put.
-pub(super) fn put_key(
-    lighting: &mut ShotLighting,
-    light: u32,
-    from: Option<u32>,
-    key: Key,
-) -> bool {
-    if let Some(from) = from.filter(|from| *from != key.frame) {
-        if lighting.key(light, key.frame).is_some() {
-            return false;
-        }
-        lighting.remove_key(light, from);
-    }
-    lighting.set_key(light, key);
-    true
-}
-
 /// `keys` moved `by` frames and given `lift` more intensity, each light's
 /// on and off where `dims` says it does not dim, or `None` where one would
 /// leave the frames a key can be on or land on a key of its light not
@@ -322,7 +303,6 @@ impl LightingTab {
             .unwrap_or_else(|| light.first_look());
         Change::Key {
             light: light.id,
-            from: None,
             key: Key {
                 frame,
                 look,

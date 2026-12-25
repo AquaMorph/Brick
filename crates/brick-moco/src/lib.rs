@@ -20,18 +20,8 @@ pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SerialPort {
     pub path: String,
-    /// The path, with the maker and product of a USB port.
-    pub label: String,
     /// A USB port's serial number, if it says.
     pub serial: Option<String>,
-}
-
-/// The serial ports found, USB ones first, as a controller is on one (MC9).
-pub fn serial_ports() -> Vec<SerialPort> {
-    serial_ports_with_usb()
-        .into_iter()
-        .map(|(_, port)| port)
-        .collect()
 }
 
 /// The serial ports found, each with whether it is a USB one.
@@ -47,27 +37,14 @@ pub(crate) fn serial_ports_with_usb() -> Vec<(bool, SerialPort)> {
         // carrier, so only the `cu` one is offered.
         .filter(|port| !(cfg!(target_os = "macos") && port.port_name.starts_with("/dev/tty.")))
         .map(|port| {
-            let (usb, label, serial) = match &port.port_type {
-                serialport::SerialPortType::UsbPort(usb) => {
-                    let product = [usb.manufacturer.as_deref(), usb.product.as_deref()]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let label = if product.is_empty() {
-                        port.port_name.clone()
-                    } else {
-                        format!("{}  ({product})", port.port_name)
-                    };
-                    (true, label, usb.serial_number.clone())
-                }
-                _ => (false, port.port_name.clone(), None),
+            let (usb, serial) = match port.port_type {
+                serialport::SerialPortType::UsbPort(usb) => (true, usb.serial_number),
+                _ => (false, None),
             };
             (
                 usb,
                 SerialPort {
                     path: port.port_name,
-                    label,
                     serial,
                 },
             )

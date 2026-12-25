@@ -316,8 +316,6 @@ fn carried_point(
         point: pixels.to_point(moved.apply(z)),
         score,
         round_trip: 0.0,
-        turn: moved.turn(),
-        growth: moved.growth(),
         unique: true,
     }
 }

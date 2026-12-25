@@ -93,9 +93,6 @@ pub struct ControlInfo {
     pub maximum: i32,
     pub step: i32,
     pub default: i32,
-    /// The control currently has no effect, for example a manual exposure
-    /// time while auto exposure is on.
-    pub inactive: bool,
 }
 
 /// Where a USB webcam's video node is found among its USB descriptors.
@@ -229,7 +226,6 @@ impl Device {
                 maximum: query.maximum,
                 step: query.step.max(1),
                 default: query.default_value,
-                inactive: query.flags & sys::CTRL_FLAG_INACTIVE != 0,
             })),
             Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(None),
             Err(e) => Err(e),

@@ -23,7 +23,6 @@ pub const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 
 pub const BUF_FLAG_ERROR: u32 = 0x0040;
 pub const CTRL_FLAG_DISABLED: u32 = 0x0001;
-pub const CTRL_FLAG_INACTIVE: u32 = 0x0010;
 
 const CID_BASE: u32 = 0x0098_0900;
 const CID_CAMERA_CLASS_BASE: u32 = 0x009a_0900;
@@ -332,27 +331,9 @@ pub fn extension_unit(
         size,
         data: data.as_mut_ptr(),
     };
-    loop {
-        // SAFETY: as for `ioctl`, the request code was built from the size
-        // of `XuControlQuery`, which has the kernel's layout. The kernel
-        // also reads or writes `size` bytes at `data`, which points at the
-        // start of `data`, exactly that long and borrowed uniquely for the
-        // call.
-        let result = unsafe {
-            libc::ioctl(
-                file.as_raw_fd(),
-                CTRL_QUERY.value as _,
-                &mut request as *mut XuControlQuery,
-            )
-        };
-        if result != -1 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
+    // The kernel also reads or writes `size` bytes at `data`, exactly that
+    // long and borrowed uniquely for the call.
+    ioctl(file, CTRL_QUERY, &mut request)
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]

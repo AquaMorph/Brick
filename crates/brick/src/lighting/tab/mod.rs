@@ -155,11 +155,9 @@ enum Clip {
 
 /// What the tab changes in the project, carried out after drawing.
 enum Change {
-    /// Puts a light's key in place, moving it from `from` when it was
-    /// elsewhere, and selects it.
+    /// Puts a light's key in place and selects it.
     Key {
         light: u32,
-        from: Option<u32>,
         key: Key,
     },
     /// Takes keys away, then puts keys in place, any already on their
@@ -822,8 +820,9 @@ impl LightingTab {
         let mut keyed = false;
         for change in changes {
             match change {
-                Change::Key { light, from, key } => {
-                    if !self.locked.contains(&light) && put_key(&mut lighting, light, from, key) {
+                Change::Key { light, key } => {
+                    if !self.locked.contains(&light) {
+                        lighting.set_key(light, key);
                         self.select_only(light, key.frame);
                         keyed = true;
                     }

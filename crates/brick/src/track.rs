@@ -356,8 +356,6 @@ pub struct Found {
     pub point: [f32; 2],
     pub score: f32,
     pub round_trip: f32,
-    pub turn: f32,
-    pub growth: f32,
     pub unique: bool,
 }
 
@@ -1127,8 +1125,6 @@ fn check(
         point: found,
         score,
         round_trip,
-        turn,
-        growth,
         unique,
     }
 }
@@ -1152,8 +1148,6 @@ pub fn refine(key: &Pyramid, point: [f32; 2], to: &Pyramid, near: [f32; 2]) -> O
         point: place(patch, *offset, gray, hit),
         score: hit.score,
         round_trip: 0.0,
-        turn: 0.0,
-        growth: 1.0,
         unique: true,
     })
 }

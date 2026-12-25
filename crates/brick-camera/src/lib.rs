@@ -164,47 +164,27 @@ impl Setting {
 /// camera has it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CameraSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shutter_speed: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aperture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iso: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub white_balance: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_style: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_of_view: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_mode: Option<String>,
     #[serde(skip)]
     pub activity_led: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saturation: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vibrance: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_averaging: Option<String>,
 }
 
