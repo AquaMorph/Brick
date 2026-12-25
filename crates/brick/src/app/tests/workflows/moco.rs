@@ -528,3 +528,31 @@ fn a_frame_waiting_keeps_its_shots_camera() {
     assert_eq!(t.app.cameras.orientation(), turned);
     t.ok();
 }
+
+/// The Controllers dialog takes the keyboard: Escape closes it, and Delete
+/// does not remove the key behind it.
+#[test]
+fn the_controllers_dialog_takes_the_keyboard() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    t.app.tab = Tab::Moco;
+    t.step(vec![]);
+    t.app.moco.open_controllers(Some(axis), Some(1));
+    t.step(vec![]);
+    assert!(t.app.moco.dialog_open());
+    t.press(Key::Delete);
+    t.step(vec![]);
+    assert!(
+        t.project()
+            .shot(shot)
+            .unwrap()
+            .moco()
+            .key(axis, 1)
+            .is_some()
+    );
+    t.press(Key::Escape);
+    t.step(vec![]);
+    assert!(!t.app.moco.dialog_open());
+    t.ok();
+}
