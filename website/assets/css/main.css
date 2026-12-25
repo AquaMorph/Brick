@@ -115,14 +115,12 @@ pre {
 :not(pre) > code {
   background: var(--code-bg);
   border: 1px solid var(--line);
-  border-radius: 0;
   padding: 0.08em 0.36em;
 }
 
 pre {
   background: var(--ink);
   color: var(--gray);
-  border-radius: 0;
   padding: 16px 18px;
   overflow-x: auto;
   line-height: 1.55;
@@ -141,7 +139,6 @@ kbd {
   padding: 0.05em 0.45em;
   border: 1px solid var(--line);
   border-bottom-width: 3px;
-  border-radius: 0;
   background: var(--surface);
   text-align: center;
   font-size: 0.8em;
@@ -177,13 +174,11 @@ kbd {
   background: var(--brick);
   color: #fff;
   padding: 8px 14px;
-  border-radius: 0;
 }
 
 :focus-visible {
   outline: 3px solid var(--link);
   outline-offset: 3px;
-  border-radius: 0;
 }
 
 .icon {
@@ -245,7 +240,6 @@ kbd {
   color: var(--text);
   text-decoration: none;
   padding: 8px 14px;
-  border-radius: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -285,7 +279,6 @@ kbd {
     display: block;
     height: 2px;
     background: var(--text);
-    border-radius: 0;
     transition: transform 0.2s, opacity 0.2s;
   }
 
@@ -356,16 +349,6 @@ kbd {
 .button-primary:active {
   transform: translateY(3px);
   box-shadow: 0 1px 0 #5e1a12;
-}
-
-.button-ghost {
-  border-color: currentColor;
-  color: inherit;
-}
-
-.button-ghost:hover {
-  background: rgb(255 255 255 / 10%);
-  color: inherit;
 }
 
 .button-plain {
@@ -627,12 +610,6 @@ kbd {
   margin: 0 0 12px;
 }
 
-.section-head p {
-  color: var(--muted);
-  font-size: 19px;
-  margin: 0;
-}
-
 /* The tabs, picked with the tab bar of the program drawn above them
    (app.css). */
 
@@ -717,15 +694,6 @@ kbd {
   margin-bottom: 4px;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Screenshots, framed in brick red as the program frames live view. */
 
 .shot {
@@ -734,7 +702,6 @@ kbd {
 
 .shot-frame {
   display: block;
-  border-radius: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
@@ -776,7 +743,6 @@ kbd {
   display: block;
   max-width: 96vw;
   max-height: 92vh;
-  border-radius: 0;
   border: 3px solid var(--brick);
 }
 
@@ -806,7 +772,6 @@ kbd {
 .feature {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0;
   padding: 24px;
   position: relative;
   transition: transform 0.2s steps(3), border-color 0.2s;
@@ -832,7 +797,6 @@ kbd {
 .feature-icon {
   width: 44px;
   height: 44px;
-  border-radius: 0;
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--brick) 14%, transparent);
@@ -1098,7 +1062,6 @@ kbd {
   height: 14px;
   margin: 2.4em 0;
   background: repeating-linear-gradient(90deg, var(--line) 0 14px, transparent 14px 28px);
-  border-radius: 0;
 }
 
 .callout {
@@ -1108,7 +1071,6 @@ kbd {
   align-items: start;
   margin: 1.4em 0;
   padding: 14px 18px;
-  border-radius: 0;
   background: var(--surface-2);
   border: 1px solid var(--line);
   font-size: 16px;
@@ -1130,7 +1092,6 @@ kbd {
   letter-spacing: 0.06em;
   background: var(--brick);
   color: #fff;
-  border-radius: 0;
   padding: 3px 8px;
   margin-top: 2px;
 }
@@ -1188,7 +1149,6 @@ kbd {
   gap: 10px;
   align-items: baseline;
   padding: 7px 10px;
-  border-radius: 0;
   color: var(--text);
   text-decoration: none;
 }
@@ -1267,7 +1227,6 @@ kbd {
 
 .pager a {
   border: 1px solid var(--line);
-  border-radius: 0;
   padding: 14px 18px;
   text-decoration: none;
   color: var(--text);
@@ -1305,7 +1264,6 @@ kbd {
 .docs-card {
   display: block;
   border: 1px solid var(--line);
-  border-radius: 0;
   padding: 18px 20px;
   background: var(--surface);
   color: var(--text);
@@ -1356,7 +1314,6 @@ kbd {
     position: static;
     max-height: none;
     border: 1px solid var(--line);
-    border-radius: 0;
     padding: 14px;
   }
 
@@ -1418,7 +1375,6 @@ kbd {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 0;
   background: var(--surface);
   color: var(--text);
   text-decoration: none;
@@ -1504,7 +1460,6 @@ kbd {
 .topics span {
   font-size: 13px;
   padding: 3px 10px;
-  border-radius: 0;
   background: var(--surface-2);
   border: 1px solid var(--line);
   color: var(--text);
@@ -1534,14 +1489,6 @@ kbd {
   flex-wrap: wrap;
 }
 
-.empty {
-  border: 2px dashed var(--line);
-  border-radius: 0;
-  padding: 48px 24px;
-  text-align: center;
-  color: var(--muted);
-}
-
 /* Download */
 
 /* The cards share their rows, so each card's heading, description, files,
@@ -1556,7 +1503,6 @@ kbd {
 
 .platform {
   border: 1px solid var(--line);
-  border-radius: 0;
   background: var(--surface);
   padding: 24px;
   display: grid;
@@ -1590,7 +1536,6 @@ kbd {
   color: #fff;
   font: 500 13px/1 var(--display);
   padding: 6px 10px;
-  border-radius: 0;
 }
 
 .platform h2 {
@@ -1622,7 +1567,6 @@ kbd {
   gap: 12px;
   padding: 11px 14px;
   border: 1px solid var(--line);
-  border-radius: 0;
   text-decoration: none;
   color: var(--text);
   background: var(--bg);
@@ -1668,7 +1612,6 @@ kbd {
   background: var(--brick);
   color: #fff;
   padding: 4px 10px;
-  border-radius: 0;
   font-size: 14px;
 }
 

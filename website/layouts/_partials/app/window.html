@@ -24,7 +24,7 @@
         <button class="app-tab" type="button" role="tab" id="tab-{{ $t.key }}" aria-controls="panel-{{ $t.key }}" aria-selected="{{ eq $i $first }}" tabindex="{{ cond (eq $i $first) 0 -1 }}">{{ partial "icon.html" $t.icon }}<span>{{ $t.name }}</span></button>
         {{- end }}
       </div>
-      <div class="bar-extras" data-for="animation">
+      <div class="bar-extras">
         <span class="tb">{{ partial "icon.html" "high-res" }}</span>
         <span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
         <span class="tb">{{ partial "icon.html" "pencil" }}</span>
