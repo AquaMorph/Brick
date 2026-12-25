@@ -1,19 +1,15 @@
 //! Plays a take inside its card on the Direct tab while the pointer is over
 //! it (DT8).
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
 
 use eframe::egui::{self, Rect, Vec2};
 
 use crate::animation::{position, until_next};
 use crate::cinematography::fit;
-use crate::images;
+use crate::frame_cache::{CacheKey, FrameCache};
 use crate::theme;
 use brick_project::{Preview, Project, TakeId};
 
@@ -27,81 +23,44 @@ const PREVIEW_SECONDS: usize = 5;
 /// progress and then the playback position.
 const BAR_HEIGHT: f32 = 3.0;
 
-enum Slot {
-    Loading,
-    Ready(egui::TextureHandle),
-    Failed,
+/// A frame decoded for the preview, by its image file and the hover it was
+/// requested for, so one still decoding when the pointer left is not shown
+/// the next time, when its file may have changed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Key {
+    path: PathBuf,
+    hover: u64,
 }
 
-/// A frame to decode, tagged with the hover it was requested for.
-type Job = (u64, PathBuf);
-type Decoded = (u64, PathBuf, Result<egui::ColorImage, String>);
+impl CacheKey for Key {
+    fn max_side(&self, _play_side: u32) -> u32 {
+        PREVIEW_SIDE
+    }
+}
 
 /// The hovered take's frames, decoded on background threads. Only one take
 /// is kept at a time, and its frames are freed as soon as the pointer
 /// leaves it.
+#[derive(Default)]
 pub struct TakePreview {
     take: Option<TakeId>,
     /// Frame paths in playback order, holds included, at most
     /// [`PREVIEW_SECONDS`] long.
-    frames: Vec<PathBuf>,
-    slots: HashMap<PathBuf, Slot>,
+    frames: Vec<Key>,
+    cache: FrameCache<Key>,
+    /// Counts hovers.
+    hover: u64,
     /// When the first frame was shown. `None` while frames are decoding.
     started: Option<Instant>,
     /// Whether a card asked for the preview since the last `begin`.
     shown: bool,
-    /// Counts hovers. Decoding threads skip jobs of earlier hovers.
-    generation: Arc<AtomicU64>,
-    jobs: Option<Sender<Job>>,
-    sender: Sender<Decoded>,
-    receiver: Receiver<Decoded>,
-}
-
-impl Default for TakePreview {
-    fn default() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        Self {
-            take: None,
-            frames: Vec::new(),
-            slots: HashMap::new(),
-            started: None,
-            shown: false,
-            generation: Arc::new(AtomicU64::new(0)),
-            jobs: None,
-            sender,
-            receiver,
-        }
-    }
-}
-
-impl Drop for TakePreview {
-    fn drop(&mut self) {
-        // Makes the decoding threads skip whatever is still queued.
-        self.generation.fetch_add(1, Ordering::Relaxed);
-    }
 }
 
 impl TakePreview {
     /// Called before the take cards are drawn.
     pub fn begin(&mut self, ctx: &egui::Context) {
         self.shown = false;
-        let generation = self.generation.load(Ordering::Relaxed);
-        for (sent_for, path, result) in self.receiver.try_iter() {
-            if sent_for != generation {
-                continue;
-            }
-            let Some(slot) = self.slots.get_mut(&path) else {
-                continue;
-            };
-            *slot = match result {
-                Ok(image) => Slot::Ready(ctx.load_texture(
-                    format!("take_preview_{}", path.display()),
-                    image,
-                    egui::TextureOptions::LINEAR,
-                )),
-                Err(_) => Slot::Failed,
-            };
-        }
+        self.cache.receive(ctx);
     }
 
     /// Called after the take cards are drawn. Frees the frames once no card
@@ -125,31 +84,37 @@ impl TakePreview {
             self.take = Some(id);
         }
         let max = PREVIEW_SECONDS * project.frame_rate().fps() as usize;
-        let frames: Vec<PathBuf> = sample(take.frames(), max)
+        let frames: Vec<Key> = sample(take.frames(), max)
             .into_iter()
-            .map(|number| project.frame_path(id, number, Preview::Low))
+            .map(|number| Key {
+                path: project.frame_path(id, number, Preview::Low),
+                hover: self.hover,
+            })
             .collect();
         if frames != self.frames {
             self.frames = frames;
             self.started = None;
-            self.slots.retain(|path, _| self.frames.contains(path));
+            self.cache.retain(|key| self.frames.contains(key));
         }
         if self.frames.is_empty() {
             return;
         }
-        for path in self.frames.clone() {
-            self.request(ui.ctx(), path);
-        }
+        let wanted = self
+            .frames
+            .iter()
+            .map(|key| (key.clone(), key.path.clone()));
+        self.cache.request_all(wanted);
 
         let painter = ui.painter_at(area);
-        let done = self
-            .slots
-            .values()
-            .filter(|slot| !matches!(slot, Slot::Loading))
+        // A held frame is decoded once however often it plays.
+        let distinct: HashSet<&Key> = self.frames.iter().collect();
+        let done = distinct
+            .iter()
+            .filter(|key| self.cache.is_done(key))
             .count();
-        if done < self.slots.len() {
+        if done < distinct.len() {
             // Still decoding: the card keeps its thumbnail and shows progress.
-            progress_bar(&painter, area, done as f32 / self.slots.len() as f32);
+            progress_bar(&painter, area, done as f32 / distinct.len() as f32);
             return;
         }
 
@@ -161,7 +126,7 @@ impl TakePreview {
         painter.rect_filled(area, 0.0, theme::background());
         // A frame that cannot be read leaves the thumbnail blank for its turn
         // rather than stalling playback.
-        if let Some(Slot::Ready(texture)) = self.slots.get(&self.frames[index]) {
+        if let Some(texture) = self.cache.ready(&self.frames[index]) {
             let size = texture.resolution_vec2();
             painter.image(
                 texture.id(),
@@ -178,58 +143,11 @@ impl TakePreview {
     }
 
     fn clear(&mut self) {
-        self.generation.fetch_add(1, Ordering::Relaxed);
         self.take = None;
         self.frames.clear();
-        self.slots.clear();
+        self.cache.retain(|_| false);
+        self.hover += 1;
         self.started = None;
-    }
-
-    /// Starts decoding a frame unless it is decoded or decoding already.
-    fn request(&mut self, ctx: &egui::Context, path: PathBuf) {
-        if self.slots.contains_key(&path) {
-            return;
-        }
-        let generation = self.generation.load(Ordering::Relaxed);
-        if self.jobs(ctx).send((generation, path.clone())).is_ok() {
-            self.slots.insert(path, Slot::Loading);
-        }
-    }
-
-    /// The queue of the decoding threads, started on first use.
-    fn jobs(&mut self, ctx: &egui::Context) -> &Sender<Job> {
-        self.jobs.get_or_insert_with(|| {
-            let (jobs, queue) = mpsc::channel::<Job>();
-            let queue = Arc::new(Mutex::new(queue));
-            let threads = thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
-            for _ in 0..threads {
-                let queue = Arc::clone(&queue);
-                let sender = self.sender.clone();
-                let generation = Arc::clone(&self.generation);
-                let ctx = ctx.clone();
-                thread::spawn(move || {
-                    loop {
-                        let job = match queue.lock() {
-                            Ok(queue) => queue.recv(),
-                            Err(_) => return,
-                        };
-                        let Ok((sent_for, path)) = job else {
-                            return;
-                        };
-                        if sent_for != generation.load(Ordering::Relaxed) {
-                            continue;
-                        }
-                        let result =
-                            brick_background::guarded(|| images::load(&path, PREVIEW_SIDE), Err);
-                        if sender.send((sent_for, path, result)).is_err() {
-                            return;
-                        }
-                        ctx.request_repaint();
-                    }
-                });
-            }
-            jobs
-        })
     }
 }
 
@@ -338,19 +256,14 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "frames never decoded");
-            thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(preview.frames.len(), 3);
-        assert_eq!(preview.slots.len(), 2);
-        assert!(
-            preview
-                .slots
-                .values()
-                .all(|slot| matches!(slot, Slot::Ready(_)))
-        );
+        let shown = preview.frames.clone();
+        assert!(shown.iter().all(|key| preview.cache.ready(key).is_some()));
 
         draw(&ctx, &mut preview, &project, None);
         assert_eq!(preview.take, None);
-        assert!(preview.slots.is_empty());
+        assert!(shown.iter().all(|key| preview.cache.slot(key).is_none()));
     }
 }
