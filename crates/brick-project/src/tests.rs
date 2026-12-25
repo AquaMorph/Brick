@@ -2596,6 +2596,26 @@ fn a_shot_that_gave_out_the_last_numbers_opens_and_adds_no_more() {
 }
 
 #[test]
+fn the_last_numbers_a_name_can_hold_are_found_again() {
+    let (_dir, mut project) = new_project();
+    let scene = project.add_scene("Scene").unwrap();
+    let shot = project.add_shot(scene, "Shot").unwrap();
+    project
+        .update_shot(shot, |conf| conf.next_take = LAST_TAKE)
+        .unwrap();
+    let take = project.add_take(shot).unwrap();
+    assert!(project.add_take(shot).is_err());
+    project.take_mut(take).unwrap().next_frame = LAST_IMAGE;
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
+    assert!(project.add_frame(take, 1, capture(1), None).is_err());
+    let root = project.root().to_owned();
+    drop(project);
+
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.take(take).unwrap().frames(), [LAST_IMAGE]);
+}
+
+#[test]
 fn lighting_is_the_shots_and_goes_with_its_lights() {
     let (_dir, mut project) = new_project();
     let scene = project.add_scene("Scene").unwrap();
