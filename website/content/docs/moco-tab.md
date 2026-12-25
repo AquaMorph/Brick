@@ -52,7 +52,7 @@ Scrubbing leaves the rig in place. Check live view and the current position in t
 - **Move Rig Here** sends the rig to the position at the playhead. Wait for the panel to confirm it has settled.
 - **Record Move** above the lanes records just the interval between the two displayed keys, including both ends. This moves all keyed axes together and requires live view.
 - **Record Preview** starts at the playhead and runs to the end of the shot, or from the beginning if you’re at or past the last frame. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
-- Keys stay locked while a preview records.
+- Keys stay locked while a preview records. Every keyed motor must be connected.
 - **Stop Preview** ends the run and keeps the previews collected so far.
 
 ## When you animate

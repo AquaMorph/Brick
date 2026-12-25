@@ -1290,16 +1290,19 @@ fn edits_keys(command: Command) -> bool {
     )
 }
 
-/// Why the move cannot be recorded, if it cannot: there is no live view, or
-/// nothing keyed can be moved (MC6).
+/// Why the move cannot be recorded, if it cannot: there is no live view,
+/// nothing keyed can be moved, or a keyed motor cannot, which would stop the
+/// recording (MC6, MC9). A focus the camera cannot set is passed over.
 fn record_refused(axes: &[Axis], moco: &ShotMoco, movers: Movers<'_>) -> Option<String> {
     if !movers.cameras.is_connected() {
         return Some(t!("moco-preview-camera"));
     }
-    let movable = axes
-        .iter()
-        .any(|a| !moco.keys(a.id).is_empty() && movers.rig.reachable(a, movers.cameras));
-    (!movable).then(|| t!("moco-rig-disabled"))
+    let reachable = |axis: &Axis| movers.rig.reachable(axis, movers.cameras);
+    let keyed = || axes.iter().filter(|a| !moco.keys(a.id).is_empty());
+    if let Some(axis) = keyed().find(|a| a.kind == AxisKind::Motor && !reachable(a)) {
+        return Some(t!("moco-record-motor", name = axis.name.as_str()));
+    }
+    (!keyed().any(reachable)).then(|| t!("moco-rig-disabled"))
 }
 
 /// The key a change from `from` to `to` changed, if `to` still has it.
