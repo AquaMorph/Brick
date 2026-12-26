@@ -721,7 +721,9 @@ dependencies = [
 name = "brick-moco"
 version = "2026.11.0"
 dependencies = [
+ "brick-camera",
  "brick-i18n",
+ "brick-project",
  "serde",
  "serialport",
  "toml",

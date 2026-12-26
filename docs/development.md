@@ -82,7 +82,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-camera-backends`: the cameras themselves: Canon DSLRs, webcams on each platform, and the simulated camera.
 - `brick-audio`: decoding, mixing, and playing sound.
 - `brick-lighting`: sending looks to DMX fixtures and Home Assistant lights.
-- `brick-moco`: the serial protocol of Brick MOCO controllers and planning their moves.
+- `brick-moco`: the serial protocol of Brick MOCO controllers, planning their moves, and moving the rig to where a shot keys it.
 - `brick-reference`: reading reference videos into a picture for each frame, and keeping them in the cache.
 - `brick-media`: the sounds and reference video of the shot open: importing, reading, mixing, and playing them.
 - `brick-track`: following a point of the picture from one frame to the next, and drawings through a take and live view.

@@ -1,18 +1,21 @@
 //! Brick MOCO controllers, the firmware in `firmware/brick-moco` that drives
 //! a do-it-yourself motion control rig's stepper motors (MF1), driven from
 //! the MOCO tab (MC9). A controller is talked to over its serial port from a
-//! thread of its own, as MF18 says a host does.
+//! thread of its own, as MF18 says a host does. [`Rig`] moves their motors
+//! and the lens's focus to where a shot keys them (MC5).
 
 #[macro_use]
 extern crate brick_i18n;
 
 pub mod protocol;
+mod rig;
 mod scan;
 mod session;
 pub mod settings;
 #[cfg(any(test, feature = "simulator", debug_assertions))]
 pub mod simulator;
 
+pub use rig::{Rig, Status as RigStatus};
 pub use scan::Controllers;
 pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
 

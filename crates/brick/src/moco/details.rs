@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Stroke};
 
-use super::rig::Status;
 use super::*;
 use crate::audio_tab::preview_size;
 use crate::camera::Connection;
@@ -17,6 +16,7 @@ use crate::controls::{BUTTON_HEIGHT, ICON_BUTTON_WIDTH, dial, position_slider};
 use crate::direct::section_title;
 use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, badge, details_card, field_line};
 use brick_moco::Link;
+use brick_moco::RigStatus as Status;
 use brick_moco::protocol::{AxisConfig, Motion};
 use brick_project::{MOTORS, SETTLE_TIMES, STEPS};
 

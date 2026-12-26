@@ -9,7 +9,11 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# The lens's focus is an axis of the rig (MC2).
+brick-camera = { path = "../brick-camera" }
 brick-i18n = { path = "../brick-i18n" }
+# The axes, and where a shot keys them (MC4).
+brick-project = { path = "../brick-project" }
 # A controller's settings kept in a file (MC11).
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
