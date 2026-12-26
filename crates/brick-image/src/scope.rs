@@ -70,12 +70,8 @@ impl Sampling {
     /// The sampling of the part of `picture` inside `crop`, or `None`
     /// when the picture is empty or too short for its size.
     fn new(picture: Picture<'_>, crop: Crop) -> Option<Self> {
-        let Picture {
-            width,
-            height,
-            pixels,
-        } = picture;
-        if width == 0 || height == 0 || pixels.len() < width * height * 4 {
+        let Picture { width, height, .. } = picture;
+        if picture.is_empty() {
             return None;
         }
         let span = |from: f32, to: f32, size: usize| {

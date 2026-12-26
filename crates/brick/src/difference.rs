@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use eframe::egui::{self, Color32};
+use eframe::egui;
 
 use crate::camera::Frame;
 use crate::images;
+use brick_image::Picture;
 
 /// The frame live view is compared against.
 enum Reference {
@@ -144,95 +145,18 @@ impl Difference {
     }
 }
 
-/// Subtracts `reference` from the `live` view frame, channel by channel, so
-/// what is the same in both is black and what changed shows in the colors
-/// of how much it changed. A reference of another size is stretched over the
-/// live view frame.
-pub fn subtract(live: &Frame, reference: &egui::ColorImage) -> egui::ColorImage {
-    let (width, height) = (live.width as usize, live.height as usize);
-    let [ref_width, ref_height] = reference.resolution();
-    if width == 0
-        || height == 0
-        || ref_width == 0
-        || ref_height == 0
-        || live.rgba.len() < width * height * 4
-    {
-        return egui::ColorImage::filled([width, height], Color32::BLACK);
-    }
-    let mut pixels = Vec::with_capacity(width * height);
-    let columns: Vec<usize> = (0..width).map(|x| x * ref_width / width).collect();
-    for (y, row) in live.rgba.chunks_exact(width * 4).take(height).enumerate() {
-        let ref_y = y * ref_height / height;
-        let ref_row = &reference.pixels()[ref_y * ref_width..(ref_y + 1) * ref_width];
-        for (pixel, &x) in row.as_chunks::<4>().0.iter().zip(&columns) {
-            let old = ref_row[x];
-            pixels.push(Color32::from_rgb(
-                pixel[0].abs_diff(old.r()),
-                pixel[1].abs_diff(old.g()),
-                pixel[2].abs_diff(old.b()),
-            ));
-        }
-    }
-    egui::ColorImage::new([width, height], pixels)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn frame(width: u32, height: u32, rgb: &[[u8; 3]]) -> Frame {
-        Frame {
-            width,
-            height,
-            rgba: rgb.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
-        }
-    }
-
-    fn image(size: [usize; 2], rgb: &[[u8; 3]]) -> egui::ColorImage {
-        let pixels = rgb
-            .iter()
-            .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-            .collect();
-        egui::ColorImage::new(size, pixels)
-    }
-
-    #[test]
-    fn nothing_changed_is_black() {
-        let rgb = [[10, 200, 30], [255, 0, 128]];
-        let difference = subtract(&frame(2, 1, &rgb), &image([2, 1], &rgb));
-        assert_eq!(difference.resolution(), [2, 1]);
-        assert!(difference.pixels().iter().all(|p| *p == Color32::BLACK));
-    }
-
-    #[test]
-    fn changes_show_how_much_they_changed() {
-        let live = frame(2, 1, &[[100, 100, 100], [0, 50, 255]]);
-        let old = image([2, 1], &[[100, 100, 100], [40, 20, 255]]);
-        let difference = subtract(&live, &old);
-        assert_eq!(difference.pixels()[0], Color32::BLACK);
-        // Darker and brighter both show.
-        assert_eq!(difference.pixels()[1], Color32::from_rgb(40, 30, 0));
-    }
-
-    #[test]
-    fn a_reference_of_another_size_is_stretched() {
-        let live = frame(4, 2, &[[200, 0, 0]; 8]);
-        // Left half red, right half black.
-        let old = image([2, 1], &[[200, 0, 0], [0, 0, 0]]);
-        let difference = subtract(&live, &old);
-        assert_eq!(difference.resolution(), [4, 2]);
-        for row in difference.pixels().chunks(4) {
-            assert_eq!(row[0], Color32::BLACK);
-            assert_eq!(row[1], Color32::BLACK);
-            assert_eq!(row[2], Color32::from_rgb(200, 0, 0));
-            assert_eq!(row[3], Color32::from_rgb(200, 0, 0));
-        }
-    }
-
-    #[test]
-    fn an_empty_reference_gives_black() {
-        let live = frame(2, 1, &[[1, 2, 3], [4, 5, 6]]);
-        let difference = subtract(&live, &egui::ColorImage::filled([0, 0], Color32::BLACK));
-        assert_eq!(difference.resolution(), [2, 1]);
-    }
+/// The `live` view frame with `reference` subtracted from it.
+fn subtract(live: &Frame, reference: &egui::ColorImage) -> egui::ColorImage {
+    let [width, height] = reference.resolution();
+    let reference = Picture {
+        width,
+        height,
+        pixels: reference.as_raw(),
+    };
+    let difference = brick_image::subtract(live.picture(), reference);
+    // Opaque, so the same with and without its alpha multiplied in.
+    egui::ColorImage::from_rgba_premultiplied(
+        [difference.width as usize, difference.height as usize],
+        &difference.pixels,
+    )
 }
