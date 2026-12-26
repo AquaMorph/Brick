@@ -28,6 +28,8 @@ brick-icon = { path = "../brick-icon" }
 brick-image = { path = "../brick-image" }
 # The lights on the set (LT3, LT4).
 brick-lighting = { path = "../brick-lighting" }
+# The sounds and reference video of the shot open (AU1-AU12).
+brick-media = { path = "../brick-media" }
 brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }

@@ -17,9 +17,9 @@ use crate::direct::panel_frame;
 use crate::frame_cache::{CacheKey, FrameCache, Slot};
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline;
-use crate::media;
 use crate::theme;
 use brick_audio::{self as audio, Mix, Peaks, Sound};
+use brick_media as media;
 use brick_project::{Preview as Resolution, Project, ShotId, TakeId};
 
 use super::Action;

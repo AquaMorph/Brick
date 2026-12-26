@@ -6,8 +6,9 @@ use eframe::egui::{self, Color32, Layout, RichText, Stroke};
 
 use crate::cinematography::fit;
 use crate::direct::dim;
-use crate::media::{ShotMedia, Slot};
+use crate::media::Media;
 use crate::theme;
+use brick_media::Slot;
 use brick_project::Project;
 
 use super::viewer::viewer_frame;
@@ -18,7 +19,7 @@ use super::{Shown, full_uv};
 pub(super) fn reference_window(
     ctx: &egui::Context,
     project: &Project,
-    media: &mut ShotMedia,
+    media: &mut Media,
     shown: Shown,
 ) -> bool {
     let builder = egui::ViewportBuilder::default()
@@ -45,7 +46,7 @@ pub(super) fn reference_window(
 pub(super) fn reference_view(
     ui: &mut egui::Ui,
     project: &Project,
-    media: &mut ShotMedia,
+    media: &mut Media,
     index: usize,
 ) {
     let reference = project

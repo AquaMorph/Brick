@@ -16,7 +16,7 @@ impl AudioTab {
     pub(super) fn details(
         &mut self,
         ui: &mut egui::Ui,
-        media: &mut ShotMedia,
+        media: &mut Media,
         audio: &ShotAudio,
         fps: u32,
         changes: &mut Vec<Change>,
@@ -120,7 +120,7 @@ impl AudioTab {
     fn clip_details(
         &mut self,
         ui: &mut egui::Ui,
-        media: &ShotMedia,
+        media: &Media,
         clip: Clip,
         fps: u32,
         changes: &mut Vec<Change>,
@@ -183,7 +183,7 @@ impl AudioTab {
     fn reference_details(
         &mut self,
         ui: &mut egui::Ui,
-        media: &ShotMedia,
+        media: &Media,
         reference: Reference,
         fps: u32,
         changes: &mut Vec<Change>,

@@ -207,7 +207,7 @@ impl BrickApp {
         self.rig.forget();
         self.frame_replaces.clear();
         self.held_capture = None;
-        self.media = ShotMedia::default();
+        self.media = Media::new(&self.ctx);
         self.cinematography = CinematographyTab::default();
         self.animation = AnimationTab::default();
         self.export = ExportTab::default();
