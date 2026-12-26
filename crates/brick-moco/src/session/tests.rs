@@ -162,6 +162,78 @@ fn a_move_past_a_limit_fails_with_the_reason() {
     assert_eq!(controller.errors(), [why]);
 }
 
+/// Holds a jog of axis 2 for `time`, asking for it as a button does.
+fn hold(controller: &Controller, speed: i64, time: Duration) {
+    let started = Instant::now();
+    while started.elapsed() < time {
+        controller.jog(BTreeMap::from([(2, speed)]));
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn at_rest(controller: &Controller) -> bool {
+    controller.snapshot().motion == Motion::Idle
+}
+
+#[test]
+fn a_jog_runs_while_held_and_stops_when_let_go() {
+    let Some(controller) = simulated() else {
+        return;
+    };
+    // Longer than the controller runs a jog that is not renewed (MF8).
+    hold(&controller, 1000, Duration::from_millis(1500));
+    assert_eq!(controller.snapshot().motion, Motion::Jogging);
+    controller.jog(BTreeMap::new());
+    until(&controller, "the jog to stop", at_rest);
+    let moved = controller.snapshot().positions[&2];
+    assert!(moved > 1000, "jogged all the while: {moved}");
+    // No longer asked for, without a word, it stops too.
+    hold(&controller, -1000, Duration::from_millis(500));
+    until(&controller, "the jog to stop by itself", at_rest);
+    let back = controller.snapshot().positions[&2];
+    assert!(back < moved, "jogged back: {back}");
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(controller.snapshot().positions[&2], back, "and stays");
+    assert!(controller.errors().is_empty());
+}
+
+#[test]
+fn a_jog_stopped_while_held_starts_again_only_once_let_go() {
+    let Some(controller) = simulated() else {
+        return;
+    };
+    hold(&controller, 1000, Duration::from_millis(300));
+    controller.stop();
+    hold(&controller, 1000, Duration::from_millis(600));
+    assert_eq!(controller.snapshot().motion, Motion::Idle);
+    controller.jog(BTreeMap::new());
+    hold(&controller, 1000, Duration::from_millis(300));
+    assert_eq!(controller.snapshot().motion, Motion::Jogging);
+    controller.jog(BTreeMap::new());
+    until(&controller, "the jog to stop", at_rest);
+}
+
+#[test]
+fn a_move_takes_over_from_a_jog() {
+    let Some(mut controller) = simulated() else {
+        return;
+    };
+    hold(&controller, 1000, Duration::from_millis(300));
+    let id = controller.move_to(BTreeMap::from([(2, 50)]));
+    assert!(matches!(ended(&controller, id), MoveState::Done(_)));
+    assert_eq!(controller.snapshot().positions[&2], 50);
+}
+
+#[test]
+fn a_jog_refused_is_said_once() {
+    let Some(controller) = simulated() else {
+        return;
+    };
+    hold(&controller, 100_000_000, Duration::from_millis(600));
+    assert_eq!(controller.errors().len(), 1);
+    assert_eq!(controller.snapshot().motion, Motion::Idle);
+}
+
 #[test]
 fn positions_are_set_without_moving() {
     let Some(controller) = simulated() else {

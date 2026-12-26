@@ -171,6 +171,8 @@ pub enum Command {
     MocoRedo,
     /// Add a key at the playhead (MC4).
     MocoAddKey,
+    /// Key every motor where it is, at the playhead (MC14).
+    MocoKeyAll,
     /// Adjust the timeline position by one whole step (MC4).
     MocoIncrease,
     MocoDecrease,
@@ -237,7 +239,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 110] = [
+    pub const ALL: [Command; 111] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -301,6 +303,7 @@ impl Command {
         Command::MocoUndo,
         Command::MocoRedo,
         Command::MocoAddKey,
+        Command::MocoKeyAll,
         Command::MocoIncrease,
         Command::MocoDecrease,
         Command::MocoRemove,
@@ -400,6 +403,7 @@ impl Command {
             | Command::MocoUndo
             | Command::MocoRedo
             | Command::MocoAddKey
+            | Command::MocoKeyAll
             | Command::MocoIncrease
             | Command::MocoDecrease
             | Command::MocoRemove
@@ -470,6 +474,7 @@ impl Command {
             Command::MocoIncrease => t!("shortcut-moco-increase"),
             Command::MocoDecrease => t!("shortcut-moco-decrease"),
             Command::MocoAddKey => t!("shortcut-moco-add-key"),
+            Command::MocoKeyAll => t!("moco-key-all-hint"),
             Command::MocoRemove => t!("remove-key-hint"),
             Command::MocoDeselect => t!("shortcut-moco-deselect"),
             Command::MocoPreviousKey => t!("shortcut-lighting-previous-key"),
@@ -583,6 +588,7 @@ impl Command {
             Command::MocoIncrease => "moco-increase",
             Command::MocoDecrease => "moco-decrease",
             Command::MocoAddKey => "moco-add-key",
+            Command::MocoKeyAll => "moco-key-all",
             Command::MocoRemove => "moco-remove-key",
             Command::MocoDeselect => "moco-deselect",
             Command::MocoPreviousKey => "moco-previous-key",
@@ -767,6 +773,7 @@ impl Command {
                 Mouth::Rest => Key::Num0,
             })],
             Command::LightingAddKey | Command::MocoAddKey => vec![key(Key::K)],
+            Command::MocoKeyAll => vec![key(Key::K).with_shift()],
             Command::LightingSelectAll => vec![command(Key::A)],
             Command::LightingPreviousKey | Command::MocoPreviousKey => {
                 vec![key(Key::ArrowLeft).with_shift()]
@@ -1412,6 +1419,10 @@ mod tests {
         let moco = |shortcut| keymap.find(shortcut, |c| c.group() == Group::Moco);
         assert_eq!(moco(Shortcut::key(Key::Space)), Some(Command::PlayMoco));
         assert_eq!(moco(Shortcut::key(Key::K)), Some(Command::MocoAddKey));
+        assert_eq!(
+            moco(Shortcut::key(Key::K).with_shift()),
+            Some(Command::MocoKeyAll)
+        );
         assert_eq!(
             moco(Shortcut::key(Key::ArrowRight).with_shift()),
             Some(Command::MocoNextKey)
