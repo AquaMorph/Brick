@@ -61,7 +61,7 @@ pub(super) struct Playback {
     at: usize,
     /// The playback position last shown, kept in the viewer while playback
     /// waits part way.
-    shown: Option<usize>,
+    pub(super) shown: Option<usize>,
     /// How many frames ahead of the one playing are decoded.
     ahead: usize,
     /// How many frames are decoded before playback starts.

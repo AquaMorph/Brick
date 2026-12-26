@@ -854,7 +854,7 @@ fn pane_label(painter: &egui::Painter, rect: Rect, pane: Pane, zoom: f32) {
     painter.galley(tag.min + Vec2::new(6.0, 3.0), galley, theme::ON_IMAGE);
 }
 
-fn live_placeholder(ui: &mut egui::Ui, rect: Rect, connection: &Connection) {
+pub(crate) fn live_placeholder(ui: &mut egui::Ui, rect: Rect, connection: &Connection) {
     match connection {
         Connection::None => placeholder(
             ui,
