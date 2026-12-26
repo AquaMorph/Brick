@@ -37,6 +37,13 @@ impl BrickApp {
                 }
                 ui_scale::apply(ctx, scale);
             }
+            // Nor is the monitor the viewer fills (U15).
+            FileAction::FullScreenViewer(monitor) => {
+                if let Err(e) = self.settings.set_viewer_monitor(monitor) {
+                    self.errors
+                        .push(t!("error-save-viewer-monitor", error = e.to_string()));
+                }
+            }
             // Switching tabs changes no project data, so it works during an
             // export, but not behind a dialog or while copying (F18).
             FileAction::Tab(tab) => {

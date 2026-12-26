@@ -70,6 +70,43 @@ impl AnimationTab {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
         ui.painter().rect_filled(area, 0.0, theme::surface());
+        self.picture(ui, area, project, take, cameras, playing);
+    }
+
+    /// Draws what the viewer shows, in `area` of a monitor of its own
+    /// (U15): the picture, with the guides and drawings over it, but not
+    /// what a drawing is changed with. Returns whether there is a picture
+    /// rather than a message, or `None` without a take to show.
+    pub fn full_screen(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        project: &Project,
+        cameras: &mut Cameras,
+    ) -> Option<bool> {
+        let take = project.active()?;
+        if super::take_key(project, take) != self.take {
+            // The tab has not been drawn since the take became active.
+            return None;
+        }
+        let playing = self.playback.as_ref().and_then(|p| p.shown);
+        let shown = self.shown(playing, super::frame_count(project, take));
+        let picture = self.picture(ui, area, project, take, cameras, playing);
+        self.paint_drawings(ui, project, take, shown);
+        Some(picture)
+    }
+
+    /// Draws the frame playing, a captured frame, or live view in `area`.
+    /// Returns whether there is a picture rather than a message.
+    fn picture(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        project: &Project,
+        take: TakeId,
+        cameras: &mut Cameras,
+        playing: Option<usize>,
+    ) -> bool {
         let ctx = ui.ctx().clone();
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
 
@@ -86,25 +123,28 @@ impl AnimationTab {
                         .frames
                         .last()
                         .map(|n| FrameKey::play(*n, playback.preview));
-                    return self.paint_black(ui, area, last, project);
+                    self.paint_black(ui, area, last, project);
+                    return true;
                 }
                 // The newest live view frame, each time it is drawn (AT4).
                 (None, End::Live | End::Nothing) => cameras.live_texture(&ctx).cloned(),
             };
-            match texture {
-                Some(texture) => self.paint_frame(ui, area, &texture, project),
-                None => placeholder(
+            let Some(texture) = texture else {
+                placeholder(
                     ui,
                     area,
                     &t!("anim-missing-frame"),
                     &t!("anim-missing-frame-detail"),
-                ),
-            }
-            return;
+                );
+                return false;
+            };
+            self.paint_frame(ui, area, &texture, project);
+            return true;
         }
 
         if let Some(black) = self.black {
-            return self.paint_black(ui, area, black.last, project);
+            self.paint_black(ui, area, black.last, project);
+            return true;
         }
 
         if let Some(playback) = &self.playback {
@@ -120,17 +160,17 @@ impl AnimationTab {
                     total = total
                 )),
             );
-            return;
+            return false;
         }
 
         match self.view {
             View::Live => {
                 self.decode_start(project, take, frames);
-                self.live(ui, area, project, take, frames, cameras);
+                self.live(ui, area, project, take, frames, cameras)
             }
             View::Frame(index) => {
                 let Some(&number) = frames.get(index) else {
-                    return;
+                    return false;
                 };
                 // The frame is shown as playback shows it, from the same
                 // decoded frames, so stepping never swaps one preview for
@@ -138,24 +178,28 @@ impl AnimationTab {
                 let preview = self.preview();
                 self.decode_around(project, take, frames, index, preview);
                 let key = FrameKey::play(number, preview);
-                match self.frames.slot(&key) {
+                let picture = match self.frames.slot(&key) {
                     Some(Slot::Ready(texture)) => {
                         let texture = texture.clone();
                         self.paint_frame(ui, area, &texture, project);
                         self.viewed = Some(key);
+                        true
                     }
                     Some(Slot::Failed(e)) => {
                         placeholder(ui, area, &t!("anim-frame-unreadable", frame = index + 1), e);
+                        false
                     }
                     Some(Slot::Loading) | None => {
                         // The frame shown before stays until this one is
                         // decoded, as a late frame does in playback.
-                        match self.viewed.and_then(|k| self.frames.ready(&k)).cloned() {
-                            Some(texture) => self.paint_frame(ui, area, &texture, project),
+                        let before = self.viewed.and_then(|k| self.frames.ready(&k)).cloned();
+                        match &before {
+                            Some(texture) => self.paint_frame(ui, area, texture, project),
                             None => spinner(ui, area),
                         }
+                        before.is_some()
                     }
-                }
+                };
                 if index > 0 && frames[index - 1] == number {
                     tag(
                         ui.painter(),
@@ -164,6 +208,7 @@ impl AnimationTab {
                         Color32::from_black_alpha(200),
                     );
                 }
+                picture
             }
         }
     }

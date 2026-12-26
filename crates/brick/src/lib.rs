@@ -24,6 +24,7 @@ mod file_dialog;
 mod file_menu;
 mod folder_icon;
 mod frame_cache;
+mod full_screen_viewer;
 mod guides;
 mod help;
 mod images;
