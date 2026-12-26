@@ -1,11 +1,11 @@
 //! A temporary sequence of actual still captures, separate from the take and tests.
 //! Only one capture or decode is outstanding. Keep small previews for playback.
 use super::*;
+use brick_image::flicker::{Sample, Stats, TILE};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const EDGE: u32 = 512;
-const TILE: usize = 8;
 const COUNT_WIDTH: f32 = 84.0;
 const RUN_WIDTH: f32 = 86.0;
 
@@ -14,7 +14,7 @@ pub(super) struct Flicker {
     count: usize,
     running: bool,
     waiting: bool,
-    decoding: Option<mpsc::Receiver<Option<Sample>>>,
+    decoding: Option<mpsc::Receiver<Option<Picture>>>,
     frames: Vec<egui::TextureHandle>,
     stats: Stats,
     heat: Option<Variation>,
@@ -23,223 +23,168 @@ pub(super) struct Flicker {
     reveal: bool,
 }
 
-struct Sample {
+/// A picture of the run, shrunk, and what was measured of it.
+struct Picture {
     image: egui::ColorImage,
-    // Mean luma and RGB in 8-bit display levels.
-    levels: [f32; 4],
-    tiles: Vec<[f32; 3]>,
+    sample: Sample,
 }
 
-fn sample(jpeg: &[u8]) -> Option<Sample> {
+fn read(jpeg: &[u8]) -> Option<Picture> {
     let image = crate::images::decode(jpeg, EDGE).ok()?;
-    let [w, h] = image.resolution();
-    let cols = w.div_ceil(TILE);
-    let mut tiles = vec![[0.0; 3]; cols * h.div_ceil(TILE)];
-    let mut total = [0u64; 3];
-    for (i, p) in image.pixels().iter().enumerate() {
-        let tile = &mut tiles[i / w / TILE * cols + i % w / TILE];
-        for c in 0..3 {
-            total[c] += u64::from(p[c]);
-            tile[c] += f32::from(p[c]);
-        }
-    }
-    for (i, tile) in tiles.iter_mut().enumerate() {
-        let area = (w - i % cols * TILE).min(TILE) * (h - i / cols * TILE).min(TILE);
-        *tile = tile.map(|v| v / area as f32);
-    }
-    let [r, g, b] = total.map(|n| n as f32 / (w * h) as f32);
-    Some(Sample {
-        image,
-        levels: [0.2126 * r + 0.7152 * g + 0.0722 * b, r, g, b],
-        tiles,
-    })
+    let [width, height] = image.resolution();
+    let sample = Sample::of(brick_image::Picture {
+        width,
+        height,
+        pixels: image.as_raw(),
+    });
+    Some(Picture { image, sample })
 }
 
-#[derive(Default)]
-struct Stats {
-    size: [usize; 2],
-    levels: Vec<[f32; 4]>,
-    ranges: Vec<[[f32; 3]; 2]>,
+fn heatmap(stats: &Stats) -> egui::ColorImage {
+    let [across, down] = stats.tiles();
+    let pixels = (0..across * down)
+        .map(|tile| heat_color(stats.variation(tile)))
+        .collect();
+    egui::ColorImage::new([across, down], pixels)
 }
 
-impl Stats {
-    fn add(&mut self, s: &Sample) -> bool {
-        if self.levels.is_empty() {
-            self.size = s.image.resolution();
-            self.ranges = s.tiles.iter().map(|&rgb| [rgb, rgb]).collect();
-        } else if self.size != s.image.resolution() {
-            return false;
-        }
-        self.levels.push(s.levels);
-        for ([low, high], rgb) in self.ranges.iter_mut().zip(&s.tiles) {
-            for c in 0..3 {
-                low[c] = low[c].min(rgb[c]);
-                high[c] = high[c].max(rgb[c]);
-            }
-        }
-        true
-    }
-
-    fn bounds(&self, c: usize) -> (f32, f32) {
-        self.levels
-            .iter()
-            .fold((255.0_f32, 0.0_f32), |(lo, hi), v| {
-                (lo.min(v[c]), hi.max(v[c]))
-            })
-    }
-
-    /// Peak-to-peak variation of the local average, in the channel that
-    /// changed most. Use the same scale for every take and every test.
-    fn variation(&self, tile: usize) -> f32 {
-        let [lo, hi] = self.ranges[tile];
-        (0..3).map(|c| hi[c] - lo[c]).fold(0.0_f32, f32::max)
-    }
-
-    fn heatmap(&self) -> egui::ColorImage {
-        let pixels = (0..self.ranges.len())
-            .map(|i| heat_color(self.variation(i)))
-            .collect();
-        egui::ColorImage::new(self.size.map(|v| v.div_ceil(TILE)), pixels)
-    }
-
-    fn readouts(&self, ui: &mut egui::Ui) {
-        let [red, green, blue] = scopes::CHANNELS;
-        let labels = [
-            (t!("cine-flicker-luma"), theme::text()),
-            (t!("lighting-channel-red"), red),
-            (t!("lighting-channel-green"), green),
-            (t!("lighting-channel-blue"), blue),
-        ];
-        ui.columns(5, |columns| {
-            columns[0].vertical_centered(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(dim(t!("cine-flicker-range")).size(11.0));
-                ui.label(dim("0–255").size(13.0));
-            });
-            for (c, (ui, (label, color))) in columns[1..].iter_mut().zip(labels).enumerate() {
-                let (lo, hi) = self.bounds(c);
-                let response = ui
-                    .vertical_centered(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(dim(label).size(11.0));
-                        ui.label(RichText::new(format!("{:.2}", hi - lo)).size(16.0));
-                    })
-                    .response;
-                let r = response.rect;
-                let painter = ui.painter();
-                painter.hline(
-                    r.center().x - 9.0..=r.center().x + 9.0,
-                    r.bottom() + 3.0,
-                    Stroke::new(2.0, color),
-                );
-                painter.vline(
-                    r.left() - ui.spacing().item_spacing.x / 2.0,
-                    r.y_range(),
-                    Stroke::new(1.0, theme::border()),
-                );
-                response.on_hover_text(t!("cine-flicker-range-hint"));
-            }
+fn readouts(stats: &Stats, ui: &mut egui::Ui) {
+    let [red, green, blue] = scopes::CHANNELS;
+    let labels = [
+        (t!("cine-flicker-luma"), theme::text()),
+        (t!("lighting-channel-red"), red),
+        (t!("lighting-channel-green"), green),
+        (t!("lighting-channel-blue"), blue),
+    ];
+    ui.columns(5, |columns| {
+        columns[0].vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(dim(t!("cine-flicker-range")).size(11.0));
+            ui.label(dim("0–255").size(13.0));
         });
-        ui.add_space(8.0);
-    }
-
-    fn graph(&self, ui: &mut egui::Ui, playing: Option<usize>) {
-        ui.horizontal(|ui| {
-            ui.label(dim(t!("cine-flicker-mean")).size(11.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(dim(t!("cine-flicker-samples", count = self.levels.len())).size(11.0));
-            });
-        });
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 100.0), Sense::hover());
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, theme::surface());
-        let plot = Rect::from_min_max(
-            rect.min + Vec2::new(38.0, 12.0),
-            rect.max - Vec2::new(13.0, 23.0),
-        );
-        let (lo, hi) = self.bounds(0);
-        // Always show at least two luma levels so sub-level changes don't
-        // take up the full height, even for a two-picture test.
-        let bottom = (lo - 0.1).floor().clamp(0.0, 253.0);
-        let top = (hi + 0.1).ceil().clamp(bottom + 2.0, 255.0);
-        let grid = Stroke::new(1.0, theme::border().gamma_multiply(0.8));
-        let label = |at, align, text: String| {
-            painter.text(
-                at,
-                align,
-                text,
-                FontId::proportional(11.0),
-                theme::text_dim(),
+        for (c, (ui, (label, color))) in columns[1..].iter_mut().zip(labels).enumerate() {
+            let (lo, hi) = stats.bounds(c);
+            let response = ui
+                .vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(dim(label).size(11.0));
+                    ui.label(RichText::new(format!("{:.2}", hi - lo)).size(16.0));
+                })
+                .response;
+            let r = response.rect;
+            let painter = ui.painter();
+            painter.hline(
+                r.center().x - 9.0..=r.center().x + 9.0,
+                r.bottom() + 3.0,
+                Stroke::new(2.0, color),
             );
-        };
-        for t in [0.0, 0.5, 1.0] {
-            let y = egui::lerp(plot.top()..=plot.bottom(), t);
-            painter.hline(plot.x_range(), y, grid);
-            label(
-                Pos2::new(plot.left() - 6.0, y),
-                Align2::RIGHT_CENTER,
-                egui::lerp(top..=bottom, t).to_string(),
-            );
-        }
-        let last = self.levels.len() - 1;
-        let point = |i: usize| {
-            plot.lerp_inside(Vec2::new(
-                i as f32 / last as f32,
-                (top - self.levels[i][0]) / (top - bottom),
-            ))
-        };
-        let spacing = plot.width() / last as f32;
-        let step = [1, 2, 5, 10]
-            .into_iter()
-            .find(|n| spacing * *n as f32 >= 21.0)
-            .unwrap_or(10);
-        for i in (0..=last).step_by(step) {
-            let x = point(i).x;
-            painter.vline(x, plot.y_range(), grid);
-            label(
-                Pos2::new(x, plot.bottom() + 5.0),
-                Align2::CENTER_TOP,
-                (i + 1).to_string(),
-            );
-        }
-        let hover = response.hover_pos().map(|pos| {
-            let i = (egui::remap_clamp(pos.x, plot.x_range(), 0.0..=last as f32)).round() as usize;
-            response.on_hover_text(t!(
-                "cine-flicker-point",
-                number = i + 1,
-                luma = format!("{:.2}", self.levels[i][0])
-            ));
-            i
-        });
-        let current = hover.or(playing);
-        if let Some(i) = current {
             painter.vline(
-                point(i).x,
-                plot.y_range(),
-                Stroke::new(1.5, theme::brick_hover()),
+                r.left() - ui.spacing().item_spacing.x / 2.0,
+                r.y_range(),
+                Stroke::new(1.0, theme::border()),
             );
+            response.on_hover_text(t!("cine-flicker-range-hint"));
         }
-        painter.add(egui::Shape::line(
-            (0..=last).map(point).collect(),
-            Stroke::new(1.5, theme::text()),
+    });
+    ui.add_space(8.0);
+}
+
+fn graph(stats: &Stats, ui: &mut egui::Ui, playing: Option<usize>) {
+    ui.horizontal(|ui| {
+        ui.label(dim(t!("cine-flicker-mean")).size(11.0));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(dim(t!("cine-flicker-samples", count = stats.levels.len())).size(11.0));
+        });
+    });
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 100.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, theme::surface());
+    let plot = Rect::from_min_max(
+        rect.min + Vec2::new(38.0, 12.0),
+        rect.max - Vec2::new(13.0, 23.0),
+    );
+    let (lo, hi) = stats.bounds(0);
+    // Always show at least two luma levels so sub-level changes don't
+    // take up the full height, even for a two-picture test.
+    let bottom = (lo - 0.1).floor().clamp(0.0, 253.0);
+    let top = (hi + 0.1).ceil().clamp(bottom + 2.0, 255.0);
+    let grid = Stroke::new(1.0, theme::border().gamma_multiply(0.8));
+    let label = |at, align, text: String| {
+        painter.text(
+            at,
+            align,
+            text,
+            FontId::proportional(11.0),
+            theme::text_dim(),
+        );
+    };
+    for t in [0.0, 0.5, 1.0] {
+        let y = egui::lerp(plot.top()..=plot.bottom(), t);
+        painter.hline(plot.x_range(), y, grid);
+        label(
+            Pos2::new(plot.left() - 6.0, y),
+            Align2::RIGHT_CENTER,
+            egui::lerp(top..=bottom, t).to_string(),
+        );
+    }
+    let last = stats.levels.len() - 1;
+    let point = |i: usize| {
+        plot.lerp_inside(Vec2::new(
+            i as f32 / last as f32,
+            (top - stats.levels[i][0]) / (top - bottom),
+        ))
+    };
+    let spacing = plot.width() / last as f32;
+    let step = [1, 2, 5, 10]
+        .into_iter()
+        .find(|n| spacing * *n as f32 >= 21.0)
+        .unwrap_or(10);
+    for i in (0..=last).step_by(step) {
+        let x = point(i).x;
+        painter.vline(x, plot.y_range(), grid);
+        label(
+            Pos2::new(x, plot.bottom() + 5.0),
+            Align2::CENTER_TOP,
+            (i + 1).to_string(),
+        );
+    }
+    let hover = response.hover_pos().map(|pos| {
+        let i = (egui::remap_clamp(pos.x, plot.x_range(), 0.0..=last as f32)).round() as usize;
+        response.on_hover_text(t!(
+            "cine-flicker-point",
+            number = i + 1,
+            luma = format!("{:.2}", stats.levels[i][0])
         ));
-        for i in 0..=last {
-            if current == Some(i) {
-                painter.circle(
-                    point(i),
-                    4.0,
-                    theme::brick_hover(),
-                    Stroke::new(1.0, theme::text()),
-                );
-            } else if spacing >= 9.0 {
-                painter.circle(
-                    point(i),
-                    2.5,
-                    theme::text(),
-                    Stroke::new(1.0, theme::surface()),
-                );
-            }
+        i
+    });
+    let current = hover.or(playing);
+    if let Some(i) = current {
+        painter.vline(
+            point(i).x,
+            plot.y_range(),
+            Stroke::new(1.5, theme::brick_hover()),
+        );
+    }
+    painter.add(egui::Shape::line(
+        (0..=last).map(point).collect(),
+        Stroke::new(1.5, theme::text()),
+    ));
+    for i in 0..=last {
+        if current == Some(i) {
+            painter.circle(
+                point(i),
+                4.0,
+                theme::brick_hover(),
+                Stroke::new(1.0, theme::text()),
+            );
+        } else if spacing >= 9.0 {
+            painter.circle(
+                point(i),
+                2.5,
+                theme::text(),
+                Stroke::new(1.0, theme::surface()),
+            );
         }
     }
 }
@@ -329,7 +274,7 @@ impl Flicker {
         self.decoding = Some(rx);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(sample(&jpeg));
+            let _ = tx.send(read(&jpeg));
             ctx.request_repaint();
         });
     }
@@ -337,12 +282,12 @@ impl Flicker {
     pub fn poll(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.decoding else { return };
         let result = match rx.try_recv() {
-            Ok(sample) => sample,
+            Ok(picture) => picture,
             Err(mpsc::TryRecvError::Empty) => return,
             Err(mpsc::TryRecvError::Disconnected) => None,
         };
         self.decoding = None;
-        let Some(sample) = result.filter(|s| self.stats.add(s)) else {
+        let Some(picture) = result.filter(|p| self.stats.add(&p.sample)) else {
             self.stop();
             self.failed = true;
             self.reveal = true;
@@ -351,7 +296,7 @@ impl Flicker {
         if self.frames.len() + 1 == self.count {
             self.running = false;
             self.reveal = true;
-            let mut reference = sample.image.clone();
+            let mut reference = picture.image.clone();
             for p in reference.pixels_mut() {
                 *p = Color32::from_gray((p.intensity() * 104.0) as u8);
             }
@@ -359,13 +304,13 @@ impl Flicker {
                 reference: ctx.load_texture("reference", reference, egui::TextureOptions::LINEAR),
                 overlay: ctx.load_texture(
                     "variation",
-                    self.stats.heatmap(),
+                    heatmap(&self.stats),
                     egui::TextureOptions::LINEAR,
                 ),
             });
         }
         self.frames
-            .push(ctx.load_texture("flicker", sample.image, egui::TextureOptions::LINEAR));
+            .push(ctx.load_texture("flicker", picture.image, egui::TextureOptions::LINEAR));
     }
 
     pub fn menu(&mut self, arrow: &egui::Response, button: Rect) {
@@ -498,7 +443,7 @@ impl Flicker {
         }
         let Some(heat) = &self.heat else { return };
         ui.add_space(8.0);
-        self.stats.readouts(ui);
+        readouts(&self.stats, ui);
         let playing = self.playing.map(|start| {
             let frame = start.elapsed().as_secs_f64() * f64::from(fps);
             ui.ctx().request_repaint_after(Duration::from_secs_f64(
@@ -506,7 +451,7 @@ impl Flicker {
             ));
             frame as usize % self.frames.len()
         });
-        self.stats.graph(ui, playing);
+        graph(&self.stats, ui, playing);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -592,25 +537,15 @@ mod tests {
     }
 
     #[test]
-    fn graph_and_heatmap_measure_different_kinds_of_change() {
+    fn the_heatmap_shows_only_what_changed() {
         let mut stats = Stats::default();
-        let mut sample = sample(&jpeg(80)).unwrap();
-        assert!(stats.add(&sample));
-        assert!(stats.add(&sample));
-        assert!(
-            stats
-                .heatmap()
-                .pixels()
-                .iter()
-                .all(|&v| v == Color32::TRANSPARENT)
-        );
-        sample.tiles[1][2] += 4.0;
-        assert!(stats.add(&sample));
-        let map = stats.heatmap();
+        assert!(stats.add(&read(&jpeg(80)).unwrap().sample));
+        let map = heatmap(&stats);
         assert_eq!(map.resolution(), [3, 2]);
-        assert_eq!(map.pixels()[1], heat_color(4.0));
-        assert_eq!(map.pixels()[0], Color32::TRANSPARENT);
-        assert_eq!(stats.bounds(0).0, stats.bounds(0).1);
+        assert!(map.pixels().iter().all(|&v| v == Color32::TRANSPARENT));
+        assert!(stats.add(&read(&jpeg(90)).unwrap().sample));
+        let map = heatmap(&stats);
+        assert!(map.pixels().iter().all(|&v| v != Color32::TRANSPARENT));
     }
 
     #[test]
