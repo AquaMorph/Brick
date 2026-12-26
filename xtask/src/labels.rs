@@ -208,7 +208,8 @@ fn problems(root: &Path) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
     let mut excused = Vec::new();
     for path in crate::repo::tracked(root)? {
-        if !path.starts_with("crates/brick/src/") || !path.ends_with(".rs") {
+        let drawn = ["crates/brick/src/", "crates/brick-ui/src/"];
+        if !drawn.iter().any(|dir| path.starts_with(dir)) || !path.ends_with(".rs") {
             continue;
         }
         if path.contains("/tests/") || path.ends_with("/tests.rs") {

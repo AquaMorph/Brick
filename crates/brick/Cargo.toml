@@ -48,6 +48,8 @@ brick-reference = { path = "../brick-reference" }
 brick-script = { path = "../brick-script" }
 # Drawings that follow the picture (AT35).
 brick-track = { path = "../brick-track" }
+# The themes and the controls the tabs share (U1, U8).
+brick-ui = { path = "../brick-ui" }
 # The standard folder projects go in (P3).
 dirs = "7.0.0"
 egui-winit = { version = "=0.38.1", default-features = false }

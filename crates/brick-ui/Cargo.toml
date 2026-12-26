@@ -1,0 +1,21 @@
+[package]
+name = "brick-ui"
+description = "The look of Brick's window: its themes and the controls its tabs share"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+egui = { version = "0.38", default-features = false }
+# The theme and scale kept in the settings (U8, U10).
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+toml = "1.2.3"
+
+[lints]
+workspace = true

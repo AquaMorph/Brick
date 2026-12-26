@@ -3,9 +3,9 @@
 //! fades in. The highlight of the buttons that pick the panel beside the
 //! Animation tab's viewer slides the same way.
 
-use eframe::egui::{Rect, emath::easing};
+use egui::{Rect, emath::easing};
 
-use super::Tab;
+use crate::theme;
 
 /// Seconds a tab switch takes to settle.
 pub const TAB_SWITCH: f32 = 0.15;
@@ -13,7 +13,7 @@ pub const TAB_SWITCH: f32 = 0.15;
 /// Where a tab switch is, in step with the frames shown. `T` names what is
 /// switched between: the tabs, or the panels beside the viewer.
 #[derive(Debug)]
-pub struct TabMotion<T = Tab> {
+pub struct TabMotion<T> {
     /// The tab shown, if any: none while no project is open.
     shown: Option<T>,
     /// When `shown` was switched to, in seconds of egui's clock.
@@ -80,10 +80,41 @@ impl<T: Copy + PartialEq> TabMotion<T> {
     }
 }
 
+/// Paints what `paint` draws in the tab bar's text color beside the
+/// highlight, and in the color on brick red where it is over it, so a title
+/// the highlight is passing is lit only where it is under it (U12).
+pub fn paint_lit(
+    painter: &egui::Painter,
+    highlight: Option<egui::Rect>,
+    unlit: egui::Color32,
+    paint: impl Fn(&egui::Painter, egui::Color32),
+) {
+    let Some(lit) = highlight else {
+        paint(painter, unlit);
+        return;
+    };
+    let clip = painter.clip_rect();
+    let beside = [
+        egui::Rect::from_x_y_ranges(clip.left()..=lit.left(), clip.y_range()),
+        egui::Rect::from_x_y_ranges(lit.right()..=clip.right(), clip.y_range()),
+    ];
+    for side in beside.into_iter().filter(|side| side.width() > 0.0) {
+        paint(&painter.with_clip_rect(side), unlit);
+    }
+    paint(&painter.with_clip_rect(lit), theme::on_brick());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{pos2, vec2};
+    use egui::{pos2, vec2};
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Tab {
+        Direct,
+        Audio,
+        Export,
+    }
 
     fn button(x: f32) -> Rect {
         Rect::from_min_size(pos2(x, 0.0), vec2(140.0, 32.0))
@@ -105,7 +136,7 @@ mod tests {
 
     /// The buttons of the tabs, 140 points wide with 2 between.
     fn buttons() -> Vec<(Tab, Rect)> {
-        Tab::ALL
+        [Tab::Direct, Tab::Audio, Tab::Export]
             .into_iter()
             .enumerate()
             .map(|(i, tab)| (tab, button(i as f32 * 142.0)))

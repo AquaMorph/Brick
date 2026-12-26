@@ -88,7 +88,7 @@ pub(super) struct Dialog {
     outgoing: Option<(Page, f64)>,
     frame: Vec<egui::epaint::ClippedShape>,
     previous: Vec<egui::epaint::ClippedShape>,
-    motion: crate::app::motion::TabMotion<Page>,
+    motion: brick_ui::motion::TabMotion<Page>,
     name: String,
     /// Its settings as it had them when the draft was made.
     base: settings::Settings,

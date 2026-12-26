@@ -6,11 +6,12 @@
 use std::f32::consts::PI;
 use std::ops::RangeInclusive;
 
-use eframe::egui::{
+use egui::{
     self, Color32, Pos2, Rect, Response, Role, Sense, Shape, Stroke, TextStyle, Ui, Vec2, Widget,
     WidgetInfo,
 };
 
+use crate::motion::{TabMotion, paint_lit};
 use crate::theme;
 
 /// Side of the square an icon is drawn in.
@@ -1282,7 +1283,7 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
     width: f32,
     value: &mut T,
     options: &[(T, String)],
-    motion: Option<&mut crate::app::motion::TabMotion<T>>,
+    motion: Option<&mut TabMotion<T>>,
     hint: impl Fn(T) -> Option<String>,
 ) -> bool {
     let id = ui.next_auto_id();
@@ -1359,7 +1360,7 @@ pub fn segmented_with_hints<T: PartialEq + Copy>(
         if let Some(lit) = highlight {
             let painter = painter.with_clip_rect(segment);
             painter.rect_filled(lit, 0.0, if on { fill } else { theme::brick() });
-            crate::app::paint_lit(
+            paint_lit(
                 &painter,
                 Some(lit),
                 if on { theme::text_dim() } else { color },

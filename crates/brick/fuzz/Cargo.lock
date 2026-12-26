@@ -528,6 +528,7 @@ dependencies = [
  "brick-reference",
  "brick-script",
  "brick-track",
+ "brick-ui",
  "dirs",
  "eframe",
  "egui-winit",
@@ -781,6 +782,15 @@ dependencies = [
  "brick-camera",
  "brick-project",
  "image",
+]
+
+[[package]]
+name = "brick-ui"
+version = "2026.11.0"
+dependencies = [
+ "brick-i18n",
+ "egui",
+ "serde",
 ]
 
 [[package]]

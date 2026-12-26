@@ -74,7 +74,7 @@ Fredoka is for branding only. The interface keeps its own fonts so it stays calm
 | Ink | `#0E0E0E` | 14, 14, 14 | Dark details and backgrounds. The surface color of the Black theme. |
 | Light gray | `#DEDEDE` | 222, 222, 222 | Buddy on the app icon, and details on dark backgrounds. The text color of the dark themes. |
 
-The colors come from the program's themes in [`theme.rs`](../crates/brick/src/theme.rs). The themes also use lighter brick reds for hovered and highlighted elements:
+The colors come from the program's themes in [`theme.rs`](../crates/brick-ui/src/theme.rs). The themes also use lighter brick reds for hovered and highlighted elements:
 
 | Use | Hex | RGB |
 |---|---|---|
