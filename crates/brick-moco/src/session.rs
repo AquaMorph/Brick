@@ -1,5 +1,5 @@
 //! Talking to one controller from a thread of its own (MF18, MC9): finding
-//! it on its port, learning its axes, sending moves one request at
+//! it on its port, learning its axes, sending moves and jogs one request at
 //! a time, and following where its axes are. The program asks for things
 //! through a [`Controller`] and reads what is known from it, never waiting
 //! on the port.
@@ -31,6 +31,9 @@ const REPLY: Duration = Duration::from_secs(3);
 /// How often where the axes are is read, while they move and at rest.
 const POLL_MOVING: Duration = Duration::from_millis(100);
 const POLL_IDLE: Duration = Duration::from_millis(500);
+/// A jog the program stops asking for for this long is stopped, as when the
+/// button held is no longer drawn.
+const JOG_HELD: Duration = Duration::from_millis(300);
 
 /// A line connection to a controller: its serial port, or a simulated
 /// board in tests and for the virtual rig (MC13).
@@ -150,8 +153,16 @@ pub enum SetupState {
 
 /// What the program asks of the controller.
 enum Order {
-    Move { id: u64, targets: BTreeMap<u8, i64> },
-    Setup { id: u64, requests: Vec<String> },
+    Move {
+        id: u64,
+        targets: BTreeMap<u8, i64>,
+    },
+    Setup {
+        id: u64,
+        requests: Vec<String>,
+    },
+    /// Speeds in steps a second, and when they were asked for.
+    Jog(BTreeMap<u8, i64>, Instant),
     Stop,
     Halt,
     Position(BTreeMap<u8, i64>),
@@ -346,6 +357,17 @@ impl Controller {
         lock(&self.shared).moves.get(&id).cloned()
     }
 
+    /// Runs axes at speeds in steps a second for as long as this is called
+    /// again within a few tenths of a second, as while a button is held,
+    /// then slows them to a stop, as no speeds do at once (MF8). A jog that
+    /// ends otherwise, as when the rig is stopped, starts again only once
+    /// it was let go of.
+    pub fn jog(&self, speeds: BTreeMap<u8, i64>) {
+        if self.connected() {
+            let _ = self.orders.send(Order::Jog(speeds, Instant::now()));
+        }
+    }
+
     /// Slows everything to a stop (MF9).
     pub fn stop(&self) {
         let _ = self.orders.send(Order::Stop);
@@ -521,6 +543,7 @@ fn wait(time: Duration, orders: &mpsc::Receiver<Order>, shared: &Mutex<Shared>) 
 enum Asked {
     Status,
     Move(u64),
+    Jog,
     Position,
     Home,
     /// One of a change's requests, by the change's id.
@@ -552,6 +575,17 @@ struct Session<'a> {
     /// The move that was waiting for its reply when the rig was stopped,
     /// so it is not sent again if the reply says the rig was busy.
     canceled: Option<u64>,
+    /// The jog the program asks for, and when it last asked.
+    jog: BTreeMap<u8, i64>,
+    jog_asked: Instant,
+    /// Whether the jog asked for ended before it was let go of, so it is
+    /// not started again by itself.
+    jog_over: bool,
+    /// The jog last sent, and when.
+    jogging: BTreeMap<u8, i64>,
+    jog_sent: Instant,
+    /// How long a jog runs unless renewed (MF8).
+    jog_time: Duration,
     /// Positions to set once the rig is at rest (MF5).
     points: VecDeque<(Asked, BTreeMap<u8, i64>)>,
     /// Changes to the settings waiting, the first under way, each with its
@@ -574,6 +608,12 @@ impl<'a> Session<'a> {
             wanted: None,
             stopping: false,
             canceled: None,
+            jog: BTreeMap::new(),
+            jog_asked: now,
+            jog_over: false,
+            jogging: BTreeMap::new(),
+            jog_sent: now,
+            jog_time: Duration::from_secs(1),
             points: VecDeque::new(),
             setups: VecDeque::new(),
             axes: 0,
@@ -670,6 +710,7 @@ impl<'a> Session<'a> {
         }
         self.axes = info.axes;
         let controller = self.ask("config")?;
+        self.read_jog_time(&controller);
         let mut axes = BTreeMap::new();
         for axis in 1..=info.axes {
             let words = self.ask(&format!("config {axis}"))?;
@@ -697,6 +738,14 @@ impl<'a> Session<'a> {
                 .unwrap_or_default(),
         };
         Ok(())
+    }
+
+    /// Takes how long a jog runs unless renewed from the controller's
+    /// settings (MF11).
+    fn read_jog_time(&mut self, words: &[String]) {
+        if let Some(jog) = protocol::field(words, "jog").and_then(|j| j.parse().ok()) {
+            self.jog_time = Duration::from_millis(jog);
+        }
     }
 
     fn motion(&self) -> Motion {
@@ -743,7 +792,7 @@ impl<'a> Session<'a> {
     /// left moving would run on with no one watching, also one that has not
     /// yet said it moves.
     fn stop_moving(&mut self) {
-        if self.motion() != Motion::Idle || !self.sent.is_empty() {
+        if self.motion() != Motion::Idle || !self.sent.is_empty() || !self.jogging.is_empty() {
             let _ = self.send("stop", &BTreeMap::new());
         }
     }
@@ -754,7 +803,16 @@ impl<'a> Session<'a> {
             match orders.try_recv() {
                 Ok(Order::Move { id, targets }) => {
                     self.drop_wanted();
+                    self.jog.clear();
                     self.wanted = Some((id, targets));
+                }
+                Ok(Order::Jog(speeds, asked)) => {
+                    // Let go of, or held anew after a while.
+                    if speeds.is_empty() || asked - self.jog_asked >= JOG_HELD {
+                        self.jog_over = false;
+                    }
+                    self.jog = speeds;
+                    self.jog_asked = asked;
                 }
                 // Stopping and halting go at once, whatever waits (MF9).
                 Ok(order @ (Order::Stop | Order::Halt)) => {
@@ -768,6 +826,8 @@ impl<'a> Session<'a> {
                         self.canceled = Some(id);
                     }
                     self.stopping = false;
+                    self.jog.clear();
+                    self.jog_over = true;
                     self.send(command, &BTreeMap::new())?;
                 }
                 Ok(Order::Position(positions)) => {
@@ -797,7 +857,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Sends the next request, if one is due: the move waiting,
+    /// Sends the next request, if one is due: the move waiting, the jog,
     /// positions to set, or reading where the axes are.
     fn next_request(&mut self) -> Result<(), String> {
         let motion = self.motion();
@@ -825,9 +885,16 @@ impl<'a> Session<'a> {
                 self.send("stop", &none)?;
             }
         }
-        // Settings change only at rest (MF11).
+        if self.wanted.is_none()
+            && matches!(motion, Motion::Idle | Motion::Jogging)
+            && self.next_jog()?
+        {
+            return Ok(());
+        }
+        // Settings change only at rest (MF11), and no jog is held then.
         if motion == Motion::Idle
             && self.wanted.is_none()
+            && self.jogging.is_empty()
             && let Some((id, steps, _)) = self.setups.front_mut()
         {
             let id = *id;
@@ -864,6 +931,30 @@ impl<'a> Session<'a> {
             self.pending = Some((id, Asked::Status, Instant::now()));
         }
         Ok(())
+    }
+
+    /// Sends the jog asked for when it changed, is due to be renewed, or is
+    /// no longer asked for, which brings it to a stop (MF8). Returns
+    /// whether it sent one.
+    fn next_jog(&mut self) -> Result<bool, String> {
+        let held = !self.jog_over && self.jog_asked.elapsed() < JOG_HELD;
+        let jog = if held {
+            self.jog.clone()
+        } else {
+            BTreeMap::new()
+        };
+        let renew = !jog.is_empty() && self.jog_sent.elapsed() >= self.jog_time / 3;
+        if jog == self.jogging && !renew {
+            return Ok(false);
+        }
+        // An axis no longer jogged is given 0.
+        let mut values: BTreeMap<u8, i64> = self.jogging.keys().map(|axis| (*axis, 0)).collect();
+        values.extend(&jog);
+        self.jogging = jog;
+        self.jog_sent = Instant::now();
+        let id = self.send("jog", &values)?;
+        self.pending = Some((id, Asked::Jog, Instant::now()));
+        Ok(true)
     }
 
     /// Takes a line the controller sent. Returns how talking to it ended,
@@ -942,6 +1033,21 @@ impl<'a> Session<'a> {
                 shared.set_move(id, MoveState::Failed(why.clone()));
                 shared.errors.push(why);
             }
+            (Asked::Jog, Ok(_)) => {
+                if !self.jogging.is_empty() {
+                    shared.snapshot.motion = Motion::Jogging;
+                }
+            }
+            (Asked::Jog, Err(refusal)) => {
+                self.jogging.clear();
+                if refusal.code == "busy" {
+                    // Sent again once the rig is free, if still held.
+                    shared.snapshot.motion = Motion::Stopping;
+                } else {
+                    self.jog_over = true;
+                    shared.errors.push(refused(&refusal));
+                }
+            }
             (Asked::Home, Ok(words)) => shared.snapshot.home = protocol::by_axis(&words),
             (Asked::Position, Ok(words)) => {
                 let snapshot = &mut shared.snapshot;
@@ -979,6 +1085,8 @@ impl<'a> Session<'a> {
             (Asked::Setup(_), Ok(_)) => {}
             (Asked::Read(None), Ok(words)) => {
                 shared.snapshot.controller = ControllerConfig::parse(&words);
+                drop(shared);
+                self.read_jog_time(&words);
             }
             (Asked::Read(Some(axis)), Ok(words)) => {
                 if let Some(config) = AxisConfig::parse(&words) {
@@ -994,6 +1102,12 @@ impl<'a> Session<'a> {
         let mut shared = lock(self.shared);
         shared.snapshot.motion = Motion::Idle;
         shared.snapshot.positions.extend(protocol::by_axis(words));
+        // One sent since the motion that ended starts anew.
+        let anew = matches!(self.pending, Some((sent, Asked::Jog, _)) if id != Some(sent));
+        if !anew && !self.jogging.is_empty() {
+            self.jogging.clear();
+            self.jog_over = true;
+        }
         let Some((move_id, _)) = id.and_then(|id| self.sent.remove(&id)) else {
             return;
         };
