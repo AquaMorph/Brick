@@ -1,9 +1,12 @@
 //! A shot's reference video (AU4): read in the background into a picture for
-//! every frame of the shot it runs over, at the project frame rate, and
+//! every frame of the shot it runs over, at the project frame rate, to be
 //! shown beside the animation (AU10, AU11).
 //!
 //! Its pictures are kept in memory as small JPEGs, so a long video does not
 //! fill the memory, and decoded again as they are shown.
+
+#[macro_use]
+extern crate brick_i18n;
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -13,7 +16,6 @@ mod reader;
 mod reader;
 
 mod cache;
-mod view;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -23,8 +25,7 @@ use std::time::Duration;
 use image::{RgbImage, RgbaImage};
 
 #[cfg(feature = "fuzzing")]
-pub(crate) use cache::fuzz as fuzz_cache;
-pub use view::ReferenceView;
+pub use cache::fuzz as fuzz_cache;
 
 /// The longest part of a video that is read (AU4).
 pub const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
@@ -44,13 +45,22 @@ pub struct Video {
 }
 
 impl Video {
+    /// A video showing the JPEGs `frames`, one for each frame.
+    pub fn new(frames: Vec<Arc<[u8]>>) -> Self {
+        Self { frames }
+    }
+
     /// How many frames it runs over.
     pub fn len(&self) -> usize {
         self.frames.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
     /// The JPEG of the picture shown `index` frames after it starts.
-    fn frame(&self, index: usize) -> Option<&Arc<[u8]>> {
+    pub fn frame(&self, index: usize) -> Option<&Arc<[u8]>> {
         self.frames.get(index)
     }
 }

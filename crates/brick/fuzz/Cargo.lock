@@ -509,7 +509,6 @@ name = "brick"
 version = "2026.11.0"
 dependencies = [
  "brick-audio",
- "brick-avfoundation",
  "brick-awake",
  "brick-background",
  "brick-camera",
@@ -520,9 +519,9 @@ dependencies = [
  "brick-icon",
  "brick-image",
  "brick-lighting",
- "brick-mediafoundation",
  "brick-moco",
  "brick-project",
+ "brick-reference",
  "brick-script",
  "brick-track",
  "dirs",
@@ -533,9 +532,7 @@ dependencies = [
  "futures-executor",
  "image",
  "muda",
- "openh264",
  "pulldown-cmark",
- "re_mp4",
  "rfd",
  "serde",
  "toml",
@@ -693,6 +690,18 @@ dependencies = [
  "brick-i18n",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "brick-reference"
+version = "2026.11.0"
+dependencies = [
+ "brick-avfoundation",
+ "brick-i18n",
+ "brick-mediafoundation",
+ "image",
+ "openh264",
+ "re_mp4",
 ]
 
 [[package]]

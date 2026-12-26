@@ -9,7 +9,7 @@ use std::thread;
 
 use eframe::egui;
 
-use super::Video;
+use brick_reference::Video;
 
 /// Frames after the one shown decoded ahead.
 const AHEAD: usize = 8;
@@ -168,9 +168,7 @@ mod tests {
     fn a_picture_that_cannot_be_decoded_is_tried_once() {
         let ctx = egui::Context::default();
         let mut view = ReferenceView::default();
-        let video = Arc::new(Video {
-            frames: vec![Arc::from(&b"not a jpeg"[..])],
-        });
+        let video = Arc::new(Video::new(vec![Arc::from(&b"not a jpeg"[..])]));
         assert!(view.picture(&ctx, &video, Some(0)).is_none());
         let sent = Instant::now();
         // Wait for the answer, then hand it back to be received.

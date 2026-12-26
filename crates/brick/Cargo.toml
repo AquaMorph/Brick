@@ -29,6 +29,8 @@ brick-lighting = { path = "../brick-lighting" }
 brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }
+# Reference videos (AU4).
+brick-reference = { path = "../brick-reference" }
 brick-script = { path = "../brick-script" }
 # Drawings that follow the picture (AT35).
 brick-track = { path = "../brick-track" }
@@ -59,7 +61,7 @@ toml = "1.2.3"
 
 [features]
 # The fuzz targets' entry points (B12), in `src/fuzz.rs`.
-fuzzing = ["brick-project/fuzzing"]
+fuzzing = ["brick-project/fuzzing", "brick-reference/fuzzing"]
 # The website's screenshots (B22), in `src/app/screenshots.rs`, drawn by
 # `cargo xtask screenshots`.
 screenshots = []
@@ -81,7 +83,6 @@ brick-project = { path = "../brick-project", features = ["test-support"] }
 tempfile = "3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-brick-avfoundation = { path = "../brick-avfoundation" }
 # Keeping the computer awake (F25).
 brick-awake = { path = "../brick-awake" }
 # The icon of project folders (P17).
@@ -89,10 +90,6 @@ brick-folder-icon = { path = "../brick-folder-icon" }
 muda = { version = "0.22.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The reference video's H.264 pictures (AU4). Linux has no video decoder
-# that is not LGPL, so OpenH264 is built from its BSD licensed source.
-openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
-re_mp4 = "0.6.0"
 # At the version accesskit uses, so one D-Bus stack is built (moves when
 # egui's does).
 zbus = "5.19.0"
@@ -102,4 +99,3 @@ zbus = "5.19.0"
 brick-awake = { path = "../brick-awake" }
 # The icon of project folders (P17).
 brick-folder-icon = { path = "../brick-folder-icon" }
-brick-mediafoundation = { path = "../brick-mediafoundation" }

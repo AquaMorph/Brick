@@ -45,7 +45,7 @@ mod notes_panel;
 mod picker;
 mod project_dialog;
 mod project_settings;
-mod reference;
+mod reference_view;
 mod scopes;
 mod script;
 mod script_view;

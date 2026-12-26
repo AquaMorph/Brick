@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use eframe::egui;
 
-use crate::reference::{self, Progress, ReferenceView, Video};
+use crate::reference_view::ReferenceView;
 use brick_audio::{self as audio, Mix, Peaks, Player, Segment, Sound, Source};
 use brick_project::{Project, ShotAudio, ShotId, ShotKey};
+use brick_reference::{self as reference, Progress, Video};
 
 /// How often a reference video's progress is redrawn while it is read.
 const PROGRESS_REDRAW: Duration = Duration::from_millis(100);
@@ -859,7 +860,8 @@ mod tests {
         assert_eq!(fs::read_dir(project.import_dir()).unwrap().count(), 0);
 
         // A video is staged the same way.
-        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.mp4");
+        let video =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../brick-reference/testdata/silent.mp4");
         let (from, staged) = (dir.path().join("walk.mp4"), dir.path().join("in/walk.mp4"));
         fs::copy(video, &from).unwrap();
         fs::set_permissions(&from, permissions).unwrap();
@@ -889,7 +891,8 @@ mod tests {
     fn a_reference_video_without_sound_is_silent() {
         let (_dir, mut project, shot) = project();
         let key = project.shot(shot).unwrap().key();
-        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/silent.mp4");
+        let video =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../brick-reference/testdata/silent.mp4");
         let mut media = ShotMedia::default();
         media.import_video(&project, key, video);
         let sound = |media: &ShotMedia, project: &Project| {
@@ -919,7 +922,7 @@ mod tests {
         let mut media = ShotMedia::default();
         let file = "take.mp4";
         let source = dir.path().join(file);
-        let test = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
+        let test = Path::new(env!("CARGO_MANIFEST_DIR")).join("../brick-reference/testdata");
         fs::copy(test.join("count.mp4"), &source).unwrap();
         media.import_video(&project, key, source.clone());
         assert!(
@@ -973,7 +976,8 @@ mod tests {
     fn a_reference_video_is_read_for_the_frame_rate() {
         let (_dir, mut project, shot) = project();
         let key = project.shot(shot).unwrap().key();
-        let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/count.mp4");
+        let video =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../brick-reference/testdata/count.mp4");
         let mut media = ShotMedia::default();
         media.import_video(&project, key, video);
         let errors = until(&mut media, &mut project, |media, _| {

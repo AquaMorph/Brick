@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/brick", "crates/brick-audio", "crates/brick-avfoundation", "crates/brick-awake", "crates/brick-background", "crates/brick-camera", "crates/brick-camera-backends", "crates/brick-edsdk", "crates/brick-folder-icon", "crates/brick-i18n", "crates/brick-icon", "crates/brick-image", "crates/brick-lighting", "crates/brick-mediafoundation", "crates/brick-moco", "crates/brick-project", "crates/brick-script", "crates/brick-simulated", "crates/brick-track", "crates/brick-v4l2", "xtask"]
+members = ["crates/brick", "crates/brick-audio", "crates/brick-avfoundation", "crates/brick-awake", "crates/brick-background", "crates/brick-camera", "crates/brick-camera-backends", "crates/brick-edsdk", "crates/brick-folder-icon", "crates/brick-i18n", "crates/brick-icon", "crates/brick-image", "crates/brick-lighting", "crates/brick-mediafoundation", "crates/brick-moco", "crates/brick-project", "crates/brick-reference", "crates/brick-script", "crates/brick-simulated", "crates/brick-track", "crates/brick-v4l2", "xtask"]
 
 [workspace.package]
 version = "2026.11.0"
@@ -107,7 +107,9 @@ brick-mediafoundation = { opt-level = 2 }
 # the pixel loops from being vectorized.
 brick-image = { opt-level = 2, overflow-checks = false, debug-assertions = false }
 
-# Following a point compares patches of pictures pixel by pixel.
+# Reading a reference video converts and shrinks every picture, and following
+# a point compares patches of pictures, both pixel by pixel.
+brick-reference = { opt-level = 2 }
 brick-track = { opt-level = 2 }
 
 # The simulated camera draws and encodes full size pictures pixel by pixel,
