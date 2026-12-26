@@ -10,9 +10,9 @@ use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
 use crate::file_dialog;
 use crate::project_settings::{primary, secondary};
-use crate::script::{self, Change, Plan, ScriptScene};
 use crate::theme;
 use brick_project::Project;
+use brick_script::{self as script, Change, Plan, ScriptScene};
 
 use super::{Action, DirectTab, dim};
 
@@ -205,7 +205,7 @@ impl DirectTab {
                 return;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                Err(script::Error::Unreadable(t!("script-read-stopped")))
+                Err(script::Error::Malformed(t!("script-read-stopped")))
             }
         };
         let file = file_name(path);

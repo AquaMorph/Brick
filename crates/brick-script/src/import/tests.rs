@@ -183,7 +183,7 @@ fn import_adopts_scenes_named_like_the_script_and_keeps_the_active_take() {
 fn long_headings_are_shortened_at_a_word() {
     let heading =
         "INT. THE VERY LONG AND WINDING CORRIDOR OF THE OLD ABANDONED BRICK FACTORY - CONTINUOUS";
-    let name = import::scene_name(heading);
+    let name = scene_name(heading);
     assert!(name.chars().count() <= brick_project::MAX_NAME_LEN);
     assert_eq!(
         name,

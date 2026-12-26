@@ -1,6 +1,6 @@
 [package]
 name = "brick-script"
-description = "Reading the scenes of film scripts for Brick"
+description = "Reading film scripts, and scene lists from them, for Brick"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -9,10 +9,16 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+brick-i18n = { path = "../brick-i18n" }
+# The scene list a script is imported into (DT11).
+brick-project = { path = "../brick-project" }
 hayro-interpret = "0.10.0"
 quick-xml = "0.42.0"
 serde = { version = "1.0.229", features = ["derive"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

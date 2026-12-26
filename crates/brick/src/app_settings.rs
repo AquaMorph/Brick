@@ -26,7 +26,6 @@ use crate::keymap::Keymap;
 use crate::project_settings::{
     CARD_MARGIN, card, divider, explanation, fps_label, primary, secondary, section,
 };
-use crate::script::Estimate;
 use crate::settings::{
     MAX_LOW_DISK_MINUTES, MAX_PLAYBACK_VOLUME, Preferences, default_project_location,
 };
@@ -35,6 +34,7 @@ use crate::theme;
 use brick_audio as audio;
 use brick_camera::ACTIVITY_LED_MODES;
 use brick_project::{Column, FrameRate, Titles};
+use brick_script::Estimate;
 
 /// Width of the list of pages at the left of the dialog.
 const SIDEBAR_WIDTH: f32 = 160.0;

@@ -1,4 +1,5 @@
-//! Reading the scene list out of a film script (DT10).
+//! Reading the scene list out of a film script (DT10), and building a
+//! project's scene list from it (DT11).
 //!
 //! Every format is reduced to its scenes, in script order, with the scene
 //! numbers the script gives them and the text of each scene (DT12). Formats
@@ -12,17 +13,22 @@
 //! panic: a malformed file only fails the import. Every format is fuzzed
 //! (`fuzz/`) to hold to that.
 
+#[macro_use]
+extern crate brick_i18n;
+
 pub mod estimate;
 mod fountain;
+mod import;
 mod pdf;
 mod rtf;
 mod xml;
 
 use std::fmt;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use estimate::Estimate;
+pub use import::{Change, Plan, PlannedScene, apply, locate, plan};
 
 /// File extensions of the script formats that can be imported (DT10).
 pub const EXTENSIONS: &[&str] = &[
@@ -112,11 +118,13 @@ impl ElementKind {
     }
 }
 
-/// A failure reading a script. The program words it for the user, so
-/// nothing here is shown as it is (L1) except the reason a library gives for
-/// a malformed file.
+/// A failure reading a script, worded for the user (U5).
 #[derive(Debug)]
 pub enum Error {
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
     /// The file extension is not a script format that can be read.
     Unsupported(String),
     /// The file is malformed, for the reason given.
@@ -128,7 +136,41 @@ pub enum Error {
     NoScenes,
 }
 
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let unreadable = |reason: &str| t!("script-unreadable", error = reason);
+        f.write_str(&match self {
+            Error::Io { path, source } => t!(
+                "io-error",
+                path = path.display().to_string(),
+                error = source.to_string()
+            ),
+            Error::Unsupported(extension) => t!(
+                "script-unsupported",
+                extension = extension.as_str(),
+                supported = EXTENSIONS.join(", ")
+            ),
+            Error::Malformed(reason) => unreadable(reason),
+            Error::NoContent => unreadable(&t!("script-no-content")),
+            Error::TooLarge => unreadable(&t!("script-too-large")),
+            Error::NoScenes => t!("script-no-scenes"),
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Reads the scenes of the script at `path`, picking the format by the file
+/// extension.
+pub fn read(path: &Path) -> Result<Vec<ScriptScene>> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    read_bytes(path, &bytes)
+}
 
 /// Reads the scenes of a script file's contents, picking the format by the
 /// extension of its `path`.
