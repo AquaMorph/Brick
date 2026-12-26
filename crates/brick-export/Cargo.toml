@@ -1,0 +1,30 @@
+[package]
+name = "brick-export"
+description = "Writing the frames of a Brick project as an image sequence"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-camera = { path = "../brick-camera" }
+# Develops RAW files (EX10).
+brick-edsdk = { path = "../brick-edsdk" }
+brick-i18n = { path = "../brick-i18n" }
+brick-project = { path = "../brick-project" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
+
+[features]
+# Lets the program's tests see when an export is told to stop.
+test-support = []
+
+[dev-dependencies]
+brick-project = { path = "../brick-project", features = ["test-support"] }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

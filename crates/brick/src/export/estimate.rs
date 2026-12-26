@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use super::sequence::{self, Format, Options, Plan, Source};
+use brick_export::{self as sequence, Format, Options, Plan, Source};
 
 /// How many frames are written as JPEG or PNG to measure how large the
 /// others come out.

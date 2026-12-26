@@ -23,7 +23,7 @@ use brick_audio::{self as audio, Mix, Peaks, Sound};
 use brick_project::{Preview as Resolution, Project, ShotId, TakeId};
 
 use super::Action;
-use super::sequence::{Part, Plan, Scope};
+use brick_export::{Part, Plan, Scope};
 
 /// Longest side of a filmstrip thumbnail, in pixels. A frame in the viewer
 /// takes the side picked in Settings (F38).

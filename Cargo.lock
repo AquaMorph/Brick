@@ -520,6 +520,7 @@ dependencies = [
  "brick-camera",
  "brick-camera-backends",
  "brick-edsdk",
+ "brick-export",
  "brick-folder-icon",
  "brick-i18n",
  "brick-icon",
@@ -621,6 +622,20 @@ dependencies = [
 [[package]]
 name = "brick-edsdk"
 version = "2026.11.0"
+
+[[package]]
+name = "brick-export"
+version = "2026.11.0"
+dependencies = [
+ "brick-camera",
+ "brick-edsdk",
+ "brick-i18n",
+ "brick-project",
+ "image",
+ "serde",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "brick-folder-icon"
