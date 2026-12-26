@@ -88,6 +88,7 @@ For a [capture series](../animation-tab/#capture-a-series), enter a frame count 
 |---|---|
 | Play or stop | {{< kbd "Space" >}} |
 | Add a key to the selected axis | {{< kbd "K" >}} |
+| Set a key for every motor where it is now | {{< kbd "Shift+K" >}} |
 | Increase or decrease the position by one step | {{< kbd "Up" >}} {{< kbd "Down" >}} |
 | Previous or next frame | {{< kbd "Left" >}} {{< kbd "Right" >}} |
 | Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
