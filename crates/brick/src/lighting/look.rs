@@ -11,7 +11,10 @@ use eframe::egui::{
 use crate::controls::rail_slider;
 use crate::direct::dim;
 use crate::theme;
-use brick_project::{Abilities, Color, KELVINS, Look, MAX_INTENSITY, Rgb, hsv_to_rgb, rgb_to_hsv};
+use brick_project::{
+    Abilities, Color, KELVINS, Look, MAX_INTENSITY, Rgb, default_kelvin, gelled, hsv_to_rgb,
+    nearest_white, rgb_to_hsv, stopped,
+};
 
 /// Color gels offered for a light, by their usual names and Lee numbers,
 /// each as near as the light can show it: Clear, then around the wheel
@@ -517,26 +520,6 @@ fn below_full(intensity: f32) -> String {
     }
 }
 
-/// `intensity` opened, or closed when negative, by `stops`, each doubling
-/// it, to a tenth of a percent and within those offered. Nothing opens an
-/// intensity of 0.
-pub fn stopped(intensity: f32, stops: f32) -> f32 {
-    let to = intensity * 2f32.powf(stops);
-    ((to * 10.0).round() / 10.0).clamp(0.0, MAX_INTENSITY)
-}
-
-/// A white of `kelvin` shifted by `mireds`, as a gel shifts it, to the
-/// nearest 10 K and within `range`.
-pub fn gelled(kelvin: u32, mireds: i32, [warm, cool]: [u32; 2]) -> u32 {
-    let mired = 1e6 / kelvin.max(1) as f32 + mireds as f32;
-    let to = if mired <= 0.0 {
-        cool as f32
-    } else {
-        1e6 / mired
-    };
-    ((to / 10.0).round() as u32 * 10).clamp(warm, cool)
-}
-
 /// A look's color, as the light can show it: a white of a color
 /// temperature, or a color, with toggles between the two for a light that
 /// has both (LT7).
@@ -571,31 +554,6 @@ fn color_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
     } else {
         rgb_field(ui, color, presets);
     }
-}
-
-/// The middle of the light's whites, to the nearest 100 K.
-fn default_kelvin(abilities: Abilities) -> u32 {
-    match brick_project::default_look(abilities).color {
-        Some(Color::Kelvin(kelvin)) => kelvin,
-        _ => 5_600,
-    }
-}
-
-/// The light's white that looks most like `rgb`, by the balance of its red
-/// and blue.
-fn nearest_white(rgb: Rgb, abilities: Abilities) -> u32 {
-    let [warm, cool] = abilities
-        .kelvin
-        .unwrap_or([*KELVINS.start(), *KELVINS.end()]);
-    let [r, _, b] = Color::Rgb(rgb).rgb();
-    let balance = |kelvin: u32| {
-        let [kr, _, kb] = Color::Kelvin(kelvin).rgb();
-        (kb - kr) - (b - r)
-    };
-    (warm..=cool)
-        .step_by(50)
-        .min_by(|a, b| balance(*a).abs().total_cmp(&balance(*b).abs()))
-        .unwrap_or(warm)
 }
 
 /// A white: its color temperature typed or on a slider across the light's
@@ -952,38 +910,5 @@ mod tests {
         assert_eq!(thirds_label(-1, true), "−⅓");
         assert_eq!(thirds_label(2, true), "+⅔");
         assert_eq!(thirds_label(4, false), "1⅓");
-    }
-
-    #[test]
-    fn stops_double_and_halve() {
-        assert_eq!(stopped(40.0, 1.0), 80.0);
-        assert_eq!(stopped(40.0, -1.0), 20.0);
-        assert_eq!(stopped(80.0, 1.0), MAX_INTENSITY);
-        assert_eq!(stopped(0.0, 1.0), 0.0);
-        assert!((stopped(50.0, 1.0 / 3.0) - 63.0).abs() < 0.05);
-    }
-
-    #[test]
-    fn gels_warm_and_cool_by_mireds() {
-        // Full CTO takes daylight to a little under 3000 K.
-        let warmed = gelled(5_600, 159, [1_000, 12_000]);
-        assert!((2_900..=3_000).contains(&warmed), "{warmed}");
-        // Full CTB takes tungsten to about daylight.
-        let cooled = gelled(3_200, -131, [1_000, 12_000]);
-        assert!((5_400..=5_800).contains(&cooled), "{cooled}");
-        // Never past the light's range.
-        assert_eq!(gelled(3_000, 159, [2_700, 6_500]), 2_700);
-    }
-
-    #[test]
-    fn a_white_is_found_for_a_color() {
-        let abilities = Abilities {
-            dims: true,
-            color: true,
-            kelvin: Some([1_800, 10_000]),
-        };
-        let warm = nearest_white(Rgb([255, 160, 80]), abilities);
-        let cool = nearest_white(Rgb([200, 220, 255]), abilities);
-        assert!(warm < 3_500 && cool > 6_500, "{warm} {cool}");
     }
 }

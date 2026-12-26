@@ -52,8 +52,8 @@ pub use drawings::{
 };
 pub use lighting::{
     ADDRESSES, Abilities, Channel, Color, Entity, Fade, Fixture, KELVINS, Key, Light, Look,
-    MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_look, hsv_to_rgb,
-    kelvin_rgb, rgb_to_hsv,
+    MAX_CHANNELS, MAX_INTENSITY, Output, Preset, ShotLighting, UNIVERSES, default_kelvin,
+    default_look, gelled, hsv_to_rgb, kelvin_rgb, nearest_white, rgb_to_hsv, stopped,
 };
 pub use moco::{Axis, AxisKind, MOTORS, MocoKey, Motor, SETTLE_TIMES, STEPS, ShotMoco};
 pub use mouths::{Character, LAST_MOUTH_FRAME, Mouth, MouthMark, next_character_id};
