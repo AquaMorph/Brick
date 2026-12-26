@@ -20,7 +20,6 @@ use brick_project::{
     XSheet,
 };
 
-use super::edit::Edit;
 use super::transport::{COUNT_SIZE, frame_count_value};
 use super::{AnimationTab, Shown, View};
 
@@ -503,10 +502,7 @@ impl AnimationTab {
             return;
         };
         if after != before {
-            self.history.push(Edit::XSheet {
-                before: Box::new(before),
-                after: Box::new(after),
-            });
+            self.editor.changed_xsheet(before, after);
         }
     }
 

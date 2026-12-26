@@ -86,6 +86,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-reference`: reading reference videos into a picture for each frame, and keeping them in the cache.
 - `brick-media`: the sounds and reference video of the shot open: importing, reading, mixing, and playing them. Also the sound effects of a capture.
 - `brick-track`: following a point of the picture from one frame to the next, and drawings through a take and live view.
+- `brick-edit`: removing, holding, moving, and replacing a take's frames, where the next capture goes, and undoing all of it.
 - `brick-export`: writing frames out as an image sequence, and developing RAW files for it.
 - `brick-icon`: the icon, and Buddy animated pose to pose, drawn without a renderer. The build script and `xtask` draw the icon with it too.
 - `brick-background`: worker pools, and captures having the cores first (R15).

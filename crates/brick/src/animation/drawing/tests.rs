@@ -294,7 +294,7 @@ fn dragging_the_target_places_the_point_by_hand() {
     assert!(at.placed);
     assert_eq!(at.point, anchor.keys[0].point);
     // One change to undo, and to redo (AT36, AT38).
-    assert_eq!(viewer.tab.history.undo.len(), 1);
+    assert_eq!(viewer.tab.editor.undo_steps(), 1);
     let mut errors = Vec::new();
     viewer
         .tab

@@ -637,7 +637,7 @@ mod tests {
         let mut tab = AnimationTab::default();
         // Live view stands where the next capture goes (AT13).
         assert_eq!(tab.shown(None, 10), Shown::Live(10));
-        tab.capture_at = Some(4);
+        tab.editor.set_capture_at(Some(4));
         assert_eq!(tab.shown(None, 10), Shown::Live(4));
         tab.view = View::Frame(2);
         assert_eq!(tab.shown(None, 10), Shown::Frame(2));

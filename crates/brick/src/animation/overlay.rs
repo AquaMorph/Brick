@@ -228,9 +228,9 @@ impl AnimationTab {
         if cameras.is_capturing() {
             parts.push(t!("anim-tag-capturing"));
         }
-        if let Some(frame) = self.replacing_frame() {
+        if let Some(frame) = self.editor.replacing_frame() {
             parts.push(t!("anim-tag-replaces", frame = frame));
-        } else if self.capture_at.is_some() {
+        } else if self.editor.capture_at().is_some() {
             parts.push(t!("anim-tag-inserts-at", frame = point + 1));
         }
         if !parts.is_empty() {
@@ -255,14 +255,14 @@ mod tests {
         // At the end of the take, the last two captured.
         assert_eq!(tab.onion_skins(&frames), [4, 5]);
         // Moved, the two before it, never the ones after (AT13).
-        tab.capture_at = Some(3);
+        tab.editor.set_capture_at(Some(3));
         assert_eq!(tab.onion_skins(&frames), [2, 3]);
         // Only as many as there are.
-        tab.capture_at = Some(1);
+        tab.editor.set_capture_at(Some(1));
         assert_eq!(tab.onion_skins(&frames), [1]);
-        tab.capture_at = Some(0);
+        tab.editor.set_capture_at(Some(0));
         assert!(tab.onion_skins(&frames).is_empty());
-        tab.capture_at = None;
+        tab.editor.set_capture_at(None);
         tab.onion_frames = MAX_ONION_FRAMES;
         assert_eq!(tab.onion_skins(&frames), frames);
         assert!(tab.onion_skins(&[]).is_empty());

@@ -253,7 +253,7 @@ impl AnimationTab {
             )
         } else if cameras.is_capturing() {
             t!("capturing")
-        } else if let Some(frame) = self.replacing_frame() {
+        } else if let Some(frame) = self.editor.replacing_frame() {
             t!("anim-capture-replace", frame = frame)
         } else {
             t!("anim-capture")

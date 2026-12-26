@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 
-use crate::animation::{self, AnimationTab, Replaces, Sidebar};
+use crate::animation::{self, AnimationTab, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::audio_tab::AudioTab;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
@@ -36,6 +36,7 @@ use crate::theme;
 use crate::ui_scale;
 use crate::window;
 use brick_awake::KeepAwake;
+use brick_edit::Replaces;
 use brick_log as logging;
 use brick_media::sound_effects::{Effect, SoundEffects};
 use brick_project::backup::Backup;

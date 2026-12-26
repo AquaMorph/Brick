@@ -126,7 +126,7 @@ fn cells_save_as_typed_and_keys_move_between_them() {
 
     // Each cell written is one change to undo, and the one put back
     // by Escape is none (AT44).
-    assert_eq!(tab.history.undo.len(), 2);
+    assert_eq!(tab.editor.undo_steps(), 2);
     let mut errors = Vec::new();
     tab.undo(&mut project, take, &mut errors);
     assert_eq!(cell(&project, 1, AUDIO), "");
@@ -213,7 +213,7 @@ fn titles_save_as_typed_and_escape_puts_them_back() {
     assert_eq!(title(&project, AUDIO), "Sound");
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     // Each title is a change of its own (AT44).
-    assert_eq!(tab.history.undo.len(), 2);
+    assert_eq!(tab.editor.undo_steps(), 2);
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn copied_cells_paste_back_with_their_lines() {
     tab.xsheet_clips.push(Clip::Cut);
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     assert_eq!(sheet(&project, shot).cell(20, AUDIO), "");
-    assert_eq!(tab.history.undo.len(), 3);
+    assert_eq!(tab.editor.undo_steps(), 3);
     let mut errors = Vec::new();
     tab.undo(&mut project, take, &mut errors);
     assert_eq!(sheet(&project, shot).cell(21, AUDIO), "M");
@@ -314,7 +314,7 @@ fn letting_go_of_a_drag_moves_the_selection() {
         tab.xsheet_view.selection,
         Some(Selection::cells((4, 1), (4, 1)))
     );
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
 
     // A duration line drawn down from it.
     tab.xsheet_view.drag = Some(Drag::Lasts {
@@ -324,7 +324,7 @@ fn letting_go_of_a_drag_moves_the_selection() {
     });
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     assert_eq!(sheet(&project, shot).lasts(4, AUDIO), 6);
-    assert_eq!(tab.history.undo.len(), 2);
+    assert_eq!(tab.editor.undo_steps(), 2);
 }
 
 #[test]
@@ -354,7 +354,7 @@ fn clicking_another_cell_starts_a_change_of_its_own() {
         },
         &mut errors,
     );
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
     assert_eq!(
         tab.xsheet_view
             .editing
@@ -389,7 +389,7 @@ fn a_new_column_is_named_as_one_change() {
     );
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     assert_eq!(sheet(&project, shot).title(own), "Eyes");
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
     tab.undo(&mut project, take, &mut errors);
     assert_eq!(sheet(&project, shot).columns(), [ACTION, AUDIO, CAMERA]);
     assert!(errors.is_empty(), "{errors:?}");
@@ -537,7 +537,7 @@ fn the_cross_on_a_title_removes_its_column() {
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     assert_eq!(tab.xsheet_view.removing, None);
     assert_eq!(sheet(&project, shot).columns(), [ACTION, AUDIO, CAMERA]);
-    assert!(tab.history.undo.is_empty());
+    assert_eq!(tab.editor.undo_steps(), 0);
 
     // Remove Column, the red button at the dialog's bottom right,
     // removes it.
@@ -558,7 +558,7 @@ fn the_cross_on_a_title_removes_its_column() {
     assert_eq!(removed.cell(0, AUDIO), "");
     // Not editing its title, and undone as one change.
     assert!(!tab.editing_xsheet());
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
     let mut errors = Vec::new();
     tab.undo(&mut project, take, &mut errors);
     assert_eq!(sheet(&project, shot).cell(0, AUDIO), "OO");
@@ -592,7 +592,7 @@ fn dragging_the_edge_between_titles_resizes_both_columns() {
     assert_eq!(resized.width(ACTION), Some((width - 40.0).round() as u32));
     assert_eq!(resized.width(AUDIO), Some(AUDIO_WIDTH as u32 + 40));
     assert_eq!(resized.width(CAMERA), Some(CAMERA_WIDTH as u32));
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
     // Drawn at those widths.
     frame(&ctx, &mut tab, &mut project, take, Vec::new());
     let audio = tab.xsheet_view.column_x[1];
@@ -745,7 +745,7 @@ fn another_tab_clears_and_lets_go_of_the_selection_with_its_keys() {
     assert_eq!(sheet(&project, shot).cell(2, CAMERA), "");
     assert_eq!(sheet(&project, shot).cell(5, ACTION), "hop");
     // Undone with the Animation tab's frame edits (AT44).
-    assert_eq!(tab.history.undo.len(), 1);
+    assert_eq!(tab.editor.undo_steps(), 1);
 
     // Its Escape lets go of the selection.
     tab.xsheet_view.selection = Some(Selection::rows_from(5, 5));
