@@ -29,10 +29,10 @@ use crate::project_settings::{
 use crate::settings::{
     MAX_LOW_DISK_MINUTES, MAX_PLAYBACK_VOLUME, Preferences, default_project_location,
 };
-use crate::sound_effects::{Effect, MAX_VOLUME};
 use crate::theme;
 use brick_audio as audio;
 use brick_camera::ACTIVITY_LED_MODES;
+use brick_media::sound_effects::{Effect, MAX_VOLUME};
 use brick_project::{Column, FrameRate, Titles};
 use brick_script::Estimate;
 

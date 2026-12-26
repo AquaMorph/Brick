@@ -7,12 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
 
-use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use brick_audio::{self as audio, Mix, Player, Sound, Source};
+use brick_project::Waker;
 
 /// The loudest the sound effects can be set to, in percent: as they were
 /// recorded.
@@ -39,7 +38,7 @@ impl Effect {
     }
 
     /// Brick's own sound, a WAV file kept in Git LFS (B19).
-    pub(crate) fn builtin(self) -> &'static [u8] {
+    pub fn builtin(self) -> &'static [u8] {
         match self {
             Effect::CaptureStart => include_bytes!("../sounds/capture-start.wav"),
             Effect::CaptureDone => include_bytes!("../sounds/capture-done.wav"),
@@ -147,7 +146,7 @@ struct Read {
 /// of it starting.
 pub struct SoundEffects {
     /// Woken when a sound has been read.
-    ctx: egui::Context,
+    wake: Waker,
     settings: SoundSettings,
     /// One for each effect, in the order of [`Effect::ALL`].
     players: [Player; 2],
@@ -171,11 +170,13 @@ pub struct SoundEffects {
 }
 
 impl SoundEffects {
-    pub fn new(ctx: &egui::Context) -> Self {
+    /// Calls `wake` when a sound has been read, for [`SoundEffects::poll`]
+    /// to take it. A `silent` one reads sounds but plays none.
+    pub fn new(wake: Waker, silent: bool) -> Self {
         let (read_sender, read) = mpsc::channel();
         let unavailable: audio::Unavailable = |error| t!("sound-unplayable", error = error);
         Self {
-            ctx: ctx.clone(),
+            wake,
             settings: SoundSettings::default(),
             players: [Player::new(unavailable), Player::new(unavailable)],
             ready: [None, None],
@@ -187,7 +188,7 @@ impl SoundEffects {
             read_sender,
             errors: Vec::new(),
             configured: false,
-            silent: cfg!(test),
+            silent,
         }
     }
 
@@ -279,12 +280,16 @@ impl SoundEffects {
         for player in &mut self.players {
             if player.finished() {
                 player.stop();
-            } else {
-                self.ctx.request_repaint_after(Duration::from_millis(50));
             }
             self.errors.extend(player.errors());
         }
         std::mem::take(&mut self.errors)
+    }
+
+    /// Whether a sound is still heard, so its output is to be closed by a
+    /// later [`SoundEffects::poll`].
+    pub fn playing(&self) -> bool {
+        self.players.iter().any(|player| !player.finished())
     }
 
     /// The file `effect` plays for `file`: Brick's own sound in place of one
@@ -329,7 +334,7 @@ impl SoundEffects {
         self.reading.push(key.clone());
         let (effect, file) = key;
         let sender = self.read_sender.clone();
-        let ctx = self.ctx.clone();
+        let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
             let sound = match &file {
                 Some(file) => audio::decode(file),
@@ -340,16 +345,20 @@ impl SoundEffects {
                 file,
                 sound,
             });
-            ctx.request_repaint();
+            wake();
         });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::*;
+
+    fn silent() -> SoundEffects {
+        SoundEffects::new(Arc::new(|| {}), true)
+    }
 
     /// Polls `effects` until nothing is being read, and returns the errors.
     fn settle(effects: &mut SoundEffects) -> Vec<String> {
@@ -388,7 +397,7 @@ mod tests {
 
     #[test]
     fn heard_sounds_are_read_ahead_and_played() {
-        let mut effects = SoundEffects::new(&egui::Context::default());
+        let mut effects = silent();
         let mut settings = SoundSettings::default();
         settings.capture_done.enabled = false;
         effects.configure(&settings);
@@ -413,7 +422,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let broken = dir.path().join("broken.wav");
         std::fs::write(&broken, b"not a sound").unwrap();
-        let mut effects = SoundEffects::new(&egui::Context::default());
+        let mut effects = silent();
         let mut settings = SoundSettings::default();
         settings.capture_start.file = Some(broken.clone());
         effects.configure(&settings);
@@ -468,7 +477,7 @@ mod tests {
 
     #[test]
     fn the_default_sounds_are_read_ahead_too() {
-        let mut effects = SoundEffects::new(&egui::Context::default());
+        let mut effects = silent();
         effects.configure(&SoundSettings::default());
         assert_eq!(effects.reading.len(), 2);
         assert!(settle(&mut effects).is_empty());

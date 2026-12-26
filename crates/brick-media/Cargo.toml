@@ -1,6 +1,6 @@
 [package]
 name = "brick-media"
-description = "The sounds and reference video of the shot open in Brick"
+description = "The sounds and reference video of the shot open in Brick, and its sound effects"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -14,9 +14,12 @@ brick-background = { path = "../brick-background" }
 brick-i18n = { path = "../brick-i18n" }
 brick-project = { path = "../brick-project" }
 brick-reference = { path = "../brick-reference" }
+# The sound effects picked in Settings (F35).
+serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+toml = "1.2.3"
 
 [lints]
 workspace = true

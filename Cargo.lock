@@ -707,7 +707,9 @@ dependencies = [
  "brick-i18n",
  "brick-project",
  "brick-reference",
+ "serde",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

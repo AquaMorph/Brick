@@ -18,10 +18,10 @@ use crate::lighting::{self, LightingSettings};
 use crate::moco;
 use crate::notes_panel::{DEFAULT_SPLIT, valid_split};
 use crate::scopes::{SCOPE_HEIGHTS, Scope};
-use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
 use brick_log::folders;
+use brick_media::sound_effects::SoundSettings;
 use brick_project::{self as project, FrameRate, Titles, disk};
 use brick_script::Estimate;
 

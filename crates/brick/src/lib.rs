@@ -46,7 +46,6 @@ mod script_view;
 mod self_test;
 mod settings;
 mod shortcuts;
-mod sound_effects;
 mod take_preview;
 mod theme;
 mod title_card;
