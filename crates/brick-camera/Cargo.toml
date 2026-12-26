@@ -17,6 +17,10 @@ brick-image = { path = "../brick-image" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1.0.229", features = ["derive"] }
 
+[features]
+# Looks for cameras many times a second, for the program's tests.
+test-support = []
+
 [dev-dependencies]
 toml = "1.2.3"
 

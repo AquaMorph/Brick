@@ -6,15 +6,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui;
-
-use super::{
+use crate::worker::{Command, Event, Waker, Worker};
+use crate::{
     Backend, CameraInfo, CameraSettings, Capture, Control, FocusDrive, Frame, Orientation, Setting,
 };
-use brick_camera::worker::{Command, Event, Waker, Worker};
 
-/// How often the connected cameras are listed.
-const DETECT_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 2000 });
+/// How often the connected cameras are listed: many times a second in tests,
+/// this crate's and the program's, which wait for them.
+const DETECT_INTERVAL: Duration =
+    Duration::from_millis(if cfg!(any(test, feature = "test-support")) {
+        20
+    } else {
+        2000
+    });
 /// How long to wait before opening a camera again after it failed to open.
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
 /// Bound a requested switch without putting a deadline on long exposures
@@ -84,7 +88,7 @@ pub struct Cameras {
     capturing: bool,
     live_view: bool,
     /// How a webcam's power-line filter is set (C21).
-    anti_flicker: brick_camera::AntiFlicker,
+    anti_flicker: crate::AntiFlicker,
     /// Whether live view shows on the camera's own screen too (C15).
     camera_screen: bool,
     /// How a webcam's activity light is set (C20).
@@ -99,29 +103,16 @@ pub struct Cameras {
     stabilizer_reported: bool,
     live_sequence: u64,
     live_frame: Option<Arc<Frame>>,
-    live_texture: Option<egui::TextureHandle>,
     /// Whether live view is shown black while a capture runs (C18).
     black_while_capturing: bool,
-    /// The black shown in live view's place while a capture runs, the size
-    /// of live view (C18).
-    black_texture: Option<egui::TextureHandle>,
 }
 
 impl Cameras {
-    /// Starts looking for cameras. `preferred` is the last used camera, which
-    /// is opened as soon as it is found (C5).
-    pub fn new(ctx: &egui::Context, preferred: Option<String>) -> Self {
-        Self::with_backends(ctx, preferred, super::backends())
-    }
-
-    /// [`Cameras::new`] with only the cameras `backends` find.
-    pub fn with_backends(
-        ctx: &egui::Context,
-        preferred: Option<String>,
-        backends: Vec<Box<dyn Backend>>,
-    ) -> Self {
-        let repaint = ctx.clone();
-        let wake: Waker = Arc::new(move || repaint.request_repaint());
+    /// Starts looking for the cameras `backends` find. `preferred` is the
+    /// last used camera, which is opened as soon as it is found (C5). `wake`
+    /// is called, on another thread, when something happened that
+    /// [`Cameras::poll`] handles or a live view frame arrived.
+    pub fn new(wake: Waker, preferred: Option<String>, backends: Vec<Box<dyn Backend>>) -> Self {
         let backends: Backends = Arc::new(Mutex::new(backends));
         let (sender, detected) = mpsc::channel();
         let detect_backends = Arc::clone(&backends);
@@ -161,15 +152,13 @@ impl Cameras {
             live_view: false,
             anti_flicker: Default::default(),
             camera_screen: false,
-            activity_led: brick_camera::OFF,
+            activity_led: crate::OFF,
             turn_off_stabilizer: true,
             orientation: Orientation::default(),
             stabilizer_reported: false,
             live_sequence: 0,
             live_frame: None,
-            live_texture: None,
             black_while_capturing: true,
-            black_texture: None,
         }
     }
 
@@ -326,7 +315,7 @@ impl Cameras {
 
     /// Sets a webcam's power-line filter, now and each time one connects
     /// (C21).
-    pub fn set_anti_flicker(&mut self, mode: brick_camera::AntiFlicker) {
+    pub fn set_anti_flicker(&mut self, mode: crate::AntiFlicker) {
         if self.anti_flicker != mode {
             self.anti_flicker = mode;
             self.send(Command::AntiFlicker(mode));
@@ -411,46 +400,22 @@ impl Cameras {
         events
     }
 
-    /// The newest live view frame as a texture, or black the same size
-    /// while a capture runs and live view is blacked out (C18). Live view
-    /// keeps arriving meanwhile, so the newest frame shows once it is done.
-    pub fn live_texture(&mut self, ctx: &egui::Context) -> Option<&egui::TextureHandle> {
-        let worker = self.connected_worker()?;
-        if let Some((sequence, frame)) = worker.live_frame(self.live_sequence) {
-            self.live_sequence = sequence;
-            self.live_frame = Some(Arc::clone(&frame));
-            let size = [frame.width as usize, frame.height as usize];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &frame.rgba);
-            match &mut self.live_texture {
-                Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
-                None => {
-                    self.live_texture =
-                        Some(ctx.load_texture("live_view", image, egui::TextureOptions::LINEAR));
-                }
-            }
-        }
-        if !self.is_blacked_out() {
-            return self.live_texture.as_ref();
-        }
-        let size = self.live_texture.as_ref()?.resolution();
-        if self
-            .black_texture
-            .as_ref()
-            .is_none_or(|t| t.resolution() != size)
-        {
-            let image = egui::ColorImage::filled(size, egui::Color32::BLACK);
-            self.black_texture =
-                Some(ctx.load_texture("live_view_black", image, egui::TextureOptions::LINEAR));
-        }
-        self.black_texture.as_ref()
+    /// Takes in the newest live view frame. Returns it if one arrived since
+    /// the last call. Live view keeps arriving while a capture runs, also
+    /// when it is shown black (C18).
+    pub fn new_live_frame(&mut self) -> Option<&Arc<Frame>> {
+        let (sequence, frame) = self.connected_worker()?.live_frame(self.live_sequence)?;
+        self.live_sequence = sequence;
+        Some(self.live_frame.insert(frame))
     }
 
-    /// The newest live view frame shown by [`Cameras::live_texture`].
+    /// The last live view frame [`Cameras::new_live_frame`] took in from the
+    /// open camera.
     pub fn live_frame(&self) -> Option<&Arc<Frame>> {
         self.live_frame.as_ref()
     }
 
-    /// Counts the live view frames taken in by [`Cameras::live_texture`],
+    /// Counts the live view frames taken in by [`Cameras::new_live_frame`],
     /// so a frame shown after a moment can be told from one before it.
     pub fn live_sequence(&self) -> u64 {
         self.live_sequence
@@ -483,7 +448,7 @@ impl Cameras {
         // Retire this worker along with its pending requests. A late reply
         // must never be attributed to the next camera or project.
         self.handle(
-            Event::Lost(super::Error::Failed(t!("camera-reply-timeout"))),
+            Event::Lost(crate::Error::Failed(t!("camera-reply-timeout"))),
             events,
         );
     }
@@ -671,8 +636,6 @@ impl Cameras {
         self.capturing = false;
         self.live_sequence = 0;
         self.live_frame = None;
-        self.live_texture = None;
-        self.black_texture = None;
     }
 }
 
@@ -699,7 +662,7 @@ mod tests {
     use std::sync::mpsc::Sender;
 
     use super::*;
-    use crate::camera::{Camera, Error, Original, Result};
+    use crate::{Camera, Error, Original, Result};
 
     const ID: &str = "fake";
     const WAIT: Duration = Duration::from_secs(5);
@@ -870,7 +833,7 @@ mod tests {
     fn cameras() -> (Cameras, Sender<Fake>) {
         let (port, plugged) = mpsc::channel();
         let backends: Vec<Box<dyn Backend>> = vec![Box::new(Port(plugged))];
-        let cameras = Cameras::with_backends(&egui::Context::default(), Some(ID.into()), backends);
+        let cameras = Cameras::new(Arc::new(|| {}), Some(ID.into()), backends);
         (cameras, port)
     }
 
@@ -999,7 +962,7 @@ mod tests {
     /// and put back when the webcam is closed.
     #[test]
     fn the_power_line_filter_is_set_while_a_webcam_is_open() {
-        use brick_camera::AntiFlicker;
+        use crate::AntiFlicker;
         let wait_for = |plug: &Plug, filter| {
             let deadline = Instant::now() + WAIT;
             while *plug.filter.lock().unwrap() != filter {
@@ -1118,36 +1081,28 @@ mod tests {
         poll_until(&mut cameras, |c, _| c.is_connected());
     }
 
-    /// C18: while a capture runs live view is black, the size live view
-    /// is, unless Settings shows it as it is (F37).
+    /// C18: live view is shown black while a capture runs, unless Settings
+    /// shows it as it is (F37).
     #[test]
-    fn live_view_is_black_while_capturing() {
-        let ctx = egui::Context::default();
+    fn live_view_is_blacked_out_while_capturing() {
         let (mut cameras, port) = cameras();
         let plug = plug_in(&port);
         poll_until(&mut cameras, |c, _| c.is_connected());
         cameras.set_live_view(true);
+        assert!(cameras.new_live_frame().is_none());
         plug.let_through();
         let deadline = Instant::now() + WAIT;
-        let live = loop {
-            cameras.poll();
-            if let Some(texture) = cameras.live_texture(&ctx) {
-                break texture.clone();
-            }
+        while cameras.new_live_frame().is_none() {
             assert!(Instant::now() < deadline, "timed out");
             thread::sleep(Duration::from_millis(1));
-        };
+        }
+        assert!(cameras.live_frame().is_some());
         assert!(!cameras.is_blacked_out());
 
         assert!(cameras.capture(false));
         assert!(cameras.is_blacked_out());
-        let black = cameras.live_texture(&ctx).unwrap().clone();
-        assert_ne!(black.id(), live.id());
-        assert_eq!(black.resolution(), live.resolution());
-
         cameras.set_black_while_capturing(false);
         assert!(!cameras.is_blacked_out());
-        assert_eq!(cameras.live_texture(&ctx).unwrap().id(), live.id());
         drop(plug);
     }
 
@@ -1223,9 +1178,8 @@ mod tests {
                 there: Arc::clone(&there),
                 port: Port(plugged),
             };
-            let ctx = egui::Context::default();
             let preferred_id = preferred.map(str::to_owned);
-            let mut cameras = Cameras::with_backends(&ctx, preferred_id, vec![Box::new(shelf)]);
+            let mut cameras = Cameras::new(Arc::new(|| {}), preferred_id, vec![Box::new(shelf)]);
             // It has been looked for, and is not there.
             thread::sleep(3 * DETECT_INTERVAL);
             cameras.poll();
@@ -1290,8 +1244,7 @@ mod tests {
     #[test]
     fn a_backend_that_panicked_is_asked_again() {
         let backends: Vec<Box<dyn Backend>> = vec![Box::new(PanicsOnce(false))];
-        let ctx = egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, Some(ID.into()), backends);
+        let mut cameras = Cameras::new(Arc::new(|| {}), Some(ID.into()), backends);
         poll_until(
             &mut cameras,
             |c, _| matches!(c.connection(), Connection::Lost(_, e) if e.contains("asked again")),
