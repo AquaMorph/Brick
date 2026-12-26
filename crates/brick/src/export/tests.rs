@@ -86,6 +86,14 @@ fn new_project() -> (tempfile::TempDir, Project) {
     (dir, project)
 }
 
+/// Every frame in one sequence.
+fn one_sequence() -> Options {
+    Options {
+        layout: Files::Sequence,
+        ..Options::default()
+    }
+}
+
 /// A project with one shot.
 fn new_shot() -> (tempfile::TempDir, Project, ShotId) {
     let (dir, mut project) = new_project();
@@ -194,18 +202,12 @@ fn canceling_a_running_export_releases_the_tab_and_cleans_up() {
     let (started, first) = mpsc::channel();
     let (resume, wait) = mpsc::channel();
     let wait = Mutex::new(Some(wait));
-    let job = Job::start(
-        &project,
-        plan,
-        dest.clone(),
-        Options::default(),
-        move || {
-            if let Some(wait) = wait.lock().unwrap().take() {
-                started.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(10)).unwrap();
-            }
-        },
-    )
+    let job = Job::start(&project, plan, dest.clone(), one_sequence(), move || {
+        if let Some(wait) = wait.lock().unwrap().take() {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+    })
     .unwrap();
     let mut tab = ExportTab {
         job: Some(job),
@@ -243,22 +245,16 @@ fn quitting_waits_for_a_running_export_to_clean_up() {
     let canceled: Arc<OnceLock<Arc<AtomicBool>>> = Arc::default();
     let told = Arc::clone(&canceled);
     // Held after its first frame until it is told to stop.
-    let job = Job::start(
-        &project,
-        plan,
-        dest.clone(),
-        Options::default(),
-        move || {
-            if let Some(started) = started.lock().unwrap().take() {
-                started.send(()).unwrap();
-                let from = Instant::now();
-                while !told.get().is_some_and(|c| c.load(Ordering::Relaxed)) {
-                    assert!(from.elapsed() < Duration::from_secs(10), "never stopped");
-                    thread::sleep(Duration::from_millis(1));
-                }
+    let job = Job::start(&project, plan, dest.clone(), one_sequence(), move || {
+        if let Some(started) = started.lock().unwrap().take() {
+            started.send(()).unwrap();
+            let from = Instant::now();
+            while !told.get().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                assert!(from.elapsed() < Duration::from_secs(10), "never stopped");
+                thread::sleep(Duration::from_millis(1));
             }
-        },
-    )
+        }
+    })
     .unwrap();
     canceled.set(job.stop_flag()).unwrap();
     first.recv_timeout(Duration::from_secs(10)).unwrap();

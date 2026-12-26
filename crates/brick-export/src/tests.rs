@@ -69,6 +69,7 @@ fn two_tone_jpeg() -> Vec<u8> {
 /// Every frame in `format`, at its own size.
 fn options(format: Format) -> Options {
     Options {
+        layout: Layout::Sequence,
         format,
         height: None,
     }
@@ -107,9 +108,11 @@ fn run(frames: &[Source], dest: &Path, options: Options, cancel: bool) -> Result
         cancel: &cancel,
         notify: &|| {},
     };
-    let mut info = info();
-    info.frame_count = frames.len();
-    write(frames, dest, options, info, &progress)
+    let plan = Plan {
+        frames: frames.to_vec(),
+        ..Plan::default()
+    };
+    write(&plan, dest, options, &info(), &progress)
 }
 
 /// Every file under `root` with its contents, the lock file aside.
@@ -347,7 +350,7 @@ fn original_export_keeps_each_extension() {
     let plan = Plan::new(&project, Scope::Take(take));
     let dest = dir.path().join("out");
     assert_eq!(
-        run(&plan.frames, &dest, Options::default(), false),
+        run(&plan.frames, &dest, options(Format::Original), false),
         Ok(Outcome::Finished)
     );
     assert_eq!(
@@ -394,6 +397,7 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
 
     let png = dir.path().join("png");
     let options = Options {
+        layout: Layout::Sequence,
         format: Format::Png,
         height: Some(24),
     };
@@ -417,6 +421,7 @@ fn reencoded_frames_are_scaled_down_but_never_up() {
 
     let jpeg = dir.path().join("jpeg");
     let options = Options {
+        layout: Layout::Sequence,
         format: Format::Jpeg,
         height: Some(1080),
     };
@@ -553,7 +558,7 @@ fn cancel_keeps_files_added_while_the_export_runs() {
         },
     };
     assert_eq!(
-        write(&plan.frames, &dest, Options::default(), info(), &progress),
+        write(&plan, &dest, options(Format::Original), &info(), &progress),
         Ok(Outcome::Canceled)
     );
     assert_eq!(names(&dest), ["frame_00002.jpg", SEQUENCE_FILE]);
@@ -633,7 +638,7 @@ fn job_runs_in_the_background() {
         &project,
         Arc::clone(&plan),
         dest.clone(),
-        Options::default(),
+        options(Format::Original),
         || {},
     )
     .unwrap();
@@ -656,7 +661,7 @@ fn job_runs_in_the_background() {
     assert_eq!(info["frame_count"].as_integer(), Some(4));
 
     // The finished export is not empty, so a second one is refused there.
-    assert!(Job::start(&project, plan, dest, Options::default(), || {}).is_err());
+    assert!(Job::start(&project, plan, dest, options(Format::Original), || {}).is_err());
 }
 
 /// EX9: a frame that fails once its file is begun, as on a full disk, goes
@@ -695,7 +700,7 @@ fn a_canceled_export_removes_the_folders_it_made() {
     fs::create_dir(&mine).unwrap();
     let dest = mine.join("film/v1/out");
     assert_eq!(
-        run(&plan.frames, &dest, Options::default(), true),
+        run(&plan.frames, &dest, options(Format::Original), true),
         Ok(Outcome::Canceled)
     );
     // Only what was there before it is left (EX9).
@@ -725,14 +730,257 @@ fn only_the_folders_made_are_known_when_making_one_fails() {
     let there = dir.path().join("there");
     fs::create_dir(&there).unwrap();
     let dest = there.join("a").join("b");
-    let (created, made) = make_folders(&dest);
-    made.unwrap();
-    assert_eq!(created, [there.join("a").as_path(), dest.as_path()]);
-    let (created, made) = make_folders(&dest);
-    assert!(created.is_empty() && made.is_ok());
+    let mut created = Vec::new();
+    make_folders(&dest, &mut created).unwrap();
+    assert_eq!(created, [there.join("a"), dest.clone()]);
+    created.clear();
+    assert!(make_folders(&dest, &mut created).is_ok() && created.is_empty());
     // A name too long for any file system, inside one that can be made.
     let dest = there.join("c").join("x".repeat(300));
-    let (created, made) = make_folders(&dest);
-    assert!(made.is_err());
-    assert_eq!(created, [there.join("c").as_path()]);
+    assert!(make_folders(&dest, &mut created).is_err());
+    assert_eq!(created, [there.join("c")]);
+}
+
+/// Writes `plan` by shot, at the project's frame rate.
+fn run_shots(project: &Project, plan: &Plan, dest: &Path) -> Result<Outcome, String> {
+    let written = AtomicUsize::new(0);
+    let cancel = AtomicBool::new(false);
+    let progress = Progress {
+        written: &written,
+        cancel: &cancel,
+        notify: &|| {},
+    };
+    let info = SequenceInfo {
+        frame_rate: project.frame_rate().fps(),
+        ..info()
+    };
+    write(plan, dest, Options::default(), &info, &progress)
+}
+
+/// Adds a sound of `tenths` tenths of a second to `shot` on `frame`.
+fn add_sound(project: &mut Project, shot: ShotId, name: &str, tenths: usize, frame: i32) {
+    let staged = project.root().join("staged.wav");
+    let samples = vec![1000; brick_audio::RATE as usize * 2 * tenths / 10];
+    fs::write(&staged, brick_audio::wav(brick_audio::RATE, 2, &samples)).unwrap();
+    project.add_audio_clip(shot, &staged, name, frame).unwrap();
+}
+
+fn read_timeline(dest: &Path) -> serde_json::Value {
+    let name = names(dest).into_iter().find(|n| n.ends_with(".otio"));
+    serde_json::from_slice(&fs::read(dest.join(name.unwrap())).unwrap()).unwrap()
+}
+
+/// A `TimeRange`'s start, duration and rate.
+fn span(range: &serde_json::Value) -> (f64, f64, f64) {
+    let number = |v: &serde_json::Value| v.as_f64().unwrap();
+    (
+        number(&range["start_time"]["value"]),
+        number(&range["duration"]["value"]),
+        number(&range["duration"]["rate"]),
+    )
+}
+
+/// EX15, EX16, EX17: each shot has a folder with its frames and sounds,
+/// named unlike any other shot's, and the timeline places them all.
+#[test]
+fn shots_are_written_to_folders_with_a_timeline_of_them() {
+    let (dir, mut project) = new_project();
+    project
+        .set_frame_rate(FrameRate::try_from(12).unwrap())
+        .unwrap();
+    let scene = project.add_scene("One").unwrap();
+    let wide = project.add_shot(scene, "Wide").unwrap();
+    let skipped = project.add_shot(scene, "Skipped").unwrap();
+    let close = project.add_shot(scene, "Close").unwrap();
+    add_sound(&mut project, wide, "line.wav", 10, 2);
+    // Begun a frame before the shot, at the same time as the other.
+    add_sound(&mut project, wide, "wind.wav", 10, 0);
+    // Over once the shot begins, and begun once it is over.
+    add_sound(&mut project, wide, "early.wav", 1, -10);
+    add_sound(&mut project, wide, "late.wav", 10, 5);
+    add_sound(&mut project, wide, "muted.wav", 10, 1);
+    let mut muted = project.shot(wide).unwrap().audio().clips[4].clone();
+    muted.heard = false;
+    project.set_audio_clip(wide, muted).unwrap();
+    // The same name as another shot's.
+    add_sound(&mut project, close, "line.wav", 1, 1);
+    let before = snapshot(project.root());
+    // Four frames and two, holds included.
+    for (shot, count) in [(wide, 3), (close, 1)] {
+        let take = take_with_frames(&mut project, shot, count, false);
+        project.set_chosen_take(shot, Some(take.take)).unwrap();
+    }
+
+    let plan = Plan::new(&project, Scope::Film);
+    assert_eq!(plan.skipped, [skipped]);
+    let dest = dir.path().join("out");
+    assert_eq!(run_shots(&project, &plan, &dest), Ok(Outcome::Finished));
+
+    assert_eq!(names(&dest), ["0001_ONE", "Film.otio"]);
+    assert_eq!(names(&dest.join("0001_ONE")), ["0001_WIDE", "0003_CLOSE"]);
+    let folder = dest.join("0001_ONE").join("0001_WIDE");
+    assert_eq!(
+        names(&folder),
+        [
+            "0001_0001_00001.jpg",
+            "0001_0001_00002.jpg",
+            "0001_0001_00003.jpg",
+            "0001_0001_00004.jpg",
+            AUDIO_DIR,
+            SEQUENCE_FILE,
+        ]
+    );
+    let audio = folder.join(AUDIO_DIR);
+    assert_eq!(names(&audio), ["0001_0001_line.wav", "0001_0001_wind.wav"]);
+    assert_eq!(
+        fs::read(audio.join("0001_0001_line.wav")).unwrap(),
+        before[&project.audio_path(wide, "line.wav")]
+    );
+    let text = fs::read_to_string(folder.join(SEQUENCE_FILE)).unwrap();
+    let info: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(info["frame_count"].as_integer(), Some(4));
+    assert_eq!(info["pattern"].as_str(), Some("0001_0001_%05d.jpg"));
+
+    let timeline = read_timeline(&dest);
+    assert_eq!(timeline["name"], "Film");
+    let tracks = timeline["tracks"]["children"].as_array().unwrap();
+    let kinds: Vec<_> = tracks.iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["Video", "Audio", "Audio"]);
+
+    // Twelve frames a second, each twice at 24.
+    let pictures = tracks[0]["children"].as_array().unwrap();
+    assert_eq!(pictures.len(), 2);
+    assert_eq!(pictures[0]["name"], "Wide");
+    assert_eq!(span(&pictures[0]["source_range"]), (0.0, 8.0, 24.0));
+    assert_eq!(pictures[0]["effects"][0]["time_scalar"], 0.5);
+    let media = &pictures[0]["media_references"]["DEFAULT_MEDIA"];
+    assert_eq!(span(&media["available_range"]), (0.0, 4.0, 24.0));
+    assert_eq!(media["target_url_base"], folder.to_str().unwrap());
+    assert_eq!(media["name_prefix"], "0001_0001_");
+    assert_eq!(pictures[1]["name"], "Close");
+    assert_eq!(span(&pictures[1]["source_range"]), (0.0, 2.0, 24.0));
+
+    // The line waits a frame, plays to the end of its shot, and the next
+    // shot's follows it on the same track.
+    let line = tracks[1]["children"].as_array().unwrap();
+    assert_eq!(line.len(), 3);
+    assert_eq!(line[0]["OTIO_SCHEMA"], "Gap.1");
+    assert_eq!(span(&line[0]["source_range"]), (0.0, 2.0, 24.0));
+    assert_eq!(span(&line[1]["source_range"]), (0.0, 6.0, 24.0));
+    let media = &line[1]["media_references"]["DEFAULT_MEDIA"];
+    assert_eq!(
+        media["target_url"],
+        audio.join("0001_0001_line.wav").to_str().unwrap()
+    );
+    assert_eq!(span(&media["available_range"]), (0.0, 24.0, 24.0));
+    assert_eq!(line[2]["name"], "0001_0003_line.wav");
+    assert_eq!(span(&line[2]["source_range"]), (0.0, 2.0, 24.0));
+    // The wind is heard from a frame in.
+    let wind = tracks[2]["children"].as_array().unwrap();
+    assert_eq!(wind.len(), 1);
+    assert_eq!(span(&wind[0]["source_range"]), (2.0, 8.0, 24.0));
+}
+
+/// EX16: the timeline's file is named after what is exported, in characters
+/// every system takes.
+#[test]
+fn the_timeline_file_is_named_after_what_is_exported() {
+    assert_eq!(timeline::file_name("Café 2"), "Café 2.otio");
+    assert_eq!(timeline::file_name("INT. A/B: \"why?\""), "INT AB why.otio");
+    assert_eq!(timeline::file_name("../.."), "timeline.otio");
+    assert!(timeline::file_name(&"影".repeat(300)).len() < 255);
+}
+
+/// EX16: every frame rate goes into the timeline's evenly, so no frame is
+/// longer than another.
+#[test]
+fn every_frame_rate_has_a_timeline_it_goes_into() {
+    for (fps, rate, repeats) in [
+        (8, 24, 3),
+        (12, 24, 2),
+        (15, 30, 2),
+        (24, 24, 1),
+        (30, 30, 1),
+    ] {
+        let (dir, mut project, shot) = new_shot();
+        project
+            .set_frame_rate(FrameRate::try_from(fps).unwrap())
+            .unwrap();
+        let take = take_with_frames(&mut project, shot, 3, false);
+        let plan = Plan::new(&project, Scope::Take(take));
+        let dest = dir.path().join("out");
+        assert_eq!(run_shots(&project, &plan, &dest), Ok(Outcome::Finished));
+        let timeline = read_timeline(&dest);
+        assert_eq!(timeline["name"], "Wide");
+        let tracks = timeline["tracks"]["children"].as_array().unwrap();
+        assert_eq!(tracks.len(), 1);
+        let clip = &tracks[0]["children"][0];
+        let (_, len, at) = span(&clip["source_range"]);
+        assert_eq!((len, at), (f64::from(4 * repeats), f64::from(rate)));
+        let speed = clip["effects"][0]["time_scalar"].as_f64().unwrap_or(1.0);
+        // The frames of the media the clip plays through.
+        assert!((len / at * speed * 24.0 - 4.0).abs() < 1e-9, "{fps}");
+    }
+}
+
+/// EX16: one clip's files have one extension, so a shot captured partly as
+/// RAW is several clips in a row.
+#[test]
+fn a_shot_of_raw_and_jpeg_frames_is_a_clip_for_each_run() {
+    let (dir, mut project, shot) = new_shot();
+    let take = project.add_take(shot).unwrap();
+    for raw in [true, true, false] {
+        project
+            .add_frame_now(take, usize::MAX, &capture(10, raw), None)
+            .unwrap();
+    }
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("out");
+    assert_eq!(run_shots(&project, &plan, &dest), Ok(Outcome::Finished));
+    let timeline = read_timeline(&dest);
+    let clips = timeline["tracks"]["children"][0]["children"]
+        .as_array()
+        .unwrap();
+    let files: Vec<_> = clips
+        .iter()
+        .map(|clip| {
+            let media = &clip["media_references"]["DEFAULT_MEDIA"];
+            let suffix = media["name_suffix"].as_str().unwrap();
+            let (_, len, _) = span(&clip["source_range"]);
+            (suffix, media["start_frame"].as_u64().unwrap(), len)
+        })
+        .collect();
+    assert_eq!(files, [(".cr3", 1, 2.0), (".jpg", 3, 1.0)]);
+}
+
+/// EX9, EX17: a sound that cannot be read stops the export before a frame is
+/// written, and nothing is left of it.
+#[test]
+fn an_unreadable_sound_leaves_nothing_behind() {
+    let (dir, mut project, shot) = new_shot();
+    add_sound(&mut project, shot, "good.wav", 10, 1);
+    add_sound(&mut project, shot, "bad.wav", 10, 1);
+    fs::write(project.audio_path(shot, "bad.wav"), b"not a sound").unwrap();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+    let dest = dir.path().join("out");
+    let error = run_shots(&project, &plan, &dest).unwrap_err();
+    assert!(error.contains("bad.wav"), "{error}");
+    assert!(!dest.exists());
+}
+
+/// EX13: the sounds copied are part of the size of an export by shot.
+#[test]
+fn the_size_of_an_export_by_shot_counts_its_sounds() {
+    let (_dir, mut project, shot) = new_shot();
+    add_sound(&mut project, shot, "line.wav", 10, 1);
+    let sound = fs::metadata(project.audio_path(shot, "line.wav"))
+        .unwrap()
+        .len();
+    let take = take_with_frames(&mut project, shot, 2, false);
+    let plan = Plan::new(&project, Scope::Take(take));
+    let measure = |options| estimate::measure(&plan, options, &AtomicBool::new(false)).unwrap();
+    let frames = measure(options(Format::Original)).bytes();
+    let by_shot = measure(Options::default());
+    assert_eq!(by_shot, estimate::Size::Exact(frames + sound));
 }

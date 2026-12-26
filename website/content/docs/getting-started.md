@@ -33,7 +33,7 @@ Press {{< kbd "O" >}} to compare the object’s position with earlier frames. If
 
 ## Export your shot
 
-In **Export**, select your take, choose **PNG**, and pick an empty folder outside the project. Click **Export**. In your editor, import the numbered files as an image sequence at **12 fps**.
+In **Export**, select your take, choose **PNG**, and pick an empty folder outside the project. Click **Export**. In your editor, import the `.otio` timeline to open the shot with its [frames and audio in place](../export-tab/#files).
 
 To include the shot in a whole film, use **Mark as Chosen Take** in Direct. The **active** take is where you capture. The **chosen** take is the one you want in the film.
 
@@ -49,7 +49,7 @@ Switch tabs at any time using the tab bar, the **Window** menu, or {{< kbd "Ctrl
 | [Cinematography](../cinematography-tab/) | Set up the camera and compare test shots. |
 | [MOCO](../moco-tab/) | Plan and preview focus pulls and motor moves. |
 | [Animation](../animation-tab/) | Capture, edit, and play frames. |
-| [Export](../export-tab/) | Preview the film and export image sequences. |
+| [Export](../export-tab/) | Preview the film and export shots, audio, and a timeline. |
 
 Watch the status bar for a remaining frame count in red. Brick uses the last capture’s file size and warns you when less than five minutes of footage will fit. Adjust the [warning threshold](../settings/#capture) or [set up a backup](../projects/#backups) before a long shoot.
 

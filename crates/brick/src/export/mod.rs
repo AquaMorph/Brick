@@ -1,5 +1,5 @@
-//! The Export tab: writes frames out of the project as a numbered image
-//! sequence (W6), with a preview of what is exported and how
+//! The Export tab: writes frames out of the project as numbered image
+//! sequences (W6), with a preview of what is exported and how
 //! much room it takes (EX11-EX13).
 //!
 //! Exporting only reads the project (EX5). The one change the tab asks for
@@ -21,7 +21,7 @@ use crate::theme;
 use brick_project::{Project, Shot, ShotId, TakeId};
 
 use brick_export::estimate::Size;
-use brick_export::{Format, Job, Options, Outcome, Part, Plan, Scope};
+use brick_export::{Format, Job, Layout as Files, Options, Outcome, Part, Plan, Scope};
 use estimate::Estimate;
 pub(crate) use estimate::format_bytes;
 use preview::Preview;
@@ -462,6 +462,24 @@ impl ExportTab {
                 ui.label(hint(t!("export-resolution-hint")));
             }
         }
+        ui.add_space(SECTION_GAP);
+
+        ui.label(section_title(&t!("export-layout")));
+        ui.add_space(6.0);
+        crate::controls::segmented(
+            ui,
+            width,
+            &mut self.options.layout,
+            &[
+                (Files::Shots, t!("export-layout-shots")),
+                (Files::Sequence, t!("export-layout-sequence")),
+            ],
+        );
+        ui.add_space(8.0);
+        ui.label(hint(match self.options.layout {
+            Files::Shots => t!("export-layout-shots-hint"),
+            Files::Sequence => t!("export-layout-sequence-hint"),
+        }));
         ui.add_space(SECTION_GAP);
 
         ui.label(section_title(&t!("export-destination")));
