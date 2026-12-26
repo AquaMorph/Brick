@@ -665,11 +665,16 @@ impl eframe::App for BrickApp {
                     .any(|axis| axis.kind == brick_project::AxisKind::Motor)
             });
         let devices = self.project.as_ref().map_or(&[][..], Project::dmx_devices);
-        self.rig.scan(looking, |port| {
-            devices
-                .iter()
-                .any(|d| d.connection.is_on(&port.path, port.serial.as_deref()))
-        });
+        // Tests and the program's own screenshots never open the ports of
+        // the computer they run on: what is plugged in there may move, and
+        // opening a port can start its board again.
+        if !cfg!(any(test, feature = "screenshots")) {
+            self.rig.scan(looking, |port| {
+                devices
+                    .iter()
+                    .any(|d| d.connection.is_on(&port.path, port.serial.as_deref()))
+            });
+        }
         self.rig.follow(&self.cameras);
         self.drop_stopped_capture();
         self.drive_moco();

@@ -27,9 +27,8 @@ mod details;
 mod lane;
 mod movement;
 mod preview;
-mod rig;
 
-pub use rig::{Rig, Status as RigStatus};
+pub use brick_moco::{Rig, RigStatus};
 
 use controller::add_motor_menu;
 use lane::Drag;

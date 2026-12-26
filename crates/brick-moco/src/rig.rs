@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use crate::camera::{Cameras, Setting};
-use brick_moco::{Controller, Controllers, Link, MoveState, SerialPort, Snapshot};
+use crate::{Controller, Controllers, Link, MoveState, SerialPort, Snapshot};
+use brick_camera::{Cameras, Setting};
 use brick_project::{Axis, AxisKind, Motor, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
@@ -117,15 +117,10 @@ pub struct Rig {
 impl Rig {
     /// Looks through the USB serial ports for controllers while `looking`,
     /// passing over those of `skip`, the DMX devices' ports; when not looking,
-    /// every controller is let go (MC9).
-    ///
-    /// Tests and the program's own screenshots never open the ports of the
-    /// computer they run on: what is plugged in there may move, and opening
-    /// a port can start its board again.
+    /// every controller is let go (MC9). What is plugged in may move, and
+    /// opening its port can start its board again.
     pub fn scan(&mut self, looking: bool, skip: impl Fn(&SerialPort) -> bool) {
-        if !cfg!(any(test, feature = "screenshots")) {
-            self.controllers.scan(looking, skip);
-        }
+        self.controllers.scan(looking, skip);
     }
 
     /// Stops every controller for the user, who wants nothing to move until
@@ -144,7 +139,7 @@ impl Rig {
     }
 
     /// A rig with `controller`, as a test's simulated one.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "simulator"))]
     pub fn with_controller(controller: Controller) -> Rig {
         let mut rig = Rig::default();
         rig.controllers.adopt(controller);
@@ -516,6 +511,8 @@ impl Rig {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     fn labels(labels: &[&str]) -> Vec<String> {
@@ -581,11 +578,10 @@ mod tests {
 
     #[test]
     fn motors_go_where_the_keys_put_them_and_settle() {
-        let Some(controller) = brick_moco::simulator::controller() else {
+        let Some(controller) = crate::simulator::controller() else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let mut rig = Rig::with_controller(controller);
         wait(&rig, "the controller", |r| {
             r.controllers().all().all(Controller::connected)
@@ -602,7 +598,7 @@ mod tests {
         wait(&rig, "the name", |r| {
             r.controller(SIMULATOR).is_ok()
                 && r.controllers().on_port(&port).unwrap().setup_state(setup)
-                    == Some(brick_moco::SetupState::Done)
+                    == Some(crate::SetupState::Done)
         });
         let mut axes = vec![motor(1, 2)];
         axes[0].settle = 0.2;
@@ -636,13 +632,12 @@ mod tests {
     #[test]
     fn two_controllers_by_one_name_cannot_be_told_apart() {
         let (Some(first), Some(second)) = (
-            brick_moco::simulator::controller(),
-            brick_moco::simulator::controller(),
+            crate::simulator::controller(),
+            crate::simulator::controller(),
         ) else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let mut rig = Rig::with_controller(first);
         rig.controllers_mut().adopt(second);
         wait(&rig, "the controllers", |r| {
@@ -676,13 +671,12 @@ mod tests {
     #[test]
     fn each_controllers_motors_go_to_their_own_keys() {
         let (Some(first), Some(second)) = (
-            brick_moco::simulator::controller(),
-            brick_moco::simulator::controller(),
+            crate::simulator::controller(),
+            crate::simulator::controller(),
         ) else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let mut rig = Rig::with_controller(first);
         rig.controllers_mut().adopt(second);
         wait(&rig, "the controllers", |r| {
@@ -718,8 +712,7 @@ mod tests {
 
     #[test]
     fn motors_without_a_controller_cannot_get_there() {
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let mut rig = Rig::default();
         let axes = [motor(1, 1)];
         assert!(!rig.reachable(&axes[0], &cameras));
@@ -732,7 +725,7 @@ mod tests {
     }
 
     fn named() -> Option<Rig> {
-        let mut rig = Rig::with_controller(brick_moco::simulator::controller()?);
+        let mut rig = Rig::with_controller(crate::simulator::controller()?);
         wait(&rig, "the controller", |r| {
             r.controllers().all().all(Controller::connected)
         });
@@ -749,8 +742,7 @@ mod tests {
         let Some(mut rig) = named() else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let axes = [Axis {
             settle: 0.0,
             ..motor(1, 2)
@@ -768,8 +760,7 @@ mod tests {
         let Some(mut rig) = named() else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let axes = [motor(1, 2)];
         // There already, so nothing is sent.
         let moco = keyed(1, &[(1, 0.0), (2, 200.0)]);
@@ -807,8 +798,7 @@ mod tests {
     /// asks again.
     #[test]
     fn a_missing_controller_is_looked_for_again_once_asked_for() {
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let mut rig = Rig::default();
         let axes = [motor(1, 2)];
         let moco = keyed(1, &[(1, 800.0)]);
@@ -828,8 +818,7 @@ mod tests {
         let Some(mut rig) = named() else {
             return;
         };
-        let ctx = eframe::egui::Context::default();
-        let mut cameras = Cameras::with_backends(&ctx, None, Vec::new());
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let axes = [motor(1, 2)];
         let moco = keyed(1, &[(1, 800.0)]);
         let port = rig.controllers().all().next().unwrap().port().to_owned();
@@ -838,7 +827,7 @@ mod tests {
             let id = controller.setup(vec![format!("config 2 max={max}")]);
             wait(rig, "the limit", |r| {
                 r.controllers().on_port(&port).unwrap().setup_state(id)
-                    == Some(brick_moco::SetupState::Done)
+                    == Some(crate::SetupState::Done)
             });
         };
         limit(&mut rig, 400);
