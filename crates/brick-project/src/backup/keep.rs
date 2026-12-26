@@ -9,8 +9,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use brick_background::yield_to_captures;
-use brick_project::{Verified, back_up};
-use eframe::egui;
+
+use super::{Verified, back_up};
 
 /// How often the project is looked at for changes other than captures, which
 /// are backed up as they are saved.
@@ -65,10 +65,11 @@ pub struct Backup {
 impl Backup {
     /// Backs up the project at `root` into `folder` from now on, or nothing
     /// without either. Failing is said among `errors` once, until a backup
-    /// succeeds again (U5).
+    /// succeeds again (U5). `wake` is called from the thread backing up when
+    /// the status changes, so the UI can pick it up.
     pub fn update(
         &mut self,
-        ctx: &egui::Context,
+        wake: impl Fn() + Send + 'static,
         root: Option<&Path>,
         folder: Option<&Path>,
         errors: &mut Vec<String>,
@@ -89,7 +90,7 @@ impl Backup {
             self.status = Status::Off;
             if let Some((root, folder)) = wanted {
                 self.status = Status::Working;
-                self.start(ctx, root, folder);
+                self.start(wake, root, folder);
             }
         }
         while let Some(status) = self.worker.as_ref().and_then(|w| w.status.try_recv().ok()) {
@@ -123,7 +124,7 @@ impl Backup {
         &self.status
     }
 
-    fn start(&mut self, ctx: &egui::Context, root: &Path, folder: &Path) {
+    fn start(&mut self, wake: impl Fn() + Send + 'static, root: &Path, folder: &Path) {
         let (changed, changes) = mpsc::channel();
         let (report, status) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -135,7 +136,6 @@ impl Backup {
             status,
         });
         let (root, folder) = (root.to_owned(), folder.to_owned());
-        let ctx = ctx.clone();
         let earlier = self.thread.take();
         self.thread = Some(thread::spawn(move || {
             if let Some(earlier) = earlier {
@@ -143,7 +143,7 @@ impl Backup {
             }
             let tell = |status| {
                 let _ = report.send(status);
-                ctx.request_repaint();
+                wake();
             };
             run(&root, &folder, &changes, &stop, &tell);
         }));
@@ -191,14 +191,13 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brick_project::{FrameRate, Project};
+    use crate::{FrameRate, Project};
     use std::time::Instant;
 
     fn until(backup: &mut Backup, wanted: (&Path, &Path), errors: &mut Vec<String>, done: bool) {
-        let ctx = egui::Context::default();
         let start = Instant::now();
         loop {
-            backup.update(&ctx, Some(wanted.0), Some(wanted.1), errors);
+            backup.update(|| {}, Some(wanted.0), Some(wanted.1), errors);
             match backup.status() {
                 Status::Done(_) if done => return,
                 Status::Failed(_) if !done => return,
@@ -231,8 +230,7 @@ mod tests {
         // What was changed last is backed up once the project is closed.
         project.add_scene("Opening").unwrap();
         drop(project);
-        let ctx = egui::Context::default();
-        backup.update(&ctx, None, Some(&folder), &mut errors);
+        backup.update(|| {}, None, Some(&folder), &mut errors);
         assert_eq!(*backup.status(), Status::Off);
         backup.thread.take().unwrap().join().unwrap();
         assert!(folder.join("Film/0001_OPENING/scene.conf").is_file());
