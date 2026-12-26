@@ -29,6 +29,7 @@ const NOT_ACTIONS: &[(&str, &str)] = &[
         "what the Capture button waits for",
     ),
     ("export-no-takes", "why there is no take to pick"),
+    ("moco-steps", "where a motor is, clicked to type elsewhere"),
 ];
 
 /// Words left in lower case inside a title, and units.

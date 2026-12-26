@@ -1749,15 +1749,22 @@ moco-position-minus = Subtract one motor step at this frame without moving the r
 moco-motor-field-hint = Drag for fine adjustments or type the position measured from zero
 moco-set-keyframe = Key Motor Position
 moco-set-keyframe-hint = Set a key at the playhead where the motor is now
+moco-key-one = Key Motor
+moco-key-all = Key All Motors
+moco-key-all-hint = Set a key at the playhead for every motor where it is now
+moco-key-all-moving = Wait for the rig to stop first
+moco-key-all-outside = { $name } is outside its lane. Move it back, or widen the lane in its axis settings.
 moco-set-keyframe-moving = Wait for the motor to stop first
 moco-set-keyframe-outside = The motor is outside its lane. Move it back, or widen the lane in the axis settings
+moco-go-to-hint = Click to type where to move this motor
+moco-go-to-typing = Press Enter to move the motor there, or Escape to cancel.
+moco-go-to-outside = Enter a position from { $min } to { $max }, the motor's limits.
+moco-jog-distance-hint = Move { $distance } with each click
+moco-jog-step = Step
+moco-jog-hint = Click to move the motor this far. Hold to keep it moving until you let go. Longer distances run faster.
 moco-nudge-hint = { $steps ->
     [one] Move this motor by { $at } step
    *[other] Move this motor by { $at } steps
-}
-moco-nudge-unit-hint = { $steps ->
-    [one] Move this motor by { $percent }% of 1 { $unit }, { $at } step
-   *[other] Move this motor by { $percent }% of 1 { $unit }, { $at } steps
 }
 moco-nudge-disabled = The motor is moving, or this would take it past its limits
 moco-motor-zero = Set Zero

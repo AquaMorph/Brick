@@ -24,6 +24,7 @@ use brick_project::{
 
 mod controller;
 mod details;
+mod jog;
 mod lane;
 mod movement;
 mod preview;
@@ -31,6 +32,7 @@ mod preview;
 pub use brick_moco::{Rig, RigStatus};
 
 use controller::add_motor_menu;
+use jog::Jog;
 use lane::Drag;
 use preview::Preview;
 
@@ -143,6 +145,9 @@ enum Change {
         from: Option<u32>,
         key: MocoKey,
     },
+    /// Puts keys of several axes, by id, in place as one change, keeping
+    /// the axis selected (MC14).
+    PutAll(Vec<(u32, MocoKey)>),
     /// Takes away an axis's key on a frame.
     Remove {
         axis: u32,
@@ -224,6 +229,8 @@ pub struct MocoTab {
     /// key is let go (MC4).
     stepping: bool,
     commands: Vec<Command>,
+    /// Moving motors by hand (MC10).
+    jog: Jog,
     history: History,
     /// The shot's keys as the tab last left them, to notice a change made
     /// without it, such as an axis removed with its keys (MC7).
@@ -260,6 +267,7 @@ impl Default for MocoTab {
             held: None,
             stepping: false,
             commands: Vec::new(),
+            jog: Jog::default(),
             history: History::default(),
             known: None,
             known_axes: Vec::new(),
@@ -295,6 +303,7 @@ impl MocoTab {
             self.held = None;
         }
         self.drag = None;
+        self.jog = self.jog.fresh();
         self.move_rig = false;
         if let Some(preview) = &mut self.preview {
             preview.stop();
@@ -377,6 +386,7 @@ impl MocoTab {
                 curves: self.curves.fresh(),
                 axis: self.axis,
                 setup: self.setup,
+                jog: self.jog.fresh(),
                 ..Self::default()
             };
         }
@@ -468,6 +478,13 @@ impl MocoTab {
         };
         let mut changes = Vec::new();
         for command in commands {
+            if command == Command::MocoKeyAll {
+                match jog::pose(&axes, &moco, rig, self.playhead_frame()) {
+                    Ok(keys) => changes.push(Change::PutAll(keys)),
+                    Err(why) => errors.push(why),
+                }
+                continue;
+            }
             let movers = Movers { cameras, rig };
             self.run(command, span, &axes, &moco, movers, &mut changes);
         }
@@ -516,6 +533,7 @@ impl MocoTab {
         let finishing_field = self.held.is_some() && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
+        self.jog.follow(self.axis);
         let width = &mut remembered.details_width;
         details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
             self.details(ui, &axes, &moco, cameras, rig, &mut changes);
@@ -831,6 +849,15 @@ impl MocoTab {
                         self.key = Some(key.frame);
                     }
                     keyed = true;
+                }
+                Change::PutAll(keys) => {
+                    for (axis, key) in keys {
+                        moco.set_key(axis, key);
+                        if self.axis == Some(axis) {
+                            self.key = Some(key.frame);
+                        }
+                        keyed = true;
+                    }
                 }
                 Change::Remove { axis, frame } => {
                     keyed |= moco.remove_key(axis, frame).is_some();
@@ -1283,6 +1310,7 @@ fn edits_keys(command: Command) -> bool {
         Command::MocoUndo
             | Command::MocoRedo
             | Command::MocoAddKey
+            | Command::MocoKeyAll
             | Command::MocoRemove
             | Command::MocoIncrease
             | Command::MocoDecrease

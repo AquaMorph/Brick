@@ -521,6 +521,25 @@ impl Driver {
         self.rig.controllers().all().next().expect("a controller")
     }
 
+    fn at_rest(&self) -> bool {
+        self.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
+    }
+
+    /// Clicks where the motor is, `shown`, types `text`, and presses `key`.
+    fn type_position(&mut self, shown: &str, text: &str, key: egui::Key) {
+        // It may have arrived after the last pass was drawn.
+        self.until(shown, |d| {
+            crate::ui_test::drawn(&d.ctx, &d.last)
+                .iter()
+                .any(|w| w.name == shown && !w.disabled)
+        });
+        self.press(shown);
+        self.pass(vec![egui::Event::Text(text.to_owned())]);
+        let press = |pressed| crate::ui_test::key(key, egui::Modifiers::NONE, pressed);
+        self.pass(vec![press(true), press(false)]);
+        self.pass(Vec::new());
+    }
+
     /// Where the controller has motor `number`.
     fn at(&self, number: u8) -> Option<i64> {
         self.controller().snapshot().positions.get(&number).copied()
@@ -551,8 +570,8 @@ impl Driver {
 }
 
 /// The tab driving a Brick MOCO controller as the user does: a motor added
-/// from Add Axis, keyed, sent there with Move Rig Here, jogged while On is
-/// held, and called 0 (MC9, MC10). On the firmware's simulator, or on a
+/// from Add Axis, keyed, sent there with Move Rig Here, jogged,
+/// run while a button is held, sent where typed, and called 0 (MC9, MC10). On the firmware's simulator, or on a
 /// real controller with [`a_real_controller_follows_the_tab`].
 fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     use crate::ui_test::{click, drawn, named};
@@ -723,7 +742,16 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     d.press(&t!("moco-move-rig"));
     d.until("the rig in position", |d| d.rig.settled());
     assert_eq!(d.at(2), Some(600));
-    d.press("+1");
+    // Its unit when a real controller's motor has one, too.
+    let step = t!("moco-steps", steps = 1, at = "1");
+    let (back, forward) = (format!("−{step}"), format!("+{step}"));
+    let pick = if snapshot.axes[&2].unit.is_some() || simulated {
+        t!("moco-jog-step")
+    } else {
+        "1".to_owned()
+    };
+    d.press(&pick);
+    d.press(&forward);
     d.until("one step forward", |d| {
         d.at(2) == Some(601)
             && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
@@ -739,7 +767,7 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
             .value,
         601.0
     );
-    d.press("-1");
+    d.press(&back);
     d.until("one step back", |d| {
         d.at(2) == Some(600)
             && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
@@ -756,19 +784,55 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
             d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
                 && d.controller().snapshot().axes[&2].scale == 40.0
         });
-        for (button, target) in [("+25%", 610), ("+50%", 630), ("-25%", 620), ("-50%", 600)] {
+        for (distance, button, target) in [
+            ("1", "+1 deg", 640),
+            ("10", "+10 deg", 1040),
+            ("0.1", "−0.1 deg", 1036),
+        ] {
+            d.press(distance);
             d.press(button);
-            d.until(button, |d| {
-                d.at(2) == Some(target)
-                    && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
-            });
+            d.until(button, |d| d.at(2) == Some(target) && d.at_rest());
         }
+        // Typed, it goes there once Enter is pressed, and not before.
+        d.type_position("25.90 deg", "15", egui::Key::Escape);
+        assert!(d.tab.jog.fresh() == d.tab.jog, "nothing is typed");
+        assert_eq!(d.at(2), Some(1036));
+        d.type_position("25.90 deg", "15", egui::Key::Enter);
+        d.until("the position typed", |d| {
+            d.at(2) == Some(600) && d.at_rest()
+        });
+        // Held, it runs until let go of, and does not then step as well.
+        d.press("10");
+        let button = named(&ctx, &d.last, "+10 deg").rect.center();
+        let started = std::time::Instant::now();
+        d.pass(vec![egui::Event::PointerMoved(button)]);
+        d.pass(vec![crate::ui_test::button(button, true)]);
+        d.until("the motor to run", |d| d.at(2) > Some(650));
+        assert_eq!(
+            d.controller().snapshot().motion,
+            brick_moco::protocol::Motion::Jogging
+        );
+        d.until("a while", |_| {
+            started.elapsed() > std::time::Duration::from_millis(1800)
+        });
+        assert!(!d.at_rest(), "it runs for as long as it is held");
+        d.pass(vec![crate::ui_test::button(button, false)]);
+        d.until("the motor to stop", Driver::at_rest);
+        let stopped = d.at(2).unwrap();
+        for _ in 0..30 {
+            d.pass(Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(d.at(2), Some(stopped));
+        d.pass(Vec::new());
+        d.press(&t!("moco-jog-step"));
     }
     if simulated {
+        let home = d.at(2).unwrap();
         d.press(&t!("moco-set-home"));
-        d.press("-1");
+        d.press(&back);
         d.until("one step short of home", |d| {
-            d.at(2) == Some(599)
+            d.at(2) == Some(home - 1)
                 && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
         });
         d.press(&t!("moco-set-rig-zero"));
@@ -883,6 +947,77 @@ fn the_tab_drives_the_simulated_controller() {
     if let Some(controller) = brick_moco::simulator::controller() {
         drive_a_controller(controller, true);
     }
+}
+
+/// Every motor is keyed where it is in one change, whichever axis is
+/// selected, and none is when one cannot be (MC14).
+#[test]
+fn every_motor_is_keyed_where_it_is_at_once() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, shot, focus) = shot_project();
+    let motors: Vec<u32> = [1, 2]
+        .into_iter()
+        .map(|number| {
+            let axis = Axis {
+                motor: Some(Motor::new("sim", number)),
+                ..Axis::new(AxisKind::Motor, format!("Motor {number}"))
+            };
+            project.add_axis(axis).unwrap()
+        })
+        .collect();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    d.rig
+        .controllers_mut()
+        .all_mut()
+        .next()
+        .unwrap()
+        .setup(vec!["config name=sim".into()]);
+    d.until("the name", |d| d.rig.controller("sim").is_ok());
+    let put = |d: &mut Driver, one: i64, two: i64| {
+        let positions = std::collections::BTreeMap::from([(1, one), (2, two)]);
+        d.controller().set_positions(positions);
+        d.until("the positions", |d| {
+            d.at(1) == Some(one) && d.at(2) == Some(two)
+        });
+        d.pass(Vec::new());
+    };
+    put(&mut d, 120, -340);
+    d.tab.timeline.playhead = 4;
+    assert_eq!(d.tab.axis, Some(focus));
+    d.tab.commands.push(Command::MocoKeyAll);
+    d.pass(Vec::new());
+    let value = |d: &Driver, axis| {
+        let moco = d.project.shot(shot).unwrap().moco();
+        moco.key(axis, 5).map(|key| key.value)
+    };
+    assert_eq!(value(&d, motors[0]), Some(120.0));
+    assert_eq!(value(&d, motors[1]), Some(-340.0));
+    assert_eq!(value(&d, focus), None);
+    assert_eq!(d.tab.axis, Some(focus), "the axis stays selected");
+    assert_eq!(d.tab.history.undo.len(), 1, "one change");
+
+    // Outside its lane, nothing is keyed, and it says which motor it is.
+    d.tab.axis = Some(motors[0]);
+    put(&mut d, 200, 5000);
+    let button = crate::ui_test::named(&d.ctx, &d.last, &t!("moco-key-all"));
+    assert!(button.disabled);
+    let moco = d.project.shot(shot).unwrap().moco().clone();
+    let why = jog::pose(d.project.axes(), &moco, &d.rig, 5).unwrap_err();
+    assert_eq!(why, t!("moco-key-all-outside", name = "Motor 2"));
+    d.tab.commands.push(Command::MocoUndo);
+    d.pass(Vec::new());
+    assert_eq!(value(&d, motors[0]), None);
+    assert_eq!(value(&d, motors[1]), None);
+
+    // The button in a motor's card does the same.
+    put(&mut d, 200, 300);
+    d.tab.timeline.playhead = 4;
+    d.press(&t!("moco-key-all"));
+    assert_eq!(value(&d, motors[0]), Some(200.0));
+    assert_eq!(value(&d, motors[1]), Some(300.0));
 }
 
 /// The virtual rig is added and removed in the Controllers dialog, and is
