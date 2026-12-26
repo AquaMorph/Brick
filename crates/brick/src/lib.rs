@@ -17,7 +17,6 @@ mod controllers;
 mod controls;
 mod countdown;
 mod curves;
-mod develop;
 mod difference;
 mod direct;
 mod disk_space;
@@ -94,7 +93,7 @@ const QUICKEST: wgpu::Backends = wgpu::Backends::GL;
 /// Runs the program.
 pub fn main() -> eframe::Result {
     // A copy of the program started only to develop a RAW file (EX10).
-    develop::run_if_asked();
+    brick_export::develop::run_if_asked();
     // Or only to check an installed copy can start (B30).
     self_test::run_if_asked();
     logging::start();

@@ -4,6 +4,11 @@
 //! images to write, and the sequence is written from those paths on
 //! background threads.
 
+#[macro_use]
+extern crate brick_i18n;
+
+pub mod develop;
+
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -17,7 +22,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
-use crate::camera::Orientation;
+use brick_camera::Orientation;
 use brick_project::{Preview, Project, ShotId, TakeId};
 
 /// Quality of frames written as JPEG (EX4).
@@ -351,8 +356,15 @@ impl Job {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    pub(super) fn wait(&self) -> Result<Outcome, String> {
+    /// Waits for the export to end.
+    pub fn wait(&self) -> Result<Outcome, String> {
         self.done.recv().map_err(|_| t!("export-error-stopped"))?
+    }
+
+    /// What says the export is to stop.
+    #[cfg(feature = "test-support")]
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancel)
     }
 
     /// The export's result once it has ended.
@@ -554,7 +566,10 @@ fn write_frames(
                     let result = write_group(source, group, outputs, options, progress);
                     if let Err(e) = result {
                         stop.store(true, Ordering::Relaxed);
-                        crate::logging::lock(&failure).get_or_insert(e);
+                        failure
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .get_or_insert(e);
                         return;
                     }
                 }
@@ -629,7 +644,7 @@ fn full_image(source: &Source) -> Result<DynamicImage, String> {
     if ImageFormat::from_path(full).is_ok_and(|f| f == ImageFormat::Jpeg) {
         return decode(full).map(turn);
     }
-    if let Some(image) = crate::develop::develop(full) {
+    if let Some(image) = develop::develop(full) {
         return Ok(turn(image));
     }
     let data = fs::read(full).map_err(|e| read_error(full, &e))?;
