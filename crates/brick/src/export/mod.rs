@@ -20,9 +20,10 @@ use crate::file_dialog;
 use crate::theme;
 use brick_project::{Project, Shot, ShotId, TakeId};
 
+use brick_export::estimate::Size;
 use brick_export::{Format, Job, Options, Outcome, Part, Plan, Scope};
+use estimate::Estimate;
 pub(crate) use estimate::format_bytes;
-use estimate::{Estimate, Size};
 use preview::Preview;
 
 /// What the tab asks of the rest of the program.

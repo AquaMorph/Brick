@@ -14,6 +14,8 @@ brick-camera = { path = "../brick-camera" }
 brick-edsdk = { path = "../brick-edsdk" }
 brick-i18n = { path = "../brick-i18n" }
 brick-project = { path = "../brick-project" }
+# The free space where an export is written (EX13).
+fs4 = { version = "1.1.1", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
