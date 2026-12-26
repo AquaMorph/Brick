@@ -5,7 +5,6 @@
 //! following it goes astray (AT28-AT38).
 
 mod edit;
-mod follow;
 mod geometry;
 mod paint;
 mod panel;
@@ -19,14 +18,20 @@ use eframe::egui::{self, Color32, Pos2, Shape, Vec2};
 use crate::camera::Frame;
 use brick_project::{Anchor, Drawing, Drawings, Ease, Point, Preview, Project, Rgb, TakeId};
 use brick_track::Quality;
+use brick_track::drawings::{Follow, Followed, Setting, live_from};
 
 use super::{AnimationTab, Shown, View};
-use follow::{Follow, Followed, Setting, live_from};
 pub(super) use geometry::Placement;
 use paint::{
     GOOD, LOST, WEAK, banner, paint_drawing, paint_handles, paint_held_tick, paint_loupe,
     paint_target, paint_trail, screen_ticks, trail_at,
 };
+
+/// Repaints the window when a point has been followed farther.
+fn waker(ctx: &egui::Context) -> impl Fn() + Clone + Send + use<> {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
+}
 
 /// The colors offered as swatches (AT31).
 const SWATCHES: [Rgb; 8] = [
@@ -290,7 +295,7 @@ impl AnimationTab {
             .unwrap_or_default();
         self.drawing
             .follow
-            .update(ctx, project, take, &items, point, live);
+            .update(&waker(ctx), project, take, &items, point, live);
         for (located, found) in self.drawing.follow.take_located() {
             let id = located.drawing;
             let shift = self.drawing.locating_shift;
@@ -372,7 +377,7 @@ impl AnimationTab {
                 let path = project.frame_path(take, on, Preview::Low);
                 self.drawing
                     .follow
-                    .locate(ctx, id, setting, picture, at, (on, path));
+                    .locate(&waker(ctx), id, setting, picture, at, (on, path));
             }
             None => self.set_on_next_capture(project, take, id, at, picture, setting),
         }

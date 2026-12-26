@@ -777,7 +777,10 @@ dependencies = [
 name = "brick-track"
 version = "2026.11.0"
 dependencies = [
+ "brick-camera",
+ "brick-project",
  "image",
+ "tempfile",
 ]
 
 [[package]]

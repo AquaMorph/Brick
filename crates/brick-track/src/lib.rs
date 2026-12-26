@@ -41,8 +41,12 @@
 //!
 //! Frames are compared in gray at one width whatever size they come in, so
 //! a live view frame and a frame's live view image (P14) line up.
+//!
+//! `drawings` follows the points a take's drawings follow through all its
+//! frames and live view, in the background.
 
 mod align;
+pub mod drawings;
 mod patch;
 mod shrink;
 mod spots;

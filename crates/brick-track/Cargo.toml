@@ -9,7 +9,14 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Live view frames, and the takes and drawings followed (AT35).
+brick-camera = { path = "../brick-camera" }
+brick-project = { path = "../brick-project" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[dev-dependencies]
+brick-project = { path = "../brick-project", features = ["test-support"] }
+tempfile = "3.27.0"
 
 [lints]
 workspace = true
