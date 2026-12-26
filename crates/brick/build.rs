@@ -27,12 +27,6 @@ use std::process::Command;
 
 use brick_icon as icon;
 
-// The program formats times with it too, which the build script does not
-// need all of.
-#[allow(dead_code)]
-#[path = "src/utc.rs"]
-mod utc;
-
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     draw_icon();
@@ -131,7 +125,7 @@ fn built() -> String {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs())
         });
-    utc::utc(seconds)
+    brick_log::utc::utc(seconds)
 }
 
 /// macOS takes the application menu's title from the bundle name, which for

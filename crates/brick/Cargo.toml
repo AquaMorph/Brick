@@ -32,6 +32,9 @@ brick-icon = { path = "../brick-icon" }
 brick-image = { path = "../brick-image" }
 # The lights on the set (LT3, LT4).
 brick-lighting = { path = "../brick-lighting" }
+# The log, crash reports, and the folders they and the settings are in (B4,
+# B20, P11).
+brick-log = { path = "../brick-log" }
 # The sounds and reference video of the shot open (AU1-AU12).
 brick-media = { path = "../brick-media" }
 brick-moco = { path = "../brick-moco" }
@@ -42,7 +45,7 @@ brick-reference = { path = "../brick-reference" }
 brick-script = { path = "../brick-script" }
 # Drawings that follow the picture (AT35).
 brick-track = { path = "../brick-track" }
-# The standard folders settings, logs, and projects go in (P11, B4, P3).
+# The standard folder projects go in (P3).
 dirs = "7.0.0"
 egui-winit = { version = "=0.38.1", default-features = false }
 winit = { version = "0.30", default-features = false, features = ["serde"] }
@@ -84,6 +87,8 @@ workspace = true
 [build-dependencies]
 # The window's icon, which the build script draws (U7).
 brick-icon = { path = "../brick-icon" }
+# When a development build was built (B16).
+brick-log = { path = "../brick-log" }
 
 [dev-dependencies]
 brick-export = { path = "../brick-export", features = ["test-support"] }

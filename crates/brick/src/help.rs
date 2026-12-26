@@ -10,7 +10,8 @@ use eframe::egui;
 
 use crate::app::Tab;
 use crate::shortcuts::{Outcome, ShortcutsDialog};
-use crate::{about, folders, title_card};
+use crate::{about, title_card};
+use brick_log::folders;
 
 /// Where the project lives, linked from About Brick (F16).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");

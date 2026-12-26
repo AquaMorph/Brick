@@ -24,7 +24,6 @@ use crate::folder_icon;
 use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
-use crate::logging;
 use crate::media::Media;
 use crate::moco::{self, MocoTab, Rig};
 use crate::notes_panel::NotesPanel;
@@ -38,6 +37,7 @@ use crate::theme;
 use crate::ui_scale;
 use crate::window;
 use brick_awake::KeepAwake;
+use brick_log as logging;
 use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
 
