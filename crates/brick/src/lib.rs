@@ -9,7 +9,6 @@ mod animation;
 mod app;
 mod app_settings;
 mod audio_tab;
-mod awake;
 mod camera;
 mod cinematography;
 mod controllers;

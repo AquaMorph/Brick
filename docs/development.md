@@ -89,10 +89,11 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-export`: writing frames out as an image sequence, and developing RAW files for it.
 - `brick-icon`: the icon, and Buddy animated pose to pose, drawn without a renderer. The build script and `xtask` draw the icon with it too.
 - `brick-background`: worker pools, and captures having the cores first (R15).
+- `brick-awake`: keeping the computer awake while a project is open, on each platform.
 - `brick-i18n`: the text shown to the user, and the `t!` macro that looks it up.
 - `brick-image`: capture pictures, made fast enough to be ready in time (R15), what the scopes and the flicker test measure of a picture, and the difference between two.
 - `brick-script` and `brick-simulated`: script importers, and the simulated camera's pictures.
-- `brick-edsdk`, `brick-avfoundation`, `brick-mediafoundation`, `brick-v4l2`, `brick-awake`, and `brick-folder-icon`: safe wrappers around system and vendor APIs.
+- `brick-edsdk`, `brick-avfoundation`, `brick-mediafoundation`, `brick-v4l2`, and `brick-folder-icon`: safe wrappers around system and vendor APIs.
 
 `vendor/egui-winit` is the published crate with one hook added, so the numpad can be told from the number row (K7). Its [BRICK.md](../vendor/egui-winit/BRICK.md) says what changed and how to update it.
 

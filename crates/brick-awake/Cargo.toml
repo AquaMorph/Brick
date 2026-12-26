@@ -1,6 +1,6 @@
 [package]
 name = "brick-awake"
-description = "Safe access to the system's idle sleep prevention for Brick"
+description = "Keeping the computer awake for Brick"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -13,6 +13,11 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# At the version accesskit uses, so one D-Bus stack is built (moves when
+# egui's does).
+zbus = "5.19.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
