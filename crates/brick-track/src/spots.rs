@@ -1,7 +1,9 @@
 //! Following a point not found clearly with spots of detail around it, by
 //! the move, turn, and growth most of them agree on (AT35).
 
-use super::{Found, Gray, MIN_CORNER, MIN_DEVIATION, MIN_SCORE, Patch, Pyramid, locate, place};
+use super::{
+    Found, Gray, MIN_CORNER, MIN_DEVIATION, MIN_SCORE, Patch, Pyramid, Turned, choose, peaks,
+};
 
 /// How many spots of detail around a point not found clearly are followed
 /// with it, at most, the radius of their own patches, how far each is
@@ -236,15 +238,15 @@ fn follow_spots(
                 &turned
             };
             let expected = pixels.to_point(moved.apply(spot.at));
-            let hit = locate(patch, [0.0, 0.0], gray, expected, SPOT_SEARCH)?;
-            if hit.score < MIN_SCORE || !hit.unique {
+            let places = peaks(patch, [0.0, 0.0], gray, expected, SPOT_SEARCH);
+            let found = choose(patch, [0.0, 0.0], gray, expected, places, |_| 0.0)?;
+            if found.score < MIN_SCORE || !found.unique {
                 return None;
             }
-            let found = pixels.of_point(place(patch, [0.0, 0.0], gray, hit));
             Some(Spotted {
                 from: spot.at,
-                to: found,
-                score: hit.score,
+                to: pixels.of_point(found.point),
+                score: found.score,
             })
         })
         .collect()
@@ -314,9 +316,15 @@ fn carried_point(
     let score = agree.iter().map(|i| spotted[*i].score).sum::<f32>() / agree.len() as f32;
     Found {
         point: pixels.to_point(moved.apply(z)),
+        turned: Turned {
+            turn: moved.turn(),
+            growth: moved.growth(),
+        },
         score,
         round_trip: 0.0,
         unique: true,
+        strayed: 0.0,
+        carried: true,
     }
 }
 

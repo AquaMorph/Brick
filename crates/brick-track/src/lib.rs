@@ -2,7 +2,10 @@
 //! patch of picture around the point in one frame is looked for in the
 //! next, near where it was, by normalized cross correlation, first in small
 //! copies of both frames so a point that moved far is still found, then in
-//! larger ones to place it to a fraction of a pixel.
+//! larger ones. What fits best in the small copies may not at full size, so
+//! each place that may be the point is followed up, and the patch is lined
+//! up with the picture there, moved by fractions of a pixel, turned, and
+//! grown, before the best is picked (`align`).
 //!
 //! Where the picture around the point is plain, a larger patch is taken, so
 //! there is more to find it by. A point found is looked for again, back in
@@ -32,22 +35,35 @@
 //! carried by the spots still seen, and a place merely like the point that
 //! the spots around it do not follow is not taken for it.
 //!
+//! How sure a place is weighs all of this together (`Found::doubt`): a point
+//! lost is found again or placed by hand, but one mistaken leads the drawing
+//! astray without a word.
+//!
 //! Frames are compared in gray at one width whatever size they come in, so
 //! a live view frame and a frame's live view image (P14) line up.
 
+mod align;
+mod patch;
+mod shrink;
 mod spots;
 
+use align::{Aligned, align};
+use patch::{Area, Patch, Place, apart, distinct};
 use spots::carried;
 
 use std::path::Path;
 
-use image::{GrayImage, imageops};
-
 /// The width frames are compared at, in pixels.
 pub const WORK_WIDTH: u32 = 640;
 
-/// The width of the detail copy of a frame wider than `WORK_WIDTH`.
-const DETAIL_WIDTH: u32 = 2 * WORK_WIDTH;
+/// The tallest a frame may be at that width, in pixels, far taller than any
+/// camera's: a sliver of a picture made as wide would take all the memory
+/// there is.
+const MAX_HEIGHT: usize = 4 * WORK_WIDTH as usize;
+
+/// How many times as wide as the full copy the detail copy of a frame wider
+/// than `WORK_WIDTH` is.
+const DETAIL_TIMES: usize = 2;
 
 /// How alike the patch and where it is found must be, from -1 to 1, for the
 /// point to count as found. Below it the point is lost.
@@ -56,6 +72,23 @@ pub const MIN_SCORE: f32 = 0.6;
 /// How far, in pixels of the full copy, looking for a point found back in
 /// the frame it came from may land from where it started, for it to count.
 const MAX_ROUND_TRIP: f32 = 1.5;
+
+/// The most a place may be doubted (`Found::doubt`) and still count, and how
+/// little for the spots around the point not to be asked.
+const MAX_DOUBT: f32 = 0.27;
+const TRUSTED_DOUBT: f32 = 0.15;
+
+/// How much each sign that a place is not the point adds to its doubt,
+/// beside how much less alike it is, from 0 to 1: each pixel of the full
+/// copy its round trip misses by and it is from where it was expected, each
+/// degree it turned, the logarithm of how much it grew, and that the spots
+/// around it carried it. Weighed by what told right from wrong on video
+/// whose points were marked by hand (TAP-Vid-DAVIS).
+const ROUND_TRIP_DOUBT: f32 = 0.2;
+const STRAYED_DOUBT: f32 = 0.002;
+const TURN_DOUBT: f32 = 0.004;
+const GROWTH_DOUBT: f32 = 0.5;
+const CARRIED_DOUBT: f32 = 0.15;
 
 /// How far, in shades of gray from 0 to 255, a patch's pixels must differ
 /// from its average on the whole for it to be found by.
@@ -125,18 +158,17 @@ const GROWTHS: [f32; 5] = [0.8, 0.9, 1.0, 1.12, 1.25];
 /// and still be a place the point could be.
 const SAME_SCORE: f32 = 0.04;
 
+/// As `SAME_SCORE`, where the best place is alike in every pixel.
+const SURE_SCORE: f32 = 0.005;
+
 /// How many of the turns and growths that fit best in the smallest copies
 /// are looked for through every copy.
 const TURNS_TRIED: usize = 3;
 
 /// How alike, from -1 to 1, a point must be to where it is found to be
-/// taken without the spots around it (`SPOTS`).
+/// taken without looking for it turned or grown, or by the spots around it
+/// (`SPOTS`).
 const TRUSTED_SCORE: f32 = 0.9;
-
-/// How alike, from -1 to 1, a point found as it looked must be to be taken
-/// without also looking for it turned or grown: a turned patch is still
-/// found, roughly, as it looked, but less alike and placed less exactly.
-const UNTURNED_SCORE: f32 = 0.9;
 
 /// How much more alike, from -1 to 1, a point found turned or grown must be
 /// than as it looked to be taken instead.
@@ -151,14 +183,6 @@ struct Gray {
 }
 
 impl Gray {
-    fn from_image(image: &GrayImage) -> Gray {
-        Gray {
-            width: image.width() as usize,
-            height: image.height() as usize,
-            pixels: image.pixels().map(|p| f32::from(p.0[0])).collect(),
-        }
-    }
-
     fn at(&self, x: i32, y: i32) -> f32 {
         self.pixels[y as usize * self.width + x as usize]
     }
@@ -179,15 +203,21 @@ impl Gray {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let mut pixels = Vec::with_capacity(width * height);
         for y in 0..height {
-            for x in 0..width {
-                let (x0, y0) = (2 * x, 2 * y);
-                let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
-                let sum = self.pixels[y0 * self.width + x0]
-                    + self.pixels[y0 * self.width + x1]
-                    + self.pixels[y1 * self.width + x0]
-                    + self.pixels[y1 * self.width + x1];
-                pixels.push(sum / 4.0);
+            let row = |y: usize| {
+                let start = y.min(self.height - 1) * self.width;
+                &self.pixels[start..start + self.width]
+            };
+            let (above, below) = (row(2 * y), row(2 * y + 1));
+            if self.width == 1 {
+                pixels.push(f32::midpoint(above[0], below[0]));
+                continue;
             }
+            let pairs = above
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(below.as_chunks::<2>().0);
+            pixels.extend(pairs.map(|(a, b)| (a[0] + a[1] + b[0] + b[1]) / 4.0));
         }
         Gray {
             width,
@@ -271,50 +301,52 @@ impl Gray {
 pub struct Pyramid {
     /// The full frame first.
     levels: Vec<Gray>,
-    /// The frame at `DETAIL_WIDTH`, for a frame wider than `WORK_WIDTH`.
+    /// The frame `DETAIL_TIMES` as wide, for a frame wider than `WORK_WIDTH`.
     detail: Option<Gray>,
 }
 
 impl Pyramid {
     /// From a frame's pixels, four bytes each.
     pub fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Pyramid> {
-        if width == 0 || height == 0 || rgba.len() < (width * height * 4) as usize {
-            return None;
-        }
-        let gray = GrayImage::from_fn(width, height, |x, y| {
-            let i = ((y * width + x) * 4) as usize;
-            let [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]].map(f32::from);
-            image::Luma([(0.299 * r + 0.587 * g + 0.114 * b).round() as u8])
-        });
-        Some(Pyramid::from_gray(&gray))
+        Pyramid::from_pixels::<4>(width, height, rgba)
     }
 
     /// Reads an image file.
     pub fn load(path: &Path) -> Result<Pyramid, String> {
-        let image = image::open(path).map_err(|e| e.to_string())?;
-        Ok(Pyramid::from_gray(&image.to_luma8()))
+        let image = image::open(path).map_err(|e| e.to_string())?.into_rgb8();
+        Pyramid::from_pixels::<3>(image.width(), image.height(), &image)
+            .ok_or_else(|| "The picture is empty".to_owned())
     }
 
-    fn from_gray(image: &GrayImage) -> Pyramid {
-        let width = image.width().max(1);
-        let sized = |to: u32| {
-            let height = ((f64::from(to) * f64::from(image.height()) / f64::from(width)).round()
-                as u32)
-                .max(1);
-            let sized = if width > to {
-                imageops::thumbnail(image, to, height)
-            } else {
-                imageops::resize(image, to, height, imageops::FilterType::Triangle)
-            };
-            Gray::from_image(&sized)
+    /// From a frame's pixels, `CHANNELS` bytes each.
+    fn from_pixels<const CHANNELS: usize>(
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Option<Pyramid> {
+        let (w, h) = (width as usize, height as usize);
+        let bytes = w.checked_mul(h)?.checked_mul(CHANNELS)?;
+        if bytes == 0 || pixels.len() < bytes {
+            return None;
+        }
+        let full_height = (f64::from(WORK_WIDTH) * f64::from(height) / f64::from(width)).round();
+        let full_height = (full_height as usize).max(1);
+        if full_height > MAX_HEIGHT {
+            return None;
+        }
+        let sized = |times: usize| {
+            let to_width = times * WORK_WIDTH as usize;
+            shrink::gray::<CHANNELS>(pixels, w, h, to_width, times * full_height)
         };
-        let mut levels = vec![sized(WORK_WIDTH)];
+        // The full copy of a frame with a detail copy is that at half its
+        // size, which is quicker than from the frame again.
+        let detail = (width > WORK_WIDTH).then(|| sized(DETAIL_TIMES));
+        let mut levels = vec![detail.as_ref().map_or_else(|| sized(1), Gray::half)];
         for _ in 1..LEVELS {
             let next = levels[levels.len() - 1].half();
             levels.push(next);
         }
-        let detail = (width > WORK_WIDTH).then(|| sized(DETAIL_WIDTH));
-        Pyramid { levels, detail }
+        Some(Pyramid { levels, detail })
     }
 
     /// How far apart two points are, in pixels of the full copy.
@@ -345,34 +377,94 @@ impl Reach {
     }
 }
 
-/// Where a point was found, how alike the picture around it is to the
-/// picture around where it was, from -1 to 1, how far, in pixels of the
-/// full copy, looking for it back landed from where it started, how far
-/// the picture around it turned, in degrees, and grew between the frames to
-/// be found, as far as that is known, and whether no other place about as
-/// alike was about as near where it was expected.
+/// How a picture turned, in degrees, and grew.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turned {
+    pub turn: f32,
+    pub growth: f32,
+}
+
+impl Turned {
+    /// As it was.
+    pub const NOT: Turned = Turned {
+        turn: 0.0,
+        growth: 1.0,
+    };
+
+    /// This and then `next`.
+    pub fn then(self, next: Turned) -> Turned {
+        Turned {
+            turn: (self.turn + next.turn + 180.0).rem_euclid(360.0) - 180.0,
+            growth: self.growth * next.growth,
+        }
+    }
+
+    /// The other way.
+    fn back(self) -> Turned {
+        Turned {
+            turn: -self.turn,
+            growth: 1.0 / self.growth,
+        }
+    }
+
+    /// Whether it is too little for a patch to look any different.
+    fn little(self) -> bool {
+        self.turn.abs() < 1.5 && (self.growth - 1.0).abs() < 0.02
+    }
+}
+
+/// Where a point was found, how the picture around it turned and grew to be
+/// found there, how alike it is to the picture around where the point was,
+/// from -1 to 1, how far, in pixels of the full copy, looking for it back
+/// landed from where it started, and whether no other place about as alike
+/// was about as near where it was expected.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Found {
     pub point: [f32; 2],
+    pub turned: Turned,
     pub score: f32,
     pub round_trip: f32,
     pub unique: bool,
+    /// How far, in pixels of the full copy, it is from where it was
+    /// expected, or nothing where it was looked for far afield, as then it
+    /// may be anywhere.
+    strayed: f32,
+    /// Whether the spots around it carried it there.
+    carried: bool,
 }
 
 impl Found {
     /// Whether it is alike enough (`MIN_SCORE`), leads back to where it
-    /// started (`MAX_ROUND_TRIP`), and could be nowhere else, to count.
+    /// started (`MAX_ROUND_TRIP`), could be nowhere else, and is not in
+    /// doubt (`MAX_DOUBT`), to count.
     pub fn sure(&self) -> bool {
-        self.score >= MIN_SCORE && self.round_trip <= MAX_ROUND_TRIP && self.unique
+        self.score >= MIN_SCORE
+            && self.round_trip <= MAX_ROUND_TRIP
+            && self.unique
+            && self.doubt() <= MAX_DOUBT
+    }
+
+    /// How much there is to doubt that the point is there, from nothing for
+    /// the same picture where it was expected. A place less alike may still
+    /// be the point, and so may one far off, or that turned a lot, or that
+    /// does not lead quite back, but one that is a little of each seldom is.
+    pub fn doubt(&self) -> f32 {
+        1.0 - self.score
+            + ROUND_TRIP_DOUBT * self.round_trip
+            + STRAYED_DOUBT * self.strayed
+            + TURN_DOUBT * self.turned.turn.abs()
+            + GROWTH_DOUBT * self.turned.growth.ln().abs()
+            + if self.carried { CARRIED_DOUBT } else { 0.0 }
     }
 }
 
-/// Where a patch was found in a copy of a frame: the pixel, how alike the
-/// picture is there, and whether no other place about as alike was about
-/// as near where it was looked for.
+/// Where a patch was found: the point, from 0 to 1, how the picture
+/// around it turned and grew since, how alike it is, and whether that is
+/// clear.
 #[derive(Debug, Clone, Copy)]
-struct Hit {
-    at: (i32, i32),
+struct Spot {
+    point: [f32; 2],
+    turned: Turned,
     score: f32,
     unique: bool,
 }
@@ -389,309 +481,6 @@ pub enum Quality {
     /// Nothing around it to find it by, or it is too near the edge of the
     /// frame.
     Plain,
-}
-
-/// A patch of a frame, with what normalized cross correlation needs of it.
-struct Patch {
-    radius: i32,
-    /// Each pixel less the patch's mean.
-    values: Vec<f32>,
-    /// The square root of the sum of the squares of `values`.
-    norm: f32,
-}
-
-impl Patch {
-    fn take(gray: &Gray, x: i32, y: i32, radius: i32) -> Option<Patch> {
-        if !gray.holds(x, y, radius) {
-            return None;
-        }
-        let mut values = Vec::with_capacity(((2 * radius + 1) * (2 * radius + 1)) as usize);
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                values.push(gray.at(x + dx, y + dy));
-            }
-        }
-        Patch::from_values(radius, values)
-    }
-
-    /// The patch of `gray` `radius` around the place `center`, in its
-    /// pixels, as it would look turned by `turn` degrees and grown by
-    /// `growth` about it.
-    fn turned(gray: &Gray, center: [f32; 2], radius: i32, turn: f32, growth: f32) -> Option<Patch> {
-        // Every pixel it reads from is inside, with the one beside it.
-        let reach = radius as f32 * std::f32::consts::SQRT_2 / growth + 1.0;
-        let inside = |at: f32, size: usize| at - reach >= 0.0 && at + reach <= size as f32 - 2.0;
-        if !inside(center[0], gray.width) || !inside(center[1], gray.height) {
-            return None;
-        }
-        let (sin, cos) = turn.to_radians().sin_cos();
-        let mut values = Vec::with_capacity(((2 * radius + 1) * (2 * radius + 1)) as usize);
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                // Where this pixel of it was before it turned and grew.
-                let (fx, fy) = (dx as f32, dy as f32);
-                let x = (cos * fx + sin * fy) / growth;
-                let y = (-sin * fx + cos * fy) / growth;
-                values.push(gray.sample(center[0] + x, center[1] + y));
-            }
-        }
-        Patch::from_values(radius, values)
-    }
-
-    /// The patch of these values, row by row, unless it is too plain to be
-    /// found by.
-    fn from_values(radius: i32, mut values: Vec<f32>) -> Option<Patch> {
-        let mean = values.iter().sum::<f32>() / values.len() as f32;
-        for v in &mut values {
-            *v -= mean;
-        }
-        let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
-        // A patch all of one shade has nothing to be found by.
-        let deviation = norm / (values.len() as f32).sqrt();
-        (deviation >= MIN_DEVIATION).then_some(Patch {
-            radius,
-            values,
-            norm,
-        })
-    }
-
-    /// How alike the patch is to the picture around (`x`, `y`) of `gray`,
-    /// from -1 to 1, or nothing where the patch would reach outside it.
-    fn score(&self, gray: &Gray, x: i32, y: i32) -> Option<f32> {
-        let r = self.radius;
-        if !gray.holds(x, y, r) {
-            return None;
-        }
-        let side = (2 * r + 1) as usize;
-        let count = (side * side) as f32;
-        let (mut sum, mut squares, mut cross) = (0.0f32, 0.0f32, 0.0f32);
-        for (row, dy) in (-r..=r).enumerate() {
-            let start = (y + dy) as usize * gray.width + (x - r) as usize;
-            let line = &gray.pixels[start..start + side];
-            let patch = &self.values[row * side..(row + 1) * side];
-            for (v, p) in line.iter().zip(patch) {
-                sum += v;
-                squares += v * v;
-                cross += v * p;
-            }
-        }
-        // The patch's values sum to nothing, so the window's mean drops out
-        // of the cross term.
-        let variance = squares - sum * sum / count;
-        if variance <= f32::EPSILON {
-            return Some(0.0);
-        }
-        Some(cross / (self.norm * variance.sqrt()))
-    }
-
-    /// The best place for the patch within `radius` of (`x`, `y`) in
-    /// `gray`, and its score.
-    fn best(&self, gray: &Gray, x: i32, y: i32, radius: i32) -> Option<((i32, i32), f32)> {
-        let mut best: Option<((i32, i32), f32)> = None;
-        for cy in y - radius..=y + radius {
-            for cx in x - radius..=x + radius {
-                if let Some(score) = self.score(gray, cx, cy)
-                    && best.is_none_or(|(_, b)| score > b)
-                {
-                    best = Some(((cx, cy), score));
-                }
-            }
-        }
-        best
-    }
-
-    /// The place for the patch within `radius` of (`x`, `y`) in `gray`: of
-    /// the places about as alike as the best (`SAME_SCORE`), each the most
-    /// alike around it, the nearest (`x`, `y`). It is unique unless another
-    /// of them is nearly as near, so a repeated pattern, or two things alike
-    /// side by side, leave it unsure unless one is clearly nearer.
-    fn search(&self, gray: &Gray, x: i32, y: i32, radius: i32) -> Option<Hit> {
-        let side = (2 * radius + 1) as usize;
-        let mut scores = vec![f32::NEG_INFINITY; side * side];
-        let mut best = f32::NEG_INFINITY;
-        for j in 0..side {
-            for i in 0..side {
-                let (cx, cy) = (x - radius + i as i32, y - radius + j as i32);
-                if let Some(score) = self.score(gray, cx, cy) {
-                    scores[j * side + i] = score;
-                    best = best.max(score);
-                }
-            }
-        }
-        if best == f32::NEG_INFINITY {
-            return None;
-        }
-        // The places about as alike as the best, each the most alike
-        // around it, the most alike first.
-        let mut tops: Vec<(i32, i32, f32)> = Vec::new();
-        for j in 0..side {
-            for i in 0..side {
-                let score = scores[j * side + i];
-                if score < best - SAME_SCORE {
-                    continue;
-                }
-                let higher = (-1..=1)
-                    .flat_map(|dj| (-1..=1).map(move |di| (di, dj)))
-                    .any(|(di, dj)| {
-                        let (ni, nj) = (i as i32 + di, j as i32 + dj);
-                        (0..side as i32).contains(&ni)
-                            && (0..side as i32).contains(&nj)
-                            && scores[nj as usize * side + ni as usize] > score
-                    });
-                if !higher {
-                    tops.push((i as i32 - radius, j as i32 - radius, score));
-                }
-            }
-        }
-        tops.sort_by(|a, b| b.2.total_cmp(&a.2));
-        // Tops nearer each other than half the patch are one place.
-        let apart = (self.radius / 2).max(2);
-        let mut places: Vec<(i32, i32, f32)> = Vec::new();
-        for top in tops {
-            let same = places
-                .iter()
-                .any(|p| (p.0 - top.0).abs() <= apart && (p.1 - top.1).abs() <= apart);
-            if !same {
-                places.push(top);
-            }
-        }
-        let distance = |p: &(i32, i32, f32)| (p.0 as f32).hypot(p.1 as f32);
-        places.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
-        let nearest = places[0];
-        let unique = places
-            .get(1)
-            .is_none_or(|other| distance(other) > 2.0 * distance(&nearest) + 2.0);
-        Some(Hit {
-            at: (x + nearest.0, y + nearest.1),
-            score: nearest.2,
-            unique,
-        })
-    }
-
-    /// How far, to a fraction of a pixel, the best place for the patch at
-    /// (`x`, `y`) with `score` is from that pixel, from the scores beside
-    /// it.
-    fn subpixel(&self, gray: &Gray, x: i32, y: i32, score: f32) -> [f32; 2] {
-        let offset = |before: Option<f32>, after: Option<f32>| match (before, after) {
-            (Some(a), Some(b)) => {
-                let bend = a - 2.0 * score + b;
-                if bend < -f32::EPSILON {
-                    ((a - b) / (2.0 * bend)).clamp(-0.5, 0.5)
-                } else {
-                    0.0
-                }
-            }
-            _ => 0.0,
-        };
-        [
-            offset(self.score(gray, x - 1, y), self.score(gray, x + 1, y)),
-            offset(self.score(gray, x, y - 1), self.score(gray, x, y + 1)),
-        ]
-    }
-
-    /// Where the patch fits best around the pixel (`x`, `y`) of `gray`,
-    /// to a small fraction of a pixel, from `start`, a fraction of a pixel
-    /// off it: Gauss-Newton steps on the difference between the patch and
-    /// the picture under it, allowing for the picture having turned lighter
-    /// or darker or of more or less contrast. Steadier than `subpixel`
-    /// alone, which leans toward whole pixels, and so drifts when a point
-    /// creeps a fraction of a pixel each frame. Gives back `start` where
-    /// the steps lead nowhere.
-    fn polish(&self, gray: &Gray, x: i32, y: i32, start: [f32; 2]) -> [f32; 2] {
-        const STEPS: usize = 8;
-        /// How far it may move from `start`, in pixels.
-        const REACH: f32 = 1.0;
-        let r = self.radius;
-        // Room for the patch moved a pixel either way, and the steepness
-        // around it.
-        let margin = r + REACH as i32 + 2;
-        if !gray.holds(x, y, margin) {
-            return start;
-        }
-        let side = (2 * r + 1) as usize;
-        let mut at = start;
-        // How much lighter and of more contrast the picture is than the
-        // patch: its gain and its offset.
-        let (mut gain, mut offset) = (1.0f64, 0.0f64);
-        for step in 0..STEPS {
-            let mut normal = [[0.0f64; 4]; 4];
-            let mut rhs = [0.0f64; 4];
-            let (mut sum, mut cross) = (0.0f64, 0.0f64);
-            for (k, value) in self.values.iter().enumerate() {
-                let (dx, dy) = ((k % side) as i32 - r, (k / side) as i32 - r);
-                let px = (x + dx) as f32 + at[0];
-                let py = (y + dy) as f32 + at[1];
-                let v = f64::from(gray.sample(px, py));
-                let t = f64::from(*value);
-                if step == 0 {
-                    sum += v;
-                    cross += v * t;
-                    continue;
-                }
-                let gx = f64::from(gray.sample(px + 1.0, py) - gray.sample(px - 1.0, py)) / 2.0;
-                let gy = f64::from(gray.sample(px, py + 1.0) - gray.sample(px, py - 1.0)) / 2.0;
-                let row = [gx, gy, -t, -1.0];
-                let miss = v - (gain * t + offset);
-                for i in 0..4 {
-                    rhs[i] -= row[i] * miss;
-                    for j in 0..4 {
-                        normal[i][j] += row[i] * row[j];
-                    }
-                }
-            }
-            if step == 0 {
-                // The gain and offset that fit best where it starts. The
-                // patch's values sum to nothing.
-                let norm = f64::from(self.norm);
-                gain = cross / (norm * norm).max(f64::EPSILON);
-                offset = sum / self.values.len() as f64;
-                continue;
-            }
-            let Some(change) = solve(normal, rhs) else {
-                return start;
-            };
-            at = [at[0] + change[0] as f32, at[1] + change[1] as f32];
-            gain += change[2];
-            offset += change[3];
-            if (at[0] - start[0]).abs() > REACH || (at[1] - start[1]).abs() > REACH {
-                return start;
-            }
-            if change[0].abs() < 1e-3 && change[1].abs() < 1e-3 {
-                break;
-            }
-        }
-        at
-    }
-}
-
-/// The solution of four linear equations, `matrix` times it being `rhs`,
-/// by Gaussian elimination, or nothing when they have none.
-fn solve(mut matrix: [[f64; 4]; 4], mut rhs: [f64; 4]) -> Option<[f64; 4]> {
-    for column in 0..4 {
-        let pivot = (column..4).max_by(|a, b| {
-            matrix[*a][column]
-                .abs()
-                .total_cmp(&matrix[*b][column].abs())
-        })?;
-        if matrix[pivot][column].abs() < 1e-9 {
-            return None;
-        }
-        matrix.swap(column, pivot);
-        rhs.swap(column, pivot);
-        for row in column + 1..4 {
-            let factor = matrix[row][column] / matrix[column][column];
-            for k in column..4 {
-                matrix[row][k] -= factor * matrix[column][k];
-            }
-            rhs[row] -= factor * rhs[column];
-        }
-    }
-    let mut solution = [0.0; 4];
-    for row in (0..4).rev() {
-        let known: f64 = (row + 1..4).map(|k| matrix[row][k] * solution[k]).sum();
-        solution[row] = (rhs[row] - known) / matrix[row][row];
-    }
-    Some(solution)
 }
 
 /// Which size of patch, as an index of `PATCH_RADII` below `sizes`, a point
@@ -728,52 +517,94 @@ fn center(gray: &Gray, offset: [f32; 2], near: [f32; 2]) -> (i32, i32) {
     )
 }
 
-/// The place within `radius` of `near`, from 0 to 1, in `gray` for a patch
-/// whose center is `offset` off the point, looked for over a wide area, of
-/// several about as alike the nearest `near` (`Patch::search`).
-fn locate(
-    patch: &Patch,
-    offset: [f32; 2],
-    gray: &Gray,
-    near: [f32; 2],
-    radius: i32,
-) -> Option<Hit> {
-    let (x, y) = center(gray, offset, near);
-    patch.search(gray, x, y, radius)
-}
-
-/// The best place within the few pixels `radius` of `near`, from 0 to 1,
-/// in `gray` for a patch whose center is `offset` off the point, sharpening
-/// a place found already, `unique` or not.
+/// The best place for `patch`, whose center is `offset` off the point,
+/// within the few pixels `radius` of `near`, from 0 to 1, in `gray`.
 fn sharpen(
     patch: &Patch,
     offset: [f32; 2],
     gray: &Gray,
     near: [f32; 2],
     radius: i32,
-    unique: bool,
-) -> Option<Hit> {
-    let (x, y) = center(gray, offset, near);
-    let (at, score) = patch.best(gray, x, y, radius)?;
-    Some(Hit { at, score, unique })
+) -> Option<Place> {
+    Area::new(gray, center(gray, offset, near), radius, patch.radius)?.best(patch)
 }
 
-/// Where the point is, from 0 to 1, for a patch whose center is `offset`
-/// off it and fits best at the pixel `at` of `gray` with `score`, to a
-/// fraction of a pixel.
-fn place(patch: &Patch, offset: [f32; 2], gray: &Gray, hit: Hit) -> [f32; 2] {
-    let (x, y) = hit.at;
-    let rough = patch.subpixel(gray, x, y, hit.score);
-    let [dx, dy] = patch.polish(gray, x, y, rough);
-    gray.to_point([x as f32 + dx + offset[0], y as f32 + dy + offset[1]])
+/// The places worth a closer look for `patch`, whose center is `offset` off
+/// the point, within `radius` of `near`, from 0 to 1, in `gray`.
+fn peaks(patch: &Patch, offset: [f32; 2], gray: &Gray, near: [f32; 2], radius: i32) -> Vec<Place> {
+    let at = center(gray, offset, near);
+    Area::new(gray, at, radius, patch.radius).map_or_else(Vec::new, |area| area.peaks(patch, at))
 }
 
-/// The better of two places a patch was found, the first unless the second
-/// is more alike by `margin`.
-fn better(first: Option<Hit>, second: Option<Hit>, margin: f32) -> Option<Hit> {
-    match (first, second) {
-        (Some(a), Some(b)) => Some(if b.score > a.score + margin { b } else { a }),
-        (a, b) => a.or(b),
+/// Of `places` for `patch`, whose center is `offset` off the point, those
+/// about as alike as the best (`SAME_SCORE`) once lined up with the picture
+/// there, and whose surroundings are too, by `context`, the one nearest
+/// `near`, from 0 to 1. It is unique unless another of them is nearly as
+/// near, so a repeated pattern, or two things alike side by side, leave it
+/// unsure unless one is clearly nearer.
+fn choose(
+    patch: &Patch,
+    offset: [f32; 2],
+    gray: &Gray,
+    near: [f32; 2],
+    places: Vec<Place>,
+    context: impl Fn(&Spot) -> f32,
+) -> Option<Spot> {
+    let expected = center(gray, offset, near);
+    let mut best = f32::NEG_INFINITY;
+    let mut spots: Vec<(f32, Spot)> = distinct(places, patch.radius)
+        .into_iter()
+        .map(|place| {
+            let spot = settle(patch, offset, gray, place, best);
+            best = best.max(spot.score);
+            (place.distance(expected), spot)
+        })
+        .collect();
+    // Where the best is all but the same picture, one a little less alike is
+    // another.
+    let same = SAME_SCORE.min((1.0 - best) / 2.0 + SURE_SCORE);
+    spots.retain(|(_, spot)| spot.score >= best - same);
+    if spots.len() > 1 {
+        let around: Vec<f32> = spots.iter().map(|(_, spot)| context(spot)).collect();
+        let best = around.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let mut around = around.into_iter();
+        spots.retain(|_| {
+            around
+                .next()
+                .is_some_and(|score| score >= best - SAME_SCORE)
+        });
+    }
+    spots.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (distance, nearest) = *spots.first()?;
+    let clear = 2.0 * distance + apart(patch.radius) as f32;
+    Some(Spot {
+        unique: spots.get(1).is_none_or(|(other, _)| *other > clear),
+        ..nearest
+    })
+}
+
+/// Where the point is for a patch whose center is `offset` off it and fits
+/// best at `place` of `gray`, to a small fraction of a pixel, less exactly
+/// where it is much less alike than `rival`, how alike it is elsewhere.
+fn settle(patch: &Patch, offset: [f32; 2], gray: &Gray, place: Place, rival: f32) -> Spot {
+    let aligned = align(patch, gray, place.at, rival).unwrap_or(Aligned {
+        shift: [0.0, 0.0],
+        turned: [1.0, 0.0],
+        score: 0.0,
+    });
+    let [a, b] = aligned.turned;
+    let point = [
+        place.at.0 as f32 + aligned.shift[0] + a * offset[0] - b * offset[1],
+        place.at.1 as f32 + aligned.shift[1] + b * offset[0] + a * offset[1],
+    ];
+    Spot {
+        point: gray.to_point(point),
+        turned: Turned {
+            turn: aligned.turn(),
+            growth: aligned.growth(),
+        },
+        score: aligned.score,
+        unique: true,
     }
 }
 
@@ -836,18 +667,20 @@ impl Template {
     }
 
     /// The picture around `point` of `from`, in the sizes of patch `sizes`,
-    /// as it would look turned by `turn` degrees and grown by `growth`
-    /// about the point.
-    fn turned(
-        from: &Pyramid,
-        point: [f32; 2],
-        sizes: Sizes,
-        turn: f32,
-        growth: f32,
-    ) -> Option<Template> {
+    /// as it would look turned and grown by `turned` about the point.
+    fn turned(from: &Pyramid, point: [f32; 2], sizes: Sizes, turned: Turned) -> Option<Template> {
+        if turned.little() {
+            return Template::sized(from, point, sizes);
+        }
         let patch = |gray: &Gray, radius: i32| {
-            Patch::turned(gray, gray.to_pixels(point), radius, turn, growth)
-                .map(|patch| (patch, [0.0, 0.0]))
+            Patch::turned(
+                gray,
+                gray.to_pixels(point),
+                radius,
+                turned.turn,
+                turned.growth,
+            )
+            .map(|patch| (patch, [0.0, 0.0]))
         };
         let levels = std::array::from_fn(|level| {
             patch(
@@ -865,19 +698,6 @@ impl Template {
         })
     }
 
-    /// How alike the picture is where the patch of the smallest copy that
-    /// has one fits best in `to`, looked for within `reach` of `near`: a
-    /// rough guess at how well the whole template fits.
-    fn rough(&self, to: &Pyramid, near: [f32; 2], reach: Reach) -> Option<f32> {
-        let level = (0..LEVELS).rev().find(|l| self.levels[*l].is_some())?;
-        let (patch, offset) = self.levels[level].as_ref()?;
-        let radius = reach.radius() << (LEVELS - 1 - level);
-        let (x, y) = center(&to.levels[level], *offset, near);
-        patch
-            .best(&to.levels[level], x, y, radius)
-            .map(|(_, score)| score)
-    }
-
     /// Where the patch of the full copy fits best in `to`'s, looked for
     /// within `reach` of `near` through the smaller copies, and at full
     /// size just around `near` and `origin`, where the point was.
@@ -887,103 +707,130 @@ impl Template {
         near: [f32; 2],
         origin: [f32; 2],
         reach: Reach,
-    ) -> Option<Hit> {
-        // Where the point was found so far, from 0 to 1, in which copy, and
-        // whether that was clear.
-        let mut guess: Option<([f32; 2], usize, bool)> = None;
-        for level in (1..LEVELS).rev() {
-            let Some((patch, offset)) = &self.levels[level] else {
-                // Too near the edge, or too plain, in this copy. A larger
-                // copy may still hold it.
-                continue;
-            };
-            let target = &to.levels[level];
-            let hit = match guess {
-                // A pixel of the copy it was found in spans this many of
-                // this copy's.
-                Some((at, found_in, unique)) => {
-                    let radius = REFINE_RADIUS << (found_in - level - 1);
-                    sharpen(patch, *offset, target, at, radius, unique)
-                }
-                None => locate(
-                    patch,
-                    *offset,
-                    target,
-                    near,
-                    reach.radius() << (LEVELS - 1 - level),
-                ),
-            };
-            let Some(hit) = hit else {
-                continue;
-            };
-            let at = [hit.at.0 as f32 + offset[0], hit.at.1 as f32 + offset[1]];
-            guess = Some((target.to_point(at), level, hit.unique));
-        }
+    ) -> Option<Spot> {
         let (patch, offset) = self.levels[0].as_ref()?;
         let target = &to.levels[0];
-        let found = match guess {
-            Some((at, found_in, unique)) => sharpen(
-                patch,
-                *offset,
-                target,
-                at,
-                REFINE_RADIUS << (found_in - 1),
-                unique,
-            ),
-            None => locate(patch, *offset, target, near, reach.radius() << (LEVELS - 1)),
-        };
         // An object smaller than the smaller copies' patches is lost in
         // them among what does not move around it, but not at full size:
         // where it was expected, and, as it may have stopped, where it was.
-        let local = better(
-            locate(patch, *offset, target, near, LOCAL_RADIUS),
-            (origin != near)
-                .then(|| locate(patch, *offset, target, origin, LOCAL_RADIUS))
-                .flatten(),
-            SAME_SCORE,
-        );
-        better(found, local, 0.0)
+        let mut places = peaks(patch, *offset, target, near, LOCAL_RADIUS);
+        if origin != near {
+            places.extend(peaks(patch, *offset, target, origin, LOCAL_RADIUS));
+        }
+        // In the smallest copy with a patch, too near the edge or too plain
+        // in smaller ones. What fits best in it may not at full size, so
+        // each place that may be it is looked at closer.
+        let widest = (0..LEVELS).rev().find(|l| self.levels[*l].is_some())?;
+        let (small, small_offset) = self.levels[widest].as_ref()?;
+        let radius = reach.radius() << (LEVELS - 1 - widest);
+        let point = |level: usize, offset: [f32; 2], place: Place| {
+            to.levels[level]
+                .to_point([place.at.0 as f32 + offset[0], place.at.1 as f32 + offset[1]])
+        };
+        for start in peaks(small, *small_offset, &to.levels[widest], near, radius) {
+            let mut guess = (point(widest, *small_offset, start), widest, start);
+            for level in (0..widest).rev() {
+                let Some((patch, offset)) = &self.levels[level] else {
+                    continue;
+                };
+                // A pixel of the copy it was found in spans this many of
+                // this copy's.
+                let radius = REFINE_RADIUS << (guess.1 - level - 1);
+                if let Some(place) = sharpen(patch, *offset, &to.levels[level], guess.0, radius) {
+                    guess = (point(level, *offset, place), level, place);
+                }
+            }
+            if guess.1 == 0 {
+                places.push(guess.2);
+            }
+        }
+        // The smallest copy's patch takes in the most around the point.
+        // It is lined up too, as one between two pixels there looks less
+        // like it than one on a pixel.
+        choose(patch, *offset, target, near, places, |spot| {
+            let around = &to.levels[widest];
+            sharpen(small, *small_offset, around, spot.point, 1).map_or(0.0, |place| {
+                settle(small, *small_offset, around, place, 0.0).score
+            })
+        })
     }
 
     /// Where the point is in `to`, looked for within `reach` of `near`,
     /// where it is expected, and just around `origin`, where it was, from 0
-    /// to 1, how alike the picture there is, and whether that is clear.
-    fn find(
-        &self,
-        to: &Pyramid,
-        near: [f32; 2],
-        origin: [f32; 2],
-        reach: Reach,
-    ) -> Option<([f32; 2], f32, bool)> {
+    /// to 1.
+    fn find(&self, to: &Pyramid, near: [f32; 2], origin: [f32; 2], reach: Reach) -> Option<Spot> {
         let full = self.find_full(to, near, origin, reach);
-        let full_point = full.and_then(|hit| {
-            let (patch, offset) = self.levels[0].as_ref()?;
-            Some(place(patch, *offset, &to.levels[0], hit))
-        });
+        let (Some((patch, offset)), Some(gray)) = (&self.detail, &to.detail) else {
+            return full;
+        };
         // Placed last in the detail copy, near where the full copy found
-        // it, or near where it was expected or was, for an object too small
-        // even for the full copy's patch.
-        if let Some((patch, offset)) = &self.detail
-            && let Some(gray) = &to.detail
-        {
-            let refined = full_point.and_then(|at| {
-                let unique = full.is_some_and(|hit| hit.unique);
-                sharpen(patch, *offset, gray, at, DETAIL_REFINE, unique)
-            });
-            let local = better(
-                locate(patch, *offset, gray, near, DETAIL_LOCAL),
-                (origin != near)
-                    .then(|| locate(patch, *offset, gray, origin, DETAIL_LOCAL))
-                    .flatten(),
-                SAME_SCORE,
-            );
-            if let Some(hit) = better(refined, local, DETAIL_PREFERENCE) {
-                return Some((place(patch, *offset, gray, hit), hit.score, hit.unique));
-            }
+        // it, or, for an object too small even for the full copy's patch,
+        // near where it was expected or was.
+        let refined = full.and_then(|full| {
+            let place = sharpen(patch, *offset, gray, full.point, DETAIL_REFINE)?;
+            Some(Spot {
+                unique: full.unique,
+                ..settle(patch, *offset, gray, place, 0.0)
+            })
+        });
+        if refined.is_some_and(|spot| spot.score >= TRUSTED_SCORE) {
+            return refined;
         }
-        let full = full?;
-        Some((full_point?, full.score, full.unique))
+        let mut places = peaks(patch, *offset, gray, near, DETAIL_LOCAL);
+        if origin != near {
+            places.extend(peaks(patch, *offset, gray, origin, DETAIL_LOCAL));
+        }
+        let local = choose(patch, *offset, gray, near, places, |_| 0.0);
+        match (refined, local) {
+            (Some(refined), Some(local)) if local.score <= refined.score + DETAIL_PREFERENCE => {
+                Some(refined)
+            }
+            (refined, local) => local.or(refined).or(full),
+        }
     }
+}
+
+/// How alike the picture is, where it fits best in `to` within `reach` of
+/// `near`, to that around `point` of `from` turned and grown by each of
+/// `TURNS` and `GROWTHS`, by the patch of the smallest copy that has one,
+/// of `sizes`: a rough guess at how well each fits. The best few, the most
+/// alike first.
+fn likely_turns(
+    from: &Pyramid,
+    to: &Pyramid,
+    template: &Template,
+    point: [f32; 2],
+    near: [f32; 2],
+    reach: Reach,
+) -> Vec<Turned> {
+    let level = (0..LEVELS).rev().find(|l| template.levels[*l].is_some());
+    let Some((level, size)) = level.zip(template.sizes.full) else {
+        return Vec::new();
+    };
+    let (gray, target) = (&from.levels[level], &to.levels[level]);
+    let radius = PATCH_RADII[size][LEVELS - 1 - level];
+    // At full size only as far as a point is looked for there anyway: so many
+    // turns of so large a patch over most of the frame would take seconds.
+    let reach = match level {
+        0 => LOCAL_RADIUS,
+        _ => reach.radius() << (LEVELS - 1 - level),
+    };
+    let Some(area) = Area::new(target, center(target, [0.0, 0.0], near), reach, radius) else {
+        return Vec::new();
+    };
+    let mut rough: Vec<(f32, Turned)> = TURNS
+        .iter()
+        .flat_map(|&turn| GROWTHS.iter().map(move |&growth| Turned { turn, growth }))
+        .filter(|turned| *turned != Turned::NOT)
+        .filter_map(|turned| {
+            let at = gray.to_pixels(point);
+            let patch = Patch::turned(gray, at, radius, turned.turn, turned.growth)?;
+            Some((area.best(&patch)?.score, turned))
+        })
+        .collect();
+    rough.sort_by(|a, b| b.0.total_cmp(&a.0));
+    rough.truncate(TURNS_TRIED);
+    rough.into_iter().map(|(_, turned)| turned).collect()
 }
 
 /// Where the point `point` of `from` is in `to`, by the picture around it
@@ -1001,55 +848,49 @@ fn follow_one(
     // How far looking for the point back from where it was found, by patches
     // turned and grown back, expecting it to have moved back as far as it
     // was expected to move, lands from where it started.
-    let checked = |found: [f32; 2], score: f32, unique: bool, turn: f32, growth: f32| {
-        let back = if turn == 0.0 && growth == 1.0 {
-            Template::sized(to, found, template.sizes)
-        } else {
-            Template::turned(to, found, template.sizes, -turn, 1.0 / growth)
+    let checked = |spot: Spot| {
+        let mut found = Found {
+            point: spot.point,
+            turned: spot.turned,
+            score: spot.score,
+            round_trip: 0.0,
+            unique: spot.unique,
+            strayed: strayed(from, spot.point, near, reach),
+            carried: false,
         };
-        let expected = [
-            found[0] - (near[0] - point[0]),
-            found[1] - (near[1] - point[1]),
-        ];
-        let round_trip = back
-            .and_then(|back| back.find(from, expected, found, reach))
-            .map_or(f32::INFINITY, |(back, _, _)| from.pixels_apart(back, point));
-        Found {
-            point: found,
-            score,
-            round_trip,
-            unique,
+        // Not worth looking back from where it does not count anyway.
+        if !found.sure() {
+            found.round_trip = f32::INFINITY;
+            return found;
         }
+        let expected = [
+            spot.point[0] - (near[0] - point[0]),
+            spot.point[1] - (near[1] - point[1]),
+        ];
+        found.round_trip = Template::turned(to, spot.point, template.sizes, spot.turned.back())
+            .and_then(|back| back.find(from, expected, spot.point, reach))
+            .map_or(f32::INFINITY, |back| from.pixels_apart(back.point, point));
+        found
     };
-    let plain = template
-        .find(to, near, point, reach)
-        .map(|(found, score, unique)| checked(found, score, unique, 0.0, 1.0));
-    if plain.is_some_and(|f| f.sure() && f.score >= UNTURNED_SCORE) {
+    let plain = template.find(to, near, point, reach).map(checked);
+    if plain.is_some_and(|f| f.sure() && f.score >= TRUSTED_SCORE) {
         return plain;
     }
     // Not found as it looked, or not very alike: as it would look turned or
     // grown, trying through every copy only those that fit best in the
     // smallest.
-    let mut rough: Vec<(f32, f32, f32, Template)> = TURNS
-        .iter()
-        .flat_map(|turn| GROWTHS.iter().map(move |growth| (*turn, *growth)))
-        .filter(|&(turn, growth)| turn != 0.0 || growth != 1.0)
-        .filter_map(|(turn, growth)| {
-            let template = Template::turned(from, point, template.sizes, turn, growth)?;
-            let score = template.rough(to, near, reach)?;
-            Some((score, turn, growth, template))
-        })
-        .collect();
-    rough.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let turned = rough
+    let turned = likely_turns(from, to, &template, point, near, reach)
         .into_iter()
-        .take(TURNS_TRIED)
-        .filter_map(|(_, turn, growth, template)| {
-            let (found, score, unique) = template.find(to, near, point, reach)?;
-            Some((found, score, unique, turn, growth))
+        .filter_map(|turned| {
+            let found = Template::turned(from, point, template.sizes, turned)?
+                .find(to, near, point, reach)?;
+            Some(Spot {
+                turned: turned.then(found.turned),
+                ..found
+            })
         })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(found, score, unique, turn, growth)| checked(found, score, unique, turn, growth));
+        .max_by(|a, b| a.score.total_cmp(&b.score))
+        .map(checked);
     match (plain, turned) {
         (Some(plain), Some(turned))
             if plain.sure()
@@ -1077,7 +918,7 @@ pub fn follow(
     reach: Reach,
 ) -> Option<Found> {
     let alone = follow_one(from, to, point, near, reach);
-    if alone.is_some_and(|f| f.sure() && f.score >= TRUSTED_SCORE) {
+    if alone.is_some_and(|f| f.sure() && f.score >= TRUSTED_SCORE && f.doubt() <= TRUSTED_DOUBT) {
         return alone;
     }
     let full = &from.levels[0];
@@ -1086,31 +927,61 @@ pub fn follow(
         .map_or(PATCH_RADII[0][LEVELS - 1], |(size, _)| {
             PATCH_RADII[size][LEVELS - 1]
         });
-    // Where the spots around it agree it went is more sure than a match
-    // that is not clear, whether partly hidden or mistaken.
-    carried(full, to, point, near, radius * 3 / 2).or(alone)
+    // Where the spots around it agree it went is often more sure than a
+    // match that is not clear, whether partly hidden or mistaken.
+    let carried = carried(full, to, point, near, radius * 3 / 2).map(|found| Found {
+        strayed: strayed(from, found.point, near, reach),
+        ..found
+    });
+    match (alone, carried) {
+        (Some(alone), Some(carried)) if alone.sure() && alone.doubt() <= carried.doubt() => {
+            Some(alone)
+        }
+        (alone, carried) => carried.or(alone),
+    }
+}
+
+/// How far, in pixels of the full copy of `from`, a point found at `found`
+/// is from `near`, where it was expected, looked for within `reach`.
+fn strayed(from: &Pyramid, found: [f32; 2], near: [f32; 2], reach: Reach) -> f32 {
+    match reach {
+        Reach::Near => from.pixels_apart(found, near),
+        Reach::Far => 0.0,
+    }
 }
 
 /// Where the point `point` of `key`, a frame it was placed on, is in `to`,
-/// looked for only just around `near`, where it was followed to: so a
-/// point followed through many frames is held to the picture it was placed
-/// on, rather than drifting off it a little at each. In the detail copies
-/// where both frames have them.
-pub fn refine(key: &Pyramid, point: [f32; 2], to: &Pyramid, near: [f32; 2]) -> Option<Found> {
-    let template = Template::take(key, point)?;
-    let (patch, offset, gray, radius) = match (&template.detail, &to.detail) {
-        (Some((patch, offset)), Some(gray)) => (patch, offset, gray, 2 * KEY_RADIUS),
-        _ => {
-            let (patch, offset) = template.levels[0].as_ref()?;
-            (patch, offset, &to.levels[0], KEY_RADIUS)
-        }
+/// looked for only just around `near`, where it was followed to, as the
+/// picture around it would look having turned and grown by `turned` since:
+/// so a point followed through many frames is held to the picture it was
+/// placed on, however far the object turned meanwhile a little at a time,
+/// rather than drifting off it a little at each. How the picture turned and
+/// grew is since `key` too. In the detail copies where both frames have
+/// them.
+pub fn hold(
+    key: &Pyramid,
+    point: [f32; 2],
+    to: &Pyramid,
+    near: [f32; 2],
+    turned: Turned,
+) -> Option<Found> {
+    let sizes = Template::take(key, point)?.sizes;
+    let template = Template::turned(key, point, sizes, turned)?;
+    let ((patch, offset), gray, radius) = match (&template.detail, &to.detail) {
+        (Some(patch), Some(gray)) => (patch, gray, KEY_RADIUS * DETAIL_TIMES as i32),
+        _ => (template.levels[0].as_ref()?, &to.levels[0], KEY_RADIUS),
     };
-    let hit = sharpen(patch, *offset, gray, near, radius, true)?;
+    let place = sharpen(patch, *offset, gray, near, radius)?;
+    let spot = settle(patch, *offset, gray, place, 0.0);
+    let since = if turned.little() { Turned::NOT } else { turned };
     Some(Found {
-        point: place(patch, *offset, gray, hit),
-        score: hit.score,
+        point: spot.point,
+        turned: since.then(spot.turned),
+        score: spot.score,
         round_trip: 0.0,
         unique: true,
+        strayed: 0.0,
+        carried: false,
     })
 }
 

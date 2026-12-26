@@ -7,10 +7,12 @@
 //! background thread, so the UI never waits for it (AT12). Between two
 //! frames it was placed on, where it was followed to from each is blended,
 //! the nearer counting more, so it meets both without a jump. At each step
-//! the point is held to the picture of the frame it was placed on while
-//! that still looks like it, so it does not drift off a little at each
-//! frame. A point lost is looked for again farther afield, by the picture
-//! of the frame it was last found on, until it is found.
+//! the point is held to the picture of the frame it was placed on, turned
+//! and grown as the object has since, while that still looks like it, so it
+//! does not drift off a little at each frame, and a place in doubt that
+//! looks nothing like that picture is not taken. A point lost is looked for
+//! again farther afield, by the picture of the frame it was last found on
+//! and then by that of the frame it was placed on, until it is found.
 //!
 //! Each step is remembered by what it was worked out from, so a capture or
 //! a frame edit only has the steps it changed to follow again. In live
@@ -35,7 +37,7 @@ use eframe::egui;
 
 use crate::camera::Frame;
 use brick_project::{Anchor, Drawing, Point, Preview, Project, TakeId};
-use brick_track::{self as track, Pyramid, Quality, Reach};
+use brick_track::{self as track, Pyramid, Quality, Reach, Turned};
 
 /// How many frames the background thread keeps ready to compare.
 const KEPT_FRAMES: usize = 10;
@@ -52,6 +54,14 @@ const KEY_SHORTFALL: f32 = 0.05;
 /// found again far afield, so something else a little like it, such as
 /// another puppet of the same kind, is not taken for it.
 const FOUND_AGAIN_SCORE: f32 = 0.75;
+
+/// How much a place may be doubted (`track::Found::doubt`), where a point is
+/// followed from the frame before, and still be taken however unlike the
+/// picture of the frame it was placed on it is, as where the object turned
+/// away or its face was swapped since, and how alike to that picture, from
+/// -1 to 1, one more in doubt must be.
+const PLAIN_DOUBT: f32 = 0.1;
+const MIN_KEY_SCORE: f32 = 0.6;
 
 /// How far, in pixels of the frames as compared (`track::WORK_WIDTH`), the
 /// picture of the frame the point was placed on may move it from where it
@@ -123,14 +133,16 @@ struct ChainId {
 }
 
 /// One step of following a point: from the frame it was last found on,
-/// where it is there and how far it moved to get there, to another frame,
-/// held to the picture of the frame it was placed on, and how far it is
-/// looked for.
+/// where it is there, how far it moved to get there, and how the picture
+/// around it turned and grew since the frame it was placed on, to another
+/// frame, held to the picture of the frame it was placed on, and how far it
+/// is looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct StepKey {
     from: u32,
     point: [u32; 2],
     motion: [u32; 2],
+    turned: [u32; 2],
     to: u32,
     key: u32,
     key_point: [u32; 2],
@@ -141,14 +153,24 @@ fn bits(point: Point) -> [u32; 2] {
     point.map(f32::to_bits)
 }
 
+/// Where a step found the point, and how the picture around it turned and
+/// grew since the frame it was placed on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Seen {
+    point: Point,
+    turned: Turned,
+}
+
 /// Where a chain of steps has got to: the frame the point was last found
 /// on, where it is there, how far it moved in the step that found it there,
-/// and whether it was lost since.
+/// how the picture around it turned and grew since the frame it was placed
+/// on, and whether it was lost since.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct At {
     frame: u32,
     point: Point,
     motion: Point,
+    turned: Turned,
     lost: bool,
 }
 
@@ -158,6 +180,7 @@ impl At {
             frame,
             point,
             motion: [0.0, 0.0],
+            turned: Turned::NOT,
             lost: false,
         }
     }
@@ -169,6 +192,7 @@ impl At {
             from: self.frame,
             point: bits(self.point),
             motion: bits(self.motion),
+            turned: bits([self.turned.turn, self.turned.growth]),
             to,
             key: key.0,
             key_point: bits(key.1),
@@ -192,13 +216,14 @@ impl At {
     /// Where the chain is after a step to `to` that found the point at
     /// `found`, or did not, and where the point is shown there: where it
     /// was last found until it is found again.
-    fn after(self, to: u32, found: Option<Point>) -> (At, Followed) {
+    fn after(self, to: u32, found: Option<Seen>) -> (At, Followed) {
         match found {
-            Some(point) => (
+            Some(Seen { point, turned }) => (
                 At {
                     frame: to,
                     point,
                     motion: [point[0] - self.point[0], point[1] - self.point[1]],
+                    turned,
                     lost: false,
                 },
                 Followed::found(point),
@@ -264,7 +289,7 @@ enum Job {
 }
 
 enum Done {
-    Step(StepKey, Option<Point>),
+    Step(StepKey, Option<Seen>),
     /// For each drawing, where its point was followed from and where it
     /// was found, if it was.
     Live(Vec<(u32, Point, Option<Point>)>),
@@ -278,30 +303,52 @@ fn counts(found: &track::Found, reach: Reach) -> bool {
     found.sure() && (reach == Reach::Near || found.score >= FOUND_AGAIN_SCORE)
 }
 
-/// A step from `from`, where the point is at `point`, to `to`, where it is
-/// expected `near`, held to the picture of `key`, the frame the point was
-/// placed on, where the point is at its point, when that is another frame.
-/// Where the point is on `to`, if it was found.
-fn step(
-    from: &Pyramid,
-    point: Point,
-    near: Point,
-    key: Option<(&Pyramid, Point)>,
-    to: &Pyramid,
-    reach: Reach,
-) -> Option<Point> {
-    let found = track::follow(from, to, point, near, reach).filter(|f| counts(f, reach))?;
-    // Where the picture of the frame the point was placed on is just
-    // around where it was followed to, that is where the point is, so
-    // nothing builds up from frame to frame.
-    if let Some((key, placed)) = key
-        && let Some(held) = track::refine(key, placed, to, found.point)
-        && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
-        && to.pixels_apart(held.point, found.point) <= MAX_DRIFT
-    {
-        return Some(held.point);
-    }
-    Some(found.point)
+/// A step from `from`, where the point is as `at` has it, to `to`, held to
+/// the picture of `key`, the frame the point was placed on, where the point
+/// is at its point, when that is another frame. Where the point is on `to`,
+/// if it was found.
+fn step(from: &Pyramid, at: &At, key: Option<(&Pyramid, Point)>, to: &Pyramid) -> Option<Seen> {
+    let (near, reach) = (at.expected(), at.reach());
+    let follow = |from: &Pyramid, point: Point| {
+        track::follow(from, to, point, near, reach).filter(|f| counts(f, reach))
+    };
+    let found = follow(from, at.point).map(|f| (f, at.turned.then(f.turned)));
+    let Some((key, placed)) = key else {
+        return found.map(|(f, turned)| Seen {
+            point: f.point,
+            turned,
+        });
+    };
+    let hold = |(found, turned): (track::Found, Turned)| {
+        // Where the picture of the frame the point was placed on is just
+        // around where it was followed to, that is where the point is, so
+        // nothing builds up from frame to frame.
+        let held = track::hold(key, placed, to, found.point, turned);
+        if let Some(held) = held
+            && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
+            && to.pixels_apart(held.point, found.point) <= MAX_DRIFT
+        {
+            return Some(Seen {
+                point: held.point,
+                turned: held.turned,
+            });
+        }
+        // Followed on from a mistake, a point would never be found again.
+        let plain = reach == Reach::Near && found.doubt() <= PLAIN_DOUBT;
+        (plain || held.is_some_and(|held| held.score >= MIN_KEY_SCORE)).then_some(Seen {
+            point: found.point,
+            turned,
+        })
+    };
+    // The object may look more as it did on the frame the point was placed
+    // on than on the one it was last found on, such as one half hidden, or
+    // may have been mistaken for something else there.
+    found.and_then(hold).or_else(|| {
+        (reach == Reach::Far)
+            .then(|| follow(key, placed).map(|f| (f, f.turned)))
+            .flatten()
+            .and_then(hold)
+    })
 }
 
 /// How many live view frames the background thread keeps ready to compare:
@@ -365,7 +412,7 @@ fn kept<K: Clone>(
 impl Running {
     /// Takes the next step, giving back what it found, or nothing once
     /// there are no more.
-    fn advance(&mut self, kept: &mut Kept) -> Option<(StepKey, Option<Point>)> {
+    fn advance(&mut self, kept: &mut Kept) -> Option<(StepKey, Option<Seen>)> {
         let (number, path) = self.steps.pop_front()?;
         let ((key_number, key_path), key_point) = &self.key;
         let at = self.at;
@@ -377,7 +424,7 @@ impl Running {
                     .then(|| kept.get(key_path))
                     .flatten();
                 let key = key.as_deref().map(|k| (k, *key_point));
-                step(&from, at.point, at.expected(), key, &to, at.reach())
+                step(&from, &at, key, &to)
             }
             // A frame that cannot be read loses the point.
             _ => None,
@@ -565,7 +612,7 @@ struct Held {
 pub(super) struct Follow {
     worker: Option<(Sender<Job>, Receiver<Done>)>,
     /// Steps followed so far, and where each found the point, if it did.
-    steps: HashMap<StepKey, Option<Point>>,
+    steps: HashMap<StepKey, Option<Seen>>,
     /// Bumped whenever a step arrives, so tracks are worked out again.
     version: u64,
     tracks: HashMap<u32, Track>,
@@ -1034,7 +1081,7 @@ pub(super) fn live_from(frames: &[u32], point: usize) -> Option<u32> {
 /// followed, where the chain got to and the frames still to go.
 #[allow(clippy::type_complexity)]
 fn walk(
-    steps: &HashMap<StepKey, Option<Point>>,
+    steps: &HashMap<StepKey, Option<Seen>>,
     key: (u32, Point),
     order: &[u32],
 ) -> (Vec<(u32, Followed)>, Option<(At, Vec<u32>)>) {
@@ -1134,8 +1181,11 @@ fn blend(forward: Option<Followed>, back: Option<Followed>, share: f32) -> Optio
 mod tests {
     use super::*;
 
-    fn found(x: f32) -> Option<Point> {
-        Some([x, 0.5])
+    fn found(x: f32) -> Option<Seen> {
+        Some(Seen {
+            point: [x, 0.5],
+            turned: Turned::NOT,
+        })
     }
 
     /// The step from `x` on `from`, having moved `moved` across to get
@@ -1145,6 +1195,7 @@ mod tests {
             from,
             point: bits([x, 0.5]),
             motion: bits([moved, 0.0]),
+            turned: bits([0.0, 1.0]),
             to,
             key: key.0,
             key_point: bits([key.1, 0.5]),
@@ -1175,6 +1226,7 @@ mod tests {
                 frame: 3,
                 point: [0.3, 0.5],
                 motion: [0.3 - 0.2, 0.0],
+                turned: Turned::NOT,
                 lost: false
             }
         );
@@ -1545,6 +1597,56 @@ mod tests {
                 "{frame}: {followed:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_point_not_like_where_it_was_last_found_is_found_as_it_was_placed() {
+        let dir = tempfile::tempdir().unwrap();
+        let load = |n: u32, ball: [f32; 2], hidden: bool| {
+            Pyramid::load(&ball_frame(dir.path(), n, ball, hidden)).unwrap()
+        };
+        let placed = [230.0 / 640.0, 0.5];
+        let key = load(1, [230.0, 180.0], false);
+        // Last found, by mistake, on a card in front of the ball.
+        let mistaken = load(2, [230.0, 180.0], true);
+        let to = load(3, [250.0, 184.0], false);
+        let at = At {
+            frame: 2,
+            point: placed,
+            motion: [0.0, 0.0],
+            turned: Turned::NOT,
+            lost: true,
+        };
+        assert_eq!(step(&mistaken, &at, None, &to), None);
+        let seen = step(&mistaken, &at, Some((&key, placed)), &to).unwrap();
+        assert!((seen.point[0] * 640.0 - 250.0).abs() < 0.3, "{seen:?}");
+        assert!((seen.point[1] * 360.0 - 184.0).abs() < 0.3, "{seen:?}");
+    }
+
+    #[test]
+    fn a_point_mistaken_for_something_still_in_view_is_found_as_it_was_placed() {
+        let dir = tempfile::tempdir().unwrap();
+        let load = |n: u32, ball: [f32; 2]| {
+            Pyramid::load(&ball_frame(dir.path(), n, ball, false)).unwrap()
+        };
+        let placed = [230.0 / 640.0, 0.5];
+        let key = load(1, [230.0, 180.0]);
+        // Last found, by mistake, on the backdrop, which is as it was there
+        // in the next frame too.
+        let mistaken = load(2, [230.0, 180.0]);
+        let to = load(3, [250.0, 184.0]);
+        let at = At {
+            frame: 2,
+            point: [330.0 / 640.0, 0.5],
+            motion: [0.0, 0.0],
+            turned: Turned::NOT,
+            lost: true,
+        };
+        let astray = step(&mistaken, &at, None, &to).unwrap();
+        assert!((astray.point[0] * 640.0 - 330.0).abs() < 0.3, "{astray:?}");
+        let seen = step(&mistaken, &at, Some((&key, placed)), &to).unwrap();
+        assert!((seen.point[0] * 640.0 - 250.0).abs() < 0.3, "{seen:?}");
+        assert!((seen.point[1] * 360.0 - 184.0).abs() < 0.3, "{seen:?}");
     }
 
     #[test]
