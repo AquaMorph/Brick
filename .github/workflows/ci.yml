@@ -410,8 +410,7 @@ jobs:
                   | crates/brick-edsdk/* | crates/brick-folder-icon/* | crates/brick-moco/* \
                   | crates/brick-reference/* \
                   | firmware/brick-moco/* | crates/brick/src/file_menu.rs \
-                  | crates/brick/src/folder_icon/* | crates/brick/src/help.rs \
-                  | crates/brick/src/keymap.rs \
+                  | crates/brick/src/help.rs | crates/brick/src/keymap.rs \
                   | crates/brick/src/self_test.rs \
                   | crates/brick/src/shortcuts.rs | crates/brick/src/window.rs | vendor/*)
                   echo "macOS: $file"

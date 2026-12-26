@@ -1,12 +1,19 @@
 [package]
 name = "brick-folder-icon"
-description = "Safe access to the file manager's folder icons for Brick"
+description = "The icon of Brick's project folders"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+# Buddy, on the front of the folder.
+brick-icon = { path = "../brick-icon" }
+# The names of the files the icon is kept in.
+brick-project = { path = "../brick-project" }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
