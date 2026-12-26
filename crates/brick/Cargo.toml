@@ -12,6 +12,8 @@ rust-version.workspace = true
 [dependencies]
 # Sound files, mixing, and playback (AU1-AU12).
 brick-audio = { path = "../brick-audio" }
+# Keeping the computer awake (F25).
+brick-awake = { path = "../brick-awake" }
 # Worker pools, and captures having the cores first (R15).
 brick-background = { path = "../brick-background" }
 # DSLRs and webcams (C1).
@@ -88,19 +90,10 @@ brick-project = { path = "../brick-project", features = ["test-support"] }
 tempfile = "3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Keeping the computer awake (F25).
-brick-awake = { path = "../brick-awake" }
 # The icon of project folders (P17).
 brick-folder-icon = { path = "../brick-folder-icon" }
 muda = { version = "0.22.0", default-features = false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# At the version accesskit uses, so one D-Bus stack is built (moves when
-# egui's does).
-zbus = "5.19.0"
-
 [target.'cfg(target_os = "windows")'.dependencies]
-# Keeping the computer awake (F25).
-brick-awake = { path = "../brick-awake" }
 # The icon of project folders (P17).
 brick-folder-icon = { path = "../brick-folder-icon" }

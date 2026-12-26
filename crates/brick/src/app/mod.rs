@@ -12,7 +12,6 @@ use eframe::egui::{self, Align, AtomExt as _, Layout, RichText};
 use crate::animation::{self, AnimationTab, Replaces, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::audio_tab::AudioTab;
-use crate::awake::KeepAwake;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
@@ -38,6 +37,7 @@ use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
 use crate::window;
+use brick_awake::KeepAwake;
 use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
 

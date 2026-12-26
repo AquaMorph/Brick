@@ -539,7 +539,6 @@ dependencies = [
  "serde",
  "toml",
  "winit",
- "zbus",
 ]
 
 [[package]]
@@ -576,6 +575,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "windows 0.101.0",
+ "zbus",
 ]
 
 [[package]]
