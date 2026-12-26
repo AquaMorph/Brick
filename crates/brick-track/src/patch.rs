@@ -26,6 +26,8 @@ pub(super) struct Patch {
     values: Vec<f32>,
     /// The square root of the sum of the squares of `values`.
     norm: f32,
+    /// The mean subtracted above, kept to check changes in light.
+    pub mean: f32,
     /// What lining it up needs of it, worked out when first asked for.
     pixels: OnceCell<Pixels>,
 }
@@ -60,6 +62,8 @@ pub(super) struct Area<'a> {
     /// the squares of how far the picture under a patch there is from its
     /// mean, or nothing where the picture is all of one shade.
     steadiness: Vec<f32>,
+    /// Local brightness for comparing the small grid patches.
+    means: Vec<f32>,
 }
 
 impl<'a> Area<'a> {
@@ -82,6 +86,7 @@ impl<'a> Area<'a> {
             across,
             down,
             steadiness: Vec::new(),
+            means: Vec::with_capacity(across * down),
         };
         area.measure();
         Some(area)
@@ -123,6 +128,7 @@ impl<'a> Area<'a> {
             for i in 0..self.across {
                 sum += sums[i + side - 1].0;
                 squares += sums[i + side - 1].1;
+                self.means.push((sum / count) as f32);
                 let variance = squares - sum * sum / count;
                 steadiness.push(if variance > 1e-3 {
                     variance.sqrt().recip() as f32
@@ -149,7 +155,15 @@ impl<'a> Area<'a> {
                 scores.extend(patch.cross_together(self.gray, start + i));
                 i += TOGETHER;
             }
-            scores.extend((i..self.across).map(|i| patch.cross(self.gray, start + i)));
+            // Overlap the last block instead of scoring its remaining
+            // positions one by one, unless there are very few left.
+            if self.across - i >= 4 && self.across >= TOGETHER {
+                let last = self.across - TOGETHER;
+                let tail = patch.cross_together(self.gray, start + last);
+                scores.extend_from_slice(&tail[i - last..]);
+            } else {
+                scores.extend((i..self.across).map(|i| patch.cross(self.gray, start + i)));
+            }
         }
         // The patch's values sum to nothing, so the mean of the picture
         // under it drops out of the cross term.
@@ -165,6 +179,30 @@ impl<'a> Area<'a> {
             at: (self.left + i as i32, self.top + j as i32),
             score,
         }
+    }
+
+    /// Small patches can correlate almost perfectly with an unrelated
+    /// edge. Prefer similar brightness and contrast, with a mild penalty
+    /// for distance. Only compute distances for competitive candidates.
+    pub fn similar(&self, patch: &Patch, expected: (i32, i32)) -> Option<Place> {
+        let mut scores = self.scores(patch);
+        for ((score, mean), norm) in scores.iter_mut().zip(&self.means).zip(&self.steadiness) {
+            let ratio = *norm * patch.norm;
+            *score -= ((patch.mean - *mean).abs() * 0.007).min(0.5)
+                + 0.4 * (ratio - 1.).abs() / (ratio + 1.);
+        }
+        let mut best = 0.35;
+        let mut index = None;
+        for (i, &score) in scores.iter().enumerate() {
+            if score > best {
+                let s = score - 0.0018 * self.place(i, score).distance(expected);
+                if s > best {
+                    best = s;
+                    index = Some(i);
+                }
+            }
+        }
+        index.map(|i| self.place(i, scores[i]))
     }
 
     /// The place `patch` is most alike.
@@ -311,6 +349,7 @@ impl Patch {
             radius,
             values,
             norm,
+            mean: mean as f32,
             pixels: OnceCell::new(),
         })
     }
@@ -399,7 +438,7 @@ mod tests {
         let gray = picture();
         // Wider than are compared together, with some left over, and
         // narrower, and cut off by the edge of the picture.
-        for (at, reach) in [((30, 25), 13), ((30, 25), 3), ((8, 45), 11)] {
+        for (at, reach) in [((30, 25), 13), ((30, 25), 8), ((30, 25), 3), ((8, 45), 11)] {
             let patch = Patch::take(&gray, 28, 22, 6).unwrap();
             let area = Area::new(&gray, at, reach, 6).unwrap();
             let scores = area.scores(&patch);

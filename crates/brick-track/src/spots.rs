@@ -324,7 +324,7 @@ fn carried_point(
         round_trip: 0.0,
         unique: true,
         strayed: 0.0,
-        carried: true,
+        evidence: super::Evidence::Carried,
     }
 }
 
