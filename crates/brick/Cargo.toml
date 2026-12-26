@@ -20,7 +20,7 @@ brick-background = { path = "../brick-background" }
 brick-camera = { path = "../brick-camera" }
 brick-camera-backends = { path = "../brick-camera-backends" }
 brick-edsdk = { path = "../brick-edsdk" }
-# Frames written out as image sequences (EX1-EX10).
+# Frames written out as image sequences with a timeline (EX1-EX17).
 brick-export = { path = "../brick-export" }
 # The icon of project folders (P17).
 brick-folder-icon = { path = "../brick-folder-icon" }

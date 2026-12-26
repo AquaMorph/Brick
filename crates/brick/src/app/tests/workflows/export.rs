@@ -1,7 +1,15 @@
 use super::*;
 
 impl TestApp {
+    /// Exports one sequence to the folder returned.
     fn destination(&mut self) -> PathBuf {
+        self.tab(Tab::Export);
+        self.click(&t!("export-layout-sequence"));
+        self.shots_destination()
+    }
+
+    /// Exports by shot, as the tab does until told otherwise.
+    fn shots_destination(&mut self) -> PathBuf {
         self.tab(Tab::Export);
         let path = self.dir.path().join("Frames");
         self.type_in(egui::accesskit::Role::TextInput, path.display().to_string());
@@ -251,4 +259,22 @@ fn an_original_gone_meanwhile_is_warned_about_first() {
     t.app.errors.clear();
     t.export();
     assert_eq!(fs::read_dir(dest).unwrap().count(), 2);
+}
+
+/// EX15: until told otherwise, shots are exported to folders of their own
+/// with a timeline.
+#[test]
+fn a_film_is_exported_by_shot_with_a_timeline() {
+    let mut t = TestApp::new();
+    t.capture();
+    let dest = t.shots_destination();
+    t.export();
+    let name = format!("{}.otio", t.project().name());
+    let timeline = fs::read_to_string(dest.join(name)).unwrap();
+    assert!(timeline.contains("0001_0001_"));
+    let folder = dest.join(t.project().shot_relative(t.take.shot_id()));
+    assert_eq!(
+        fs::read(folder.join("0001_0001_00001.jpg")).unwrap(),
+        t.original(1)
+    );
 }

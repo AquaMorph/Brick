@@ -629,6 +629,8 @@ version = "2026.11.0"
 name = "brick-export"
 version = "2026.11.0"
 dependencies = [
+ "brick-audio",
+ "brick-background",
  "brick-camera",
  "brick-edsdk",
  "brick-i18n",
@@ -636,6 +638,7 @@ dependencies = [
  "fs4",
  "image",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
 ]

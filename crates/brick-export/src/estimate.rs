@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Format, Options, Source, encoded_len};
+use super::{Format, Layout, Options, Plan, Source, encoded_len};
 
 /// How many frames are written as JPEG or PNG to measure how large the
 /// others come out.
@@ -37,9 +37,25 @@ pub fn free_space(dest: &Path) -> Option<u64> {
     fs4::available_space(existing).ok()
 }
 
-/// How much room writing `frames` with `options` takes, or `None` when no
+/// How much room writing `plan` with `options` takes, or `None` when no
 /// frame can be read or `cancel` is set meanwhile.
-pub fn measure(frames: &[Source], options: Options, cancel: &AtomicBool) -> Option<Size> {
+pub fn measure(plan: &Plan, options: Options, cancel: &AtomicBool) -> Option<Size> {
+    let frames = measure_frames(&plan.frames, options, cancel)?;
+    if options.layout == Layout::Sequence {
+        return Some(frames);
+    }
+    // The shots' sounds are copied beside their frames (EX17).
+    let sounds = plan.shots.iter().flat_map(|shot| &shot.sounds);
+    let sizes: Option<u64> = sounds
+        .map(|sound| fs::metadata(&sound.path).ok().map(|m| m.len()))
+        .sum();
+    Some(match (frames, sizes) {
+        (Size::Exact(frames), Some(sounds)) => Size::Exact(frames + sounds),
+        (frames, sounds) => Size::About(frames.bytes() + sounds.unwrap_or(0)),
+    })
+}
+
+fn measure_frames(frames: &[Source], options: Options, cancel: &AtomicBool) -> Option<Size> {
     if frames.is_empty() {
         return Some(Size::Exact(0));
     }
@@ -147,11 +163,14 @@ mod tests {
         let options = Options::default();
         let cancel = AtomicBool::new(false);
         let frames = [a.clone(), a.clone(), b];
-        assert_eq!(measure(&frames, options, &cancel), Some(Size::Exact(1200)));
+        assert_eq!(
+            measure_frames(&frames, options, &cancel),
+            Some(Size::Exact(1200))
+        );
         // A file that is gone is left out of a size that is no longer exact.
         let gone = source(&dir.path().join("gone.jpg").display().to_string());
         assert_eq!(
-            measure(&[a, gone], options, &cancel),
+            measure_frames(&[a, gone], options, &cancel),
             Some(Size::About(100))
         );
     }
@@ -167,16 +186,16 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let options = Options {
             format: Format::Png,
-            height: None,
+            ..Default::default()
         };
         let one = encoded_len(&frames[0], Format::Png, None).unwrap();
         assert_eq!(
-            measure(&frames, options, &cancel),
+            measure_frames(&frames, options, &cancel),
             Some(Size::About(one * 4))
         );
         // Nothing readable, nothing to go on.
         let unreadable = vec![source("missing.jpg")];
-        assert_eq!(measure(&unreadable, options, &cancel), None);
+        assert_eq!(measure_frames(&unreadable, options, &cancel), None);
     }
 
     #[test]
