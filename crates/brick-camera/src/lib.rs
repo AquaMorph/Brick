@@ -333,6 +333,17 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
+impl Frame {
+    /// The image as `brick-image` reads it.
+    pub fn picture(&self) -> brick_image::Picture<'_> {
+        brick_image::Picture {
+            width: self.width as usize,
+            height: self.height as usize,
+            pixels: &self.rgba,
+        }
+    }
+}
+
 /// The files produced by one capture (P14).
 pub struct Capture {
     /// The final image exactly as the camera made it, at the resolution the

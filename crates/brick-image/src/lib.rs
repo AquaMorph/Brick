@@ -3,6 +3,9 @@
 //! high resolution preview as they are decoded, pictures encoded as JPEGs,
 //! and webcam frames averaged, all on every core.
 //!
+//! What the scopes measure of a picture is here too, as it is read pixel by
+//! pixel.
+//!
 //! This is its own crate so it is optimized in development builds too, as
 //! the camera backends are; unoptimized, shrinking a DSLR's JPEG takes
 //! seconds.
@@ -20,6 +23,7 @@ pub mod monitor;
 mod parallel;
 mod pool;
 mod resample;
+pub mod scope;
 
 use decode::Plane;
 use encode::Pixels;
@@ -32,6 +36,14 @@ pub struct Rgba {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+/// A picture of 8 bit RGBA pixels, row by row, that something else holds.
+#[derive(Clone, Copy)]
+pub struct Picture<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: &'a [u8],
 }
 
 /// The width and height of a JPEG of any kind, read from its header.
