@@ -1,0 +1,37 @@
+[package]
+name = "brick-reference"
+description = "Reading the reference videos of Brick's shots"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+brick-avfoundation = { path = "../brick-avfoundation" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The video's H.264 pictures (AU4). Linux has no video decoder that is not
+# LGPL, so OpenH264 is built from its BSD licensed source.
+openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
+re_mp4 = "0.6.0"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+brick-mediafoundation = { path = "../brick-mediafoundation" }
+
+[features]
+# The cache's fuzz target (B12), which the program's `fuzzing` feature
+# turns on.
+fuzzing = []
+
+[dev-dependencies]
+brick-audio = { path = "../brick-audio" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

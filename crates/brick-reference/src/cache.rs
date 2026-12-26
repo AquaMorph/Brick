@@ -146,7 +146,7 @@ fn decode(bytes: &[u8], key: &Key) -> Option<Video> {
 /// Reads `data` as what follows the key in a cache file, for the key the
 /// file was written for (B12).
 #[cfg(feature = "fuzzing")]
-pub(crate) fn fuzz(data: &[u8]) {
+pub fn fuzz(data: &[u8]) {
     let key = Key {
         path: "reference.mp4".to_owned(),
         size: 1,

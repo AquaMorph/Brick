@@ -31,7 +31,7 @@ pub fn jpeg(data: &[u8]) {
 
 /// Reads `data` as the body of a reference video's cache file (P9).
 pub fn reference_cache(data: &[u8]) {
-    crate::reference::fuzz_cache(data);
+    brick_reference::fuzz_cache(data);
 }
 
 /// Reads `data` as an X-sheet as `shot.conf` holds it, up to the first NUL
