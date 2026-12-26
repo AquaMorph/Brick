@@ -1,8 +1,8 @@
 //! Draws a pose of Buddy, filling the logo's shapes from their outlines as
-//! `icon.rs` does once the pose has moved them.
+//! `lib.rs` does once the pose has moved them.
 
 use super::{Eyes, KEY_RATE, Pose, Prop, ROOM, Routine, Screen};
-use crate::icon::{self, BUDDY_BOUNDS};
+use crate::{self as icon, BUDDY_BOUNDS};
 
 type Point = [f32; 2];
 /// Outlines in the units of Buddy's drawing, all turned the same way.
@@ -10,7 +10,7 @@ type Outlines = Vec<Vec<Point>>;
 
 /// The colors a drawing is made in, as RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Colors {
+pub struct Colors {
     /// The handle, feet, face, and props.
     pub details: [u8; 3],
     /// The box. The gaps cut through the feet too when it is the color of
@@ -22,7 +22,7 @@ pub(crate) struct Colors {
 }
 
 /// A drawing of Buddy with [`ROOM`] around it.
-pub(crate) struct Drawing {
+pub struct Drawing {
     pub size: [usize; 2],
     /// How far in the logo's bounds start, in pixels.
     pub inset: [usize; 2],
@@ -56,7 +56,7 @@ impl Grid {
 }
 
 /// Buddy `at` seconds into `routine`, at `scale` pixels to a unit.
-pub(crate) fn draw(routine: &Routine, at: f64, scale: f32, colors: Colors) -> Drawing {
+pub fn draw(routine: &Routine, at: f64, scale: f32, colors: Colors) -> Drawing {
     let time = (at * KEY_RATE) as f32;
     let pose = routine.pose(time);
     let over = time <= 0.0 || at >= routine.seconds();

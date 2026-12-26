@@ -20,6 +20,8 @@ brick-camera-backends = { path = "../brick-camera-backends" }
 brick-edsdk = { path = "../brick-edsdk" }
 # The text shown to the user (L1-L6).
 brick-i18n = { path = "../brick-i18n" }
+# The icon, and Buddy (U7, F16).
+brick-icon = { path = "../brick-icon" }
 # Captures shrunk, encoded, and averaged in under 100 ms (R15).
 brick-image = { path = "../brick-image" }
 # The lights on the set (LT3, LT4).
@@ -68,6 +70,10 @@ required-features = ["screenshots"]
 
 [lints]
 workspace = true
+
+[build-dependencies]
+# The window's icon, which the build script draws (U7).
+brick-icon = { path = "../brick-icon" }
 
 [dev-dependencies]
 brick-moco = { path = "../brick-moco", features = ["simulator"] }

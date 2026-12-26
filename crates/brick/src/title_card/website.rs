@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{KEY_RATE, Pose, REST, ROOM, Routine};
+use brick_icon::buddy::{KEY_RATE, Pose, REST, ROOM, Routine};
 
 const FILE: &str = "../../website/assets/js/buddy-acts.json";
 
@@ -95,7 +95,7 @@ fn object(pose: &Pose, rest: Option<&Pose>) -> String {
 
 /// Checks that the website has the surprises named in `idle` and `poked`
 /// and the drawings of `routines`, or writes them.
-pub(crate) fn check(
+pub fn check(
     idle: &[String],
     poked: &[String],
     routines: impl Iterator<Item = (String, &'static Routine)>,

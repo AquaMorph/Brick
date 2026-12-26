@@ -15,8 +15,9 @@ use eframe::egui::{
 };
 
 use crate::lockup::Lockup;
-use crate::{buddy, icon, theme};
-use buddy::{Routine, acts};
+use crate::theme;
+use brick_icon as icon;
+use brick_icon::buddy::{self, Routine, acts};
 
 /// How tall Buddy stands on the card.
 const BUDDY_HEIGHT: f32 = 80.0;
@@ -721,6 +722,10 @@ fn white(
     ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
 }
 
+/// The acts as the website reads them.
+#[cfg(test)]
+mod website;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -955,7 +960,7 @@ mod tests {
         let routines = acts
             .iter()
             .filter_map(|act| Some((format!("{act:?}"), act.routine()?)));
-        buddy::website::check(&names(&IDLE), &names(&POKED), routines);
+        website::check(&names(&IDLE), &names(&POKED), routines);
     }
 
     #[test]

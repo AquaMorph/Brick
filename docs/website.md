@@ -105,7 +105,7 @@ Buddy does the same surprises as in the program (F16). Their poses, drawing by d
 BRICK_WRITE_ACTS=1 cargo test -p brick the_website_has_the_same_acts
 ```
 
-`assets/js/buddy.js` draws the poses as `crates/brick/src/buddy/draw.rs` does. When a shape, a prop, or what the screen shows changes there, change it here to match.
+`assets/js/buddy.js` draws the poses as `crates/brick-icon/src/buddy/draw.rs` does. When a shape, a prop, or what the screen shows changes there, change it here to match.
 
 ### Adding a Screenshot
 

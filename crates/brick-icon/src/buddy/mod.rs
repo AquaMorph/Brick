@@ -1,27 +1,27 @@
 //! Buddy animated pose to pose, for the surprises it does on the title card
-//! (F16). The logo (`icon.rs`) is taken apart into a box, a lid, a handle,
+//! (F16). The logo (`lib.rs`) is taken apart into a box, a lid, a handle,
 //! two feet, a face, and buttons, which a [`Pose`] places, and [`acts`] has
 //! the key poses of each act. At [`REST`] the parts are the logo's own
 //! shapes, where every act starts and ends.
 
 #[rustfmt::skip]
-pub(crate) mod acts;
+pub mod acts;
 mod draw;
 
-pub(crate) use draw::{Colors, draw};
+pub use draw::{Colors, Drawing, draw};
 
 /// Drawings a second the key poses are timed at. Shown at another rate, the
 /// acts take as long.
-pub(crate) const KEY_RATE: f64 = 12.0;
+pub const KEY_RATE: f64 = 12.0;
 
 /// How far an act may reach around the logo's bounds, in units of Buddy's
 /// drawing: above, to each side, and below. The places Buddy stands leave
 /// this much room, and nothing is drawn outside it.
-pub(crate) const ROOM: [f32; 3] = [77.0, 32.0, 3.0];
+pub const ROOM: [f32; 3] = [77.0, 32.0, 3.0];
 
 /// What Buddy's eyes look like.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Eyes {
+pub enum Eyes {
     /// Arcs, as the logo's: `open` high, and flat when closed.
     Arcs,
     Dots,
@@ -34,7 +34,7 @@ pub(crate) enum Eyes {
 
 /// What Buddy's screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Screen {
+pub enum Screen {
     Face,
     Off,
     /// Warming up, from a line to a band.
@@ -49,7 +49,7 @@ pub(crate) enum Screen {
 /// Where Buddy's parts are, in units of its drawing and degrees, clockwise.
 /// Each number is 0 at [`REST`] unless it says how the logo has it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Pose {
+pub struct Pose {
     /// All of Buddy: across, up, turned, and the point it turns about.
     pub x: f32,
     pub y: f32,
@@ -93,7 +93,7 @@ pub(crate) struct Pose {
 }
 
 /// Buddy standing as in the logo.
-pub(crate) const REST: Pose = Pose {
+pub const REST: Pose = Pose {
     x: 0.0,
     y: 0.0,
     turn: 0.0,
@@ -162,7 +162,7 @@ impl Pose {
 
 /// How Buddy gets from the key pose before to a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Ease {
+pub enum Ease {
     /// Held, then popped to.
     Hold,
     Even,
@@ -176,11 +176,11 @@ pub(crate) enum Ease {
 /// A key pose: the drawing it is on, at [`KEY_RATE`], and how Buddy gets
 /// there.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Key(pub f32, pub Ease, pub Pose);
+pub struct Key(pub f32, pub Ease, pub Pose);
 
 /// Things that share the stage with Buddy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Prop {
+pub enum Prop {
     Nothing,
     Glint,
     Hearts,
@@ -192,7 +192,7 @@ pub(crate) enum Prop {
 
 /// An act done pose to pose.
 #[derive(Debug)]
-pub(crate) struct Routine {
+pub struct Routine {
     pub keys: &'static [Key],
     pub prop: Prop,
     /// Whether the handle trails behind the box and swings after it stops.
@@ -276,7 +276,3 @@ impl Routine {
 
 #[cfg(test)]
 mod tests;
-
-/// The acts as the website reads them.
-#[cfg(test)]
-pub(crate) mod website;

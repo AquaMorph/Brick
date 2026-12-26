@@ -517,6 +517,7 @@ dependencies = [
  "brick-edsdk",
  "brick-folder-icon",
  "brick-i18n",
+ "brick-icon",
  "brick-image",
  "brick-lighting",
  "brick-mediafoundation",
@@ -642,6 +643,10 @@ dependencies = [
  "sys-locale",
  "unic-langid",
 ]
+
+[[package]]
+name = "brick-icon"
+version = "2026.11.0"
 
 [[package]]
 name = "brick-image"

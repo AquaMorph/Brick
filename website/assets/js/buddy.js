@@ -1,7 +1,7 @@
 // Buddy animated pose to pose, as the program animates it (F16). The poses
 // of every drawing come from the program (buddy-acts.json, see
 // docs/website.md), and this draws them on a canvas as
-// crates/brick/src/buddy/draw.rs does, from the logo's own shapes. Change
+// crates/brick-icon/src/buddy/draw.rs does, from the logo's own shapes. Change
 // the two together.
 
 import acts from "./buddy-acts.json";

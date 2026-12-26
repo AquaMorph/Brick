@@ -1,12 +1,15 @@
 //! Brick's icon (U7): Buddy, a smiling brick shaped like a lunchbox, in light
 //! gray on a brick red (U2) rounded square. These are the shapes of
-//! `linux/com.aquamorph.brick.svg`, drawn without an SVG renderer so the
-//! program's build script can draw the icon for its window and `cargo xtask
-//! package` can turn it into the Windows installer's `.ico`, which both
-//! include this file. The program draws Buddy alone with it for its title
-//! card.
+//! `crates/brick/linux/com.aquamorph.brick.svg`, drawn without an SVG
+//! renderer so the program's build script can draw the icon for its window
+//! and `cargo xtask package` can turn it into the installers' icons. The
+//! program draws Buddy alone with it for its title card, and animated with
+//! [`buddy`].
 //!
-//! It only uses the standard library, because all three compile it.
+//! It only uses the standard library, because the program, its build
+//! script, and xtask all build it.
+
+pub mod buddy;
 
 /// The size the shapes are given at, in pixels.
 pub const SIZE: u32 = 256;
@@ -347,8 +350,6 @@ pub fn placed(outlines: Vec<Vec<[f32; 2]>>, offset: [f32; 2], scale: f32) -> Vec
 
 /// The icon as `size` by `size` RGBA pixels, row by row from the top, with
 /// straight (not premultiplied) alpha.
-// Drawn by the build script and `cargo xtask package`, not the program.
-#[allow(dead_code)]
 pub fn rgba(size: u32) -> Vec<u8> {
     let size = size as usize;
     // Pixels to a unit of the icon.
@@ -410,9 +411,6 @@ pub const MACOS_SIZE: u32 = 512;
 /// Apple's smooth corners, casting a soft shadow, on the clear canvas
 /// Apple's app icon grid puts it on. Buddy itself gets no shadow or
 /// gradient (`docs/branding.md`).
-// Drawn by the build script for macOS and `cargo xtask package`, not the
-// program.
-#[allow(dead_code)]
 pub fn macos_rgba(size: u32) -> Vec<u8> {
     let pixels = size as usize;
     // Pixels to a unit of the canvas.
@@ -798,7 +796,7 @@ mod tests {
         format!("{x} {y}")
     }
 
-    /// The SVG the shapes make, as `linux/com.aquamorph.brick.svg` writes it.
+    /// The SVG the shapes make, as `com.aquamorph.brick.svg` writes it.
     fn svg() -> String {
         let mut svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{SIZE}\" height=\"{SIZE}\" \
@@ -852,7 +850,10 @@ mod tests {
 
     #[test]
     fn matches_the_svg() {
-        assert_eq!(include_str!("../linux/com.aquamorph.brick.svg"), svg());
+        assert_eq!(
+            include_str!("../../brick/linux/com.aquamorph.brick.svg"),
+            svg()
+        );
     }
 
     /// A point in Buddy's drawing, in the icon's pixels.

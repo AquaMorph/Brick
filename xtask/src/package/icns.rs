@@ -1,6 +1,6 @@
 //! The macOS app's icon (U7), `Brick.icns`, which `iconutil` makes from
 //! PNGs of the icon drawn from the same shapes as the program's window icon
-//! (`crates/brick/src/icon.rs`), in the form macOS gives app icons: Buddy on
+//! (`crates/brick-icon`), in the form macOS gives app icons: Buddy on
 //! a rounded square with smooth corners, inside the margin Apple's app icon
 //! grid keeps for its shadow.
 

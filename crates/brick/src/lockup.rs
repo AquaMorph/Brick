@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use crate::icon;
+use brick_icon as icon;
 
 /// The lockup that Buddy's place and the wordmark's outlines are read from.
 /// Every color of it has the same shapes.
