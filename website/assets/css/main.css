@@ -908,7 +908,8 @@ kbd {
   outline-offset: 2px;
 }
 
-@media (max-width: 720px) {
+/* Below this the links leave the tagline too little room to stay on one line. */
+@media (max-width: 1100px) {
   .footer-inner {
     grid-template-columns: 1fr;
   }
