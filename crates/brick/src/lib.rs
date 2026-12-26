@@ -11,7 +11,6 @@ mod app_settings;
 mod audio_tab;
 mod awake;
 mod backup;
-mod buddy;
 mod camera;
 mod cinematography;
 mod controllers;
@@ -31,7 +30,6 @@ mod folders;
 mod frame_cache;
 mod guides;
 mod help;
-mod icon;
 mod images;
 mod keymap;
 mod landing;
@@ -157,9 +155,9 @@ fn install(ctx: &egui::Context) {
 /// The window's icon, which the build script draws (`build.rs`).
 fn window_icon() -> egui::IconData {
     let size = if cfg!(target_os = "macos") {
-        icon::MACOS_SIZE
+        brick_icon::MACOS_SIZE
     } else {
-        icon::SIZE
+        brick_icon::SIZE
     };
     egui::IconData {
         width: size,

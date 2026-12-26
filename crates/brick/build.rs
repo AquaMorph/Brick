@@ -25,11 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// The program draws Buddy alone with it too, which the window's icon does
-// not.
-#[allow(dead_code)]
-#[path = "src/icon.rs"]
-mod icon;
+use brick_icon as icon;
 
 // The program formats times with it too, which the build script does not
 // need all of.
@@ -66,7 +62,6 @@ fn main() {
 /// app icons, `icon::MACOS_SIZE`, so the dock shows it as the app bundle's
 /// icon.
 fn draw_icon() {
-    println!("cargo::rerun-if-changed=src/icon.rs");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     let path = out_dir.join("icon.rgba");
     let pixels = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

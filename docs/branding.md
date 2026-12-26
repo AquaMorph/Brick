@@ -18,7 +18,7 @@ The name, Buddy, and the logos, wordmark, and app icon here are trademarks. They
 
 The logo files are cropped tight to Buddy and have transparent backgrounds. The screen, buttons, and the gaps between the faces of the box are cut out, so they show whatever is behind the logo.
 
-The app icon is drawn twice: as the SVG, and in code by [`icon.rs`](../crates/brick/src/icon.rs) for the window icon, which the build script draws (R14), the Windows `.ico`, and the macOS `.icns`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2), and for the card of the New Project dialog (P3).
+The app icon is drawn twice: as the SVG, and in code by [`brick-icon`](../crates/brick-icon/src/lib.rs) for the window icon, which the build script draws (R14), the Windows `.ico`, and the macOS `.icns`. A test checks that both have the same shapes, so change them together. The code also draws Buddy alone, for the title card of About Brick (F16) and the project picker (P2), and for the card of the New Project dialog (P3).
 
 Project folders get their own icon (P17), drawn by [`folder_icon`](../crates/brick/src/folder_icon/mod.rs): the system's folder recolored brick red, with light gray Buddy on its front, as on the app icon. The front of the folder becomes exactly brick red and every other colored part as much lighter or darker than the front as the system drew it, so it keeps the system's shape and shading; white parts, such as the paper in Finder's folders, stay white. Buddy's screen, buttons, and gaps are cut out, so the red shows through them.
 
@@ -34,7 +34,7 @@ Project folders get their own icon (P17), drawn by [`folder_icon`](../crates/bri
 Buddy can come to life, as on About Brick (F16). Only then can its box squash, stretch, lean, and turn, its lid open, and its handle, feet, buttons, and face move.
 
 - Start and end every act on the logo exactly as it is drawn here. Never leave Buddy standing in any other pose, or use one as the logo.
-- Animate it pose to pose, from the logo's own shapes in the logo's colors. The parts are in [`buddy`](../crates/brick/src/buddy/mod.rs), and the key poses in [`acts.rs`](../crates/brick/src/buddy/acts.rs).
+- Animate it pose to pose, from the logo's own shapes in the logo's colors. The parts are in [`buddy`](../crates/brick-icon/src/buddy/mod.rs), and the key poses in [`acts.rs`](../crates/brick-icon/src/buddy/acts.rs).
 - Leave room around it: about two fifths of its height above, and a sixth to each side.
 
 ## Wordmark

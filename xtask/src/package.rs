@@ -30,11 +30,8 @@ mod linux;
 mod windows;
 
 // The installers draw the icon (U7) with it: the Windows `.ico` and the
-// macOS `.icns`. The program also draws Buddy alone with it, which they do
-// not.
-#[allow(dead_code)]
-#[path = "../../crates/brick/src/icon.rs"]
-mod icon;
+// macOS `.icns`.
+use brick_icon as icon;
 
 /// Oldest macOS the app runs on. The program is built for it and the app
 /// bundle declares it.

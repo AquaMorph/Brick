@@ -523,6 +523,7 @@ dependencies = [
  "brick-edsdk",
  "brick-folder-icon",
  "brick-i18n",
+ "brick-icon",
  "brick-image",
  "brick-lighting",
  "brick-mediafoundation",
@@ -644,6 +645,10 @@ dependencies = [
  "sys-locale",
  "unic-langid",
 ]
+
+[[package]]
+name = "brick-icon"
+version = "2026.11.0"
 
 [[package]]
 name = "brick-image"
@@ -6135,6 +6140,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xtask"
 version = "2026.11.0"
 dependencies = [
+ "brick-icon",
  "png",
  "serde_json",
  "zip",

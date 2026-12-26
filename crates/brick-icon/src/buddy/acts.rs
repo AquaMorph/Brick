@@ -6,7 +6,7 @@ use super::Ease::{Even, Hold, In, Out, Smooth};
 use super::{Eyes, Key, Pose, Prop, REST, Routine, Screen};
 
 /// A blink, a pause, and a quick double blink.
-pub(crate) static BLINK: Routine = Routine {
+pub static BLINK: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(1.0, Hold, Pose { eyes: Eyes::Dots, ..REST }),
@@ -25,7 +25,7 @@ pub(crate) static BLINK: Routine = Routine {
 };
 
 /// Tips to one side and winks, with a glint off the corner.
-pub(crate) static WINK: Routine = Routine {
+pub static WINK: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { box_y: -3.0, box_turn: 3.0, ..REST }),
@@ -43,7 +43,7 @@ pub(crate) static WINK: Routine = Routine {
 };
 
 /// Dips forward twice, showing more of its lid.
-pub(crate) static NOD: Routine = Routine {
+pub static NOD: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { stretch: 0.05, depth: [36.0, 18.0], face: [0.0, -5.0], ..REST }),
@@ -60,7 +60,7 @@ pub(crate) static NOD: Routine = Routine {
 };
 
 /// Swings from side to side, mouth flat.
-pub(crate) static SHAKE_NO: Routine = Routine {
+pub static SHAKE_NO: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { depth: [50.0, 26.0], step: 1.0, face: [-6.0, 0.0], open:
@@ -79,7 +79,7 @@ pub(crate) static SHAKE_NO: Routine = Routine {
 };
 
 /// The eyes go first, then the box follows, one way and the other.
-pub(crate) static LOOK_AROUND: Routine = Routine {
+pub static LOOK_AROUND: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(1.0, Hold, Pose { eyes: Eyes::Dots, ..REST }),
@@ -103,7 +103,7 @@ pub(crate) static LOOK_AROUND: Routine = Routine {
 };
 
 /// Eyes squeezed shut, winding down to a smile.
-pub(crate) static GIGGLE: Routine = Routine {
+pub static GIGGLE: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { box_y: -10.0, stretch: -0.17, eyes: Eyes::Tight, ..REST }),
@@ -131,7 +131,7 @@ pub(crate) static GIGGLE: Routine = Routine {
 };
 
 /// Heart eyes, a sway, and three hearts drifting off.
-pub(crate) static SMITTEN: Routine = Routine {
+pub static SMITTEN: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { box_y: -10.0, stretch: -0.17, ..REST }),
@@ -149,7 +149,7 @@ pub(crate) static SMITTEN: Routine = Routine {
 };
 
 /// Glances, squashes down, and shoots up with its lid popped.
-pub(crate) static DOUBLE_TAKE: Routine = Routine {
+pub static DOUBLE_TAKE: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { depth: [10.0, 26.0], step: 1.0, face: [12.0, 0.0], eyes:
@@ -177,7 +177,7 @@ pub(crate) static DOUBLE_TAKE: Routine = Routine {
 };
 
 /// Yawns, sinks, dozes, and wakes with a jolt.
-pub(crate) static NOD_OFF: Routine = Routine {
+pub static NOD_OFF: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(4.0, Smooth, Pose { box_turn: -3.0, stretch: 0.12, open: 2.0, mouth: 18.0,
@@ -207,7 +207,7 @@ pub(crate) static NOD_OFF: Routine = Routine {
 };
 
 /// Spiral eyes and a wobble over its feet.
-pub(crate) static DIZZY: Routine = Routine {
+pub static DIZZY: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Hold, Pose { eyes: Eyes::Spirals, mouth: 22.0, smile: -4.0, ..REST }),
@@ -235,7 +235,7 @@ pub(crate) static DIZZY: Routine = Routine {
 };
 
 /// Its feet slip out from under it; it kicks a bit and springs back up.
-pub(crate) static TOPPLE: Routine = Routine {
+pub static TOPPLE: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(3.0, Smooth, Pose { lean: 9.0, eyes: Eyes::Dots, ..REST }),
@@ -271,7 +271,7 @@ pub(crate) static TOPPLE: Routine = Routine {
 };
 
 /// Taps a foot, glances off, and carries on waiting.
-pub(crate) static TAP_A_FOOT: Routine = Routine {
+pub static TAP_A_FOOT: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { box_x: -4.0, box_turn: -3.0, open: 1.0, mouth: 18.0, smile:
@@ -307,7 +307,7 @@ pub(crate) static TAP_A_FOOT: Routine = Routine {
 };
 
 /// A balloon lifts it by the handle, and pops.
-pub(crate) static BALLOON_RIDE: Routine = Routine {
+pub static BALLOON_RIDE: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(5.0, Out, Pose { face: [0.0, -6.0], eyes: Eyes::Dots, ..REST }),
@@ -333,7 +333,7 @@ pub(crate) static BALLOON_RIDE: Routine = Routine {
 };
 
 /// An apple drops in, the lid shuts on it, and Buddy chews.
-pub(crate) static CATCH_LUNCH: Routine = Routine {
+pub static CATCH_LUNCH: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(3.0, Even, Pose { face: [0.0, -7.0], eyes: Eyes::Dots, ..REST }),
@@ -358,7 +358,7 @@ pub(crate) static CATCH_LUNCH: Routine = Routine {
 };
 
 /// The face ducks out of the screen, peeks over its edge, and pops back.
-pub(crate) static PEEKABOO: Routine = Routine {
+pub static PEEKABOO: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Smooth, Pose { face: [0.0, -5.0], ..REST }),
@@ -379,7 +379,7 @@ pub(crate) static PEEKABOO: Routine = Routine {
 };
 
 /// Presses its button, and the screen warms up until the face is back.
-pub(crate) static SWITCH_ON: Routine = Routine {
+pub static SWITCH_ON: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(1.0, Hold, Pose { box_y: -6.0, stretch: -0.05, handle: [0.0, -22.0], screen:
@@ -406,7 +406,7 @@ pub(crate) static SWITCH_ON: Routine = Routine {
 };
 
 /// The screen is a slate and the lid its clapper.
-pub(crate) static CLAP_THE_SLATE: Routine = Routine {
+pub static CLAP_THE_SLATE: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(2.0, Hold, Pose { screen: Screen::Slate, ..REST }),
@@ -425,7 +425,7 @@ pub(crate) static CLAP_THE_SLATE: Routine = Routine {
 };
 
 /// Counts 3, 2, 1 on its screen as a film leader, then hops.
-pub(crate) static FILM_LEADER: Routine = Routine {
+pub static FILM_LEADER: Routine = Routine {
     keys: &[
         Key(0.0, Smooth, REST),
         Key(1.0, Hold, Pose { screen: Screen::Leader, ..REST }),

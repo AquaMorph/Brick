@@ -1,7 +1,6 @@
 use super::acts::*;
-use super::draw::Drawing;
 use super::*;
-use crate::icon;
+use crate as icon;
 
 const ALL: [(&str, &Routine); 18] = [
     ("blink", &BLINK),

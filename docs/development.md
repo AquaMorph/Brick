@@ -84,6 +84,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-lighting`: sending looks to DMX fixtures and Home Assistant lights.
 - `brick-moco`: the serial protocol of Brick MOCO controllers and planning their moves.
 - `brick-track`: following a point of the picture from one frame to the next.
+- `brick-icon`: the icon, and Buddy animated pose to pose, drawn without a renderer. The build script and `xtask` draw the icon with it too.
 - `brick-background`: worker pools, and captures having the cores first (R15).
 - `brick-i18n`: the text shown to the user, and the `t!` macro that looks it up.
 - `brick-image`, `brick-script`, and `brick-simulated`: capture pictures, script importers, and the simulated camera's pictures.

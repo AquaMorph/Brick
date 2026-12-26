@@ -12,7 +12,7 @@
 //! ```
 //!
 //! and a Start menu shortcut. The icon is drawn from the same shapes as the
-//! program's window icon (`crates/brick/src/icon.rs`).
+//! program's window icon (`crates/brick-icon`).
 //!
 //! Building it needs `wix` (WiX Toolset 5) and its UI extension:
 //!

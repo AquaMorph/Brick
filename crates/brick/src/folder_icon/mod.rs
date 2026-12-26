@@ -17,8 +17,8 @@ mod windows;
 
 use std::path::{Path, PathBuf};
 
-use crate::icon;
 use crate::logging;
+use brick_icon as icon;
 
 /// Where Buddy goes on a folder's art, as shares of its side: the center of
 /// Buddy's bounds (`icon::BUDDY_BOUNDS`), and how tall Buddy is.
