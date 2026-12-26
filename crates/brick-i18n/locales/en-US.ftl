@@ -133,6 +133,7 @@ warning-stabilizer-on = Image stabilization was on for the last shot. It can shi
 error-keep-awake = Could not keep the computer awake: { $error }
 keep-awake-reason = Animating a project
 error-save-ui-scale = Could not save the UI scale: { $error }
+error-save-viewer-monitor = Could not save the monitor picked for the viewer: { $error }
 error-save-tab = Could not save the active tab: { $error }
 error-save-settings = Could not save the settings: { $error }
 error-save-animation = Could not save the Animation tab layout: { $error }
@@ -403,6 +404,13 @@ menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
 menu-ui-scale = UI Scale
+menu-full-screen-viewer = Full Screen Viewer
+menu-viewer-off = Off
+menu-viewer-monitor = { $name }  —  { $width } × { $height }
+menu-viewer-disconnected = { $name }  —  Not Connected
+menu-viewer-no-monitor = No Other Monitor
+viewer-monitor-number = Monitor { $number }
+viewer-window-title = Viewer
 menu-capture-frames = { $count ->
     [one] { $count } Frame
    *[other] { $count } Frames

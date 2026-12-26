@@ -207,6 +207,10 @@ struct SettingsFile {
     /// not recognized gives the first tab.
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<String>,
+    /// The monitor picked from View > Full Screen Viewer, which the viewer
+    /// fills (U15).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    viewer_monitor: Option<String>,
     /// Whether the Animation tab's timeline is collapsed (AT17).
     timeline_collapsed: bool,
     /// The live view overlay last picked on the Animation tab (AT18).
@@ -293,6 +297,7 @@ impl Default for SettingsFile {
             theme: ThemeChoice::default(),
             ui_scale: UiScale::default(),
             tab: None,
+            viewer_monitor: None,
             timeline_collapsed: false,
             overlay: Overlay::default(),
             frame_width: Remembered::default().frame_width,
@@ -502,6 +507,20 @@ impl Settings {
             return Ok(());
         }
         self.file.ui_scale = scale;
+        self.save()
+    }
+
+    /// The monitor the viewer fills, by its name, while it is on (U15).
+    pub fn viewer_monitor(&self) -> Option<&str> {
+        self.file.viewer_monitor.as_deref()
+    }
+
+    /// Remembers the monitor the viewer fills, or that it is off (U15).
+    pub fn set_viewer_monitor(&mut self, monitor: Option<String>) -> project::Result<()> {
+        if self.file.viewer_monitor == monitor {
+            return Ok(());
+        }
+        self.file.viewer_monitor = monitor;
         self.save()
     }
 
