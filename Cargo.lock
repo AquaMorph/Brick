@@ -643,6 +643,9 @@ dependencies = [
 name = "brick-folder-icon"
 version = "2026.11.0"
 dependencies = [
+ "brick-icon",
+ "brick-project",
+ "image",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

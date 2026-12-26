@@ -22,6 +22,8 @@ brick-camera-backends = { path = "../brick-camera-backends" }
 brick-edsdk = { path = "../brick-edsdk" }
 # Frames written out as image sequences (EX1-EX10).
 brick-export = { path = "../brick-export" }
+# The icon of project folders (P17).
+brick-folder-icon = { path = "../brick-folder-icon" }
 # The text shown to the user (L1-L6).
 brick-i18n = { path = "../brick-i18n" }
 # The icon, and Buddy (U7, F16).
@@ -90,10 +92,4 @@ brick-project = { path = "../brick-project", features = ["test-support"] }
 tempfile = "3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# The icon of project folders (P17).
-brick-folder-icon = { path = "../brick-folder-icon" }
 muda = { version = "0.22.0", default-features = false }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-# The icon of project folders (P17).
-brick-folder-icon = { path = "../brick-folder-icon" }
