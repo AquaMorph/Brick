@@ -529,6 +529,7 @@ dependencies = [
  "brick-moco",
  "brick-project",
  "brick-script",
+ "brick-track",
  "dirs",
  "eframe",
  "egui-winit",
@@ -709,6 +710,13 @@ name = "brick-simulated"
 version = "2026.11.0"
 dependencies = [
  "vello_cpu",
+]
+
+[[package]]
+name = "brick-track"
+version = "2026.11.0"
+dependencies = [
+ "image",
 ]
 
 [[package]]

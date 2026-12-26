@@ -28,6 +28,8 @@ brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }
 brick-script = { path = "../brick-script" }
+# Drawings that follow the picture (AT35).
+brick-track = { path = "../brick-track" }
 # The standard folders settings, logs, and projects go in (P11, B4, P3).
 dirs = "7.0.0"
 egui-winit = { version = "=0.38.1", default-features = false }

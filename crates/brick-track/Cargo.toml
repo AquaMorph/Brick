@@ -1,0 +1,15 @@
+[package]
+name = "brick-track"
+description = "Following a point of the picture from one frame of Brick's to the next"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[lints]
+workspace = true
