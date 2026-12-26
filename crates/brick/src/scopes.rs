@@ -19,10 +19,9 @@ use crate::direct::{dim, section_title};
 use crate::guides::Guides;
 use crate::images;
 use crate::theme;
+use brick_image::Picture;
+use brick_image::scope::{Counts, Crop, LEVELS, Trace, count, trace};
 
-/// The most pixels sampled for one scope. Larger pictures are sampled
-/// evenly, which keeps the shape while keeping the work fast.
-const MAX_SAMPLES: usize = 1 << 16;
 /// Longest side a test shot is decoded at to measure it.
 const TEST_SIDE: u32 = 1024;
 /// The heights the graph can be dragged to (CT21).
@@ -38,12 +37,6 @@ const SCALE_WIDTH: f32 = 26.0;
 const RAMP_HEIGHT: f32 = 4.0;
 /// The share of the picture clipped before the readout is highlighted.
 const CLIPPED_WARNING: f32 = 0.001;
-/// Columns across the luma waveform.
-const WAVEFORM_COLUMNS: usize = 256;
-/// Columns across each channel of the parade.
-const PARADE_COLUMNS: usize = 128;
-/// Brightness levels down a waveform.
-const LEVELS: usize = 128;
 /// How bright a waveform's trace is: a column's samples all at one level
 /// show at full strength, and spread over this many levels still do.
 const TRACE_GAIN: f32 = 16.0;
@@ -90,170 +83,6 @@ impl Scope {
     }
 }
 
-/// How many sampled pixels have each brightness, from 0 to 255.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Counts {
-    /// Brightness as the eye sees it (Rec. 709 luma).
-    pub luma: [u32; 256],
-    pub channels: [[u32; 256]; 3],
-    pub samples: u32,
-    /// Pixels with every channel at 0: shadows with no detail left.
-    pub crushed: u32,
-    /// Pixels with any channel at 255: highlights that have lost detail in
-    /// at least one color.
-    pub blown: u32,
-}
-
-impl Counts {
-    /// The share of the picture with crushed shadows, from 0 to 1.
-    pub fn crushed_share(&self) -> f32 {
-        share(self.crushed, self.samples)
-    }
-
-    /// The share of the picture with blown highlights, from 0 to 1.
-    pub fn blown_share(&self) -> f32 {
-        share(self.blown, self.samples)
-    }
-}
-
-fn share(count: u32, samples: u32) -> f32 {
-    if samples == 0 {
-        0.0
-    } else {
-        count as f32 / samples as f32
-    }
-}
-
-/// The pixels sampled from the part of a picture inside a crop: every
-/// `step`th pixel across and down, so at most MAX_SAMPLES.
-struct Sampling {
-    left: usize,
-    right: usize,
-    top: usize,
-    bottom: usize,
-    step: usize,
-}
-
-impl Sampling {
-    /// The sampling of the part of a `width` by `height` RGBA picture inside
-    /// `crop`, given from 0 to 1 across and down it, or `None` when the
-    /// picture is empty or too short for its size.
-    fn new(rgba: &[u8], width: usize, height: usize, crop: Rect) -> Option<Self> {
-        if width == 0 || height == 0 || rgba.len() < width * height * 4 {
-            return None;
-        }
-        let span = |from: f32, to: f32, size: usize| {
-            let start = ((from.clamp(0.0, 1.0) * size as f32) as usize).min(size - 1);
-            let end = ((to.clamp(0.0, 1.0) * size as f32).ceil() as usize).clamp(start + 1, size);
-            (start, end)
-        };
-        let (left, right) = span(crop.left(), crop.right(), width);
-        let (top, bottom) = span(crop.top(), crop.bottom(), height);
-        let area = (right - left) * (bottom - top);
-        let step = (area as f64 / MAX_SAMPLES as f64).sqrt().ceil().max(1.0) as usize;
-        Some(Self {
-            left,
-            right,
-            top,
-            bottom,
-            step,
-        })
-    }
-
-    /// Calls `f` with each sampled pixel's place across the crop, from 0 to
-    /// 1, and its red, green, and blue.
-    fn each(&self, rgba: &[u8], width: usize, mut f: impl FnMut(f32, [u8; 3])) {
-        let span = (self.right - self.left) as f32;
-        for y in (self.top..self.bottom).step_by(self.step) {
-            let row = &rgba[y * width * 4..(y + 1) * width * 4];
-            for x in (self.left..self.right).step_by(self.step) {
-                let across = (x - self.left) as f32 / span;
-                f(across, [row[x * 4], row[x * 4 + 1], row[x * 4 + 2]]);
-            }
-        }
-    }
-}
-
-/// Counts the part of an 8 bit RGBA picture inside `crop`, given from 0 to 1
-/// across and down it.
-pub fn count(rgba: &[u8], width: usize, height: usize, crop: Rect) -> Counts {
-    let mut counts = Counts {
-        luma: [0; 256],
-        channels: [[0; 256]; 3],
-        samples: 0,
-        crushed: 0,
-        blown: 0,
-    };
-    let Some(sampling) = Sampling::new(rgba, width, height, crop) else {
-        return counts;
-    };
-    sampling.each(rgba, width, |_, [r, g, b]| {
-        counts.channels[0][r as usize] += 1;
-        counts.channels[1][g as usize] += 1;
-        counts.channels[2][b as usize] += 1;
-        counts.luma[luma(r, g, b) as usize] += 1;
-        counts.samples += 1;
-        if r == 0 && g == 0 && b == 0 {
-            counts.crushed += 1;
-        }
-        if r == 255 || g == 255 || b == 255 {
-            counts.blown += 1;
-        }
-    });
-    counts
-}
-
-/// How many sampled pixels of each column of the picture are at each level
-/// of brightness, for each plane: luma for the waveform, or red, green, and
-/// blue for the parade.
-#[derive(Debug)]
-pub struct Trace {
-    pub columns: usize,
-    /// For each plane, `columns` by LEVELS counts, a column at a time from
-    /// the left, darkest level first.
-    pub planes: Vec<Vec<u32>>,
-    /// How many samples fell in each column.
-    pub per_column: Vec<u32>,
-}
-
-impl Trace {
-    fn at(&self, plane: usize, column: usize, level: usize) -> u32 {
-        self.planes[plane][column * LEVELS + level]
-    }
-}
-
-/// Traces the waveform of the part of an 8 bit RGBA picture inside `crop`:
-/// luma alone, or each channel for the parade.
-pub fn trace(rgba: &[u8], width: usize, height: usize, crop: Rect, parade: bool) -> Trace {
-    let (columns, planes) = if parade {
-        (PARADE_COLUMNS, 3)
-    } else {
-        (WAVEFORM_COLUMNS, 1)
-    };
-    let mut trace = Trace {
-        columns,
-        planes: vec![vec![0; columns * LEVELS]; planes],
-        per_column: vec![0; columns],
-    };
-    let Some(sampling) = Sampling::new(rgba, width, height, crop) else {
-        return trace;
-    };
-    let level = |value: u8| value as usize * LEVELS / 256;
-    sampling.each(rgba, width, |across, [r, g, b]| {
-        let column = ((across * columns as f32) as usize).min(columns - 1);
-        trace.per_column[column] += 1;
-        let base = column * LEVELS;
-        if parade {
-            for (plane, value) in [r, g, b].into_iter().enumerate() {
-                trace.planes[plane][base + level(value)] += 1;
-            }
-        } else {
-            trace.planes[0][base + level(luma(r, g, b))] += 1;
-        }
-    });
-    trace
-}
-
 /// Draws a trace as an image `columns` wide for each plane, side by side,
 /// and LEVELS high, brightest at the top. Each pixel is the color given for
 /// its plane, as strong as the share of its column's samples at its level.
@@ -294,17 +123,17 @@ fn strength(count: u32, total: u32) -> f32 {
     (count as f32 / total as f32 * TRACE_GAIN).sqrt().min(1.0)
 }
 
-/// Rec. 709 luma in whole numbers. The weights add up to 256, so white is
-/// 255.
-fn luma(r: u8, g: u8, b: u8) -> u8 {
-    ((54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8) as u8
-}
-
 /// The part of a picture `aspect` wide for its height that the guides crop
 /// it to (CT4), from 0 to 1 across and down it.
-fn framed(guides: &Guides, aspect: f32) -> Rect {
+fn framed(guides: &Guides, aspect: f32) -> Crop {
     let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(aspect, 1.0));
-    crate::guides::place_guided(guides, area, aspect).1
+    let framed = crate::guides::place_guided(guides, area, aspect).1;
+    Crop {
+        left: framed.left(),
+        top: framed.top(),
+        right: framed.right(),
+        bottom: framed.bottom(),
+    }
 }
 
 /// What the scopes measure.
@@ -574,8 +403,7 @@ impl Scopes {
                 let frame = Arc::clone(frame);
                 self.sent = Some((Sent::Live(Arc::clone(&frame)), guides, scope));
                 thread::spawn(move || {
-                    let (width, height) = (frame.width as usize, frame.height as usize);
-                    let measured = measure(&frame.rgba, width, height, &guides, scope);
+                    let measured = measure(frame.picture(), &guides, scope);
                     let _ = sender.send(Done(Source::Live, scope, Ok(Box::new(measured))));
                     repaint.request_repaint();
                 });
@@ -708,19 +536,13 @@ fn live_wait(since: Duration) -> Option<Duration> {
 
 /// Measures the part of a picture the guides frame for `scope`: the counts
 /// for the histogram and the clipping readouts, and the waveform or parade.
-fn measure(rgba: &[u8], width: usize, height: usize, guides: &Guides, scope: Scope) -> Measured {
-    let crop = framed(guides, width as f32 / height.max(1) as f32);
-    let counts = count(rgba, width, height, crop);
+fn measure(picture: Picture<'_>, guides: &Guides, scope: Scope) -> Measured {
+    let crop = framed(guides, picture.width as f32 / picture.height.max(1) as f32);
+    let counts = count(picture, crop);
     let trace = match scope {
         Scope::Histogram => None,
-        Scope::Waveform => Some(trace_image(
-            &trace(rgba, width, height, crop, false),
-            &[Color32::WHITE],
-        )),
-        Scope::Parade => Some(trace_image(
-            &trace(rgba, width, height, crop, true),
-            &CHANNELS,
-        )),
+        Scope::Waveform => Some(trace_image(&trace(picture, crop, false), &[Color32::WHITE])),
+        Scope::Parade => Some(trace_image(&trace(picture, crop, true), &CHANNELS)),
     };
     Measured { counts, trace }
 }
@@ -728,7 +550,12 @@ fn measure(rgba: &[u8], width: usize, height: usize, guides: &Guides, scope: Sco
 fn measure_test(path: &Path, guides: &Guides, scope: Scope) -> Result<Measured, String> {
     let image = images::load(path, TEST_SIDE)?;
     let [width, height] = image.resolution();
-    Ok(measure(image.as_raw(), width, height, guides, scope))
+    let picture = Picture {
+        width,
+        height,
+        pixels: image.as_raw(),
+    };
+    Ok(measure(picture, guides, scope))
 }
 
 /// A clipping readout, highlighted when enough of the picture is clipped,
@@ -944,62 +771,7 @@ fn gradient(painter: &egui::Painter, rect: Rect, vertical: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn whole() -> Rect {
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
-    }
-
-    fn picture(pixels: &[[u8; 3]]) -> Vec<u8> {
-        pixels
-            .iter()
-            .flat_map(|&[r, g, b]| [r, g, b, 255])
-            .collect()
-    }
-
-    #[test]
-    fn counts_every_channel_and_luma() {
-        let rgba = picture(&[[255, 255, 255], [0, 0, 0], [255, 0, 0], [128, 128, 128]]);
-        let counts = count(&rgba, 2, 2, whole());
-        assert_eq!(counts.samples, 4);
-        assert_eq!(counts.luma[255], 1);
-        assert_eq!(counts.luma[0], 1);
-        assert_eq!(counts.luma[luma(255, 0, 0) as usize], 1);
-        assert_eq!(counts.channels[0][255], 2);
-        assert_eq!(counts.channels[1][0], 2);
-        assert_eq!(counts.channels[2][128], 1);
-    }
-
-    #[test]
-    fn luma_spans_black_to_white() {
-        assert_eq!(luma(0, 0, 0), 0);
-        assert_eq!(luma(255, 255, 255), 255);
-        // Green looks brighter than red, and red than blue.
-        assert!(luma(0, 200, 0) > luma(200, 0, 0));
-        assert!(luma(200, 0, 0) > luma(0, 0, 200));
-    }
-
-    #[test]
-    fn clipping_counts_crushed_and_blown_pixels() {
-        // A pure red is blown in red but not crushed: it still has a
-        // channel above black.
-        let rgba = picture(&[[0, 0, 0], [255, 0, 0], [10, 10, 10], [200, 200, 200]]);
-        let counts = count(&rgba, 4, 1, whole());
-        assert_eq!(counts.crushed, 1);
-        assert_eq!(counts.blown, 1);
-        assert_eq!(counts.crushed_share(), 0.25);
-        assert_eq!(counts.blown_share(), 0.25);
-    }
-
-    #[test]
-    fn only_the_crop_is_counted() {
-        // Left half black, right half white.
-        let rgba = picture(&[[0, 0, 0], [255, 255, 255], [0, 0, 0], [255, 255, 255]]);
-        let right = Rect::from_min_max(Pos2::new(0.5, 0.0), Pos2::new(1.0, 1.0));
-        let counts = count(&rgba, 2, 2, right);
-        assert_eq!(counts.samples, 2);
-        assert_eq!(counts.luma[255], 2);
-        assert_eq!(counts.crushed, 0);
-    }
+    use brick_image::scope::WAVEFORM_COLUMNS;
 
     #[test]
     fn opaque_bars_keep_what_they_crop_out_of_the_measure() {
@@ -1016,40 +788,28 @@ mod tests {
                 })
             })
             .collect();
-        let rgba = picture(&pixels);
+        let frame = Frame {
+            width: 8,
+            height: 3,
+            rgba: pixels
+                .iter()
+                .flat_map(|&[r, g, b]| [r, g, b, 255])
+                .collect(),
+        };
         let mut guides = Guides {
             shown: true,
             aspect: Some(crate::guides::AspectGuide::FourThree),
             shade: 1.0,
             ..Guides::default()
         };
-        let counts = measure(&rgba, 8, 3, &guides, Scope::Histogram).counts;
+        let counts = measure(frame.picture(), &guides, Scope::Histogram).counts;
         assert!(counts.samples > 0);
         assert_eq!(counts.luma[255], counts.samples);
         assert_eq!(counts.crushed, 0);
         // See-through bars crop nothing (CT12).
         guides.shade = 0.5;
-        let counts = measure(&rgba, 8, 3, &guides, Scope::Histogram).counts;
+        let counts = measure(frame.picture(), &guides, Scope::Histogram).counts;
         assert_eq!(counts.crushed, counts.samples / 2);
-    }
-
-    #[test]
-    fn large_pictures_are_sampled() {
-        let (width, height) = (1000, 1000);
-        let rgba = vec![100; width * height * 4];
-        let counts = count(&rgba, width, height, whole());
-        assert!(counts.samples as usize <= MAX_SAMPLES);
-        assert!(counts.samples as usize > MAX_SAMPLES / 2);
-        assert_eq!(counts.luma[100], counts.samples);
-    }
-
-    #[test]
-    fn an_empty_picture_counts_nothing() {
-        let counts = count(&[], 0, 0, whole());
-        assert_eq!(counts.samples, 0);
-        assert_eq!(counts.blown_share(), 0.0);
-        // Too few bytes for its size.
-        assert_eq!(count(&[0; 4], 2, 2, whole()).samples, 0);
     }
 
     /// Draws the scopes for one UI frame of live view showing `frame`.
@@ -1138,52 +898,15 @@ mod tests {
         assert_eq!(percent(1.0), "100.0%");
     }
 
-    /// The level a column's samples are all at, if they are.
-    fn only_level(trace: &Trace, plane: usize, column: usize) -> Option<usize> {
-        let levels: Vec<usize> = (0..LEVELS)
-            .filter(|&level| trace.at(plane, column, level) > 0)
-            .collect();
-        match levels[..] {
-            [level] => Some(level),
-            _ => None,
-        }
-    }
-
-    #[test]
-    fn the_waveform_keeps_left_and_right() {
-        // Black on the left, white on the right.
-        let rgba = picture(&[[0, 0, 0], [255, 255, 255]]);
-        let trace = trace(&rgba, 2, 1, whole(), false);
-        assert_eq!(trace.planes.len(), 1);
-        assert_eq!(only_level(&trace, 0, 0), Some(0));
-        let right = WAVEFORM_COLUMNS / 2;
-        assert_eq!(only_level(&trace, 0, right), Some(LEVELS - 1));
-        assert_eq!(trace.per_column.iter().sum::<u32>(), 2);
-    }
-
-    #[test]
-    fn the_parade_traces_each_channel() {
-        let rgba = picture(&[[255, 128, 0]]);
-        let trace = trace(&rgba, 1, 1, whole(), true);
-        assert_eq!(trace.planes.len(), 3);
-        assert_eq!(only_level(&trace, 0, 0), Some(LEVELS - 1));
-        assert_eq!(only_level(&trace, 1, 0), Some(LEVELS / 2));
-        assert_eq!(only_level(&trace, 2, 0), Some(0));
-    }
-
-    #[test]
-    fn the_waveform_follows_the_crop() {
-        // Only the white right half is traced, across the whole width.
-        let rgba = picture(&[[0, 0, 0], [255, 255, 255]]);
-        let right = Rect::from_min_max(Pos2::new(0.5, 0.0), Pos2::new(1.0, 1.0));
-        let trace = trace(&rgba, 2, 1, right, false);
-        assert_eq!(only_level(&trace, 0, 0), Some(LEVELS - 1));
-    }
-
     #[test]
     fn trace_images_put_white_at_the_top() {
-        let rgba = picture(&[[255, 255, 255]]);
-        let image = trace_image(&trace(&rgba, 1, 1, whole(), false), &[Color32::WHITE]);
+        let white = Picture {
+            width: 1,
+            height: 1,
+            pixels: &[255; 4],
+        };
+        let crop = framed(&Guides::default(), 1.0);
+        let image = trace_image(&trace(white, crop, false), &[Color32::WHITE]);
         assert_eq!(image.resolution(), [WAVEFORM_COLUMNS, LEVELS]);
         assert_eq!(image.pixels()[0].a(), 255);
         assert_eq!(image.pixels()[(LEVELS - 1) * WAVEFORM_COLUMNS].a(), 0);
