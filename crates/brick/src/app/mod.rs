@@ -13,7 +13,6 @@ use crate::animation::{self, AnimationTab, Replaces, Sidebar};
 use crate::app_settings::{AppSettingsAction, AppSettingsDialog};
 use crate::audio_tab::AudioTab;
 use crate::awake::KeepAwake;
-use crate::backup::Backup;
 use crate::camera::{CameraEvent, CameraSettings, Cameras, Capture, Connection, Control, Setting};
 use crate::cinematography::{self, CinematographyTab};
 use crate::controls::{BUTTON_HEIGHT, Icon, PICK_WIDTH, ToolButton};
@@ -39,6 +38,7 @@ use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
 use crate::window;
+use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
 
 mod capture;
@@ -416,8 +416,9 @@ impl eframe::App for BrickApp {
         {
             self.open_project(&path);
         }
+        let repaint = ctx.clone();
         self.backup.update(
-            &ctx,
+            move || repaint.request_repaint(),
             self.project.as_ref().map(Project::root),
             self.settings.backup_folder(),
             &mut self.errors,

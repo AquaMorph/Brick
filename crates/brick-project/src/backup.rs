@@ -6,6 +6,10 @@
 //! so a project damaged or emptied by accident never takes its backup with
 //! it.
 
+mod keep;
+
+pub use keep::{Backup, Status};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata};

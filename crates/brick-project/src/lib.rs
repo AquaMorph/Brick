@@ -10,7 +10,7 @@
 extern crate brick_i18n;
 
 mod audio;
-mod backup;
+pub mod backup;
 mod copy;
 pub mod disk;
 mod dmx;
@@ -114,7 +114,6 @@ const IMPORT_DIR: &str = "import";
 /// Where reference videos are kept as read, in the cache (P9).
 const REFERENCE_CACHE_DIR: &str = "reference";
 
-pub use backup::{Verified, back_up};
 pub use copy::copy_project;
 
 /// Longest scene or shot name accepted, keeping directory paths well within

@@ -10,7 +10,6 @@ mod app;
 mod app_settings;
 mod audio_tab;
 mod awake;
-mod backup;
 mod camera;
 mod cinematography;
 mod controllers;

@@ -706,6 +706,7 @@ dependencies = [
 name = "brick-project"
 version = "2026.11.0"
 dependencies = [
+ "brick-background",
  "brick-camera",
  "brick-i18n",
  "serde",
