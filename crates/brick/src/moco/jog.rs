@@ -145,7 +145,7 @@ pub(super) fn motor_card(
     ui: &mut egui::Ui,
     axis: &Axis,
     rig: &mut Rig,
-    jog: &mut Jog,
+    (jog, zeros): (&mut Jog, &mut Zeros),
     (busy, taking): (bool, bool),
     all: Option<Result<(), String>>,
 ) -> Option<Keyed> {
@@ -174,10 +174,9 @@ pub(super) fn motor_card(
                     .on_hover_text(t!("moco-motor-zero-hint"))
                     .clicked()
                     && still
-                    && let Ok(controller) = rig.controller(&motor.controller)
                 {
-                    controller.set_positions(BTreeMap::from([(motor.axis, 0)]));
-                    rig.forget();
+                    let this = BTreeMap::from([(motor.controller.clone(), vec![motor.axis])]);
+                    zeros.zero(rig, Some(axis.name.as_str()), &this);
                 }
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
