@@ -392,9 +392,9 @@ jobs:
                 Cargo.lock | Cargo.toml | */Cargo.toml | rust-toolchain.toml | LICENSE \
                   | .cargo/* | xtask/* | .github/workflows/ci.yml | .github/actions/canon-sdk/* \
                   | crates/brick/build.rs | crates/brick/linux/* | crates/brick/macos/* \
-                  | crates/brick/windows/* | crates/brick/sounds/* | crates/brick/src/main.rs \
+                  | crates/brick/windows/* | crates/brick-media/sounds/* | crates/brick/src/main.rs \
                   | crates/brick/src/self_test.rs | crates/brick-audio/* \
-                  | crates/brick/src/sound_effects.rs | crates/brick-camera-backends/* \
+                  | crates/brick-media/src/sound_effects.rs | crates/brick-camera-backends/* \
                   | crates/brick-edsdk/* | crates/brick-avfoundation/* | crates/brick-awake/* \
                   | crates/brick-folder-icon/* | crates/brick-mediafoundation/* \
                   | crates/brick-v4l2/* | vendor/*)

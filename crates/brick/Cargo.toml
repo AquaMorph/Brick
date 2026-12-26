@@ -35,7 +35,8 @@ brick-lighting = { path = "../brick-lighting" }
 # The log, crash reports, and the folders they and the settings are in (B4,
 # B20, P11).
 brick-log = { path = "../brick-log" }
-# The sounds and reference video of the shot open (AU1-AU12).
+# The sounds and reference video of the shot open (AU1-AU12), and the
+# sound effects of a capture (C17).
 brick-media = { path = "../brick-media" }
 brick-moco = { path = "../brick-moco" }
 # Projects on disk (P1-P17).

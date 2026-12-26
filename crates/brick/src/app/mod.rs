@@ -32,12 +32,12 @@ use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
 use crate::script_view::{FilmLength, format_length};
 use crate::settings::{ProjectSummary, Settings};
-use crate::sound_effects::{Effect, SoundEffects};
 use crate::theme;
 use crate::ui_scale;
 use crate::window;
 use brick_awake::KeepAwake;
 use brick_log as logging;
+use brick_media::sound_effects::{Effect, SoundEffects};
 use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
 
@@ -53,6 +53,10 @@ mod staging;
 
 use capture::*;
 use files::*;
+
+/// How often the program is drawn while a sound effect is heard, to see it
+/// has ended.
+const SOUND_REDRAW: Duration = Duration::from_millis(50);
 
 /// Size of each tab's title.
 const TAB_TEXT: f32 = 15.0;
@@ -300,7 +304,14 @@ impl BrickApp {
             min_window_size: None,
             restore_window_size: None,
             keep_awake: KeepAwake::new(t!("keep-awake-reason")),
-            sound_effects: SoundEffects::new(ctx),
+            sound_effects: SoundEffects::new(
+                {
+                    let ctx = ctx.clone();
+                    Arc::new(move || ctx.request_repaint())
+                },
+                // The tests make no noise and open no output.
+                cfg!(test),
+            ),
             covers: crate::images::Images::default(),
             motion: motion::TabMotion::default(),
             sidebar_motion: motion::TabMotion::default(),
@@ -684,6 +695,10 @@ impl eframe::App for BrickApp {
             if !self.errors.contains(&error) {
                 self.errors.push(error);
             }
+        }
+        // Drawn again to close the output of a sound once it has ended.
+        if self.sound_effects.playing() {
+            ctx.request_repaint_after(SOUND_REDRAW);
         }
 
         self.log_errors();

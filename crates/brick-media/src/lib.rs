@@ -2,10 +2,13 @@
 //! Animation tabs (AU1-AU12): its sounds decoded and its video read in the
 //! background, the files the user adds imported in the background, the
 //! sounds mixed as the shot places them, the mix's waveform, and playing
-//! it in time with the frames.
+//! it in time with the frames. The sound effects of a capture are in
+//! [`sound_effects`] (C17).
 
 #[macro_use]
 extern crate brick_i18n;
+
+pub mod sound_effects;
 
 use std::collections::HashMap;
 use std::fs;

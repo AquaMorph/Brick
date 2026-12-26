@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::sound_effects::Effect;
 use brick_audio as audio;
+use brick_media::sound_effects::Effect;
 use brick_project::{FrameRate, Project};
 
 /// The argument that asks for the self-test.
