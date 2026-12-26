@@ -12,7 +12,8 @@ use crate::notes_panel::NotesPanel;
 use brick_project::Project;
 
 use super::sidebar::{PanelSlide, Sidebar};
-use super::{AnimationTab, Shown, take_key};
+use super::{AnimationTab, Shown};
+use brick_edit::take_key;
 
 /// What the Animation tab keeps about the panel another tab shows beside
 /// its details.
@@ -118,7 +119,7 @@ impl AnimationTab {
             return;
         };
         let key = take_key(project, take);
-        if key != self.take {
+        if key != self.editor.take() {
             self.reset(key);
         }
         if std::mem::take(&mut self.xsheet_clear) {

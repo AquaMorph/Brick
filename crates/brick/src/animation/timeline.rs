@@ -515,7 +515,7 @@ impl AnimationTab {
             ui.spacing_mut().item_spacing.x = 2.0;
             let undo = ToolButton::icon(Icon::Undo, t!("undo"));
             if ui
-                .add_enabled(!self.history.undo.is_empty(), undo)
+                .add_enabled(self.editor.undo_steps() > 0, undo)
                 .on_hover_text(keymap::hint(ui.ctx(), Command::Undo, t!("undo")))
                 .clicked()
             {
@@ -523,7 +523,7 @@ impl AnimationTab {
             }
             let redo = ToolButton::icon(Icon::Redo, t!("redo"));
             if ui
-                .add_enabled(!self.history.redo.is_empty(), redo)
+                .add_enabled(self.editor.redo_steps() > 0, redo)
                 .on_hover_text(keymap::hint(ui.ctx(), Command::Redo, t!("redo")))
                 .clicked()
             {
@@ -612,24 +612,24 @@ impl AnimationTab {
                         *wave_shown = !*wave_shown;
                     }
                 }
-                if let Some(frame) = self.replacing_frame() {
+                if let Some(frame) = self.editor.replacing_frame() {
                     ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(10.0);
-                    let taken = self.replacing.is_some_and(|r| r.taken);
+                    let taken = self.editor.replacement_asked();
                     if ui
                         .add_enabled(!taken, ToolButton::text(t!("cancel")))
                         .on_hover_text(t!("anim-replace-cancel-hint"))
                         .clicked()
                     {
-                        self.cancel_replace();
+                        self.editor.cancel_replace();
                         self.stop_capturing();
                     }
                     ui.label(
                         RichText::new(t!("anim-replacing", frame = frame))
                             .color(theme::brick_hover()),
                     );
-                } else if self.capture_at.is_some() {
+                } else if self.editor.capture_at().is_some() {
                     ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(10.0);
@@ -638,7 +638,7 @@ impl AnimationTab {
                         .on_hover_text(t!("anim-capture-at-end-hint"))
                         .clicked()
                     {
-                        self.capture_at = None;
+                        self.editor.set_capture_at(None);
                         self.stop_capturing();
                     }
                     ui.label(
@@ -973,7 +973,7 @@ impl AnimationTab {
             self.move_frame(project, take, from, gap, errors);
         }
         if let Some(gap) = capture_moved {
-            self.capture_at = (gap < len).then_some(gap);
+            self.editor.set_capture_at((gap < len).then_some(gap));
             self.view = View::Live;
             self.halt();
             self.stop_capturing();
@@ -998,8 +998,8 @@ impl AnimationTab {
             Some(MenuChoice::Remove(i)) => self.remove(project, take, i, errors),
             Some(MenuChoice::Replace(i)) => self.start_replace(project, take, i),
             Some(MenuChoice::CaptureAfter(i)) => {
-                self.cancel_replace();
-                self.capture_at = (i + 1 < len).then_some(i + 1);
+                self.editor.cancel_replace();
+                self.editor.set_capture_at((i + 1 < len).then_some(i + 1));
                 self.view = View::Live;
                 self.halt();
                 self.stop_capturing();
@@ -1469,7 +1469,7 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(to)], &mut tab);
         frame(vec![button(to, false)], &mut tab);
         frame(Vec::new(), &mut tab);
-        assert_eq!(tab.capture_at, Some(1));
+        assert_eq!(tab.editor.capture_at(), Some(1));
     }
 
     #[test]

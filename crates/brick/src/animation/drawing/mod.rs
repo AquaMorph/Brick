@@ -447,10 +447,7 @@ impl AnimationTab {
             return;
         }
         match project.set_drawings(shot, pending.clone()) {
-            Ok(()) => self.history.push(super::edit::Edit::Drawings {
-                before: saved,
-                after: pending,
-            }),
+            Ok(()) => self.editor.drew(saved, pending),
             Err(e) => errors.push(t!("error-save-drawings", error = e.to_string())),
         }
     }

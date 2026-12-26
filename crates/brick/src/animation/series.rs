@@ -138,7 +138,7 @@ impl AnimationTab {
     pub fn stop_series(&mut self) {
         self.series = None;
         // A frame whose replacement failed can be replaced again (AT47).
-        self.retry_replace();
+        self.editor.retry_replace();
     }
 
     /// Settles a press of the capture key: let go before [`LONG_PRESS`], it

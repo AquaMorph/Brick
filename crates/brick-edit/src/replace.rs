@@ -3,8 +3,8 @@
 use brick_project::holds::run_at;
 use brick_project::{Project, TakeId};
 
-use super::edit::Edit;
-use super::{AnimationTab, View, take_key};
+use super::history::Edit;
+use super::{Change, Editor, frame_count, take_key};
 
 /// A frame being captured again in its place (AT47).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,11 +13,11 @@ pub(super) struct Replace {
     /// before.
     pub(super) at: usize,
     /// The frame's image, and how far its holds are replaced.
-    pub(super) replaces: Replaces,
+    replaces: Replaces,
     /// Where the capture point was, which it goes back to.
     pub(super) capture_before: Option<usize>,
     /// Whether its capture has been asked for, so it is not asked twice.
-    pub(super) taken: bool,
+    taken: bool,
 }
 
 /// What a capture takes the place of, asked for along with it, so it is
@@ -38,30 +38,43 @@ fn split_at(frames: &[u32], at: usize, point: usize) -> Option<usize> {
     (at + len == point && frames.get(point) == frames.get(at)).then_some(len)
 }
 
-impl AnimationTab {
+impl Editor {
     /// The frame being replaced, one based, if one is (AT47).
-    pub(super) fn replacing_frame(&self) -> Option<usize> {
+    pub fn replacing_frame(&self) -> Option<usize> {
         self.replacing.map(|replace| replace.at + 1)
     }
 
+    /// Whether the capture that replaces a frame has been asked for.
+    pub fn replacement_asked(&self) -> bool {
+        self.replacing.is_some_and(|replace| replace.taken)
+    }
+
+    /// Asks for the capture that replaces the frame picked: where it goes in
+    /// the take, and what it takes the place of. `None` when no frame is
+    /// being replaced, or it was asked for already (AT47).
+    pub fn ask_replacement(&mut self) -> Option<(usize, Replaces)> {
+        let replace = self.replacing.as_mut().filter(|r| !r.taken)?;
+        replace.taken = true;
+        Some((replace.at, replace.replaces))
+    }
+
     /// Starts replacing the frame at `index`: the capture point goes before
-    /// it and its holds, and live view shows (AT47).
-    pub(super) fn start_replace(&mut self, project: &Project, take: TakeId, index: usize) {
+    /// it and its holds, for live view to show (AT47). Returns whether it
+    /// did.
+    pub fn start_replace(&mut self, project: &Project, take: TakeId, index: usize) -> bool {
         self.cancel_replace();
         // One being captured is put in its place first.
         if self.replacing.is_some() {
-            return;
+            return false;
         }
         let Some(frames) = project.take(take).map(|t| t.frames().to_vec()) else {
-            return;
+            return false;
         };
         let point = self.capture_point(frames.len());
         let run = run_at(&frames, index, point);
         let Some(&number) = frames.get(run.start) else {
-            return;
+            return false;
         };
-        self.halt();
-        self.stop_capturing();
         self.replacing = Some(Replace {
             at: run.start,
             replaces: Replaces {
@@ -72,13 +85,12 @@ impl AnimationTab {
             taken: false,
         });
         self.capture_at = Some(run.start);
-        self.view = View::Live;
-        self.follow = true;
+        true
     }
 
     /// Stops replacing a frame whose capture has not been asked for, and
     /// puts the capture point back (AT47).
-    pub(super) fn cancel_replace(&mut self) {
+    pub fn cancel_replace(&mut self) {
         if let Some(replace) = self.replacing.filter(|r| !r.taken) {
             self.replacing = None;
             self.capture_at = replace.capture_before;
@@ -86,7 +98,7 @@ impl AnimationTab {
     }
 
     /// Lets a replacement whose capture failed be taken again (AT47).
-    pub(super) fn retry_replace(&mut self) {
+    pub fn retry_replace(&mut self) {
         if let Some(replace) = &mut self.replacing {
             replace.taken = false;
         }
@@ -100,14 +112,13 @@ impl AnimationTab {
         &mut self,
         project: &mut Project,
         take: TakeId,
-        edit: impl FnOnce(&mut Self, &mut Project),
-    ) {
-        self.stop_capturing();
+        edit: impl FnOnce(&mut Self, &mut Project) -> Change,
+    ) -> Change {
         let Some(mut replace) = self.replacing.take() else {
             return edit(self, project);
         };
         self.capture_at = replace.capture_before;
-        edit(self, project);
+        let change = edit(self, project);
         let frames = project.take(take).map_or(&[][..], |t| t.frames());
         let point = self.capture_point(frames.len());
         let there = frames.get(replace.at) == Some(&replace.replaces.number);
@@ -115,7 +126,7 @@ impl AnimationTab {
         let in_place = there && run_at(frames, replace.at, point).start == replace.at;
         // One being captured is put in its place, if it has one, once saved.
         if !in_place && !replace.taken {
-            return;
+            return change;
         }
         replace.capture_before = self.capture_at;
         if there {
@@ -125,11 +136,12 @@ impl AnimationTab {
         if in_place {
             self.capture_at = Some(replace.at);
         }
+        change
     }
 
     /// Stops replacing a frame that is no longer where it was, as after an
     /// edit made elsewhere (AT47).
-    pub(super) fn check_replace(&mut self, project: &Project, take: TakeId) {
+    pub fn check_replace(&mut self, project: &Project, take: TakeId) {
         let Some(replace) = self.replacing else {
             return;
         };
@@ -148,7 +160,8 @@ impl AnimationTab {
     /// frame `replaces` and its holds just after it, up to the capture point
     /// that splits them (AT22), in their place, as one change that can be
     /// undone, and puts the capture point back (AT47). A frame no longer
-    /// there to replace leaves the capture as a new frame.
+    /// there to replace leaves the capture as a new frame. Returns whether
+    /// `take` is the one edited.
     #[allow(clippy::too_many_arguments)]
     pub fn replaced(
         &mut self,
@@ -160,10 +173,10 @@ impl AnimationTab {
         previous: u64,
         version: u64,
         errors: &mut Vec<String>,
-    ) {
+    ) -> bool {
         let ours = self.take == take_key(project, take);
         let Some(frames) = project.take(take).map(|t| t.frames().to_vec()) else {
-            return;
+            return false;
         };
         let old = replaces.number;
         // Edits since it was asked for may have changed how far its holds
@@ -184,8 +197,7 @@ impl AnimationTab {
             if ours {
                 self.replacing = None;
             }
-            self.captured(project, take, at, number, previous, version);
-            return;
+            return self.captured(project, take, at, number, previous, version);
         }
         let mut after = frames;
         after.splice(at..at + 1 + held, std::iter::repeat_n(number, held));
@@ -196,12 +208,11 @@ impl AnimationTab {
                 if ours {
                     self.replacing = None;
                 }
-                self.captured(project, take, at, number, previous, version);
-                return;
+                return self.captured(project, take, at, number, previous, version);
             }
         };
         if !ours {
-            return;
+            return false;
         }
         let capture_at = self
             .replacing
@@ -218,17 +229,15 @@ impl AnimationTab {
             trashed,
         });
         self.capture_at = capture_at;
-        self.clamp(project, take);
-        self.view = View::Live;
-        self.follow = true;
-        self.landing.land(number);
+        self.clamp(frame_count(project, take));
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::{Capture, Original};
+    use brick_camera::{Capture, Original};
     use brick_project::FrameRate;
 
     fn capture() -> Capture {
@@ -243,8 +252,8 @@ mod tests {
     }
 
     /// A take of frames 1 to 4, frame 2 held three frames, active, shown
-    /// on the tab.
-    fn take() -> (tempfile::TempDir, Project, TakeId, AnimationTab) {
+    /// on the editor.
+    fn take() -> (tempfile::TempDir, Project, TakeId, Editor) {
         let dir = tempfile::tempdir().unwrap();
         let mut project =
             Project::create(&dir.path().join("Film"), "Film", FrameRate::default()).unwrap();
@@ -256,9 +265,8 @@ mod tests {
         }
         project.set_frames(take, vec![1, 2, 2, 2, 3, 4]).unwrap();
         project.set_active(Some(take)).unwrap();
-        let mut tab = AnimationTab::default();
-        tab.reset(take_key(&project, take));
-        (dir, project, take, tab)
+        let editor = Editor::new(take_key(&project, take));
+        (dir, project, take, editor)
     }
 
     fn frames(project: &Project, take: TakeId) -> Vec<u32> {
@@ -267,8 +275,8 @@ mod tests {
 
     /// Asks for the capture that replaces the frame picked, as the capture
     /// button does.
-    fn request(tab: &mut AnimationTab) -> (usize, Replaces) {
-        let replace = tab.replacing.as_mut().unwrap();
+    fn request(editor: &mut Editor) -> (usize, Replaces) {
+        let replace = editor.replacing.as_mut().unwrap();
         replace.taken = true;
         (replace.at, replace.replaces)
     }
@@ -276,7 +284,7 @@ mod tests {
     /// Saves a capture asked for at `at`: it goes in before the frame it
     /// replaces, then takes its place.
     fn save(
-        tab: &mut AnimationTab,
+        editor: &mut Editor,
         project: &mut Project,
         take: TakeId,
         at: usize,
@@ -286,7 +294,7 @@ mod tests {
         let number = project.add_frame_now(take, at, &capture(), None).unwrap();
         let version = project.take(take).unwrap().order_version();
         let mut errors = Vec::new();
-        tab.replaced(
+        editor.replaced(
             project,
             take,
             at,
@@ -301,107 +309,106 @@ mod tests {
 
     #[test]
     fn replacing_a_frame_keeps_its_holds_and_undoes_as_one() {
-        let (_dir, mut project, take, mut tab) = take();
+        let (_dir, mut project, take, mut editor) = take();
         // A hold of frame 2 is picked: the capture point goes before it all.
-        tab.start_replace(&project, take, 2);
-        assert_eq!(tab.capture_at, Some(1));
-        assert_eq!(tab.capture_index(&project), Some(1));
-        assert_eq!(tab.replacing_frame(), Some(2));
+        editor.start_replace(&project, take, 2);
+        assert_eq!(editor.capture_at, Some(1));
+        assert_eq!(editor.replacing_frame(), Some(2));
 
-        let (at, replaces) = request(&mut tab);
-        let mut errors = save(&mut tab, &mut project, take, at, replaces);
+        let (at, replaces) = request(&mut editor);
+        let mut errors = save(&mut editor, &mut project, take, at, replaces);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(frames(&project, take), [1, 5, 5, 5, 3, 4]);
-        assert_eq!(tab.capture_at, None, "the capture point goes back");
-        assert!(tab.replacing.is_none());
+        assert_eq!(editor.capture_at, None, "the capture point goes back");
+        assert!(editor.replacing.is_none());
 
-        tab.undo(&mut project, take, &mut errors);
+        editor.undo(&mut project, take, &mut errors);
         assert_eq!(frames(&project, take), [1, 2, 2, 2, 3, 4]);
-        tab.redo(&mut project, take, &mut errors);
+        editor.redo(&mut project, take, &mut errors);
         assert_eq!(frames(&project, take), [1, 5, 5, 5, 3, 4]);
         assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
     fn canceling_puts_the_capture_point_back() {
-        let (_dir, project, take, mut tab) = take();
-        tab.capture_at = Some(4);
-        tab.start_replace(&project, take, 0);
-        assert_eq!(tab.capture_at, Some(0));
-        tab.cancel_replace();
-        assert_eq!(tab.capture_at, Some(4));
-        assert!(tab.replacing.is_none());
+        let (_dir, project, take, mut editor) = take();
+        editor.capture_at = Some(4);
+        editor.start_replace(&project, take, 0);
+        assert_eq!(editor.capture_at, Some(0));
+        editor.cancel_replace();
+        assert_eq!(editor.capture_at, Some(4));
+        assert!(editor.replacing.is_none());
     }
 
     #[test]
     fn a_frame_moved_away_is_no_longer_replaced() {
-        let (_dir, mut project, take, mut tab) = take();
-        tab.start_replace(&project, take, 4);
+        let (_dir, mut project, take, mut editor) = take();
+        editor.start_replace(&project, take, 4);
         project.set_frames(take, vec![1, 2, 2, 2, 4]).unwrap();
-        tab.check_replace(&project, take);
-        assert!(tab.replacing.is_none());
-        assert_eq!(tab.capture_at, None);
+        editor.check_replace(&project, take);
+        assert!(editor.replacing.is_none());
+        assert_eq!(editor.capture_at, None);
     }
 
     #[test]
     fn undoing_another_edit_goes_on_replacing_the_frame() {
-        let (_dir, mut project, take, mut tab) = take();
+        let (_dir, mut project, take, mut editor) = take();
         let mut errors = Vec::new();
-        tab.start_replace(&project, take, 0);
-        tab.remove(&mut project, take, 5, &mut errors);
+        editor.start_replace(&project, take, 0);
+        editor.remove(&mut project, take, 5, &mut errors);
         for redo in [false, true] {
             if redo {
-                tab.redo(&mut project, take, &mut errors);
+                editor.redo(&mut project, take, &mut errors);
             } else {
-                tab.undo(&mut project, take, &mut errors);
+                editor.undo(&mut project, take, &mut errors);
             }
-            tab.check_replace(&project, take);
-            assert_eq!(tab.replacing_frame(), Some(1), "redo: {redo}");
-            assert_eq!(tab.capture_at, Some(0));
+            editor.check_replace(&project, take);
+            assert_eq!(editor.replacing_frame(), Some(1), "redo: {redo}");
+            assert_eq!(editor.capture_at, Some(0));
         }
-        tab.cancel_replace();
-        assert_eq!(tab.capture_at, None);
+        editor.cancel_replace();
+        assert_eq!(editor.capture_at, None);
         assert!(errors.is_empty(), "{errors:?}");
     }
 
     /// Where the next capture goes.
-    fn point(tab: &AnimationTab, project: &Project, take: TakeId) -> usize {
-        tab.capture_point(frames(project, take).len())
+    fn point(editor: &Editor, project: &Project, take: TakeId) -> usize {
+        editor.capture_point(frames(project, take).len())
     }
 
     #[test]
     fn an_edit_that_leaves_the_frame_in_place_goes_on_replacing_it() {
-        let (_dir, mut project, take, mut tab) = take();
+        let (_dir, mut project, take, mut editor) = take();
         let mut errors = Vec::new();
         // [1 2 2 2 3 | 4], then frame 2 replaced and frame 3 removed.
-        tab.capture_at = Some(5);
-        tab.start_replace(&project, take, 1);
-        tab.remove(&mut project, take, 4, &mut errors);
+        editor.capture_at = Some(5);
+        editor.start_replace(&project, take, 1);
+        editor.remove(&mut project, take, 4, &mut errors);
         assert_eq!(frames(&project, take), [1, 2, 2, 2, 4]);
-        assert_eq!(tab.replacing_frame(), Some(2));
-        assert_eq!(tab.capture_at, Some(1));
+        assert_eq!(editor.replacing_frame(), Some(2));
+        assert_eq!(editor.capture_at, Some(1));
         // A hold more of the frame itself is kept too.
-        tab.hold(&mut project, take, 1, &mut errors);
+        editor.hold(&mut project, take, 1, &mut errors);
         assert_eq!(frames(&project, take), [1, 2, 2, 2, 2, 4]);
-        assert_eq!(tab.replacing_frame(), Some(2));
+        assert_eq!(editor.replacing_frame(), Some(2));
         // Canceled, the capture point follows the same frame as before.
-        tab.cancel_replace();
-        assert_eq!(point(&tab, &project, take), 5);
+        editor.cancel_replace();
+        assert_eq!(point(&editor, &project, take), 5);
 
         // Undone, each is back with the capture point.
-        tab.undo(&mut project, take, &mut errors);
-        assert_eq!(point(&tab, &project, take), 4);
-        tab.undo(&mut project, take, &mut errors);
+        editor.undo(&mut project, take, &mut errors);
+        assert_eq!(point(&editor, &project, take), 4);
+        editor.undo(&mut project, take, &mut errors);
         assert_eq!(frames(&project, take), [1, 2, 2, 2, 3, 4]);
-        assert_eq!(point(&tab, &project, take), 5);
+        assert_eq!(point(&editor, &project, take), 5);
         assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
     fn an_edit_that_moves_the_frame_stops_replacing_it() {
-        type Change = fn(&mut AnimationTab, &mut Project, TakeId, &mut Vec<String>);
+        type Make = fn(&mut Editor, &mut Project, TakeId, &mut Vec<String>) -> Change;
         // Where the capture point is after each, from the end of the take.
-        let changes: [(Change, &[u32]); 4] = [
+        let changes: [(Make, &[u32]); 4] = [
             (|t, p, k, e| t.remove(p, k, 0, e), &[2, 2, 2, 3, 4]),
             (|t, p, k, e| t.hold(p, k, 0, e), &[1, 1, 2, 2, 2, 3, 4]),
             (
@@ -414,16 +421,16 @@ mod tests {
             ),
         ];
         for (change, expected) in changes {
-            let (_dir, mut project, take, mut tab) = take();
+            let (_dir, mut project, take, mut editor) = take();
             let mut errors = Vec::new();
-            tab.start_replace(&project, take, 1);
-            change(&mut tab, &mut project, take, &mut errors);
+            editor.start_replace(&project, take, 1);
+            change(&mut editor, &mut project, take, &mut errors);
             assert_eq!(frames(&project, take), expected);
-            assert!(tab.replacing.is_none(), "{expected:?}");
-            assert_eq!(point(&tab, &project, take), expected.len());
-            tab.undo(&mut project, take, &mut errors);
+            assert!(editor.replacing.is_none(), "{expected:?}");
+            assert_eq!(point(&editor, &project, take), expected.len());
+            editor.undo(&mut project, take, &mut errors);
             assert_eq!(frames(&project, take), [1, 2, 2, 2, 3, 4]);
-            assert_eq!(point(&tab, &project, take), 6);
+            assert_eq!(point(&editor, &project, take), 6);
             assert!(errors.is_empty(), "{errors:?}");
         }
     }
@@ -435,38 +442,38 @@ mod tests {
         let left = [1, 5, 5, 2, 3, 4];
         let right = [1, 2, 2, 5, 3, 4];
         for (index, expected) in [(1, left), (2, left), (3, right)] {
-            let (_dir, mut project, take, mut tab) = take();
+            let (_dir, mut project, take, mut editor) = take();
             let image = project.full_path(take, 2).unwrap();
-            tab.capture_at = Some(3);
-            tab.start_replace(&project, take, index);
-            let (at, replaces) = request(&mut tab);
-            let mut errors = save(&mut tab, &mut project, take, at, replaces);
+            editor.capture_at = Some(3);
+            editor.start_replace(&project, take, index);
+            let (at, replaces) = request(&mut editor);
+            let mut errors = save(&mut editor, &mut project, take, at, replaces);
             assert_eq!(frames(&project, take), expected, "picked {index}");
-            assert_eq!(tab.capture_at, Some(3));
+            assert_eq!(editor.capture_at, Some(3));
             assert!(image.exists(), "the other side still shows it");
 
-            tab.undo(&mut project, take, &mut errors);
+            editor.undo(&mut project, take, &mut errors);
             assert_eq!(frames(&project, take), [1, 2, 2, 2, 3, 4]);
-            assert_eq!(tab.capture_at, Some(3));
-            tab.redo(&mut project, take, &mut errors);
+            assert_eq!(editor.capture_at, Some(3));
+            editor.redo(&mut project, take, &mut errors);
             assert_eq!(frames(&project, take), expected);
-            assert_eq!(tab.capture_at, Some(3));
+            assert_eq!(editor.capture_at, Some(3));
             assert!(image.exists());
             assert!(errors.is_empty(), "{errors:?}");
         }
     }
 
-    /// The tab forgets what it was replacing when another take is shown, so
+    /// The editor forgets what it was replacing when another take is shown, so
     /// the capture itself knows how far to replace.
     #[test]
     fn a_split_hold_is_kept_when_another_take_is_shown_before_the_save() {
-        let (_dir, mut project, take, mut tab) = take();
+        let (_dir, mut project, take, mut editor) = take();
         let other = project.add_take(take.shot_id()).unwrap();
-        tab.capture_at = Some(3);
-        tab.start_replace(&project, take, 1);
-        let (at, replaces) = request(&mut tab);
-        tab.reset(take_key(&project, other));
-        let errors = save(&mut tab, &mut project, take, at, replaces);
+        editor.capture_at = Some(3);
+        editor.start_replace(&project, take, 1);
+        let (at, replaces) = request(&mut editor);
+        editor = Editor::new(take_key(&project, other));
+        let errors = save(&mut editor, &mut project, take, at, replaces);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(frames(&project, take), [1, 5, 5, 2, 3, 4]);
         assert!(project.full_path(take, 2).unwrap().exists());
@@ -476,10 +483,10 @@ mod tests {
     /// is taken, change how many of its holds are before the capture point.
     #[test]
     fn edits_move_how_far_a_hold_is_replaced() {
-        type Change = fn(&mut AnimationTab, &mut Project, TakeId, &mut Vec<String>);
+        type Make = fn(&mut Editor, &mut Project, TakeId, &mut Vec<String>) -> Change;
         // Where the capture point is, the edit, the frames after both, and
         // where the capture point is then.
-        type Case = (Option<usize>, Change, &'static [u32], Option<usize>);
+        type Case = (Option<usize>, Make, &'static [u32], Option<usize>);
         let changes: [Case; 6] = [
             // A hold on each side of the capture point removed.
             (
@@ -524,22 +531,22 @@ mod tests {
         ];
         for (case, (split, change, expected, point)) in changes.into_iter().enumerate() {
             for asked_first in [false, true] {
-                let (_dir, mut project, take, mut tab) = take();
+                let (_dir, mut project, take, mut editor) = take();
                 let mut errors = Vec::new();
-                tab.capture_at = split;
-                tab.start_replace(&project, take, 1);
+                editor.capture_at = split;
+                editor.start_replace(&project, take, 1);
                 let (at, replaces) = if asked_first {
-                    let asked = request(&mut tab);
-                    change(&mut tab, &mut project, take, &mut errors);
+                    let asked = request(&mut editor);
+                    change(&mut editor, &mut project, take, &mut errors);
                     asked
                 } else {
-                    change(&mut tab, &mut project, take, &mut errors);
-                    request(&mut tab)
+                    change(&mut editor, &mut project, take, &mut errors);
+                    request(&mut editor)
                 };
-                errors.extend(save(&mut tab, &mut project, take, at, replaces));
+                errors.extend(save(&mut editor, &mut project, take, at, replaces));
                 let what = format!("case {case}, asked first: {asked_first}");
                 assert_eq!(frames(&project, take), expected, "{what}");
-                assert_eq!(tab.capture_at, point, "{what}");
+                assert_eq!(editor.capture_at, point, "{what}");
                 assert!(errors.is_empty(), "{what}: {errors:?}");
             }
         }
@@ -561,21 +568,21 @@ mod tests {
             .into_iter()
             .flat_map(|case| [(case, false), (case, true)])
         {
-            let (_dir, mut project, take, mut tab) = take();
-            tab.capture_at = Some(3);
-            tab.start_replace(&project, take, index);
+            let (_dir, mut project, take, mut editor) = take();
+            editor.capture_at = Some(3);
+            editor.start_replace(&project, take, index);
             if asked_first {
-                request(&mut tab);
+                request(&mut editor);
             }
             let previous = project.take(take).unwrap().order_version();
             project
                 .add_frame_now(take, earlier, &capture(), None)
                 .unwrap();
             let version = project.take(take).unwrap().order_version();
-            tab.captured(&project, take, earlier, 5, previous, version);
-            tab.check_replace(&project, take);
-            let (at, replaces) = request(&mut tab);
-            let errors = save(&mut tab, &mut project, take, at, replaces);
+            editor.captured(&project, take, earlier, 5, previous, version);
+            editor.check_replace(&project, take);
+            let (at, replaces) = request(&mut editor);
+            let errors = save(&mut editor, &mut project, take, at, replaces);
             assert_eq!(frames(&project, take), expected);
             assert!(errors.is_empty(), "{errors:?}");
         }
@@ -583,15 +590,15 @@ mod tests {
 
     #[test]
     fn a_frame_removed_while_its_capture_is_taken_leaves_a_new_frame() {
-        let (_dir, mut project, take, mut tab) = take();
+        let (_dir, mut project, take, mut editor) = take();
         let mut errors = Vec::new();
-        tab.capture_at = Some(3);
-        tab.start_replace(&project, take, 4);
-        let (at, replaces) = request(&mut tab);
-        tab.remove(&mut project, take, 4, &mut errors);
-        errors.extend(save(&mut tab, &mut project, take, at, replaces));
+        editor.capture_at = Some(3);
+        editor.start_replace(&project, take, 4);
+        let (at, replaces) = request(&mut editor);
+        editor.remove(&mut project, take, 4, &mut errors);
+        errors.extend(save(&mut editor, &mut project, take, at, replaces));
         assert_eq!(frames(&project, take), [1, 2, 2, 2, 5, 4]);
-        assert!(tab.replacing.is_none());
+        assert!(editor.replacing.is_none());
         assert!(errors.is_empty(), "{errors:?}");
     }
 }

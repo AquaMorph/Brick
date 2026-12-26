@@ -383,7 +383,7 @@ fn live_onion_skin_cache_tracks_the_capture_point() {
             assert!(tab.frames.slot(&key(end as u32 - 2)).is_none());
         }
     }
-    tab.capture_at = Some(50);
+    tab.editor.set_capture_at(Some(50));
     tab.onion_frames = 1;
     tab.decode_start(&project, take, &frames);
     assert!(tab.frames.slot(&key(200)).is_none());

@@ -519,6 +519,7 @@ dependencies = [
  "brick-background",
  "brick-camera",
  "brick-camera-backends",
+ "brick-edit",
  "brick-edsdk",
  "brick-export",
  "brick-folder-icon",
@@ -619,6 +620,16 @@ dependencies = [
  "brick-simulated",
  "brick-v4l2",
  "image",
+]
+
+[[package]]
+name = "brick-edit"
+version = "2026.11.0"
+dependencies = [
+ "brick-camera",
+ "brick-i18n",
+ "brick-project",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,0 +1,21 @@
+[package]
+name = "brick-edit"
+description = "Editing a take's frames in Brick, with undo"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-i18n = { path = "../brick-i18n" }
+brick-project = { path = "../brick-project" }
+
+[dev-dependencies]
+brick-camera = { path = "../brick-camera" }
+brick-project = { path = "../brick-project", features = ["test-support"] }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

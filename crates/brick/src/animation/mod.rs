@@ -15,8 +15,9 @@ use crate::guides::GuidesControl;
 use crate::keymap::{self, Clip, Command, Group, take_clips};
 use crate::media::Media;
 use crate::notes_panel::NotesPanel;
+use brick_edit::{Editor, Replaces, TakeKey, frame_count, take_key};
 use brick_media::Cue;
-use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
+use brick_project::{Block, Preview, Project, TakeId, Titles, XSheet};
 
 mod beside;
 mod drawing;
@@ -26,7 +27,6 @@ mod landing;
 mod overlay;
 mod playback;
 mod reference;
-mod replace;
 mod rig;
 mod series;
 mod sidebar;
@@ -40,7 +40,6 @@ mod xsheet;
 pub use beside::Beside;
 pub use overlay::Overlay;
 pub(crate) use playback::{position, until_next};
-pub use replace::Replaces;
 pub use rig::RigMove;
 pub use sidebar::Sidebar;
 pub use timeline::FRAME_WIDTHS;
@@ -51,7 +50,6 @@ pub(crate) use viewer::tag;
 pub use xsheet::{XSHEET_WIDTHS, column_title};
 
 use drawing::DrawingView;
-use edit::History;
 use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
@@ -195,12 +193,10 @@ enum View {
 }
 
 pub struct AnimationTab {
-    /// The take everything below belongs to, by its shot's key and its take
-    /// number, so the tab resets when another take becomes active.
-    take: Option<(ShotKey, u32)>,
+    /// The edits to the take everything below belongs to, with where the
+    /// next capture goes. The tab resets when another take becomes active.
+    editor: Editor,
     view: View,
-    /// Where the next capture is inserted. `None` is the end (AT13).
-    capture_at: Option<usize>,
     /// Whether the overlay picked in `overlay` is shown over live view.
     overlay_on: bool,
     overlay: Overlay,
@@ -220,7 +216,6 @@ pub struct AnimationTab {
     /// user does something else (AT7).
     black: Option<Black>,
     high_res: bool,
-    history: History,
     playback: Option<Playback>,
     frames: FrameCache,
     /// The captured frame the viewer last drew, kept in sight while the
@@ -283,8 +278,6 @@ pub struct AnimationTab {
     /// The drawings being drawn and changed, and the points they follow
     /// (AT28-AT38).
     drawing: DrawingView,
-    /// A frame being captured again in its place (AT47).
-    replacing: Option<replace::Replace>,
     /// The frame just captured, on its way to its card (AT49).
     landing: crate::landing::Landing,
     /// The MOCO rig on its way into position (MC8).
@@ -294,9 +287,8 @@ pub struct AnimationTab {
 impl Default for AnimationTab {
     fn default() -> Self {
         Self {
-            take: None,
+            editor: Editor::default(),
             view: View::Live,
-            capture_at: None,
             overlay_on: false,
             overlay: Overlay::default(),
             onion_frames: 1,
@@ -309,7 +301,6 @@ impl Default for AnimationTab {
             end_black: false,
             black: None,
             high_res: false,
-            history: History::default(),
             playback: None,
             frames: FrameCache::default(),
             viewed: None,
@@ -338,7 +329,6 @@ impl Default for AnimationTab {
             beside: beside::Host::default(),
             sidebar: PanelSlide::default(),
             drawing: DrawingView::default(),
-            replacing: None,
             landing: Default::default(),
             rig: None,
         }
@@ -373,23 +363,6 @@ const PANEL_MARGIN: i8 = 14;
 /// The most seconds between the two presses that remove the previous frame
 /// (AT39).
 const DOUBLE_TAP: f64 = 0.5;
-
-/// Identifies a take by its shot's key and its take number, which stay the
-/// same while shots are renamed or reordered.
-fn take_key(project: &Project, take: TakeId) -> Option<(ShotKey, u32)> {
-    Some((project.shot(take.shot_id())?.key(), take.take))
-}
-
-fn frame_count(project: &Project, take: TakeId) -> usize {
-    project.take(take).map_or(0, |t| t.frames().len())
-}
-
-/// The take's frame order, holds included.
-fn frames_of(project: &Project, take: TakeId) -> Vec<u32> {
-    project
-        .take(take)
-        .map_or_else(Vec::new, |t| t.frames().to_vec())
-}
 
 fn full_uv() -> Rect {
     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
@@ -461,7 +434,7 @@ impl AnimationTab {
     /// Forgets the undo and redo history, for example once the trash it
     /// restores images from has been emptied (AT11, P8).
     pub fn clear_history(&mut self) {
-        self.history = History::default();
+        self.editor.clear_history();
     }
 
     /// Stops playback, and a capture counting down, for example when
@@ -513,7 +486,7 @@ impl AnimationTab {
     /// in the active take (AT13), which the lights are set for (LT11).
     pub fn capture_index(&self, project: &Project) -> Option<usize> {
         let take = project.active()?;
-        if take_key(project, take) != self.take {
+        if take_key(project, take) != self.editor.take() {
             // Another take is active, whose capture point starts at its end.
             return Some(frame_count(project, take));
         }
@@ -547,7 +520,7 @@ impl AnimationTab {
         remembered: &mut Remembered,
     ) {
         let Some(take) = project.active() else {
-            if self.take.is_some() {
+            if self.editor.take().is_some() {
                 self.reset(None);
             }
             // Nothing to capture into.
@@ -557,7 +530,7 @@ impl AnimationTab {
             return;
         };
         let key = take_key(project, take);
-        if key != self.take {
+        if key != self.editor.take() {
             self.reset(key);
         }
         let ctx = ui.ctx().clone();
@@ -630,7 +603,7 @@ impl AnimationTab {
         let frame_width = &mut remembered.frame_width;
         let collapsed = &mut remembered.timeline_collapsed;
         self.clamp(project, take);
-        self.check_replace(project, take);
+        self.editor.check_replace(project, take);
         if self.countdown.is_some_and(|c| c.done(&ctx)) {
             self.countdown = None;
             self.take_capture(project, take, cameras, errors, actions);
@@ -810,16 +783,13 @@ impl AnimationTab {
     }
 
     /// Forgets everything about the previous take.
-    fn reset(&mut self, take: Option<(ShotKey, u32)>) {
-        self.take = take;
+    fn reset(&mut self, take: Option<TakeKey>) {
+        self.editor = Editor::new(take);
         self.view = View::Live;
-        self.capture_at = None;
-        self.replacing = None;
         self.landing.clear();
         self.countdown = None;
         self.series = None;
         self.frames_dialog = None;
-        self.history = History::default();
         self.runs = Default::default();
         self.xsheet_before = None;
         self.halt();
@@ -844,9 +814,7 @@ impl AnimationTab {
                 View::Frame(len - 1)
             };
         }
-        if self.capture_at.is_some_and(|at| at >= len) {
-            self.capture_at = None;
-        }
+        self.editor.clamp(len);
     }
 
     /// The preview playback and the viewer show captured frames from: the
@@ -862,7 +830,7 @@ impl AnimationTab {
 
     /// Where the next capture goes (AT13).
     fn capture_point(&self, len: usize) -> usize {
-        self.capture_at.map_or(len, |at| at.min(len))
+        self.editor.capture_point(len)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -931,7 +899,7 @@ impl AnimationTab {
             Command::Live => {
                 // In live view, it stops replacing a frame (AT47).
                 if self.view == View::Live && self.playback.is_none() {
-                    self.cancel_replace();
+                    self.editor.cancel_replace();
                 }
                 self.halt();
                 self.view = View::Live;
@@ -939,7 +907,7 @@ impl AnimationTab {
             }
             Command::Replace => match self.view {
                 View::Frame(i) if self.playback.is_none() => self.start_replace(project, take, i),
-                _ => self.cancel_replace(),
+                _ => self.editor.cancel_replace(),
             },
             Command::Remove => {
                 if let View::Frame(i) = self.view {
@@ -1033,17 +1001,15 @@ impl AnimationTab {
         }
         self.view = View::Live;
         // A frame replaced is captured once, in its place (AT47).
-        if let Some(replace) = &mut self.replacing {
-            if replace.taken {
-                return;
+        if self.editor.replacing_frame().is_some() {
+            if let Some((at, replaces)) = self.editor.ask_replacement() {
+                self.series = None;
+                actions.push(Action::Capture {
+                    at,
+                    replace: Some(replaces),
+                });
+                self.capture_ready = false;
             }
-            replace.taken = true;
-            self.series = None;
-            actions.push(Action::Capture {
-                at: replace.at,
-                replace: Some(replace.replaces),
-            });
-            self.capture_ready = false;
             return;
         }
         let at = self.capture_point(frame_count(project, take));
