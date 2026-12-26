@@ -1768,7 +1768,7 @@ moco-nudge-hint = { $steps ->
 }
 moco-nudge-disabled = The motor is moving, or this would take it past its limits
 moco-motor-zero = Set Zero
-moco-motor-zero-hint = Set this motor to 0 steps without moving. The firmware saves Zero automatically on supported boards.
+moco-motor-zero-hint = Call where this motor is now 0, without moving it. Keys are measured from zero, so its keys in every shot will mean different places.
 moco-stop-rig = Stop Rig
 moco-stop-rig-hint = Slow every motor to a stop
 moco-remove-axis = Remove Axis
@@ -1821,7 +1821,14 @@ moco-go-home-disabled = Set Home first, inside every motor's limits
 moco-points-volatile = Some controllers only remember positions until reset. Check firmware and storage.
 moco-set-rig-zero = Set Rig Zero
 moco-go-zero = Go to Zero
-moco-set-rig-zero-hint = Set all project motors to 0 steps without moving. The firmware saves Zero automatically on supported boards. Keyframes stay unchanged.
+moco-set-rig-zero-hint = Call where every project motor is now 0, without moving them. Keys are measured from zero, so keys in every shot will mean different places.
+moco-set-points = Set
+moco-set-points-hint = Set Home or Zero to where the motors are now
+moco-zeroed-all = Zero set for all motors
+moco-zeroed-one = Zero set for { $name }
+moco-undo-zero = Undo Zero
+moco-undo-zero-hint = Go back to the zero before, so keys mean the places they did. Nothing moves.
+moco-zero-keep-hint = Keep this zero and hide this message
 moco-go-zero-hint = Move every project motor to 0 steps together
 moco-go-zero-disabled = 0 is outside a motor's limits
 

@@ -829,14 +829,44 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     }
     if simulated {
         let home = d.at(2).unwrap();
+        d.press(&t!("moco-set-points"));
         d.press(&t!("moco-set-home"));
         d.press(&back);
         d.until("one step short of home", |d| {
             d.at(2) == Some(home - 1)
                 && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
         });
+        let undo = t!("moco-undo-zero");
+        let offered = |d: &Driver| drawn(&d.ctx, &d.last).iter().any(|w| w.name == undo);
+        assert!(!offered(&d));
+        d.press(&t!("moco-set-points"));
         d.press(&t!("moco-set-rig-zero"));
-        d.until("new rig origin", |d| d.at(2) == Some(0));
+        d.until("new rig origin", |d| d.at(2) == Some(0) && offered(d));
+        // Undone after moving on, it measures from the zero before, with
+        // home where it was (MC15).
+        d.press(&forward);
+        d.until("a step on", |d| d.at(2) == Some(1) && d.at_rest());
+        d.press(&t!("moco-motor-zero"));
+        d.until("the motor's zero", |d| d.at(2) == Some(0));
+        d.press(&undo);
+        d.until("the rig's zero again", |d| d.at(2) == Some(1));
+        d.press(&undo);
+        d.until("the first zero again", |d| {
+            d.at(2) == Some(home) && !offered(d)
+        });
+        assert_eq!(d.controller().snapshot().home.get(&2), Some(&home));
+        d.press(&back);
+        d.until("short of home again", |d| {
+            d.at(2) == Some(home - 1) && d.at_rest()
+        });
+        d.press(&t!("moco-set-points"));
+        d.press(&t!("moco-set-rig-zero"));
+        d.until("the origin set again", |d| d.at(2) == Some(0) && offered(d));
+        // Zero already, setting it again leaves the last to undo.
+        d.press(&t!("moco-motor-zero"));
+        assert_eq!(d.tab.zeros.count(), 1);
+        d.press(&t!("dismiss"));
+        assert!(!offered(&d));
         for (button, target) in [(t!("moco-go-home"), 1), (t!("moco-go-zero"), 0)] {
             d.press(&button);
             d.until(&button, |d| {

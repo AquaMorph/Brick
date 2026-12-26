@@ -28,6 +28,9 @@ const MONITOR_SHARE: f32 = 0.36;
 /// Size of the dial beside the selected axis's name.
 const HEADER_DIAL: f32 = 44.0;
 
+/// Width of the button setting home and zero, beside those going there.
+const SET_WIDTH: f32 = 48.0;
+
 /// Space between the buttons that set and send the whole rig.
 pub(super) const GRID_GAP: f32 = 4.0;
 
@@ -66,7 +69,14 @@ impl MocoTab {
             }
             let frame = self.playhead_frame();
             let all = (points.count() > 1).then(|| jog::pose(axes, moco, rig, frame).map(|_| ()));
-            match jog::motor_card(ui, &axis, rig, &mut self.jog, (busy, taking), all) {
+            match jog::motor_card(
+                ui,
+                &axis,
+                rig,
+                (&mut self.jog, &mut self.zeros),
+                (busy, taking),
+                all,
+            ) {
                 Some(Keyed::This(value)) => changes.push(Change::Put {
                     axis: axis.id,
                     from: None,
@@ -330,7 +340,11 @@ impl MocoTab {
             return;
         }
         let taking = self.previewing();
-        ui.scope(|ui| points.grid(ui, !busy && !taking, rig));
+        let enabled = !busy && !taking;
+        ui.scope(|ui| {
+            points.row(ui, enabled, rig, &mut self.zeros);
+            self.zeros.show(ui, enabled, rig);
+        });
     }
 
     /// The selected axis: a dial of where it is along its range, its name,
@@ -869,102 +883,89 @@ impl Points {
         self.groups.values().map(Vec::len).sum()
     }
 
-    /// Setting and going to home and zero, two and two, drawn as buttons
-    /// that work while `enabled`.
-    fn grid(&self, ui: &mut egui::Ui, enabled: bool, rig: &mut Rig) {
-        let width = half_width(ui);
+    /// Going to home and to zero, and a menu setting them, so neither is set
+    /// by a click meant to go there. They work while `enabled`.
+    fn row(&self, ui: &mut egui::Ui, enabled: bool, rig: &mut Rig, zeros: &mut Zeros) {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(GRID_GAP);
-        let zero = self
-            .groups
-            .iter()
-            .map(|(name, motors)| (name.clone(), motors.iter().map(|&a| (a, 0)).collect()))
-            .collect();
-        for row in [
-            Point {
-                home: true,
-                set: t!("moco-set-home"),
-                set_hint: t!("moco-set-home-hint"),
-                settable: true,
-                go: t!("moco-go-home"),
-                go_hint: t!("moco-go-home-hint"),
-                reachable: self.home_ok,
-                unreachable: t!("moco-go-home-disabled"),
-                targets: &self.homes,
-            },
-            Point {
-                home: false,
-                set: t!("moco-set-rig-zero"),
-                set_hint: t!("moco-set-rig-zero-hint"),
-                settable: self.zero_ok,
-                go: t!("moco-go-zero"),
-                go_hint: t!("moco-go-zero-hint"),
-                reachable: self.zero_ok,
-                unreachable: t!("moco-go-zero-disabled"),
-                targets: &zero,
-            },
-        ] {
-            ui.horizontal(|ui| {
-                let button = |text| ToolButton::text(text).framed().min_width(width);
-                // Those that set and send are never taken while a motor
-                // moves, even for the moment before they show it.
-                let set = ui
-                    .add_enabled(enabled && row.settable, button(row.set))
-                    .on_hover_text(row.set_hint);
-                let set = if row.settable {
-                    set
-                } else {
-                    set.on_disabled_hover_text(row.unreachable.as_str())
-                };
-                if set.clicked() && !self.moving {
-                    for (name, motors) in &self.groups {
-                        if let Ok(controller) = rig.controller(name) {
-                            if row.home {
-                                controller.set_home(motors.iter().copied());
-                            } else {
-                                controller.set_positions(row.targets[name].clone());
-                            }
-                        }
-                    }
-                    if !row.home {
-                        rig.forget();
-                    }
-                }
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - SET_WIDTH - 2.0 * GRID_GAP) / 2.0;
+            let zero = self
+                .groups
+                .iter()
+                .map(|(name, motors)| (name.clone(), motors.iter().map(|&a| (a, 0)).collect()))
+                .collect();
+            for (go, hint, reachable, unreachable, targets) in [
+                (
+                    t!("moco-go-home"),
+                    t!("moco-go-home-hint"),
+                    self.home_ok,
+                    t!("moco-go-home-disabled"),
+                    &self.homes,
+                ),
+                (
+                    t!("moco-go-zero"),
+                    t!("moco-go-zero-hint"),
+                    self.zero_ok,
+                    t!("moco-go-zero-disabled"),
+                    &zero,
+                ),
+            ] {
+                let button = ToolButton::text(go).framed().min_width(width);
                 let go = ui
-                    .add_enabled(enabled && row.reachable, button(row.go))
-                    .on_hover_text(row.go_hint);
-                let go = if row.reachable {
+                    .add_enabled(enabled && reachable, button)
+                    .on_hover_text(hint);
+                let go = if reachable {
                     go
                 } else {
-                    go.on_disabled_hover_text(row.unreachable.as_str())
+                    go.on_disabled_hover_text(unreachable)
                 };
+                // Never taken while a motor moves, even for the moment
+                // before the buttons show it.
                 if go.clicked() && !self.moving {
                     rig.forget();
-                    for (name, targets) in row.targets {
+                    for (name, targets) in targets {
                         if let Some(controller) = rig.controllers_mut().named_mut(name) {
                             controller.move_to(targets.clone());
                         }
                     }
                     ui.ctx().request_repaint();
                 }
+            }
+            let button = ToolButton::text(t!("moco-set-points"))
+                .framed()
+                .min_width(SET_WIDTH);
+            let set = ui
+                .add_enabled(enabled, button)
+                .on_hover_text(t!("moco-set-points-hint"));
+            egui::Popup::menu(&set).show(|ui| {
+                let enabled = enabled && !self.moving;
+                if ui
+                    .add_enabled(enabled, egui::Button::new(t!("moco-set-home")))
+                    .on_hover_text(t!("moco-set-home-hint"))
+                    .clicked()
+                {
+                    for (name, motors) in &self.groups {
+                        if let Ok(controller) = rig.controller(name) {
+                            controller.set_home(motors.iter().copied());
+                        }
+                    }
+                }
+                let zero = egui::Button::new(t!("moco-set-rig-zero"));
+                let zero = ui
+                    .add_enabled(enabled && self.zero_ok, zero)
+                    .on_hover_text(t!("moco-set-rig-zero-hint"));
+                let zero = if self.zero_ok {
+                    zero
+                } else {
+                    zero.on_disabled_hover_text(t!("moco-go-zero-disabled"))
+                };
+                if zero.clicked() {
+                    zeros.zero(rig, None, &self.groups);
+                }
             });
-        }
+        });
         if !self.persistent {
             ui.add(egui::Label::new(dim(t!("moco-points-volatile")).size(12.0)).wrap());
         }
     }
-}
-
-/// A place every motor of the rig is set to or sent to together.
-struct Point<'a> {
-    /// Whether it is home rather than zero.
-    home: bool,
-    set: String,
-    set_hint: String,
-    settable: bool,
-    go: String,
-    go_hint: String,
-    reachable: bool,
-    /// Why it cannot be reached.
-    unreachable: String,
-    targets: &'a BTreeMap<String, BTreeMap<u8, i64>>,
 }

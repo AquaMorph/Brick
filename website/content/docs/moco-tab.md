@@ -34,6 +34,8 @@ Set up a move by eye: move the motors while watching live view, then key where t
 3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click **Key All Motors** to set a key for every motor at the playhead. **Key Motor** keys just the selected motor.
 4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Move** shows you the result.
 
+Keys are measured from zero. If you set a new zero by mistake, with **Set Zero** or **Set → Set Rig Zero**, click **Undo Zero** and your keys go back to meaning the places they did.
+
 Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters or degrees.
 
 ## Keys
