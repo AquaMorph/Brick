@@ -5,7 +5,7 @@
 
 use std::sync::RwLock;
 
-use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
+use egui::{self, Color32, CornerRadius, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
 
 /// A theme the user can pick from View > Theme (U8, U9).

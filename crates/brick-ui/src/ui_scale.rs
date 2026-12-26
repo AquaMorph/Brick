@@ -1,6 +1,5 @@
 //! The size of the whole interface, picked from View > UI Scale (U10).
 
-use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 /// A UI scale in percent. Saved as the percentage, and a saved value that is

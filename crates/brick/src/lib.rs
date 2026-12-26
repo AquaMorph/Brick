@@ -12,7 +12,6 @@ mod audio_tab;
 mod camera;
 mod cinematography;
 mod controllers;
-mod controls;
 mod countdown;
 mod curves;
 mod difference;
@@ -47,9 +46,7 @@ mod self_test;
 mod settings;
 mod shortcuts;
 mod take_preview;
-mod theme;
 mod title_card;
-mod ui_scale;
 #[cfg(any(test, feature = "screenshots"))]
 // The screenshots (B22) click only by name.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -68,6 +65,7 @@ compile_error!("the screenshots need the simulated camera of development builds 
 
 use std::path::PathBuf;
 
+use brick_ui::{controls, theme, ui_scale};
 use eframe::{egui, egui_wgpu, wgpu};
 
 /// Minimum supported window size (U4).

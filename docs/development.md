@@ -75,7 +75,7 @@ DSLR support needs the Canon EDSDK, which cannot be part of the repository (R10)
 
 ## Crates
 
-The program is the `brick` crate in `crates/brick`: the window and every tab, drawn with egui. What does not draw lives in crates of its own beside it, which never depend on egui or on `brick`:
+The program is the `brick` crate in `crates/brick`: the window and every tab, drawn with egui. The themes and the controls the tabs share are in `brick-ui`, the only other crate that depends on egui. What does not draw lives in crates of its own beside them, which never depend on egui or on `brick`:
 
 - `brick-project`: projects on disk, from the project down to its frames, X-sheets, drawings, lighting, and motion control.
 - `brick-camera`: what every camera has in common: settings, captures, finding the ones connected and keeping one open on a worker thread, and reading Canon RAW files.

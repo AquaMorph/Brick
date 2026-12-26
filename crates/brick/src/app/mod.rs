@@ -41,12 +41,12 @@ use brick_log as logging;
 use brick_media::sound_effects::{Effect, SoundEffects};
 use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
+use brick_ui::motion::{TabMotion, paint_lit};
 
 mod capture;
 mod files;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod icons;
-pub(crate) mod motion;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod screenshots;
 #[cfg(any(test, all(feature = "screenshots", debug_assertions)))]
@@ -213,10 +213,10 @@ pub struct BrickApp {
     /// The covers of the recent projects in the project picker (P2).
     covers: crate::images::Images,
     /// How the last tab switch eases in (U12).
-    motion: motion::TabMotion,
+    motion: TabMotion<Tab>,
     /// How the highlight of the buttons that pick the panel beside the
     /// Animation tab's viewer slides between them (U12).
-    sidebar_motion: motion::TabMotion<Sidebar>,
+    sidebar_motion: TabMotion<Sidebar>,
     /// The room left for captures on the project's disk (P18).
     disk_space: DiskSpace,
     /// The copy of the open project kept in another folder (P22).
@@ -314,8 +314,8 @@ impl BrickApp {
                 cfg!(test),
             ),
             covers: crate::images::Images::default(),
-            motion: motion::TabMotion::default(),
-            sidebar_motion: motion::TabMotion::default(),
+            motion: TabMotion::default(),
+            sidebar_motion: TabMotion::default(),
             disk_space: DiskSpace::default(),
             backup: Backup::default(),
         }
@@ -1673,30 +1673,6 @@ fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
 fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
     let value = ui.label(value);
     value | ui.label(RichText::new(label).color(theme::text_dim()))
-}
-
-/// Paints what `paint` draws in the tab bar's text color beside the
-/// highlight, and in the color on brick red where it is over it, so a title
-/// the highlight is passing is lit only where it is under it (U12).
-pub(crate) fn paint_lit(
-    painter: &egui::Painter,
-    highlight: Option<egui::Rect>,
-    unlit: egui::Color32,
-    paint: impl Fn(&egui::Painter, egui::Color32),
-) {
-    let Some(lit) = highlight else {
-        paint(painter, unlit);
-        return;
-    };
-    let clip = painter.clip_rect();
-    let beside = [
-        egui::Rect::from_x_y_ranges(clip.left()..=lit.left(), clip.y_range()),
-        egui::Rect::from_x_y_ranges(lit.right()..=clip.right(), clip.y_range()),
-    ];
-    for side in beside.into_iter().filter(|side| side.width() > 0.0) {
-        paint(&painter.with_clip_rect(side), unlit);
-    }
-    paint(&painter.with_clip_rect(lit), theme::on_brick());
 }
 
 #[cfg(not(target_os = "macos"))]
