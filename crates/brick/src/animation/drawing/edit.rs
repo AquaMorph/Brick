@@ -8,13 +8,13 @@ use eframe::egui::{self, Pos2, Sense};
 use crate::camera::Frame;
 use brick_project::{Anchor, Drawing, Kind, Point, Preview, Project, TakeId};
 use brick_track::Quality;
+use brick_track::drawings::{Followed, Setting, Source};
 
 use super::AnimationTab;
-use super::follow::{Followed, Setting, Source};
 use super::geometry::Placement;
 use super::geometry::{Path, distance_to, line_points, snap_angle, straight_curve};
 use super::paint::{TARGET_REACH, handles, screen_ticks, trail_at};
-use super::{Gesture, MIN_LENGTH, PICK_DISTANCE, STROKE_STEP, Showing, Tool, add, sub};
+use super::{Gesture, MIN_LENGTH, PICK_DISTANCE, STROKE_STEP, Showing, Tool, add, sub, waker};
 
 impl AnimationTab {
     /// Draws and changes the drawings with the pointer on the viewer, as
@@ -54,7 +54,7 @@ impl AnimationTab {
                 };
                 if let Some(source) = source {
                     let at = placement.to_picture(pos);
-                    self.drawing.follow.probe(ui.ctx(), source, at);
+                    self.drawing.follow.probe(&waker(ui.ctx()), source, at);
                 }
             }
             // A spot with nothing to follow is not taken; the banner says

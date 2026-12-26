@@ -7,10 +7,10 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Str
 use crate::theme;
 use brick_project::{Drawing, Kind, Point, TickStyle, Ticks};
 
-use super::follow::Followed;
 use super::geometry::Placement;
 use super::geometry::{Path, Tick, line_points, ticks};
 use super::{PICK_DISTANCE, color32};
+use brick_track::drawings::Followed;
 
 /// Half the side of a handle's square.
 const HANDLE_SIZE: f32 = 4.5;

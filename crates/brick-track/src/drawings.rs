@@ -33,11 +33,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 
-use eframe::egui;
-
-use crate::camera::Frame;
+use crate::{self as track, Pyramid, Quality, Reach, Turned};
+use brick_camera::Frame;
 use brick_project::{Anchor, Drawing, Point, Preview, Project, TakeId};
-use brick_track::{self as track, Pyramid, Quality, Reach, Turned};
 
 /// How many frames the background thread keeps ready to compare.
 const KEPT_FRAMES: usize = 10;
@@ -81,7 +79,7 @@ const LIVE_STILL: f32 = 0.0004;
 
 /// Where the followed point is on a frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Followed {
+pub struct Followed {
     pub point: Point,
     /// Whether the point was lost on this frame, or before it, so it stays
     /// where it was last found (AT35).
@@ -247,7 +245,7 @@ struct LivePoint {
 }
 
 /// A picture a point is followed from, probed on, or set on (AT35).
-pub(super) enum Source {
+pub enum Source {
     /// A frame's live view image (P14).
     Frame(PathBuf),
     Live(Arc<Frame>),
@@ -442,7 +440,7 @@ impl Running {
 /// The background thread: it answers live view, picking, and probing
 /// first, then works through the chains a step at a time, so a long chain
 /// never holds live view back.
-fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
+fn run(jobs: &Receiver<Job>, done: &Sender<Done>, wake: &impl Fn()) {
     let mut kept = Kept::default();
     let mut chains: VecDeque<Running> = VecDeque::new();
     let mut urgent: VecDeque<Job> = VecDeque::new();
@@ -540,7 +538,7 @@ fn run(jobs: &Receiver<Job>, done: &Sender<Done>, ctx: &egui::Context) {
         if done.send(answer).is_err() {
             return;
         }
-        ctx.request_repaint();
+        wake();
     }
 }
 
@@ -564,7 +562,7 @@ struct Track {
 
 /// How following a drawing's point through the take is going (AT35).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) struct Progress {
+pub struct Progress {
     /// How many of the take's frames, holds aside, it has been followed to
     /// every way it is followed there.
     pub done: usize,
@@ -575,7 +573,7 @@ pub(super) struct Progress {
 
 /// What a point set in live view is for (AT35, AT38).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Setting {
+pub enum Setting {
     /// Picked: the drawing follows it, without moving.
     Pick,
     /// Its target dragged there: placed by hand, the drawing moving with
@@ -587,7 +585,7 @@ pub(super) enum Setting {
 }
 
 /// A point set in live view, being found on a frame (AT35, AT38).
-pub(super) struct Locating {
+pub struct Locating {
     request: u64,
     pub drawing: u32,
     pub setting: Setting,
@@ -607,9 +605,11 @@ struct Held {
     point: Point,
 }
 
-/// Follows the points drawings follow (AT35, AT38).
+/// Follows the points drawings follow (AT35, AT38). What starts work here
+/// takes a `wake`, called on the background thread each time an answer is
+/// ready to be taken.
 #[derive(Default)]
-pub(super) struct Follow {
+pub struct Follow {
     worker: Option<(Sender<Job>, Receiver<Done>)>,
     /// Steps followed so far, and where each found the point, if it did.
     steps: HashMap<StepKey, Option<Seen>>,
@@ -636,12 +636,12 @@ pub(super) struct Follow {
 }
 
 impl Follow {
-    fn send(&mut self, ctx: &egui::Context, job: Job) {
+    fn send(&mut self, wake: &(impl Fn() + Clone + Send + 'static), job: Job) {
         let (jobs, _) = self.worker.get_or_insert_with(|| {
             let (job_sender, job_receiver) = mpsc::channel();
             let (done_sender, done_receiver) = mpsc::channel();
-            let ctx = ctx.clone();
-            thread::spawn(move || run(&job_receiver, &done_sender, &ctx));
+            let wake = wake.clone();
+            thread::spawn(move || run(&job_receiver, &done_sender, &wake));
             (job_sender, done_receiver)
         });
         // The thread only stops once this side is dropped.
@@ -684,7 +684,7 @@ impl Follow {
     /// from the frame before the capture point `point`.
     pub fn update(
         &mut self,
-        ctx: &egui::Context,
+        wake: &(impl Fn() + Clone + Send + 'static),
         project: &Project,
         take: TakeId,
         drawings: &[Drawing],
@@ -857,14 +857,21 @@ impl Follow {
             }
         }
         if !stopped.is_empty() {
-            self.send(ctx, Job::Stop(stopped));
+            self.send(wake, Job::Stop(stopped));
         }
         for job in jobs {
-            self.send(ctx, job);
+            self.send(wake, job);
         }
         for (drawing, held) in settle {
             let on = (held.number, path(held.number));
-            self.locate(ctx, drawing, Setting::Settle, &held.picture, held.point, on);
+            self.locate(
+                wake,
+                drawing,
+                Setting::Settle,
+                &held.picture,
+                held.point,
+                on,
+            );
         }
         // The newest live view frame, once the one before is done.
         if let Some(frame) = live
@@ -881,7 +888,7 @@ impl Follow {
                 frame: Arc::clone(frame),
                 points: live_points,
             };
-            self.send(ctx, job);
+            self.send(wake, job);
         }
     }
 
@@ -926,7 +933,7 @@ impl Follow {
     /// replaces one still being found.
     pub fn locate(
         &mut self,
-        ctx: &egui::Context,
+        wake: &(impl Fn() + Clone + Send + 'static),
         drawing: u32,
         setting: Setting,
         frame: &Arc<Frame>,
@@ -952,7 +959,7 @@ impl Follow {
             point: picked,
             on: on.1,
         };
-        self.send(ctx, job);
+        self.send(wake, job);
     }
 
     /// Whether a point picked or placed in live view is still being found.
@@ -1003,7 +1010,12 @@ impl Follow {
 
     /// Starts working out how well the point `point` of `source` can be
     /// followed, for picking it, unless it was last asked about.
-    pub fn probe(&mut self, ctx: &egui::Context, source: Source, point: Point) {
+    pub fn probe(
+        &mut self,
+        wake: &(impl Fn() + Clone + Send + 'static),
+        source: Source,
+        point: Point,
+    ) {
         let mut hasher = DefaultHasher::new();
         match &source {
             Source::Frame(path) => path.hash(&mut hasher),
@@ -1014,7 +1026,7 @@ impl Follow {
             return;
         }
         self.probe_asked = Some(asked);
-        self.send(ctx, Job::Probe { source, point });
+        self.send(wake, Job::Probe { source, point });
     }
 
     /// How well the point last probed can be followed, once that is known,
@@ -1068,7 +1080,7 @@ fn placed_on(anchor: &Anchor, frames: &[u32]) -> Vec<(usize, u32, [u32; 2])> {
 
 /// The frame live view follows points from: the one before the capture
 /// point (AT13), or the first frame when the capture point is before it.
-pub(super) fn live_from(frames: &[u32], point: usize) -> Option<u32> {
+pub fn live_from(frames: &[u32], point: usize) -> Option<u32> {
     match point.checked_sub(1) {
         Some(before) => frames.get(before).copied(),
         None => frames.first().copied(),
@@ -1425,7 +1437,7 @@ mod tests {
         let (jobs, job_receiver) = mpsc::channel();
         let (done_sender, done) = mpsc::channel();
         let worker = thread::spawn(move || {
-            run(&job_receiver, &done_sender, &egui::Context::default());
+            run(&job_receiver, &done_sender, &|| {});
         });
         jobs.send(Job::Chain(Running {
             id: ChainId {
@@ -1504,7 +1516,6 @@ mod tests {
                 keys: Vec::new(),
             }],
         };
-        let ctx = egui::Context::default();
         let mut follow = Follow::default();
         let sent = |follow: &Follow| {
             let mut keys: Vec<_> = follow.tracks[&1].sent.keys().map(|id| id.key).collect();
@@ -1512,11 +1523,11 @@ mod tests {
             keys
         };
         // The answers are left unread, so nothing is known to be done.
-        follow.update(&ctx, &project, take, &[drawing.clone()], 4, None);
+        follow.update(&|| {}, &project, take, &[drawing.clone()], 4, None);
         assert_eq!(sent(&follow), [frames[0]]);
         drawing.follow[0].place(frames[1], [0.4, 0.4]);
         follow.steps.clear();
-        follow.update(&ctx, &project, take, &[drawing], 4, None);
+        follow.update(&|| {}, &project, take, &[drawing], 4, None);
         assert_eq!(sent(&follow), [frames[1]]);
     }
 
@@ -1544,7 +1555,7 @@ mod tests {
             jobs.send(job).unwrap();
         }
         let worker = thread::spawn(move || {
-            run(&job_receiver, &done_sender, &egui::Context::default());
+            run(&job_receiver, &done_sender, &|| {});
         });
         let first = done.recv_timeout(std::time::Duration::from_secs(30));
         assert!(matches!(first, Ok(Done::Step(key, _)) if key.key == 1000));
