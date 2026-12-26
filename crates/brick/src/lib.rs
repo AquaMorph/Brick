@@ -58,7 +58,6 @@ mod sound_effects;
 mod take_preview;
 mod theme;
 mod title_card;
-mod track;
 mod ui_scale;
 #[cfg(any(test, feature = "screenshots"))]
 // The screenshots (B22) click only by name.

@@ -17,8 +17,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, Pos2, Shape, Vec2};
 
 use crate::camera::Frame;
-use crate::track::Quality;
 use brick_project::{Anchor, Drawing, Drawings, Ease, Point, Preview, Project, Rgb, TakeId};
+use brick_track::Quality;
 
 use super::{AnimationTab, Shown, View};
 use follow::{Follow, Followed, Setting, live_from};
