@@ -1,4 +1,5 @@
-//! Writing frames out of the project as a numbered image sequence (EX1-EX10).
+//! Writing frames out of the project as numbered image sequences (EX1-EX10),
+//! with a timeline that places them and their sounds (EX15-EX17).
 //!
 //! The project is only ever read (EX5): a [`Plan`] holds the paths of the
 //! images to write, and the sequence is written from those paths on
@@ -9,6 +10,7 @@ extern crate brick_i18n;
 
 pub mod develop;
 pub mod estimate;
+mod timeline;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -25,6 +27,9 @@ use serde::Serialize;
 
 use brick_camera::Orientation;
 use brick_project::{Preview, Project, ShotId, TakeId};
+
+use timeline::{AUDIO_DIR, Pictures, Timeline};
+pub use timeline::{ShotFiles, ShotSound};
 
 /// Quality of frames written as JPEG (EX4).
 const JPEG_QUALITY: u8 = 95;
@@ -68,8 +73,19 @@ pub enum Format {
     Png,
 }
 
+/// How the files written are laid out (EX15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// A folder for each shot, its sounds with it, and a timeline of them.
+    #[default]
+    Shots,
+    /// Every frame in one sequence, without sound.
+    Sequence,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Options {
+    pub layout: Layout,
     pub format: Format,
     /// The height frames are scaled down to, or `None` to keep their size.
     /// Only for [`Format::Jpeg`] and [`Format::Png`] (EX10).
@@ -126,6 +142,8 @@ pub enum Part {
 /// anything is written.
 #[derive(Debug, Default)]
 pub struct Plan {
+    /// What is exported: the film, a scene, or a shot.
+    pub name: String,
     /// One entry for every frame written, in order. A held frame is
     /// repeated (EX3).
     pub frames: Vec<Source>,
@@ -135,12 +153,25 @@ pub struct Plan {
     pub skipped: Vec<ShotId>,
     /// The takes and the shots left out, in order.
     pub parts: Vec<Part>,
+    /// The shots the frames are of, with the sounds heard with them, in
+    /// order (EX15).
+    pub shots: Vec<ShotFiles>,
 }
 
 impl Plan {
     /// Works out which frames `scope` exports (EX2).
     pub fn new(project: &Project, scope: Scope) -> Self {
-        let mut plan = Plan::default();
+        let shot_name = |id| project.shot(id).map(brick_project::Shot::name);
+        let name = match scope {
+            Scope::Film => Some(project.name()),
+            Scope::Scene(scene) => project.scene(scene).map(brick_project::Scene::name),
+            Scope::Shot(id) => shot_name(id),
+            Scope::Take(id) => shot_name(id.shot_id()),
+        };
+        let mut plan = Plan {
+            name: name.unwrap_or_default().to_owned(),
+            ..Plan::default()
+        };
         let add_shot = |plan: &mut Plan, id: ShotId| match project
             .shot(id)
             .and_then(brick_project::Shot::chosen_take)
@@ -200,12 +231,16 @@ impl Plan {
         let Some(take) = project.take(id) else {
             return;
         };
+        let (start, len) = (self.frames.len(), take.frames().len());
         self.takes.push(id);
         self.parts.push(Part::Take {
             take: id,
-            start: self.frames.len(),
-            len: take.frames().len(),
+            start,
+            len,
         });
+        if len > 0 {
+            self.shots.extend(ShotFiles::new(project, id, start, len));
+        }
         self.frames
             .extend(take.frames().iter().map(|&number| Source {
                 high_res: project.frame_path(id, number, Preview::High),
@@ -218,7 +253,7 @@ impl Plan {
 
 /// The contents of the text file written with the sequence (EX6). Like
 /// config files, it is not translated (L6).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 struct SequenceInfo {
     project: String,
     frame_rate: u32,
@@ -310,7 +345,7 @@ impl Job {
         let info = SequenceInfo {
             project: project.name().to_owned(),
             frame_rate: project.frame_rate().fps(),
-            frame_count: plan.frames.len(),
+            frame_count: 0,
             pattern: String::new(),
         };
         let written = Arc::new(AtomicUsize::new(0));
@@ -329,7 +364,7 @@ impl Job {
                 cancel: &cancel,
                 notify: &on_progress,
             };
-            let result = write(&plan.frames, &dest, options, info, &progress);
+            let result = write(&plan, &dest, options, &info, &progress);
             let _ = sender.send(result);
             on_progress();
         });
@@ -451,73 +486,245 @@ impl Output {
     }
 }
 
-/// Writes `frames` to `dest` as a numbered sequence with its text file
-/// (EX1, EX3, EX6). A canceled or failed export removes the files it wrote
-/// (EX9).
+/// Frames written to one folder as a sequence of its own.
+struct Sequence<'a> {
+    folder: PathBuf,
+    /// What its files' names start with.
+    prefix: &'a str,
+    frames: &'a [Source],
+    /// The shot it is of, unless it is of all of them.
+    shot: Option<&'a ShotFiles>,
+    digits: usize,
+    extensions: Vec<String>,
+}
+
+impl<'a> Sequence<'a> {
+    fn new(
+        folder: PathBuf,
+        prefix: &'a str,
+        frames: &'a [Source],
+        shot: Option<&'a ShotFiles>,
+        format: Format,
+    ) -> Self {
+        Self {
+            folder,
+            prefix,
+            frames,
+            shot,
+            digits: digits(frames.len()),
+            extensions: frames.iter().map(|s| s.extension(format)).collect(),
+        }
+    }
+
+    /// The files its frames are written to.
+    fn outputs(&self) -> impl Iterator<Item = Output> {
+        let digits = self.digits;
+        self.extensions.iter().enumerate().map(move |(i, ext)| {
+            let name = format!("{}{:0digits$}.{ext}", self.prefix, i + 1);
+            Output::new(self.folder.join(name))
+        })
+    }
+
+    /// Its frames' names in the `printf` style (EX6).
+    fn pattern(&self) -> String {
+        let mut extensions = self.extensions.iter();
+        let shared = extensions
+            .next()
+            .filter(|first| extensions.all(|e| e == *first))
+            .map_or("*", String::as_str);
+        format!("{}%0{}d.{shared}", self.prefix, self.digits)
+    }
+
+    /// Adds its frames to `timeline`. One clip's files have one extension,
+    /// so a shot with several has a clip for each run of them (EX4).
+    fn place(&self, shot: &ShotFiles, timeline: &mut Timeline) {
+        let mut first = 1;
+        for run in self.extensions.chunk_by(|a, b| a == b) {
+            timeline.add_pictures(&Pictures {
+                shot: &shot.name,
+                folder: &self.folder,
+                prefix: self.prefix,
+                extension: &run[0],
+                first,
+                len: run.len(),
+                digits: self.digits,
+            });
+            first += run.len();
+        }
+    }
+}
+
+/// Writes the frames of `plan` to `dest`, each sequence with its text file
+/// (EX1, EX3, EX6), and by shot, their sounds and the timeline (EX15-EX17).
+/// A canceled or failed export removes the files it wrote (EX9).
 fn write(
-    frames: &[Source],
+    plan: &Plan,
     dest: &Path,
     options: Options,
-    mut info: SequenceInfo,
+    info: &SequenceInfo,
     progress: &Progress<'_>,
 ) -> Result<Outcome, String> {
-    let digits = digits(frames.len());
-    let extensions: Vec<String> = frames
-        .iter()
-        .map(|source| source.extension(options.format))
-        .collect();
-    let shared = extensions
-        .first()
-        .filter(|first| extensions.iter().all(|e| e == *first))
-        .map_or("*", String::as_str);
-    info.pattern = format!("frame_%0{digits}d.{shared}");
-    let outputs: Vec<Output> = extensions
-        .iter()
-        .enumerate()
-        .map(|(i, extension)| {
-            Output::new(dest.join(format!("frame_{:0digits$}.{extension}", i + 1)))
+    let sequences: Vec<Sequence<'_>> = match options.layout {
+        Layout::Sequence => vec![Sequence::new(
+            dest.to_owned(),
+            "frame_",
+            &plan.frames,
+            None,
+            options.format,
+        )],
+        Layout::Shots => (plan.shots.iter())
+            .map(|shot| {
+                Sequence::new(
+                    dest.join(&shot.folder),
+                    &shot.prefix,
+                    &plan.frames[shot.start..shot.start + shot.len],
+                    Some(shot),
+                    options.format,
+                )
+            })
+            .collect(),
+    };
+    let outputs: Vec<Output> = sequences.iter().flat_map(Sequence::outputs).collect();
+    let mut timeline = Timeline::new(info.frame_rate);
+    let mut written = Written::default();
+    let result = write_sounds(&sequences, &mut timeline, progress, &mut written)
+        .and_then(|outcome| match outcome {
+            Outcome::Finished => write_frames(&plan.frames, &outputs, options, progress),
+            Outcome::Canceled => Ok(outcome),
         })
-        .collect();
-    let sequence = Output::new(dest.join(SEQUENCE_FILE));
-    let (created, made) = make_folders(dest);
-    let result = made
-        .and_then(|()| write_frames(frames, &outputs, options, progress))
         .and_then(|outcome| {
             if outcome == Outcome::Finished {
-                write_info(&sequence, &info)?;
+                write_texts(&sequences, info, &mut written)?;
+                if options.layout == Layout::Shots {
+                    let text = timeline.finish(&plan.name);
+                    let output = written.file(dest.join(timeline::file_name(&plan.name)));
+                    output.write(|file| file.write_all(text.as_bytes()))?;
+                }
             }
             Ok(outcome)
         });
-
     if result != Ok(Outcome::Finished) {
-        for output in outputs {
+        for output in outputs.into_iter().chain(written.files) {
             output.cleanup();
         }
-        sequence.cleanup();
         // Only while empty, so never one something else was put in.
-        for folder in created.into_iter().rev() {
-            if fs::remove_dir(folder).is_err() {
-                break;
-            }
+        for folder in written.folders.into_iter().rev() {
+            let _ = fs::remove_dir(folder);
         }
     }
     result
 }
 
-/// Makes the folder `dest` and those it is in, and returns the ones made,
-/// the destination last, also when making one failed. One that something
-/// else made meanwhile is not ours to remove.
-fn make_folders(dest: &Path) -> (Vec<&Path>, Result<(), String>) {
+/// Makes the folders of `sequences`, writes the sounds of their shots, and
+/// places both on `timeline`. The sounds come before the frames, so one that
+/// cannot be read is told of at once.
+fn write_sounds(
+    sequences: &[Sequence<'_>],
+    timeline: &mut Timeline,
+    progress: &Progress<'_>,
+    written: &mut Written,
+) -> Result<Outcome, String> {
+    for sequence in sequences {
+        make_folders(&sequence.folder, &mut written.folders)?;
+        let Some(shot) = sequence.shot else {
+            continue;
+        };
+        for sound in &shot.sounds {
+            if progress.cancel.load(Ordering::Relaxed) {
+                return Ok(Outcome::Canceled);
+            }
+            write_sound(sequence, shot, sound, timeline, written)?;
+        }
+        sequence.place(shot, timeline);
+    }
+    Ok(Outcome::Finished)
+}
+
+/// Writes the text file of each sequence (EX6).
+fn write_texts(
+    sequences: &[Sequence<'_>],
+    info: &SequenceInfo,
+    written: &mut Written,
+) -> Result<(), String> {
+    for sequence in sequences {
+        let info = SequenceInfo {
+            frame_count: sequence.frames.len(),
+            pattern: sequence.pattern(),
+            ..info.clone()
+        };
+        write_info(written.file(sequence.folder.join(SEQUENCE_FILE)), &info)?;
+    }
+    Ok(())
+}
+
+/// Copies a sound heard with a shot to its folder, unchanged, and places it
+/// (EX17). A video without sound is left out.
+fn write_sound(
+    sequence: &Sequence<'_>,
+    shot: &ShotFiles,
+    sound: &ShotSound,
+    timeline: &mut Timeline,
+    written: &mut Written,
+) -> Result<(), String> {
+    let decoded = brick_background::guarded(
+        || {
+            if sound.video {
+                brick_audio::decode_video(&sound.path)
+            } else {
+                brick_audio::decode(&sound.path)
+            }
+        },
+        Err,
+    )
+    .map_err(|error| {
+        t!(
+            "export-error-shot-sound",
+            path = sound.path.display().to_string(),
+            error = error
+        )
+    })?;
+    if decoded.frames() == 0 {
+        return Ok(());
+    }
+    let seconds = decoded.frames() as f64 / f64::from(brick_audio::RATE);
+    let folder = sequence.folder.join(AUDIO_DIR);
+    let name = sound.path.file_name().unwrap_or_default().to_string_lossy();
+    let file = folder.join(format!("{}{name}", shot.prefix));
+    if timeline.add_sound(sound, &file, seconds, shot.len) {
+        make_folders(&folder, &mut written.folders)?;
+        copy(&sound.path, written.file(file))?;
+    }
+    Ok(())
+}
+
+/// What an export wrote besides the frames, to remove if it ends early.
+#[derive(Default)]
+struct Written {
+    files: Vec<Output>,
+    folders: Vec<PathBuf>,
+}
+
+impl Written {
+    /// A file to write at `path`.
+    fn file(&mut self, path: PathBuf) -> &Output {
+        self.files.push(Output::new(path));
+        &self.files[self.files.len() - 1]
+    }
+}
+
+/// Makes the folder `dest` and those it is in, and adds the ones made to
+/// `created`, the destination last, also when making one failed. One that
+/// something else made meanwhile is not ours to remove.
+fn make_folders(dest: &Path, created: &mut Vec<PathBuf>) -> Result<(), String> {
     let mut missing: Vec<&Path> = dest.ancestors().take_while(|p| !p.exists()).collect();
-    let mut created = Vec::new();
     while let Some(folder) = missing.pop() {
         match fs::create_dir(folder) {
-            Ok(()) => created.push(folder),
+            Ok(()) => created.push(folder.to_owned()),
             Err(_) if folder.is_dir() => {}
-            Err(e) => return (created, Err(write_error(folder, &e))),
+            Err(e) => return Err(write_error(folder, &e)),
         }
     }
-    (created, Ok(()))
+    Ok(())
 }
 
 /// How many digits frame numbers have, so the files of a long sequence

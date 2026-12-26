@@ -1196,7 +1196,8 @@ impl Project {
         }
     }
 
-    fn shot_relative(&self, id: ShotId) -> PathBuf {
+    /// A shot's folder, relative to the project (P4, P13).
+    pub fn shot_relative(&self, id: ShotId) -> PathBuf {
         let scene = &self.scenes[id.scene];
         Path::new(&scene.dir).join(&scene.shots[id.shot].dir)
     }

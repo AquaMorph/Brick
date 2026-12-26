@@ -1,6 +1,6 @@
 # Export
 
-- **EX1** — Export writes a numbered image sequence (for example `frame_00001.jpg`) to a directory chosen by the user outside the project.
+- **EX1** — Export writes frames as numbered image sequences to a directory chosen by the user outside the project: one for each shot (EX15), or a single one of every frame (for example `frame_00001.jpg`).
 
 - **EX2** — Export can be run for a single take, a shot, a scene, or the whole film. For shots, scenes, and the film, the chosen take of each shot is used (DT6).
 
@@ -10,7 +10,7 @@
 
 - **EX5** — Export never changes anything in the project. Choosing takes on the Export tab (EX14) is not part of exporting.
 
-- **EX6** — Export writes a small text file with the sequence describing the project frame rate and frame count.
+- **EX6** — Export writes a small text file with each sequence describing the project frame rate and frame count.
 
 - **EX7** — The Export tab lists the whole film, its scenes, its shots, and their takes. Selecting one chooses what is exported (EX2). The tab shows how many frames will be written and their duration at the project frame rate, and names the shots left out because they have no chosen take.
 
@@ -24,6 +24,12 @@
 
 - **EX12** — A filmstrip under the preview shows what is exported in order: each take as wide as it plays, filled with thumbnails of its frames and numbered with its shot, the waveform of the audio under it, and a playhead at the frame shown. Clicking or dragging along it moves the playhead. Shots left out because they have no chosen take (EX7) are narrow hatched gaps where they would play, never more than half the strip, and the shots named beside the preview are links. Clicking either shows that shot on the Direct tab, where its take can be chosen (DT6).
 
-- **EX13** — Beside the frame count and duration (EX7), the tab shows how much room the export takes, worked out in the background: to the byte for the original files, counting every held frame, and for JPEG or PNG, about how much from a few frames made as the export makes them. Under the destination it shows the space free on the disk the folder is, or would be, made on. An export of original files that cannot fit is not started, so one waits to be started until its size is known. One written as JPEG or PNG that may not fit can be started, with a warning.
+- **EX13** — Beside the frame count and duration (EX7), the tab shows how much room the export takes, worked out in the background: to the byte for the original files, counting every held frame and the sounds written with the shots (EX17), and for JPEG or PNG, about how much from a few frames made as the export makes them. Under the destination it shows the space free on the disk the folder is, or would be, made on. An export of original files that cannot fit is not started, so one waits to be started until its size is known. One written as JPEG or PNG that may not fit can be started, with a warning.
 
 - **EX14** — The Export tab shows the chosen take (DT6) of each shot in what is selected for export (EX2), and each can be changed there to another of the shot's takes or to none. Shots without a chosen take are marked. Each shot's name shows it on the Direct tab. With a single take selected, a button marks it as its shot's chosen take, or clears it if it is; the same is in a menu on each take in the list of what can be exported (EX7). What is exported, its preview (EX11), and its filmstrip (EX12) follow the change at once.
+
+- **EX15** — The files are laid out in one of two ways, picked on the Export tab. Shots and timeline, the default, writes each shot to a folder of its own, named and nested as in the project (P13), with its sounds (EX17), and a timeline of them all (EX16). The names of a shot's files start with the numbers of its scene and shot (`0001_0002_00001.jpg`), so no two shots have files of the same name, which an editor can take for one another. One sequence writes every frame as a single sequence, without sound or a timeline.
+
+- **EX16** — The timeline is an OpenTimelineIO file at the root of the export, named after the film, scene, or shot exported (`Film.otio`), as editors name the timeline after it, which places the shots' sequences in film order, and their sounds, in a video editor. Its frame rate is 24 fps, or 30 fps for a project at 15 or 30 fps, since editors do not offer the lower ones, and each clip's speed holds its frames for as long as they play in the project (W1). A shot whose frames have different extensions (EX4) is a clip for each run of them. The files are named by their full paths, the only ones DaVinci Resolve opens, so an export that is moved has to be found again in the editor. It is an export of frames (R7) and edits nothing (N2).
+
+- **EX17** — Each sound of a shot that is heard (AU5) with the frames exported is copied unchanged to `audio/` in the shot's folder, the reference video as the source of its own audio, and placed on the timeline (EX16) where it plays in the project, cut to its shot's take. Sounds heard at once are on separate tracks. The timeline format has no volume, so sounds play as they were recorded; each clip's metadata records the volume set in the project (AU6). A sound that cannot be read stops the export, and an error says which (U5).

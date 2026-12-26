@@ -691,6 +691,12 @@ export-resolution = Resolution
 export-full-resolution = Full resolution
 export-height = { $height } pixels high
 export-resolution-hint = Scale down taller frames to this height. Keep the aspect ratio and leave smaller frames unchanged.
+# How the exported files are laid out (EX15).
+export-layout = Files
+export-layout-shots = Shots and timeline
+export-layout-sequence = One sequence
+export-layout-shots-hint = Put each shot in its own folder with its audio files. Open the .otio timeline in your video editor to put them together. Volume changes aren't included.
+export-layout-sequence-hint = Number all frames as one image sequence, without audio.
 export-destination = Destination
 export-destination-hint = Export folder
 export-destination-rule = Choose an empty folder outside the project. Brick creates the folder if needed.
@@ -715,6 +721,7 @@ export-error-write = Could not write { $path }: { $error }
 export-error-stopped = The export stopped unexpectedly.
 export-error-failed = Could not export: { $error }
 export-error-sound = Could not read the sound { $path }: { $error }
+export-error-shot-sound = Could not read the sound { $path }: { $error } Mute it on the Audio tab, or export one sequence.
 # How much room an export takes (EX13).
 export-size = Size
 export-size-about = About { $size }

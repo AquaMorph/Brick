@@ -22,7 +22,7 @@ brick-camera-backends = { path = "../brick-camera-backends" }
 brick-edsdk = { path = "../brick-edsdk" }
 # Edits to a take's frames, with undo (AT10, AT11).
 brick-edit = { path = "../brick-edit" }
-# Frames written out as image sequences (EX1-EX10).
+# Frames written out as image sequences with a timeline (EX1-EX17).
 brick-export = { path = "../brick-export" }
 # The icon of project folders (P17).
 brick-folder-icon = { path = "../brick-folder-icon" }
