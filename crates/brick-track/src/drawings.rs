@@ -40,25 +40,23 @@ use brick_project::{Anchor, Drawing, Point, Preview, Project, TakeId};
 /// How many frames the background thread keeps ready to compare.
 const KEPT_FRAMES: usize = 10;
 
-/// How alike, from -1 to 1, the picture around the point must be to the
-/// picture of the frame it was placed on, for that to correct where it was
-/// followed to: at least this, and not much less alike than the picture of
-/// the frame before, by `KEY_SHORTFALL`, as it is once the object has
-/// turned since.
+/// The minimum score for the original placement to correct drift. Give
+/// the two positions equal weight when the older view scores KEY_SHORTFALL
+/// below the recent one, and trust it more as the scores draw closer.
 const KEY_SCORE: f32 = 0.75;
 const KEY_SHORTFALL: f32 = 0.05;
 
 /// How alike, from -1 to 1, the picture must be where a point lost is
 /// found again far afield, so something else a little like it, such as
 /// another puppet of the same kind, is not taken for it.
-const FOUND_AGAIN_SCORE: f32 = 0.75;
+const FOUND_AGAIN_SCORE: f32 = 0.85;
 
 /// How much a place may be doubted (`track::Found::doubt`), where a point is
 /// followed from the frame before, and still be taken however unlike the
 /// picture of the frame it was placed on it is, as where the object turned
 /// away or its face was swapped since, and how alike to that picture, from
 /// -1 to 1, one more in doubt must be.
-const PLAIN_DOUBT: f32 = 0.1;
+const PLAIN_DOUBT: f32 = 0.155;
 const MIN_KEY_SCORE: f32 = 0.6;
 
 /// How far, in pixels of the frames as compared (`track::WORK_WIDTH`), the
@@ -318,17 +316,19 @@ fn step(from: &Pyramid, at: &At, key: Option<(&Pyramid, Point)>, to: &Pyramid) -
         });
     };
     let hold = |(found, turned): (track::Found, Turned)| {
-        // Where the picture of the frame the point was placed on is just
-        // around where it was followed to, that is where the point is, so
-        // nothing builds up from frame to frame.
+        // Blend in a nearby match to the original placement to take out
+        // drift without snapping to a weaker match on a changed surface.
         let held = track::hold(key, placed, to, found.point, turned);
         if let Some(held) = held
-            && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
+            && held.score >= KEY_SCORE
             && to.pixels_apart(held.point, found.point) <= MAX_DRIFT
         {
+            let amount = ((held.score - found.score + KEY_SHORTFALL) * 5.0 + 0.5).clamp(0.15, 1.0);
+            let point =
+                std::array::from_fn(|i| found.point[i] + (held.point[i] - found.point[i]) * amount);
             return Some(Seen {
-                point: held.point,
-                turned: held.turned,
+                point,
+                turned: if amount > 0.4 { held.turned } else { turned },
             });
         }
         // Followed on from a mistake, a point would never be found again.
@@ -341,11 +341,22 @@ fn step(from: &Pyramid, at: &At, key: Option<(&Pyramid, Point)>, to: &Pyramid) -
     // The object may look more as it did on the frame the point was placed
     // on than on the one it was last found on, such as one half hidden, or
     // may have been mistaken for something else there.
-    found.and_then(hold).or_else(|| {
-        (reach == Reach::Far)
-            .then(|| follow(key, placed).map(|f| (f, f.turned)))
-            .flatten()
-            .and_then(hold)
+    if let Some(seen) = found.and_then(hold) {
+        return Some(seen);
+    }
+    if reach == Reach::Near {
+        return None;
+    }
+    if let Some(seen) = follow(key, placed).and_then(|f| hold((f, f.turned))) {
+        return Some(seen);
+    }
+    // The original appearance may have changed entirely. As a last
+    // resort keep a particularly strong return near the predicted point,
+    // only after looking for the original in case the last match was wrong.
+    let (found, turned) = found?;
+    (found.doubt() < 0.075 && to.pixels_apart(near, found.point) < 24.0).then_some(Seen {
+        point: found.point,
+        turned,
     })
 }
 
@@ -1668,3 +1679,6 @@ mod tests {
         assert_eq!(live_from(&[], 0), None);
     }
 }
+
+#[cfg(test)]
+mod footage;
