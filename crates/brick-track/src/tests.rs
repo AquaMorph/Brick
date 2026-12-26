@@ -1,3 +1,4 @@
+use super::align::solve;
 use super::*;
 
 /// Follows a point expected where it was.
@@ -294,7 +295,7 @@ fn refining_holds_a_point_to_the_frame_it_was_placed_on() {
     let truth = [0.5 + 12.0 / 640.0, 0.5 + 5.0 / 360.0];
     // Followed to a little off where it is.
     let near = [truth[0] + 2.4 / 640.0, truth[1] - 1.7 / 360.0];
-    let refined = refine(&key, point, &to, near).unwrap();
+    let refined = hold(&key, point, &to, near, Turned::NOT).unwrap();
     assert!(refined.sure(), "{refined:?}");
     assert!(to.pixels_apart(refined.point, truth) < 0.15, "{refined:?}");
 }
@@ -487,4 +488,144 @@ fn spots_do_not_carry_a_point_far_from_where_it_was_expected() {
     });
     let found = follow(&from, &to, at(point), Reach::Near);
     assert!(found.is_none_or(|f| !f.sure()), "{found:?}");
+}
+
+#[test]
+fn a_point_on_an_object_that_keeps_turning_does_not_drift() {
+    // Turned by 5 degrees and grown a hair at each frame, by nearly a right
+    // angle in all, so it looks nothing like it did where it was picked
+    // unless the turn is kept count of.
+    let center = [300.0, 180.0];
+    let off = [18.0, -7.0];
+    let frame = |i: usize| object(640, center, 45.0, 5.0 * i as f32, 1.004f32.powi(i as i32));
+    let truth = |i: usize| {
+        let (sin, cos) = (5.0 * i as f32).to_radians().sin_cos();
+        let grown = 1.004f32.powi(i as i32);
+        [
+            center[0] + grown * (cos * off[0] - sin * off[1]),
+            center[1] + grown * (sin * off[0] + cos * off[1]),
+        ]
+    };
+    let key = frame(0);
+    let (mut from, mut point, mut turned) = (key.clone(), at(truth(0)), Turned::NOT);
+    for i in 1..=17 {
+        let to = frame(i);
+        let found = follow(&from, &to, point, Reach::Near).unwrap();
+        assert!(found.sure(), "{i}: {found:?}");
+        let held = hold(
+            &key,
+            at(truth(0)),
+            &to,
+            found.point,
+            turned.then(found.turned),
+        );
+        let held = held.unwrap();
+        assert!(held.score > 0.95, "{i}: {held:?}");
+        assert!(miss(held.point, truth(i)) < 0.2, "{i}: {held:?}");
+        (from, point, turned) = (to, held.point, held.turned);
+    }
+    assert!((turned.turn - 85.0).abs() < 1.0, "{turned:?}");
+    assert!(
+        (turned.growth - 1.004f32.powi(17)).abs() < 0.02,
+        "{turned:?}"
+    );
+}
+
+#[test]
+fn a_place_a_little_wrong_in_every_way_is_not_sure() {
+    let found = Found {
+        point: [0.5, 0.5],
+        turned: Turned::NOT,
+        score: 0.85,
+        round_trip: 0.0,
+        unique: true,
+        strayed: 0.0,
+        carried: false,
+    };
+    assert!(found.sure());
+    // Any one of them alone may still be the point.
+    let turned = Turned {
+        turn: 15.0,
+        growth: 1.1,
+    };
+    assert!(Found { turned, ..found }.sure());
+    let round_trip = 0.4;
+    assert!(
+        Found {
+            round_trip,
+            ..found
+        }
+        .sure()
+    );
+    let strayed = 40.0;
+    assert!(Found { strayed, ..found }.sure());
+    let all = Found {
+        turned,
+        round_trip,
+        strayed,
+        ..found
+    };
+    assert!(!all.sure(), "{}", all.doubt());
+}
+
+#[test]
+fn turns_add_up_and_undo() {
+    let turned = Turned {
+        turn: 170.0,
+        growth: 1.25,
+    };
+    let on = turned.then(Turned {
+        turn: 20.0,
+        growth: 0.8,
+    });
+    assert!((on.turn + 170.0).abs() < 0.001 && (on.growth - 1.0).abs() < 0.001);
+    let undone = turned.then(turned.back());
+    assert!(undone.turn.abs() < 0.001 && (undone.growth - 1.0).abs() < 0.001);
+}
+
+#[test]
+fn a_plain_or_nearly_plain_frame_is_quick_to_give_up_on() {
+    let textured = pyramid(640, 360, 0.0, 0.0);
+    let plain = drawn(|_, _| 200.0);
+    // A shade or so apart everywhere, as a wall is to a camera.
+    let faint = drawn(|x, y| 200.0 + 1.5 * (x * 1.9).sin() * (y * 2.3).cos());
+    let began = std::time::Instant::now();
+    for to in [&plain, &faint] {
+        let found = follow(&textured, to, [0.4, 0.5], Reach::Far);
+        assert!(!found.is_some_and(|f| f.sure()), "{found:?}");
+    }
+    // It once took longer than this for each place alike among thousands.
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+}
+
+#[test]
+fn places_not_alike_at_all_are_not_looked_at_closer() {
+    let textured = pyramid(640, 360, 0.0, 0.0);
+    let plain = drawn(|_, _| 200.0);
+    let patch = Patch::take(&textured.levels[0], 200, 180, 10).unwrap();
+    let places = peaks(&patch, [0.0, 0.0], &plain.levels[0], [0.4, 0.5], 100);
+    assert!(places.is_empty(), "{} places", places.len());
+}
+
+#[test]
+fn slivers_and_sizes_too_large_to_be_true_are_not_frames() {
+    // Made as wide as others, it would be far too tall.
+    assert!(Pyramid::from_rgba(1, 100, &[90; 400]).is_none());
+    // More pixels than can be counted.
+    assert!(Pyramid::from_rgba(u32::MAX, u32::MAX, &[90; 400]).is_none());
+    assert!(Pyramid::from_rgba(0, 10, &[]).is_none());
+    // Upright and square ones are.
+    assert!(Pyramid::from_rgba(90, 160, &[90; 90 * 160 * 4]).is_some());
+}
+
+#[test]
+fn of_two_things_alike_as_near_neither_is_taken_wherever_they_fall() {
+    // Moved by parts of a pixel, one may line up with the pixels of the
+    // small copies and the other not, which says nothing of which it is.
+    let from = twins(&[[320.0, 180.0]], 24.0);
+    for part in [0.0, 0.5, 1.0, 1.5, 2.0, 2.5] {
+        let to = twins(&[[270.0, 180.0], [370.0 + part, 180.0]], 24.0);
+        let found = follow(&from, &to, at([320.0, 180.0]), Reach::Near);
+        assert!(!found.is_some_and(|f| f.sure()), "{part}: {found:?}");
+    }
 }
