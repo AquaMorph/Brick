@@ -1,5 +1,6 @@
 //! Capturing a frame again in its place (AT47).
 
+use brick_project::holds::run_at;
 use brick_project::{Project, TakeId};
 
 use super::edit::Edit;
@@ -33,7 +34,7 @@ pub struct Replaces {
 /// How many of `frames` from `at` show the image there before `point`, when
 /// that splits a frame's holds (AT22).
 fn split_at(frames: &[u32], at: usize, point: usize) -> Option<usize> {
-    let len = super::edit::run_at(frames, at, point).end - at;
+    let len = run_at(frames, at, point).end - at;
     (at + len == point && frames.get(point) == frames.get(at)).then_some(len)
 }
 
@@ -55,7 +56,7 @@ impl AnimationTab {
             return;
         };
         let point = self.capture_point(frames.len());
-        let run = super::edit::run_at(&frames, index, point);
+        let run = run_at(&frames, index, point);
         let Some(&number) = frames.get(run.start) else {
             return;
         };
@@ -111,7 +112,7 @@ impl AnimationTab {
         let point = self.capture_point(frames.len());
         let there = frames.get(replace.at) == Some(&replace.replaces.number);
         // Its holds may have moved into its place.
-        let in_place = there && super::edit::run_at(frames, replace.at, point).start == replace.at;
+        let in_place = there && run_at(frames, replace.at, point).start == replace.at;
         // One being captured is put in its place, if it has one, once saved.
         if !in_place && !replace.taken {
             return;
