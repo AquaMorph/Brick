@@ -8,6 +8,7 @@
 extern crate brick_i18n;
 
 pub mod develop;
+pub mod estimate;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};

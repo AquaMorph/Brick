@@ -622,6 +622,7 @@ dependencies = [
  "brick-edsdk",
  "brick-i18n",
  "brick-project",
+ "fs4",
  "image",
  "serde",
  "toml",

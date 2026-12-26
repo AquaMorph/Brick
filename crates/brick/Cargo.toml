@@ -51,7 +51,7 @@ eframe = { version = "0.38", default-features = false, features = [
     "x11",
 ] }
 egui_extras = { version = "0.38", default-features = false, features = ["image", "file"] }
-# The free space where an export is written (EX13).
+# The free space the open project has left.
 fs4 = { version = "1.1.1", default-features = false }
 # Waits for a file or folder dialog away from the window on every platform.
 futures-executor = "0.3.31"
