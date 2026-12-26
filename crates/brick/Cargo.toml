@@ -91,6 +91,7 @@ brick-icon = { path = "../brick-icon" }
 brick-log = { path = "../brick-log" }
 
 [dev-dependencies]
+brick-camera = { path = "../brick-camera", features = ["test-support"] }
 brick-export = { path = "../brick-export", features = ["test-support"] }
 brick-moco = { path = "../brick-moco", features = ["simulator"] }
 brick-project = { path = "../brick-project", features = ["test-support"] }

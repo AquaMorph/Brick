@@ -3,17 +3,20 @@
 //! A [`Backend`] finds cameras of one kind and opens them. An opened
 //! [`Camera`] gives live view frames, captures images, and reads and writes
 //! settings. Cameras are only ever driven from their own worker thread
-//! ([`worker`]), so a slow camera never blocks the UI (AT12).
+//! ([`worker`]), so a slow camera never blocks the UI (AT12). [`Cameras`]
+//! finds the ones connected and keeps one of them open (C5, C6).
 
 #[macro_use]
 extern crate brick_i18n;
 
 pub mod exposure;
+mod manager;
 pub mod raw;
 pub mod worker;
 
 use std::fmt;
 
+pub use manager::{CameraEvent, Cameras, Connection};
 use serde::{Deserialize, Serialize};
 
 /// How a webcam's power-line filter is set, a preference of the program
