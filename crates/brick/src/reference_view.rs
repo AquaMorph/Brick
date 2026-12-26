@@ -64,6 +64,23 @@ fn decode(jpeg: &[u8]) -> Option<egui::ColorImage> {
 }
 
 impl ReferenceView {
+    /// Forgets the pictures of the video shown before once `video` is
+    /// another, or none.
+    pub fn follow(&mut self, video: Option<&Arc<Video>>) {
+        let same = match (&self.video, video) {
+            (Some(shown), Some(video)) => Arc::ptr_eq(shown, video),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.video = video.cloned();
+            self.generation += 1;
+            self.textures.clear();
+            self.asked.clear();
+            self.shown = None;
+        }
+    }
+
     /// The picture shown `index` frames after `video` starts, or `None`
     /// when the video does not run over that frame. Until it is decoded the
     /// picture shown before stays.
@@ -73,13 +90,7 @@ impl ReferenceView {
         video: &Arc<Video>,
         index: Option<usize>,
     ) -> Option<egui::TextureHandle> {
-        if !self.video.as_ref().is_some_and(|v| Arc::ptr_eq(v, video)) {
-            self.video = Some(video.clone());
-            self.generation += 1;
-            self.textures.clear();
-            self.asked.clear();
-            self.shown = None;
-        }
+        self.follow(Some(video));
         self.receive(ctx);
         let index = index.filter(|&i| i < video.len())?;
         self.clock += 1;
@@ -179,5 +190,18 @@ mod tests {
         assert!(view.asked.contains(&0));
         let again = view.done.recv_timeout(Duration::from_millis(200));
         assert!(again.is_err(), "decoded again");
+    }
+
+    #[test]
+    fn pictures_are_let_go_with_their_video() {
+        let ctx = egui::Context::default();
+        let mut view = ReferenceView::default();
+        let video = Arc::new(Video::new(vec![Arc::from(&b"not a jpeg"[..])]));
+        view.picture(&ctx, &video, Some(0));
+        view.follow(Some(&video));
+        assert!(view.asked.contains(&0), "the same video keeps them");
+        view.follow(None);
+        assert!(view.asked.is_empty());
+        assert!(view.video.is_none());
     }
 }

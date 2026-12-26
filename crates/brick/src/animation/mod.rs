@@ -13,8 +13,9 @@ use crate::difference::Difference;
 use crate::direct::no_take;
 use crate::guides::GuidesControl;
 use crate::keymap::{self, Clip, Command, Group, take_clips};
-use crate::media::{Cue, ShotMedia};
+use crate::media::Media;
 use crate::notes_panel::NotesPanel;
+use brick_media::Cue;
 use brick_project::{Block, Preview, Project, ShotKey, TakeId, Titles, XSheet};
 
 mod beside;
@@ -539,7 +540,7 @@ impl AnimationTab {
         ui: &mut egui::Ui,
         project: &mut Project,
         cameras: &mut Cameras,
-        media: &mut ShotMedia,
+        media: &mut Media,
         notes: &mut NotesPanel,
         errors: &mut Vec<String>,
         actions: &mut Vec<Action>,

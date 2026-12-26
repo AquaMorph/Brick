@@ -20,9 +20,10 @@ use crate::lane_timeline::{
     self, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
     lane_height_of, transport_buttons,
 };
-use crate::media::{Cue, ShotMedia, Slot, SoundKey};
+use crate::media::Media;
 use crate::theme;
 use brick_audio::{self as audio, Peaks};
+use brick_media::{Cue, Slot, SoundKey};
 use brick_project::{
     Clip, DEFAULT_VOLUME, MAX_VOLUME, Project, Reference, ShotAudio, ShotId, ShotKey, TrashedAudio,
 };
@@ -382,7 +383,7 @@ impl AudioTab {
         &mut self,
         ui: &mut egui::Ui,
         project: &mut Project,
-        media: &mut ShotMedia,
+        media: &mut Media,
         xsheet: &mut Beside<'_>,
         errors: &mut Vec<String>,
         remembered: &mut Remembered,
@@ -874,7 +875,7 @@ impl AudioTab {
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
-        media: &ShotMedia,
+        media: &Media,
         key: ShotKey,
         audio: &ShotAudio,
         span: Span,
@@ -1070,7 +1071,7 @@ fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
 
 /// The lanes of the shot's sounds: the reference video, then each audio
 /// file.
-fn lanes_of(audio: &ShotAudio, media: &ShotMedia, fps: u32) -> Vec<Lane> {
+fn lanes_of(audio: &ShotAudio, media: &Media, fps: u32) -> Vec<Lane> {
     let mut lanes = Vec::new();
     if let Some(reference) = &audio.reference {
         let len = match media.video() {

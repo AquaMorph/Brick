@@ -1,0 +1,22 @@
+[package]
+name = "brick-media"
+description = "The sounds and reference video of the shot open in Brick"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brick-audio = { path = "../brick-audio" }
+brick-background = { path = "../brick-background" }
+brick-i18n = { path = "../brick-i18n" }
+brick-project = { path = "../brick-project" }
+brick-reference = { path = "../brick-reference" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

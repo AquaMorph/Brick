@@ -26,12 +26,7 @@ pub(super) enum Picking {
 impl AudioTab {
     /// Adds what was chosen in the system's dialog once it is closed, to the
     /// shot it was opened for.
-    pub(super) fn poll_picking(
-        &mut self,
-        project: &Project,
-        media: &mut ShotMedia,
-        current: ShotKey,
-    ) {
+    pub(super) fn poll_picking(&mut self, project: &Project, media: &mut Media, current: ShotKey) {
         match &mut self.picking {
             None => {}
             Some(Picking::Sounds {
@@ -69,7 +64,7 @@ impl AudioTab {
         &mut self,
         dropped: Vec<PathBuf>,
         project: &Project,
-        media: &mut ShotMedia,
+        media: &mut Media,
         key: ShotKey,
         errors: &mut Vec<String>,
     ) {

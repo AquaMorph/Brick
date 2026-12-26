@@ -306,7 +306,7 @@ fn a_removed_sound_comes_back_on_undo_and_goes_again_on_redo() {
     assert!(file.exists());
 
     let ctx = egui::Context::default();
-    let mut media = ShotMedia::default();
+    let mut media = Media::new(&ctx);
     let mut tab = AudioTab::default();
     // Draws the tab once with `commands` given, as the shortcuts and the
     // transport bar's buttons give them.
@@ -411,10 +411,10 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
         project.add_audio_clip(shot, &staged, name, frame).unwrap();
     }
     let ctx = egui::Context::default();
-    let mut media = ShotMedia::default();
+    let mut media = Media::new(&ctx);
     let mut tab = AudioTab::default();
     let mut errors = Vec::new();
-    let mut frame = |tab: &mut AudioTab, media: &mut ShotMedia, project: &mut Project| {
+    let mut frame = |tab: &mut AudioTab, media: &mut Media, project: &mut Project| {
         for _ in 0..3 {
             media.update(&ctx, project, &mut errors);
             crate::ui_test::run(&ctx, egui::RawInput::default(), |ui| {
@@ -577,11 +577,12 @@ fn dropped_files_are_added_or_said_not_to_be() {
         std::fs::write(&path, brick_audio::wav(48_000, 1, &[9_000; 4_800])).unwrap();
         path
     };
+    let ctx = egui::Context::default();
     let mut tab = AudioTab {
         timeline: at(11),
         ..AudioTab::default()
     };
-    let mut media = ShotMedia::default();
+    let mut media = Media::new(&ctx);
     let mut errors = Vec::new();
     let dropped = vec![
         file("one.wav"),
@@ -600,7 +601,6 @@ fn dropped_files_are_added_or_said_not_to_be() {
     );
     assert_eq!(tab.selected, None);
     assert_eq!(media.importing(key), 2);
-    let ctx = egui::Context::default();
     let started = Instant::now();
     while media.importing(key) > 0 {
         assert!(started.elapsed().as_secs() < 10, "{errors:?}");

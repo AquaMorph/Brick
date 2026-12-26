@@ -520,6 +520,7 @@ dependencies = [
  "brick-icon",
  "brick-image",
  "brick-lighting",
+ "brick-media",
  "brick-moco",
  "brick-project",
  "brick-reference",
@@ -678,6 +679,17 @@ dependencies = [
  "serde_json",
  "serialport",
  "ureq",
+]
+
+[[package]]
+name = "brick-media"
+version = "2026.11.0"
+dependencies = [
+ "brick-audio",
+ "brick-background",
+ "brick-i18n",
+ "brick-project",
+ "brick-reference",
 ]
 
 [[package]]

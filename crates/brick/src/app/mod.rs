@@ -26,7 +26,7 @@ use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
 use crate::logging;
-use crate::media::ShotMedia;
+use crate::media::Media;
 use crate::moco::{self, MocoTab, Rig};
 use crate::notes_panel::NotesPanel;
 use crate::picker;
@@ -169,7 +169,7 @@ pub struct BrickApp {
     held_capture: Option<HeldCapture>,
     /// The active shot's audio and reference video, shared by the Audio
     /// and Animation tabs (AU1-AU12).
-    media: ShotMedia,
+    media: Media,
     cameras: Cameras,
     /// What the camera was asked for and has not answered yet.
     pending: Pending,
@@ -280,7 +280,7 @@ impl BrickApp {
             rig: Rig::default(),
             frame_replaces: Default::default(),
             held_capture: None,
-            media: ShotMedia::default(),
+            media: Media::new(ctx),
             cameras,
             pending: Pending::default(),
             applied_shot: None,
