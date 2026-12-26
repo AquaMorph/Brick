@@ -745,9 +745,12 @@ dependencies = [
 name = "brick-script"
 version = "2026.11.0"
 dependencies = [
+ "brick-i18n",
+ "brick-project",
  "hayro-interpret",
  "quick-xml 0.42.0",
  "serde",
+ "tempfile",
  "zip",
 ]
 

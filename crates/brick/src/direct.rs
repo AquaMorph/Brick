@@ -16,11 +16,11 @@ use eframe::egui::{self, Align, Layout, RichText, Sense, Stroke, Vec2};
 use crate::empty;
 use crate::file_dialog;
 use crate::project_settings::{primary, secondary};
-use crate::script::{self, Estimate};
 use crate::script_view::{self, FilmLength, Lookup, ScriptCopy};
 use crate::take_preview::TakePreview;
 use crate::theme;
 use brick_project::{self as project, Project, ShotId, TakeId};
+use brick_script::{self as script, Estimate};
 
 /// What the details panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

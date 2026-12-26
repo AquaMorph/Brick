@@ -539,10 +539,10 @@ fn stage(session: &mut Session, work: &Path) -> Result<Film, String> {
     let rate = FrameRate::try_from(12)?;
     let mut project = Project::create(&root, "The Clockwork Moon", rate).map_err(e)?;
     let script =
-        crate::script::read_bytes(Path::new("The Clockwork Moon.fountain"), SCRIPT.as_bytes())
+        brick_script::read_bytes(Path::new("The Clockwork Moon.fountain"), SCRIPT.as_bytes())
             .map_err(|e| e.to_string())?;
-    let plan = crate::script::plan(&project, &script);
-    crate::script::apply(&mut project, &plan).map_err(e)?;
+    let plan = brick_script::plan(&project, &script);
+    brick_script::apply(&mut project, &plan).map_err(e)?;
     project
         .set_script("The Clockwork Moon.fountain", SCRIPT.as_bytes())
         .map_err(e)?;

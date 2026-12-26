@@ -9,9 +9,9 @@ use std::time::Duration;
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Stroke, UiBuilder, Vec2};
 
 use crate::direct::{dim, section_title};
-use crate::script::{self, ElementKind, Estimate, ScriptScene, estimate};
 use crate::theme;
 use brick_project::{Project, ScriptLink};
+use brick_script::{self as script, ElementKind, Estimate, ScriptScene, estimate};
 
 /// Characters on a line of a screenplay page. Indents are measured in them.
 const PAGE_COLUMNS: f32 = 60.0;
