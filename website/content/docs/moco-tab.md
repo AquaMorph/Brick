@@ -21,9 +21,20 @@ For a focus pull, set one key with the foreground sharp and a second with the ba
 
 Choose **Add Axis → Focus** to create a timeline lane for the lens. Focus positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
 
-For a motor, choose **Add Axis → Motor → Open Controllers** to find and name a controller. If only one named controller is connected, its motors appear directly in the menu. With several controllers, choose the controller first. After jogging a motor, **Key Motor Position** saves its physical position at the playhead.
+For a motor, choose **Add Axis → Motor → Open Controllers** to find and name a controller. If only one named controller is connected, its motors appear directly in the menu. With several controllers, choose the controller first. Then [pose the rig](#posing-the-rig) to set its keys.
 
 Select the axis and click the pencil to rename it or change **settle time**. Allow enough time for the lens to reach each position. **Remove Axis** deletes the axis and its keys across every shot.
+
+## Posing the rig
+
+Set up a move by eye: move the motors while watching live view, then key where they are.
+
+1. Select a motor and pick a distance under its current position. Click **−** or **+** beside it to move that far, or hold the button to keep the motor moving until you let go. Longer distances run faster.
+2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels.
+3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click **Key All Motors** to set a key for every motor at the playhead. **Key Motor** keys just the selected motor.
+4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Move** shows you the result.
+
+Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters or degrees.
 
 ## Keys
 
