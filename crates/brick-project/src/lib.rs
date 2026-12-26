@@ -19,6 +19,7 @@ pub mod folder_icon;
 #[cfg(feature = "fuzzing")]
 mod fuzz;
 pub mod guides;
+pub mod holds;
 mod lighting;
 mod moco;
 mod mouths;

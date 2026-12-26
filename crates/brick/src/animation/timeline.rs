@@ -1344,7 +1344,7 @@ mod tests {
             for i in 0..=frames.len() {
                 assert_eq!(
                     runs.at(i, point),
-                    super::super::edit::run_at(&frames, i, point)
+                    brick_project::holds::run_at(&frames, i, point)
                 );
             }
         }
