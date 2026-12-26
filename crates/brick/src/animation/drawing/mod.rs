@@ -532,6 +532,66 @@ impl AnimationTab {
         (offset, followed)
     }
 
+    /// Paints the shot's drawings over the picture just drawn, without what
+    /// changes them, leaving a change under way in the viewer as it is
+    /// (AT29, U15).
+    pub(super) fn paint_drawings(
+        &mut self,
+        ui: &egui::Ui,
+        project: &Project,
+        take: TakeId,
+        shown: Shown,
+    ) {
+        let Some((placement, slot)) = self.drawing.placed.take() else {
+            return;
+        };
+        let frames = super::frames_of(project, take);
+        let showing = self.showing(project, take, shown);
+        let Some(drawings) = self.drawings(project, take).cloned() else {
+            return;
+        };
+        let painter = ui.painter().with_clip_rect(placement.frame);
+        let shapes = self.drawing_shapes(
+            &painter, &drawings, take, &frames, placement, shown, showing,
+        );
+        painter.set(slot, Shape::Vec(shapes));
+    }
+
+    /// The shot's drawings that are not hidden, placed over the picture.
+    #[allow(clippy::too_many_arguments)]
+    fn drawing_shapes(
+        &mut self,
+        painter: &egui::Painter,
+        drawings: &Drawings,
+        take: TakeId,
+        frames: &[u32],
+        placement: Placement,
+        shown: Shown,
+        showing: Showing,
+    ) -> Vec<Shape> {
+        let mut shapes = Vec::new();
+        if drawings.hidden {
+            return shapes;
+        }
+        // The frame, counted from 1, whose tick is marked (AT34).
+        let frame_number = match shown {
+            Shown::Frame(i) | Shown::Live(i) => Some(i as u32 + 1),
+            Shown::Black(_) => None,
+        };
+        for drawing in drawings.items.iter().filter(|d| !d.hidden) {
+            let (offset, _) = self.offset(drawing, take, frames, showing);
+            paint_drawing(
+                painter,
+                &mut shapes,
+                placement,
+                drawing,
+                offset,
+                frame_number,
+            );
+        }
+        shapes
+    }
+
     /// Draws the shot's drawings over the picture in the viewer, and, while
     /// `editing`, draws and changes them with the pointer (AT29-AT35,
     /// AT38).
@@ -561,26 +621,10 @@ impl AnimationTab {
         let Some(drawings) = self.drawings(project, take).cloned() else {
             return;
         };
-        // The frame, counted from 1, whose tick is marked (AT34).
-        let frame_number = match shown {
-            Shown::Frame(i) | Shown::Live(i) => Some(i as u32 + 1),
-            Shown::Black(_) => None,
-        };
         let painter = ui.painter().with_clip_rect(placement.frame);
-        let mut shapes = Vec::new();
-        if !drawings.hidden {
-            for drawing in drawings.items.iter().filter(|d| !d.hidden) {
-                let (offset, _) = self.offset(drawing, take, &frames, showing);
-                paint_drawing(
-                    &painter,
-                    &mut shapes,
-                    placement,
-                    drawing,
-                    offset,
-                    frame_number,
-                );
-            }
-        }
+        let mut shapes = self.drawing_shapes(
+            &painter, &drawings, take, &frames, placement, shown, showing,
+        );
         // The selected drawing's handles, and the point it follows with the
         // path it takes.
         if editing

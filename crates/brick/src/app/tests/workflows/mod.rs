@@ -341,3 +341,41 @@ fn a_new_project_does_not_inherit_undo_history() {
     t.ok();
     assert_eq!(t.project().take(take).unwrap().frames(), [1]);
 }
+
+/// U15: the viewer fills the monitor picked on every tab, with live view
+/// running on those that show none themselves, until it is turned off.
+#[test]
+fn the_viewer_fills_a_monitor_on_every_tab() {
+    let mut t = TestApp::new();
+    let title = t!("viewer-window-title");
+    t.capture();
+    t.app.full_screen_viewer = FullScreenViewer::with_monitors(&["Desk", "Set"]);
+    t.step(vec![]);
+    assert!(!t.visible(&title));
+
+    t.file(FileAction::FullScreenViewer(Some("Set".into())));
+    for tab in Tab::ALL {
+        t.tab(tab);
+        assert!(t.visible(&title), "{tab:?}");
+        assert!(t.app.cameras.live_frame().is_some(), "{tab:?}");
+    }
+    // It stays through playback and a captured frame on the Animation tab.
+    t.tab(Tab::Animation);
+    t.press(Key::Space);
+    t.until("playback", |a| a.animation.cue().is_some());
+    assert!(t.visible(&title));
+    t.press(Key::Space);
+    t.press(Key::ArrowLeft);
+    assert!(t.visible(&title));
+    // A monitor that is unplugged closes it, and turning it off does too.
+    t.file(FileAction::FullScreenViewer(Some("Gone".into())));
+    t.step(vec![]);
+    assert!(!t.visible(&title));
+    t.file(FileAction::FullScreenViewer(Some("Set".into())));
+    t.step(vec![]);
+    assert!(t.visible(&title));
+    t.file(FileAction::FullScreenViewer(None));
+    t.step(vec![]);
+    assert!(!t.visible(&title));
+    t.ok();
+}

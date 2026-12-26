@@ -120,6 +120,7 @@ impl AnimationTab {
 
     /// Live view with the earlier frames onion skinned over it (AT8), or
     /// the difference from the frame before the capture point (AT18).
+    /// Returns whether there is live view rather than a message.
     pub(super) fn live(
         &mut self,
         ui: &mut egui::Ui,
@@ -128,7 +129,7 @@ impl AnimationTab {
         take: TakeId,
         frames: &[u32],
         cameras: &mut Cameras,
-    ) {
+    ) -> bool {
         let ctx = ui.ctx().clone();
         let Some(texture) = cameras.live_texture(&ctx) else {
             match cameras.connection() {
@@ -146,7 +147,7 @@ impl AnimationTab {
                     &t!("anim-no-live-view-detail"),
                 ),
             }
-            return;
+            return false;
         };
         let texture = texture.clone();
         // The difference and onion skins are live view sized, so they are
@@ -236,6 +237,7 @@ impl AnimationTab {
         if !parts.is_empty() {
             tag(painter, area, &parts.join("  ·  "), theme::brick());
         }
+        true
     }
 }
 

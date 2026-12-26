@@ -21,6 +21,7 @@ use crate::export::{self, ExportTab};
 use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
 use crate::folder_icon;
+use crate::full_screen_viewer::{self, FullScreenViewer};
 use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
 use crate::keymap::{self, Command, Shortcut};
 use crate::lighting::{self, LightingTab, Lights};
@@ -155,6 +156,8 @@ pub struct BrickApp {
     moco: MocoTab,
     animation: AnimationTab,
     export: ExportTab,
+    /// The viewer filling a monitor of its own (U15).
+    full_screen_viewer: FullScreenViewer,
     /// The notes of the active take's scene, shot, and take, beside the
     /// tabs that show them (DT16).
     notes: NotesPanel,
@@ -276,6 +279,7 @@ impl BrickApp {
             moco: MocoTab::default(),
             animation: AnimationTab::default(),
             export: ExportTab::default(),
+            full_screen_viewer: FullScreenViewer::default(),
             lights: Lights::default(),
             rig: Rig::default(),
             frame_replaces: Default::default(),
@@ -391,7 +395,7 @@ impl LaunchProject {
 }
 
 impl eframe::App for BrickApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.theme());
         self.update_min_window_size(&ctx);
@@ -408,6 +412,9 @@ impl eframe::App for BrickApp {
             }
         }
         self.update_title(&ctx);
+        if let Some(window) = frame.winit_window() {
+            self.full_screen_viewer.look(window);
+        }
         self.export.poll(&ctx, &mut self.errors);
         // Nothing may change the open project while it is being copied or
         // exported, so a project chosen meanwhile waits for that to end.
@@ -432,8 +439,13 @@ impl eframe::App for BrickApp {
             self.tab,
             Tab::Lighting | Tab::Cinematography | Tab::Moco | Tab::Animation
         );
+        // The viewer on a monitor of its own shows live view on every tab
+        // (U15).
+        let full_screen = self
+            .full_screen_viewer
+            .is_shown(self.settings.viewer_monitor());
         self.cameras
-            .set_live_view(self.project.is_some() && live_tab);
+            .set_live_view(self.project.is_some() && (live_tab || full_screen));
         self.cameras.set_anti_flicker(self.settings.anti_flicker());
         self.cameras.set_activity_led(self.settings.activity_led());
         self.cameras
@@ -561,6 +573,8 @@ impl eframe::App for BrickApp {
                 self.tab,
                 (!recording).then_some(&*keymap),
             );
+            let monitor = self.settings.viewer_monitor();
+            menu.update_viewer(self.full_screen_viewer.choices(monitor));
             actions.extend(menu.poll());
         }
         // Tabs can be switched during an export (F19), so the shortcuts are
@@ -582,6 +596,7 @@ impl eframe::App for BrickApp {
                 .frame(menu_bar_frame())
                 .show(ui, |ui| {
                     let has_project = self.project.is_some();
+                    let monitor = self.settings.viewer_monitor();
                     actions.extend(file_menu::menu_bar(
                         ui,
                         has_project,
@@ -589,6 +604,7 @@ impl eframe::App for BrickApp {
                         self.settings.theme(),
                         self.settings.ui_scale(),
                         self.tab,
+                        &self.full_screen_viewer.choices(monitor),
                     ));
                 });
         }
@@ -641,6 +657,7 @@ impl eframe::App for BrickApp {
                 actions.extend(picker::ui(ui, self.settings.recent(), &mut self.covers));
             }
         });
+        self.show_full_screen_viewer(&ctx);
         // The shot's audio plays with the animation, unless muted, and on
         // the Audio tab (AU8, AU12, AU13).
         let cue = match self.tab {
@@ -714,6 +731,12 @@ impl eframe::App for BrickApp {
         );
     }
 
+    /// Keys pressed while the viewer's own monitor has the keyboard are the
+    /// main window's (U15).
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        input.events.extend(self.full_screen_viewer.take_keys());
+    }
+
     /// Only the window's place and size are saved by eframe (U11). The
     /// rest is in the application settings (P11).
     fn persist_egui_memory(&self) -> bool {
@@ -757,6 +780,26 @@ impl BrickApp {
         if self.min_window_size != Some(size) {
             ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(size));
             self.min_window_size = Some(size);
+        }
+    }
+
+    /// Shows the viewer on the monitor picked from View > Full Screen
+    /// Viewer while a project is open (U15).
+    fn show_full_screen_viewer(&mut self, ctx: &egui::Context) {
+        let Some(project) = &self.project else {
+            self.full_screen_viewer.close();
+            return;
+        };
+        // The Animation tab is not drawn during a copy.
+        let mut animation =
+            (self.tab == Tab::Animation && self.copy.is_none()).then_some(&mut self.animation);
+        let cameras = &mut self.cameras;
+        let picked = self.settings.viewer_monitor();
+        let open = self.full_screen_viewer.show(ctx, picked, |ui| {
+            full_screen_viewer::contents(ui, project, animation.as_deref_mut(), cameras);
+        });
+        if !open {
+            self.file_action(ctx, FileAction::FullScreenViewer(None));
         }
     }
 
