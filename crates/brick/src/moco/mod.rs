@@ -28,6 +28,7 @@ mod jog;
 mod lane;
 mod movement;
 mod preview;
+mod zero;
 
 pub use brick_moco::{Rig, RigStatus};
 
@@ -35,6 +36,7 @@ use controller::add_motor_menu;
 use jog::Jog;
 use lane::Drag;
 use preview::Preview;
+use zero::Zeros;
 
 /// The widths the details at the right can take (MC3).
 pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
@@ -231,6 +233,8 @@ pub struct MocoTab {
     commands: Vec<Command>,
     /// Moving motors by hand (MC10).
     jog: Jog,
+    /// The zeros set, which can be undone (MC15).
+    zeros: Zeros,
     history: History,
     /// The shot's keys as the tab last left them, to notice a change made
     /// without it, such as an axis removed with its keys (MC7).
@@ -268,6 +272,7 @@ impl Default for MocoTab {
             stepping: false,
             commands: Vec::new(),
             jog: Jog::default(),
+            zeros: Zeros::default(),
             history: History::default(),
             known: None,
             known_axes: Vec::new(),
@@ -387,6 +392,7 @@ impl MocoTab {
                 axis: self.axis,
                 setup: self.setup,
                 jog: self.jog.fresh(),
+                zeros: std::mem::take(&mut self.zeros),
                 ..Self::default()
             };
         }
@@ -534,6 +540,7 @@ impl MocoTab {
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
         self.jog.follow(self.axis);
+        self.zeros.follow(ui.ctx(), rig);
         let width = &mut remembered.details_width;
         details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
             self.details(ui, &axes, &moco, cameras, rig, &mut changes);
@@ -599,6 +606,7 @@ impl MocoTab {
                 Some(controller::DialogAction::Close) => self.controllers = None,
                 // The project's motors stay on the controller renamed.
                 Some(controller::DialogAction::Renamed { from, to }) => {
+                    self.zeros.rename(&from, &to);
                     if let Err(e) = project.rename_controller(&from, &to) {
                         errors.push(t!("error-save-axis", error = e.to_string()));
                     }
