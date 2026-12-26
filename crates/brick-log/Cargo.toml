@@ -1,0 +1,19 @@
+[package]
+name = "brick-log"
+description = "The log and crash reports of Brick"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The standard folders settings and logs go in (P11, B4).
+dirs = "7.0.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

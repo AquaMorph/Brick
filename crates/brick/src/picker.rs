@@ -17,7 +17,8 @@ use crate::images::{Image, Images};
 use crate::keymap::{self, Command};
 use crate::script_view::format_length;
 use crate::settings::{ProjectSummary, RecentProject};
-use crate::{theme, title_card, utc};
+use crate::{theme, title_card};
+use brick_log::utc;
 
 /// Least width of the card, as wide as About Brick, whose title card it
 /// shares.

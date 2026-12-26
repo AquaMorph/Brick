@@ -91,6 +91,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-background`: worker pools, and captures having the cores first (R15).
 - `brick-awake`: keeping the computer awake while a project is open, on each platform.
 - `brick-folder-icon`: the icon of project folders, drawn on the system's own folder art and set in its file manager (P17).
+- `brick-log`: the log, crash reports, and Brick's own folders for them and its settings.
 - `brick-i18n`: the text shown to the user, and the `t!` macro that looks it up.
 - `brick-image`: capture pictures, made fast enough to be ready in time (R15), what the scopes and the flicker test measure of a picture, and the difference between two.
 - `brick-script` and `brick-simulated`: reading film scripts and building the scene list from them, and the simulated camera's pictures.

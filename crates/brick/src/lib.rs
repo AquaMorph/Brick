@@ -23,7 +23,6 @@ mod export;
 mod file_dialog;
 mod file_menu;
 mod folder_icon;
-mod folders;
 mod frame_cache;
 mod guides;
 mod help;
@@ -33,7 +32,6 @@ mod landing;
 mod lane_timeline;
 mod lighting;
 mod lockup;
-mod logging;
 mod markdown;
 mod media;
 mod moco;
@@ -57,7 +55,6 @@ mod ui_scale;
 // The screenshots (B22) click only by name.
 #[cfg_attr(not(test), allow(dead_code))]
 mod ui_test;
-mod utc;
 mod window;
 
 #[cfg(feature = "fuzzing")]
@@ -93,7 +90,7 @@ pub fn main() -> eframe::Result {
     brick_export::develop::run_if_asked();
     // Or only to check an installed copy can start (B30).
     self_test::run_if_asked();
-    logging::start();
+    brick_log::start(help::full_version(), help::os_description);
     // Only the quickest graphics API to start is tried, and the others only
     // if it cannot draw the window (R14), unless `WGPU_BACKEND` names some.
     if let Some(asked) = wgpu::Backends::from_env() {
@@ -101,7 +98,7 @@ pub fn main() -> eframe::Result {
     }
     match run(QUICKEST) {
         Err(eframe::Error::Wgpu(e)) => {
-            logging::info(&format!("Falling back from {QUICKEST:?}: {e}"));
+            brick_log::info(&format!("Falling back from {QUICKEST:?}: {e}"));
             run((wgpu::Backends::PRIMARY | wgpu::Backends::GL).difference(QUICKEST))
         }
         result => result,

@@ -6,6 +6,11 @@
 //! it kept as `brick.1.log` to `brick.4.log`. A panic, on any thread, writes
 //! a crash report beside them. When the program closes on a panic, the next
 //! run says so and names the report.
+//!
+//! Also Brick's own folders for its settings and logs, and dates in UTC.
+
+pub mod folders;
+pub mod utc;
 
 use std::cell::Cell;
 use std::fmt::Write as _;
@@ -16,8 +21,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-use crate::{folders, help, utc};
 
 const LOG: &str = "brick.log";
 /// How many runs' logs are kept, this one's among them.
@@ -34,6 +37,8 @@ const CRASH_SUFFIX: &str = ".txt";
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 /// This run's log file.
 static FILE: Mutex<Option<File>> = Mutex::new(None);
+/// The program's version, as crash reports give it.
+static VERSION: OnceLock<String> = OnceLock::new();
 /// The operating system, found in the background as the program starts.
 static SYSTEM: OnceLock<String> = OnceLock::new();
 /// The crash report of the run before, when it closed on a panic.
@@ -42,7 +47,10 @@ static LAST_CRASH: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// Starts this run's log and has panics write crash reports. The log
 /// directory is not shown to the user until it has something in it, so a
 /// log that cannot be written goes unmentioned.
-pub fn start() {
+///
+/// `version` is the program's, and `system` finds the operating system's name
+/// and version, on a thread of its own.
+pub fn start(version: String, system: impl FnOnce() -> String + Send + 'static) {
     install_panic_hook();
     let Some(dir) = folders::log_dir() else {
         return;
@@ -59,11 +67,12 @@ pub fn start() {
         .append(true)
         .open(dir.join(LOG))
         .ok();
+    info(&format!("Brick {version} started"));
+    let _ = VERSION.set(version);
     let _ = DIR.set(dir);
-    info(&format!("Brick {} started", help::full_version()));
     // Asking the system for its version takes too long to wait for (R14).
-    thread::spawn(|| {
-        let system = format!("{} ({})", help::os_description(), std::env::consts::ARCH);
+    thread::spawn(move || {
+        let system = format!("{} ({})", system(), std::env::consts::ARCH);
         info(&format!("Running on {system}"));
         let _ = SYSTEM.set(system);
     });
@@ -103,7 +112,7 @@ fn write_to(file: &mut Option<File>, level: &str, message: &str) {
 }
 
 /// Locks `mutex`, also one a thread panicked while it held.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -174,12 +183,12 @@ fn install_panic_hook() {
 
 /// Writes a crash report for a panic and notes it in the log.
 fn report_panic(info: &PanicHookInfo<'_>) {
-    if let Some(dir) = DIR.get() {
-        report_panic_to(dir, &FILE, info);
+    if let (Some(dir), Some(version)) = (DIR.get(), VERSION.get()) {
+        report_panic_to(dir, version, &FILE, info);
     }
 }
 
-fn report_panic_to(dir: &Path, log: &Mutex<Option<File>>, info: &PanicHookInfo<'_>) {
+fn report_panic_to(dir: &Path, version: &str, log: &Mutex<Option<File>>, info: &PanicHookInfo<'_>) {
     let thread = thread::current();
     let thread = thread.name().unwrap_or("unnamed");
     let message = info.payload_as_str().unwrap_or("(no message)");
@@ -200,6 +209,7 @@ fn report_panic_to(dir: &Path, log: &Mutex<Option<File>>, info: &PanicHookInfo<'
     } else {
         let seconds = now();
         let report = crash_report(
+            version,
             seconds,
             thread,
             message,
@@ -224,6 +234,7 @@ fn report_panic_to(dir: &Path, log: &Mutex<Option<File>>, info: &PanicHookInfo<'
 }
 
 fn crash_report(
+    version: &str,
     seconds: u64,
     thread: &str,
     message: &str,
@@ -231,7 +242,7 @@ fn crash_report(
     backtrace: &str,
 ) -> String {
     let mut report = String::new();
-    let _ = writeln!(report, "Brick {}", help::full_version());
+    let _ = writeln!(report, "Brick {version}");
     let _ = writeln!(report, "Time: {}", utc::utc(seconds));
     let system = SYSTEM.get().map_or_else(
         || format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
@@ -304,7 +315,7 @@ mod tests {
         let others = Arc::clone(&before);
         panic::set_hook(Box::new(move |info| {
             if thread::current().name() == Some("camera") {
-                report_panic_to(&to, &file, info);
+                report_panic_to(&to, "1.2.3", &file, info);
             } else {
                 others(info);
             }
@@ -325,7 +336,7 @@ mod tests {
         for part in [
             "Thread: camera",
             "Message: the lens fell off (0)",
-            "logging.rs",
+            "lib.rs",
             "Backtrace:",
         ] {
             assert!(report.contains(part), "no {part:?} in {report}");
@@ -381,8 +392,15 @@ mod tests {
 
     #[test]
     fn crash_report_names_where_and_why() {
-        let report = crash_report(0, "main", "index out of bounds", "src/x.rs:1:2", "0: main");
-        assert!(report.starts_with(&format!("Brick {}\n", help::full_version())));
+        let report = crash_report(
+            "1.2.3",
+            0,
+            "main",
+            "index out of bounds",
+            "src/x.rs:1:2",
+            "0: main",
+        );
+        assert!(report.starts_with("Brick 1.2.3\n"));
         assert!(report.contains("Time: 1970-01-01 00:00:00 UTC\n"));
         assert!(report.contains("Thread: main\n"));
         assert!(report.contains("Location: src/x.rs:1:2\n"));

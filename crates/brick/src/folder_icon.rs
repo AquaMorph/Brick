@@ -5,8 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::logging;
-
 /// Sets the icon of the project folder `root` in the background, unless it
 /// already has one, so a picture the user gave the folder is kept.
 pub fn apply(root: &Path) {
@@ -20,13 +18,13 @@ pub fn apply(root: &Path) {
         .name("folder icon".into())
         .spawn(move || {
             if let Err(e) = brick_folder_icon::set(&root) {
-                logging::info(&format!(
+                brick_log::info(&format!(
                     "Could not set the folder icon of {}: {e}",
                     root.display()
                 ));
             }
         });
     if let Err(e) = spawned {
-        logging::info(&format!("Could not set the folder icon: {e}"));
+        brick_log::info(&format!("Could not set the folder icon: {e}"));
     }
 }

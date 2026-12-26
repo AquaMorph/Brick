@@ -12,7 +12,6 @@ use crate::audio_tab::{self, DETAILS_WIDTHS, LANE_HEIGHTS};
 use crate::camera::{CameraSettings, FRAME_AVERAGING, Setting, frame_averaging_label};
 use crate::cinematography::{self, CONTROLS_WIDTHS};
 use crate::countdown::MAX_DELAY;
-use crate::folders;
 use crate::frame_cache::{DEFAULT_PLAY_SIDE, PLAY_SIDES};
 use crate::keymap::Keymap;
 use crate::lighting::{self, LightingSettings};
@@ -22,6 +21,7 @@ use crate::scopes::{SCOPE_HEIGHTS, Scope};
 use crate::sound_effects::SoundSettings;
 use crate::theme::ThemeChoice;
 use crate::ui_scale::UiScale;
+use brick_log::folders;
 use brick_project::{self as project, FrameRate, Titles, disk};
 use brick_script::Estimate;
 
