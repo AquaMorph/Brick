@@ -18,6 +18,7 @@ mod dct;
 mod decode;
 mod encode;
 mod entropy;
+pub mod flicker;
 mod header;
 pub mod monitor;
 mod parallel;
