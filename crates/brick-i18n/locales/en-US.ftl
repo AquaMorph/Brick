@@ -1662,6 +1662,7 @@ moco-calibrate-travel = Measured travel
 moco-calibrate-result = { $value } steps/{ $unit }
 moco-calibrate-invalid = Enter positive whole steps and positive travel for a scale from 0.0001 to 1,000,000.
 moco-calibrate-use = Use Calibration
+moco-calibrate-use-hint = Set the motor's unit and steps per unit, and save the controller's settings on the board
 moco-settings-wiring = Wiring
 moco-settings-signals = Signals
 moco-settings-other = Other

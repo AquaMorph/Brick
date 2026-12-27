@@ -662,8 +662,8 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         }
         d.pass(Vec::new());
         assert!(shows(&d, "200"));
-        // With a unit, 200 steps over 5 deg is 40 steps/deg, put in the
-        // draft only: the motor stays and nothing is sent until Apply.
+        // With a unit, 200 steps over 5 deg is 40 steps/deg, which the
+        // controller has at once, without moving the motor (MC12).
         let id = d
             .rig
             .controllers_mut()
@@ -685,11 +685,16 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         ));
         assert!(!named(&ctx, &d.last, &t!("moco-calibrate-use")).disabled);
         d.press(&t!("moco-calibrate-use"));
-        assert!(!named(&ctx, &d.last, &t!("moco-settings-apply")).disabled);
-        assert_eq!(d.controller().snapshot().axes[&2].scale, 1.0);
+        d.until("the scale measured", |d| {
+            d.controller().snapshot().axes[&2].scale == 40.0 && shows(d, &t!("moco-settings-saved"))
+        });
+        assert_eq!(
+            d.controller().snapshot().axes[&2].unit.as_deref(),
+            Some("deg")
+        );
         assert_eq!(d.at(2), Some(start + 300));
         assert_eq!(dialog(), bounds);
-        d.press(&t!("moco-settings-revert"));
+        d.pass(Vec::new());
         assert!(named(&ctx, &d.last, &t!("moco-settings-apply")).disabled);
     } else {
         d.press(&t!("moco-calibrate-back"));
