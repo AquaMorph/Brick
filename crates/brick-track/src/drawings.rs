@@ -10,9 +10,11 @@
 //! the point is held to the picture of the frame it was placed on, turned
 //! and grown as the object has since, while that still looks like it, so it
 //! does not drift off a little at each frame, and a place in doubt that
-//! looks nothing like that picture is not taken. A point lost is looked for
-//! again farther afield, by the picture of the frame it was last found on
-//! and then by that of the frame it was placed on, until it is found.
+//! looks nothing like that picture is not taken. Where it no longer looks
+//! quite like it, the surface around it there may still place it. A point
+//! lost is looked for again farther afield, by the picture of the frame it
+//! was last found on and then by that of the frame it was placed on, until
+//! it is found.
 //!
 //! Each step is remembered by what it was worked out from, so a capture or
 //! a frame edit only has the steps it changed to follow again. In live
@@ -40,31 +42,42 @@ use brick_project::{Anchor, Drawing, Point, Preview, Project, TakeId};
 /// How many frames the background thread keeps ready to compare.
 const KEPT_FRAMES: usize = 10;
 
-/// How alike, from -1 to 1, the picture around the point must be to the
-/// picture of the frame it was placed on, for that to correct where it was
-/// followed to: at least this, and not much less alike than the picture of
-/// the frame before, by `KEY_SHORTFALL`, as it is once the object has
-/// turned since.
+/// The minimum score for the original placement to correct drift. Give
+/// the two positions equal weight when the older view scores KEY_SHORTFALL
+/// below the recent one, and trust it more as the scores draw closer.
 const KEY_SCORE: f32 = 0.75;
 const KEY_SHORTFALL: f32 = 0.05;
 
 /// How alike, from -1 to 1, the picture must be where a point lost is
 /// found again far afield, so something else a little like it, such as
 /// another puppet of the same kind, is not taken for it.
-const FOUND_AGAIN_SCORE: f32 = 0.75;
+const FOUND_AGAIN_SCORE: f32 = 0.85;
+
+/// How close a fallback match must be to the predicted point, in pixels
+/// of the working image, to resume tracking without a second confirmation.
+const RECOVERY_RADIUS: f32 = 24.0;
 
 /// How much a place may be doubted (`track::Found::doubt`), where a point is
 /// followed from the frame before, and still be taken however unlike the
 /// picture of the frame it was placed on it is, as where the object turned
 /// away or its face was swapped since, and how alike to that picture, from
 /// -1 to 1, one more in doubt must be.
-const PLAIN_DOUBT: f32 = 0.1;
+const PLAIN_DOUBT: f32 = 0.155;
 const MIN_KEY_SCORE: f32 = 0.6;
 
 /// How far, in pixels of the frames as compared (`track::WORK_WIDTH`), the
 /// picture of the frame the point was placed on may move it from where it
 /// was followed to.
 const MAX_DRIFT: f32 = 2.0;
+
+/// A point this much like the picture of the frame it was placed on needs
+/// nothing more to place it. Otherwise the surface around it there may move
+/// it, from where it was followed to, at least and at most so far, in
+/// pixels of the frames as compared. Nearer, the point's own patch places
+/// it better, and farther, the two are at odds.
+const CLEAR_KEY_SCORE: f32 = 0.9;
+const ANCHOR_SLACK: f32 = 1.0;
+const ANCHOR_REACH: f32 = 15.0;
 
 /// How far apart, across or down and from 0 to 1, where the point was
 /// followed to from the frames it was placed on either side may be for the
@@ -308,7 +321,11 @@ fn counts(found: &track::Found, reach: Reach) -> bool {
 fn step(from: &Pyramid, at: &At, key: Option<(&Pyramid, Point)>, to: &Pyramid) -> Option<Seen> {
     let (near, reach) = (at.expected(), at.reach());
     let follow = |from: &Pyramid, point: Point| {
-        track::follow(from, to, point, near, reach).filter(|f| counts(f, reach))
+        let found = match reach {
+            Reach::Near => track::follow_closely(from, to, point, near),
+            Reach::Far => track::follow(from, to, point, near, reach),
+        };
+        found.filter(|f| counts(f, reach))
     };
     let found = follow(from, at.point).map(|f| (f, at.turned.then(f.turned)));
     let Some((key, placed)) = key else {
@@ -318,35 +335,75 @@ fn step(from: &Pyramid, at: &At, key: Option<(&Pyramid, Point)>, to: &Pyramid) -
         });
     };
     let hold = |(found, turned): (track::Found, Turned)| {
-        // Where the picture of the frame the point was placed on is just
-        // around where it was followed to, that is where the point is, so
-        // nothing builds up from frame to frame.
+        // Blend in a nearby match to the original placement to take out
+        // drift without snapping to a weaker match on a changed surface.
         let held = track::hold(key, placed, to, found.point, turned);
         if let Some(held) = held
-            && held.score >= KEY_SCORE.max(found.score - KEY_SHORTFALL)
+            && held.score >= KEY_SCORE
             && to.pixels_apart(held.point, found.point) <= MAX_DRIFT
         {
-            return Some(Seen {
-                point: held.point,
-                turned: held.turned,
-            });
+            let amount = ((held.score - found.score + KEY_SHORTFALL) * 5.0 + 0.5).clamp(0.15, 1.0);
+            let point =
+                std::array::from_fn(|i| found.point[i] + (held.point[i] - found.point[i]) * amount);
+            let seen = Seen {
+                point,
+                turned: if amount > 0.4 { held.turned } else { turned },
+            };
+            return Some((seen, held.score >= CLEAR_KEY_SCORE));
         }
         // Followed on from a mistake, a point would never be found again.
-        let plain = reach == Reach::Near && found.doubt() <= PLAIN_DOUBT;
-        (plain || held.is_some_and(|held| held.score >= MIN_KEY_SCORE)).then_some(Seen {
+        // The surface around it moves on whatever the point looks like, so
+        // it alone never says it is still the same.
+        let plain = reach == Reach::Near && found.doubt() <= PLAIN_DOUBT && !found.by_surface();
+        let seen = Seen {
             point: found.point,
             turned,
-        })
+        };
+        (plain || held.is_some_and(|held| held.score >= MIN_KEY_SCORE)).then_some((seen, false))
     };
     // The object may look more as it did on the frame the point was placed
     // on than on the one it was last found on, such as one half hidden, or
     // may have been mistaken for something else there.
-    found.and_then(hold).or_else(|| {
-        (reach == Reach::Far)
-            .then(|| follow(key, placed).map(|f| (f, f.turned)))
-            .flatten()
-            .and_then(hold)
-    })
+    if let Some((seen, clear)) = found.and_then(hold) {
+        if clear || reach == Reach::Far {
+            return Some(seen);
+        }
+        // The surface around the point may still show where it is when the
+        // point itself has changed too much to be held to how it looked.
+        let anchored = track::anchor(key, placed, to, seen.point, ANCHOR_REACH)
+            .filter(|a| to.pixels_apart(a.point, seen.point) > ANCHOR_SLACK);
+        return Some(Seen {
+            point: anchored.map_or(seen.point, |a| a.point),
+            ..seen
+        });
+    }
+    if reach == Reach::Near {
+        // If the last view was already obscured, the original may still
+        // give a clear match. Require the same resemblance as after a
+        // loss and a confident return before continuing the chain.
+        let matched = track::follow(key, to, placed, near, reach)?;
+        return (matched.sure()
+            && matched.score >= FOUND_AGAIN_SCORE
+            && matched.doubt() < PLAIN_DOUBT
+            && to.pixels_apart(near, matched.point) < RECOVERY_RADIUS)
+            .then_some(Seen {
+                point: matched.point,
+                turned: matched.turned,
+            });
+    }
+    if let Some((seen, _)) = follow(key, placed).and_then(|f| hold((f, f.turned))) {
+        return Some(seen);
+    }
+    // The original appearance may have changed entirely. As a last
+    // resort keep a particularly strong return near the predicted point,
+    // only after looking for the original in case the last match was wrong.
+    let (found, turned) = found?;
+    (found.doubt() < 0.075 && to.pixels_apart(near, found.point) < RECOVERY_RADIUS).then_some(
+        Seen {
+            point: found.point,
+            turned,
+        },
+    )
 }
 
 /// How many live view frames the background thread keeps ready to compare:
@@ -1632,6 +1689,17 @@ mod tests {
         let seen = step(&mistaken, &at, Some((&key, placed)), &to).unwrap();
         assert!((seen.point[0] * 640.0 - 250.0).abs() < 0.3, "{seen:?}");
         assert!((seen.point[1] * 360.0 - 184.0).abs() < 0.3, "{seen:?}");
+
+        // The first failed step should also try the original placement,
+        // without waiting for the next frame to start a wider search.
+        let before_loss = At { lost: false, ..at };
+        assert_eq!(step(&mistaken, &before_loss, None, &to), None);
+        let recovered = step(&mistaken, &before_loss, Some((&key, placed)), &to).unwrap();
+        assert!(to.pixels_apart(recovered.point, [250.0 / 640.0, 184.0 / 360.0]) < 0.3);
+        assert_eq!(
+            step(&mistaken, &before_loss, Some((&key, placed)), &mistaken),
+            None
+        );
     }
 
     #[test]
@@ -1668,3 +1736,6 @@ mod tests {
         assert_eq!(live_from(&[], 0), None);
     }
 }
+
+#[cfg(test)]
+mod footage;

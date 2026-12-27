@@ -133,6 +133,7 @@ warning-stabilizer-on = Image stabilization was on for the last shot. It can shi
 error-keep-awake = Could not keep the computer awake: { $error }
 keep-awake-reason = Animating a project
 error-save-ui-scale = Could not save the UI scale: { $error }
+error-save-viewer-monitor = Could not save the monitor picked for the viewer: { $error }
 error-save-tab = Could not save the active tab: { $error }
 error-save-settings = Could not save the settings: { $error }
 error-save-animation = Could not save the Animation tab layout: { $error }
@@ -403,6 +404,13 @@ menu-recent-project = { $name }  —  { $path }
 menu-view = View
 menu-theme = Theme
 menu-ui-scale = UI Scale
+menu-full-screen-viewer = Full Screen Viewer
+menu-viewer-off = Off
+menu-viewer-monitor = { $name }  —  { $width } × { $height }
+menu-viewer-disconnected = { $name }  —  Not Connected
+menu-viewer-no-monitor = No Other Monitor
+viewer-monitor-number = Monitor { $number }
+viewer-window-title = Viewer
 menu-capture-frames = { $count ->
     [one] { $count } Frame
    *[other] { $count } Frames
@@ -1756,19 +1764,26 @@ moco-position-minus = Subtract one motor step at this frame without moving the r
 moco-motor-field-hint = Drag for fine adjustments or type the position measured from zero
 moco-set-keyframe = Key Motor Position
 moco-set-keyframe-hint = Set a key at the playhead where the motor is now
+moco-key-one = Key Motor
+moco-key-all = Key All Motors
+moco-key-all-hint = Set a key at the playhead for every motor where it is now
+moco-key-all-moving = Wait for the rig to stop first
+moco-key-all-outside = { $name } is outside its lane. Move it back, or widen the lane in its axis settings.
 moco-set-keyframe-moving = Wait for the motor to stop first
 moco-set-keyframe-outside = The motor is outside its lane. Move it back, or widen the lane in the axis settings
+moco-go-to-hint = Click to type where to move this motor
+moco-go-to-typing = Press Enter to move the motor there, or Escape to cancel.
+moco-go-to-outside = Enter a position from { $min } to { $max }, the motor's limits.
+moco-jog-distance-hint = Move { $distance } with each click
+moco-jog-step = Step
+moco-jog-hint = Click to move the motor this far. Hold to keep it moving until you let go. Longer distances run faster.
 moco-nudge-hint = { $steps ->
     [one] Move this motor by { $at } step
    *[other] Move this motor by { $at } steps
 }
-moco-nudge-unit-hint = { $steps ->
-    [one] Move this motor by { $percent }% of 1 { $unit }, { $at } step
-   *[other] Move this motor by { $percent }% of 1 { $unit }, { $at } steps
-}
 moco-nudge-disabled = The motor is moving, or this would take it past its limits
 moco-motor-zero = Set Zero
-moco-motor-zero-hint = Set this motor to 0 steps without moving. The firmware saves Zero automatically on supported boards.
+moco-motor-zero-hint = Call where this motor is now 0, without moving it. Keys are measured from zero, so its keys in every shot will mean different places.
 moco-stop-rig = Stop Rig
 moco-stop-rig-hint = Slow every motor to a stop
 moco-remove-axis = Remove Axis
@@ -1821,7 +1836,14 @@ moco-go-home-disabled = Set Home first, inside every motor's limits
 moco-points-volatile = Some controllers only remember positions until reset. Check firmware and storage.
 moco-set-rig-zero = Set Rig Zero
 moco-go-zero = Go to Zero
-moco-set-rig-zero-hint = Set all project motors to 0 steps without moving. The firmware saves Zero automatically on supported boards. Keyframes stay unchanged.
+moco-set-rig-zero-hint = Call where every project motor is now 0, without moving them. Keys are measured from zero, so keys in every shot will mean different places.
+moco-set-points = Set
+moco-set-points-hint = Set Home or Zero to where the motors are now
+moco-zeroed-all = Zero set for all motors
+moco-zeroed-one = Zero set for { $name }
+moco-undo-zero = Undo Zero
+moco-undo-zero-hint = Go back to the zero before, so keys mean the places they did. Nothing moves.
+moco-zero-keep-hint = Keep this zero and hide this message
 moco-go-zero-hint = Move every project motor to 0 steps together
 moco-go-zero-disabled = 0 is outside a motor's limits
 

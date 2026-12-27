@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Stroke};
 
+use super::jog::Keyed;
 use super::*;
 use crate::audio_tab::preview_size;
 use crate::camera::Connection;
@@ -17,7 +18,7 @@ use crate::direct::section_title;
 use crate::lighting::{VALUE_HEIGHT, VALUE_WIDTH, badge, details_card, field_line};
 use brick_moco::Link;
 use brick_moco::RigStatus as Status;
-use brick_moco::protocol::{AxisConfig, Motion};
+use brick_moco::protocol::Motion;
 use brick_project::{MOTORS, SETTLE_TIMES, STEPS};
 
 /// The most of the details' height the monitor takes, so the timeline and
@@ -27,11 +28,11 @@ const MONITOR_SHARE: f32 = 0.36;
 /// Size of the dial beside the selected axis's name.
 const HEADER_DIAL: f32 = 44.0;
 
-/// Space between the buttons that set and send the whole rig.
-const GRID_GAP: f32 = 4.0;
+/// Width of the button setting home and zero, beside those going there.
+const SET_WIDTH: f32 = 48.0;
 
-/// Space between the jogs one way and the other.
-const JOG_SPLIT: f32 = 8.0;
+/// Space between the buttons that set and send the whole rig.
+pub(super) const GRID_GAP: f32 = 4.0;
 
 impl MocoTab {
     /// The monitor and where the rig is, above the selected axis and its
@@ -66,9 +67,17 @@ impl MocoTab {
                     details_card(ui, |ui| self.axis_settings(ui, &axis, rig, changes));
                 });
             }
-            if let Some(value) = motor_card(ui, &axis, rig, busy, taking) {
-                let frame = self.playhead_frame();
-                changes.push(Change::Put {
+            let frame = self.playhead_frame();
+            let all = (points.count() > 1).then(|| jog::pose(axes, moco, rig, frame).map(|_| ()));
+            match jog::motor_card(
+                ui,
+                &axis,
+                rig,
+                (&mut self.jog, &mut self.zeros),
+                (busy, taking),
+                all,
+            ) {
+                Some(Keyed::This(value)) => changes.push(Change::Put {
                     axis: axis.id,
                     from: None,
                     key: MocoKey {
@@ -76,7 +85,12 @@ impl MocoTab {
                         value,
                         fade: moco.key(axis.id, frame).map_or(Fade::default(), |k| k.fade),
                     },
-                });
+                }),
+                Some(Keyed::All) => {
+                    self.commands.push(Command::MocoKeyAll);
+                    ui.ctx().request_repaint();
+                }
+                None => {}
             }
             ui.add_space(6.0);
             if taking {
@@ -326,7 +340,11 @@ impl MocoTab {
             return;
         }
         let taking = self.previewing();
-        ui.scope(|ui| points.grid(ui, !busy && !taking, rig));
+        let enabled = !busy && !taking;
+        ui.scope(|ui| {
+            points.row(ui, enabled, rig, &mut self.zeros);
+            self.zeros.show(ui, enabled, rig);
+        });
     }
 
     /// The selected axis: a dial of where it is along its range, its name,
@@ -582,7 +600,7 @@ fn status_dot(ui: &mut egui::Ui, dot: Dot) {
 }
 
 /// Half of `ui`'s width, less the space between two buttons side by side.
-fn half_width(ui: &egui::Ui) -> f32 {
+pub(super) fn half_width(ui: &egui::Ui) -> f32 {
     (ui.available_width() - GRID_GAP) / 2.0
 }
 
@@ -780,24 +798,24 @@ fn motor_settings(
 
 /// The rig's motors on each controller, and whether they can all be set and
 /// sent together (MC10).
-struct Points {
+pub(super) struct Points {
     /// Each controller's motors, by its name.
     groups: BTreeMap<String, Vec<u8>>,
     /// Where each controller's motors were called home.
     homes: BTreeMap<String, BTreeMap<u8, i64>>,
     /// Why some motors cannot be moved, each reason once.
-    missing: Vec<String>,
+    pub(super) missing: Vec<String>,
     /// Whether every controller keeps the points when it is unplugged.
     persistent: bool,
     /// Whether every motor has a home its limits let it reach.
     home_ok: bool,
     /// Whether every motor's limits let it reach 0.
     zero_ok: bool,
-    moving: bool,
+    pub(super) moving: bool,
 }
 
 impl Points {
-    fn of(axes: &[Axis], rig: &Rig) -> Points {
+    pub(super) fn of(axes: &[Axis], rig: &Rig) -> Points {
         let mut points = Points {
             groups: BTreeMap::new(),
             homes: BTreeMap::new(),
@@ -860,256 +878,94 @@ impl Points {
         points
     }
 
-    /// Setting and going to home and zero, two and two, drawn as buttons
-    /// that work while `enabled`.
-    fn grid(&self, ui: &mut egui::Ui, enabled: bool, rig: &mut Rig) {
-        let width = half_width(ui);
+    /// How many motors the project has.
+    fn count(&self) -> usize {
+        self.groups.values().map(Vec::len).sum()
+    }
+
+    /// Going to home and to zero, and a menu setting them, so neither is set
+    /// by a click meant to go there. They work while `enabled`.
+    fn row(&self, ui: &mut egui::Ui, enabled: bool, rig: &mut Rig, zeros: &mut Zeros) {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(GRID_GAP);
-        let zero = self
-            .groups
-            .iter()
-            .map(|(name, motors)| (name.clone(), motors.iter().map(|&a| (a, 0)).collect()))
-            .collect();
-        for row in [
-            Point {
-                home: true,
-                set: t!("moco-set-home"),
-                set_hint: t!("moco-set-home-hint"),
-                settable: true,
-                go: t!("moco-go-home"),
-                go_hint: t!("moco-go-home-hint"),
-                reachable: self.home_ok,
-                unreachable: t!("moco-go-home-disabled"),
-                targets: &self.homes,
-            },
-            Point {
-                home: false,
-                set: t!("moco-set-rig-zero"),
-                set_hint: t!("moco-set-rig-zero-hint"),
-                settable: self.zero_ok,
-                go: t!("moco-go-zero"),
-                go_hint: t!("moco-go-zero-hint"),
-                reachable: self.zero_ok,
-                unreachable: t!("moco-go-zero-disabled"),
-                targets: &zero,
-            },
-        ] {
-            ui.horizontal(|ui| {
-                let button = |text| ToolButton::text(text).framed().min_width(width);
-                // Those that set and send are never taken while a motor
-                // moves, even for the moment before they show it.
-                let set = ui
-                    .add_enabled(enabled && row.settable, button(row.set))
-                    .on_hover_text(row.set_hint);
-                let set = if row.settable {
-                    set
-                } else {
-                    set.on_disabled_hover_text(row.unreachable.as_str())
-                };
-                if set.clicked() && !self.moving {
-                    for (name, motors) in &self.groups {
-                        if let Ok(controller) = rig.controller(name) {
-                            if row.home {
-                                controller.set_home(motors.iter().copied());
-                            } else {
-                                controller.set_positions(row.targets[name].clone());
-                            }
-                        }
-                    }
-                    if !row.home {
-                        rig.forget();
-                    }
-                }
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - SET_WIDTH - 2.0 * GRID_GAP) / 2.0;
+            let zero = self
+                .groups
+                .iter()
+                .map(|(name, motors)| (name.clone(), motors.iter().map(|&a| (a, 0)).collect()))
+                .collect();
+            for (go, hint, reachable, unreachable, targets) in [
+                (
+                    t!("moco-go-home"),
+                    t!("moco-go-home-hint"),
+                    self.home_ok,
+                    t!("moco-go-home-disabled"),
+                    &self.homes,
+                ),
+                (
+                    t!("moco-go-zero"),
+                    t!("moco-go-zero-hint"),
+                    self.zero_ok,
+                    t!("moco-go-zero-disabled"),
+                    &zero,
+                ),
+            ] {
+                let button = ToolButton::text(go).framed().min_width(width);
                 let go = ui
-                    .add_enabled(enabled && row.reachable, button(row.go))
-                    .on_hover_text(row.go_hint);
-                let go = if row.reachable {
+                    .add_enabled(enabled && reachable, button)
+                    .on_hover_text(hint);
+                let go = if reachable {
                     go
                 } else {
-                    go.on_disabled_hover_text(row.unreachable.as_str())
+                    go.on_disabled_hover_text(unreachable)
                 };
+                // Never taken while a motor moves, even for the moment
+                // before the buttons show it.
                 if go.clicked() && !self.moving {
                     rig.forget();
-                    for (name, targets) in row.targets {
+                    for (name, targets) in targets {
                         if let Some(controller) = rig.controllers_mut().named_mut(name) {
                             controller.move_to(targets.clone());
                         }
                     }
                     ui.ctx().request_repaint();
                 }
+            }
+            let button = ToolButton::text(t!("moco-set-points"))
+                .framed()
+                .min_width(SET_WIDTH);
+            let set = ui
+                .add_enabled(enabled, button)
+                .on_hover_text(t!("moco-set-points-hint"));
+            egui::Popup::menu(&set).show(|ui| {
+                let enabled = enabled && !self.moving;
+                if ui
+                    .add_enabled(enabled, egui::Button::new(t!("moco-set-home")))
+                    .on_hover_text(t!("moco-set-home-hint"))
+                    .clicked()
+                {
+                    for (name, motors) in &self.groups {
+                        if let Ok(controller) = rig.controller(name) {
+                            controller.set_home(motors.iter().copied());
+                        }
+                    }
+                }
+                let zero = egui::Button::new(t!("moco-set-rig-zero"));
+                let zero = ui
+                    .add_enabled(enabled && self.zero_ok, zero)
+                    .on_hover_text(t!("moco-set-rig-zero-hint"));
+                let zero = if self.zero_ok {
+                    zero
+                } else {
+                    zero.on_disabled_hover_text(t!("moco-go-zero-disabled"))
+                };
+                if zero.clicked() {
+                    zeros.zero(rig, None, &self.groups);
+                }
             });
-        }
+        });
         if !self.persistent {
             ui.add(egui::Label::new(dim(t!("moco-points-volatile")).size(12.0)).wrap());
         }
     }
-}
-
-/// A place every motor of the rig is set to or sent to together.
-struct Point<'a> {
-    /// Whether it is home rather than zero.
-    home: bool,
-    set: String,
-    set_hint: String,
-    settable: bool,
-    go: String,
-    go_hint: String,
-    reachable: bool,
-    /// Why it cannot be reached.
-    unreachable: String,
-    targets: &'a BTreeMap<String, BTreeMap<u8, i64>>,
-}
-
-/// How far each button of the jog strip moves a motor, in percent of its
-/// unit, or a single step for 1 either way (MC10).
-const JOGS: [i64; 6] = [-50, -25, -1, 1, 25, 50];
-
-/// A motor the rig can move, in a card: where it is now, moving it a little
-/// either way, and keying it there. Returns where to key it once Set
-/// Keyframe is clicked (MC10).
-fn motor_card(
-    ui: &mut egui::Ui,
-    axis: &Axis,
-    rig: &mut Rig,
-    busy: bool,
-    taking: bool,
-) -> Option<f32> {
-    let motor = axis.motor.as_ref()?;
-    let snapshot = rig.snapshot(motor).filter(|s| s.link == Link::Connected)?;
-    let config = snapshot.axes.get(&motor.axis).filter(|c| c.ready)?;
-    let at = *snapshot.positions.get(&motor.axis)?;
-    let unit = MotorUnit::for_axis(axis, rig);
-    let still = !taking
-        && rig
-            .controllers()
-            .all()
-            .all(|c| c.snapshot().motion == Motion::Idle);
-    let enabled = !busy && !taking;
-    let mut keyed = None;
-    ui.add_space(6.0);
-    details_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(enabled, ToolButton::text(t!("moco-motor-zero")).framed())
-                    .on_hover_text(t!("moco-motor-zero-hint"))
-                    .clicked()
-                    && still
-                    && let Ok(controller) = rig.controller(&motor.controller)
-                {
-                    controller.set_positions(BTreeMap::from([(motor.axis, 0)]));
-                    rig.forget();
-                }
-                // In the motor's units where it has them, its steps then
-                // small above.
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let steps = t!("moco-steps", steps = at.unsigned_abs(), at = at.to_string());
-                    let (small, large) = match &unit {
-                        Some(unit) => (
-                            t!("moco-motor-now-at", steps = steps),
-                            format!("{} {}", unit.number(at as f64), unit.name),
-                        ),
-                        None => (t!("moco-motor-now"), steps),
-                    };
-                    ui.add(egui::Label::new(dim(small).size(11.0)).truncate());
-                    ui.add(egui::Label::new(RichText::new(large).size(20.0)).truncate());
-                });
-            });
-        });
-        ui.add_space(8.0);
-        if let Some(target) = jog_strip(ui, at, config, unit.as_ref(), enabled)
-            && still
-            && let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
-        {
-            controller.move_to(BTreeMap::from([(motor.axis, target)]));
-            rig.forget();
-        }
-        ui.add_space(4.0);
-        // Within a float's whole steps (MC10).
-        let value = at as f32;
-        let inside = axis.clamp(value) == value;
-        let key = ToolButton::icon_text(Icon::Keyframe, t!("moco-set-keyframe")).primary();
-        if ui
-            .add_enabled(enabled && inside, key.min_width(ui.available_width()))
-            .on_hover_text(t!("moco-set-keyframe-hint"))
-            .on_disabled_hover_text(if inside {
-                t!("moco-set-keyframe-moving")
-            } else {
-                t!("moco-set-keyframe-outside")
-            })
-            .clicked()
-            && still
-        {
-            keyed = Some(value);
-        }
-    });
-    keyed
-}
-
-/// Buttons moving a motor from `at` a little either way, in one strip split
-/// down its middle, those down at its left and up at its right, growing
-/// from the middle out. Returns where to send it once one is clicked.
-fn jog_strip(
-    ui: &mut egui::Ui,
-    at: i64,
-    config: &AxisConfig,
-    unit: Option<&MotorUnit>,
-    enabled: bool,
-) -> Option<i64> {
-    let mut to = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // Alike whatever the labels, which are smaller than a button's.
-        ui.spacing_mut().button_padding.x = 0.0;
-        let width = (ui.available_width() - JOG_SPLIT) / JOGS.len() as f32;
-        for amount in JOGS {
-            if amount == 1 {
-                ui.add_space(JOG_SPLIT);
-            }
-            let single = amount.abs() == 1;
-            let steps = if single {
-                1
-            } else {
-                (config.scale * amount.abs() as f64 / 100.0)
-                    .round()
-                    .max(1.0) as i64
-            } * amount.signum();
-            let target = at
-                .checked_add(steps)
-                .filter(|at| (config.min..=config.max).contains(at));
-            let label = if single {
-                format!("{amount:+}")
-            } else {
-                format!("{amount:+}%")
-            };
-            let hint = match unit {
-                Some(unit) if !single => t!(
-                    "moco-nudge-unit-hint",
-                    steps = steps.unsigned_abs(),
-                    at = format!("{steps:+}"),
-                    percent = amount.unsigned_abs(),
-                    unit = unit.name.as_str()
-                ),
-                _ => t!(
-                    "moco-nudge-hint",
-                    steps = steps.unsigned_abs(),
-                    at = format!("{steps:+}")
-                ),
-            };
-            let button = egui::Button::new(RichText::new(label).size(12.0))
-                .stroke(Stroke::new(1.0, theme::border()))
-                .min_size(egui::vec2(width, BUTTON_HEIGHT));
-            if ui
-                .add_enabled(enabled && target.is_some(), button)
-                .on_hover_text(hint)
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_disabled_hover_text(t!("moco-nudge-disabled"))
-                .clicked()
-            {
-                to = target;
-            }
-        }
-    });
-    to
 }

@@ -95,7 +95,7 @@
   - It keeps one request waiting for its reply at a time, except `stop` and `halt`, which it may send at any time (MF9): an Uno's serial port holds only 64 characters while the controller is busy, as it is while saving.
   - It sets positions with `pos` once it knows where the axes are, as after the user lines the rig up, if the rig is away from Home at startup (MF5).
   - To move the rig for a frame, it sends `move`, with `t` when the move has to fill a time, and waits for the `! idle` event with the move's id, taking the frame only after `why=done` and the rig's settle time.
-  - A host that runs an axis while a button is held sends `jog` at least twice in each jog time, and `jog` with 0 when the button is let go (MF8). Brick's own jog buttons send `move` (MC9).
+  - A host that runs an axis while a button is held sends `jog` at least twice in each jog time, and `jog` with 0 when the button is let go (MF8). Brick's jog buttons send `move` for a click and `jog` while held (MC10).
   - It shows the message of an error to the user and acts on its code (MF6).
 
 - **MF19** — `home` reads every defined Home coordinate in steps. While idle, `home 1=1 2=1` records the current positions of the selected ready axes and returns all Home coordinates. A `pos` change shifts Home by the same offset to preserve its physical location.

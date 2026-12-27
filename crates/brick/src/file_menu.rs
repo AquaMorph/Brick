@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use eframe::egui;
 
 use crate::app::Tab;
+use crate::full_screen_viewer::Choice;
 use crate::help::HelpAction;
 use crate::keymap::{self, Command, Shortcut};
 use crate::settings::RecentProject;
@@ -35,6 +36,9 @@ pub enum FileAction {
     ProjectSettings,
     /// Settings, for the application settings (F21).
     Settings,
+    /// The monitor picked from View > Full Screen Viewer, or `None` for Off
+    /// (U15).
+    FullScreenViewer(Option<String>),
     Close,
     Quit,
     Help(HelpAction),
@@ -119,6 +123,7 @@ pub fn menu_bar(
     theme: ThemeChoice,
     scale: UiScale,
     tab: Tab,
+    viewer: &[Choice],
 ) -> Option<FileAction> {
     let mut action = None;
     egui::MenuBar::new()
@@ -186,6 +191,17 @@ pub fn menu_bar(
                         let button = egui::Button::selectable(choice == scale, choice.label());
                         if ui.add(button).clicked() {
                             action = Some(FileAction::UiScale(choice));
+                        }
+                    }
+                });
+                ui.separator();
+                ui.menu_button(t!("menu-full-screen-viewer"), |ui| {
+                    ui.set_min_width(240.0);
+                    for choice in viewer {
+                        let atoms = (check_mark(choice.checked), choice.label.as_str());
+                        let button = egui::Button::new(atoms);
+                        if ui.add_enabled(choice.enabled, button).clicked() {
+                            action = Some(FileAction::FullScreenViewer(choice.monitor.clone()));
                         }
                     }
                 });
@@ -319,8 +335,8 @@ mod native {
     use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     use super::{
-        CAPTURE_MENU, Command, FileAction, HelpAction, RecentProject, Shortcut, Tab, ThemeChoice,
-        UiScale, can_capture, capture_label, recent_label,
+        CAPTURE_MENU, Choice, Command, FileAction, HelpAction, RecentProject, Shortcut, Tab,
+        ThemeChoice, UiScale, can_capture, capture_label, recent_label,
     };
     use crate::keymap::Keymap;
 
@@ -330,6 +346,7 @@ mod native {
     const THEME_PREFIX: &str = "theme:";
     const SCALE_PREFIX: &str = "scale:";
     const TAB_PREFIX: &str = "tab:";
+    const VIEWER_PREFIX: &str = "viewer:";
     const CAPTURE_PREFIX: &str = "capture:";
     const CAPTURE_CUSTOM: &str = "capture_custom";
 
@@ -353,6 +370,9 @@ mod native {
         recent: Submenu,
         save_as: MenuItem,
         project_settings: MenuItem,
+        /// The Full Screen Viewer submenu, and what its entries show (U15).
+        viewer: Submenu,
+        choices: Vec<(Choice, CheckMenuItem)>,
         close: MenuItem,
         /// The View > Theme entries, in [`ThemeChoice::MENU`] order (U9).
         themes: Vec<CheckMenuItem>,
@@ -412,6 +432,7 @@ mod native {
             // No shortcut, so it is never opened by accident (F20).
             let project_settings =
                 MenuItem::with_id("project_settings", t!("menu-project-settings"), false, None);
+            let viewer = Submenu::new(t!("menu-full-screen-viewer"), true);
             let close = MenuItem::with_id("close", t!("menu-close-project"), false, None);
             let quit = MenuItem::with_id("quit", t!("menu-quit-brick"), true, None);
             // Settings goes in the application menu on macOS (F21).
@@ -486,7 +507,7 @@ mod native {
                 scale.append(item)?;
             }
             let view = Submenu::new(t!("menu-view"), true);
-            view.append_items(&[&theme, &scale])?;
+            view.append_items(&[&theme, &scale, &PredefinedMenuItem::separator(), &viewer])?;
             let mut captures: Vec<MenuItem> = CAPTURE_MENU
                 .map(|count| {
                     MenuItem::with_id(
@@ -569,6 +590,8 @@ mod native {
                 recent,
                 save_as,
                 project_settings,
+                viewer,
+                choices: Vec::new(),
                 close,
                 themes,
                 scales,
@@ -680,6 +703,35 @@ mod native {
             self.shown = Some(wanted);
         }
 
+        /// Brings the Full Screen Viewer submenu up to date (U15).
+        pub fn update_viewer(&mut self, choices: Vec<Choice>) {
+            // Clicking a check item toggles it, so its mark is checked each
+            // time.
+            if self.choices.len() == choices.len()
+                && (self.choices.iter().zip(&choices))
+                    .all(|((shown, item), c)| shown == c && item.is_checked() == c.checked)
+            {
+                return;
+            }
+            while self.viewer.remove_at(0).is_some() {}
+            self.choices = choices
+                .into_iter()
+                .enumerate()
+                .map(|(index, choice)| {
+                    let id = format!("{VIEWER_PREFIX}{index}");
+                    let item = CheckMenuItem::with_id(
+                        id,
+                        &choice.label,
+                        choice.enabled,
+                        choice.checked,
+                        None,
+                    );
+                    let _ = self.viewer.append(&item);
+                    (choice, item)
+                })
+                .collect();
+        }
+
         /// The next action picked from the menu, if any.
         pub fn poll(&mut self) -> Option<FileAction> {
             while let Ok(event) = self.events.try_recv() {
@@ -714,6 +766,11 @@ mod native {
                         .and_then(|i| i.parse::<usize>().ok())
                         .and_then(|i| Tab::ALL.get(i))
                         .map(|tab| FileAction::Tab(*tab)),
+                    _ if id.starts_with(VIEWER_PREFIX) => id
+                        .strip_prefix(VIEWER_PREFIX)
+                        .and_then(|i| i.parse::<usize>().ok())
+                        .and_then(|i| self.choices.get(i))
+                        .map(|(choice, _)| FileAction::FullScreenViewer(choice.monitor.clone())),
                     _ if id.starts_with(HELP_PREFIX) => id
                         .strip_prefix(HELP_PREFIX)
                         .and_then(|i| i.parse::<usize>().ok())

@@ -55,6 +55,12 @@ Each pass ends on the latest live view. Turn on **Loop** and adjust the puppet b
 
 The viewer’s timecode shows the current position in hours, minutes, seconds, and frames. At 12 fps, `00:00:01:06` is 1.5 seconds into the take.
 
+## A monitor for the viewer
+
+With a second monitor connected, choose it in **View → Full Screen Viewer** to fill it with live view and playback, along with your overlay, guides, and drawings. The controls stay in the main window. On other tabs, the monitor shows live view. Choose **Off** to close it.
+
+Brick remembers the monitor and uses it again the next time you open a project.
+
 ## Onion skins and the difference view
 
 Press {{< kbd "O" >}} to toggle the overlay. Use the adjacent menu to choose a mode, frame count, and opacity. Double-click the opacity slider to reset it.
