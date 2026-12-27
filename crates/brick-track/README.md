@@ -66,6 +66,19 @@ Use identical inputs, compiler settings and hardware for both builds. Repeat
 in reverse order when comparing time. The timer covers tracking one point
 for one step, excluding decoding, building the image pyramids and reporting.
 
+How the larger surfaces of the picture moved between two frames is worked
+out for the first point that needs it and kept for the others, so its time
+falls on one point of each pair. The mean over the many points of a KITTI
+pair is therefore a little less than a single drawing in the app pays. To
+time that, follow one track of each scene in a copy of the test. Only a point
+that hardly moved before and is not found clearly needs it, and live view
+never does.
+
+Following a video from one point is a long chain, where one different
+decision early on changes every step after it. Changes of 1 percent in the
+total for the 30 development videos can be chance. Starting the same tracks
+at more frames, forward and back, tells more.
+
 The first visible sample of each track places the point. Only the tracker
 determines its position thereafter. A correct match must be accepted and
 less than three pixels from the reference in the 640-pixel-wide working

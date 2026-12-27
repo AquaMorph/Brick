@@ -333,6 +333,28 @@ impl Patch {
         Patch::from_values(radius, values)
     }
 
+    /// A half-size patch as it would appear on a plane stretching
+    /// vertically more than horizontally. Undo the stretch and shear
+    /// at every sample, then convert the offset to full-size pixels.
+    pub fn stretched(gray: &Gray, center: [f32; 2], radius: i32, slope: f32) -> Option<Patch> {
+        let mut values = Vec::with_capacity((2 * radius + 1).pow(2) as usize);
+        for j in -radius..=radius {
+            let dy = j as f32 / 1.4;
+            let y = center[1] + 2.0 * dy;
+            for i in -radius..=radius {
+                let dx = (i as f32 - slope * dy) / 1.18;
+                let x = center[0] + 2.0 * dx;
+                if !(0.0..gray.width as f32 - 1.0).contains(&x)
+                    || !(0.0..gray.height as f32 - 1.0).contains(&y)
+                {
+                    return None;
+                }
+                values.push(gray.sample(x, y));
+            }
+        }
+        Patch::from_values(radius, values)
+    }
+
     /// The patch of these values, row by row, unless it is too plain to be
     /// found by.
     fn from_values(radius: i32, mut values: Vec<f32>) -> Option<Patch> {
