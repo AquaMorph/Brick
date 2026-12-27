@@ -24,6 +24,7 @@ use brick_project::{
 
 mod controller;
 mod details;
+mod ends;
 mod jog;
 mod lane;
 mod movement;
@@ -33,6 +34,7 @@ mod zero;
 pub use brick_moco::{Rig, RigStatus};
 
 use controller::add_motor_menu;
+use ends::Ends;
 use jog::Jog;
 use lane::Drag;
 use preview::Preview;
@@ -75,15 +77,17 @@ impl MotorUnit {
     fn for_axis(axis: &Axis, rig: &Rig) -> Option<Self> {
         let motor = axis.motor.as_ref()?;
         let snapshot = rig.snapshot(motor)?;
-        let config = snapshot.axes.get(&motor.axis)?;
+        Self::of(snapshot.axes.get(&motor.axis)?).filter(|_| axis.kind == AxisKind::Motor)
+    }
+
+    /// The unit its controller gives a motor (MF11).
+    fn of(config: &brick_moco::protocol::AxisConfig) -> Option<Self> {
         let name = config.unit.as_deref()?.trim();
         let scale = config.scale;
-        (axis.kind == AxisKind::Motor && !name.is_empty() && scale.is_finite() && scale > 0.0).then(
-            || Self {
-                name: name.to_owned(),
-                scale,
-            },
-        )
+        (!name.is_empty() && scale.is_finite() && scale > 0.0).then(|| Self {
+            name: name.to_owned(),
+            scale,
+        })
     }
 
     fn number(&self, steps: f64) -> String {
@@ -235,6 +239,8 @@ pub struct MocoTab {
     jog: Jog,
     /// The zeros set, which can be undone (MC15).
     zeros: Zeros,
+    /// Calibrating where a motor's travel begins and ends (MC17).
+    ends: Ends,
     history: History,
     /// The shot's keys as the tab last left them, to notice a change made
     /// without it, such as an axis removed with its keys (MC7).
@@ -273,6 +279,7 @@ impl Default for MocoTab {
             commands: Vec::new(),
             jog: Jog::default(),
             zeros: Zeros::default(),
+            ends: Ends::default(),
             history: History::default(),
             known: None,
             known_axes: Vec::new(),
@@ -393,6 +400,7 @@ impl MocoTab {
                 setup: self.setup,
                 jog: self.jog.fresh(),
                 zeros: std::mem::take(&mut self.zeros),
+                ends: std::mem::take(&mut self.ends),
                 ..Self::default()
             };
         }
@@ -541,6 +549,7 @@ impl MocoTab {
         // let go (MC3).
         self.jog.follow(self.axis);
         self.zeros.follow(ui.ctx(), rig);
+        self.ends.follow(ui.ctx(), &axes, rig, &mut changes, errors);
         let width = &mut remembered.details_width;
         details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
             self.details(ui, &axes, &moco, cameras, rig, &mut changes);
@@ -602,7 +611,7 @@ impl MocoTab {
         // takes its next frame once the rig is in position there (MC5,
         // MC6).
         if let Some(dialog) = &mut self.controllers {
-            match dialog.show(ui.ctx(), rig) {
+            match dialog.show(ui.ctx(), rig, &mut self.ends) {
                 Some(controller::DialogAction::Close) => self.controllers = None,
                 // The project's motors stay on the controller renamed.
                 Some(controller::DialogAction::Renamed { from, to }) => {

@@ -10,8 +10,8 @@ use super::details::{GRID_GAP, Points, half_width};
 use super::*;
 use crate::controls::{SEGMENT_HEIGHT, segmented_with_hints};
 use crate::lighting::{VALUE_HEIGHT, details_card};
-use brick_moco::Link;
 use brick_moco::protocol::{AxisConfig, Motion};
+use brick_moco::{Controller, Link};
 
 /// How long a button is pressed before it runs the motor rather than moving
 /// it a distance, in seconds.
@@ -128,13 +128,26 @@ pub(super) enum Keyed {
 }
 
 /// What moving a motor by hand asks for.
-enum Asked {
+pub(super) enum Asked {
     /// Moving it to a position, in steps.
     To(i64),
     /// Running it at a speed, in steps a second.
     Run(i64),
     /// Letting go of a button that ran it.
     LetGo,
+}
+
+impl Asked {
+    /// Asks it of motor `number` of `controller`.
+    pub(super) fn send(self, controller: &mut Controller, number: u8) {
+        match self {
+            Asked::To(to) => {
+                controller.move_to(BTreeMap::from([(number, to)]));
+            }
+            Asked::Run(speed) => controller.jog(BTreeMap::from([(number, speed)])),
+            Asked::LetGo => controller.jog(BTreeMap::new()),
+        }
+    }
 }
 
 /// A motor the rig can move, in a card: where it is now, moving it by hand,
@@ -194,7 +207,15 @@ pub(super) fn motor_card(
             ui.add(egui::Label::new(dim(note).size(12.0)).wrap());
         }
         ui.add_space(4.0);
-        let moved = jog_buttons(ui, axis, at, &config, unit.as_ref(), jog, (enabled, still));
+        let moved = jog_buttons(
+            ui,
+            axis.id,
+            at,
+            &config,
+            unit.as_ref(),
+            jog,
+            (enabled, still),
+        );
         asked = asked.take().or(moved);
         // Within a float's whole steps (MC10).
         let value = at as f32;
@@ -231,13 +252,7 @@ pub(super) fn motor_card(
     if let Some(asked) = asked
         && let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
     {
-        match asked {
-            Asked::To(to) => {
-                controller.move_to(BTreeMap::from([(motor.axis, to)]));
-            }
-            Asked::Run(speed) => controller.jog(BTreeMap::from([(motor.axis, speed)])),
-            Asked::LetGo => controller.jog(BTreeMap::new()),
-        }
+        asked.send(controller, motor.axis);
         rig.forget();
         ui.ctx().request_repaint();
     }
@@ -362,10 +377,10 @@ fn typed_steps(text: &str, unit: Option<&MotorUnit>) -> Option<i64> {
 
 /// The distances to pick from, and a button either way that moves the motor
 /// as far as the one picked, stopping at its limits, or runs it for as long
-/// as it is held (MC10).
-fn jog_buttons(
+/// as it is held (MC10). `axis` tells the motor from others `jog` moves.
+pub(super) fn jog_buttons(
     ui: &mut egui::Ui,
-    axis: &Axis,
+    axis: u32,
     at: i64,
     config: &AxisConfig,
     unit: Option<&MotorUnit>,
@@ -373,7 +388,7 @@ fn jog_buttons(
     (enabled, still): (bool, bool),
 ) -> Option<Asked> {
     let distances: &[Distance] = if unit.is_some() { &UNITS } else { &STEPS_ONLY };
-    let picked = jog.distances.entry(axis.id).or_insert(USUAL);
+    let picked = jog.distances.entry(axis).or_insert(USUAL);
     *picked = (*picked).min(distances.len() - 1);
     let options: Vec<(usize, String)> = distances
         .iter()
@@ -432,7 +447,7 @@ fn jog_buttons(
         }
         if pressed && still && response.is_pointer_button_down_on() {
             jog.press = Some(Press {
-                axis: axis.id,
+                axis,
                 up,
                 since: now,
                 running: false,

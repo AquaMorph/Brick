@@ -38,6 +38,16 @@ Keys are measured from zero. If you set a new zero by mistake, with **Set Zero**
 
 Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters or degrees.
 
+### Setting where a motor begins and ends
+
+Set the ends of a motor’s travel so it can’t run past them. Set zero first, since the ends are measured from it.
+
+1. Open **Controllers**, select the motor, and click **Calibrate** beside **Begin and end**.
+2. Move the motor to one end of its travel and click **Set Begin**. Move it to the other and click **Set End**.
+3. Click **Save Ends**. The motor stops at both from now on, and its lane on the timeline runs between them.
+
+If the motor already has limits and you need to go past them, click **Lift Limits**. Move slowly: nothing stops the motor at the end of the rig until you save. **Cancel** puts the old limits back.
+
 ## Keys
 
 - Select the axis and press {{< kbd "K" >}} or click **Add Key** to keep its timeline position at the playhead. For the first key, Brick uses the rig’s position if available. Double-click the lane to add a key elsewhere.
