@@ -5,14 +5,20 @@
 //! Match a grid in the half-size image, fit several competing motions to
 //! the matches, then line up the point itself in both directions at full
 //! size. The grid supplies the starting warp.
-use super::{Aligned, Area, Found, Gray, Patch, Pyramid, Reach, Turned, align};
+use super::{Aligned, Area, Effort, Found, Gray, Patch, Pyramid, Reach, Turned, align};
 
 const GRID_RADIUS: i32 = 2;
 const SPACING: i32 = 4;
+/// Double the span of the grid for one last estimate on a surface
+/// moving too far or stretching too much for the smaller grid.
+const WIDE_RADIUS: i32 = 2 * GRID_RADIUS;
+const STRONG_PATCH: f32 = 0.87;
 const SMALL: i32 = 3;
 const FULL: i32 = 8;
 const MIN_SUPPORT: usize = 4;
 const MAX_TRIES: usize = 5;
+/// Upper bound on the sum of squares of the four displacement slopes.
+const MAX_SLOPE_SQUARED: f32 = 1.5;
 
 /// A small patch at (x, y) relative to the point, displaced by (u, v).
 /// All four distances are in pixels of the half-size image.
@@ -59,7 +65,7 @@ impl Flow {
         let [_, a, b] = self.u;
         let [_, c, d] = self.v;
         let scale = (1.0 + a) * (1.0 + d) - b * c;
-        (0.45..3.0).contains(&scale) && a * a + b * b + c * c + d * d < 1.5
+        (0.45..3.0).contains(&scale) && a * a + b * b + c * c + d * d < MAX_SLOPE_SQUARED
     }
 
     fn error_squared(self, p: Pair) -> f32 {
@@ -99,12 +105,26 @@ impl Flow {
     }
 }
 
+/// With no motion prediction, sample two scales on alternating cells.
+/// On a second pass, fill the gaps between cells to check weaker motions.
+/// If both fail, look farther out for patches on the same tilted surface.
+/// With a prediction, spend the extra work on scale at each uncertain
+/// cell instead. Keep the search after a loss at the original scale.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sampling {
+    Initial,
+    Extra,
+    Wide,
+    Predicted,
+    Lost,
+}
+
 fn grid(
     from: &Pyramid,
     to: &Pyramid,
     point: [f32; 2],
     near: [f32; 2],
-    reach: Reach,
+    sampling: Sampling,
 ) -> Option<Vec<Pair>> {
     let source = &from.levels[1];
     let target = &to.levels[1];
@@ -115,29 +135,73 @@ fn grid(
     let ((tx, ty), _) = target.nearest(near);
     // The template search already covers the wide area after a loss.
     // In that case use this extra check only around the prediction.
-    let radius = match reach {
-        Reach::Near => 48,
-        Reach::Far => 28,
+    let (radius, cells, decay) = match sampling {
+        Sampling::Lost => (28, GRID_RADIUS, 0.18),
+        // Leave room for the outer patches to follow the point. Reduce
+        // the falloff so those patches can contribute to the estimate.
+        Sampling::Wide => (55, WIDE_RADIUS, 0.05),
+        _ => (48, GRID_RADIUS, 0.18),
     };
     let area = Area::new(target, (tx, ty), radius, SMALL)?;
-    let mut pairs = Vec::with_capacity((2 * GRID_RADIUS + 1).pow(2) as usize);
-    for j in -GRID_RADIUS..=GRID_RADIUS {
-        for i in -GRID_RADIUS..=GRID_RADIUS {
-            let (sx, sy) = (x + SPACING * i, y + SPACING * j);
-            // Alternate near-scale and enlarged samples so approaching
-            // surfaces can agree on motion without two searches per cell.
-            let patch = match reach {
-                Reach::Near => {
-                    let zoom = if (i + j) % 2 != 0 { 1.3 } else { 1.05 };
-                    let center = [2.0 * sx as f32 + 0.5, 2.0 * sy as f32 + 0.5];
-                    Patch::turned(&from.levels[0], center, SMALL, 0.0, zoom / 2.0)
+    let mut pairs = Vec::with_capacity((2 * cells + 1).pow(2) as usize);
+    for j in -cells..=cells {
+        for i in -cells..=cells {
+            let (sx, sy) = if sampling == Sampling::Extra {
+                // Rotate the lattice so the samples are distinct. Its only
+                // overlap with the first grid is at the center.
+                if i == 0 && j == 0 {
+                    continue;
                 }
-                Reach::Far => Patch::take(source, sx, sy, SMALL),
+                (x + 3 * i + 2 * j, y + 3 * j - 2 * i)
+            } else {
+                (x + SPACING * i, y + SPACING * j)
             };
-            let Some(patch) = patch else {
-                continue;
+            let expected = (tx + sx - x, ty + sy - y);
+            let center = [2.0 * sx as f32 + 0.5, 2.0 * sy as f32 + 0.5];
+            let sample = |patch: Option<Patch>| {
+                let patch = patch?;
+                let place = area.similar(&patch, expected)?;
+                Some((patch, place))
             };
-            let Some(place) = area.similar(&patch, (tx + sx - x, ty + sy - y)) else {
+            let plain = || sample(Patch::take(source, sx, sy, SMALL));
+            let zoom = |angle, growth: f32| {
+                sample(Patch::turned(
+                    &from.levels[0],
+                    center,
+                    SMALL,
+                    angle,
+                    growth / 2.0,
+                ))
+            };
+            let odd = (i + j) % 2 != 0;
+            let best = match sampling {
+                Sampling::Initial => zoom(0.0, if odd { 1.3 } else { 1.05 }),
+                Sampling::Extra if odd => zoom(if i % 2 == 0 { 14.0 } else { -14.0 }, 1.3),
+                Sampling::Predicted | Sampling::Wide => {
+                    let first = plain();
+                    if first.as_ref().is_some_and(|(_, p)| p.score >= STRONG_PATCH) {
+                        first
+                    } else if sampling == Sampling::Wide {
+                        // On a receding plane, an approaching camera can
+                        // produce both unequal scaling and horizontal shear.
+                        // Keep just one vote from each patch.
+                        let stretched = [-0.5, 0.0, 0.5].into_iter().filter_map(|slope| {
+                            sample(Patch::stretched(&from.levels[0], center, SMALL, slope))
+                        });
+                        first
+                            .into_iter()
+                            .chain(stretched)
+                            .max_by(|a, b| a.1.score.total_cmp(&b.1.score))
+                    } else {
+                        first
+                            .into_iter()
+                            .chain(zoom(0.0, 1.28))
+                            .max_by(|a, b| a.1.score.total_cmp(&b.1.score))
+                    }
+                }
+                Sampling::Extra | Sampling::Lost => plain(),
+            };
+            let Some((patch, place)) = best else {
                 continue;
             };
             if place.score < 0.40 {
@@ -151,7 +215,7 @@ fn grid(
             }
             let u = place.at.0 as f32 + aligned.shift[0] - sx as f32;
             let v = place.at.1 as f32 + aligned.shift[1] - sy as f32;
-            let weight = aligned.score.powi(2) / (1.0 + 0.18 * (i * i + j * j) as f32);
+            let weight = aligned.score.powi(2) / (1.0 + decay * (i * i + j * j) as f32);
             pairs.push(Pair {
                 x: sx as f32 - px,
                 y: sy as f32 - py,
@@ -164,14 +228,22 @@ fn grid(
     (pairs.len() >= MIN_SUPPORT).then_some(pairs)
 }
 
-/// There are at most 2,300 triples. Trying them in order is cheap and
-/// deterministic. Keep one model per distinct prediction of the point.
+/// Try triples in order for a deterministic result. Keep one model per
+/// distinct prediction of the point. The widest grid can have 85,320
+/// triples. Skip pairs whose displacement changes too fast for any
+/// valid flow, before trying to add a third match.
 fn candidates(pairs: &[Pair]) -> Vec<(f32, Flow)> {
     let mut hypotheses: Vec<(f32, Flow)> = Vec::new();
     let mut best = 0.0;
 
     for i in 0..pairs.len() {
         for j in 0..i {
+            let (p, q) = (pairs[i], pairs[j]);
+            let distance = (p.x - q.x).powi(2) + (p.y - q.y).powi(2);
+            let change = (p.u - q.u).powi(2) + (p.v - q.v).powi(2);
+            if change > MAX_SLOPE_SQUARED * distance {
+                continue;
+            }
             for k in 0..j {
                 let Some(flow) = Flow::through(pairs[i], pairs[j], pairs[k]) else {
                     continue;
@@ -205,18 +277,61 @@ pub(super) fn follow(
     point: [f32; 2],
     near: [f32; 2],
     reach: Reach,
+    effort: Effort,
 ) -> Option<Found> {
     let [fx, fy] = from.levels[0].to_pixels(point);
     if !from.levels[0].holds(fx.round() as i32, fy.round() as i32, 2) {
         return None;
     }
-    let full = &from.levels[0];
-    let next = &to.levels[0];
-    let forward = Window::new(full, point)?;
-    let pairs = grid(from, to, point, near, reach)?;
-    let mut matches = Vec::with_capacity(MAX_TRIES);
-    for (_, g) in candidates(&pairs) {
-        let Some(g) = g.refine(&pairs).and_then(|g| g.refine(&pairs)) else {
+    let sampling = match reach {
+        Reach::Far => Sampling::Lost,
+        Reach::Near if near == point => Sampling::Initial,
+        Reach::Near => Sampling::Predicted,
+    };
+    let check =
+        |models: &[(f32, Flow)], radius| verify(from, to, point, near, reach, models, radius);
+    let mut pairs = grid(from, to, point, near, sampling).unwrap_or_default();
+    let found = check(&motions(&pairs, false), FULL);
+    if found.is_some() || sampling != Sampling::Initial || effort == Effort::Quick {
+        return found;
+    }
+    // A wide window can span a plain area. A small one can stay on
+    // an object against a moving background, but needs a closer match.
+    if pairs.len() >= MIN_SUPPORT
+        && let Some(extra) = grid(from, to, point, near, Sampling::Extra)
+    {
+        pairs.extend(extra);
+        let models = motions(&pairs, true);
+        let denser = check(&models, FULL)
+            .or_else(|| check(&models, 15))
+            .or_else(|| check(&models, 5).filter(|f| f.score > 0.85));
+        if denser.is_some() {
+            return denser;
+        }
+    }
+    // With no motion prediction and no local match, try a larger
+    // surface. Distant patches alone may belong to the background.
+    let wide = grid(from, to, point, near, Sampling::Wide)?;
+    let mut models = motions(&wide, false);
+    models.retain(|(votes, flow)| {
+        *votes > 5.0
+            && wide
+                .iter()
+                .any(|p| p.x * p.x + p.y * p.y < 121.0 && flow.error_squared(*p) < 2.25)
+    });
+    for (votes, _) in &mut models {
+        // Reduce the influence of the larger number of samples.
+        *votes *= 0.7;
+    }
+    check(&models, 11)
+        .or_else(|| check(&models, 19))
+        .or_else(|| check(&models, 6).filter(|f| f.score > 0.83))
+}
+
+fn motions(pairs: &[Pair], dense: bool) -> Vec<(f32, Flow)> {
+    let mut models = Vec::with_capacity(MAX_TRIES);
+    for (_, g) in candidates(pairs) {
+        let Some(g) = g.refine(pairs).and_then(|g| g.refine(pairs)) else {
             continue;
         };
         if !g.valid() {
@@ -226,7 +341,38 @@ pub(super) fn follow(
         if count < MIN_SUPPORT {
             continue;
         }
-        let support = g.votes(&pairs);
+        let mut support = g.votes(pairs);
+        if dense {
+            // The two grids overlap in the picture. Require substantial
+            // agreement and discount their votes to the single-grid scale.
+            if support < 4.0 {
+                continue;
+            }
+            support *= 0.5;
+        }
+        models.push((support, g));
+    }
+    models
+}
+
+fn verify(
+    from: &Pyramid,
+    to: &Pyramid,
+    point: [f32; 2],
+    near: [f32; 2],
+    reach: Reach,
+    models: &[(f32, Flow)],
+    radius: i32,
+) -> Option<Found> {
+    let full = &from.levels[0];
+    let next = &to.levels[0];
+    let [fx, fy] = full.to_pixels(point);
+    if models.is_empty() {
+        return None;
+    }
+    let forward = Window::new(full, point, radius)?;
+    let mut matches = Vec::with_capacity(MAX_TRIES);
+    for &(support, g) in models {
         let Some((position, warp)) =
             forward.find(next, [fx + 2.0 * g.u[0], fy + 2.0 * g.v[0]], g.warp())
         else {
@@ -252,7 +398,7 @@ pub(super) fn follow(
         return None;
     }
     let inverse = back(warp)?;
-    let (source_pos, reverse) = Window::new(next, at)?.find(full, [fx, fy], inverse)?;
+    let (source_pos, reverse) = Window::new(next, at, radius)?.find(full, [fx, fy], inverse)?;
     let round_trip = (source_pos[0] - fx).hypot(source_pos[1] - fy);
     // Split the residual between the two frames, expressed in the
     // target frame so a rotation or stretch also acts on the correction.
@@ -319,9 +465,8 @@ struct Window {
 }
 
 impl Window {
-    fn new(source: &Gray, point: [f32; 2]) -> Option<Self> {
+    fn new(source: &Gray, point: [f32; 2], radius: i32) -> Option<Self> {
         let [x, y] = source.to_pixels(point);
-        let radius = FULL;
         if source.height.min(source.width) < (2 * radius + 1) as usize {
             return None;
         }

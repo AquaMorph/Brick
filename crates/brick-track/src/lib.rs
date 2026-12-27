@@ -41,6 +41,14 @@
 //! carried by the spots still seen, and a place merely like the point that
 //! the spots around it do not follow is not taken for it.
 //!
+//! A point followed from one captured frame to the next that hardly moved
+//! before may have gone anywhere. Where it is not found clearly at once, it
+//! goes with the surface around it (`follow_closely`): a few patches around
+//! it are matched together, each going with those beside it (`surface`),
+//! helped by how the larger flat surfaces of the picture moved (`scene`).
+//! The same from the frame it was placed on, just around where it was
+//! followed to, takes out what it drifted since (`anchor`).
+//!
 //! How sure a place is weighs all of this together (`Found::doubt`): a point
 //! lost is found again or placed by hand, but one mistaken leads the drawing
 //! astray without a word.
@@ -55,14 +63,19 @@ mod align;
 pub mod drawings;
 mod motion;
 mod patch;
+mod scene;
 mod shrink;
 mod spots;
+mod surface;
 
 use align::{Aligned, align};
 use patch::{Area, Patch, Place, apart, distinct};
+use scene::Scene;
 use spots::carried;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The width frames are compared at, in pixels.
 pub const WORK_WIDTH: u32 = 640;
@@ -100,6 +113,32 @@ const STRAYED_DOUBT: f32 = 0.002;
 const TURN_DOUBT: f32 = 0.004;
 const GROWTH_DOUBT: f32 = 0.3;
 const CARRIED_DOUBT: f32 = 0.15;
+
+/// The same for a point followed by the surface around it (`surface`), and
+/// what being only a little better than elsewhere adds, less what is always
+/// in its favor. Fitted on the same footage.
+const SURFACE_SCORE_DOUBT: f32 = 0.5;
+const SURFACE_ROUND_TRIP_DOUBT: f32 = 0.12;
+const SURFACE_LEAD_DOUBT: f32 = 0.05;
+const SURFACE_TRUST: f32 = 0.23;
+
+/// Found with no more doubt than this, a point is not looked for by the
+/// surface around it as well.
+const CLEAR_DOUBT: f32 = 0.13;
+
+/// A point expected to move no farther than this, in pixels of the full
+/// copy, has hardly moved before, so nothing tells where it goes next. One
+/// that moves on is seldom hard to find by itself unless it is covered up,
+/// and what covers it moves as a surface too.
+const HARDLY_MOVED: f32 = 1.0;
+
+/// The most the surface around a point may be doubted to place it again
+/// where it was followed to.
+const MAX_ANCHOR_DOUBT: f32 = 0.04;
+
+/// How far apart, in pixels of the full copy, two ways of following a point
+/// may put it and still agree. The point's own patch places it better.
+const AGREED: f32 = 2.5;
 
 /// How far, in shades of gray from 0 to 255, a patch's pixels must differ
 /// from its average on the whole for it to be found by.
@@ -318,7 +357,20 @@ pub struct Pyramid {
     levels: Vec<Gray>,
     /// The frame `DETAIL_TIMES` as wide, for a frame wider than `WORK_WIDTH`.
     detail: Option<Gray>,
+    /// Tells it from other frames.
+    id: u64,
+    /// How the picture moved here from the last few frames asked about,
+    /// the same for every point followed between two frames.
+    scenes: Scenes,
 }
+
+/// How the picture moved from other frames, by their `Pyramid::id`, shared
+/// by copies of the frame, the one asked for longest ago first.
+type Scenes = Arc<Mutex<Vec<(u64, Arc<Scene>)>>>;
+
+/// How many frames a frame remembers how the picture moved from: those
+/// beside it, and a few more after edits.
+const KEPT_SCENES: usize = 4;
 
 impl Pyramid {
     /// From a frame's pixels, four bytes each.
@@ -361,7 +413,29 @@ impl Pyramid {
             let next = levels[levels.len() - 1].half();
             levels.push(next);
         }
-        Some(Pyramid { levels, detail })
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        Some(Pyramid {
+            levels,
+            detail,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            scenes: Arc::default(),
+        })
+    }
+
+    /// How the whole picture moved from `from` to this frame, worked out
+    /// the first time it is asked for.
+    fn scene_from(&self, from: &Pyramid) -> Arc<Scene> {
+        let kept = || self.scenes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, scene)) = kept().iter().find(|(id, _)| *id == from.id) {
+            return Arc::clone(scene);
+        }
+        let scene = Arc::new(Scene::new(from, self));
+        let mut scenes = kept();
+        if scenes.len() == KEPT_SCENES {
+            scenes.remove(0);
+        }
+        scenes.push((from.id, Arc::clone(&scene)));
+        scene
     }
 
     /// How far apart two points are, in pixels of the full copy.
@@ -446,13 +520,16 @@ pub struct Found {
     evidence: Evidence,
 }
 
-/// A direct comparison, a point carried by other spots, or a direct
-/// comparison backed by the weighted support of a grid of matches.
+/// A direct comparison, a point carried by other spots, a direct
+/// comparison backed by the weighted support of a grid of matches, or the
+/// motion of the surface around the point, with how much better it is than
+/// the best elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Evidence {
     Direct,
     Carried,
     Grid(f32),
+    Surface(f32),
 }
 
 impl Found {
@@ -460,10 +537,21 @@ impl Found {
     /// started (`MAX_ROUND_TRIP`), could be nowhere else, and is not in
     /// doubt (`MAX_DOUBT`), to count.
     pub fn sure(&self) -> bool {
+        // Its score is that of a tiny patch, and the way back is as free as
+        // the way there, so these weigh in only by the doubt.
+        if let Evidence::Surface(_) = self.evidence {
+            return self.doubt() <= MAX_DOUBT;
+        }
         self.score >= MIN_SCORE
             && self.round_trip <= MAX_ROUND_TRIP
             && self.unique
             && self.doubt() <= MAX_DOUBT
+    }
+
+    /// Whether it was found by how the surface around it moved, rather than
+    /// by looking like itself.
+    pub fn by_surface(&self) -> bool {
+        matches!(self.evidence, Evidence::Surface(_))
     }
 
     /// How much there is to doubt that the point is there, from nothing for
@@ -479,6 +567,12 @@ impl Found {
                 + 0.21 / (support + 0.5)
                 + 0.0005 * self.strayed
                 + 0.035 * self.round_trip;
+        }
+        if let Evidence::Surface(lead) = self.evidence {
+            return SURFACE_SCORE_DOUBT * (1.0 - self.score)
+                + SURFACE_ROUND_TRIP_DOUBT * self.round_trip
+                + SURFACE_LEAD_DOUBT / (lead + 0.1)
+                - SURFACE_TRUST;
         }
         1.0 - self.score
             + ROUND_TRIP_DOUBT * self.round_trip
@@ -891,6 +985,15 @@ fn likely_turns(
     rough.into_iter().map(|(_, turned)| turned).collect()
 }
 
+/// How much is tried to find a point by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effort {
+    /// What finds most points, as something else is tried next.
+    Quick,
+    /// Turned and grown too, and on larger surfaces.
+    Full,
+}
+
 /// Where the point `point` of `from` is in `to`, by the picture around it
 /// and the local motion grid, looked for within `reach` of `near`.
 fn follow_one(
@@ -899,8 +1002,9 @@ fn follow_one(
     point: [f32; 2],
     near: [f32; 2],
     reach: Reach,
+    effort: Effort,
 ) -> Option<Found> {
-    let grid = || motion::follow(from, to, point, near, reach);
+    let grid = || motion::follow(from, to, point, near, reach, effort);
     let Some(template) = Template::take(from, point) else {
         // The grid can still refine a patch centered just inside the edge.
         return if reach == Reach::Near {
@@ -1017,6 +1121,9 @@ fn follow_one(
     {
         return Some(supported);
     }
+    if effort == Effort::Quick {
+        return plain;
+    }
     // Not found as it looked, or not very alike: as it would look turned or
     // grown, trying through every copy only those that fit best in the
     // smallest.
@@ -1057,7 +1164,7 @@ pub fn follow(
     near: [f32; 2],
     reach: Reach,
 ) -> Option<Found> {
-    let alone = follow_one(from, to, point, near, reach);
+    let alone = follow_one(from, to, point, near, reach, Effort::Full);
     if alone.is_some_and(|f| {
         f.sure()
             && (matches!(f.evidence, Evidence::Grid(_))
@@ -1083,6 +1190,50 @@ pub fn follow(
         }
         (alone, carried) => carried.or(alone),
     }
+}
+
+/// As `follow`, for a point found on the frame before, between captured
+/// frames. One that hardly moved before and is not found clearly at once is
+/// also followed by how the surface around it moved (`surface`), which
+/// decides where the two differ and it is sure. This takes the place of
+/// what else `follow` would try, which takes longer and is wrong as often
+/// as right.
+pub fn follow_closely(
+    from: &Pyramid,
+    to: &Pyramid,
+    point: [f32; 2],
+    near: [f32; 2],
+) -> Option<Found> {
+    if to.pixels_apart(point, near) > HARDLY_MOVED {
+        return follow(from, to, point, near, Reach::Near);
+    }
+    let alone = follow_one(from, to, point, near, Reach::Near, Effort::Quick);
+    if alone.is_some_and(|f| f.sure() && f.doubt() <= CLEAR_DOUBT) {
+        return alone;
+    }
+    let Some(surface) = surface::follow(from, to, point, near, MAX_DOUBT) else {
+        return alone;
+    };
+    match alone {
+        Some(alone) if alone.sure() && to.pixels_apart(alone.point, surface.point) <= AGREED => {
+            Some(alone)
+        }
+        _ => Some(surface),
+    }
+}
+
+/// Where the point `point` of `key`, a frame it was placed on, is in `to`
+/// by the surface around it, where that is clear and lands within `reach`
+/// pixels of the full copy of `near`, where it was followed to.
+pub fn anchor(
+    key: &Pyramid,
+    point: [f32; 2],
+    to: &Pyramid,
+    near: [f32; 2],
+    reach: f32,
+) -> Option<Found> {
+    surface::anchor(key, to, point, near, MAX_ANCHOR_DOUBT)
+        .filter(|f| to.pixels_apart(f.point, near) <= reach)
 }
 
 /// How far, in pixels of the full copy of `from`, a point found at `found`
