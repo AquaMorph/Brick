@@ -984,6 +984,100 @@ fn the_tab_drives_the_simulated_controller() {
     }
 }
 
+/// A motor's ends are found in the Controllers dialog by moving it to each,
+/// in either order, past its old limits once they are lifted, and become its
+/// limits and its lane. Canceled, or left for another page, its limits stay
+/// (MC17).
+#[test]
+fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, _, _) = shot_project();
+    let axis = Axis {
+        motor: Some(Motor::new("sim", 2)),
+        ..Axis::new(AxisKind::Motor, "Slide".into())
+    };
+    let axis = project.add_axis(axis).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    d.rig
+        .controllers_mut()
+        .all_mut()
+        .next()
+        .unwrap()
+        .setup(vec![
+            "config name=sim".into(),
+            "config 2 min=-50 max=50".into(),
+        ]);
+    let limits = |d: &Driver| {
+        let config = &d.controller().snapshot().axes[&2];
+        (config.min, config.max)
+    };
+    d.until("the limits", |d| {
+        d.rig.controller("sim").is_ok() && limits(d) == (-50, 50)
+    });
+    let page = |d: &mut Driver, number: u8| {
+        d.press(&t!("moco-motor-item", number = number));
+        for _ in 0..12 {
+            d.pass(Vec::new());
+        }
+    };
+    let enabled = |d: &Driver, name: &str| {
+        crate::ui_test::drawn(&d.ctx, &d.last)
+            .iter()
+            .any(|w| w.name == name && !w.disabled)
+    };
+    d.press(&t!("moco-controllers-count", count = 1));
+    page(&mut d, 2);
+    let (start, save) = (t!("moco-ends"), t!("moco-ends-save"));
+    let lift = |d: &mut Driver| {
+        d.until("calibration offered", |d| enabled(d, &start));
+        d.press(&start);
+        // What is lifted could be saved for good otherwise.
+        assert!(!enabled(d, &t!("moco-settings-save")));
+        d.press(&t!("moco-ends-lift"));
+        d.until("no limits", |d| {
+            !d.controller().snapshot().axes[&2].limited() && enabled(d, &t!("moco-ends-set-begin"))
+        });
+    };
+
+    // Given up, the limits lifted are put back.
+    lift(&mut d);
+    d.press(&t!("cancel"));
+    d.until("the limits again", |d| limits(d) == (-50, 50));
+    lift(&mut d);
+    page(&mut d, 3);
+    d.until("the limits once more", |d| limits(d) == (-50, 50));
+    page(&mut d, 2);
+
+    // The highest first: which is lower does not matter.
+    lift(&mut d);
+    let step = t!("moco-steps", steps = 100, at = "100");
+    d.press(&format!("+{step}"));
+    d.until("past the old limit", |d| {
+        d.at(2) == Some(100) && enabled(d, &t!("moco-ends-set-begin"))
+    });
+    d.press(&t!("moco-ends-set-begin"));
+    assert!(!enabled(&d, &save));
+    d.press(&t!("moco-ends-set-end"));
+    assert!(!enabled(&d, &save), "the same place twice");
+    d.press(&format!("−{step}"));
+    d.until("back", |d| {
+        d.at(2) == Some(0) && enabled(d, &t!("moco-ends-set-end"))
+    });
+    d.press(&t!("moco-ends-set-end"));
+    assert!(enabled(&d, &save));
+    d.press(&save);
+    d.until("the ends saved", |d| {
+        limits(d) == (0, 100) && enabled(d, &start)
+    });
+    let motor = d.project.axis(axis).unwrap().motor.clone().unwrap();
+    assert_eq!((motor.min, motor.max), (0.0, 100.0));
+    assert!(!enabled(&d, &t!("moco-settings-apply")), "nothing to send");
+    assert!(d.rig.errors().is_empty());
+}
+
 /// Every motor is keyed where it is in one change, whichever axis is
 /// selected, and none is when one cannot be (MC14).
 #[test]

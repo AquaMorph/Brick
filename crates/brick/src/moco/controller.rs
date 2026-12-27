@@ -19,8 +19,8 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the nine rows in the taller motor column, including settle time.
-const PAGE_HEIGHT: f32 = 410.0;
+/// Room for the nine rows and three titles in the taller motor column.
+const PAGE_HEIGHT: f32 = 442.0;
 
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
@@ -154,7 +154,12 @@ impl Dialog {
         self.note = None;
     }
 
-    pub(super) fn show(&mut self, ctx: &egui::Context, rig: &mut Rig) -> Option<DialogAction> {
+    pub(super) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        rig: &mut Rig,
+        ends: &mut Ends,
+    ) -> Option<DialogAction> {
         let mut action = None;
         let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
         let modal = egui::Modal::new(egui::Id::unique("moco_controllers"))
@@ -190,7 +195,7 @@ impl Dialog {
                     .show(ui, |ui| {
                         self.list(ui, rig);
                         if self.port.is_some() {
-                            action = self.body(ui, rig);
+                            action = self.body(ui, rig, ends);
                         } else {
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
@@ -337,7 +342,7 @@ impl Dialog {
 
     /// The controller shown: its name, its settings, and the actions that
     /// send, keep, and load them (MC11).
-    fn body(&mut self, ui: &mut egui::Ui, rig: &mut Rig) -> Option<DialogAction> {
+    fn body(&mut self, ui: &mut egui::Ui, rig: &mut Rig, ends: &mut Ends) -> Option<DialogAction> {
         let port = self.port.clone()?;
         let snapshot = rig.controllers().on_port(&port)?.snapshot();
         if snapshot.link != Link::Connected {
@@ -345,9 +350,20 @@ impl Dialog {
         }
         let action = self.follow(rig, &port, &snapshot);
         self.take_files(&snapshot);
+        // Ends saved, which other edits in the draft leave out (MC17).
+        if let Some(saved) = ends.take_saved(&port) {
+            let number = saved.number().to_string();
+            let draft = self.draft.axes.entry(number).or_default();
+            draft.extend(saved.settings());
+            self.note = Some(Ok(if saved.kept {
+                t!("moco-settings-saved")
+            } else {
+                t!("moco-settings-applied")
+            }));
+        }
 
         let current = snapshot.controller.name.as_deref();
-        ui.add_space(16.0);
+        ui.add_space(12.0);
         self.pages(ui, &snapshot);
         let layer = ui.layer_id();
         let start = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
@@ -355,15 +371,16 @@ impl Dialog {
             ui.set_min_height(PAGE_HEIGHT);
             match self.page {
                 Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
-                Page::Axis(number) => self.fields(ui, &snapshot, number, rig, &port),
+                Page::Axis(number) => self.fields(ui, &snapshot, number, (rig, ends), &port),
             }
         });
         if !ui.ctx().will_discard() {
             self.slide(ui, page.response.rect, start);
         }
 
-        let busy = self.sent.is_some();
-        ui.add_space(18.0);
+        // Limits lifted to calibrate a motor's ends are never saved (MC17).
+        let busy = self.sent.is_some() || ends.holds(&port);
+        ui.add_space(12.0);
         let requests = self.draft.requests(&snapshot);
         let mut close = None;
         ui.horizontal(|ui| {
@@ -743,7 +760,7 @@ impl Dialog {
         ui: &mut egui::Ui,
         snapshot: &Snapshot,
         number: u8,
-        rig: &mut Rig,
+        (rig, ends): (&mut Rig, &mut Ends),
         port: &str,
     ) {
         let Some(config) = snapshot.axes.get(&number) else {
@@ -777,7 +794,13 @@ impl Dialog {
                 let measurement = self.measurements.entry(number).or_default();
                 let supported = config.fields.iter().any(|(key, _)| key == "scale")
                     && config.fields.iter().any(|(key, _)| key == "unit");
-                if supported && measurement.open {
+                let finding = ends.is_of(port, number);
+                if finding {
+                    keys.retain(|key| {
+                        !["driver", "step", "dir", "en"].contains(key) && !SWITCHES.contains(key)
+                    });
+                    ends.show(right, rig, snapshot, config);
+                } else if supported && measurement.open {
                     keys.retain(|key| {
                         !["driver", "step", "dir", "en"].contains(key) && !SWITCHES.contains(key)
                     });
@@ -813,20 +836,121 @@ impl Dialog {
                         &["driver", "step", "dir", "en"],
                     );
                     group(right, t!("moco-settings-signals"), &SWITCHES);
-                    if supported {
-                        right.add_space(10.0);
-                        if right.add(secondary(&t!("moco-calibrate"))).clicked() {
+                    // Not until limits lifted before are back.
+                    let ready = config.ready && !ends.holds(port);
+                    match calibration(right, config, supported, ready) {
+                        Some(Calibrate::Scale) => {
                             *measurement = Measurement {
                                 open: true,
                                 ..Default::default()
                             };
                         }
+                        Some(Calibrate::Ends) => ends.start(port, config),
+                        None => {}
                     }
                 }
             });
             setting_group(ui, t!("moco-settings-other"), &keys, values);
         });
     }
+}
+
+/// What of a motor to calibrate.
+enum Calibrate {
+    /// Its steps per unit (MC12).
+    Scale,
+    /// Where its travel begins and ends (MC17).
+    Ends,
+}
+
+/// What is found by moving the motor rather than typed, as the controller
+/// has it, each with a button to calibrate it: its scale when `scaled`, and
+/// its ends while `ready`.
+fn calibration(
+    ui: &mut egui::Ui,
+    config: &brick_moco::protocol::AxisConfig,
+    scaled: bool,
+    ready: bool,
+) -> Option<Calibrate> {
+    let unit = MotorUnit::of(config);
+    let mut asked = None;
+    section(ui, &t!("moco-settings-calibration"));
+    card(ui, |ui| {
+        if scaled {
+            let value = unit.as_ref().map(|unit| {
+                let value = config.scale.to_string();
+                t!(
+                    "moco-calibrate-result",
+                    value = value,
+                    unit = unit.name.as_str()
+                )
+            });
+            let value = value.unwrap_or_else(|| t!("moco-ends-unset"));
+            let (name, hint) = (t!("moco-calibrate"), t!("moco-calibrate-hint"));
+            if calibration_row(ui, &t!("moco-setting-scale"), &value, &name, hint, true) {
+                asked = Some(Calibrate::Scale);
+            }
+            divider(ui);
+        }
+        let value = if config.limited() {
+            let show = |at: i64| match &unit {
+                Some(unit) => unit.number(at as f64),
+                None => at.to_string(),
+            };
+            let steps = t!("moco-setting-steps");
+            t!(
+                "moco-ends-range",
+                min = show(config.min),
+                max = show(config.max),
+                unit = unit.as_ref().map_or(steps, |unit| unit.name.clone())
+            )
+        } else {
+            t!("moco-ends-unset")
+        };
+        let (name, hint) = (t!("moco-ends"), t!("moco-ends-hint"));
+        if calibration_row(ui, &t!("moco-ends-row"), &value, &name, hint, ready) {
+            asked = Some(Calibrate::Ends);
+        }
+    });
+    asked
+}
+
+/// A row as tall as a setting's: what it is, what it is now, and a button
+/// calibrating it, which `name` tells from the others. Returns whether it
+/// was clicked.
+fn calibration_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &str,
+    name: &str,
+    hint: String,
+    enabled: bool,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.set_min_height(36.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
+            ui.set_width(124.0);
+            ui.add(egui::Label::new(label).truncate());
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().button_padding.y = 2.0;
+            let button = secondary(&t!("moco-calibrate-button")).min_size(Vec2::new(76.0, 26.0));
+            let button = ui.add_enabled(enabled, button);
+            button.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, name)
+            });
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(dim(value)).truncate());
+            });
+            button
+                .on_hover_text(hint)
+                .on_disabled_hover_text(t!("moco-ends-disabled"))
+                .clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// Travel measured over a known motor move.
