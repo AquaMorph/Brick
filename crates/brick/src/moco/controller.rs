@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use brick_moco::protocol::valid_name;
+use brick_moco::protocol::{config_requests, valid_name};
 use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
 use brick_project::STEPS;
 use eframe::egui::{Margin, Rect, Sense, Stroke};
@@ -33,6 +33,9 @@ const SWITCHES: [&str; 3] = ["steplow", "reverse", "enhigh"];
 
 /// Settings that may be left empty, as `-` (MF11, MF13).
 const OPTIONAL: [&str; 3] = ["en", "unit", "name"];
+
+/// The settings a calibration sends (MC12).
+const CALIBRATED: [&str; 2] = ["unit", "scale"];
 
 /// The drivers an axis may have (MF13).
 const DRIVERS: [&str; 2] = ["stepdir", "none"];
@@ -70,6 +73,9 @@ enum Sent {
     Apply,
     /// The settings changed, then saved on the board.
     Save,
+    /// The scale measured for motor `axis`, `saved` on a board that can
+    /// keep it (MC12).
+    Calibration { axis: u8, saved: bool },
     /// The controller named `to`, from `from` when it had a name.
     Name { from: Option<String>, to: String },
 }
@@ -464,8 +470,12 @@ impl Dialog {
                 Some(SetupState::Running) => {}
                 Some(SetupState::Done) => {
                     self.note = Some(Ok(match sent {
-                        Sent::Apply => t!("moco-settings-applied"),
-                        Sent::Save => t!("moco-settings-saved"),
+                        Sent::Apply | Sent::Calibration { saved: false, .. } => {
+                            t!("moco-settings-applied")
+                        }
+                        Sent::Save | Sent::Calibration { saved: true, .. } => {
+                            t!("moco-settings-saved")
+                        }
                         Sent::Name { to, .. } => t!("moco-controller-renamed", name = to.as_str()),
                     }));
                     if let Sent::Name {
@@ -479,7 +489,22 @@ impl Dialog {
                         });
                     }
                     // What it has now, as it read them again.
-                    self.draft = settings::Settings::of(snapshot);
+                    let mut has = settings::Settings::of(snapshot);
+                    if let Sent::Calibration { axis, .. } = sent {
+                        // Only the calibration was sent, so other edits
+                        // stay in the draft.
+                        let axis = axis.to_string();
+                        if let Some(values) = has.axes.remove(&axis) {
+                            let draft = self.draft.axes.entry(axis).or_default();
+                            draft.extend(
+                                values
+                                    .into_iter()
+                                    .filter(|(key, _)| CALIBRATED.contains(&key.as_str())),
+                            );
+                        }
+                    } else {
+                        self.draft = has;
+                    }
                     self.sent = None;
                 }
                 Some(SetupState::Failed(why)) => {
@@ -756,10 +781,30 @@ impl Dialog {
                     keys.retain(|key| {
                         !["driver", "step", "dir", "en"].contains(key) && !SWITCHES.contains(key)
                     });
-                    if let Some(controller) = rig.controllers_mut().on_port_mut(port)
-                        && measurement.show(right, values, controller, snapshot, config)
-                    {
-                        rig.forget();
+                    if let Some(controller) = rig.controllers_mut().on_port_mut(port) {
+                        let moved = measurement.show(right, values, controller, snapshot, config);
+                        // Sent at once, as a scale left in the draft shows
+                        // and moves by the old one (MC12).
+                        if std::mem::take(&mut measurement.used) {
+                            let calibrated: Vec<_> = CALIBRATED
+                                .iter()
+                                .filter_map(|&key| Some((key.to_owned(), values.get(key)?.clone())))
+                                .collect();
+                            let mut requests = config_requests(Some(number), &calibrated);
+                            let saved = snapshot.persistent_points;
+                            if saved {
+                                requests.push("save".into());
+                            }
+                            let sent = Sent::Calibration {
+                                axis: number,
+                                saved,
+                            };
+                            self.sent = Some((controller.setup(requests), sent));
+                            self.note = None;
+                        }
+                        if moved {
+                            rig.forget();
+                        }
                     }
                 } else {
                     group(
@@ -784,7 +829,7 @@ impl Dialog {
     }
 }
 
-/// Travel measured over a known motor move. Only the draft changes here.
+/// Travel measured over a known motor move.
 #[derive(Default)]
 struct Measurement {
     steps: String,
@@ -793,6 +838,8 @@ struct Measurement {
     origin: Option<i64>,
     manual: bool,
     pending: Option<u64>,
+    /// Whether the scale measured was just taken, to send it.
+    used: bool,
 }
 
 impl Measurement {
@@ -995,12 +1042,14 @@ impl Measurement {
                                 && (self.origin.is_none() || ready),
                             primary(&t!("moco-calibrate-use")),
                         )
+                        .on_hover_text(t!("moco-calibrate-use-hint"))
                         .clicked()
                         && let Some(scale) = scale
                     {
                         self.origin = None;
                         values.insert("scale".into(), scale);
                         self.open = false;
+                        self.used = true;
                     }
                     if ui
                         .add_enabled(idle, secondary(&t!("moco-calibrate-back")))
