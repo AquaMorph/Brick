@@ -32,3 +32,6 @@ desktop.ini
 /website/public/
 /website/resources/
 /website/.hugo_build.lock
+
+# Local point-tracking datasets and benchmark results
+/.tracking-data/

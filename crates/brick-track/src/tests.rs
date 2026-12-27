@@ -451,15 +451,20 @@ fn a_point_partly_hidden_is_carried_by_the_detail_still_seen() {
     };
     let (from, to) = (frame(center, false), frame(moved, true));
     // By the picture around it alone, it is not found clearly.
-    let alone = follow_one(&from, &to, at(point), at(point), Reach::Near);
+    let alone = follow_one(&from, &to, at(point), at(point), Reach::Near, Effort::Full);
     assert!(
         alone.is_none_or(|f| !f.sure() || f.score < TRUSTED_SCORE),
         "{alone:?}"
     );
     let truth = [point[0] + 6.0, point[1] + 3.0];
-    let found = follow(&from, &to, at(point), Reach::Near).unwrap();
-    assert!(found.sure(), "{found:?}");
-    assert!(miss(found.point, truth) < 0.5, "{found:?}");
+    for found in [
+        follow(&from, &to, at(point), Reach::Near),
+        follow_closely(&from, &to, at(point), at(point)),
+    ] {
+        let found = found.unwrap();
+        assert!(found.sure(), "{found:?}");
+        assert!(miss(found.point, truth) < 0.5, "{found:?}");
+    }
 }
 
 #[test]
@@ -540,7 +545,7 @@ fn a_place_a_little_wrong_in_every_way_is_not_sure() {
         round_trip: 0.0,
         unique: true,
         strayed: 0.0,
-        carried: false,
+        evidence: Evidence::Direct,
     };
     assert!(found.sure());
     // Any one of them alone may still be the point.
@@ -628,4 +633,369 @@ fn of_two_things_alike_as_near_neither_is_taken_wherever_they_fall() {
         let found = follow(&from, &to, at([320.0, 180.0]), Reach::Near);
         assert!(!found.is_some_and(|f| f.sure()), "{part}: {found:?}");
     }
+}
+
+#[test]
+fn a_return_to_either_of_two_twins_is_not_sure() {
+    // Only one puppet is visible now. Matching back from it gives two
+    // equally plausible answers, even if one lands on the original point.
+    let from = twins(&[[270.0, 180.0], [370.0, 180.0]], 25.0);
+    let to = twins(&[[320.0, 180.0]], 25.0);
+    for x in [270.0, 370.0] {
+        let found = follow(&from, &to, at([x, 180.0]), Reach::Near);
+        assert!(!found.is_some_and(|f| f.sure()), "{x}: {found:?}");
+    }
+}
+
+#[test]
+fn a_tilting_surface_stays_under_the_point() {
+    // As the face of a prop tilts, one direction stretches and the other
+    // shrinks. The point is deliberately between pixel centers.
+    let point = [315.86, 173.14];
+    let from = drawn(speckle);
+    for (c, d) in [(0.15f32, 0.08f32), (-0.13, 0.12), (0.05, -0.18)] {
+        let moved = [point[0] + 13.2, point[1] - 5.4];
+        let to = drawn(|x, y| {
+            let (dx, dy) = (x - moved[0], y - moved[1]);
+            let det = 1.0 - c * c - d * d;
+            speckle(
+                point[0] + ((1.0 - c) * dx - d * dy) / det,
+                point[1] + ((1.0 + c) * dy - d * dx) / det,
+            )
+        });
+        let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+        assert!(found.sure(), "{c},{d} {found:?}");
+        assert!(miss(found.point, moved) < 0.25, "{c},{d} {found:?}");
+    }
+}
+
+#[test]
+fn a_faint_copy_of_a_mark_is_less_convincing_than_a_change_in_light() {
+    let point = at([320.5, 180.5]);
+    let from = drawn(speckle);
+    let picture = |gain: f32, light: f32| drawn(|x, y| light + gain * speckle(x - 12.0, y + 5.0));
+    let lit = follow(&from, &picture(1.0, 25.0), point, Reach::Near).unwrap();
+    assert!(lit.sure(), "{lit:?}");
+    assert!(miss(lit.point, [332.5, 175.5]) < 0.2, "{lit:?}");
+    let faint = follow(&from, &picture(0.15, 110.0), point, Reach::Near);
+    assert!(!faint.is_some_and(|f| f.sure()), "{faint:?}");
+}
+
+#[test]
+fn follows_a_surface_approaching_at_an_angle() {
+    // One side comes closer faster, so turning and growing uniformly is
+    // insufficient to describe the move.
+    let point = [287.3, 165.8];
+    let moved = [331.2, 182.6];
+    let from = drawn(speckle);
+    let to = drawn(|x, y| {
+        let v = (y - moved[1]) / 1.43;
+        let u = (x - moved[0] - 0.38 * v) / 1.19;
+        speckle(point[0] + u, point[1] + v)
+    });
+    let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+    assert!(found.sure(), "{found:?}");
+    assert!(miss(found.point, moved) < 0.5, "{found:?}");
+}
+
+#[test]
+fn follows_a_stretching_surface_past_a_narrow_obstruction() {
+    // The strip hides part of the patch but leaves the point in view.
+    let point = [287.3, 165.8];
+    let moved = [point[0] + 51.9, 185.8];
+    let from = drawn(speckle);
+    let to = drawn(|x, y| {
+        if (x - moved[0] - 3.0).abs() < 2.0 {
+            return 210.0;
+        }
+        let v = (y - moved[1]) / 1.25;
+        let u = (x - moved[0] - 0.3 * v) / 1.19;
+        speckle(point[0] + u, point[1] + v)
+    });
+    let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+    assert!(found.sure(), "{found:?}");
+    assert!(miss(found.point, moved) < 0.5, "{found:?}");
+}
+
+#[test]
+fn follows_a_sheared_surface_with_only_one_side_clear() {
+    // The edge of the image cuts off part of the source patch. A
+    // narrow post then obscures some of the markings on the other side.
+    let point = [7.5, 165.8];
+    let moved = [point[0] + 51.9, 185.8];
+    let from = drawn(speckle);
+    for slope in [-0.65, 0.35] {
+        let to = drawn(|x, y| {
+            if (x - moved[0] - 8.0).abs() < 2.0 {
+                return 210.0;
+            }
+            let v = (y - moved[1]) / 1.15;
+            let u = (x - moved[0] - slope * v) / 1.19;
+            speckle(point[0] + u, point[1] + v)
+        });
+        let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+        assert!(found.sure(), "{found:?}");
+        assert!(miss(found.point, moved) < 0.5, "{found:?}");
+    }
+}
+
+#[test]
+fn motion_near_the_edge_preserves_the_point_offset() {
+    // This point has no room for an ordinary centered template.
+    let from = drawn(speckle);
+    let to = drawn(|x, y| speckle(x - 23.4, y + 7.3));
+    let point = [4.2, 161.7];
+    let found = follow(&from, &to, at(point), Reach::Near).unwrap();
+    assert!(found.sure(), "{found:?}");
+    assert!(miss(found.point, [27.6, 154.4]) < 0.5, "{found:?}");
+}
+
+#[test]
+fn lighting_changes_do_not_resolve_ambiguous_matches() {
+    let studs = |shift: f32| {
+        drawn(|x, y| {
+            let u = (x - shift).rem_euclid(16.0) - 8.0;
+            let v = y.rem_euclid(16.0) - 8.0;
+            if u * u + v * v < 25.6 { 180.0 } else { 90.0 }
+        })
+    };
+    for (from, to) in [
+        (
+            twins(&[[320.0, 180.0]], 25.0),
+            twins(&[[270.0, 180.0], [370.0, 180.0]], 25.0),
+        ),
+        (studs(0.0), studs(8.0)),
+    ] {
+        for (gain, light) in [(1.0, 20.0), (0.7, 0.0)] {
+            let mut changed = to.clone();
+            for level in &mut changed.levels {
+                for pixel in &mut level.pixels {
+                    *pixel = *pixel * gain + light;
+                }
+            }
+            let found = follow(&from, &changed, [0.5, 0.5], Reach::Near);
+            assert!(!found.is_some_and(|f| f.sure()), "{found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_change_in_light_does_not_identify_which_twin_remained() {
+    let from = twins(&[[270.0, 180.0], [370.0, 180.0]], 25.0);
+    for (gain, light) in [(0.8, 0.0), (1.0, 35.0), (1.0, -35.0)] {
+        let mut to = twins(&[[320.0, 180.0]], 25.0);
+        for level in &mut to.levels {
+            for v in &mut level.pixels {
+                *v = *v * gain + light;
+            }
+        }
+        for x in [270.0, 370.0] {
+            let found = follow(&from, &to, at([x, 180.0]), Reach::Near);
+            assert!(
+                !found.is_some_and(|f| f.sure()),
+                "{gain} {light} {x} {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ambiguity_is_preserved_at_the_frame_border() {
+    let studs = |shift: f32| {
+        drawn(|x, y| {
+            let u = (x - shift).rem_euclid(20.0) - 10.0;
+            let v = y.rem_euclid(20.0) - 10.0;
+            if u * u + v * v < 40.0 { 180.0 } else { 90.0 }
+        })
+    };
+    for (from, to, point) in [
+        (studs(0.0), studs(10.0), [320.0, 4.0]),
+        (
+            twins(&[[8.0, 150.0], [8.0, 210.0]], 25.0),
+            twins(&[[8.0, 180.0]], 25.0),
+            [5.0, 150.0],
+        ),
+    ] {
+        let found = follow(&from, &to, at(point), Reach::Near);
+        assert!(!found.is_some_and(|f| f.sure()), "{found:?}");
+    }
+}
+
+#[test]
+fn a_live_view_ball_is_found_again_after_capture() {
+    // Same smooth markings as the drawing viewer's live capture test.
+    // A similar patch on the ball must not tie the exact match.
+
+    fn ball(at: [f32; 2]) -> Pyramid {
+        drawn(move |fx, fy| {
+            let (dx, dy) = (fx - at[0], fy - at[1]);
+            if fx > 560.0 && fy > 290.0 {
+                128.0
+            } else if dx * dx + dy * dy < 45.0 * 45.0 {
+                140.0
+                    + 60.0 * (dx * 0.31).sin() * (dy * 0.23).cos()
+                    + 40.0 * ((dx - dy) * 0.17).sin()
+            } else {
+                110.0
+                    + 45.0 * (fx * 0.043).sin() * (fy * 0.061).cos()
+                    + 30.0 * ((fx + fy) * 0.029).sin()
+            }
+        })
+    }
+
+    let start = [200.0, 180.0];
+    let moved = [221.0, 189.0];
+    let (from, to) = (ball(start), ball(moved));
+    for reach in [Reach::Near, Reach::Far] {
+        let found = follow(&from, &to, at(start), reach).unwrap();
+        assert!(
+            found.sure() && miss(found.point, moved) < 0.5,
+            "{reach:?} {found:?}"
+        );
+    }
+}
+
+/// The shade of a tabletop at `u`, `w` on it, with marks here and there but
+/// none around the point at (500, 100).
+fn marked(u: f32, w: f32) -> f32 {
+    let (i, j) = ((u / 18.0).floor() as i32, (w / 18.0).floor() as i32);
+    let h = (i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663)) as u32;
+    let h = h.wrapping_mul(2_654_435_761);
+    let part = |shift: u32| ((h >> shift) & 255) as f32 / 255.0;
+    let (x, y) = (
+        (i as f32 + 0.3 + 0.4 * part(8)) * 18.0,
+        (j as f32 + 0.3 + 0.4 * part(16)) * 18.0,
+    );
+    if (x - 500.0).hypot(y - 100.0) < 22.0 {
+        return 120.0;
+    }
+    let far = (u - x).hypot(w - y);
+    120.0 + (part(24) - 0.5) * 150.0 * (1.0 - (far - 3.0) / 2.0).clamp(0.0, 1.0)
+}
+
+/// The same for a tabletop with a grain all over but around the point.
+fn grainy(u: f32, w: f32) -> f32 {
+    let far = (u - 500.0).hypot(w - 100.0);
+    120.0 + (speckle(u, w) - 120.0) * ((far - 22.0) / 6.0).clamp(0.0, 1.0)
+}
+
+/// A tabletop at an angle, from `along` farther off, and where in the
+/// picture the plain point on it is.
+fn over_tabletop(tabletop: fn(f32, f32) -> f32, along: f32) -> (Pyramid, [f32; 2]) {
+    let picture = drawn(|x, y| {
+        // How far down the picture from where the tabletop ends.
+        let down = y + 120.0;
+        let w = 108_000.0 / down;
+        let u = (x - 320.0) * w / 300.0;
+        tabletop(u + 500.0, w - along)
+    });
+    let y = 108_000.0 / (100.0 + along) - 120.0;
+    (picture, [320.0, y])
+}
+
+#[test]
+fn a_plain_place_on_a_tabletop_goes_with_the_surface() {
+    // The camera comes closer, so the tabletop stretches more the nearer
+    // it is.
+    let (from, point) = over_tabletop(grainy, 300.0);
+    let (to, moved) = over_tabletop(grainy, 200.0);
+    let alone = follow(&from, &to, at(point), Reach::Near);
+    assert!(!alone.is_some_and(|f| f.sure()), "{alone:?}");
+    let found = follow_closely(&from, &to, at(point), at(point)).unwrap();
+    assert!(found.sure(), "{found:?}");
+    assert!(miss(found.point, moved) < 0.5, "{moved:?} {found:?}");
+}
+
+#[test]
+fn a_plain_place_among_marks_all_alike_is_not_mistaken() {
+    // Coming this much closer, any mark may be any other.
+    let (from, point) = over_tabletop(marked, 300.0);
+    let (to, moved) = over_tabletop(marked, 200.0);
+    if let Some(found) = follow_closely(&from, &to, at(point), at(point)) {
+        let right = miss(found.point, moved) < 3.0;
+        assert!(right || !found.sure(), "{moved:?} {found:?}");
+    }
+}
+
+#[test]
+fn a_point_that_moves_on_is_followed_without_the_surface() {
+    let frame = |dx: f32| drawn(move |x, y| speckle(x - dx, y));
+    let point = [320.0, 180.0];
+    let to = frame(12.0);
+    let near = at([331.0, 180.0]);
+    let found = follow_closely(&frame(0.0), &to, at(point), near).unwrap();
+    assert!(
+        found.sure() && miss(found.point, [332.0, 180.0]) < 0.5,
+        "{found:?}"
+    );
+    assert!(to.scenes.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_surface_that_repeats_is_not_sure() {
+    // Studs again, which every patch of the surface fits as well elsewhere.
+    let studs = |dx: f32| {
+        drawn(move |x, y| {
+            let (u, w) = ((x - dx).rem_euclid(16.0) - 8.0, y.rem_euclid(16.0) - 8.0);
+            if u * u + w * w < 25.0 { 180.0 } else { 90.0 }
+        })
+    };
+    for dx in [6.0, 9.0] {
+        let found = follow_closely(&studs(0.0), &studs(dx), [0.5, 0.5], [0.5, 0.5]);
+        assert!(found.is_none_or(|f| !f.sure()), "{dx}: {found:?}");
+    }
+}
+
+#[test]
+fn a_point_covered_up_is_not_followed_by_the_surface() {
+    // A plain card, and one with marks of its own, over the point and all
+    // the surface near it.
+    let from = drawn(speckle);
+    let point = [320.0, 180.0];
+    for marked in [false, true] {
+        let to = drawn(|x, y| {
+            if (x - 320.0).abs() > 70.0 || (y - 180.0).abs() > 70.0 {
+                speckle(x - 4.0, y)
+            } else if marked {
+                speckle(y + 900.0, x - 700.0)
+            } else {
+                200.0
+            }
+        });
+        let found = follow_closely(&from, &to, at(point), at(point));
+        assert!(!found.is_some_and(|f| f.sure()), "{marked}: {found:?}");
+        assert!(anchor(&from, at(point), &to, at(point), 15.0).is_none());
+    }
+}
+
+#[test]
+fn a_point_that_drifted_is_brought_back_by_the_surface() {
+    let point = [320.0, 180.0];
+    let moved = [350.0, 172.0];
+    let key = drawn(speckle);
+    let to = drawn(|x, y| {
+        speckle(
+            point[0] + (x - moved[0]) / 1.2,
+            point[1] + (y - moved[1]) / 1.1,
+        )
+    });
+    let drifted = at([moved[0] + 6.0, moved[1] - 5.0]);
+    let found = anchor(&key, at(point), &to, drifted, 15.0).unwrap();
+    assert!(miss(found.point, moved) < 1.0, "{found:?}");
+    // Too far from where it was followed to, the two are at odds.
+    assert!(anchor(&key, at(point), &to, drifted, 5.0).is_none());
+}
+
+#[test]
+fn how_the_picture_moved_is_worked_out_once_for_two_frames() {
+    let frame = |dx: f32| drawn(move |x, y| speckle(x - dx, y));
+    let (a, b, to) = (frame(0.0), frame(3.0), frame(6.0));
+    let first = to.scene_from(&a);
+    assert!(!Arc::ptr_eq(&first, &to.scene_from(&b)));
+    assert!(Arc::ptr_eq(&first, &to.scene_from(&a)));
+    assert!(Arc::ptr_eq(&first, &to.clone().scene_from(&a)));
+    for _ in 0..KEPT_SCENES {
+        to.scene_from(&frame(1.0));
+    }
+    assert_eq!(to.scenes.lock().unwrap().len(), KEPT_SCENES);
 }

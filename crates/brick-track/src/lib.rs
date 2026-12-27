@@ -5,7 +5,8 @@
 //! larger ones. What fits best in the small copies may not at full size, so
 //! each place that may be the point is followed up, and the patch is lined
 //! up with the picture there, moved by fractions of a pixel, turned, and
-//! grown, before the best is picked (`align`).
+//! grown, and sheared to account for changes in perspective, before the
+//! best is picked (`align`).
 //!
 //! Where the picture around the point is plain, a larger patch is taken, so
 //! there is more to find it by. A point found is looked for again, back in
@@ -18,6 +19,11 @@
 //! full size around where it was. Frames the camera gave more detail than
 //! the full copy keeps have a copy at twice its width too, where the point
 //! is placed last, by a patch small enough for a small object.
+//!
+//! When the point itself is difficult to match, a grid of small patches
+//! estimates how the surface moved and stretched. Several distinct
+//! estimates compete on how well the point lines up in both directions
+//! at full size (`motion`).
 //!
 //! A point not found as it looked is looked for as it would look turned or
 //! grown, for an object that turned or came nearer between the frames.
@@ -35,6 +41,14 @@
 //! carried by the spots still seen, and a place merely like the point that
 //! the spots around it do not follow is not taken for it.
 //!
+//! A point followed from one captured frame to the next that hardly moved
+//! before may have gone anywhere. Where it is not found clearly at once, it
+//! goes with the surface around it (`follow_closely`): a few patches around
+//! it are matched together, each going with those beside it (`surface`),
+//! helped by how the larger flat surfaces of the picture moved (`scene`).
+//! The same from the frame it was placed on, just around where it was
+//! followed to, takes out what it drifted since (`anchor`).
+//!
 //! How sure a place is weighs all of this together (`Found::doubt`): a point
 //! lost is found again or placed by hand, but one mistaken leads the drawing
 //! astray without a word.
@@ -47,15 +61,21 @@
 
 mod align;
 pub mod drawings;
+mod motion;
 mod patch;
+mod scene;
 mod shrink;
 mod spots;
+mod surface;
 
 use align::{Aligned, align};
 use patch::{Area, Patch, Place, apart, distinct};
+use scene::Scene;
 use spots::carried;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The width frames are compared at, in pixels.
 pub const WORK_WIDTH: u32 = 640;
@@ -86,13 +106,39 @@ const TRUSTED_DOUBT: f32 = 0.15;
 /// beside how much less alike it is, from 0 to 1: each pixel of the full
 /// copy its round trip misses by and it is from where it was expected, each
 /// degree it turned, the logarithm of how much it grew, and that the spots
-/// around it carried it. Weighed by what told right from wrong on video
-/// whose points were marked by hand (TAP-Vid-DAVIS).
-const ROUND_TRIP_DOUBT: f32 = 0.2;
+/// around it carried it. Calibrated on the development footage from
+/// KITTI Flow 2015 and TAP-Vid-DAVIS.
+const ROUND_TRIP_DOUBT: f32 = 0.15;
 const STRAYED_DOUBT: f32 = 0.002;
 const TURN_DOUBT: f32 = 0.004;
-const GROWTH_DOUBT: f32 = 0.5;
+const GROWTH_DOUBT: f32 = 0.3;
 const CARRIED_DOUBT: f32 = 0.15;
+
+/// The same for a point followed by the surface around it (`surface`), and
+/// what being only a little better than elsewhere adds, less what is always
+/// in its favor. Fitted on the same footage.
+const SURFACE_SCORE_DOUBT: f32 = 0.5;
+const SURFACE_ROUND_TRIP_DOUBT: f32 = 0.12;
+const SURFACE_LEAD_DOUBT: f32 = 0.05;
+const SURFACE_TRUST: f32 = 0.23;
+
+/// Found with no more doubt than this, a point is not looked for by the
+/// surface around it as well.
+const CLEAR_DOUBT: f32 = 0.13;
+
+/// A point expected to move no farther than this, in pixels of the full
+/// copy, has hardly moved before, so nothing tells where it goes next. One
+/// that moves on is seldom hard to find by itself unless it is covered up,
+/// and what covers it moves as a surface too.
+const HARDLY_MOVED: f32 = 1.0;
+
+/// The most the surface around a point may be doubted to place it again
+/// where it was followed to.
+const MAX_ANCHOR_DOUBT: f32 = 0.04;
+
+/// How far apart, in pixels of the full copy, two ways of following a point
+/// may put it and still agree. The point's own patch places it better.
+const AGREED: f32 = 2.5;
 
 /// How far, in shades of gray from 0 to 255, a patch's pixels must differ
 /// from its average on the whole for it to be found by.
@@ -133,6 +179,10 @@ const REFINE_RADIUS: i32 = 3;
 /// of the smaller copies.
 const LOCAL_RADIUS: i32 = 24;
 
+/// Within this many full-size pixels the search around the prediction
+/// already covers the original point with room to spare at both sizes.
+const SEARCH_OVERLAP: f32 = 8.0;
+
 /// How many of the sizes of patch, smallest first, the detail copy places a
 /// point by: only small ones, as it is there for small objects.
 const DETAIL_SIZES: usize = 2;
@@ -156,18 +206,18 @@ const KEY_RADIUS: i32 = 4;
 /// as it looked is still found turned by about 15 degrees or grown by about
 /// 15 percent.
 const TURNS: [f32; 9] = [-45.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 45.0];
-const GROWTHS: [f32; 5] = [0.8, 0.9, 1.0, 1.12, 1.25];
+const GROWTHS: [f32; 3] = [0.8, 1.0, 1.25];
 
 /// How much less alike, from -1 to 1, than the best place another may be
 /// and still be a place the point could be.
 const SAME_SCORE: f32 = 0.04;
 
 /// As `SAME_SCORE`, where the best place is alike in every pixel.
-const SURE_SCORE: f32 = 0.005;
+const SURE_SCORE: f32 = 0.004;
 
 /// How many of the turns and growths that fit best in the smallest copies
 /// are looked for through every copy.
-const TURNS_TRIED: usize = 3;
+const TURNS_TRIED: usize = 2;
 
 /// How alike, from -1 to 1, a point must be to where it is found to be
 /// taken without looking for it turned or grown, or by the spots around it
@@ -307,7 +357,20 @@ pub struct Pyramid {
     levels: Vec<Gray>,
     /// The frame `DETAIL_TIMES` as wide, for a frame wider than `WORK_WIDTH`.
     detail: Option<Gray>,
+    /// Tells it from other frames.
+    id: u64,
+    /// How the picture moved here from the last few frames asked about,
+    /// the same for every point followed between two frames.
+    scenes: Scenes,
 }
+
+/// How the picture moved from other frames, by their `Pyramid::id`, shared
+/// by copies of the frame, the one asked for longest ago first.
+type Scenes = Arc<Mutex<Vec<(u64, Arc<Scene>)>>>;
+
+/// How many frames a frame remembers how the picture moved from: those
+/// beside it, and a few more after edits.
+const KEPT_SCENES: usize = 4;
 
 impl Pyramid {
     /// From a frame's pixels, four bytes each.
@@ -350,7 +413,29 @@ impl Pyramid {
             let next = levels[levels.len() - 1].half();
             levels.push(next);
         }
-        Some(Pyramid { levels, detail })
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        Some(Pyramid {
+            levels,
+            detail,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            scenes: Arc::default(),
+        })
+    }
+
+    /// How the whole picture moved from `from` to this frame, worked out
+    /// the first time it is asked for.
+    fn scene_from(&self, from: &Pyramid) -> Arc<Scene> {
+        let kept = || self.scenes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, scene)) = kept().iter().find(|(id, _)| *id == from.id) {
+            return Arc::clone(scene);
+        }
+        let scene = Arc::new(Scene::new(from, self));
+        let mut scenes = kept();
+        if scenes.len() == KEPT_SCENES {
+            scenes.remove(0);
+        }
+        scenes.push((from.id, Arc::clone(&scene)));
+        scene
     }
 
     /// How far apart two points are, in pixels of the full copy.
@@ -430,11 +515,21 @@ pub struct Found {
     pub round_trip: f32,
     pub unique: bool,
     /// How far, in pixels of the full copy, it is from where it was
-    /// expected, or nothing where it was looked for far afield, as then it
-    /// may be anywhere.
+    /// expected. Only the local grid retains this distance during a far search.
     strayed: f32,
-    /// Whether the spots around it carried it there.
-    carried: bool,
+    evidence: Evidence,
+}
+
+/// A direct comparison, a point carried by other spots, a direct
+/// comparison backed by the weighted support of a grid of matches, or the
+/// motion of the surface around the point, with how much better it is than
+/// the best elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Evidence {
+    Direct,
+    Carried,
+    Grid(f32),
+    Surface(f32),
 }
 
 impl Found {
@@ -442,10 +537,21 @@ impl Found {
     /// started (`MAX_ROUND_TRIP`), could be nowhere else, and is not in
     /// doubt (`MAX_DOUBT`), to count.
     pub fn sure(&self) -> bool {
+        // Its score is that of a tiny patch, and the way back is as free as
+        // the way there, so these weigh in only by the doubt.
+        if let Evidence::Surface(_) = self.evidence {
+            return self.doubt() <= MAX_DOUBT;
+        }
         self.score >= MIN_SCORE
             && self.round_trip <= MAX_ROUND_TRIP
             && self.unique
             && self.doubt() <= MAX_DOUBT
+    }
+
+    /// Whether it was found by how the surface around it moved, rather than
+    /// by looking like itself.
+    pub fn by_surface(&self) -> bool {
+        matches!(self.evidence, Evidence::Surface(_))
     }
 
     /// How much there is to doubt that the point is there, from nothing for
@@ -453,12 +559,31 @@ impl Found {
     /// be the point, and so may one far off, or that turned a lot, or that
     /// does not lead quite back, but one that is a little of each seldom is.
     pub fn doubt(&self) -> f32 {
+        // With a fitted surface the neighboring matches independently
+        // support the displacement, turn and growth. Discount those
+        // penalties and weigh the residual against the support instead.
+        if let Evidence::Grid(support) = self.evidence {
+            return (1.0 - self.score) * 0.54
+                + 0.21 / (support + 0.5)
+                + 0.0005 * self.strayed
+                + 0.035 * self.round_trip;
+        }
+        if let Evidence::Surface(lead) = self.evidence {
+            return SURFACE_SCORE_DOUBT * (1.0 - self.score)
+                + SURFACE_ROUND_TRIP_DOUBT * self.round_trip
+                + SURFACE_LEAD_DOUBT / (lead + 0.1)
+                - SURFACE_TRUST;
+        }
         1.0 - self.score
             + ROUND_TRIP_DOUBT * self.round_trip
             + STRAYED_DOUBT * self.strayed
             + TURN_DOUBT * self.turned.turn.abs()
             + GROWTH_DOUBT * self.turned.growth.ln().abs()
-            + if self.carried { CARRIED_DOUBT } else { 0.0 }
+            + if self.evidence == Evidence::Carried {
+                CARRIED_DOUBT
+            } else {
+                0.0
+            }
     }
 }
 
@@ -594,12 +719,13 @@ fn settle(patch: &Patch, offset: [f32; 2], gray: &Gray, place: Place, rival: f32
     let aligned = align(patch, gray, place.at, rival).unwrap_or(Aligned {
         shift: [0.0, 0.0],
         turned: [1.0, 0.0],
+        shear: [0.0, 0.0],
         score: 0.0,
     });
-    let [a, b] = aligned.turned;
+    let [dx, dy] = aligned.offset(offset);
     let point = [
-        place.at.0 as f32 + aligned.shift[0] + a * offset[0] - b * offset[1],
-        place.at.1 as f32 + aligned.shift[1] + b * offset[0] + a * offset[1],
+        place.at.0 as f32 + aligned.shift[0] + dx,
+        place.at.1 as f32 + aligned.shift[1] + dy,
     ];
     Spot {
         point: gray.to_point(point),
@@ -718,7 +844,7 @@ impl Template {
         // them among what does not move around it, but not at full size:
         // where it was expected, and, as it may have stopped, where it was.
         let mut places = peaks(patch, *offset, target, near, LOCAL_RADIUS);
-        if origin != near {
+        if to.pixels_apart(origin, near) > SEARCH_OVERLAP {
             places.extend(peaks(patch, *offset, target, origin, LOCAL_RADIUS));
         }
         // In the smallest copy with a patch, too near the edge or too plain
@@ -777,11 +903,24 @@ impl Template {
                 ..settle(patch, *offset, gray, place, 0.0)
             })
         });
+        // Fine detail can be noisy or repeat. Keep the better-supported
+        // full patch if the detail confirms the match but fits less well.
+        // With no confirmation, look for a small object independently.
+        let refined = match (full, refined) {
+            (Some(full), Some(detail))
+                if full.unique
+                    && detail.score >= MIN_SCORE
+                    && full.score > detail.score + DETAIL_PREFERENCE =>
+            {
+                Some(full)
+            }
+            (_, detail) => detail,
+        };
         if refined.is_some_and(|spot| spot.score >= TRUSTED_SCORE) {
             return refined;
         }
         let mut places = peaks(patch, *offset, gray, near, DETAIL_LOCAL);
-        if origin != near {
+        if to.pixels_apart(origin, near) > SEARCH_OVERLAP {
             places.extend(peaks(patch, *offset, gray, origin, DETAIL_LOCAL));
         }
         let local = choose(patch, *offset, gray, near, places, |_| 0.0);
@@ -815,6 +954,9 @@ fn likely_turns(
     let radius = PATCH_RADII[size][LEVELS - 1 - level];
     // At full size only as far as a point is looked for there anyway: so many
     // turns of so large a patch over most of the frame would take seconds.
+    // During recovery two reference frames may each search most of
+    // the image. Try fewer combinations and only refine a promising one.
+    let far = reach == Reach::Far;
     let reach = match level {
         0 => LOCAL_RADIUS,
         _ => reach.radius() << (LEVELS - 1 - level),
@@ -825,7 +967,10 @@ fn likely_turns(
     let mut rough: Vec<(f32, Turned)> = TURNS
         .iter()
         .flat_map(|&turn| GROWTHS.iter().map(move |&growth| Turned { turn, growth }))
-        .filter(|turned| *turned != Turned::NOT)
+        .filter(|turned| {
+            *turned != Turned::NOT
+                && (!far || turned.growth == 1.0 || [0.0, -30.0, 30.0].contains(&turned.turn))
+        })
         .filter_map(|turned| {
             let at = gray.to_pixels(point);
             let patch = Patch::turned(gray, at, radius, turned.turn, turned.growth)?;
@@ -833,22 +978,65 @@ fn likely_turns(
         })
         .collect();
     rough.sort_by(|a, b| b.0.total_cmp(&a.0));
-    rough.truncate(TURNS_TRIED);
+    if far {
+        rough.retain(|(score, _)| *score > 0.65);
+    }
+    rough.truncate(if far { 1 } else { TURNS_TRIED });
     rough.into_iter().map(|(_, turned)| turned).collect()
 }
 
+/// How much is tried to find a point by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effort {
+    /// What finds most points, as something else is tried next.
+    Quick,
+    /// Turned and grown too, and on larger surfaces.
+    Full,
+}
+
 /// Where the point `point` of `from` is in `to`, by the picture around it
-/// alone, looked for within `reach` of `near`. Nothing when the point is
-/// too near the edge of the frame or the picture around it is too plain to
-/// be found by.
+/// and the local motion grid, looked for within `reach` of `near`.
 fn follow_one(
     from: &Pyramid,
     to: &Pyramid,
     point: [f32; 2],
     near: [f32; 2],
     reach: Reach,
+    effort: Effort,
 ) -> Option<Found> {
-    let template = Template::take(from, point)?;
+    let grid = || motion::follow(from, to, point, near, reach, effort);
+    let Some(template) = Template::take(from, point) else {
+        // The grid can still refine a patch centered just inside the edge.
+        return if reach == Reach::Near {
+            grid().filter(|found| {
+                let r = PATCH_RADII[0][LEVELS - 1] as f32;
+                let inner = |gray: &Gray, p: [f32; 2]| {
+                    let [x, y] = gray.to_pixels(p);
+                    gray.to_point([
+                        x.clamp(r, gray.width as f32 - 1.0 - r),
+                        y.clamp(r, gray.height as f32 - 1.0 - r),
+                    ])
+                };
+                let clear = |a: &Pyramid, b: &Pyramid, p: [f32; 2], n: [f32; 2]| {
+                    if a.levels[0].height <= 2 * r as usize {
+                        return false;
+                    }
+                    let q = inner(&a.levels[0], p);
+                    let n = [n[0] + q[0] - p[0], n[1] + q[1] - p[1]];
+                    Template::take(a, q)
+                        .and_then(|t| t.find(b, n, q, reach))
+                        .is_none_or(|s| s.unique || s.score < MIN_SCORE)
+                };
+                let back = [
+                    found.point[0] - (near[0] - point[0]),
+                    found.point[1] - (near[1] - point[1]),
+                ];
+                clear(from, to, point, near) && clear(to, from, found.point, back)
+            })
+        } else {
+            None
+        };
+    };
     // How far looking for the point back from where it was found, by patches
     // turned and grown back, expecting it to have moved back as far as it
     // was expected to move, lands from where it started.
@@ -860,10 +1048,15 @@ fn follow_one(
             round_trip: 0.0,
             unique: spot.unique,
             strayed: strayed(from, spot.point, near, reach),
-            carried: false,
+            evidence: Evidence::Direct,
         };
-        // Not worth looking back from where it does not count anyway.
-        if !found.sure() {
+        // The two directions share the score. Skip the reverse search if
+        // even a perfect return could not make this a confident match.
+        let best_back = Found {
+            score: f32::midpoint(found.score, 1.0),
+            ..found
+        };
+        if found.score < MIN_SCORE || !best_back.sure() {
             found.round_trip = f32::INFINITY;
             return found;
         }
@@ -871,13 +1064,64 @@ fn follow_one(
             spot.point[0] - (near[0] - point[0]),
             spot.point[1] - (near[1] - point[1]),
         ];
-        found.round_trip = Template::turned(to, spot.point, template.sizes, spot.turned.back())
+        if let Some(back) = Template::turned(to, spot.point, template.sizes, spot.turned.back())
             .and_then(|back| back.find(from, expected, spot.point, reach))
-            .map_or(f32::INFINITY, |back| from.pixels_apart(back.point, point));
+            .filter(|back| back.score >= MIN_SCORE)
+        {
+            found.round_trip = from.pixels_apart(back.point, point);
+            found.unique = back.unique;
+            // Share the residual between the two frames. Always taking
+            // the forward fit alone can accumulate a subpixel bias.
+            if found.round_trip < MAX_ROUND_TRIP && back.unique {
+                let (sin, cos) = found.turned.turn.to_radians().sin_cos();
+                let [x, y] = from.levels[0].to_pixels(point);
+                let [bx, by] = from.levels[0].to_pixels(back.point);
+                let [tx, ty] = to.levels[0].to_pixels(found.point);
+                let (dx, dy) = (
+                    (x - bx) * 0.5 * found.turned.growth,
+                    (y - by) * 0.5 * found.turned.growth,
+                );
+                found.point =
+                    to.levels[0].to_point([tx + dx * cos - dy * sin, ty + dx * sin + dy * cos]);
+            }
+            found.score = f32::midpoint(found.score, back.score);
+        } else {
+            found.round_trip = f32::INFINITY;
+        }
         found
     };
-    let plain = template.find(to, near, point, reach).map(checked);
+    let returns_to_several = |found: &Found| {
+        let expected = [
+            found.point[0] - (near[0] - point[0]),
+            found.point[1] - (near[1] - point[1]),
+        ];
+        Template::turned(to, found.point, template.sizes, found.turned.back())
+            .and_then(|back| back.find(from, expected, found.point, reach))
+            .is_some_and(|back| back.score >= MIN_SCORE && !back.unique)
+    };
+    // On a weak forward match, check the grid before the direct match’s
+    // reverse search. The grid keeps only one peak per cell, so it must never
+    // override an ambiguous forward or reverse match.
+    let spot = template.find(to, near, point, reach);
+    let grid_first = reach == Reach::Near && spot.is_none_or(|p| p.unique && p.score < 0.94);
+    if grid_first
+        && let Some(found) = grid()
+        && !returns_to_several(&found)
+    {
+        return Some(found);
+    }
+    let plain = spot.map(checked);
     if plain.is_some_and(|f| f.sure() && f.score >= TRUSTED_SCORE) {
+        return plain;
+    }
+    if !grid_first
+        && plain.is_none_or(|f| f.unique)
+        && let Some(supported) = grid()
+        && !returns_to_several(&supported)
+    {
+        return Some(supported);
+    }
+    if effort == Effort::Quick {
         return plain;
     }
     // Not found as it looked, or not very alike: as it would look turned or
@@ -911,9 +1155,8 @@ fn follow_one(
 /// of `near`, where it is expected to be, which is where it was unless it
 /// is expected to have moved on. Found clearly by the picture around it, it
 /// is taken; otherwise the spots of detail around it decide, where enough
-/// of them agree near where it was expected. Nothing when the point is too
-/// near the edge of the frame or the picture around it is too plain to be
-/// found by.
+/// of them agree near where it was expected. Near an edge, the grid can use
+/// a patch centered just inside the picture.
 pub fn follow(
     from: &Pyramid,
     to: &Pyramid,
@@ -921,8 +1164,12 @@ pub fn follow(
     near: [f32; 2],
     reach: Reach,
 ) -> Option<Found> {
-    let alone = follow_one(from, to, point, near, reach);
-    if alone.is_some_and(|f| f.sure() && f.score >= TRUSTED_SCORE && f.doubt() <= TRUSTED_DOUBT) {
+    let alone = follow_one(from, to, point, near, reach, Effort::Full);
+    if alone.is_some_and(|f| {
+        f.sure()
+            && (matches!(f.evidence, Evidence::Grid(_))
+                || (f.score >= TRUSTED_SCORE && f.doubt() <= TRUSTED_DOUBT))
+    }) {
         return alone;
     }
     let full = &from.levels[0];
@@ -943,6 +1190,50 @@ pub fn follow(
         }
         (alone, carried) => carried.or(alone),
     }
+}
+
+/// As `follow`, for a point found on the frame before, between captured
+/// frames. One that hardly moved before and is not found clearly at once is
+/// also followed by how the surface around it moved (`surface`), which
+/// decides where the two differ and it is sure. This takes the place of
+/// what else `follow` would try, which takes longer and is wrong as often
+/// as right.
+pub fn follow_closely(
+    from: &Pyramid,
+    to: &Pyramid,
+    point: [f32; 2],
+    near: [f32; 2],
+) -> Option<Found> {
+    if to.pixels_apart(point, near) > HARDLY_MOVED {
+        return follow(from, to, point, near, Reach::Near);
+    }
+    let alone = follow_one(from, to, point, near, Reach::Near, Effort::Quick);
+    if alone.is_some_and(|f| f.sure() && f.doubt() <= CLEAR_DOUBT) {
+        return alone;
+    }
+    let Some(surface) = surface::follow(from, to, point, near, MAX_DOUBT) else {
+        return alone;
+    };
+    match alone {
+        Some(alone) if alone.sure() && to.pixels_apart(alone.point, surface.point) <= AGREED => {
+            Some(alone)
+        }
+        _ => Some(surface),
+    }
+}
+
+/// Where the point `point` of `key`, a frame it was placed on, is in `to`
+/// by the surface around it, where that is clear and lands within `reach`
+/// pixels of the full copy of `near`, where it was followed to.
+pub fn anchor(
+    key: &Pyramid,
+    point: [f32; 2],
+    to: &Pyramid,
+    near: [f32; 2],
+    reach: f32,
+) -> Option<Found> {
+    surface::anchor(key, to, point, near, MAX_ANCHOR_DOUBT)
+        .filter(|f| to.pixels_apart(f.point, near) <= reach)
 }
 
 /// How far, in pixels of the full copy of `from`, a point found at `found`
@@ -985,7 +1276,7 @@ pub fn hold(
         round_trip: 0.0,
         unique: true,
         strayed: 0.0,
-        carried: false,
+        evidence: Evidence::Direct,
     })
 }
 
