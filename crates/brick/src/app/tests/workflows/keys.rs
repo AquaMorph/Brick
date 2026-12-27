@@ -166,7 +166,7 @@ fn a_custom_capture_shortcut_replaces_enter() {
     let mut t = TestApp::new();
     let mut map = t.app.settings.keymap();
     map.remove(Command::Capture, Shortcut::key(Key::Enter));
-    map.add(Command::Capture, Shortcut::key(Key::F12)).unwrap();
+    map.add(Command::Capture, Shortcut::key(Key::F9)).unwrap();
     t.app
         .settings
         .set_preferences(t.app.settings.preferences(), &map)
@@ -175,7 +175,7 @@ fn a_custom_capture_shortcut_replaces_enter() {
     t.press(Key::Enter);
     t.app.finish_capture();
     assert!(t.frames().is_empty());
-    t.press(Key::F12);
+    t.press(Key::F9);
     t.app.finish_capture();
     t.ok();
     assert_eq!(t.frames(), [1]);

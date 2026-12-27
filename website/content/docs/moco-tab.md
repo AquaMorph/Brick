@@ -68,6 +68,14 @@ Scrubbing leaves the rig in place. Check live view and the current position in t
 - Keys stay locked while a preview records. Every keyed motor must be connected.
 - **Stop Preview** ends the run and keeps the previews collected so far.
 
+## Emergency stop
+
+While a controller is connected, **E-Stop** sits in the bottom right corner on every tab. It turns solid red while the rig moves, and the status bar beside it shows where the rig is going and how long it has left. Click it, or press {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}}, to stop every motor on every rig at once. It works even with a dialog open.
+
+Nothing moves again until you click **Resume Rig**. Motors stopped at speed can skip steps and lose their place, so check the rig against a known position first, and set zero again if it’s off.
+
+The motors stay powered to hold their load. E-Stop relies on the computer and the USB cable, so also keep a switch within reach that cuts the motors’ power.
+
 ## When you animate
 
 In [Animation](../animation-tab/), the rig moves to the next position after each capture. The badge shows the estimated wait. If the rig can’t reach the target, Brick blocks capture and stops any series in progress.

@@ -177,6 +177,8 @@ struct Shared {
     /// The changes to its settings asked for, by id.
     setups: BTreeMap<u64, SetupState>,
     errors: Vec<String>,
+    /// Whether an emergency stop holds the rig still (MC16).
+    emergency: bool,
 }
 
 impl Shared {
@@ -309,7 +311,9 @@ impl Controller {
         self.next_move += 1;
         let id = self.next_move;
         let mut shared = lock(&self.shared);
-        if shared.snapshot.link == Link::Connected {
+        if shared.emergency {
+            shared.set_move(id, MoveState::Failed(t!("moco-error-emergency")));
+        } else if shared.snapshot.link == Link::Connected {
             shared.set_move(id, MoveState::Waiting);
             drop(shared);
             let _ = self.orders.send(Order::Move { id, targets });
@@ -363,7 +367,7 @@ impl Controller {
     /// ends otherwise, as when the rig is stopped, starts again only once
     /// it was let go of.
     pub fn jog(&self, speeds: BTreeMap<u8, i64>) {
-        if self.connected() {
+        if self.connected() && !self.emergency() {
             let _ = self.orders.send(Order::Jog(speeds, Instant::now()));
         }
     }
@@ -373,9 +377,23 @@ impl Controller {
         let _ = self.orders.send(Order::Stop);
     }
 
-    /// Stops everything at once (MF9).
-    pub fn halt(&self) {
+    /// Stops everything at once (MF9) and refuses every move and jog until
+    /// [`Controller::release`] (MC16). A controller lost, or still being
+    /// found, is halted as soon as it answers.
+    pub fn emergency_stop(&self) {
+        lock(&self.shared).emergency = true;
         let _ = self.orders.send(Order::Halt);
+    }
+
+    /// Lets the rig be moved again after an emergency stop. Nothing moves
+    /// until it is asked to.
+    pub fn release(&self) {
+        lock(&self.shared).emergency = false;
+    }
+
+    /// Whether an emergency stop holds the rig still.
+    pub fn emergency(&self) -> bool {
+        lock(&self.shared).emergency
     }
 
     /// Remember the current positions without changing the coordinate system.
@@ -594,6 +612,8 @@ struct Session<'a> {
     /// How many axes it has.
     axes: u8,
     last_poll: Instant,
+    /// When the rig was last halted.
+    halted: Instant,
 }
 
 impl<'a> Session<'a> {
@@ -618,6 +638,7 @@ impl<'a> Session<'a> {
             setups: VecDeque::new(),
             axes: 0,
             last_poll: now,
+            halted: now,
         }
     }
 
@@ -709,6 +730,10 @@ impl<'a> Session<'a> {
             return Err(Unfound::Failed(t!("moco-error-newer", proto = info.proto)));
         }
         self.axes = info.axes;
+        // It may still run a move from before it was lost (MC16).
+        if self.emergency() {
+            self.halt()?;
+        }
         let controller = self.ask("config")?;
         self.read_jog_time(&controller);
         let mut axes = BTreeMap::new();
@@ -750,6 +775,15 @@ impl<'a> Session<'a> {
 
     fn motion(&self) -> Motion {
         lock(self.shared).snapshot.motion
+    }
+
+    fn emergency(&self) -> bool {
+        lock(self.shared).emergency
+    }
+
+    fn halt(&mut self) -> Result<(), String> {
+        self.halted = Instant::now();
+        self.send("halt", &BTreeMap::new()).map(drop)
     }
 
     /// Talks to the controller until the program lets go of it or it is
@@ -816,11 +850,12 @@ impl<'a> Session<'a> {
                 }
                 // Stopping and halting go at once, whatever waits (MF9).
                 Ok(order @ (Order::Stop | Order::Halt)) => {
-                    let command = if matches!(order, Order::Halt) {
-                        "halt"
+                    // Sent before anything else is seen to.
+                    if matches!(order, Order::Halt) {
+                        self.halt()?;
                     } else {
-                        "stop"
-                    };
+                        self.send("stop", &BTreeMap::new())?;
+                    }
                     self.drop_wanted();
                     if let Some((_, Asked::Move(id), _)) = self.pending {
                         self.canceled = Some(id);
@@ -828,7 +863,6 @@ impl<'a> Session<'a> {
                     self.stopping = false;
                     self.jog.clear();
                     self.jog_over = true;
-                    self.send(command, &BTreeMap::new())?;
                 }
                 Ok(Order::Position(positions)) => {
                     self.points.push_back((Asked::Position, positions));
@@ -862,6 +896,11 @@ impl<'a> Session<'a> {
     fn next_request(&mut self) -> Result<(), String> {
         let motion = self.motion();
         let none = BTreeMap::new();
+        // A halt garbled on its way is sent again until the rig is at rest
+        // (MC16).
+        if motion != Motion::Idle && self.halted.elapsed() >= POLL_MOVING && self.emergency() {
+            self.halt()?;
+        }
         if motion == Motion::Idle
             && let Some((asked, values)) = self.points.pop_front()
         {

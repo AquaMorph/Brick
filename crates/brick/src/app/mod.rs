@@ -40,6 +40,7 @@ use brick_awake::KeepAwake;
 use brick_edit::Replaces;
 use brick_log as logging;
 use brick_media::sound_effects::{Effect, SoundEffects};
+use brick_moco::protocol::Motion;
 use brick_project::backup::Backup;
 use brick_project::{self as project, Project, ShotKey};
 use brick_ui::motion::{TabMotion, paint_lit};
@@ -66,6 +67,15 @@ const TAB_TEXT: f32 = 15.0;
 const TAB_ICON: f32 = 16.0;
 /// Space between each tab's icon and its title.
 const TAB_ICON_GAP: f32 = 8.0;
+
+/// Size of the emergency stop, which reaches into the status bar's margins
+/// so the bar is as high with it as without.
+const ESTOP_SIZE: egui::Vec2 = egui::vec2(88.0, 24.0);
+/// Height of the band along its bottom edge that empties as a move ends.
+const ESTOP_BAND: f32 = 3.0;
+/// How long a motor moves before the status bar says so, in seconds, so a
+/// single step does not flash it.
+const RIG_STATUS_AFTER: f32 = 0.2;
 
 /// The button in the tab bar that shows and hides the notes in the panel
 /// beside the tab's details or viewer, with `command`, its shortcut (DT16).
@@ -170,6 +180,8 @@ pub struct BrickApp {
     lights: Lights,
     /// The MOCO rig, as the program last sent it (MC5, MC8).
     rig: Rig,
+    /// Where the status bar keeps room for the emergency stop (MC16).
+    estop_place: Option<egui::Rect>,
     /// What each frame being written replaces, in the order they are
     /// written (AT47).
     frame_replaces: std::collections::VecDeque<Option<Replaces>>,
@@ -287,6 +299,7 @@ impl BrickApp {
             full_screen_viewer: FullScreenViewer::default(),
             lights: Lights::default(),
             rig: Rig::default(),
+            estop_place: None,
             frame_replaces: Default::default(),
             held_capture: None,
             media: Media::new(ctx),
@@ -423,6 +436,7 @@ impl eframe::App for BrickApp {
                 return;
             }
         }
+        self.read_emergency_stop(&ctx);
         self.update_title(&ctx);
         if let Some(window) = frame.winit_window() {
             self.full_screen_viewer.look(window);
@@ -626,6 +640,7 @@ impl eframe::App for BrickApp {
                 .frame(bar_frame())
                 .show(ui, |ui| self.tab_bar(ui));
         }
+        self.emergency_notice(ui);
 
         let film = self.project.as_ref().map(|project| {
             self.direct.update_script(&ctx, project);
@@ -635,12 +650,15 @@ impl eframe::App for BrickApp {
         // goes without it.
         if let (Some(project), Some(film)) = (&self.project, &film) {
             let low_minutes = self.settings.low_disk_minutes();
+            let rig = self.rig_connected().then(|| self.rig_motion());
             let disk = self.disk_space.poll(&ctx, project, low_minutes);
             self.disk_space.update_warning(&mut self.errors);
             egui::Panel::bottom("status_bar")
                 .frame(bar_frame())
                 .show(ui, |ui| {
-                    status_bar(ui, project, film, self.cameras.connection(), disk);
+                    let camera = self.cameras.connection();
+                    let rig = rig.as_ref();
+                    self.estop_place = status_bar(ui, project, film, camera, disk, rig);
                 });
         }
 
@@ -728,6 +746,8 @@ impl eframe::App for BrickApp {
             copying(&ctx, &copy.dest);
         }
 
+        self.emergency_button(&ctx);
+
         for action in actions {
             self.file_action(&ctx, action);
         }
@@ -783,6 +803,129 @@ impl eframe::App for BrickApp {
         self.summarize_project();
         self.log_errors();
         logging::closed();
+    }
+}
+
+// The MOCO rig's emergency stop (MC16).
+impl BrickApp {
+    fn rig_connected(&self) -> bool {
+        self.rig
+            .controllers()
+            .all()
+            .any(brick_moco::Controller::connected)
+    }
+
+    /// Stops every rig at once, and gives up whatever was moving it.
+    fn emergency_stop(&mut self) {
+        // The motors first, before anything else is seen to.
+        self.rig.emergency_stop();
+        self.moco.stop();
+        self.held_capture = None;
+        self.animation.stop_series();
+        self.ctx.request_repaint();
+    }
+
+    /// Reads the emergency stop's shortcut before anything else can take
+    /// it: a dialog, a text field, or work under way.
+    fn read_emergency_stop(&mut self, ctx: &egui::Context) {
+        // Also for a controller lost or still being found, which is stopped
+        // once it answers.
+        if self.rig.controllers().all().next().is_none() {
+            return;
+        }
+        let keymap = keymap::current(ctx);
+        let wanted = |command, _| command == Command::EmergencyStop;
+        // A shortcut being recorded in Settings reaches the dialog too (K3).
+        let recording = self
+            .app_settings
+            .as_ref()
+            .is_some_and(AppSettingsDialog::recording);
+        let pressed = if recording {
+            keymap.consume(&mut ctx.input(Clone::clone), wanted)
+        } else {
+            ctx.input_mut(|input| keymap.consume(input, wanted))
+        };
+        if pressed.iter().any(|(_, repeat)| !repeat) {
+            self.emergency_stop();
+        }
+    }
+
+    /// Where the rig is going, while a motor moves or the rig settles.
+    fn rig_motion(&self) -> Option<RigMotion> {
+        let turning = self
+            .rig
+            .controllers()
+            .all()
+            .any(|c| c.snapshot().motion != Motion::Idle);
+        match (self.rig.status(), self.rig.frame()) {
+            (moco::RigStatus::Moving { left, total }, Some(frame)) => Some(RigMotion {
+                text: t!(
+                    "moco-estop-moving-frame",
+                    frame = frame,
+                    seconds = format!("{:.1}", left.as_secs_f32())
+                ),
+                left: (left.as_secs_f32() / total.as_secs_f32().max(f32::EPSILON)).clamp(0.0, 1.0),
+            }),
+            // Moved by hand, or sent to its home or zero.
+            _ => turning.then(|| RigMotion {
+                text: t!("moco-estop-moving"),
+                left: 1.0,
+            }),
+        }
+    }
+
+    /// The emergency stop, over the room the status bar keeps for it and
+    /// above every dialog, so none is in its way. It stops as it is pressed
+    /// rather than once let go.
+    fn emergency_button(&mut self, ctx: &egui::Context) {
+        let Some(place) = self.estop_place.filter(|_| self.project.is_some()) else {
+            return;
+        };
+        let motion = self.rig_motion();
+        let pressed = egui::Area::new(egui::Id::unique("moco_emergency_stop"))
+            // The only order above dialogs that can be clicked.
+            .order(egui::Order::Debug)
+            .fixed_pos(place.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let hint = keymap::hint(ctx, Command::EmergencyStop, t!("moco-estop-hint"));
+                let response = estop(ui, motion.map(|m| m.left)).on_hover_text(hint);
+                response.clicked()
+                    || response.is_pointer_button_down_on()
+                        && ui.input(|i| i.pointer.primary_pressed())
+            })
+            .inner;
+        if pressed {
+            self.emergency_stop();
+        }
+    }
+
+    /// Says that an emergency stop holds the rig, with the way to resume.
+    fn emergency_notice(&mut self, ui: &mut egui::Ui) {
+        if !self.rig.emergency() {
+            return;
+        }
+        egui::Panel::top("moco_emergency")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::error_background())
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
+            .show(ui, |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let resume = ToolButton::text(t!("moco-estop-resume")).framed();
+                    if ui
+                        .add(resume)
+                        .on_hover_text(t!("moco-estop-resume-hint"))
+                        .clicked()
+                    {
+                        self.rig.resume();
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(t!("moco-estop-stopped")).wrap());
+                    });
+                });
+            });
     }
 }
 
@@ -1638,13 +1781,18 @@ impl BrickApp {
     }
 }
 
+/// The status bar (U3). `rig` is given while a MOCO controller is connected,
+/// with its motion while it moves. Returns the room kept for its emergency
+/// stop (MC16).
 fn status_bar(
     ui: &mut egui::Ui,
     project: &Project,
     film: &FilmLength,
     camera: &Connection,
     disk: Option<disk_space::Reading>,
-) {
+    rig: Option<&Option<RigMotion>>,
+) -> Option<egui::Rect> {
+    let mut estop_place = None;
     let take = project.active().and_then(|id| {
         let scene = project.scene(id.scene)?;
         let shot = project.shot(id.shot_id())?;
@@ -1683,6 +1831,26 @@ fn status_bar(
         }
         // Right-to-left layouts place widgets in reverse, so add them last first.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(motion) = rig {
+                // In the corner on every tab, so it is found without looking.
+                let room = egui::vec2(ESTOP_SIZE.x, ui.available_height());
+                let (room, _) = ui.allocate_exact_size(room, egui::Sense::hover());
+                estop_place = Some(egui::Rect::from_center_size(room.center(), ESTOP_SIZE));
+                ui.add_space(4.0);
+                let moving = motion.is_some();
+                let id = egui::Id::unique("moco_status_moving");
+                let since = ui
+                    .ctx()
+                    .animate_bool_with_time(id, moving, RIG_STATUS_AFTER);
+                if let Some(motion) = motion {
+                    ui.ctx().request_repaint_after(Duration::from_millis(50));
+                    // Where the rig goes takes the place of the film's stats.
+                    if since >= 1.0 {
+                        ui.label(&motion.text);
+                        return;
+                    }
+                }
+            }
             let frames = take.as_ref().map_or(0, |(_, frames)| *frames);
             status_item_reversed(ui, &t!("frames"), &frames.to_string());
             ui.separator();
@@ -1704,6 +1872,62 @@ fn status_bar(
                 .on_hover_text(t!("status-film-complete-hint"));
         });
     });
+    estop_place
+}
+
+/// The rig on its way, as the status bar says it (MC16).
+struct RigMotion {
+    text: String,
+    /// The share of the move left, or 1 when it is not known.
+    left: f32,
+}
+
+/// The emergency stop's button: an outline at rest, and solid brick red
+/// while the rig moves, over a band with the share of the move `left`
+/// (MC16).
+fn estop(ui: &mut egui::Ui, left: Option<f32>) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(ESTOP_SIZE, egui::Sense::click());
+    let name = t!("moco-estop");
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, ui.is_enabled(), &name)
+    });
+    let lit = response.hovered() || response.has_focus();
+    let painter = ui.painter();
+    let color = if left.is_some() || lit {
+        let fill = if lit {
+            theme::brick_hover()
+        } else {
+            theme::brick()
+        };
+        painter.rect_filled(rect, 0.0, fill);
+        theme::on_brick()
+    } else {
+        painter.rect(
+            rect,
+            0.0,
+            theme::surface(),
+            egui::Stroke::new(1.0, theme::brick_hover()),
+            egui::StrokeKind::Inside,
+        );
+        theme::text()
+    };
+    let text = painter.layout_no_wrap(name, egui::FontId::proportional(14.0), color);
+    let (icon, gap) = (14.0, 6.0);
+    let start = rect.center().x - (icon + gap + text.size().x) / 2.0;
+    let middle = rect.center().y;
+    let square = egui::Rect::from_center_size(
+        egui::pos2(start + icon / 2.0, middle),
+        egui::Vec2::splat(icon),
+    );
+    Icon::Stop.paint(painter, square, color);
+    let at = egui::pos2(start + icon + gap, middle - text.size().y / 2.0);
+    painter.galley(at, text, color);
+    if let Some(left) = left {
+        let size = egui::vec2(rect.width() * left, ESTOP_BAND);
+        let band = egui::Align2::LEFT_BOTTOM.align_size_within_rect(size, rect);
+        painter.rect_filled(band, 0.0, color);
+    }
+    response
 }
 
 fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
