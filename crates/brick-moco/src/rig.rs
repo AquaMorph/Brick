@@ -111,6 +111,9 @@ pub struct Rig {
     frame: Option<u32>,
     /// Whether the user stopped it, until it is next sent somewhere.
     stopped: bool,
+    /// Whether an emergency stop holds every controller still, until the
+    /// user resumes (MC16).
+    emergency: bool,
     controllers: Controllers,
 }
 
@@ -121,6 +124,37 @@ impl Rig {
     /// opening its port can start its board again.
     pub fn scan(&mut self, looking: bool, skip: impl Fn(&SerialPort) -> bool) {
         self.controllers.scan(looking, skip);
+        // One plugged in since the emergency stop is held too.
+        if self.emergency {
+            for controller in self.controllers.all().filter(|c| !c.emergency()) {
+                controller.emergency_stop();
+            }
+        }
+    }
+
+    /// Stops every motor of every controller at once, without slowing, and
+    /// lets nothing move them until [`Rig::resume`] (MC16).
+    pub fn emergency_stop(&mut self) {
+        self.emergency = true;
+        for controller in self.controllers.all() {
+            controller.emergency_stop();
+        }
+        self.forget();
+        self.stopped = true;
+    }
+
+    /// Lets the rig be moved again after an emergency stop. A move given up
+    /// for it goes only once the user asks for one (MC9).
+    pub fn resume(&mut self) {
+        self.emergency = false;
+        for controller in self.controllers.all() {
+            controller.release();
+        }
+    }
+
+    /// Whether an emergency stop holds the rig still.
+    pub fn emergency(&self) -> bool {
+        self.emergency
     }
 
     /// Stops every controller for the user, who wants nothing to move until

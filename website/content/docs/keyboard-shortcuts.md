@@ -19,6 +19,7 @@ On macOS, substitute {{< kbd "Cmd" >}} for {{< kbd "Ctrl" >}}. Open **Help → K
 | Settings | {{< kbd "Ctrl+," >}} |
 | Quit | {{< kbd "Ctrl+Q" >}} |
 | Direct, Audio, Lighting, Cinematography, MOCO, Animation, Export tab | {{< kbd "Ctrl+Shift+1" >}} to {{< kbd "Ctrl+Shift+7" >}} |
+| [Emergency stop](../moco-tab/#emergency-stop) for every MOCO rig | {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}} |
 
 ## Animation tab
 

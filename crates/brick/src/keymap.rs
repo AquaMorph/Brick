@@ -25,6 +25,8 @@ pub enum Group {
     File,
     /// The Window menu, on every tab with a project open (F19).
     Window,
+    /// The MOCO rig, wherever the user is (MC16).
+    Rig,
     /// The Audio tab (AU12, AU13).
     Audio,
     /// The Lighting tab (LT8-LT10).
@@ -40,9 +42,10 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Group::File,
         Group::Window,
+        Group::Rig,
         Group::Audio,
         Group::Lighting,
         Group::Cinematography,
@@ -55,6 +58,7 @@ impl Group {
         match self {
             Group::File => t!("menu-file"),
             Group::Window => t!("menu-window"),
+            Group::Rig => t!("shortcuts-rig"),
             Group::Audio => t!("tab-audio"),
             Group::Lighting => t!("tab-lighting"),
             Group::Cinematography => t!("tab-cinematography"),
@@ -69,6 +73,7 @@ impl Group {
         match self {
             Group::File => t!("shortcuts-file-scope"),
             Group::Window => t!("shortcuts-window-scope"),
+            Group::Rig => t!("shortcuts-rig-scope"),
             Group::Audio => t!("shortcuts-audio-scope"),
             Group::Lighting => t!("shortcuts-lighting-scope"),
             Group::Cinematography => t!("shortcuts-cinematography-scope"),
@@ -79,9 +84,9 @@ impl Group {
     }
 
     /// Whether the group's shortcuts work on every tab, even while a text
-    /// field has focus (F10, F19).
+    /// field has focus (F10, F19, MC16).
     pub fn everywhere(self) -> bool {
-        matches!(self, Group::File | Group::Window)
+        matches!(self, Group::File | Group::Window | Group::Rig)
     }
 
     /// Whether shortcuts of the two groups can be pressed at the same time,
@@ -103,6 +108,8 @@ pub enum Command {
     Quit,
     /// Switch to a tab from the Window menu (F19).
     Tab(Tab),
+    /// Stop every motor of every MOCO rig at once (MC16).
+    EmergencyStop,
     /// Play or stop the shot's audio on the Audio tab (AU12).
     PlayAudio,
     /// Move the Audio tab's playhead to the first frame, a frame back, a
@@ -239,7 +246,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 111] = [
+    pub const ALL: [Command; 112] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -253,6 +260,7 @@ impl Command {
         Command::Tab(Tab::Moco),
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
+        Command::EmergencyStop,
         Command::PlayAudio,
         Command::AudioFirst,
         Command::AudioPrevious,
@@ -362,6 +370,7 @@ impl Command {
             | Command::Settings
             | Command::Quit => Group::File,
             Command::Tab(_) => Group::Window,
+            Command::EmergencyStop => Group::Rig,
             Command::PlayAudio
             | Command::AudioFirst
             | Command::AudioPrevious
@@ -433,6 +442,7 @@ impl Command {
             Command::Settings => t!("app-settings-title"),
             Command::Quit => t!("menu-quit"),
             Command::Tab(tab) => t!("shortcut-switch-tab", tab = tab.title()),
+            Command::EmergencyStop => t!("moco-estop-hint"),
             Command::PlayAudio => t!("shortcut-play-audio"),
             Command::AudioFirst => t!("first-frame"),
             Command::AudioPrevious => t!("previous-frame"),
@@ -536,6 +546,7 @@ impl Command {
             Command::Tab(Tab::Moco) => "tab-moco",
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
+            Command::EmergencyStop => "emergency-stop",
             Command::PlayAudio => "play-audio",
             Command::AudioFirst => "audio-first-frame",
             Command::AudioPrevious => "audio-previous-frame",
@@ -690,6 +701,9 @@ impl Command {
                 };
                 vec![command(digit).with_shift()]
             }
+            // One key to hit in a hurry, and one for keyboards whose
+            // function keys do something else.
+            Command::EmergencyStop => vec![key(Key::F12), command(Key::Period)],
             Command::CaptureTestShot | Command::Capture => vec![key(Key::Enter)],
             // Alt and the digit of the count, 0 for 10, read by its place on
             // the keyboard, so a stray press of a digit never starts one
@@ -1602,7 +1616,7 @@ mod tests {
             keymap.add(Command::Quit, Shortcut::key(Key::Q).with_shift()),
             Err(Refusal::Typing)
         );
-        assert_eq!(keymap.add(Command::Quit, Shortcut::key(Key::F12)), Ok(()));
+        assert_eq!(keymap.add(Command::Quit, Shortcut::key(Key::F9)), Ok(()));
         let mut alt = Shortcut::key(Key::Q);
         alt.alt = true;
         assert_eq!(keymap.add(Command::Settings, alt), Ok(()));

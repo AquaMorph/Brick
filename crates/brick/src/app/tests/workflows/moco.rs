@@ -839,3 +839,146 @@ fn a_move_with_a_motor_offline_is_not_recorded() {
     assert!(t.button("Record Move").disabled);
     assert!(t.button(&t!("moco-preview")).disabled);
 }
+
+/// A window with a simulated controller connected, if it is built.
+fn with_rig() -> Option<TestApp> {
+    let controller = brick_moco::simulator::controller()?;
+    let mut t = TestApp::new();
+    t.app.rig = Rig::with_controller(controller);
+    t.until("the controller", BrickApp::rig_connected);
+    t.step(vec![]);
+    t.step(vec![]);
+    Some(t)
+}
+
+/// Sends the rig far away and waits for it to be on its way.
+fn send_away(t: &mut TestApp) {
+    let controller = t.app.rig.controllers_mut().all_mut().next().unwrap();
+    controller.move_to(std::collections::BTreeMap::from([(1, 500_000)]));
+    t.until("the rig to move", |a| !resting(a));
+}
+
+fn resting(app: &BrickApp) -> bool {
+    app.rig
+        .controllers()
+        .all()
+        .all(|c| c.snapshot().motion == brick_moco::protocol::Motion::Idle)
+}
+
+/// MC16: the button stops the rig as it is pressed, on every tab and over a
+/// dialog, and the rig is held until resumed.
+#[test]
+fn the_emergency_stop_works_everywhere() {
+    let Some(mut t) = with_rig() else {
+        return;
+    };
+    let mut place = None;
+    for tab in Tab::ALL {
+        t.tab(tab);
+        let at = t.button("E-Stop").rect;
+        assert_eq!(*place.get_or_insert(at), at, "{tab:?}");
+        send_away(&mut t);
+        // Settings covers the window with a dialog.
+        t.file(FileAction::Settings);
+        t.step(vec![]);
+        t.step(vec![]);
+        assert!(t.app.dialog_open());
+        // Pressed, and not let go.
+        t.step(vec![Event::PointerMoved(at.center())]);
+        t.step(vec![Event::PointerButton {
+            pos: at.center(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert!(t.app.rig.emergency(), "{tab:?}");
+        t.until("the rig to rest", resting);
+        t.step(vec![Event::PointerButton {
+            pos: at.center(),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        assert!(t.app.dialog_open(), "the dialog stays");
+        t.app.app_settings = None;
+        t.step(vec![]);
+        t.click("Resume Rig");
+        assert!(!t.app.rig.emergency());
+        t.step(vec![]);
+        assert!(!t.visible("Resume Rig"));
+        assert!(resting(&t.app));
+    }
+}
+
+/// MC16: either shortcut stops the rig, also from a dialog, and does
+/// nothing without a rig.
+#[test]
+fn the_emergency_stops_shortcuts_work_in_dialogs() {
+    let mut t = TestApp::new();
+    t.press(Key::F12);
+    assert!(!t.app.rig.emergency());
+    assert!(!t.visible("E-Stop"));
+    let Some(mut t) = with_rig() else {
+        return;
+    };
+    for (key, modifiers) in [
+        (Key::F12, Modifiers::NONE),
+        (Key::Period, Modifiers::COMMAND),
+    ] {
+        t.file(FileAction::Settings);
+        t.step(vec![]);
+        send_away(&mut t);
+        t.shortcut(key, modifiers);
+        assert!(t.app.rig.emergency(), "{key:?}");
+        t.until("the rig to rest", resting);
+        t.app.app_settings = None;
+        t.app.rig.resume();
+    }
+}
+
+/// MC16: a capture waiting for the rig is given up, and its series ends.
+#[test]
+fn an_emergency_stop_gives_up_the_capture_waiting() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 30.0);
+    t.file(FileAction::Capture(3));
+    t.step(vec![]);
+    assert!(t.app.held_capture.is_some());
+    t.app.emergency_stop();
+    for _ in 0..5 {
+        t.step(vec![]);
+    }
+    assert!(t.app.held_capture.is_none());
+    assert!(t.app.pending.capture.is_none());
+    assert!(lens.captured.lock().unwrap().is_empty());
+}
+
+/// MC16: while the rig moves, the status bar says so in place of the film's
+/// stats, and the emergency stop keeps its place.
+#[test]
+fn the_status_bar_says_the_rig_is_moving() {
+    let Some(mut t) = with_rig() else {
+        return;
+    };
+    t.tab(Tab::Direct);
+    let at = t.button("E-Stop").rect;
+    let height = |t: &TestApp| t.app.estop_place.unwrap().center().y;
+    let middle = height(&t);
+    assert!(t.says("Frame rate"));
+    assert!(!t.says("Rig moving"));
+    send_away(&mut t);
+    let started = Instant::now();
+    while !t.says("Rig moving") {
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", t.labels);
+        t.step(vec![]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!t.says("Frame rate"));
+    assert_eq!(t.button("E-Stop").rect, at);
+    assert!((height(&t) - middle).abs() < 0.01);
+    t.press(Key::F12);
+    t.until("the rig to rest", resting);
+    t.step(vec![]);
+    assert!(t.says("Frame rate"));
+    assert!(!t.says("Rig moving"));
+}

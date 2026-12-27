@@ -204,7 +204,6 @@ impl AppSettingsDialog {
 
     /// Whether the dialog is waiting for a shortcut to be pressed, when every
     /// key must reach it rather than the macOS menu bar (K3, K5).
-    #[cfg(any(test, target_os = "macos"))]
     pub fn recording(&self) -> bool {
         self.recording.is_some() || (self.page == Page::Controllers && self.controller.learning)
     }

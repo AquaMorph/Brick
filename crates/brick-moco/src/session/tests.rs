@@ -615,3 +615,90 @@ fn a_silent_controller_is_taken_as_lost() {
     // It may be moving all the same, so it was told to stop.
     assert_eq!(asked(&sent, "stop"), 1);
 }
+
+/// MC16: an emergency stop halts a move at once, short of its target, and
+/// nothing moves until the rig is released.
+#[test]
+fn an_emergency_stop_holds_the_rig_until_released() {
+    let Some(mut controller) = simulated() else {
+        return;
+    };
+    let id = controller.move_to(BTreeMap::from([(1, 100_000)]));
+    until(&controller, "the move to get going", |c| {
+        c.snapshot().positions[&1] > 200
+    });
+    controller.emergency_stop();
+    assert_eq!(
+        ended(&controller, id),
+        MoveState::Failed(t!("moco-error-stopped"))
+    );
+    until(&controller, "the rig to rest", at_rest);
+    let at = controller.snapshot().positions[&1];
+    assert!(at < 100_000, "{at}");
+
+    let refused = controller.move_to(BTreeMap::from([(1, 0)]));
+    assert_eq!(
+        controller.move_state(refused),
+        Some(MoveState::Failed(t!("moco-error-emergency")))
+    );
+    hold(&controller, 2000, Duration::from_millis(400));
+    assert_eq!(controller.snapshot().positions[&1], at);
+
+    controller.release();
+    let back = controller.move_to(BTreeMap::from([(1, at - 100)]));
+    assert!(matches!(ended(&controller, back), MoveState::Done(_)));
+}
+
+/// MC16: a halt that did not get through is sent again until the board says
+/// it is at rest.
+#[test]
+fn an_emergency_stop_is_repeated_until_the_rig_rests() {
+    let mut halts = 0;
+    let (controller, sent) = board(move |line| match line.split(' ').nth(1) {
+        Some("halt") => {
+            halts += 1;
+            vec![format!("ok {}", id(line))]
+        }
+        Some("status") if halts < 3 => vec![format!("ok {} state=moving 1=5", id(line))],
+        _ => vec![],
+    });
+    controller.emergency_stop();
+    until(&controller, "the rig to rest", |c| {
+        asked(&sent, "halt") >= 3 && at_rest(c)
+    });
+}
+
+/// MC16: a controller lost when the emergency stop was pressed is halted as
+/// soon as it is found, before its settings are read.
+#[test]
+fn a_controller_found_again_is_halted_first() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&sent);
+    let there = Arc::new(Mutex::new(false));
+    let plugged = Arc::clone(&there);
+    let controller = Controller::start("board", move || {
+        if !*plugged.lock().unwrap() {
+            return Err("gone".into());
+        }
+        Ok(Box::new(Board {
+            answers: Box::new(|_| vec![]),
+            sent: Arc::clone(&log),
+            queued: VecDeque::new(),
+        }) as Box<dyn Transport>)
+    });
+    until(&controller, "the board to be missed", |c| {
+        matches!(c.snapshot().link, Link::Failed(_))
+    });
+    controller.emergency_stop();
+    *there.lock().unwrap() = true;
+    until(&controller, "the board", Controller::connected);
+    let sent = sent.lock().unwrap();
+    let first = |command: &str| {
+        sent.iter()
+            .position(|l| l.split(' ').nth(1) == Some(command))
+    };
+    assert!(
+        first("halt").unwrap() < first("config").unwrap(),
+        "{sent:?}"
+    );
+}
