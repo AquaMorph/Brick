@@ -27,6 +27,9 @@ const ONION_OPACITY: std::ops::RangeInclusive<f32> = 0.1..=0.9;
 /// the middle of its range.
 pub(super) const DEFAULT_ONION_OPACITY: f32 = 0.5;
 
+/// How much a command changes the onion skin opacity.
+const OPACITY_STEP: f32 = 0.05;
+
 /// How much fainter each older onion skin frame is than the one after it.
 const ONION_FALLOFF: f32 = 0.6;
 
@@ -73,6 +76,19 @@ fn opacity_slider(ui: &mut egui::Ui, opacity: &mut f32) -> egui::Response {
 }
 
 impl AnimationTab {
+    /// Shows onion skinning `steps` stronger, or fainter below zero (AT8).
+    pub(super) fn step_onion_opacity(&mut self, steps: f32) {
+        let step = (self.onion_opacity / OPACITY_STEP).round() + steps;
+        self.show_onion((step * OPACITY_STEP).clamp(*ONION_OPACITY.start(), *ONION_OPACITY.end()));
+    }
+
+    /// Shows onion skinning at `opacity`, in place of the difference view.
+    pub(super) fn show_onion(&mut self, opacity: f32) {
+        self.onion_opacity = opacity;
+        self.overlay = Overlay::Onion;
+        self.overlay_on = true;
+    }
+
     /// The overlay menu: which overlay the toggle shows, and onion
     /// skinning's opacity and number of frames (AT8, AT18).
     pub(super) fn overlay_menu(&mut self, ui: &mut egui::Ui) {
@@ -277,6 +293,25 @@ mod tests {
     fn default_onion_opacity_is_the_middle_of_its_range() {
         let middle = (ONION_OPACITY.start() + ONION_OPACITY.end()) / 2.0;
         assert!((DEFAULT_ONION_OPACITY - middle).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn stepping_the_onion_opacity_shows_it_and_stays_in_range() {
+        let mut tab = AnimationTab {
+            overlay: Overlay::Difference,
+            ..AnimationTab::default()
+        };
+        tab.step_onion_opacity(1.0);
+        assert!((tab.onion_opacity - 0.55).abs() < 1e-5);
+        assert!(tab.overlay_on && tab.overlay == Overlay::Onion);
+        for _ in 0..40 {
+            tab.step_onion_opacity(1.0);
+        }
+        assert_eq!(tab.onion_opacity, *ONION_OPACITY.end());
+        for _ in 0..40 {
+            tab.step_onion_opacity(-1.0);
+        }
+        assert_eq!(tab.onion_opacity, *ONION_OPACITY.start());
     }
 
     #[test]

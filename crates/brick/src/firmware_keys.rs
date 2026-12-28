@@ -195,17 +195,33 @@ static KEYS: [FirmwareKey; 59] = [
         Key::K,
         &[Command::LightingAddKey, Command::MocoAddKey],
     ),
-    key("KEY_ALL_MOTORS", Key::J, &[Command::MocoKeyAll]),
-    key("SELECT_ALL_KEYS", Key::A, &[Command::LightingSelectAll]),
+    key(
+        "KEY_ALL_MOTORS",
+        Key::J,
+        &[Command::MocoKeyAll, Command::ResetOnion],
+    ),
+    key(
+        "SELECT_ALL_KEYS",
+        Key::A,
+        &[Command::LightingSelectAll, Command::Drawings],
+    ),
     key(
         "PREVIOUS_KEY",
         Key::OpenBracket,
-        &[Command::LightingPreviousKey, Command::MocoPreviousKey],
+        &[
+            Command::LightingPreviousKey,
+            Command::MocoPreviousKey,
+            Command::FainterOnion,
+        ],
     ),
     key(
         "NEXT_KEY",
         Key::CloseBracket,
-        &[Command::LightingNextKey, Command::MocoNextKey],
+        &[
+            Command::LightingNextKey,
+            Command::MocoNextKey,
+            Command::StrongerOnion,
+        ],
     ),
     key(
         "MOVE_EARLIER",

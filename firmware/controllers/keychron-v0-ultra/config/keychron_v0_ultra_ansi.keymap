@@ -91,14 +91,29 @@
         previous = <BRICK_PREVIOUS_TAB>;
     };
 
-    /* The key of the last frames: pressed, plays only them or all, and held,
-     * the knob sets how many. Its name must not start with "la", which
-     * the Launcher's code takes for layer_mod. */
-    knob_key: knob_key {
+    /*
+     * Keys that toggle something, and held, make the knob adjust it: how many
+     * of the last frames play, and how strong the onion skin is. Their names
+     * must not start with "la", which the Launcher's code takes for layer_mod.
+     */
+    knob_last: knob_last {
         compatible = "brick,behavior-knob-key";
         #binding-cells = <0>;
         bindings = <&kp BRICK_LAST_FRAMES>, <&kp BRICK_UP>, <&kp BRICK_DOWN>;
-        tap-ms = <5>;
+    };
+    knob_onion: knob_onion {
+        compatible = "brick,behavior-knob-key";
+        #binding-cells = <0>;
+        /* Pressing the knob sets the default. */
+        bindings = <&kp BRICK_OVERLAY>, <&kp BRICK_NEXT_KEY>, <&kp BRICK_PREVIOUS_KEY>,
+                   <&kp BRICK_KEY_ALL_MOTORS>;
+    };
+
+    /* The knob's press where those keys are. */
+    knob_press: knob_press {
+        compatible = "brick,behavior-knob-press";
+        #binding-cells = <0>;
+        bindings = <&kp BRICK_LIVE_OR_DESELECT>;
     };
 
     /*
@@ -260,25 +275,28 @@
 
         /*
          * As Brick's own Capture layout for number pads (K6), but that the
-         * bottom keys are the playback options, in the transport bar's order.
+         * bottom keys are the playback options, and the row above them what
+         * shows over the viewer, each in the transport bar's order. The key
+         * for all the drawings is the one that selects all keys on Lighting.
          *
          *   live      replace  remove   remove previous  EMERGENCY STOP
-         *   Tabs      X-sheet  undo     redo             overlay
+         *   Tabs      X-sheet  undo     redo
          *             first    live     last             capture 2
-         *             back     play     forward
+         *             drawings guides   onion skin
          *             loop     high res mute             capture
          *   Fn        play              last frames
          *
-         * Held, the last frames' key makes the knob set how many (AT7).
+         * Held, the last frames' key makes the knob set how many (AT7), and
+         * the onion skin's how strong it is (AT8).
          */
         animation {
             bindings = <
-            &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
-            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_OVERLAY
+            &knob_press                 &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &none
             &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
-            &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            &none                       &kp BRICK_SELECT_ALL_KEYS   &kp BRICK_GUIDES            &knob_onion
             &none                       &kp BRICK_LOOP              &kp BRICK_HIGH_RES          &kp BRICK_MUTE              &kp BRICK_CAPTURE
-            &mo FN                      &kp BRICK_PLAY              &knob_key
+            &mo FN                      &kp BRICK_PLAY              &knob_last
             SWITCHES
             >;
             sensor-bindings = <FRAMES>;
@@ -405,7 +423,7 @@
          *
          *                 Bluetooth 1 to 3                 EMERGENCY STOP
          *                 2.4 GHz    drawing    reference  notes
-         *                 capture 7  capture 8  capture 9  guides
+         *                 capture 7  capture 8  capture 9
          *                 capture 4  capture 5  capture 6
          *   numbers       timeline   capture 2  capture 3  capture a count
          *   (held)        capture 10            lights
@@ -417,7 +435,7 @@
             bindings = <
             &none                &bt_pair_0 0 0       &bt_pair_1 0 0       &bt_pair_2 0 0       ESTOP
             &none                &ppt_pair_0 0 0      &kp BRICK_DRAWING    &kp BRICK_REFERENCE  &kp BRICK_NOTES
-            &none                &kp BRICK_DIGIT_7    &kp BRICK_DIGIT_8    &kp BRICK_DIGIT_9    &kp BRICK_GUIDES
+            &none                &kp BRICK_DIGIT_7    &kp BRICK_DIGIT_8    &kp BRICK_DIGIT_9    &none
             &none                &kp BRICK_DIGIT_4    &kp BRICK_DIGIT_5    &kp BRICK_DIGIT_6
             &tog NUMBERS         &kp BRICK_TIMELINE   &kp BRICK_DIGIT_2    &kp BRICK_DIGIT_3    &kp BRICK_CAPTURE_COUNT
             &trans               &kp BRICK_DIGIT_0    &rgb_ug RGB_TOG

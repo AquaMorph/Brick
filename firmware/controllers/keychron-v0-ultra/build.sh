@@ -99,7 +99,7 @@ if [ "$name" = brick-pad ]; then
     cp "$here/src/brick_link.c" "$here/src/brick_link.h" "$here/src/brick_tabs.h" \
         "$here/src/brick_knob_key.h" "$work/zmk/app/src/"
     cp "$here/src/behavior_tab_wheel.c" "$here/src/behavior_knob_key.c" \
-        "$work/zmk/app/src/behaviors/"
+        "$here/src/behavior_knob_press.c" "$work/zmk/app/src/behaviors/"
     cp "$here/dts/"*.yaml "$work/zmk/app/dts/bindings/behaviors/"
     cp "$here/config/$shield.keymap" "$here/../../keys/brick_zmk.h" \
         "$work/zmk/app/boards/shields/$shield/"

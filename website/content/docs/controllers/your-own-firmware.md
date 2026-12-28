@@ -73,10 +73,10 @@ The key column has QMK’s names, without Meh.
 | Name | Key | Does |
 |---|---|---|
 | `BRICK_ADD_KEY` | `KC_K` | Add a key (Lighting, MOCO) |
-| `BRICK_KEY_ALL_MOTORS` | `KC_J` | Set a key for every motor (MOCO) |
-| `BRICK_SELECT_ALL_KEYS` | `KC_A` | Select every key (Lighting) |
-| `BRICK_PREVIOUS_KEY` | `KC_LBRC` | Previous key (Lighting, MOCO) |
-| `BRICK_NEXT_KEY` | `KC_RBRC` | Next key (Lighting, MOCO) |
+| `BRICK_KEY_ALL_MOTORS` | `KC_J` | Set a key for every motor (MOCO), or set the onion skin back to 50% (Animation) |
+| `BRICK_SELECT_ALL_KEYS` | `KC_A` | Select every key (Lighting), or show or hide all drawings (Animation) |
+| `BRICK_PREVIOUS_KEY` | `KC_LBRC` | Previous key (Lighting, MOCO), or a fainter onion skin (Animation) |
+| `BRICK_NEXT_KEY` | `KC_RBRC` | Next key (Lighting, MOCO), or a stronger onion skin (Animation) |
 | `BRICK_MOVE_EARLIER` | `KC_SCLN` | Move the selection a frame earlier (Audio, Lighting) |
 | `BRICK_MOVE_LATER` | `KC_QUOT` | Move the selection a frame later (Audio, Lighting) |
 | `BRICK_UP` | `KC_EQL` | Previous character (Audio), increase the position (MOCO), or play one more of the last frames (Animation) |

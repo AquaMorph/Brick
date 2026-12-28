@@ -426,6 +426,12 @@ impl AnimationTab {
         self.drawing.select(id);
     }
 
+    /// The opacity of the onion skin, while it is shown (AT8).
+    #[cfg(test)]
+    pub fn onion_shown(&self) -> Option<f32> {
+        (self.overlay_on && self.overlay == Overlay::Onion).then_some(self.onion_opacity)
+    }
+
     /// Whether playback is limited to the last frames (AT7).
     #[cfg(test)]
     pub fn plays_last(&self) -> bool {
@@ -674,8 +680,7 @@ impl AnimationTab {
         let saved = project.guides();
         let mut guides = saved;
         // The transport bar can show or hide the drawings too (AT29).
-        let drawings_saved = self.drawings(project, take).map(|d| !d.hidden);
-        let mut drawings_shown = drawings_saved;
+        let drawings_shown = self.drawings(project, take).map(|d| !d.hidden);
         let has_audio = !media.mix().is_empty();
         egui::Panel::bottom("animation_transport")
             .resizable(false)
@@ -692,16 +697,10 @@ impl AnimationTab {
                     cameras,
                     !remembered.timeline_collapsed,
                     &mut guides,
-                    &mut drawings_shown,
+                    drawings_shown,
                     muted,
                 );
             });
-        if drawings_shown != drawings_saved
-            && let Some(shown) = drawings_shown
-            && let Some(drawings) = self.drawings_mut(project, take)
-        {
-            drawings.hidden = !shown;
-        }
         if guides != saved
             && let Err(e) = project.set_guides(guides)
         {
@@ -931,6 +930,14 @@ impl AnimationTab {
             }
             Command::RemovePrevious => {}
             Command::Overlay => self.overlay_on = !self.overlay_on,
+            Command::StrongerOnion => self.step_onion_opacity(1.0),
+            Command::FainterOnion => self.step_onion_opacity(-1.0),
+            Command::ResetOnion => self.show_onion(DEFAULT_ONION_OPACITY),
+            Command::Drawings if self.drawings(project, take).is_some() => {
+                if let Some(drawings) = self.drawings_mut(project, take) {
+                    drawings.hidden = !drawings.hidden;
+                }
+            }
             Command::Guides => {
                 let mut guides = project.guides();
                 guides.shown = !guides.shown;

@@ -223,6 +223,11 @@ pub enum Command {
     /// (AT47).
     Replace,
     Overlay,
+    /// Show onion skinning, stronger or fainter (AT8).
+    StrongerOnion,
+    FainterOnion,
+    /// Show onion skinning at its default opacity (AT8).
+    ResetOnion,
     Guides,
     Loop,
     /// Play only the last frames, or all of them (AT7).
@@ -237,6 +242,8 @@ pub enum Command {
     Reference,
     /// Show or hide the drawing panel (AT28).
     Drawing,
+    /// Show or hide all the shot's drawings (AT29).
+    Drawings,
     /// Show or hide the notes beside the viewer (DT16).
     Notes,
     /// Mute or unmute the audio of playback (AU8).
@@ -255,7 +262,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 117] = [
+    pub const ALL: [Command; 121] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -354,6 +361,9 @@ impl Command {
         Command::RemovePrevious,
         Command::Replace,
         Command::Overlay,
+        Command::StrongerOnion,
+        Command::FainterOnion,
+        Command::ResetOnion,
         Command::Guides,
         Command::Loop,
         Command::LastFrames,
@@ -364,6 +374,7 @@ impl Command {
         Command::XSheet,
         Command::Reference,
         Command::Drawing,
+        Command::Drawings,
         Command::Notes,
         Command::Mute,
         Command::Undo,
@@ -519,6 +530,9 @@ impl Command {
             Command::RemovePrevious => t!("shortcut-remove-previous-frame"),
             Command::Replace => t!("shortcut-replace-frame"),
             Command::Overlay => t!("shortcut-overlay"),
+            Command::StrongerOnion => t!("shortcut-stronger-onion"),
+            Command::FainterOnion => t!("shortcut-fainter-onion"),
+            Command::ResetOnion => t!("shortcut-reset-onion"),
             Command::Guides => t!("shortcut-guides"),
             Command::Loop => t!("shortcut-loop"),
             Command::LastFrames => t!("shortcut-last-frames"),
@@ -532,6 +546,7 @@ impl Command {
             | Command::MocoXSheet => t!("shortcut-xsheet"),
             Command::Reference => t!("shortcut-reference"),
             Command::Drawing => t!("shortcut-drawing"),
+            Command::Drawings => t!("shortcut-drawings"),
             Command::Notes
             | Command::AudioNotes
             | Command::LightingNotes
@@ -652,6 +667,9 @@ impl Command {
             Command::RemovePrevious => "remove-previous-frame",
             Command::Replace => "replace-frame",
             Command::Overlay => "overlay",
+            Command::StrongerOnion => "stronger-onion",
+            Command::FainterOnion => "fainter-onion",
+            Command::ResetOnion => "reset-onion",
             Command::Guides => "guides",
             Command::Loop => "loop",
             Command::LastFrames => "last-frames",
@@ -662,6 +680,7 @@ impl Command {
             Command::XSheet => "xsheet",
             Command::Reference => "reference",
             Command::Drawing => "drawing",
+            Command::Drawings => "drawings",
             Command::Notes => "notes",
             Command::Mute => "mute",
             Command::Undo => "undo",
@@ -682,6 +701,8 @@ impl Command {
                 | Command::Next
                 | Command::MoreLastFrames
                 | Command::FewerLastFrames
+                | Command::StrongerOnion
+                | Command::FainterOnion
                 | Command::AudioPrevious
                 | Command::AudioNext
                 | Command::AudioEarlier
@@ -833,7 +854,13 @@ impl Command {
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
             // For controllers, and for the user to give shortcuts to.
-            Command::LastFrames | Command::MoreLastFrames | Command::FewerLastFrames => Vec::new(),
+            Command::LastFrames
+            | Command::MoreLastFrames
+            | Command::FewerLastFrames
+            | Command::StrongerOnion
+            | Command::FainterOnion
+            | Command::ResetOnion
+            | Command::Drawings => Vec::new(),
             Command::HighRes => vec![key(Key::H)],
             Command::Timeline => vec![key(Key::T)],
             Command::XSheet
