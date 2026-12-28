@@ -23,7 +23,7 @@ Press {{< kbd "Backspace" >}} twice quickly to remove the last capture. A single
 For a pause while the lights or focus change, capture a series. Each frame is a separate exposure. For a perfectly still pause, use a [hold](#the-timeline) to repeat one picture.
 
 - Press {{< kbd "Alt+2" >}} through {{< kbd "Alt+9" >}} for 2–9 frames or {{< kbd "Alt+0" >}} for 10.
-- For a custom length, press {{< kbd "Alt+Enter" >}} or hold {{< kbd "Enter" >}} for half a second. Enter 1–999 frames or a duration such as `1.5s`. On a number pad, press {{< kbd "+" >}} for the `s`. At 12 fps, that gives you 18 pictures. Brick rounds to the nearest frame.
+- For a custom length, press {{< kbd "Alt+Enter" >}} or hold {{< kbd "Enter" >}} for half a second. Enter 1–999 frames or a duration such as `1.5s`. On a number pad, press {{< kbd "+" >}} for the `s`. To back out, delete the number and press {{< kbd "Backspace" >}} again. At 12 fps, that gives you 18 pictures. Brick rounds to the nearest frame.
 - **Stop** shows the capture count. Press the capture key again to stop early. Switching tabs or a failed capture also ends the series.
 
 ### Replacing a frame

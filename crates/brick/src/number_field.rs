@@ -1,6 +1,8 @@
 //! Which number field has the keyboard (K11): a linked pad is a number pad
 //! while one does (CL3), and the plus key types its unit.
 
+use eframe::egui::text::{CCursor, CCursorRange, CharIndex};
+use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{self, Event, Id, Response, Role, output::OutputEvent};
 
 #[derive(Clone, Copy, Default)]
@@ -74,8 +76,26 @@ pub fn toggle_unit(ctx: &egui::Context, field: Id, text: &mut String, unit: &str
     let number = text.trim_end();
     *text = match number.strip_suffix(unit) {
         Some(number) => number.trim_end().to_owned(),
-        None => format!("{number}{unit}"),
+        None => {
+            after_unit(ctx, field, number, unit);
+            format!("{number}{unit}")
+        }
     };
+}
+
+/// Moves the cursor from the end of `number` to after the unit added there,
+/// so Backspace removes the unit first.
+fn after_unit(ctx: &egui::Context, field: Id, number: &str, unit: &str) {
+    let Some(mut state) = TextEditState::load(ctx, field) else {
+        return;
+    };
+    let end = number.chars().count();
+    let at_end = |range: CCursorRange| range.is_empty() && range.primary.index == CharIndex(end);
+    if end > 0 && state.cursor.char_range().is_some_and(at_end) {
+        let last = CCursor::new(end + unit.chars().count());
+        state.cursor.set_char_range(Some(CCursorRange::one(last)));
+        state.store(ctx, field);
+    }
 }
 
 #[cfg(test)]

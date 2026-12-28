@@ -34,7 +34,7 @@ Unless the pad is [linked to Brick](#linked-to-brick), the emergency stop works 
 Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to your computer. Brick finds the pad by itself within a few seconds, and the two are linked:
 
 - The pad changes layers with Brick, however you change tabs.
-- The pad turns into a [number pad](#direct-and-the-number-pad) while you’re in a number field, such as the one for how many frames to capture, and then goes back. Press **+** to add the unit where the field takes one, such as the `s` for seconds.
+- The pad turns into a [number pad](#direct-and-the-number-pad) while you’re in a number field, such as the one for how many frames to capture, and then goes back. Press **+** to add the unit where the field takes one, such as the `s` for seconds. **−** is Backspace there, and **△**, the second small key, types a minus. When you’re asked how many frames to capture, press **−** once the number is gone to close the window.
 - Other programs don’t see the pad’s Brick keys.
 - The emergency stop works even while you’re in another program. The other keys need Brick’s window to have the keyboard’s focus.
 - The pad goes dark while the camera takes a picture, so it doesn’t light your set.

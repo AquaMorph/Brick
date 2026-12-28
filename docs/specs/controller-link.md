@@ -11,7 +11,7 @@
 
 - **CL3** — The program says which tab it shows and what it is doing when either changes, and at least every two seconds. The tab is 1 for Direct, 2 for Audio, 3 for Lighting, 4 for Cinematography, 5 for MOCO, 6 for Animation, 7 for Export, and 0 while no project is open. A pad heeds the program only over what its keys go over, as its switch is set. Of the flags, bit 0 is set while the camera takes a picture, bit 1 while an emergency stop holds the rig (MC16), and bit 2 while a number field has the keyboard (K11). The first of these links the pad, and a pad that hears none for six seconds, or is told that the program closed the link, as it also is when the program crashes, is no longer linked and types again. While linked, the pad:
   - goes to the layer of the program's tab, however the tab was changed. It goes back to it about a second after one of its own tab keys was refused, as while a dialog is open. The plain number pad, which the user turns on over any tab, stays until the program's tab changes.
-  - is a plain number pad while a number field has the keyboard, whatever the tab, and then goes back to the layer it was on, or that of the tab if it changed.
+  - is a plain number pad while a number field has the keyboard, whatever the tab, but that its minus key is Backspace, and its Backspace key minus. It then goes back to the layer it was on, or that of the tab if it changed.
   - is dark while the camera takes a picture, so its lights do not light the set, as live view is (C18). It hears of it up to a quarter of a second late.
   - blinks the emergency stop's key while an emergency stop holds the rig.
 

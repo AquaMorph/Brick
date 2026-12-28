@@ -792,3 +792,47 @@ fn a_pad_types_the_count_and_its_unit() {
     assert!(!t.app.animation.dialog_open());
     assert!(!number(&t));
 }
+
+/// AT46: Backspace removes the unit, then the count, and then closes the
+/// dialog, but does not when it is held.
+#[test]
+fn backspace_with_no_count_closes_the_frames_dialog() {
+    let mut t = TestApp::new();
+    t.capture();
+    let held = |t: &mut TestApp| {
+        t.step(vec![Event::Key {
+            key: Key::Backspace,
+            physical_key: Some(Key::Backspace),
+            pressed: true,
+            repeat: true,
+            modifiers: Modifiers::NONE,
+        }]);
+    };
+    t.shortcut(Key::Enter, Modifiers::ALT);
+    t.step(vec![Event::Text("2".into())]);
+    t.step(vec![Event::Text("+".into())]);
+    t.press(Key::Backspace);
+    t.step(vec![]);
+    assert!(t.visible(&t!("anim-frames-capture", count = 2)));
+    t.key(Key::Backspace, Modifiers::NONE, true);
+    held(&mut t);
+    assert!(t.app.animation.dialog_open());
+    t.key(Key::Backspace, Modifiers::NONE, false);
+    t.key(Key::Backspace, Modifiers::NONE, true);
+    assert!(!t.app.animation.dialog_open());
+    held(&mut t);
+    t.key(Key::Backspace, Modifiers::NONE, false);
+
+    // The count it opens on is selected, so one press removes all of it,
+    // with the unit left behind.
+    t.shortcut(Key::Enter, Modifiers::ALT);
+    t.step(vec![]);
+    t.step(vec![Event::Text("+".into())]);
+    t.press(Key::Backspace);
+    assert!(t.app.animation.dialog_open());
+    t.press(Key::Backspace);
+    assert!(!t.app.animation.dialog_open());
+    t.step(vec![]);
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}
