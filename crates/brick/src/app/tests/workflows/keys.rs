@@ -905,3 +905,56 @@ fn backspace_with_no_count_closes_the_frames_dialog() {
     assert_eq!(t.frames(), [1]);
     t.ok();
 }
+
+/// AT7: turning the limit on or off while playing changes what plays at
+/// once, going on from the frame playing when it still plays, even when
+/// playback started from a selected frame.
+#[test]
+fn the_last_frames_limit_changes_while_looping() {
+    let mut t = TestApp::new();
+    for _ in 0..5 {
+        t.capture();
+    }
+    let tap = |t: &mut TestApp, command| {
+        pad_key(t, command, true);
+        pad_key(t, command, false);
+    };
+    let from = |a: &BrickApp| a.animation.cue().map(|cue| cue.from);
+    for _ in 0..10 {
+        tap(&mut t, Command::FewerLastFrames);
+    }
+    tap(&mut t, Command::LastFrames);
+    tap(&mut t, Command::Loop);
+    for selected in [false, true] {
+        if selected {
+            t.press(Key::Home);
+        }
+        t.press(Key::Space);
+        t.until("the whole take", |a| from(a) == Some(0));
+        tap(&mut t, Command::LastFrames);
+        t.until("the last two frames", |a| from(a) == Some(3));
+        tap(&mut t, Command::MoreLastFrames);
+        t.until("the last three frames", |a| from(a) == Some(2));
+        // The frame playing is one of those that still play.
+        let at = |t: &TestApp| {
+            let cue = t.app.animation.cue().unwrap();
+            let fps = t.project().frame_rate().fps();
+            let index = (cue.started.elapsed().as_secs_f64() * f64::from(fps)) as usize;
+            cue.from + index % cue.frames
+        };
+        while at(&t) != 2 {
+            t.step(vec![]);
+        }
+        pad_key(&mut t, Command::LastFrames, true);
+        let after = at(&t);
+        assert_eq!(from(&t.app), Some(0));
+        pad_key(&mut t, Command::LastFrames, false);
+        assert!(after >= 2, "{after}");
+        tap(&mut t, Command::FewerLastFrames);
+        t.until("the last two frames", |a| from(a) == Some(3));
+        tap(&mut t, Command::LastFrames);
+        t.press(Key::Space);
+        assert!(t.app.animation.cue().is_none());
+    }
+    t.ok();
+}
