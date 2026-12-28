@@ -104,7 +104,7 @@ index c56aec8..85fb469 100644
  static uint8_t report_os_sw_state;
  void factory_test_rx(uint8_t *data, uint8_t length);
 diff --git a/app/src/launcher/launcher.h b/app/src/launcher/launcher.h
-index faaf35c..89d8ea6 100644
+index faaf35c..227cbb9 100644
 --- a/app/src/launcher/launcher.h
 +++ b/app/src/launcher/launcher.h
 @@ -188,7 +188,7 @@ enum {
@@ -112,10 +112,26 @@ index faaf35c..89d8ea6 100644
  };
  
 -#define ZMK_BUILDDATE "2025-05-24"
-+#define ZMK_BUILDDATE "2026-12-30"
++#define ZMK_BUILDDATE "2026-12-31"
  #define MATRIX_COLS ZMK_MATRIX_COLS
  #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
  #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)
+diff --git a/app/src/launcher/map_keycode.c b/app/src/launcher/map_keycode.c
+index c130222..2c15f56 100644
+--- a/app/src/launcher/map_keycode.c
++++ b/app/src/launcher/map_keycode.c
+@@ -1003,8 +1003,9 @@ void generate_launcher_keymaps(void) {
+             } else if (memcmp(binding->behavior_dev, "key_press", 8) == 0) {
+                 if ((binding->param1 & 0xff0000) == 0x0c0000)
+                     keycode = KEYCODE2CONSUMER_R(binding->param1);
+-                else
+-                    keycode = binding->param1 & 0xff;
++                else // With its modifiers, or a reset sets the knob without them.
++                    keycode = (binding->param1 & 0xff) |
++                              (mod_to_launcher(binding->param1 >> 24) << 8);
+ 
+                 LOG_DBG("gen key encoder,p1:%x,keycode:%x", binding->param1, keycode);
+             } else if (memcmp(binding->behavior_dev, "mouse_key_press", 8) == 0) {
 diff --git a/app/src/rgb/CMakeLists.txt b/app/src/rgb/CMakeLists.txt
 index 6bc750c..25c5ab7 100644
 --- a/app/src/rgb/CMakeLists.txt
