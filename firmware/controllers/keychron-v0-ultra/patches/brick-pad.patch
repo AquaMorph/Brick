@@ -64,6 +64,65 @@ index 8cde5ad..679fe17 100644
  #endif
  
  static void auth_cancel(struct bt_conn *conn) {
+diff --git a/app/src/dfu/CMakeLists.txt b/app/src/dfu/CMakeLists.txt
+index a5730df..18a481e 100644
+--- a/app/src/dfu/CMakeLists.txt
++++ b/app/src/dfu/CMakeLists.txt
+@@ -1,5 +1,6 @@
+ target_sources( app PRIVATE tdfu_prv.c)
+ target_sources( app PRIVATE tdfu.c)
+ target_sources( app PRIVATE tdfu_usb.c)
++target_sources( app PRIVATE brick_version.c)
+ target_sources( app PRIVATE dfu_common.c)
+ zephyr_include_directories(./)
+\ No newline at end of file
+diff --git a/app/src/dfu/tdfu.h b/app/src/dfu/tdfu.h
+index 612646f..c3f55f1 100644
+--- a/app/src/dfu/tdfu.h
++++ b/app/src/dfu/tdfu.h
+@@ -27,6 +27,7 @@ enum {
+     APP_CMD_DFU_GET_CHIP_UUID = 0x6d,
+     SCFWU_OPCODE_RTL_PATCH_VERSION = 0x6e,
+     APP_CMD_DFU_BUILD_INFO = 0x6f,
++    APP_CMD_BRICK_VERSION = 0xb0,
+ };
+ 
+ void my_scdfu_init(void);
+diff --git a/app/src/dfu/tdfu.c b/app/src/dfu/tdfu.c
+index 383f1b6..ab5360e 100644
+--- a/app/src/dfu/tdfu.c
++++ b/app/src/dfu/tdfu.c
+@@ -747,6 +747,20 @@ static void fw_sc_upgrade_build_info(unsigned char sn) {
+ 
+ static void fw_sc_upgrade_get_uuid(unsigned char sn) {}
+ 
++static void fw_sc_upgrade_brick_version(unsigned char sn) {
++    unsigned char brick_version_write(unsigned char *reply);
++    CMD_RSP_HDR *ackhdr = (CMD_RSP_HDR *)sc_dfu_rsp_buf;
++
++    memset(sc_dfu_rsp_buf, 0, sizeof(sc_dfu_rsp_buf));
++
++    ackhdr->rsp_cmd = TX__OTA_REPORT; // rsp type
++    ackhdr->ack_sn = sn;
++    ackhdr->ack_cmd = APP_CMD_BRICK_VERSION;
++    ackhdr->ack_status = 0;
++
++    fw_sc_upgrade_rsp_ack(sc_dfu_rsp_buf, brick_version_write(&sc_dfu_rsp_buf[9]) + 4);
++}
++
+ /*
+ 
+ */
+@@ -832,6 +846,9 @@ void my_scdfu_data_handle(unsigned char *pdata, unsigned char rxlen) {
+                 case APP_CMD_DFU_GET_CHIP_UUID:
+                     fw_sc_upgrade_get_uuid(sn);
+                     break;
++                case APP_CMD_BRICK_VERSION:
++                    fw_sc_upgrade_brick_version(sn);
++                    break;
+                 // make complier happly!!
+                 case 0xf2: {
+                     unsigned char *ackpkt = &sc_dfu_rsp_buf[9];
 diff --git a/app/src/hid_listener.c b/app/src/hid_listener.c
 index 56b207c..a717077 100644
 --- a/app/src/hid_listener.c

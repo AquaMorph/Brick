@@ -68,6 +68,8 @@ You need Python 3.10 or later and about 3 GB of space. On Linux you also need Po
 ./build.sh --stock   # out/keychron-stock.bin, Keychron's own, to go back to
 ```
 
+The build is stamped with Brick's version and the commit it was built from, such as `2026.11.0+a49aa4d`, with a `*` after it when the firmware's sources had uncommitted changes. `./flash.py check` says what an image is, and `info` what the pad runs. The version Keychron's own tools show, such as `1.0.2`, is that of Keychron's sources, and is the same with or without Brick's changes.
+
 ## Flashing
 
 This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. Plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
@@ -111,5 +113,6 @@ To check the pad's side over Bluetooth on Linux, close Brick and run `./link_tes
 - `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin.
 - `src/behavior_knob_press.c`: the knob's press on Animation, which the key held can take.
 - `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
-- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to M1 and the keys above while they are held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
+- `src/brick_version.c`: tells `flash.py` the version `build.sh` gave the build.
+- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to M1 and the keys above while they are held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, answers `flash.py` with the version, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
 - `config/west.yml`: the exact versions of Keychron's sources.

@@ -65,6 +65,8 @@ if $native; then
     run() {
         (
             cd "$work"
+            # The build says when it was made in UTC, as in the container.
+            export TZ=UTC
             export PATH="$tools/python/bin:$PATH" ZEPHYR_BASE="$work/zephyr" \
                 ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
                 ZEPHYR_SDK_INSTALL_DIR="$tools/zephyr-sdk-$sdk"
@@ -84,6 +86,25 @@ else
     }
 fi
 
+# Brick's version (B8), with the commit when there is one to name, and a *
+# when what the firmware is built from has changed since it.
+brick_version() {
+    local root="$here/../../.." version commit changes
+    version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -n 1)"
+    [ -n "$version" ] || {
+        echo "build.sh found no version in Brick's Cargo.toml" >&2
+        return 1
+    }
+    if commit="$(git -C "$root" rev-parse HEAD 2> /dev/null)"; then
+        changes="$(git -C "$here" status --porcelain -- \
+            build.sh config dts patches src ../../keys)"
+        version+="+${commit:0:7}${changes:+*}"
+    fi
+    echo "$version"
+}
+# Before the build, so it names what is built, and a failure stops here.
+version="$(brick_version)"
+
 run '
     [ -d .west ] || west init -l config
     if [ -d zmk ]; then
@@ -101,6 +122,9 @@ if [ "$name" = brick-pad ]; then
     cp "$here/src/behavior_tab_wheel.c" "$here/src/behavior_knob_key.c" \
         "$here/src/behavior_knob_press.c" "$work/zmk/app/src/behaviors/"
     cp "$here/dts/"*.yaml "$work/zmk/app/dts/bindings/behaviors/"
+    cp "$here/src/brick_version.c" "$work/zmk/app/src/dfu/"
+    printf '#define BRICK_VERSION "%s"\n' "$version" \
+        > "$work/zmk/app/src/dfu/brick_version.h"
     cp "$here/config/$shield.keymap" "$here/../../keys/brick_zmk.h" \
         "$work/zmk/app/boards/shields/$shield/"
 fi
