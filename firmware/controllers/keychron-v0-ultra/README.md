@@ -16,7 +16,7 @@ These are the same on every layer:
 | M1, held, with the knob | The next or previous tab, in Brick's order and around the ends. Nothing else on the pad changes the tab |
 | M2, M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
 | Fn (M5) | Held, more keys |
-| Fn with M4 | A plain number pad, and back |
+| Fn with M4 | A plain number pad, and back. While the pad is linked, number fields in Brick turn it on by themselves |
 | Knob | A frame back or forward. On Cinematography, and with Fn, it dims the lights |
 | Knob, pressed | Back to the live view, or deselect |
 
@@ -89,6 +89,7 @@ The pad and Brick talk to each other as [the specification](../../../docs/specs/
 
 - The pad follows the tab Brick is on.
 - Its keys for Brick are not typed, so no other program reacts to them. They still run only while Brick has the keyboard's focus, except the emergency stop, which always works.
+- While a number field in Brick has the keyboard, such as the one for how many frames to capture, the pad is the plain number pad, and then goes back. + adds or removes the unit where the field takes one, such as the s of seconds.
 - The pad goes dark while the camera takes a picture, and the emergency stop's key blinks until the rig is resumed.
 
 Over Bluetooth on Windows, and once Brick closes, the pad types its keys instead.

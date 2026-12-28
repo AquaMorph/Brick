@@ -10,6 +10,7 @@ use super::details::{GRID_GAP, Points, half_width};
 use super::*;
 use crate::controls::{SEGMENT_HEIGHT, segmented_with_hints};
 use crate::lighting::{VALUE_HEIGHT, details_card};
+use crate::number_field;
 use brick_moco::protocol::{AxisConfig, Motion};
 use brick_moco::{Controller, Link};
 
@@ -327,6 +328,9 @@ fn readout(
         }
         return None;
     };
+    if let Some(unit) = unit {
+        number_field::toggle_unit(ui.ctx(), id, text, &unit.name);
+    }
     let field = ui.add_sized(
         size,
         egui::TextEdit::singleline(text)
@@ -334,6 +338,7 @@ fn readout(
             .font(egui::FontId::proportional(20.0))
             .hint_text(show(at)),
     );
+    number_field::mark(&field);
     if field.changed() {
         *why = None;
     }

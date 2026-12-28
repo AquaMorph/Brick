@@ -34,6 +34,7 @@ Unless the pad is [linked to Brick](#linked-to-brick), the emergency stop works 
 Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to your computer. Brick finds the pad by itself within a few seconds, and the two are linked:
 
 - The pad changes layers with Brick, however you change tabs.
+- The pad turns into a [number pad](#direct-and-the-number-pad) while you’re in a number field, such as the one for how many frames to capture, and then goes back. Press **+** to add the unit where the field takes one, such as the `s` for seconds.
 - Other programs don’t see the pad’s Brick keys.
 - The emergency stop works even while you’re in another program. The other keys need Brick’s window to have the keyboard’s focus.
 - The pad goes dark while the camera takes a picture, so it doesn’t light your set.
@@ -83,7 +84,7 @@ The digits mark the same [mouths](../../audio-tab/#lip-sync) as on the keyboard.
 
 ## Direct and the number pad {#direct-and-the-number-pad}
 
-On Direct, the pad is a plain number pad for typing. **Fn** with **M4** gives you the same keys on any tab.
+On Direct, the pad is a plain number pad for typing. **Fn** with **M4** gives you the same keys on any tab, and so does a number field in Brick while the pad is [linked](#linked-to-brick).
 
 {{< pad-keys "keychron-v0-ultra" "direct" >}}
 

@@ -46,3 +46,5 @@
   - They are not listed in Settings, menus, or tooltips. Pressing one in Keyboard Shortcuts (F13) finds what it runs. They cannot be given to a command (K4), and one saved for a command before is left out.
   - `firmware/keys/` names them for ZMK and QMK, which a test compares with the program's own list. A key never changes once released, since controllers already flashed send it.
   - A linked pad says which key was pressed instead of typing it (CL4).
+
+- **K11** — In a number field, one a number is dragged or typed in, the plus key never types a plus. Where the unit can be typed after the number, it adds the unit to the end, or removes it when it is there: the s of seconds for how many frames to capture (AT46), and a motor's unit for the position to send it to (MC10). Where the unit is fixed, it does nothing. So a number pad, which has no letters, can type everything the field takes. A linked pad is a plain number pad while such a field has the keyboard (CL3). Fields for text, such as names, notes, network addresses, and hex colors, are not number fields.

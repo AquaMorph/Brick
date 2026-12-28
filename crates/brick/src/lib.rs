@@ -38,6 +38,7 @@ mod media;
 mod moco;
 mod mouths;
 mod notes_panel;
+mod number_field;
 mod pad;
 mod picker;
 mod project_dialog;

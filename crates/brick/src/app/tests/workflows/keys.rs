@@ -764,3 +764,31 @@ fn a_linked_pad_runs_commands() {
     assert_eq!(t.frames(), [1]);
     t.ok();
 }
+
+/// K11, CL3: a linked pad is a number pad while the count is typed, and plus
+/// gives it in seconds.
+#[test]
+fn a_pad_types_the_count_and_its_unit() {
+    let mut t = TestApp::new();
+    let number = |t: &TestApp| crate::number_field::has_keyboard(&t.app.ctx);
+    assert!(!number(&t));
+    hold_enter(&mut t);
+    assert!(number(&t));
+    // Plus adds the unit after the number, typed over the one before, and
+    // takes it away again.
+    let dialog = |t: &mut TestApp, label: &str| {
+        t.step(vec![]);
+        assert!(t.visible(label), "{label}");
+    };
+    t.step(vec![Event::Text("2".into())]);
+    t.step(vec![Event::Text("+".into())]);
+    let fps = t.project().frame_rate().fps();
+    dialog(&mut t, &t!("anim-frames-capture", count = 2 * fps));
+    t.step(vec![Event::Text("+".into())]);
+    dialog(&mut t, &t!("anim-frames-capture", count = 2));
+    t.press(Key::Escape);
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(!t.app.animation.dialog_open());
+    assert!(!number(&t));
+}

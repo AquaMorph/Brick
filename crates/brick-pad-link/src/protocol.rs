@@ -15,6 +15,7 @@ const ACTION: u8 = 0x82;
 
 const CAPTURING: u8 = 1 << 0;
 const EMERGENCY: u8 = 1 << 1;
+const NUMBER: u8 = 1 << 2;
 
 /// What a pad shows of the program (CL3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub struct State {
     pub capturing: bool,
     /// Whether an emergency stop holds the rig (MC16).
     pub emergency: bool,
+    /// Whether a number field has the keyboard (K11).
+    pub number: bool,
 }
 
 /// A key of the pad that runs something in the program, as it is pressed or
@@ -79,6 +82,9 @@ impl State {
         if self.emergency {
             flags |= EMERGENCY;
         }
+        if self.number {
+            flags |= NUMBER;
+        }
         [STATE, self.tab, flags]
     }
 }
@@ -97,11 +103,14 @@ mod tests {
             tab: 6,
             capturing: true,
             emergency: false,
+            number: false,
         };
         assert_eq!(state.message(), [0x02, 6, 0b01]);
         state.emergency = true;
         state.capturing = false;
         assert_eq!(state.message(), [0x02, 6, 0b10]);
+        state.number = true;
+        assert_eq!(state.message(), [0x02, 6, 0b110]);
         assert_eq!(State::default().message(), [0x02, 0, 0]);
 
         assert_eq!(FromPad::read(&[0x81, 1]), Some(FromPad::Hello(1)));

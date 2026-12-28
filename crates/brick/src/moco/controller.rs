@@ -14,6 +14,7 @@ use eframe::egui::{Margin, Rect, Sense, Stroke};
 use super::*;
 use crate::controls::{segmented_with_hints, switch_sized};
 use crate::file_dialog::{self, Pending};
+use crate::number_field;
 use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, section};
 
 /// The Controllers dialog's width.
@@ -33,6 +34,9 @@ const SWITCHES: [&str; 3] = ["steplow", "reverse", "enhigh"];
 
 /// Settings that may be left empty, as `-` (MF11, MF13).
 const OPTIONAL: [&str; 3] = ["en", "unit", "name"];
+
+/// The settings that are words rather than numbers.
+const TEXTS: [&str; 2] = ["unit", "name"];
 
 /// The settings a calibration sends (MC12).
 const CALIBRATED: [&str; 2] = ["unit", "scale"];
@@ -1026,11 +1030,12 @@ impl Measurement {
                         if self.origin.is_some() {
                             ui.label(egui::RichText::new(&self.steps).size(16.0));
                         } else {
-                            ui.add(
+                            let field = ui.add(
                                 egui::TextEdit::singleline(&mut self.steps)
                                     .desired_width(154.0)
                                     .margin(Margin::symmetric(8, 6)),
                             );
+                            number_field::mark(&field);
                         }
                     },
                 );
@@ -1113,13 +1118,14 @@ impl Measurement {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(dim(unit.unwrap_or("—")));
-                    ui.add(
+                    let field = ui.add(
                         egui::TextEdit::singleline(&mut self.travel)
                             .id(travel_field())
                             .hint_text("0.00")
                             .desired_width(108.0)
                             .margin(Margin::symmetric(8, 6)),
                     );
+                    number_field::mark(&field);
                 });
             });
             divider(ui);
@@ -1303,6 +1309,9 @@ fn setting_field(
                     .desired_width(width),
             )
             .on_hover_text(hint);
+        if !TEXTS.contains(&key) {
+            number_field::mark(&response);
+        }
         let unit = match key {
             "speed" => Some(t!("moco-setting-speed-unit")),
             "accel" => Some(t!("moco-setting-accel-unit")),
