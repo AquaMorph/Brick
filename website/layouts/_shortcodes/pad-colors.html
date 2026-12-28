@@ -1,0 +1,6 @@
+{{- /* {{< pad-colors "keychron-v0-ultra" >}}: what the pad's colors mean. */ -}}
+<ul class="pad-colors">
+  {{- range (index hugo.Data.pads (.Get 0)).colors }}
+  <li><span class="cap pad-c-{{ .name }}" aria-hidden="true"></span> <span><strong>{{ .title }}</strong> <span>{{ .text }}</span></span></li>
+  {{- end }}
+</ul>

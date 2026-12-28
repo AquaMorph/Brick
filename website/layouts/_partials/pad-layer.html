@@ -1,0 +1,13 @@
+{{- /* Every key of a layer with what it does, the left column and the
+       emergency stop among them. Context: dict "pad" "layer". Returns a map
+       from the key to its color, icon, label, text, and tab. */ -}}
+{{- $pad := .pad -}}
+{{- $layer := .layer -}}
+{{- $keys := dict "k4" $pad.stop -}}
+{{- range $id, $tab := $pad.tabs -}}
+  {{- $color := "tabs" -}}
+  {{- if eq $id $layer.lit -}}{{- $color = "type" -}}{{- end -}}
+  {{- if eq $id $layer.here -}}{{- $color = "here" -}}{{- end -}}
+  {{- $keys = merge $keys (dict $id (merge $tab (dict "color" $color))) -}}
+{{- end -}}
+{{- return merge $keys (default dict $layer.tabs) $layer.keys -}}

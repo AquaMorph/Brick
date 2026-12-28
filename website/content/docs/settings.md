@@ -55,6 +55,8 @@ Search for a command, click its add button, and press the new combination. Each 
 
 Open **Settings → Control Pads**, choose **Numpad** or **Macro pad**, turn on **Enable controller**, then choose **Save**. Both pads start off. You can enable either or both. To set up motors, use Controllers in the MOCO tab.
 
+Some pads can run [firmware made for Brick](../controllers/) instead, with a layer of keys for each tab.
+
 {{< screenshot name="controllers" alt="Control Pads with keypad Enter selected, plus assigned to capture two frames and zero assigned to playback" >}}
 
 ### Try the Capture layout

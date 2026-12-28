@@ -3,6 +3,22 @@
    for body text. Dark like the program's Black theme when the system is
    dark, and light otherwise. */
 
+/* The program's own face, for its drawing on the home page (app.css) and the
+   controllers in the docs. */
+@font-face {
+  font-family: "Brick UI";
+  src: url("../fonts/Ubuntu-Light.woff2") format("woff2");
+  font-weight: 300 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Brick UI";
+  src: url("../fonts/Ubuntu-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
 @font-face {
   font-family: "Fredoka";
   src: url("../fonts/Fredoka.ttf") format("truetype");
@@ -1312,7 +1328,7 @@ kbd {
 
 @media (max-width: 860px) {
   .docs {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .docs-nav {
@@ -1329,6 +1345,316 @@ kbd {
 
   .docs-nav ol ol {
     display: block;
+  }
+}
+
+/* Controllers, drawn from data/pads (the pad shortcodes) as the program draws
+   its Control Pads: flat black keys in its Black theme, in either theme of the
+   site. The colors stand for the pad's lights. */
+
+.pad-c-stop { --key: #e0503c; }
+.pad-c-shot { --key: #62b36c; }
+.pad-c-move { --key: #6093d9; }
+.pad-c-step { --key: #49adaf; }
+.pad-c-edit { --key: #9c80d3; }
+.pad-c-kill { --key: #d98746; }
+.pad-c-view { --key: #d0709b; }
+.pad-c-type { --key: #d9b05f; }
+.pad-c-tabs { --key: #4a4a4a; }
+.pad-c-here { --key: #dedede; }
+.pad-c-none { --key: #1c1c1c; }
+
+.pad {
+  margin: 1.8em 0;
+  padding: 18px;
+  background: #000;
+  border: 1px solid var(--line);
+  color: #dedede;
+  font-family: "Brick UI", var(--body);
+}
+
+.pad-layers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pad-layers legend,
+.pad-layers input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.pad-layers label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.pad-layers label > span {
+  display: block;
+  height: 100%;
+  padding: 6px 4px;
+  background: #0e0e0e;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.pad-layers small {
+  display: block;
+  font-size: 12px;
+  color: #828282;
+}
+
+.pad-layers label:hover > span {
+  background: #262626;
+}
+
+.pad-layers input:checked + span {
+  background: var(--brick);
+  color: #fff;
+}
+
+.pad-layers input:checked + span small {
+  color: #f3c9c2;
+}
+
+.pad-layers input:focus-visible + span {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.pad-drawing {
+  display: block;
+  width: 100%;
+  max-width: 500px;
+  height: auto;
+  margin: 20px auto 0;
+  user-select: none;
+}
+
+.pad-drawing :is(.pad-layer, .pad-key) {
+  color: var(--key);
+}
+
+.pad-layer {
+  display: none;
+}
+
+.pad:not(:has(input:checked)) .pad-animation,
+.pad:has(input[value="animation"]:checked) .pad-animation,
+.pad:has(input[value="cinematography"]:checked) .pad-cinematography,
+.pad:has(input[value="lighting"]:checked) .pad-lighting,
+.pad:has(input[value="moco"]:checked) .pad-moco,
+.pad:has(input[value="export"]:checked) .pad-export,
+.pad:has(input[value="direct"]:checked) .pad-direct,
+.pad:has(input[value="audio"]:checked) .pad-audio,
+.pad:has(input[value="fn"]:checked) .pad-fn {
+  display: inline;
+  animation: pad-lights 0.33s steps(4);
+}
+
+@keyframes pad-lights {
+  from { opacity: 0; }
+}
+
+.pad-case {
+  fill: #0e0e0e;
+  stroke: #262626;
+  stroke-width: 2;
+}
+
+.pad-cap {
+  fill: #000;
+  stroke: #333;
+  stroke-width: 1.5;
+}
+
+.pad-edge {
+  fill: #262626;
+}
+
+.pad-print {
+  fill: #a0a0a0;
+  color: #a0a0a0;
+  font-size: 13.5px;
+  pointer-events: none;
+}
+
+.pad-key text {
+  fill: #dedede;
+  font-size: 14px;
+  text-anchor: middle;
+}
+
+.pad-key .pad-word {
+  font-size: 19px;
+}
+
+.pad-bar {
+  fill: var(--key);
+}
+
+.pad-drawing .pad-key.pad-c-tabs {
+  color: #828282;
+}
+
+.pad-key.pad-c-tabs text {
+  fill: #828282;
+}
+
+.pad-face,
+.pad-turn {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+}
+
+/* The tab the pad is on, as the program's own tabs show it. */
+.pad-key.pad-c-here .pad-face {
+  fill: var(--brick);
+}
+
+.pad-key:hover .pad-face,
+.pad-key.current .pad-face,
+.pad-turn:hover,
+.pad-turn.current {
+  stroke: #dedede;
+}
+
+.pad-key[data-go] {
+  cursor: pointer;
+}
+
+.pad-knob-turn {
+  stroke: #dedede;
+  stroke-width: 3;
+  transform-origin: 45px 45px;
+  transition: transform 0.33s steps(4);
+}
+
+.pad:has(.pad-turn:hover) .pad-knob-turn {
+  transform: rotate(90deg);
+}
+
+.pad-readout {
+  min-height: 3em;
+  display: grid;
+  place-items: center;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+
+.cap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  background: linear-gradient(var(--key, #4a4a4a) 0 0) center calc(100% - 3px) / 14px 2px no-repeat #000;
+  border: 1px solid #333;
+  border-radius: 4px;
+  color: #dedede;
+  font: 14px/1 "Brick UI", var(--body);
+}
+
+.pad-keys {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+  margin: 1.4em 0;
+}
+
+.pad-keys > svg {
+  position: sticky;
+  top: 100px;
+  width: 100%;
+  height: auto;
+}
+
+.pad-keys > svg [class^="pad-c-"] {
+  color: var(--key);
+}
+
+.prose :is(.pad-keys ul, .pad-colors) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 15.5px;
+}
+
+.pad-keys li {
+  display: grid;
+  grid-template-columns: 106px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 7px 0 7px 3px;
+}
+
+.prose :is(.pad-keys, .pad-colors) li + li {
+  margin-top: 0;
+}
+
+.pad-keys li + li {
+  border-top: 1px solid var(--line);
+}
+
+.caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.prose .pad-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px 20px;
+  margin: 1.4em 0;
+}
+
+.pad-colors li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 14px;
+  align-items: center;
+  line-height: 1.35;
+}
+
+.pad-colors .cap {
+  background: var(--key);
+  border-color: rgb(0 0 0 / 25%);
+}
+
+.pad-colors strong {
+  display: block;
+}
+
+@media (max-width: 560px) {
+  .pad {
+    padding: 12px;
+  }
+
+  .pad-layers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pad-keys {
+    grid-template-columns: 1fr;
+  }
+
+  .pad-keys > svg {
+    position: static;
+    width: 140px;
   }
 }
 

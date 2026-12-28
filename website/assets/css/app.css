@@ -5,20 +5,6 @@
    (B22), and the window is zoomed to fit by main.js. */
 
 @font-face {
-  font-family: "Brick UI";
-  src: url("../fonts/Ubuntu-Light.woff2") format("woff2");
-  font-weight: 300 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Brick UI";
-  src: url("../fonts/Ubuntu-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
-
-@font-face {
   font-family: "Brick Mono";
   src: url("../fonts/Hack-Regular.woff2") format("woff2");
   font-display: swap;

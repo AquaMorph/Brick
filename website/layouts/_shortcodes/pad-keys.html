@@ -1,0 +1,27 @@
+{{- /* {{< pad-keys "keychron-v0-ultra" "audio" >}}: a layer's keys as a list
+       beside a small drawing of its lights. Keys that do the same share a
+       line. The left column and the emergency stop are left out, except the
+       ones that open a tab only on this layer. */ -}}
+{{- $pad := index hugo.Data.pads (.Get 0) -}}
+{{- $layer := index (where $pad.layers "name" (.Get 1)) 0 -}}
+{{- $keys := partial "pad-layer.html" (dict "pad" $pad "layer" $layer) -}}
+{{- $listed := merge (default dict $layer.tabs) $layer.keys -}}
+{{- $texts := slice -}}
+{{- range $pad.order -}}{{- with index $listed . -}}{{- $texts = $texts | append .text -}}{{- end -}}{{- end -}}
+<div class="pad-keys">
+  <svg viewBox="-34 -34 583 683" aria-hidden="true">
+    <rect class="pad-case" x="-31" y="-31" width="577" height="677" rx="16"/>
+    <circle class="pad-c-none" cx="45" cy="45" r="42" fill="currentColor"/>
+    {{- range $id, $k := $pad.keys }}
+    <rect class="pad-c-{{ with index $keys $id }}{{ .color }}{{ else }}none{{ end }}" x="{{ $k.x }}" y="{{ $k.y }}" width="{{ sub (mul 100 (default 1 $k.w)) 12 }}" height="{{ sub (mul 100 (default 1 $k.h)) 12 }}" rx="9" fill="currentColor"/>
+    {{- end }}
+  </svg>
+  <ul>
+    {{- range $text := uniq $texts }}
+    <li><span class="caps">
+      {{- range $id := $pad.order }}{{ with index $listed $id }}{{ if eq .text $text }}{{ partial "pad-cap.html" (dict "print" (index $pad.keys $id).print "color" .color) }} {{ end }}{{ end }}{{ end -}}
+    </span> <span>{{ $text }}</span></li>
+    {{- end }}
+    <li><span class="caps"><span class="cap cap-knob">Knob</span></span> <span>{{ $layer.turn }}{{ if ne $layer.push "Nothing" }}. Press it: {{ $layer.push | lower }}{{ end }}</span></li>
+  </ul>
+</div>

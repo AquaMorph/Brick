@@ -1,0 +1,247 @@
+# The Keychron V0 Ultra 8K, drawn by the pad and pad-keys shortcodes.
+#
+# Change this with the pad's firmware: the keys are its keymap and the colors
+# its lights (firmware/controllers/keychron-v0-ultra, src/brick_pad.c).
+
+# Each key's place, in hundredths of a key, and what is printed on it.
+# Circle, triangle, square, and cross are drawn; the rest is text.
+keys:
+  k1: { x: 125, y: 0, print: circle }
+  k2: { x: 225, y: 0, print: triangle }
+  k3: { x: 325, y: 0, print: square }
+  k4: { x: 425, y: 0, print: cross }
+  m1: { x: 0, y: 125, print: M1 }
+  num: { x: 125, y: 125, print: num }
+  div: { x: 225, y: 125, print: / }
+  mul: { x: 325, y: 125, print: "*" }
+  sub: { x: 425, y: 125, print: "-" }
+  m2: { x: 0, y: 225, print: M2 }
+  n7: { x: 125, y: 225, print: "7" }
+  n8: { x: 225, y: 225, print: "8" }
+  n9: { x: 325, y: 225, print: "9" }
+  add: { x: 425, y: 225, h: 2, print: + }
+  m3: { x: 0, y: 325, print: M3 }
+  n4: { x: 125, y: 325, print: "4" }
+  n5: { x: 225, y: 325, print: "5" }
+  n6: { x: 325, y: 325, print: "6" }
+  m4: { x: 0, y: 425, print: M4 }
+  n1: { x: 125, y: 425, print: "1" }
+  n2: { x: 225, y: 425, print: "2" }
+  n3: { x: 325, y: 425, print: "3" }
+  enter: { x: 425, y: 425, h: 2, print: enter }
+  m5: { x: 0, y: 525, print: M5 }
+  n0: { x: 125, y: 525, w: 2, print: "0" }
+  dot: { x: 325, y: 525, print: . }
+
+# In the order of the lights in brick_pad.c, to compare the two.
+order: [k1, k2, k3, k4, m1, num, div, mul, sub, m2, n7, n8, n9, add, m3, n4, n5, n6, m4, n1, n2, n3, enter, m5, n0, dot]
+
+colors:
+  - { name: stop, title: Red, text: Emergency stop }
+  - { name: shot, title: Green, text: "Capture, or add a key" }
+  - { name: move, title: Blue, text: "Play, and move through the frames" }
+  - { name: step, title: Cyan, text: "Move between keys, or adjust the selected one" }
+  - { name: edit, title: Purple, text: Undo and redo }
+  - { name: kill, title: Orange, text: Remove or replace }
+  - { name: view, title: Pink, text: Show or hide something }
+  - { name: type, title: Amber, text: "Digits, mouths, and the tabs under Fn" }
+  - { name: here, title: White, text: The tab the pad is on }
+
+# What each key does on each layer: its color, one of the program's icons, a
+# label that fits on the key (| breaks it), and the whole of it in words. The
+# left column and the emergency stop are the same on most layers, so they come
+# from `tabs` and `stop`; `here` is the layer's own tab, and `lit` the key it is
+# on with Fn.
+stop: { color: stop, icon: stop, label: E-Stop, text: Emergency stop for every MOCO rig }
+tabs:
+  m1: { icon: bouncing-ball, label: Animation, text: Open Animation, go: animation }
+  m2: { icon: camera, label: Cinema, text: Open Cinematography, go: cinematography }
+  m3: { icon: film-light, label: Lighting, text: Open Lighting, go: lighting }
+  m4: { icon: moco-rig, label: MOCO, text: Open MOCO, go: moco }
+  m5: { label: Fn, text: Hold for more keys, go: fn }
+
+layers:
+  - name: animation
+    title: Animation
+    press: M1
+    here: m1
+    turn: Go back or forward a frame
+    push: Return to live view
+    keys:
+      k1: { color: kill, label: Replace, icon: camera, text: Replace the selected frame }
+      k2: { color: kill, label: Remove, icon: trash, text: Remove the selected frame }
+      k3: { color: kill, label: Previous, icon: trash, text: "Remove the frame just captured (press twice)" }
+      num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
+      div: { color: edit, icon: undo, label: Undo, text: Undo }
+      mul: { color: edit, icon: redo, label: Redo, text: Redo }
+      sub: { color: view, icon: muted, label: Mute, text: Mute the audio }
+      n7: { color: move, icon: first, label: First, text: First frame }
+      n8: { color: move, icon: eye, label: Live, text: Live view }
+      n9: { color: move, icon: last, label: Last, text: Last frame }
+      add: { color: shot, icon: capture, label: Capture 2, text: Capture 2 frames }
+      n4: { color: move, icon: previous, label: Back, text: Back a frame }
+      n5: { color: move, icon: play, label: Play, text: Play or stop }
+      n6: { color: move, icon: next, label: Forward, text: Forward a frame }
+      n1: { color: view, icon: guides, label: Guides, text: Composition guides }
+      n2: { color: view, icon: loop, label: Loop, text: Loop }
+      n3: { color: view, icon: onion, label: Overlay, text: Onion skin or difference }
+      enter: { color: shot, icon: capture, label: Capture, text: "Capture a frame, or hold to type a count" }
+      n0: { color: move, icon: play, label: Play, text: Play or stop }
+      dot: { color: shot, icon: capture, label: Count, text: Capture a number of frames you type }
+  - name: cinematography
+    title: Cinematography
+    press: M2
+    here: m2
+    turn: Dim or brighten the pad’s lights
+    push: Deselect
+    keys:
+      sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      enter: { color: shot, icon: camera, label: Test shot, text: Capture a test shot }
+  - name: lighting
+    title: Lighting
+    press: M3
+    here: m3
+    turn: Go back or forward a frame
+    push: Deselect
+    keys:
+      k1: { color: step, icon: nearer, label: Earlier, text: Move the selected keys a frame earlier }
+      k2: { color: kill, icon: trash, label: Remove, text: Remove the selected keys }
+      k3: { color: step, icon: farther, label: Later, text: Move the selected keys a frame later }
+      num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
+      div: { color: edit, icon: undo, label: Undo, text: Undo }
+      mul: { color: edit, icon: redo, label: Redo, text: Redo }
+      sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      n7: { color: move, icon: first, label: First, text: First frame }
+      n8: { color: move, icon: pointer, label: Deselect, text: Deselect }
+      n9: { color: move, icon: last, label: End, text: End of the shot }
+      add: { color: step, icon: tiles, label: Select all, text: Select every key }
+      n4: { color: move, icon: previous, label: Back, text: Back a frame }
+      n5: { color: move, icon: play, label: Play, text: Play or stop }
+      n6: { color: move, icon: next, label: Forward, text: Forward a frame }
+      n1: { color: step, icon: previous-key, label: Prev key, text: Previous key }
+      n3: { color: step, icon: next-key, label: Next key, text: Next key }
+      enter: { color: shot, icon: keyframe, label: Add key, text: Add a key }
+      n0: { color: move, icon: play, label: Play, text: Play or stop }
+  - name: moco
+    title: MOCO
+    press: M4
+    here: m4
+    turn: Go back or forward a frame
+    push: Deselect the key
+    keys:
+      k2: { color: kill, icon: trash, label: Remove, text: Remove the selected key }
+      num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
+      div: { color: edit, icon: undo, label: Undo, text: Undo }
+      mul: { color: edit, icon: redo, label: Redo, text: Redo }
+      sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      n7: { color: move, icon: first, label: First, text: First frame }
+      n8: { color: step, icon: expand, label: Up, text: Move the position up a step }
+      n9: { color: move, icon: last, label: End, text: End of the shot }
+      add: { color: shot, icon: moco-rig, label: Key all, text: Set a key for every motor where it is }
+      n4: { color: move, icon: previous, label: Back, text: Back a frame }
+      n5: { color: move, icon: play, label: Play, text: Play or stop }
+      n6: { color: move, icon: next, label: Forward, text: Forward a frame }
+      n1: { color: step, icon: previous-key, label: Prev key, text: Previous key }
+      n2: { color: step, icon: collapse, label: Down, text: Move the position down a step }
+      n3: { color: step, icon: next-key, label: Next key, text: Next key }
+      enter: { color: shot, icon: keyframe, label: Add key, text: Add a key }
+      n0: { color: move, icon: play, label: Play, text: Play or stop }
+  - name: export
+    title: Export
+    press: Fn M1
+    lit: m1
+    turn: Go back or forward a frame
+    push: Deselect
+    keys:
+      n7: { color: move, icon: first, label: First, text: First frame }
+      n9: { color: move, icon: last, label: Last, text: Last frame }
+      n4: { color: move, icon: previous, label: Back, text: Back a frame }
+      n5: { color: move, icon: play, label: Play, text: Play or stop }
+      n6: { color: move, icon: next, label: Forward, text: Forward a frame }
+      enter: { color: move, icon: play, label: Play, text: Play or stop }
+      n0: { color: move, icon: play, label: Play, text: Play or stop }
+  - name: direct
+    title: Direct
+    press: Fn M2
+    turn: Move the cursor left or right
+    push: Escape
+    keys:
+      k1: { color: kill, label: Esc, text: Escape }
+      k2: { color: kill, label: Back|space, text: Backspace }
+      k3: { color: move, label: Tab, text: Tab }
+      num: { color: kill, label: Delete, text: Delete }
+      div: { color: edit, label: /, text: Type what is printed on the key }
+      mul: { color: edit, label: "*", text: Type what is printed on the key }
+      sub: { color: edit, label: "-", text: Type what is printed on the key }
+      n7: { color: type, label: "7", text: Type what is printed on the key }
+      n8: { color: type, label: "8", text: Type what is printed on the key }
+      n9: { color: type, label: "9", text: Type what is printed on the key }
+      add: { color: edit, label: +, text: Type what is printed on the key }
+      n4: { color: type, label: "4", text: Type what is printed on the key }
+      n5: { color: type, label: "5", text: Type what is printed on the key }
+      n6: { color: type, label: "6", text: Type what is printed on the key }
+      n1: { color: type, label: "1", text: Type what is printed on the key }
+      n2: { color: type, label: "2", text: Type what is printed on the key }
+      n3: { color: type, label: "3", text: Type what is printed on the key }
+      enter: { color: shot, label: Enter, text: Enter }
+      n0: { color: type, label: "0", text: Type what is printed on the key }
+      dot: { color: type, label: ., text: Type what is printed on the key }
+  - name: audio
+    title: Audio
+    press: Fn M3
+    lit: m3
+    turn: Go back or forward a frame
+    push: Deselect
+    keys:
+      k1: { color: step, icon: nearer, label: Earlier, text: Move the selected sound a frame earlier }
+      k2: { color: kill, icon: trash, label: Remove, text: Remove the selected sound }
+      k3: { color: step, icon: farther, label: Later, text: Move the selected sound a frame later }
+      num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
+      div: { color: edit, icon: undo, label: Undo, text: Undo }
+      mul: { color: edit, icon: redo, label: Redo, text: Redo }
+      sub: { color: step, icon: expand, label: Previous, text: Previous character }
+      n7: { color: type, label: L, text: Mark or remove a mouth }
+      n8: { color: type, label: M B P, text: Mark or remove a mouth }
+      n9: { color: type, label: W Q, text: Mark or remove a mouth }
+      add: { color: step, icon: collapse, label: Next, text: Next character }
+      n4: { color: type, label: U, text: Mark or remove a mouth }
+      n5: { color: type, label: C D G|K N R, text: Mark or remove a mouth }
+      n6: { color: type, label: F V, text: Mark or remove a mouth }
+      n1: { color: type, label: A I, text: Mark or remove a mouth }
+      n2: { color: type, label: E, text: Mark or remove a mouth }
+      n3: { color: type, label: O, text: Mark or remove a mouth }
+      enter: { color: move, icon: play, label: Play, text: Play or stop }
+      n0: { color: type, label: Rest, text: Mark a rest }
+      dot: { color: view, icon: pencil, label: Notes, text: Notes }
+  - name: fn
+    title: Hold Fn
+    press: M5
+    here: m5
+    turn: Dim or brighten the lights
+    push: Nothing
+    tabs:
+      m1: { color: type, icon: export, label: Export, text: Open Export, go: export }
+      m2: { color: type, icon: clapperboard, label: Direct, text: Open Direct, go: direct }
+      m3: { color: type, icon: speaker, label: Audio, text: Open Audio, go: audio }
+      m4: { color: type, icon: tiles, label: Numbers, text: "Switch to a plain number pad, and back", go: direct }
+    keys:
+      k1: { color: move, label: BT 1, text: Connect to Bluetooth device 1. Hold for 3 seconds to pair }
+      k2: { color: move, label: BT 2, text: Connect to Bluetooth device 2. Hold for 3 seconds to pair }
+      k3: { color: move, label: BT 3, text: Connect to Bluetooth device 3. Hold for 3 seconds to pair }
+      num: { color: move, label: 2.4|GHz, text: Connect over 2.4 GHz. Hold for 3 seconds to pair }
+      div: { color: view, icon: pencil, label: Drawing, text: Drawing panel }
+      mul: { color: view, icon: film, label: Reference, text: Reference video }
+      sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      n7: { color: shot, icon: capture, label: "7", text: "Capture that many frames, and 10 for 0" }
+      n8: { color: shot, icon: capture, label: "8", text: "Capture that many frames, and 10 for 0" }
+      n9: { color: shot, icon: capture, label: "9", text: "Capture that many frames, and 10 for 0" }
+      add: { color: view, icon: high-res, label: High res, text: High resolution playback }
+      n4: { color: shot, icon: capture, label: "4", text: "Capture that many frames, and 10 for 0" }
+      n5: { color: shot, icon: capture, label: "5", text: "Capture that many frames, and 10 for 0" }
+      n6: { color: shot, icon: capture, label: "6", text: "Capture that many frames, and 10 for 0" }
+      n1: { color: view, icon: last-frames, label: Timeline, text: Collapse the timeline }
+      n2: { color: shot, icon: capture, label: "2", text: "Capture that many frames, and 10 for 0" }
+      n3: { color: shot, icon: capture, label: "3", text: "Capture that many frames, and 10 for 0" }
+      enter: { color: shot, icon: capture, label: Count, text: Capture a number of frames you type }
+      n0: { color: shot, icon: capture, label: "10", text: "Capture that many frames, and 10 for 0" }
+      dot: { color: view, icon: film-light, label: Lights, text: Turn the pad’s lights off or on }
