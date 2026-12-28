@@ -53,6 +53,12 @@ pub(super) struct Playback {
     fallback: Option<Preview>,
     /// What plays after the captured frames.
     pub(super) end: End,
+    /// The last frames playback was limited to when `frames` were picked
+    /// (AT7).
+    limit: Option<usize>,
+    /// The frame shown before the limit changed while playing, kept in the
+    /// viewer until one of `frames` is shown (AT7).
+    pub(super) held: Option<FrameKey>,
     /// When the first frame was shown, or would have been had playback not
     /// waited since for frames to decode. `None` while it waits.
     pub(super) started: Option<Clock>,
@@ -86,6 +92,8 @@ impl Playback {
             preview,
             fallback: None,
             end,
+            limit: None,
+            held: None,
             started: None,
             at: 0,
             shown: None,
@@ -162,7 +170,7 @@ impl Playback {
     }
 
     /// Decodes the frames ahead of the position `at`, nearest first, and
-    /// frees the others, keeping the frame last shown.
+    /// frees the others, keeping the frame last shown or held.
     fn decode_ahead(&mut self, cache: &mut FrameCache, at: usize, looping: bool) {
         if self.decoding_for == Some((at, looping)) {
             return;
@@ -183,6 +191,7 @@ impl Playback {
                     .chain(self.fallback)
                     .map(move |preview| FrameKey::play(number, preview))
             })
+            .chain(self.held)
             .collect();
         cache.retain_playback(&keep);
         cache.request_all(
@@ -288,14 +297,40 @@ impl AnimationTab {
     /// of its first seconds are decoded, and the rest are decoded as it
     /// plays (AT6).
     pub(super) fn play(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
-        let Some(all) = project.take(take).map(brick_project::Take::frames) else {
+        let Some(mut playback) = self.pick_frames(project, take, cameras, self.selected()) else {
             return;
         };
-        let selected = match self.view {
+        self.kept.clear();
+        playback.decode_ahead(&mut self.frames, 0, self.looping);
+        self.playback = Some(playback);
+        // The view is left as it is, so playback returns to the selected
+        // frame, or to live view, when it ends (AT19).
+    }
+
+    /// The last frames playback is limited to, if it is (AT7).
+    pub(super) fn last_frames(&self) -> Option<usize> {
+        self.limit.then_some(self.limit_frames)
+    }
+
+    /// The frame selected in the timeline, if any.
+    fn selected(&self) -> Option<usize> {
+        match self.view {
             View::Frame(i) => Some(i),
             View::Live => None,
-        };
-        let limit = self.limit.then_some(self.limit_frames);
+        }
+    }
+
+    /// The playback of `take` from the `selected` frame, or as limited to
+    /// the last frames, or `None` when there is nothing to play.
+    fn pick_frames(
+        &self,
+        project: &Project,
+        take: TakeId,
+        cameras: &Cameras,
+        selected: Option<usize>,
+    ) -> Option<Playback> {
+        let all = project.take(take)?.frames();
+        let limit = self.last_frames();
         let (first, end, with_live) =
             play_range(all.len(), self.capture_point(all.len()), selected, limit);
         let frames = all[first..end].to_vec();
@@ -309,19 +344,66 @@ impl AnimationTab {
             cameras.live_frame().is_some(),
         );
         if frames.is_empty() && end == End::Nothing {
-            return;
+            return None;
         }
         let paths = frames
             .iter()
             .map(|n| project.frame_path(take, *n, preview))
             .collect();
         let fps = project.frame_rate().fps();
-        self.kept.clear();
         let mut playback = Playback::new(frames, paths, first, preview, end, fps);
-        playback.decode_ahead(&mut self.frames, 0, self.looping);
-        self.playback = Some(playback);
-        // The view is left as it is, so playback returns to the selected
-        // frame, or to live view, when it ends (AT19).
+        playback.limit = limit;
+        Some(playback)
+    }
+
+    /// Plays the last frames, or all of them again, as soon as the limit
+    /// changes while playing (AT7). Playback goes on from the frame playing
+    /// when it still plays, otherwise from the first that does.
+    pub(super) fn follow_limit(&mut self, project: &Project, take: TakeId, cameras: &Cameras) {
+        let limit = self.last_frames();
+        let Some(old) = self.playback.as_mut().filter(|p| p.limit != limit) else {
+            return;
+        };
+        old.limit = limit;
+        // Turned on while playing, the limit applies even when playback
+        // started from a selected frame.
+        let selected = self.selected().filter(|_| limit.is_none());
+        let Some(mut new) = self.pick_frames(project, take, cameras, selected) else {
+            return;
+        };
+        let Some(old) = &self.playback else {
+            return;
+        };
+        let fps = project.frame_rate().fps();
+        let now = Instant::now();
+        let elapsed = old.started.map(|started| started.since(now));
+        let index = match elapsed {
+            Some(elapsed) => position(elapsed, fps, old.len(), self.looping),
+            None => Some(old.at),
+        };
+        // Playback that has finished ends as it would have.
+        let Some(index) = index else {
+            return;
+        };
+        if let Some(at) = (old.first + index)
+            .checked_sub(new.first)
+            .filter(|at| *at < new.len())
+        {
+            new.at = at;
+            // The frame playing is shown no longer than it would have been.
+            new.started = elapsed.map(|elapsed| {
+                let frame = Duration::from_secs(1) / fps.max(1);
+                let into = frame.saturating_sub(until_next(elapsed, fps));
+                started_at(now.checked_sub(into).unwrap_or(now), at, fps)
+            });
+        }
+        new.fallback = old.fallback;
+        new.held = match old.shown {
+            Some(shown) if shown < old.frames.len() => Some(old.shown_key(&self.frames, shown)),
+            Some(_) => None,
+            None => old.held,
+        };
+        self.playback = Some(new);
     }
 
     /// Advances playback by the clock and returns what to show: the playback
@@ -356,6 +438,7 @@ impl AnimationTab {
             }
             Some(index) => {
                 playback.shown = Some(index);
+                playback.held = None;
                 playback.decode_ahead(&mut self.frames, index, looping);
                 ctx.request_repaint_after(until_next(elapsed, fps));
                 Some(index)
