@@ -9,17 +9,16 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 use zbus::blocking::fdo::DBusProxy;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue, Value};
 
-use crate::protocol::{self, FromPad, State};
-use crate::{Event, Listener, Order};
+use crate::protocol;
+use crate::session::{Found, Hear, Heard, Talk, Way};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER_DEVICE: &str = "org.bluez.Device1";
@@ -28,16 +27,6 @@ const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
 const TO_PAD: &str = "73445e21-f475-47b7-a344-f757c673e848";
 const FROM_PAD: &str = "73445e22-f475-47b7-a344-f757c673e848";
 
-/// How often a pad is looked for.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
-/// How long a pad that did not answer is left alone, such as one with
-/// firmware from before the messages.
-const PASS_OVER: Duration = Duration::from_secs(30);
-/// How long a pad has to say hello.
-const HELLO: Duration = Duration::from_secs(3);
-/// How often the pad is told the state again, which tells it the program is
-/// still there (CL3).
-const STATE_EVERY: Duration = Duration::from_secs(2);
 /// How long BlueZ may take to answer.
 const REPLY: Duration = Duration::from_secs(5);
 
@@ -50,72 +39,77 @@ struct Pad {
     from_pad: OwnedObjectPath,
 }
 
-/// Why the thread stopped talking to a pad.
-enum Ended {
-    Closed,
-    /// The pad is gone, or went quiet.
-    Lost,
-    /// It never answered.
-    Unanswered(String),
+/// Pads over Bluetooth.
+#[derive(Default)]
+pub(crate) struct Bluetooth {
+    bus: Option<Connection>,
 }
 
-/// Looks for a pad and talks to it until the program closes the link.
-pub(crate) fn run(orders: &mpsc::Receiver<Order>, own: &mpsc::Sender<Order>, listener: &Listener) {
-    let mut state = State::default();
-    let mut bus: Option<Connection> = None;
-    let mut passed: Option<(Pad, Instant)> = None;
-    let mut session = 0;
-    loop {
-        if bus.is_none() {
-            bus = Builder::system()
+impl Way for Bluetooth {
+    fn find(&mut self) -> Vec<Found> {
+        if self.bus.is_none() {
+            self.bus = Builder::system()
                 .and_then(|b| b.method_timeout(REPLY).build())
                 .ok();
         }
-        let found = match bus.as_ref().map(find) {
-            Some(Ok(found)) => found,
-            // Connected to again the next time.
-            Some(Err(_)) => {
-                bus = None;
-                None
-            }
-            None => None,
+        let Some(bus) = &self.bus else {
+            return Vec::new();
         };
-        if passed
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() >= PASS_OVER)
-        {
-            passed = None;
-        }
-        if let (Some(bus), Some(pad)) = (&bus, found)
-            && passed.as_ref().is_none_or(|(p, _)| *p != pad)
-        {
-            session += 1;
-            match talk(bus, &pad, session, &mut state, orders, own, listener) {
-                Ended::Closed => return,
-                Ended::Lost => brick_log::info("The controller pad is gone"),
-                Ended::Unanswered(why) => {
-                    brick_log::info(&format!("Could not talk to the controller pad: {why}"));
-                    passed = Some((pad, Instant::now()));
-                }
+        match find(bus) {
+            Ok(pad) => pad
+                .map(|pad| Found {
+                    id: pad.to_pad.to_string(),
+                    pass_over: PASS_OVER,
+                    open: {
+                        let bus = bus.clone();
+                        Box::new(move |hear| open(bus, pad, hear))
+                    },
+                })
+                .into_iter()
+                .collect(),
+            // Connected to again the next time.
+            Err(_) => {
+                self.bus = None;
+                Vec::new()
             }
-        }
-        if !wait(orders, &mut state) {
-            return;
         }
     }
 }
 
-/// Waits before looking for a pad again, keeping the state up to date.
-/// Returns false once the program closed the link.
-fn wait(orders: &mpsc::Receiver<Order>, state: &mut State) -> bool {
-    let until = Instant::now() + LOOK_EVERY;
-    loop {
-        match orders.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(Order::Show(new)) => *state = new,
-            Ok(Order::Lost(_)) => {}
-            Ok(Order::Close) | Err(RecvTimeoutError::Disconnected) => return false,
-            Err(RecvTimeoutError::Timeout) => return true,
-        }
+/// How long a pad that did not answer is left alone, such as one with
+/// firmware from before the messages.
+const PASS_OVER: Duration = Duration::from_secs(30);
+
+/// A pad being talked to.
+struct Open {
+    bus: Connection,
+    pad: Pad,
+    socket: UnixStream,
+}
+
+fn open(bus: Connection, pad: Pad, tell: Hear) -> Result<Box<dyn Talk>, String> {
+    let socket = listen(&bus, &pad)?;
+    let theirs = socket.try_clone().map_err(|e| e.to_string())?;
+    let open = Open { bus, pad, socket };
+    // Read on a thread of its own: writing waits for the pad's answer, and a
+    // key, above all the emergency stop, never waits for that.
+    thread::Builder::new()
+        .name("pad keys".to_owned())
+        .spawn(move || hear(theirs, &tell))
+        .map_err(|e| e.to_string())?;
+    Ok(Box::new(open))
+}
+
+impl Talk for Open {
+    fn write(&mut self, message: &[u8]) -> Result<(), String> {
+        write(&self.bus, &self.pad, message).map_err(|e| e.to_string())
+    }
+}
+
+/// Closes the socket, also for the thread reading it.
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = self.socket.shutdown(Shutdown::Both);
     }
 }
 
@@ -209,111 +203,26 @@ fn listen(bus: &Connection, pad: &Pad) -> Result<UnixStream, String> {
     Ok(socket)
 }
 
-/// Closes the socket when dropped, also for the thread reading it.
-struct Open(UnixStream);
-
-impl Drop for Open {
-    fn drop(&mut self) {
-        let _ = self.0.shutdown(Shutdown::Both);
-    }
-}
-
-/// Talks to `pad` until it is gone or the program closes the link.
-fn talk(
-    bus: &Connection,
-    pad: &Pad,
-    session: u64,
-    state: &mut State,
-    orders: &mpsc::Receiver<Order>,
-    own: &mpsc::Sender<Order>,
-    listener: &Listener,
-) -> Ended {
-    let socket = match listen(bus, pad) {
-        Ok(socket) => socket,
-        Err(e) => return Ended::Unanswered(e),
-    };
-    let theirs = match socket.try_clone() {
-        Ok(theirs) => theirs,
-        Err(e) => return Ended::Unanswered(e.to_string()),
-    };
-    let _open = Open(socket);
-    // Read on a thread of its own: writing waits for the pad's answer, and a
-    // key, above all the emergency stop, never waits for that.
-    let (greeted, hello) = mpsc::channel();
-    let (own, listener) = (own.clone(), listener.clone());
-    let spawned = thread::Builder::new()
-        .name("pad keys".to_owned())
-        .spawn(move || {
-            hear(theirs, &greeted, &listener);
-            let _ = own.send(Order::Lost(session));
-        });
-    if let Err(e) = spawned {
-        return Ended::Unanswered(e.to_string());
-    }
-    if let Err(e) = write(bus, pad, &protocol::hello()) {
-        return Ended::Unanswered(e.to_string());
-    }
-    let Ok(version) = hello.recv_timeout(HELLO) else {
-        return Ended::Unanswered("it did not say hello".to_owned());
-    };
-    brick_log::info(&format!(
-        "Linked to a controller pad, which speaks version {version}"
-    ));
-    let mut sent: Option<(State, Instant)> = None;
-    loop {
-        // Only the newest of the states waiting, as writing one can take a
-        // while.
-        let due = sent.map_or(Duration::ZERO, |(_, at)| {
-            STATE_EVERY.saturating_sub(at.elapsed())
-        });
-        let mut order = orders.recv_timeout(due);
-        loop {
-            match order {
-                Ok(Order::Show(new)) => *state = new,
-                Ok(Order::Lost(ended)) if ended == session => return Ended::Lost,
-                Ok(Order::Lost(_)) => {}
-                Ok(Order::Close) | Err(RecvTimeoutError::Disconnected) => return Ended::Closed,
-                Err(RecvTimeoutError::Timeout) => break,
-            }
-            order = orders.recv_timeout(Duration::ZERO);
-        }
-        if sent.is_none_or(|(last, at)| last != *state || at.elapsed() >= STATE_EVERY) {
-            let at = Instant::now();
-            if write(bus, pad, &state.message()).is_err() {
-                return Ended::Lost;
-            }
-            sent = Some((*state, at));
-        }
-    }
-}
-
 /// Passes on what the pad says until it is gone.
-fn hear(mut socket: UnixStream, greeted: &mpsc::Sender<u8>, listener: &Listener) {
+fn hear(mut socket: UnixStream, hear: &Hear) {
     let mut message = [0; protocol::MAX];
     loop {
         match socket.read(&mut message) {
             Ok(0) => break,
-            Ok(length) => match FromPad::read(&message[..length]) {
-                Some(FromPad::Hello(version)) => {
-                    let _ = greeted.send(version);
-                }
-                Some(FromPad::Action(action)) => listener(Event::Action(action)),
-                None => {}
-            },
+            Ok(length) => hear(Heard::Message(&message[..length])),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
         }
     }
-    listener(Event::Lost);
+    hear(Heard::Gone);
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::sync::{Arc, Mutex};
+    use std::sync::mpsc;
 
     use super::*;
-    use crate::Action;
 
     fn device(connected: bool) -> Interfaces {
         let properties = [
@@ -368,31 +277,26 @@ mod tests {
         );
     }
 
-    /// CL4: keys are passed on as they come, and the pad going is said once
-    /// after them.
+    /// CL4: what the pad says is passed on as it comes, and the pad going is
+    /// said once after it.
     #[test]
     fn what_the_pad_says_is_passed_on() {
         let (mut pad, socket) = UnixStream::pair().unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let heard = Arc::clone(&events);
-        let listener: Listener = Arc::new(move |event| heard.lock().unwrap().push(event));
-        let (greeted, hello) = mpsc::channel();
-        let reader = thread::spawn(move || hear(socket, &greeted, &listener));
-        pad.write_all(&[0x81, 1]).unwrap();
-        assert_eq!(hello.recv_timeout(Duration::from_secs(10)), Ok(1));
-        pad.write_all(&[0x82, 0x28, 0, 1]).unwrap();
-        while events.lock().unwrap().is_empty() {
-            thread::sleep(Duration::from_millis(1));
+        let (said, heard) = mpsc::channel();
+        let tell: Hear = Box::new(move |what| {
+            let message = match what {
+                Heard::Message(message) => Some(message.to_vec()),
+                Heard::Gone => None,
+            };
+            said.send(message).unwrap();
+        });
+        let reader = thread::spawn(move || hear(socket, &tell));
+        for message in [vec![0x81, 1], vec![0x82, 0x28, 0, 1]] {
+            pad.write_all(&message).unwrap();
+            assert_eq!(heard.recv_timeout(REPLY), Ok(Some(message)));
         }
         drop(pad);
         reader.join().unwrap();
-        let action = Action {
-            number: 0x28,
-            pressed: true,
-        };
-        assert_eq!(
-            *events.lock().unwrap(),
-            [Event::Action(action), Event::Lost]
-        );
+        assert_eq!(heard.iter().collect::<Vec<_>>(), [None]);
     }
 }

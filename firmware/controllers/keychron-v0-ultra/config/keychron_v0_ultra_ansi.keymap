@@ -28,14 +28,11 @@
 #define NUMBERS 6
 #define FN 7
 
-/* Switches Brick to a tab and the pad to its layer (F19). */
-#define TAB_DIRECT &brick_tab BRICK_TAB_DIRECT NUMBERS
-#define TAB_AUDIO &brick_tab BRICK_TAB_AUDIO AUDIO
-#define TAB_LIGHTING &brick_tab BRICK_TAB_LIGHTING LIGHTING
-#define TAB_CINEMATOGRAPHY &brick_tab BRICK_TAB_CINEMATOGRAPHY CINEMATOGRAPHY
-#define TAB_MOCO &brick_tab BRICK_TAB_MOCO MOCO
-#define TAB_ANIMATION &brick_tab BRICK_TAB_ANIMATION ANIMATION
-#define TAB_EXPORT &brick_tab BRICK_TAB_EXPORT EXPORT
+/*
+ * Held, the knob goes through Brick's tabs (F19). It is the only way the pad
+ * changes tab, so M2 to M4, and M1 to M3 with Fn, are free.
+ */
+#define TABS &tab_wheel
 
 #define ESTOP &kp BRICK_EMERGENCY_STOP
 #define BACK &kp BRICK_UNDO
@@ -64,6 +61,7 @@
         };
     };
 
+    /* Steps to a tab in Brick, and goes to its layer. */
     brick_tab: brick_tab {
         compatible = "zmk,behavior-macro-two-param";
         #binding-cells = <2>;
@@ -75,6 +73,22 @@
             , <&macro_param_2to1>
             , <&macro_tap &to 0>
             ;
+    };
+
+    /* The layers of the tabs in Brick's order. */
+    tab_wheel: tab_wheel {
+        compatible = "brick,behavior-tab-wheel";
+        #binding-cells = <0>;
+        bindings
+            = <&brick_tab BRICK_NEXT_TAB NUMBERS>
+            , <&brick_tab BRICK_NEXT_TAB AUDIO>
+            , <&brick_tab BRICK_NEXT_TAB LIGHTING>
+            , <&brick_tab BRICK_NEXT_TAB CINEMATOGRAPHY>
+            , <&brick_tab BRICK_NEXT_TAB MOCO>
+            , <&brick_tab BRICK_NEXT_TAB ANIMATION>
+            , <&brick_tab BRICK_NEXT_TAB EXPORT>
+            ;
+        previous = <BRICK_PREVIOUS_TAB>;
     };
 
     /*
@@ -239,19 +253,19 @@
          * the tab around it.
          *
          *   live      replace  remove   remove previous  EMERGENCY STOP
-         *   Animation X-sheet  undo     redo             mute
-         *   Cinema    first    live     last             capture 2
-         *   Lighting  back     play     forward
-         *   MOCO      guides   loop     overlay          capture
+         *   Tabs      X-sheet  undo     redo             mute
+         *             first    live     last             capture 2
+         *             back     play     forward
+         *             guides   loop     overlay          capture
          *   Fn        play              capture a count
          */
         animation {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
-            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_MUTE
-            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
-            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
-            TAB_MOCO                    &kp BRICK_GUIDES            &kp BRICK_LOOP              &kp BRICK_OVERLAY           &kp BRICK_CAPTURE
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_MUTE
+            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
+            &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            &none                       &kp BRICK_GUIDES            &kp BRICK_LOOP              &kp BRICK_OVERLAY           &kp BRICK_CAPTURE
             &mo FN                      &kp BRICK_PLAY              &kp BRICK_CAPTURE_COUNT
             SWITCHES
             >;
@@ -266,10 +280,10 @@
         cinematography {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &none                       &none                       &none                       ESTOP
-            TAB_ANIMATION               &none                       &none                       &none                       &kp BRICK_NOTES
-            TAB_CINEMATOGRAPHY          &none                       &none                       &none                       &none
-            TAB_LIGHTING                &none                       &none                       &none
-            TAB_MOCO                    &none                       &none                       &none                       &kp BRICK_CAPTURE
+            TABS                        &none                       &none                       &none                       &kp BRICK_NOTES
+            &none                       &none                       &none                       &none                       &none
+            &none                       &none                       &none                       &none
+            &none                       &none                       &none                       &none                       &kp BRICK_CAPTURE
             &mo FN                      &none                       &none
             SWITCHES_BELOW
             >;
@@ -278,19 +292,19 @@
 
         /*
          *   deselect  key earlier  remove key  key later  EMERGENCY STOP
-         *   Animation X-sheet      undo        redo       notes
-         *   Cinema    first        deselect    last       select every key
-         *   Lighting  back         play        forward
-         *   MOCO      previous key             next key   add a key
+         *   Tabs      X-sheet      undo        redo       notes
+         *             first        deselect    last       select every key
+         *             back         play        forward
+         *             previous key             next key   add a key
          *   Fn        play
          */
         lighting {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
-            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
-            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_SELECT_ALL_KEYS
-            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
-            TAB_MOCO                    &kp BRICK_PREVIOUS_KEY      &none                       &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
+            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_SELECT_ALL_KEYS
+            &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            &none                       &kp BRICK_PREVIOUS_KEY      &none                       &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
             &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
@@ -299,10 +313,10 @@
 
         /*
          *   deselect                 remove key          EMERGENCY STOP
-         *   Animation X-sheet        undo      redo      notes
-         *   Cinema    first          up        last      key every motor
-         *   Lighting  back           play      forward
-         *   MOCO      previous key   down      next key  add a key
+         *   Tabs      X-sheet        undo      redo      notes
+         *             first          up        last      key every motor
+         *             back           play      forward
+         *             previous key   down      next key  add a key
          *   Fn        play
          *
          * Up and down move the selected key's position a whole step (MC4).
@@ -310,10 +324,10 @@
         moco {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &none                       &kp BRICK_REMOVE            &none                       ESTOP
-            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
-            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_UP                &kp BRICK_LAST_FRAME        &kp BRICK_KEY_ALL_MOTORS
-            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
-            TAB_MOCO                    &kp BRICK_PREVIOUS_KEY      &kp BRICK_DOWN              &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
+            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_UP                &kp BRICK_LAST_FRAME        &kp BRICK_KEY_ALL_MOTORS
+            &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            &none                       &kp BRICK_PREVIOUS_KEY      &kp BRICK_DOWN              &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
             &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
@@ -324,19 +338,19 @@
          * The digits mark the mouths, as they do on the keyboard (AU18).
          *
          *   deselect  sound earlier  remove  sound later  EMERGENCY STOP
-         *   Animation X-sheet        undo    redo         character above
-         *   Cinema    L              M B P   W Q          character below
-         *   Lighting  U              others  F V
-         *   MOCO      A I            E       O            play
+         *   Tabs      X-sheet        undo    redo         character above
+         *             L              M B P   W Q          character below
+         *             U              others  F V
+         *             A I            E       O            play
          *   Fn        rest                   notes
          */
         audio {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
-            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_UP
-            TAB_CINEMATOGRAPHY          &kp BRICK_DIGIT_7           &kp BRICK_DIGIT_8           &kp BRICK_DIGIT_9           &kp BRICK_DOWN
-            TAB_LIGHTING                &kp BRICK_DIGIT_4           &kp BRICK_DIGIT_5           &kp BRICK_DIGIT_6
-            TAB_MOCO                    &kp BRICK_DIGIT_1           &kp BRICK_DIGIT_2           &kp BRICK_DIGIT_3           &kp BRICK_PLAY
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_UP
+            &none                       &kp BRICK_DIGIT_7           &kp BRICK_DIGIT_8           &kp BRICK_DIGIT_9           &kp BRICK_DOWN
+            &none                       &kp BRICK_DIGIT_4           &kp BRICK_DIGIT_5           &kp BRICK_DIGIT_6
+            &none                       &kp BRICK_DIGIT_1           &kp BRICK_DIGIT_2           &kp BRICK_DIGIT_3           &kp BRICK_PLAY
             &mo FN                      &kp BRICK_DIGIT_0           &kp BRICK_NOTES
             SWITCHES_BELOW
             >;
@@ -346,10 +360,10 @@
         export {
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &none                       &none                       &none                       ESTOP
-            TAB_ANIMATION               &none                       &none                       &none                       &none
-            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &none                       &kp BRICK_LAST_FRAME        &none
-            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
-            TAB_MOCO                    &none                       &none                       &none                       &kp BRICK_PLAY
+            TABS                        &none                       &none                       &none                       &none
+            &none                       &kp BRICK_FIRST_FRAME       &none                       &kp BRICK_LAST_FRAME        &none
+            &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            &none                       &none                       &none                       &none                       &kp BRICK_PLAY
             &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
@@ -364,10 +378,10 @@
         numbers {
             bindings = <
             &kp ESC             &kp ESC       &kp BSPC   &kp TAB        ESTOP
-            TAB_ANIMATION       &kp DEL       &kp SLASH  &kp STAR       &kp MINUS
-            TAB_CINEMATOGRAPHY  &kp N7        &kp N8     &kp N9         &kp PLUS
-            TAB_LIGHTING        &kp N4        &kp N5     &kp N6
-            TAB_MOCO            &kp N1        &kp N2     &kp N3         &kp RET
+            TABS                &kp DEL       &kp SLASH  &kp STAR       &kp MINUS
+            &none               &kp N7        &kp N8     &kp N9         &kp PLUS
+            &none               &kp N4        &kp N5     &kp N6
+            &none               &kp N1        &kp N2     &kp N3         &kp RET
             &mo FN              &kp N0                   &kp DOT
             SWITCHES_BELOW
             >;
@@ -378,9 +392,9 @@
          * Held on any layer.
          *
          *                 Bluetooth 1 to 3                 EMERGENCY STOP
-         *   Export        2.4 GHz    drawing    reference  notes
-         *   Direct        capture 7  capture 8  capture 9  high resolution
-         *   Audio         capture 4  capture 5  capture 6
+         *                 2.4 GHz    drawing    reference  notes
+         *                 capture 7  capture 8  capture 9  high resolution
+         *                 capture 4  capture 5  capture 6
          *   numbers       timeline   capture 2  capture 3  capture a count
          *   (held)        capture 10            lights
          *
@@ -390,9 +404,9 @@
         fn {
             bindings = <
             &none                &bt_pair_0 0 0       &bt_pair_1 0 0       &bt_pair_2 0 0       ESTOP
-            TAB_EXPORT           &ppt_pair_0 0 0      &kp BRICK_DRAWING    &kp BRICK_REFERENCE  &kp BRICK_NOTES
-            TAB_DIRECT           &kp BRICK_DIGIT_7    &kp BRICK_DIGIT_8    &kp BRICK_DIGIT_9    &kp BRICK_HIGH_RES
-            TAB_AUDIO            &kp BRICK_DIGIT_4    &kp BRICK_DIGIT_5    &kp BRICK_DIGIT_6
+            &none                &ppt_pair_0 0 0      &kp BRICK_DRAWING    &kp BRICK_REFERENCE  &kp BRICK_NOTES
+            &none                &kp BRICK_DIGIT_7    &kp BRICK_DIGIT_8    &kp BRICK_DIGIT_9    &kp BRICK_HIGH_RES
+            &none                &kp BRICK_DIGIT_4    &kp BRICK_DIGIT_5    &kp BRICK_DIGIT_6
             &tog NUMBERS         &kp BRICK_TIMELINE   &kp BRICK_DIGIT_2    &kp BRICK_DIGIT_3    &kp BRICK_CAPTURE_COUNT
             &trans               &kp BRICK_DIGIT_0    &rgb_ug RGB_TOG
             SWITCHES_BELOW

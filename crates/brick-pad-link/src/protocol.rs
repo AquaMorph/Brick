@@ -4,10 +4,12 @@
 /// The version of the messages this program speaks (CL2).
 pub const VERSION: u8 = 1;
 /// The longest message either side sends (CL2).
+#[cfg(any(target_os = "linux", test))]
 pub const MAX: usize = 32;
 
 const HELLO: u8 = 0x01;
 const STATE: u8 = 0x02;
+const BYE: u8 = 0x03;
 const PAD_HELLO: u8 = 0x81;
 const ACTION: u8 = 0x82;
 
@@ -63,6 +65,11 @@ pub fn hello() -> [u8; 2] {
     [HELLO, VERSION]
 }
 
+/// The program's last message, as it closes the link.
+pub fn bye() -> [u8; 1] {
+    [BYE]
+}
+
 impl State {
     pub fn message(self) -> [u8; 3] {
         let mut flags = 0;
@@ -85,6 +92,7 @@ mod tests {
     #[test]
     fn the_messages_never_change() {
         assert_eq!(hello(), [0x01, 1]);
+        assert_eq!(bye(), [0x03]);
         let mut state = State {
             tab: 6,
             capturing: true,

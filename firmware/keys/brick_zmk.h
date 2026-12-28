@@ -16,6 +16,8 @@
 #define BRICK_TAB_MOCO            LC(LA(LS(F17)))
 #define BRICK_TAB_ANIMATION       LC(LA(LS(F18)))
 #define BRICK_TAB_EXPORT          LC(LA(LS(F19)))
+#define BRICK_NEXT_TAB            LC(LA(LS(BSLH)))
+#define BRICK_PREVIOUS_TAB        LC(LA(LS(GRAVE)))
 #define BRICK_NEW_PROJECT         LC(LA(LS(F)))
 #define BRICK_OPEN_PROJECT        LC(LA(LS(I)))
 #define BRICK_SAVE_PROJECT_AS     LC(LA(LS(S)))

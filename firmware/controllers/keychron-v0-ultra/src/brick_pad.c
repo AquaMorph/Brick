@@ -44,8 +44,8 @@ enum color {
     KILL, /* Remove, or replace */
     VIEW, /* Show or hide something */
     TYPE, /* Digits, mouths, and typing */
-    TABS, /* Another tab */
-    HERE, /* This tab */
+    TABS, /* Hold for the tabs, or for Fn */
+    HERE, /* Fn, while it is held */
     COLORS,
 };
 
@@ -61,72 +61,72 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
     /* Animation */
     {
               KILL, KILL, KILL, STOP,
-        HERE, VIEW, EDIT, EDIT, VIEW,
-        TABS, MOVE, MOVE, MOVE, SHOT,
-        TABS, MOVE, MOVE, MOVE,
-        TABS, VIEW, VIEW, VIEW, SHOT,
+        TABS, VIEW, EDIT, EDIT, VIEW,
+        ____, MOVE, MOVE, MOVE, SHOT,
+        ____, MOVE, MOVE, MOVE,
+        ____, VIEW, VIEW, VIEW, SHOT,
         TABS, MOVE,       SHOT,
     },
     /* Cinematography */
     {
               ____, ____, ____, STOP,
         TABS, ____, ____, ____, VIEW,
-        HERE, ____, ____, ____, ____,
-        TABS, ____, ____, ____,
-        TABS, ____, ____, ____, SHOT,
+        ____, ____, ____, ____, ____,
+        ____, ____, ____, ____,
+        ____, ____, ____, ____, SHOT,
         TABS, ____,       ____,
     },
     /* Lighting */
     {
               STEP, KILL, STEP, STOP,
         TABS, VIEW, EDIT, EDIT, VIEW,
-        TABS, MOVE, MOVE, MOVE, STEP,
-        HERE, MOVE, MOVE, MOVE,
-        TABS, STEP, ____, STEP, SHOT,
+        ____, MOVE, MOVE, MOVE, STEP,
+        ____, MOVE, MOVE, MOVE,
+        ____, STEP, ____, STEP, SHOT,
         TABS, MOVE,       ____,
     },
     /* MOCO */
     {
               ____, KILL, ____, STOP,
         TABS, VIEW, EDIT, EDIT, VIEW,
-        TABS, MOVE, STEP, MOVE, SHOT,
-        TABS, MOVE, MOVE, MOVE,
-        HERE, STEP, STEP, STEP, SHOT,
+        ____, MOVE, STEP, MOVE, SHOT,
+        ____, MOVE, MOVE, MOVE,
+        ____, STEP, STEP, STEP, SHOT,
         TABS, MOVE,       ____,
     },
-    /* Audio, whose tab is Fn and M3 */
+    /* Audio */
     {
               STEP, KILL, STEP, STOP,
         TABS, VIEW, EDIT, EDIT, STEP,
-        TABS, TYPE, TYPE, TYPE, STEP,
-        TYPE, TYPE, TYPE, TYPE,
-        TABS, TYPE, TYPE, TYPE, MOVE,
+        ____, TYPE, TYPE, TYPE, STEP,
+        ____, TYPE, TYPE, TYPE,
+        ____, TYPE, TYPE, TYPE, MOVE,
         TABS, TYPE,       VIEW,
     },
-    /* Export, whose tab is Fn and M1 */
+    /* Export */
     {
               ____, ____, ____, STOP,
-        TYPE, ____, ____, ____, ____,
-        TABS, MOVE, ____, MOVE, ____,
-        TABS, MOVE, MOVE, MOVE,
-        TABS, ____, ____, ____, MOVE,
+        TABS, ____, ____, ____, ____,
+        ____, MOVE, ____, MOVE, ____,
+        ____, MOVE, MOVE, MOVE,
+        ____, ____, ____, ____, MOVE,
         TABS, MOVE,       ____,
     },
     /* Numbers */
     {
               KILL, KILL, MOVE, STOP,
         TABS, KILL, EDIT, EDIT, EDIT,
-        TABS, TYPE, TYPE, TYPE, EDIT,
-        TABS, TYPE, TYPE, TYPE,
-        TABS, TYPE, TYPE, TYPE, SHOT,
+        ____, TYPE, TYPE, TYPE, EDIT,
+        ____, TYPE, TYPE, TYPE,
+        ____, TYPE, TYPE, TYPE, SHOT,
         TABS, TYPE,       TYPE,
     },
     /* Fn */
     {
               MOVE, MOVE, MOVE, STOP,
-        TYPE, MOVE, VIEW, VIEW, VIEW,
-        TYPE, SHOT, SHOT, SHOT, VIEW,
-        TYPE, SHOT, SHOT, SHOT,
+        ____, MOVE, VIEW, VIEW, VIEW,
+        ____, SHOT, SHOT, SHOT, VIEW,
+        ____, SHOT, SHOT, SHOT,
         TYPE, VIEW, SHOT, SHOT, SHOT,
         HERE, SHOT,       VIEW,
     },

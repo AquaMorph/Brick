@@ -48,6 +48,9 @@ pub enum FileAction {
     UiScale(UiScale),
     /// A tab picked from the Window menu (F18).
     Tab(Tab),
+    /// The tab after, or before, the one shown (F19).
+    NextTab,
+    PreviousTab,
     /// Capture this many frames one after another, from the Capture menu
     /// (F40, AT45).
     Capture(u32),
@@ -81,12 +84,14 @@ pub fn can_capture(has_project: bool, tab: Tab) -> bool {
 
 /// Reads the File and Window menu shortcuts. They work on every tab, even
 /// while a text field has focus (F10, F19). Shortcuts `in_menu` accepts are
-/// left to the system menu bar, which reads them itself (K5).
+/// left to the system menu bar, which reads them itself (K5). Every one
+/// pressed since the last frame counts, as a controller's wheel can turn
+/// faster than the program draws.
 pub fn shortcuts(
     ctx: &egui::Context,
     has_project: bool,
     in_menu: impl Fn(Command, Shortcut) -> bool,
-) -> Option<FileAction> {
+) -> Vec<FileAction> {
     let keymap = keymap::current(ctx);
     let found = ctx.input_mut(|input| {
         keymap.consume(input, |command, shortcut| {
@@ -96,7 +101,8 @@ pub fn shortcuts(
     found
         .into_iter()
         .filter(|(_, repeat)| !repeat)
-        .find_map(|(command, _)| command_action(command, has_project))
+        .filter_map(|(command, _)| command_action(command, has_project))
+        .collect()
 }
 
 /// The action a File or Window menu shortcut stands for, if it can be done.
@@ -109,6 +115,8 @@ fn command_action(command: Command, has_project: bool) -> Option<FileAction> {
         Command::Settings => Some(FileAction::Settings),
         Command::Quit => Some(FileAction::Quit),
         Command::Tab(tab) => has_project.then_some(FileAction::Tab(tab)),
+        Command::NextTab => has_project.then_some(FileAction::NextTab),
+        Command::PreviousTab => has_project.then_some(FileAction::PreviousTab),
         _ => None,
     }
 }
@@ -823,7 +831,7 @@ mod tests {
         };
         let mut action = None;
         crate::ui_test::run(&ctx, input, |ui| {
-            action = shortcuts(ui.ctx(), has_project, |_, _| false);
+            action = shortcuts(ui.ctx(), has_project, |_, _| false).pop();
         });
         action
     }
@@ -910,7 +918,7 @@ mod tests {
             };
             let mut action = None;
             crate::ui_test::run(&ctx, input, |ui| {
-                action = shortcuts(ui.ctx(), true, in_menu);
+                action = shortcuts(ui.ctx(), true, in_menu).pop();
             });
             let release = RawInput {
                 events: vec![crate::ui_test::key(key, modifiers, false)],

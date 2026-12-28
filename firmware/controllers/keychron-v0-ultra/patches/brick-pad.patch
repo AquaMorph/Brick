@@ -1,17 +1,18 @@
 diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
-index 884b3d3e..a7351058 100644
+index 884b3d3..41092b7 100644
 --- a/app/CMakeLists.txt
 +++ b/app/CMakeLists.txt
-@@ -152,6 +152,7 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+@@ -152,6 +152,8 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
      target_sources(app PRIVATE src/behaviors/behavior_bt.c)
      target_sources(app PRIVATE src/ble.c)
      target_sources(app PRIVATE src/hog.c)
 +    target_sources(app PRIVATE src/brick_link.c)
++    target_sources(app PRIVATE src/behaviors/behavior_tab_wheel.c)
    endif()
  endif()
  
 diff --git a/app/src/behaviors/behavior_sensor_rotate_common.c b/app/src/behaviors/behavior_sensor_rotate_common.c
-index 6df9dfd9..9b9b6119 100644
+index 6df9dfd..98d2455 100644
 --- a/app/src/behaviors/behavior_sensor_rotate_common.c
 +++ b/app/src/behaviors/behavior_sensor_rotate_common.c
 @@ -39,8 +39,10 @@ int zmk_behavior_sensor_rotate_common_accept_data(
@@ -27,7 +28,38 @@ index 6df9dfd9..9b9b6119 100644
  
          data->remainder[sensor_index][event.layer] = remainder;
      }
+@@ -71,6 +73,11 @@ int zmk_behavior_sensor_rotate_common_process(struct zmk_behavior_binding *bindi
+ 
+     int triggers = data->triggers[sensor_index][event.layer];
+ 
++    // Brick's tabs instead, while their key is held. Clockwise is negative.
++    bool brick_tabs_turn(int clicks, uint32_t position);
++    if (triggers != 0 && brick_tabs_turn(-triggers, event.position))
++        return ZMK_BEHAVIOR_OPAQUE;
++
+     struct zmk_behavior_binding triggered_binding;
+ #if 0
+     if (triggers > 0) {
+diff --git a/app/src/ble.c b/app/src/ble.c
+index 8cde5ad..679fe17 100644
+--- a/app/src/ble.c
++++ b/app/src/ble.c
+@@ -813,8 +813,13 @@ static void auth_passkey_entry(struct bt_conn *conn) {
+     LOG_DBG("Passkey entry requested for %s", addr);
+     ring_buf_reset(&passkey_entries);
+     auth_passkey_entry_conn = bt_conn_ref(conn);
++    // The pad types digits until this is over.
++    void brick_link_type_code(void);
++    brick_link_type_code();
+ }
+ 
++bool zmk_ble_wants_passkey(void) { return auth_passkey_entry_conn != NULL; }
++
+ #endif
+ 
+ static void auth_cancel(struct bt_conn *conn) {
 diff --git a/app/src/hid_listener.c b/app/src/hid_listener.c
+index 56b207c..a717077 100644
 --- a/app/src/hid_listener.c
 +++ b/app/src/hid_listener.c
 @@ -94,6 +94,10 @@ int hid_listener(const zmk_event_t *eh) {
@@ -42,7 +74,7 @@ diff --git a/app/src/hid_listener.c b/app/src/hid_listener.c
              hid_listener_keycode_pressed(ev);
          } else {
 diff --git a/app/src/launcher/dynamic_keymap.c b/app/src/launcher/dynamic_keymap.c
-index cbaf7b8d..636c001a 100644
+index cbaf7b8..636c001 100644
 --- a/app/src/launcher/dynamic_keymap.c
 +++ b/app/src/launcher/dynamic_keymap.c
 @@ -244,8 +244,11 @@ void dynamic_keymap_reset(bool save) {
@@ -59,8 +91,20 @@ index cbaf7b8d..636c001a 100644
              }
          }
  #endif
+diff --git a/app/src/launcher/launcher.c b/app/src/launcher/launcher.c
+index c56aec8..85fb469 100644
+--- a/app/src/launcher/launcher.c
++++ b/app/src/launcher/launcher.c
+@@ -54,6 +54,7 @@ void zmk_set_nkro_status(bool enable);
+ 
+ static uint8_t launcher_path;
+ void launcher_set_path(uint8_t path) { launcher_path = path; }
++uint8_t launcher_get_path(void) { return launcher_path; }
+ int zmk_24g_send_launcher_report(uint8_t *payload, uint8_t payload_len);
+ static uint8_t report_os_sw_state;
+ void factory_test_rx(uint8_t *data, uint8_t length);
 diff --git a/app/src/launcher/launcher.h b/app/src/launcher/launcher.h
-index faaf35c0..69f30b02 100644
+index faaf35c..89d8ea6 100644
 --- a/app/src/launcher/launcher.h
 +++ b/app/src/launcher/launcher.h
 @@ -188,7 +188,7 @@ enum {
@@ -68,12 +112,12 @@ index faaf35c0..69f30b02 100644
  };
  
 -#define ZMK_BUILDDATE "2025-05-24"
-+#define ZMK_BUILDDATE "2026-12-28"
++#define ZMK_BUILDDATE "2026-12-30"
  #define MATRIX_COLS ZMK_MATRIX_COLS
  #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
  #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)
 diff --git a/app/src/rgb/CMakeLists.txt b/app/src/rgb/CMakeLists.txt
-index 6bc750c6..25c5ab74 100644
+index 6bc750c..25c5ab7 100644
 --- a/app/src/rgb/CMakeLists.txt
 +++ b/app/src/rgb/CMakeLists.txt
 @@ -1,6 +1,7 @@
@@ -85,7 +129,7 @@ index 6bc750c6..25c5ab74 100644
  add_subdirectory(keychron)
  zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 diff --git a/app/src/rgb/rgb_matrix.c b/app/src/rgb/rgb_matrix.c
-index 6c1105a3..486ce7a7 100644
+index 6c1105a..486ce7a 100644
 --- a/app/src/rgb/rgb_matrix.c
 +++ b/app/src/rgb/rgb_matrix.c
 @@ -380,6 +380,10 @@ void zmk_rgb_matrix_indicators(void) {

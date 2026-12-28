@@ -3,19 +3,22 @@
 //! channel of its own that no other program reads, rather than by typing.
 //!
 //! The pad is looked for and talked to on threads of their own, so the UI
-//! never waits for it. Bluetooth on Linux is the only way there so far, and
-//! elsewhere nothing is looked for; a pad without the link types the keys
-//! Brick keeps for firmware instead (K10).
+//! never waits for it. It is found on a cable and a 2.4 GHz receiver
+//! everywhere, and over Bluetooth on Linux and macOS; a pad without the link
+//! types the keys Brick keeps for firmware instead (K10).
 
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg_attr(not(any(target_os = "linux", test)), expect(dead_code))]
+#[cfg(target_os = "macos")]
+mod macos;
 mod protocol;
+mod raw_hid;
+mod session;
 
-#[cfg(target_os = "linux")]
 use std::sync::{Arc, mpsc};
 
 pub use protocol::{Action, State};
+use session::Way;
 
 /// What a pad does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,13 +29,13 @@ pub enum Event {
 }
 
 /// Told of what a pad does, on a thread of the link.
-#[cfg(target_os = "linux")]
 type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// Something for the thread that talks to the pad.
-#[cfg(target_os = "linux")]
 enum Order {
     Show(State),
+    /// The pad of this session said hello, with the version it speaks.
+    Hello(u64, u8),
     /// The pad of this session is gone.
     Lost(u64),
     Close,
@@ -41,32 +44,27 @@ enum Order {
 /// The link to whichever pad is connected, looked for until this is dropped.
 pub struct PadLink {
     shown: State,
-    #[cfg(target_os = "linux")]
     orders: mpsc::Sender<Order>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl PadLink {
     /// Starts looking for a pad. `listener` is called from another thread as
     /// soon as a key is pressed, and must not wait for anything.
-    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
     pub fn open(listener: impl Fn(Event) + Send + Sync + 'static) -> Self {
-        #[cfg(target_os = "linux")]
-        let orders = {
-            let (orders, received) = mpsc::channel();
-            let own = orders.clone();
-            let listener: Listener = Arc::new(listener);
-            let spawned = std::thread::Builder::new()
-                .name("pad link".to_owned())
-                .spawn(move || linux::run(&received, &own, &listener));
-            if let Err(e) = spawned {
-                brick_log::info(&format!("Could not look for controller pads: {e}"));
-            }
-            orders
-        };
+        let (orders, received) = mpsc::channel();
+        let own = orders.clone();
+        let listener: Listener = Arc::new(listener);
+        let spawned = std::thread::Builder::new()
+            .name("pad link".to_owned())
+            .spawn(move || session::run(&mut ways(), &received, &own, &listener));
+        if let Err(e) = &spawned {
+            brick_log::info(&format!("Could not look for controller pads: {e}"));
+        }
         PadLink {
             shown: State::default(),
-            #[cfg(target_os = "linux")]
             orders,
+            thread: spawned.ok(),
         }
     }
 
@@ -76,14 +74,40 @@ impl PadLink {
             return;
         }
         self.shown = state;
-        #[cfg(target_os = "linux")]
         let _ = self.orders.send(Order::Show(state));
     }
 }
 
-#[cfg(target_os = "linux")]
+/// How long closing waits for the pad to be told, so a pad that does not
+/// answer never holds up quitting.
+const GOODBYE: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl Drop for PadLink {
     fn drop(&mut self) {
         let _ = self.orders.send(Order::Close);
+        let until = std::time::Instant::now() + GOODBYE;
+        while let Some(thread) = &self.thread
+            && !thread.is_finished()
+            && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
+}
+
+/// The ways a pad may be connected here.
+fn ways() -> Vec<Box<dyn Way>> {
+    let mut ways: Vec<Box<dyn Way>> = Vec::new();
+    match raw_hid::RawHid::new() {
+        Ok(way) => ways.push(Box::new(way)),
+        Err(e) => brick_log::info(&format!("Could not look for controller pads on USB: {e}")),
+    }
+    #[cfg(target_os = "linux")]
+    ways.push(Box::<linux::Bluetooth>::default());
+    #[cfg(target_os = "macos")]
+    match macos::Bluetooth::new() {
+        Ok(way) => ways.push(Box::new(way)),
+        Err(e) => brick_log::info(&format!("Could not look for pads over Bluetooth: {e}")),
+    }
+    ways
 }

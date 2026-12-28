@@ -545,12 +545,12 @@ function startCameraChecker() {
   });
 }
 
-/** The drawing of a controller says what each key does, and its own keys
- *  change the tab it shows. */
+/** The drawing of a controller says what each key does, and its own Fn
+ *  and number pad keys change the layer it shows. */
 function startPads() {
   for (const pad of document.querySelectorAll("[data-pad]")) {
     const readout = pad.querySelector(".pad-readout");
-    const hint = "Point at a key to see what it does. The left column changes the tab.";
+    const hint = "Point at a key to see what it does.";
     const radio = (name) => pad.querySelector(`input[value="${name}"]`);
     // The tab Fn was pressed on, to go back to.
     let tab = pad.querySelector("input:checked").value;

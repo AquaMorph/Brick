@@ -15,22 +15,23 @@ It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [build the fi
 - **Build Brick and the firmware from the same source.** The pad sends keys that older versions of Brick don’t know.
 - **Set any shortcuts you like.** The pad’s keys work whatever you change in [Settings](../../settings/#keyboard-shortcuts).
 - **Leave [Control Pads](../../settings/#controllers) as it is.** The pad doesn’t need it.
-- **Use Bluetooth if Brick runs on Linux.** The pad then [follows Brick](#over-bluetooth-on-linux). Otherwise it can’t tell which tab you’re on, so if you change tabs with the mouse or keyboard, press that tab’s key on the pad to match.
+- **Connect it any way you like.** Over the cable, 2.4 GHz, or Bluetooth, the pad [follows Brick](#linked-to-brick). The exception is Bluetooth on Windows.
 
 ## Keys on every tab
 
 - **Knob**: turn it to go back or forward a frame, and press it to return to live view or deselect. On Cinematography, and while you hold **Fn**, it dims the pad’s lights instead.
-- **M1** to **M4** open Animation, Cinematography, Lighting, and MOCO.
-- **M5** is **Fn**. Hold it and press **M1**, **M2**, or **M3** to open Export, Direct, or Audio.
+- **Hold M1 and turn the knob** to go through every tab in order. After the last tab, it starts again from the first. Let go on the one you want. Nothing else on the pad changes the tab.
+- **M5** is **Fn**. [Hold it](#fn) for more keys.
+- **M2**, **M3**, and **M4** do nothing on their own yet.
 - **✕**, at the top right, is the [emergency stop](../../moco-tab/#emergency-stop) for every MOCO rig. It is lit red on every tab.
 
 {{< note warning >}}
-Unless the pad is [linked to Brick](#over-bluetooth-on-linux), the emergency stop works only while Brick has the keyboard’s focus. Either way, keep a switch within reach that cuts the motors’ power.
+Unless the pad is [linked to Brick](#linked-to-brick), the emergency stop works only while Brick has the keyboard’s focus. Either way, keep a switch within reach that cuts the motors’ power.
 {{< /note >}}
 
-### Over Bluetooth on Linux
+### Linked to Brick
 
-Set the pad’s switch to Bluetooth and pair it with your computer. Brick finds the pad by itself within a few seconds, and the two are linked:
+Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to your computer. Brick finds the pad by itself within a few seconds, and the two are linked:
 
 - The pad changes layers with Brick, however you change tabs.
 - Other programs don’t see the pad’s Brick keys.
@@ -38,11 +39,17 @@ Set the pad’s switch to Bluetooth and pair it with your computer. Brick finds 
 - The pad goes dark while the camera takes a picture, so it doesn’t light your set.
 - After an emergency stop, **✕** blinks until you resume the rig.
 
-With the cable, 2.4 GHz, Windows, or macOS, the pad’s keys work as a keyboard’s.
+On macOS, Brick asks to use Bluetooth the first time you connect the pad that way. If you say no, turn it on later in **System Settings → Privacy & Security → Bluetooth**.
+
+On Linux, the cable and 2.4 GHz need access to the pad’s `/dev/hidraw` device. The [firmware’s README](https://github.com/AquaMorph/Brick/tree/main/firmware/controllers/keychron-v0-ultra#linked-to-brick) has a rule that gives it.
+
+Over Bluetooth on Windows, the pad’s keys work as a keyboard’s, and it can’t tell which tab you’re on. Keep to **M1** and the knob to change tabs. If the two get out of step, connect the pad with the cable, with its switch set to the cable, until it follows Brick again.
+
+To pair the pad over Bluetooth, hold **Fn** and the first small key beside the knob for 3 seconds, then connect to the pad in your computer’s Bluetooth settings. If the computer shows a code, type it on the pad, not the keyboard, and press the pad’s **Enter**. The pad switches to digits by itself until you do.
 
 ### What the colors mean
 
-A key lights up in the color of what it does. On this page, the bar at the bottom of a key is its color. Keys with nothing to do on a tab stay dark, and the tabs you aren’t on are dim.
+A key lights up in the color of what it does. On this page, the bar at the bottom of a key is its color. Keys with nothing to do on a tab stay dark, and **M1** and **Fn** are dim.
 
 {{< pad-colors "keychron-v0-ultra" >}}
 

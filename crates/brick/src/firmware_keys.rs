@@ -45,7 +45,7 @@ const LIVE: Key = Key::Slash;
 /// Left out are keys desktops use with Ctrl, Alt, and Shift: R, which records
 /// the screen on GNOME, the arrows, Delete, Page Up and Page Down, and F1 to
 /// F12. So are F21 to F24, which macOS does not have.
-static KEYS: [FirmwareKey; 56] = [
+static KEYS: [FirmwareKey; 58] = [
     // On every tab.
     key("EMERGENCY_STOP", Key::E, &[Command::EmergencyStop]),
     key("TAB_DIRECT", Key::F13, &[Command::Tab(Tab::Direct)]),
@@ -59,6 +59,8 @@ static KEYS: [FirmwareKey; 56] = [
     key("TAB_MOCO", Key::F17, &[Command::Tab(Tab::Moco)]),
     key("TAB_ANIMATION", Key::F18, &[Command::Tab(Tab::Animation)]),
     key("TAB_EXPORT", Key::F19, &[Command::Tab(Tab::Export)]),
+    key("NEXT_TAB", Key::Backslash, &[Command::NextTab]),
+    key("PREVIOUS_TAB", Key::Backtick, &[Command::PreviousTab]),
     key("NEW_PROJECT", Key::F, &[Command::NewProject]),
     key("OPEN_PROJECT", Key::I, &[Command::OpenProject]),
     key("SAVE_PROJECT_AS", Key::S, &[Command::SaveProjectAs]),
@@ -307,8 +309,10 @@ impl FirmwareKey {
             Key::Equals => 0x2e,
             Key::OpenBracket => 0x2f,
             Key::CloseBracket => 0x30,
+            Key::Backslash => 0x31,
             Key::Semicolon => 0x33,
             Key::Quote => 0x34,
+            Key::Backtick => 0x35,
             Key::Comma => 0x36,
             Key::Period => 0x37,
             Key::Slash => 0x38,
@@ -523,6 +527,8 @@ mod tests {
             Key::Slash => ("SLASH", "SLSH"),
             Key::OpenBracket => ("LBKT", "LBRC"),
             Key::CloseBracket => ("RBKT", "RBRC"),
+            Key::Backslash => ("BSLH", "BSLS"),
+            Key::Backtick => ("GRAVE", "GRV"),
             Key::Semicolon => ("SEMI", "SCLN"),
             Key::Quote => ("SQT", "QUOT"),
             Key::Equals => ("EQUAL", "EQL"),
