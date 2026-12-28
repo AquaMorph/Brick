@@ -1,0 +1,8 @@
+{{- /* Every page of the documentation in reading order, each section
+       followed by its own pages. */ -}}
+{{- $pages := slice -}}
+{{- range (site.GetPage "/docs").Pages.ByWeight -}}
+  {{- $pages = $pages | append . -}}
+  {{- if .IsSection -}}{{- range .Pages.ByWeight -}}{{- $pages = $pages | append . -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- return $pages -}}

@@ -32,7 +32,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/_index.md` | The home page's words, in its front matter: the headline, the program's tabs, and the features. |
 | `layouts/_partials/app/` | The home page's drawing of the program in HTML: `window.html` draws its window, tab bar, and status bar, and a partial for each tab draws that tab. |
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
-| `content/docs/` | The documentation, a page for each area, ordered by `weight`. |
+| `content/docs/` | The documentation, a page for each area, ordered by `weight`. A folder with an `_index.md`, such as `controllers/`, is a page with pages of its own under it. |
 | `layouts/docs/section.json` | The search index, generated from the documentation and its heading links. |
 | `data/cameras.json` | Canon model aliases and exceptions from section 1.3 of the EDSDK API Programming Reference. Regenerate with [cargo xtask cameras](edsdk.md#updating-the-website). |
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |

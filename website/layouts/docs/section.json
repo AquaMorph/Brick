@@ -1,6 +1,6 @@
 {{- /* Keep the heading IDs Hugo rendered, including custom anchors. */ -}}
 {{- $entries := slice -}}
-{{- range .Pages.ByWeight -}}
+{{- range partial "docs-pages.html" . -}}
   {{- $page := . -}}
   {{- $html := replaceRE `<h[23] id="([^"]+)"[^>]*>(.*?)<a class="anchor".*?</h[23]>` "|||$1|||$2|||" .Content -}}
   {{- $parts := split $html "|||" -}}
