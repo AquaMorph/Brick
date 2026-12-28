@@ -36,7 +36,7 @@ Set up a move by eye: move the motors while watching live view, then key where t
 
 Keys are measured from zero. If you set a new zero by mistake, with **Set Zero** or **Set → Set Rig Zero**, click **Undo Zero** and your keys go back to meaning the places they did.
 
-Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters or degrees.
+Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters, centimeters, inches, degrees, revolutions, or a unit of your own. Changing between units of length, or between degrees and revolutions, converts the steps per unit for you. The jog distances follow the unit and how far the motor can travel.
 
 ### Setting where a motor begins and ends
 

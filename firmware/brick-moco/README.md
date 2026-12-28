@@ -157,7 +157,7 @@ Each board is known by its name, so a rig of several boards, or one moved to ano
 
 In the MOCO details panel, **Set Home** sets the current pose and **Set Rig Zero** sets all project motors to zero without moving them. Both points save automatically on supported boards. Resetting Zero preserves the physical Home location. **Go Home** and **Go to Zero** move the rig to those points. Existing keyframe numbers stay unchanged.
 
-Then **Add Axis > Motor** lists each named board, and under it the motors you can key, by their numbers here. In the motor details, use the buttons on either side of **Set Keyframe** to move backward or forward by one step, 25% of a unit, or 50% of a unit. **Set Keyframe** records the current position at the playhead. **Set Zero** resets the position without moving the motor. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send each board's motors where the keys put them, and wait for them all to get there.
+Then **Add Axis > Motor** lists each named board, and under it the motors you can key, by their numbers here. In the motor details, pick a distance, which suits the motor's unit and travel, and use the buttons on either side of it to move backward or forward. **Set Keyframe** records the current position at the playhead. **Set Zero** resets the position without moving the motor. **Move Rig Here**, **Preview Move**, and capturing on the Animation tab send each board's motors where the keys put them, and wait for them all to get there.
 
 To check that a board answers, with nothing wired to axis 1 or with its motor free to turn, run from the repository root:
 
