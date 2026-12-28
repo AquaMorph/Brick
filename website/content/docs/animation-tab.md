@@ -47,9 +47,9 @@ Each pass ends on the latest live view. Turn on **Loop** and adjust the puppet b
 | Control | Key | What it does |
 |---|---|---|
 | Loop | {{< kbd "L" >}} | Plays the take over and over. |
-| Last | | Plays only the last N frames, set in its menu, to review the newest motion. The menu can also end each pass on a black frame. |
 | High resolution | {{< kbd "H" >}} | Plays high-resolution previews of the captured images. |
 | Mute | {{< kbd "M" >}} | Mutes the shot's audio, when it has some. |
+| Last | | Plays only the last N frames, set in its menu, to review the newest motion. The menu can also end each pass on a black frame. |
 | First, previous, next, last | {{< kbd "Home" >}} {{< kbd "Left" >}} {{< kbd "Right" >}} {{< kbd "End" >}} | Moves through the frames. |
 | Live | {{< kbd "Escape" >}} | Returns to live view. |
 

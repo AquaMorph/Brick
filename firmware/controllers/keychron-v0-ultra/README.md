@@ -22,18 +22,18 @@ These are the same on every layer:
 
 ### Animation
 
-The number pad is Brick's own Capture layout but for the . key, so there is no need to turn on Settings → Control Pads.
+1, 2, 3, and . are the playback options, in the order Brick shows them under the viewer. The rest of the number pad is as in Brick's own Capture layout, so there is no need to turn on Settings → Control Pads.
 
 | | | | | |
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
-| *Tabs* | X-sheet | Undo | Redo | Mute |
+| *Tabs* | X-sheet | Undo | Redo | Overlay |
 | | First frame | Live view | Last frame | Capture 2 |
 | | Back | Play | Forward | |
-| | Guides | Loop | Overlay | **Capture**, or hold to type a count |
+| | Loop | High resolution | Mute | **Capture**, or hold to type a count |
 | *Fn* | Play | | Only the last frames, or held, with the knob, how many | |
 
-With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), high resolution (+), timeline (1), and capture a count (Enter).
+With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), guides (+), timeline (1), and capture a count (Enter).
 
 ### Lighting and MOCO
 

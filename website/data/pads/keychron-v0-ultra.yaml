@@ -68,7 +68,7 @@ layers:
       num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
-      sub: { color: view, icon: muted, label: Mute, text: Mute the audio }
+      sub: { color: view, icon: onion, label: Overlay, text: Onion skin or difference }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
@@ -76,9 +76,9 @@ layers:
       n4: { color: move, icon: previous, label: Back, text: Back a frame }
       n5: { color: move, icon: play, label: Play, text: Play or stop }
       n6: { color: move, icon: next, label: Forward, text: Forward a frame }
-      n1: { color: view, icon: guides, label: Guides, text: Composition guides }
-      n2: { color: view, icon: loop, label: Loop, text: Loop }
-      n3: { color: view, icon: onion, label: Overlay, text: Onion skin or difference }
+      n1: { color: view, icon: loop, label: Loop, text: Loop }
+      n2: { color: view, icon: high-res, label: High res, text: High resolution playback }
+      n3: { color: view, icon: muted, label: Mute, text: Mute the audio }
       enter: { color: shot, icon: capture, label: Capture, text: "Capture a frame, or hold to type a count" }
       n0: { color: move, icon: play, label: Play, text: Play or stop }
       dot: { color: view, icon: last-frames, label: Last, text: "Play only the last frames, or hold and turn the knob to set how many" }
@@ -216,7 +216,7 @@ layers:
       n7: { color: shot, icon: capture, label: "7", text: "Capture that many frames, and 10 for 0" }
       n8: { color: shot, icon: capture, label: "8", text: "Capture that many frames, and 10 for 0" }
       n9: { color: shot, icon: capture, label: "9", text: "Capture that many frames, and 10 for 0" }
-      add: { color: view, icon: high-res, label: High res, text: High resolution playback }
+      add: { color: view, icon: guides, label: Guides, text: Composition guides }
       n4: { color: shot, icon: capture, label: "4", text: "Capture that many frames, and 10 for 0" }
       n5: { color: shot, icon: capture, label: "5", text: "Capture that many frames, and 10 for 0" }
       n6: { color: shot, icon: capture, label: "6", text: "Capture that many frames, and 10 for 0" }

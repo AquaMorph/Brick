@@ -435,9 +435,9 @@ impl AnimationTab {
         play_center
     }
 
-    /// How playback plays: looping, only the last frames, in high
-    /// resolution, and whether the shot's audio is heard when it has any
-    /// (AT5, AT7, AT14, AU8).
+    /// How playback plays: looping, in high resolution, whether the shot's
+    /// audio is heard when it has any, and only the last frames (AT5, AT7,
+    /// AT14, AU8).
     fn playback_options(
         &mut self,
         ui: &mut egui::Ui,
@@ -453,6 +453,35 @@ impl AnimationTab {
         {
             *command = Some(Command::Loop);
         }
+        let high_res = ToolButton::icon(Icon::HighRes, t!("anim-high-res")).toggle(self.high_res);
+        if ui
+            .add(high_res)
+            .on_hover_text(keymap::hint(
+                ui.ctx(),
+                Command::HighRes,
+                t!("anim-high-res-hint"),
+            ))
+            .clicked()
+        {
+            *command = Some(Command::HighRes);
+        }
+        if let Some(muted) = muted {
+            let (icon, name, hint) = if muted {
+                (Icon::Muted, t!("anim-unmute"), t!("unmute-shot-hint"))
+            } else {
+                (Icon::Speaker, t!("mute"), t!("mute-shot-hint"))
+            };
+            // On while the audio is heard.
+            let button = ToolButton::icon(icon, name).toggle(!muted);
+            if ui
+                .add(button)
+                .on_hover_text(keymap::hint(ui.ctx(), Command::Mute, hint))
+                .clicked()
+            {
+                *command = Some(Command::Mute);
+            }
+        }
+        ui.add_space(4.0);
         // The toggle for playing only the last frames, with the arrow
         // beside it opening a menu that sets how many, so the count takes no
         // room in the bar.
@@ -489,36 +518,6 @@ impl AnimationTab {
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| self.last_menu(ui));
         });
-        ui.add_space(4.0);
-        let high_res = ToolButton::icon(Icon::HighRes, t!("anim-high-res")).toggle(self.high_res);
-        if ui
-            .add(high_res)
-            .on_hover_text(keymap::hint(
-                ui.ctx(),
-                Command::HighRes,
-                t!("anim-high-res-hint"),
-            ))
-            .clicked()
-        {
-            *command = Some(Command::HighRes);
-        }
-        if let Some(muted) = muted {
-            ui.add_space(4.0);
-            let (icon, name, hint) = if muted {
-                (Icon::Muted, t!("anim-unmute"), t!("unmute-shot-hint"))
-            } else {
-                (Icon::Speaker, t!("mute"), t!("mute-shot-hint"))
-            };
-            // On while the audio is heard.
-            let button = ToolButton::icon(icon, name).toggle(!muted);
-            if ui
-                .add(button)
-                .on_hover_text(keymap::hint(ui.ctx(), Command::Mute, hint))
-                .clicked()
-            {
-                *command = Some(Command::Mute);
-            }
-        }
     }
 }
 
