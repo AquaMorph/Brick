@@ -132,6 +132,16 @@ impl AnimationTab {
         self.capture_ready = ready;
     }
 
+    /// Whether frames are being captured one after another, or the delay
+    /// before a capture is about to run out, so nothing may light the set
+    /// (CL3).
+    pub fn about_to_capture(&self) -> bool {
+        match &self.countdown {
+            Some(countdown) => countdown.nearly_done(),
+            None => self.series.is_some(),
+        }
+    }
+
     /// Stops a series of captures, for example when one of them fails
     /// (AT45).
     pub fn stop_series(&mut self) {

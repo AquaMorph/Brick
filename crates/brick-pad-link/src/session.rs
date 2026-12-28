@@ -167,6 +167,7 @@ fn talk(
                     let _ = own.send(Order::Hello(session, version));
                 }
                 Some(FromPad::Action(action)) => listener(Event::Action(action)),
+                Some(FromPad::Brightness(percent)) => listener(Event::Brightness(percent)),
                 None => {}
             },
             Heard::Gone => {
@@ -311,13 +312,13 @@ mod tests {
             });
             run(&mut [Box::new(Line(line))], &received, &own, &listener);
         });
-        fake.until(&[0x02, 0, 0]);
+        fake.until(&[0x02, 0, 0, 0]);
         let state = State {
             tab: 3,
             ..State::default()
         };
         orders.send(Order::Show(state)).unwrap();
-        fake.until(&[0x02, 3, 0]);
+        fake.until(&[0x02, 3, 0, 0]);
         fake.say(Heard::Message(&[0x82, 0x28, 0, 1]));
         let action = Action {
             number: 0x28,
@@ -328,7 +329,7 @@ mod tests {
         fake.written.lock().unwrap().clear();
         fake.say(Heard::Gone);
         assert_eq!(heard.recv().unwrap(), Event::Lost);
-        fake.until(&[0x02, 3, 0]);
+        fake.until(&[0x02, 3, 0, 0]);
         orders.send(Order::Close).unwrap();
         link.join().unwrap();
         assert_eq!(*fake.written.lock().unwrap().last().unwrap(), [0x03]);
@@ -354,7 +355,7 @@ mod tests {
         };
         let quiet = fake.clone();
         std::thread::spawn(move || {
-            quiet.until(&[0x02, 0, 0]);
+            quiet.until(&[0x02, 0, 0, 0]);
             quiet.there.store(false, Ordering::Relaxed);
         });
         let open = Line(fake).find().remove(0).open;

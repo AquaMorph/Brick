@@ -42,7 +42,35 @@ impl AppSettingsDialog {
             .then_some((&self.keymap.controllers, self.controller.learning))
     }
 
+    /// How bright the lights of a pad with Brick's firmware are (F44).
+    fn pad_lights(&mut self, ui: &mut egui::Ui) {
+        // As the pad leaves the factory, until one says.
+        let mut percent = self.edited.pad_brightness.unwrap_or(100);
+        let title = t!("app-settings-pad-brightness");
+        card(ui, |ui| {
+            let detail = t!("app-settings-pad-brightness-detail");
+            setting_row(ui, &title, &detail, BRIGHTNESS_WIDTH, |ui| {
+                ui.add_sized(
+                    [42., 20.],
+                    egui::Label::new(RichText::new(format!("{percent}%")).color(theme::text_dim())),
+                );
+                theme::slider_rail(ui);
+                ui.spacing_mut().slider_width = ui.available_width();
+                let slider = egui::Slider::new(&mut percent, 0..=100)
+                    .show_value(false)
+                    .trailing_fill(true);
+                let response = ui.add(slider);
+                response.widget_info(|| WidgetInfo::slider(true, f64::from(percent), &title));
+                if response.changed() {
+                    self.edited.pad_brightness = Some(percent);
+                }
+            });
+        });
+        ui.add_space(10.);
+    }
+
     pub(super) fn controllers(&mut self, ui: &mut egui::Ui) {
+        self.pad_lights(ui);
         let editor = &mut self.controller;
         let config = &mut self.keymap.controllers;
         if let Some((pad, index)) = controllers::preview(ui.ctx()) {

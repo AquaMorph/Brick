@@ -10,6 +10,10 @@ use crate::theme;
 /// The longest delay Settings allows, in seconds. `0` captures at once.
 pub const MAX_DELAY: u8 = 60;
 
+/// How long before the capture a linked pad's lights go out, as it hears of it
+/// late (CL3).
+const DARK_BEFORE: Duration = Duration::from_millis(500);
+
 /// The capture button or key was pressed: returns whether to capture now.
 /// With a delay it starts `countdown` instead, and pressed while counting
 /// down it stops it.
@@ -70,8 +74,18 @@ impl Countdown {
         left.as_secs() + u64::from(left.subsec_nanos() > 0)
     }
 
+    /// Whether the capture is so near that nothing may light the set (CL3).
+    pub fn nearly_done(&self) -> bool {
+        self.nearly_done_at(Instant::now())
+    }
+
+    fn nearly_done_at(&self, now: Instant) -> bool {
+        self.ends.saturating_duration_since(now) <= DARK_BEFORE
+    }
+
     /// Whether the delay has run out, so the capture is taken. Until then
-    /// the window is redrawn as each second passes.
+    /// the window is redrawn as each second passes, and as it is
+    /// [nearly done](Self::nearly_done).
     pub fn done(&self, ctx: &egui::Context) -> bool {
         let now = Instant::now();
         if now >= self.ends {
@@ -79,10 +93,14 @@ impl Countdown {
         }
         let left = self.ends - now;
         let next = Duration::from_nanos(u64::from(left.subsec_nanos()));
-        ctx.request_repaint_after(if next.is_zero() {
+        let next = if next.is_zero() {
             Duration::from_secs(1)
         } else {
             next
+        };
+        ctx.request_repaint_after(match left.checked_sub(DARK_BEFORE) {
+            Some(dark) if !dark.is_zero() => next.min(dark),
+            _ => next,
         });
         false
     }
@@ -130,6 +148,9 @@ mod tests {
         assert_eq!(countdown.left_at(now + Duration::from_millis(2500)), 1);
         assert_eq!(countdown.left_at(now + Duration::from_secs(3)), 0);
         assert_eq!(countdown.left_at(now + Duration::from_secs(9)), 0);
+        assert!(!countdown.nearly_done_at(now + Duration::from_millis(2400)));
+        assert!(countdown.nearly_done_at(now + Duration::from_millis(2500)));
+        assert!(countdown.nearly_done_at(now + Duration::from_secs(9)));
     }
 
     #[test]

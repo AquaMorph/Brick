@@ -38,6 +38,7 @@
 #define BYE 0x03
 #define PAD_HELLO 0x81
 #define ACTION 0x82
+#define PAD_BRIGHTNESS 0x83
 
 /* The longest message. */
 #define MESSAGE_SIZE 32
@@ -59,9 +60,16 @@
 #define GONE_AFTER K_MSEC(6000)
 /* How long the pad's own change of tab is left to reach Brick, in ms. */
 #define SETTLE 1000
+/* How long the pad is dark after a key that captures is pressed or let go,
+ * unless Brick says more. Longer than a hold that asks for a count, which
+ * Brick says by then. */
+#define DARK_AFTER_KEY K_MSEC(1000)
 /* How often the pad looks whether the code to pair is still wanted. */
 #define CODE_CHECK K_MSEC(100)
 
+#define SECOND_DIGIT_KEY 0x1F /* 2 */
+#define LAST_DIGIT_KEY 0x27   /* 0 */
+#define CAPTURE_KEY 0x28      /* Enter */
 #define BACKSPACE_KEY 0x2A
 #define MINUS_KEY 0x2D
 #define NEXT_TAB_KEY 0x31     /* Backslash */
@@ -71,6 +79,10 @@
 #define LAST_TAB_LAYER 5
 #define NUMBERS 6
 #define FN 7
+
+/* The tabs whose keys capture, as Brick numbers them. */
+#define CINEMATOGRAPHY_TAB 4
+#define ANIMATION_TAB 6
 
 /* The layer of each tab, from 1 for Direct. */
 static const uint8_t tab_layers[] = {0, NUMBERS, 4, 2, 1, 3, 0, 5};
@@ -107,6 +119,13 @@ uint8_t launcher_get_path(void);
 int zmk_usb_hid_launcher_send(const uint8_t *report, size_t len);
 int zmk_24g_send_launcher_report(uint8_t *payload, uint8_t payload_len);
 
+/* In rgb/rgb_matrix.c. */
+uint8_t zmk_rgb_matrix_is_enabled(void);
+uint8_t zmk_rgb_matrix_get_hue(void);
+uint8_t zmk_rgb_matrix_get_sat(void);
+uint8_t zmk_rgb_matrix_get_val(void);
+void zmk_rgb_matrix_sethsv(uint16_t hue, uint8_t sat, uint8_t val);
+
 /* In ble.c. */
 bool zmk_ble_wants_passkey(void);
 
@@ -115,15 +134,19 @@ static void send_replies(struct k_work *work);
 static void unlink_work_cb(struct k_work *work);
 static void follow_work_cb(struct k_work *work);
 static void code_work_cb(struct k_work *work);
+static void lit_work_cb(struct k_work *work);
 static K_WORK_DEFINE(inbox_work, take_messages);
 static K_WORK_DEFINE(outbox_work, send_replies);
 static K_WORK_DELAYABLE_DEFINE(unlink_work, unlink_work_cb);
 static K_WORK_DELAYABLE_DEFINE(follow_work, follow_work_cb);
 static K_WORK_DELAYABLE_DEFINE(code_work, code_work_cb);
+static K_WORK_DELAYABLE_DEFINE(lit_work, lit_work_cb);
 
 /* Read by the lights too, in a thread of their own. */
 static volatile bool linked;
 static volatile uint8_t flags;
+/* Whether a key that captures was just used, and Brick has yet to say so. */
+static volatile bool capture_asked;
 /* What Brick is linked, or last said hello, over. */
 static enum zmk_transport via;
 
@@ -138,6 +161,10 @@ static uint8_t before_number;
 static uint8_t pad_tab = 6;
 /* When the knob last changed the tab. */
 static int64_t tab_pressed;
+
+/* One more than how bright the lights are in percent, as Brick last said or was
+ * told, or 0 before that. */
+static uint8_t brightness;
 
 /* The keys that went to Brick as they were pressed, which must be let go the
  * same way. */
@@ -261,8 +288,37 @@ static void end_number(void) {
     typing_number = false;
 }
 
+static void lit_work_cb(struct k_work *work) { capture_asked = false; }
+
+/* Whether a key kept for Brick captures on the tab the pad is on. */
+static bool captures(uint32_t key) {
+    if (key == CAPTURE_KEY) {
+        return pad_tab == ANIMATION_TAB || pad_tab == CINEMATOGRAPHY_TAB;
+    }
+    /* Digits capture that many frames. On Audio they mark mouths. */
+    return pad_tab == ANIMATION_TAB && key >= SECOND_DIGIT_KEY && key <= LAST_DIGIT_KEY;
+}
+
+/*
+ * Goes dark as a key that captures is pressed, as Brick only says so once the
+ * picture may be under way. One is taken as the key is let go, so that keeps
+ * it dark for longer, unless a count was asked for meanwhile.
+ */
+static void darken(uint32_t key, bool pressed) {
+    if (!captures(key)) {
+        return;
+    }
+    if (pressed) {
+        capture_asked = true;
+    }
+    if (capture_asked) {
+        k_work_reschedule(&lit_work, DARK_AFTER_KEY);
+    }
+}
+
 static void unlink_work_cb(struct k_work *work) {
     linked = false;
+    capture_asked = false;
     flags = 0;
     k_work_cancel_delayable(&follow_work);
     end_number();
@@ -337,6 +393,31 @@ static void follow_work_cb(struct k_work *work) {
     tab_changed = false;
 }
 
+/*
+ * Sets the lights as bright as Brick says once that changes, and otherwise
+ * tells Brick when they were set on the pad, as with the knob. So the one
+ * changed last is the one both keep. Brick says 0 until it knows. Lights that
+ * are off cannot be set, and are as they come on again.
+ */
+static void take_brightness(uint8_t said) {
+    if (!zmk_rgb_matrix_is_enabled()) {
+        return;
+    }
+    if (said != 0 && said != brightness) {
+        brightness = said;
+        zmk_rgb_matrix_sethsv(zmk_rgb_matrix_get_hue(), zmk_rgb_matrix_get_sat(),
+                              (MIN(said - 1, 100) * UINT8_MAX + 50) / 100);
+        return;
+    }
+    uint8_t percent = (zmk_rgb_matrix_get_val() * 100 + UINT8_MAX / 2) / UINT8_MAX;
+    if (said == 0 || percent + 1 != said) {
+        const uint8_t set[] = {PAD_BRIGHTNESS, percent};
+        if (send(set, sizeof(set), K_NO_WAIT)) {
+            brightness = percent + 1;
+        }
+    }
+}
+
 static void take_state(const uint8_t *data) {
     if (!linked || data[1] != tab) {
         tab_changed = true;
@@ -345,6 +426,12 @@ static void take_state(const uint8_t *data) {
     /* There already, as when the pad changed the tab itself. */
     if (tab < ARRAY_SIZE(tab_layers) && zmk_keymap_highest_layer_active() == tab_layers[tab]) {
         tab_changed = false;
+    }
+    /* The pictures are taken, or a count is typed first. */
+    uint8_t began = data[2] & ~flags;
+    uint8_t ended = flags & ~data[2];
+    if ((ended & CAPTURING) || (began & NUMBER)) {
+        capture_asked = false;
     }
     flags = data[2];
     linked = true;
@@ -363,6 +450,11 @@ static void take_message(const uint8_t *data, uint8_t len, enum zmk_transport fr
         send(hello, sizeof(hello), K_NO_WAIT);
     } else if (data[0] == STATE && len >= 3) {
         take_state(data);
+        /* Not from a version that does not say, over Bluetooth. Over the
+         * others the zeros after its message say nothing. */
+        if (len >= 4) {
+            take_brightness(data[3]);
+        }
     } else if (data[0] == BYE) {
         k_work_reschedule(&unlink_work, K_NO_WAIT);
     }
@@ -394,6 +486,11 @@ bool launcher_command_kb(uint8_t *data, uint8_t length) {
  * Alt, and Shift, which are the ones kept for it, while Brick is linked.
  */
 bool brick_link_take(const struct zmk_keycode_state_changed *ev) {
+    /* The count typed is given with Enter, and the pictures follow. */
+    if (ev->usage_page == HID_USAGE_KEY && ev->keycode == CAPTURE_KEY && ev->state &&
+        ev->implicit_modifiers == 0 && brick_link_number()) {
+        darken(CAPTURE_KEY, true);
+    }
     if (ev->usage_page != HID_USAGE_KEY || ev->keycode > 0xFF ||
         ev->implicit_modifiers != (MOD_LCTL | MOD_LALT | MOD_LSFT)) {
         return false;
@@ -407,6 +504,7 @@ bool brick_link_take(const struct zmk_keycode_state_changed *ev) {
         }
         *word &= ~bit;
         if (linked) {
+            darken(ev->keycode, false);
             send(action, sizeof(action), K_MSEC(100));
         }
         return true;
@@ -416,6 +514,7 @@ bool brick_link_take(const struct zmk_keycode_state_changed *ev) {
         return false;
     }
     *word |= bit;
+    darken(ev->keycode, true);
     if (ev->keycode == NEXT_TAB_KEY || ev->keycode == PREVIOUS_TAB_KEY) {
         tab_pressed = k_uptime_get();
         k_work_reschedule(&follow_work, K_MSEC(SETTLE));
@@ -449,6 +548,6 @@ uint8_t brick_link_tab(void) { return pad_tab; }
 
 void brick_link_set_tab(uint8_t to) { pad_tab = to; }
 
-bool brick_link_capturing(void) { return linked && (flags & CAPTURING); }
+bool brick_link_dark(void) { return linked && (capture_asked || (flags & CAPTURING)); }
 
 bool brick_link_emergency(void) { return linked && (flags & EMERGENCY); }

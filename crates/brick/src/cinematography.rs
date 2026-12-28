@@ -223,6 +223,13 @@ impl CinematographyTab {
         self.stop_flicker();
     }
 
+    /// Whether pictures are being taken one after another, or the delay
+    /// before a test shot is about to run out, so nothing may light the set
+    /// (CL3).
+    pub fn about_to_capture(&self) -> bool {
+        self.flicker.running() || self.countdown.is_some_and(|c| c.nearly_done())
+    }
+
     pub fn stop_flicker(&mut self) {
         self.flicker.stop();
     }

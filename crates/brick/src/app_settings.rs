@@ -66,6 +66,8 @@ const FRAME_RATE_WIDTH: f32 = 120.0;
 const TITLE_WIDTH: f32 = 200.0;
 /// Width of the sound effects' volume field.
 const VOLUME_WIDTH: f32 = 80.0;
+/// Width of the pad's brightness, a slider and its percentage (F44).
+const BRIGHTNESS_WIDTH: f32 = 200.0;
 /// Width of each button beside a sound effect's sound.
 const SOUND_BUTTON_WIDTH: f32 = 80.0;
 /// Width of each number in the frames averaged control.
@@ -74,7 +76,7 @@ const AVERAGING_SEGMENT: f32 = 44.0;
 const PLAY_SIDE_SEGMENT: f32 = 60.0;
 /// Height of a page, which scrolls when it is taller, so the dialog keeps
 /// its size as pages are picked.
-const PAGE_HEIGHT: f32 = 520.0;
+const PAGE_HEIGHT: f32 = 550.0;
 /// Room the dialog leaves above and below itself, so it fits the window.
 const WINDOW_MARGIN: f32 = 200.0;
 
@@ -200,6 +202,17 @@ impl AppSettingsDialog {
     /// Says how the open project's backup is doing under its folder.
     pub fn set_backup_status(&mut self, status: Option<String>) {
         self.backup_status = status;
+    }
+
+    /// How bright a linked pad's lights are, in percent, as edited (F44).
+    pub fn pad_brightness(&self) -> Option<u8> {
+        self.edited.pad_brightness
+    }
+
+    /// Follows the pad, whose lights were set on it (F44).
+    pub fn set_pad_brightness(&mut self, percent: u8) {
+        self.current.pad_brightness = Some(percent);
+        self.edited.pad_brightness = Some(percent);
     }
 
     /// Whether the dialog is waiting for a shortcut to be pressed, when every
