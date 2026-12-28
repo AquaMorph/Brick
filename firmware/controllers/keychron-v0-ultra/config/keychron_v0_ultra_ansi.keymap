@@ -280,7 +280,7 @@
          * for all the drawings is the one that selects all keys on Lighting.
          *
          *   live      replace  remove   remove previous  EMERGENCY STOP
-         *   Tabs      X-sheet  undo     redo
+         *   Tabs      X-sheet  undo     redo             remove previous
          *             first    live     last             capture 2
          *             drawings guides   onion skin
          *             loop     high res mute             capture
@@ -292,7 +292,7 @@
         animation {
             bindings = <
             &knob_press                 &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
-            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &none
+            TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_REMOVE_PREVIOUS
             &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
             &none                       &kp BRICK_SELECT_ALL_KEYS   &kp BRICK_GUIDES            &knob_onion
             &none                       &kp BRICK_LOOP              &kp BRICK_HIGH_RES          &kp BRICK_MUTE              &kp BRICK_CAPTURE

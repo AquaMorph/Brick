@@ -27,7 +27,7 @@ These are the same on every layer:
 | | | | | |
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
-| *Tabs* | X-sheet | Undo | Redo | |
+| *Tabs* | X-sheet | Undo | Redo | Remove previous (press twice) |
 | | First frame | Live view | Last frame | Capture 2 |
 | | Drawings | Guides | Onion skin, or held, with the knob, how strong, and pressing the knob for 50% | |
 | | Loop | High resolution | Mute | **Capture**, or hold to type a count |

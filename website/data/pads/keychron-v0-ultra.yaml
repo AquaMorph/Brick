@@ -68,6 +68,7 @@ layers:
       num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
+      sub: { color: kill, label: Previous, icon: trash, text: "Remove the frame just captured (press twice)" }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
