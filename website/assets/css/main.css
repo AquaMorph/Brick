@@ -1161,6 +1161,10 @@ kbd {
   color: var(--muted);
 }
 
+.docs-nav ol ol {
+  padding-left: 26px;
+}
+
 .docs-nav a:hover {
   background: var(--surface-2);
 }
@@ -1321,6 +1325,10 @@ kbd {
   .docs-nav ol {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+
+  .docs-nav ol ol {
+    display: block;
   }
 }
 

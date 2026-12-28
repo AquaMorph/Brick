@@ -3,7 +3,15 @@
   <h2><a class="docs-home" href="{{ $docs.RelPermalink }}">Documentation</a></h2>
   <ol>
     {{- range $docs.Pages.ByWeight }}
-    <li><a href="{{ .RelPermalink }}"{{ if eq . $ }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+    <li><a href="{{ .RelPermalink }}"{{ if eq . $ }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+      {{- if .IsSection }}
+      <ol>
+        {{- range .Pages.ByWeight }}
+        <li><a href="{{ .RelPermalink }}"{{ if eq . $ }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+        {{- end }}
+      </ol>
+      {{- end }}
+    </li>
     {{- end }}
   </ol>
 </nav>

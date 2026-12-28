@@ -2,7 +2,7 @@
 <div class="wrap docs">
   {{ partial "docs-nav.html" . }}
   <div class="docs-main">
-    {{- $pages := .Parent.Pages.ByWeight }}
+    {{- $pages := partial "docs-pages.html" . }}
     {{- $index := 0 }}{{ range $i, $p := $pages }}{{ if eq $p $ }}{{ $index = $i }}{{ end }}{{ end }}
     <header class="page-head">
       <h1>{{ .Title }}</h1>
