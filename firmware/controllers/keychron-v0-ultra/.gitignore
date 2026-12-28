@@ -1,0 +1,4 @@
+# Keychron's ZMK, Zephyr, and the build output, fetched by build.sh
+/.workspace/
+# Firmware images
+/out/

@@ -1,0 +1,75 @@
+diff --git a/app/src/behaviors/behavior_sensor_rotate_common.c b/app/src/behaviors/behavior_sensor_rotate_common.c
+index 6df9dfd9..9b9b6119 100644
+--- a/app/src/behaviors/behavior_sensor_rotate_common.c
++++ b/app/src/behaviors/behavior_sensor_rotate_common.c
+@@ -39,8 +39,10 @@ int zmk_behavior_sensor_rotate_common_accept_data(
+         }
+ 
+         int trigger_degrees = 360 / sensor_config->triggers_per_rotation;
+-        triggers = remainder.val1 / trigger_degrees;
+-        remainder.val1 %= trigger_degrees;
++        // A turn that changes direction reports a count short of a detent.
++        int slack = remainder.val1 >= 0 ? trigger_degrees / 4 : -(trigger_degrees / 4);
++        triggers = (remainder.val1 + slack) / trigger_degrees;
++        remainder.val1 -= triggers * trigger_degrees;
+ 
+         data->remainder[sensor_index][event.layer] = remainder;
+     }
+diff --git a/app/src/launcher/dynamic_keymap.c b/app/src/launcher/dynamic_keymap.c
+index cbaf7b8d..636c001a 100644
+--- a/app/src/launcher/dynamic_keymap.c
++++ b/app/src/launcher/dynamic_keymap.c
+@@ -244,8 +244,11 @@ void dynamic_keymap_reset(bool save) {
+             for (int column = 0; column < MATRIX_COLS; column++) {
+                 dynamic_keymap_set_keycode_no_update(
+                     layer, row, column, keycode_at_keymap_location_raw(layer, row, column));
+-                set_zmk_keymap(layer, row, column,
+-                               keycode_at_keymap_location_raw(layer, row, column));
++                // KC_NO is also what a key the Launcher has no code for reads
++                // as, and setting it would blank the key until a restart.
++                if (keycode_at_keymap_location_raw(layer, row, column) != KC_NO)
++                    set_zmk_keymap(layer, row, column,
++                                   keycode_at_keymap_location_raw(layer, row, column));
+             }
+         }
+ #endif
+diff --git a/app/src/launcher/launcher.h b/app/src/launcher/launcher.h
+index faaf35c0..69f30b02 100644
+--- a/app/src/launcher/launcher.h
++++ b/app/src/launcher/launcher.h
+@@ -188,7 +188,7 @@ enum {
+ #endif
+ };
+ 
+-#define ZMK_BUILDDATE "2025-05-24"
++#define ZMK_BUILDDATE "2026-12-27"
+ #define MATRIX_COLS ZMK_MATRIX_COLS
+ #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
+ #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)
+diff --git a/app/src/rgb/CMakeLists.txt b/app/src/rgb/CMakeLists.txt
+index 6bc750c6..25c5ab74 100644
+--- a/app/src/rgb/CMakeLists.txt
++++ b/app/src/rgb/CMakeLists.txt
+@@ -1,6 +1,7 @@
+ target_sources(app PRIVATE rgb_effects.c)
+ target_sources(app PRIVATE rgb_matrix.c)
+ target_sources(app PRIVATE rgb_matrix_drivers.c)
++target_sources(app PRIVATE brick_pad.c)
+ add_subdirectory(lib8tion)
+ add_subdirectory(keychron)
+ zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+diff --git a/app/src/rgb/rgb_matrix.c b/app/src/rgb/rgb_matrix.c
+index 6c1105a3..486ce7a7 100644
+--- a/app/src/rgb/rgb_matrix.c
++++ b/app/src/rgb/rgb_matrix.c
+@@ -380,6 +380,10 @@ void zmk_rgb_matrix_indicators(void) {
+             zmk_rgb_matrix_set_color(FN_WIN_LOCK_INDEX, 0, 0, 0);
+     }
+ #endif
++    // Not over the pairing and battery lights, which are past the effects.
++    void brick_pad_draw(uint8_t brightness);
++    if (rgb_matrix_config.mode < RGB_EFFECT_MAX)
++        brick_pad_draw(rgb_matrix_config.hsv.v);
+ }
+ bool zmk_rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
+     // if(keyboard_get_led_state()&0x02)

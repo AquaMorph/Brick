@@ -1,0 +1,408 @@
+/*
+ * Brick's keymap for the Keychron V0 Ultra 8K: a layer for each tab, sending
+ * Brick's default keyboard shortcuts. src/brick_pad.c lights each layer, so
+ * change the two together.
+ *
+ * Based on the keymap of Keychron's shield, which is
+ * Copyright (c) 2023 The ZMK Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <behaviors.dtsi>
+#include <dt-bindings/zmk/bt.h>
+#include <dt-bindings/zmk/keychron.h>
+#include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/outputs.h>
+#include <dt-bindings/zmk/rgb.h>
+
+#define ANIMATION 0
+#define CINEMATOGRAPHY 1
+#define LIGHTING 2
+#define MOCO 3
+#define AUDIO 4
+#define EXPORT 5
+#define NUMBERS 6
+#define FN 7
+
+/* Switches Brick to a tab and the pad to its layer (F19). */
+#define TAB_DIRECT &brick_tab LC(LS(N1)) NUMBERS
+#define TAB_AUDIO &brick_tab LC(LS(N2)) AUDIO
+#define TAB_LIGHTING &brick_tab LC(LS(N3)) LIGHTING
+#define TAB_CINEMATOGRAPHY &brick_tab LC(LS(N4)) CINEMATOGRAPHY
+#define TAB_MOCO &brick_tab LC(LS(N5)) MOCO
+#define TAB_ANIMATION &brick_tab LC(LS(N6)) ANIMATION
+#define TAB_EXPORT &brick_tab LC(LS(N7)) EXPORT
+
+#define ESTOP &kp F12
+#define BACK &kp LC(Z)
+#define AGAIN &kp LC(LS(Z))
+
+/* The slide switch and the charger, which the board reads as keys. */
+#define SWITCHES &kc SEL_BLE &kc SEL_PPT &kc SEL_USB &kc BATCHG
+#define SWITCHES_BELOW &trans &trans &trans &trans
+
+/* Frame by frame, clockwise forward. */
+#define FRAMES &inc_dec_kp RIGHT LEFT
+
+/ {
+    behaviors {
+        rgb_encoder: rgb_encoder {
+            compatible = "zmk,behavior-sensor-rotate";
+            #sensor-binding-cells = <0>;
+            bindings = <&rgb_ug RGB_BRI>, <&rgb_ug RGB_BRD>;
+            tap-ms = <20>;
+        };
+        mouse_encoder: mouse_encoder {
+            compatible = "zmk,behavior-sensor-rotate-var";
+            #sensor-binding-cells = <2>;
+            bindings = <&mkp>, <&mkp>;
+            tap-ms = <20>;
+        };
+    };
+
+    brick_tab: brick_tab {
+        compatible = "zmk,behavior-macro-two-param";
+        #binding-cells = <2>;
+        wait-ms = <0>;
+        tap-ms = <10>;
+        bindings
+            = <&macro_param_1to1>
+            , <&macro_tap &kp 0>
+            , <&macro_param_2to1>
+            , <&macro_tap &to 0>
+            ;
+    };
+
+    /*
+     * From here to the keymap is Keychron's. The Keychron Launcher finds
+     * these behaviors by name, so they stay even where Brick uses none.
+     */
+    macro1: zm_ma {
+        compatible = "zmk,behavior-macro-one-param";
+        #binding-cells = <1>;
+        bindings = <&kp 0x770000>;
+    };
+    lm: layer_mod {
+        compatible = "zmk,behavior-macro-two-param";
+        wait-ms = <0>;
+        tap-ms = <0>;
+        #binding-cells = <2>;
+        bindings
+            = <&macro_param_1to1>
+            , <&macro_press &mo 0>
+            , <&macro_param_2to1>
+            , <&macro_press &kp 0>
+            , <&macro_pause_for_release>
+            , <&macro_param_2to1>
+            , <&macro_release &kp 0>
+            , <&macro_param_1to1>
+            , <&macro_release &mo 0>
+            ;
+    };
+    td1: tapd_layer {
+        compatible = "zmk,behavior-tap-dance1";
+        #binding-cells = <1>;
+        tapping-term-ms = <350>;
+        bindings = <&mo 0>, <&mo 0>, <&mo 0>, <&mo 0>, <&to 0>;
+    };
+    kc_lp: l1 {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&kc>, <&none>;
+    };
+    long_press_bootloader: lp_bootloader {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&bootloader>, <&none>;
+    };
+    ZMK_MACRO(bt_pair0, bindings = <&kc BT_PAIR 0>;)
+    ZMK_MACRO(bt_pair1, bindings = <&kc BT_PAIR 1>;)
+    ZMK_MACRO(bt_pair2, bindings = <&kc BT_PAIR 2>;)
+    ZMK_MACRO(ppt_pair, bindings = <&kc PPT_PAIR 0>;)
+    ZMK_MACRO(bt_recon_0, bindings = <&kc BT_SEL 0>;)
+    ZMK_MACRO(bt_recon_1, bindings = <&kc BT_SEL 1>;)
+    ZMK_MACRO(bt_recon_2, bindings = <&kc BT_SEL 2>;)
+    ZMK_MACRO(ppt_recon, bindings = <&kc PPT_SEL 0>;)
+    bt_pair_0: bt_pair_0 {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&bt_pair0>, <&bt_recon_0>;
+    };
+    bt_pair_1: bt_pair_1 {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&bt_pair1>, <&bt_recon_1>;
+    };
+    bt_pair_2: bt_pair_2 {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&bt_pair2>, <&bt_recon_2>;
+    };
+    ppt_pair_0: ppt_pair_0 {
+        compatible = "zmk,behavior-hold-tap";
+        #binding-cells = <2>;
+        flavor = "tap-preferred";
+        tapping-term-ms = <3000>;
+        bindings = <&ppt_pair>, <&ppt_recon>;
+    };
+    uc: user_custom {
+        compatible = "zmk,behavior-key-press";
+        #binding-cells = <1>;
+    };
+    combos {
+        compatible = "zmk,combos";
+        /* Keychron's factory reset: Fn, 9, and 1, held for 3 seconds. */
+        combo_a {
+            timeout-ms = <500>;
+            layers = <FN>;
+            key-positions = <13 20>;
+            bindings = <&kc_lp RCV>;
+        };
+        /*
+         * No key is at position 120, so these never run. They are what
+         * keeps the behaviors the Launcher may assign in the build.
+         */
+        combo_t0 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&to 3>;
+        };
+        combo_t1 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&tog 3>;
+        };
+        combo_t2 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&sl 3>;
+        };
+        combo_t3 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&lt 3 SPACE>;
+        };
+        combo_t4 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&sk LSHIFT>;
+        };
+        combo_t5 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&mt LSHIFT SPACE>;
+        };
+        combo_t6 {
+            timeout-ms = <10>;
+            layers = <NUMBERS>;
+            key-positions = <120>;
+            bindings = <&gresc>;
+        };
+    };
+
+    /*
+     * Every layer needs its sensor-bindings: the firmware reads each at
+     * startup, and one without crashes it (src/brick_pad.c checks).
+     *
+     *   knob   K1    K2    K3    K4
+     *   M1     Num   /     *     -
+     *   M2     7     8     9     +
+     *   M3     4     5     6
+     *   M4     1     2     3     Enter
+     *   M5     0           .
+     */
+    keymap {
+        compatible = "zmk,keymap";
+
+        /*
+         * Brick's own Capture layout for number pads (K6), with the rest of
+         * the tab around it.
+         *
+         *   live      replace  remove   remove previous  EMERGENCY STOP
+         *   Animation X-sheet  undo     redo             mute
+         *   Cinema    first    live     last             capture 2
+         *   Lighting  back     play     forward
+         *   MOCO      guides   loop     overlay          capture
+         *   Fn        play              capture a count
+         */
+        animation {
+            bindings = <
+            &kp ESC             &kp R     &kp DEL       &kp BSPC      ESTOP
+            TAB_ANIMATION       &kp X     BACK          AGAIN          &kp M
+            TAB_CINEMATOGRAPHY  &kp HOME  &kp ESC       &kp END       &kp LA(N2)
+            TAB_LIGHTING        &kp LEFT  &kp SPACE     &kp RIGHT
+            TAB_MOCO            &kp G     &kp L         &kp O         &kp RET
+            &mo FN              &kp SPACE               &kp LA(RET)
+            SWITCHES
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        /*
+         * Enter captures a test shot (CT15); - is the notes. The knob dims
+         * the lights, as the tab has no frames and the arrow keys would move
+         * the focus, and Enter with it.
+         */
+        cinematography {
+            bindings = <
+            &kp ESC             &none     &none         &none         ESTOP
+            TAB_ANIMATION       &none     &none         &none         &kp N
+            TAB_CINEMATOGRAPHY  &none     &none         &none         &none
+            TAB_LIGHTING        &none     &none         &none
+            TAB_MOCO            &none     &none         &none         &kp RET
+            &mo FN              &none                   &none
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <&rgb_encoder>;
+        };
+
+        /*
+         *   deselect  key earlier  remove key  key later  EMERGENCY STOP
+         *   Animation X-sheet      undo        redo       notes
+         *   Cinema    first        deselect    last       select every key
+         *   Lighting  back         play        forward
+         *   MOCO      previous key             next key   add a key
+         *   Fn        play
+         */
+        lighting {
+            bindings = <
+            &kp ESC             &kp LA(LEFT)  &kp DEL    &kp LA(RIGHT)  ESTOP
+            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp N
+            TAB_CINEMATOGRAPHY  &kp HOME      &kp ESC    &kp END        &kp LC(A)
+            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
+            TAB_MOCO            &kp LS(LEFT)  &none      &kp LS(RIGHT)  &kp K
+            &mo FN              &kp SPACE                &none
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        /*
+         *   deselect                 remove key          EMERGENCY STOP
+         *   Animation X-sheet        undo      redo      notes
+         *   Cinema    first          up        last      key every motor
+         *   Lighting  back           play      forward
+         *   MOCO      previous key   down      next key  add a key
+         *   Fn        play
+         *
+         * Up and down move the selected key's position a whole step (MC4).
+         */
+        moco {
+            bindings = <
+            &kp ESC             &none         &kp DEL    &none          ESTOP
+            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp N
+            TAB_CINEMATOGRAPHY  &kp HOME      &kp UP     &kp END        &kp LS(K)
+            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
+            TAB_MOCO            &kp LS(LEFT)  &kp DOWN   &kp LS(RIGHT)  &kp K
+            &mo FN              &kp SPACE                &none
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        /*
+         * The digits mark the mouths, as they do on the keyboard (AU18).
+         *
+         *   deselect  sound earlier  remove  sound later  EMERGENCY STOP
+         *   Animation X-sheet        undo    redo         character above
+         *   Cinema    L              M B P   W Q          character below
+         *   Lighting  U              others  F V
+         *   MOCO      A I            E       O            play
+         *   Fn        rest                   notes
+         */
+        audio {
+            bindings = <
+            &kp ESC             &kp LA(LEFT)  &kp DEL    &kp LA(RIGHT)  ESTOP
+            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp UP
+            TAB_CINEMATOGRAPHY  &kp N7        &kp N8     &kp N9         &kp DOWN
+            TAB_LIGHTING        &kp N4        &kp N5     &kp N6
+            TAB_MOCO            &kp N1        &kp N2     &kp N3         &kp SPACE
+            &mo FN              &kp N0                   &kp N
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        export {
+            bindings = <
+            &kp ESC             &none         &none      &none          ESTOP
+            TAB_ANIMATION       &none         &none      &none          &none
+            TAB_CINEMATOGRAPHY  &kp HOME      &none      &kp END        &none
+            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
+            TAB_MOCO            &none         &none      &none          &kp SPACE
+            &mo FN              &kp SPACE                &none
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        /*
+         * A number pad for typing into Brick. The digits are the keyboard's
+         * own, so they need no Num Lock and Brick's Control Pads (K6) leave
+         * them alone.
+         */
+        numbers {
+            bindings = <
+            &kp ESC             &kp ESC       &kp BSPC   &kp TAB        ESTOP
+            TAB_ANIMATION       &kp DEL       &kp SLASH  &kp STAR       &kp MINUS
+            TAB_CINEMATOGRAPHY  &kp N7        &kp N8     &kp N9         &kp PLUS
+            TAB_LIGHTING        &kp N4        &kp N5     &kp N6
+            TAB_MOCO            &kp N1        &kp N2     &kp N3         &kp RET
+            &mo FN              &kp N0                   &kp DOT
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <FRAMES>;
+        };
+
+        /*
+         * Held on any layer.
+         *
+         *                 Bluetooth 1 to 3                 EMERGENCY STOP
+         *   Export        2.4 GHz    drawing    reference  notes
+         *   Direct        capture 7  capture 8  capture 9  high resolution
+         *   Audio         capture 4  capture 5  capture 6
+         *   numbers       timeline   capture 2  capture 3  capture a count
+         *   (held)        capture 10            lights
+         *
+         * The knob dims the lights. Hold a Bluetooth or 2.4 GHz key for 3
+         * seconds to pair.
+         */
+        fn {
+            bindings = <
+            &none         &bt_pair_0 0 0   &bt_pair_1 0 0  &bt_pair_2 0 0  ESTOP
+            TAB_EXPORT    &ppt_pair_0 0 0  &kp D           &kp V           &kp N
+            TAB_DIRECT    &kp LA(N7)       &kp LA(N8)      &kp LA(N9)      &kp H
+            TAB_AUDIO     &kp LA(N4)       &kp LA(N5)      &kp LA(N6)
+            &tog NUMBERS  &kp T            &kp LA(N2)      &kp LA(N3)      &kp LA(RET)
+            &trans        &kp LA(N0)                       &rgb_ug RGB_TOG
+            SWITCHES_BELOW
+            >;
+            sensor-bindings = <&rgb_encoder>;
+        };
+    };
+};
+
+&mt {
+    tapping-term-ms = <400>;
+};
+
+/* Short enough that a fast spin of the knob does not fall behind. */
+&inc_dec_kp {
+    tap-ms = <5>;
+};

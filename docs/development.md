@@ -114,6 +114,8 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 The firmware for do-it-yourself motion control rigs is in `firmware/brick-moco` (MF1): C++ for Arduino and Teensy boards, built with [PlatformIO](https://platformio.org) rather than cargo. Its [README](../firmware/brick-moco/README.md) says how to install PlatformIO, build and upload the firmware, and run its tests and a simulator without a board. `cargo xtask firmware` builds it for every board and runs its tests, as its workflow does in CI (MF17).
 
+Firmware that makes a number pad a controller for Brick (K9) is in `firmware/controllers`, a folder for each pad. The [Keychron V0 Ultra 8K's](../firmware/controllers/keychron-v0-ultra/README.md) is a keymap and lights for Keychron's fork of ZMK, which its `build.sh` fetches and builds in a container. It sends Brick's default keyboard shortcuts (K2), so a change to those needs one to its keymap, and a change to the keymap needs one to its drawing on the website, in `website/data/pads/`.
+
 ## Fuzzing
 
 The script importers (DT10) read files made by other programs, and the program reads its project files, which a crash or a hand edit may leave in any state, Canon RAW files, and its reference video cache, so a malformed file must only fail to read, never panic (B12). Each script format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, and the program's readers and the X-sheet's edits have theirs in `crates/brick/fuzz/`, which reach the program through its `fuzzing` feature (`crates/brick/src/fuzz.rs`). They need a nightly toolchain:
