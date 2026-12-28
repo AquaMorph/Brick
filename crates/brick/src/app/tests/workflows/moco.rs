@@ -953,32 +953,23 @@ fn an_emergency_stop_gives_up_the_capture_waiting() {
     assert!(lens.captured.lock().unwrap().is_empty());
 }
 
-/// MC16: while the rig moves, the status bar says so in place of the film's
-/// stats, and the emergency stop keeps its place.
+/// MC16: while the rig moves, the status bar keeps the film's stats and the
+/// emergency stop its place.
 #[test]
-fn the_status_bar_says_the_rig_is_moving() {
+fn the_status_bar_stays_as_it_is_while_the_rig_moves() {
     let Some(mut t) = with_rig() else {
         return;
     };
     t.tab(Tab::Direct);
     let at = t.button("E-Stop").rect;
-    let height = |t: &TestApp| t.app.estop_place.unwrap().center().y;
-    let middle = height(&t);
+    let place = t.app.estop_place;
     assert!(t.says("Frame rate"));
-    assert!(!t.says("Rig moving"));
     send_away(&mut t);
-    let started = Instant::now();
-    while !t.says("Rig moving") {
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", t.labels);
-        t.step(vec![]);
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!t.says("Frame rate"));
-    assert_eq!(t.button("E-Stop").rect, at);
-    assert!((height(&t) - middle).abs() < 0.01);
-    t.press(Key::F12);
-    t.until("the rig to rest", resting);
+    t.until("the rig to move", |app| app.rig_move_left().is_some());
     t.step(vec![]);
     assert!(t.says("Frame rate"));
-    assert!(!t.says("Rig moving"));
+    assert_eq!(t.button("E-Stop").rect, at);
+    assert_eq!(t.app.estop_place, place);
+    t.press(Key::F12);
+    t.until("the rig to rest", resting);
 }

@@ -80,7 +80,7 @@ Scrubbing leaves the rig in place. Check live view and the current position in t
 
 ## Emergency stop
 
-While a controller is connected, **E-Stop** sits in the bottom right corner on every tab. It turns solid red while the rig moves, and the status bar beside it shows where the rig is going and how long it has left. Click it, or press {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}}, to stop every motor on every rig at once. It works even with a dialog open.
+While a controller is connected, **E-Stop** sits in the bottom right corner on every tab. It turns solid red while the rig moves, and a band along its bottom edge empties as the move ends. Click it, or press {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}}, to stop every motor on every rig at once. It works even with a dialog open.
 
 Nothing moves again until you click **Resume Rig**. Motors stopped at speed can skip steps and lose their place, so check the rig against a known position first, and set zero again if it’s off.
 
