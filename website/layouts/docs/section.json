@@ -2,7 +2,7 @@
 {{- $entries := slice -}}
 {{- range partial "docs-pages.html" . -}}
   {{- $page := . -}}
-  {{- $html := replaceRE `<h[23] id="([^"]+)"[^>]*>(.*?)<a class="anchor".*?</h[23]>` "|||$1|||$2|||" .Content -}}
+  {{- $html := replaceRE `<h[23] id="([^"]+)"[^>]*>(.*?)<a class="anchor".*?</h[23]>` "|||$1|||$2|||" (replaceRE `(?s)<figure class="?pad.*?</figure>` "" .Content) -}}
   {{- $parts := split $html "|||" -}}
   {{- range $i, $part := $parts -}}
     {{- if eq (mod $i 3) 0 -}}

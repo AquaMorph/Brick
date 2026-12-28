@@ -545,5 +545,43 @@ function startCameraChecker() {
   });
 }
 
+/** The drawing of a controller says what each key does, and its own keys
+ *  change the tab it shows. */
+function startPads() {
+  for (const pad of document.querySelectorAll("[data-pad]")) {
+    const readout = pad.querySelector(".pad-readout");
+    const hint = "Point at a key to see what it does. The left column changes the tab.";
+    const radio = (name) => pad.querySelector(`input[value="${name}"]`);
+    // The tab Fn was pressed on, to go back to.
+    let tab = pad.querySelector("input:checked").value;
+    const show = (key) => {
+      pad.querySelector(".current")?.classList.remove("current");
+      key?.classList.add("current");
+      readout.textContent = key ? key.dataset.text : hint;
+    };
+    const changed = () => {
+      const { value } = pad.querySelector("input:checked");
+      if (value !== "fn") tab = value;
+      show(null);
+    };
+    pad.addEventListener("change", changed);
+    pad.addEventListener("pointerover", (event) => {
+      const key = event.target.closest(".pad-key");
+      if (key) show(key);
+    });
+    pad.addEventListener("click", (event) => {
+      const key = event.target.closest(".pad-key");
+      if (!key) return;
+      show(key);
+      const { go } = key.dataset;
+      if (!go) return;
+      radio(go === "fn" && radio("fn").checked ? tab : go).checked = true;
+      changed();
+    });
+    show(null);
+  }
+}
+
 startDocsSearch();
 startCameraChecker();
+startPads();

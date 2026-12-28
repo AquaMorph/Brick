@@ -1,0 +1,71 @@
+{{- /* {{< pad "keychron-v0-ultra" >}}: the pad and what its keys do on each
+       layer, from data/pads, drawn flat as the program draws its Control Pads
+       (F21), with a bar on each key in the color it is lit. The buttons above it pick the layer without a
+       script; assets/js/main.js adds the keys to click. */ -}}
+{{- $pad := index hugo.Data.pads (.Get 0) -}}
+{{- $layers := slice -}}
+{{- $icons := slice -}}
+{{- range $pad.layers -}}
+  {{- $keys := partial "pad-layer.html" (dict "pad" $pad "layer" .) -}}
+  {{- $layers = $layers | append (dict "layer" . "keys" $keys) -}}
+  {{- range $keys -}}{{- with .icon -}}{{- $icons = $icons | append . -}}{{- end -}}{{- end -}}
+{{- end -}}
+<figure class="pad" data-pad>
+  <fieldset class="pad-layers">
+    <legend>Tab</legend>
+    {{- range $i, $l := $pad.layers }}
+    <label><input type="radio" name="pad-layer" value="{{ .name }}"{{ if not $i }} checked{{ end }}><span>{{ .title }}<small>{{ .press }}</small></span></label>
+    {{- end }}
+  </fieldset>
+  <svg class="pad-drawing" viewBox="-34 -34 583 683" role="img" aria-label="The pad seen from above, with its knob at the top left. The lists below say what each key does.">
+    <defs>
+      {{- range uniq $icons }}
+      <symbol id="pad-{{ . }}" viewBox="0 0 16 16">{{ partial "icon.html" . | replaceRE `(?s)^.*?<svg[^>]*>(.*)</svg>\s*$` "$1" | safeHTML }}</symbol>
+      {{- end }}
+    </defs>
+    <rect class="pad-case" x="-33" y="-33" width="581" height="681" rx="12"/>
+    {{- range $id, $k := $pad.keys }}
+    {{- $w := sub (mul 100 (default 1 $k.w)) 10 }}{{ $h := sub (mul 100 (default 1 $k.h)) 10 }}
+    <g transform="translate({{ $k.x }} {{ $k.y }})">
+      <rect class="pad-edge" y="3" width="{{ $w }}" height="{{ $h }}" rx="7"/>
+      <rect class="pad-cap" width="{{ $w }}" height="{{ $h }}" rx="7"/>
+    </g>
+    {{- end }}
+    <g class="pad-knob">
+      <circle class="pad-edge" cx="45" cy="48" r="42"/>
+      <circle class="pad-cap" cx="45" cy="45" r="42"/>
+      <path class="pad-knob-turn" d="M45 12v16"/>
+    </g>
+    {{- range $layers }}
+    <g class="pad-layer pad-{{ .layer.name }}">
+      {{- range $id, $key := .keys }}
+      {{- $k := index $pad.keys $id }}
+      {{- $w := sub (mul 100 (default 1 $k.w)) 10 }}{{ $h := sub (mul 100 (default 1 $k.h)) 10 }}
+      {{- $cx := div $w 2 }}{{ $cy := div $h 2 }}
+      <g class="pad-key pad-c-{{ $key.color }}" transform="translate({{ $k.x }} {{ $k.y }})" data-text="{{ $key.text }}"{{ with $key.go }} data-go="{{ . }}"{{ end }}>
+        <rect class="pad-face" width="{{ $w }}" height="{{ $h }}" rx="7"/>
+        {{- with $key.icon }}
+        <use href="#pad-{{ . }}" x="{{ sub $cx 13 }}" y="{{ sub $cy 17 }}" width="26" height="26"/>
+        <text x="{{ $cx }}" y="{{ add $cy 27 }}">{{ $key.label }}</text>
+        {{- else }}
+        {{- $lines := split $key.label "|" }}
+        {{- range $i, $line := $lines }}
+        <text class="pad-word" x="{{ $cx }}" y="{{ add $cy (cond (gt (len $lines) 1) 0 8) (mul $i 20) }}">{{ $line }}</text>
+        {{- end }}
+        {{- end }}
+        <rect class="pad-bar" x="{{ sub $cx 13 }}" y="{{ sub $h 7 }}" width="26" height="3"/>
+      </g>
+      {{- end }}
+      <circle class="pad-key pad-turn" cx="45" cy="45" r="42" data-text="Turn: {{ .layer.turn }}. Press: {{ .layer.push }}"/>
+    </g>
+    {{- end }}
+    {{- range $id, $k := $pad.keys }}
+    {{- with partial "pad-print.html" $k.print }}
+    <svg class="pad-print" x="{{ add $k.x 8 }}" y="{{ add $k.y 8 }}" width="13" height="13" viewBox="0 0 16 16">{{ . | safeHTML }}</svg>
+    {{- else }}
+    <text class="pad-print" x="{{ add $k.x 9 }}" y="{{ add $k.y 20 }}">{{ $k.print }}</text>
+    {{- end }}
+    {{- end }}
+  </svg>
+  <figcaption class="pad-readout" aria-hidden="true">Pick a tab to see its keys</figcaption>
+</figure>

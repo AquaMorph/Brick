@@ -1,0 +1,6 @@
+{{- /* One key of a list, as a small lit keycap. Context: dict "print"
+       "color". */ -}}
+{{- $names := dict "circle" "Circle" "triangle" "Triangle" "square" "Square" "cross" "Cross" -}}
+<span class="cap pad-c-{{ .color }}">
+  {{- with partial "pad-print.html" .print }}<svg viewBox="0 0 16 16" width="13" height="13" role="img" aria-label="{{ index $names $.print }}">{{ . | safeHTML }}</svg>{{ else }}{{ .print }}{{ end -}}
+</span>

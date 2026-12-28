@@ -35,6 +35,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `content/docs/` | The documentation, a page for each area, ordered by `weight`. A folder with an `_index.md`, such as `controllers/`, is a page with pages of its own under it. |
 | `layouts/docs/section.json` | The search index, generated from the documentation and its heading links. |
 | `data/cameras.json` | Canon model aliases and exceptions from section 1.3 of the EDSDK API Programming Reference. Regenerate with [cargo xtask cameras](edsdk.md#updating-the-website). |
+| `data/pads/` | The controllers the documentation draws: where each key is, and what it does and its color on each tab. Change a pad's file with its firmware in `firmware/controllers/`. |
 | `content/frame-by-frame/` | Frame by Frame's posts, served under `/frame-by-frame/`. |
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
@@ -73,6 +74,9 @@ Write in American English (B13); the spelling check reads the website too.
 | `{{< kbd "Ctrl+Shift+Z" >}}` | A keyboard shortcut, each key in its own cap. |
 | `{{< note >}}…{{< /note >}}` | A note. `{{< note tip >}}` and `{{< note warning >}}` are a tip and a warning. |
 | `{{< copy >}}` a code block `{{< /copy >}}` | A code block with a button that copies it. |
+| `{{< pad "keychron-v0-ultra" >}}` | A controller from `data/pads/`, drawn as it is lit on each tab, with keys that say what they do. Once a page. |
+| `{{< pad-keys "keychron-v0-ultra" "audio" >}}` | A list of what a controller's keys do on a tab. |
+| `{{< pad-colors "keychron-v0-ultra" >}}` | What a controller's colors mean. |
 | `{{< release >}}` | The latest release's version. |
 
 ## Screenshots
