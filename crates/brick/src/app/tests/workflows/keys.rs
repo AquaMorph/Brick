@@ -800,6 +800,40 @@ fn a_pad_sets_the_last_frames_to_play() {
     t.ok();
 }
 
+/// AT29, K9: a pad's key hides all the shot's drawings and shows them again.
+#[test]
+fn a_pad_hides_and_shows_the_drawings() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    for hidden in [true, false] {
+        pad_key(&mut t, Command::Drawings, true);
+        pad_key(&mut t, Command::Drawings, false);
+        t.step(vec![]);
+        assert_eq!(t.project().shot(shot).unwrap().drawings().hidden, hidden);
+    }
+    t.ok();
+}
+
+/// AT8, K9: a pad's knob sets how strong the onion skin is, and its press
+/// sets it back.
+#[test]
+fn a_pad_sets_the_onion_skins_opacity() {
+    let mut t = TestApp::new();
+    for (command, opacity) in [
+        (Command::StrongerOnion, 0.55),
+        (Command::StrongerOnion, 0.6),
+        (Command::ResetOnion, 0.5),
+        (Command::FainterOnion, 0.45),
+    ] {
+        pad_key(&mut t, command, true);
+        pad_key(&mut t, command, false);
+        t.step(vec![]);
+        let shown = t.app.animation.onion_shown().unwrap();
+        assert!((shown - opacity).abs() < 1e-5, "{command:?}: {shown}");
+    }
+    t.ok();
+}
+
 /// K11, CL3: a linked pad is a number pad while the count is typed, and plus
 /// gives it in seconds.
 #[test]

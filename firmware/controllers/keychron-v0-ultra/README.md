@@ -22,22 +22,22 @@ These are the same on every layer:
 
 ### Animation
 
-1, 2, 3, and . are the playback options, in the order Brick shows them under the viewer. The rest of the number pad is as in Brick's own Capture layout, so there is no need to turn on Settings → Control Pads.
+1, 2, 3, and . are the playback options, and 4, 5, and 6 what shows over the viewer, in the order Brick has them below it. The knob steps through the frames. The rest of the number pad is as in Brick's own Capture layout, so there is no need to turn on Settings → Control Pads.
 
 | | | | | |
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
-| *Tabs* | X-sheet | Undo | Redo | Overlay |
+| *Tabs* | X-sheet | Undo | Redo | |
 | | First frame | Live view | Last frame | Capture 2 |
-| | Back | Play | Forward | |
+| | Drawings | Guides | Onion skin, or held, with the knob, how strong, and pressing the knob for 50% | |
 | | Loop | High resolution | Mute | **Capture**, or hold to type a count |
 | *Fn* | Play | | Only the last frames, or held, with the knob, how many | |
 
-With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), guides (+), timeline (1), and capture a count (Enter).
+With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), timeline (1), and capture a count (Enter).
 
 ### Lighting and MOCO
 
-As Animation for moving through the frames, undo, redo, and the X-sheet, and:
+Undo, redo, the X-sheet, and the first and last frames are as on Animation. 4 and 6 go back and forward a frame, 5 plays, and:
 
 | Key | Lighting | MOCO |
 | --- | --- | --- |
@@ -107,7 +107,8 @@ To check the pad's side over Bluetooth on Linux, close Brick and run `./link_tes
 - `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
 - `src/behavior_tab_wheel.c`: M1, which held makes the knob go through the tabs, in the order the keymap lists them.
-- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as the . key of Animation does for the last frames.
+- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin.
+- `src/behavior_knob_press.c`: the knob's press on Animation, which the key held can take.
 - `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
-- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to M1 and the . key while they are held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
+- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to M1 and the keys above while they are held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
 - `config/west.yml`: the exact versions of Keychron's sources.

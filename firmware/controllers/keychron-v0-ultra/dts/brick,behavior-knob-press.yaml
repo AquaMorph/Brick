@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+
+description: The knob's press, which a brick,behavior-knob-key held can take
+
+compatible: "brick,behavior-knob-press"
+
+include: zero_param.yaml
+
+properties:
+  bindings:
+    type: phandle-array
+    required: true
+    description: What it runs while no key held takes it.

@@ -2,13 +2,14 @@ diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
 index 884b3d3..41092b7 100644
 --- a/app/CMakeLists.txt
 +++ b/app/CMakeLists.txt
-@@ -152,6 +152,9 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+@@ -152,6 +152,10 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
      target_sources(app PRIVATE src/behaviors/behavior_bt.c)
      target_sources(app PRIVATE src/ble.c)
      target_sources(app PRIVATE src/hog.c)
 +    target_sources(app PRIVATE src/brick_link.c)
 +    target_sources(app PRIVATE src/behaviors/behavior_tab_wheel.c)
 +    target_sources(app PRIVATE src/behaviors/behavior_knob_key.c)
++    target_sources(app PRIVATE src/behaviors/behavior_knob_press.c)
    endif()
  endif()
  
@@ -122,7 +123,7 @@ index faaf35c..227cbb9 100644
  };
  
 -#define ZMK_BUILDDATE "2025-05-24"
-+#define ZMK_BUILDDATE "2027-01-02"
++#define ZMK_BUILDDATE "2027-01-04"
  #define MATRIX_COLS ZMK_MATRIX_COLS
  #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
  #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)

@@ -128,7 +128,7 @@ impl AnimationTab {
         cameras: &Cameras,
         expanded: bool,
         guides: &mut Guides,
-        drawings: &mut Option<bool>,
+        drawings: Option<bool>,
         muted: Option<bool>,
     ) {
         let bar = ui.max_rect();
@@ -212,7 +212,7 @@ impl AnimationTab {
         cameras: &Cameras,
         expanded: bool,
         guides: &mut Guides,
-        drawings: &mut Option<bool>,
+        drawings: Option<bool>,
         command: &mut Option<Command>,
     ) {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -312,14 +312,15 @@ impl AnimationTab {
         // switch as the drawing panel's (AT29).
         if let Some(shown) = drawings {
             ui.add_space(4.0);
-            let (icon, hint) = if *shown {
+            let (icon, hint) = if shown {
                 (Icon::Eye, t!("drawing-hide-all-hint"))
             } else {
                 (Icon::EyeClosed, t!("drawing-show-all-hint"))
             };
-            let toggle = ToolButton::icon_text(icon, t!("drawing-list")).toggle(*shown);
+            let toggle = ToolButton::icon_text(icon, t!("drawing-list")).toggle(shown);
+            let hint = keymap::hint(ui.ctx(), Command::Drawings, hint);
             if ui.add(toggle).on_hover_text(hint).clicked() {
-                *shown = !*shown;
+                *command = Some(Command::Drawings);
             }
         }
     }

@@ -67,9 +67,9 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
     /* Animation */
     {
               KILL, KILL, KILL, STOP,
-        TABS, VIEW, EDIT, EDIT, VIEW,
+        TABS, VIEW, EDIT, EDIT, ____,
         ____, MOVE, MOVE, MOVE, SHOT,
-        ____, MOVE, MOVE, MOVE,
+        ____, VIEW, VIEW, VIEW,
         ____, VIEW, VIEW, VIEW, SHOT,
         TABS, MOVE,       VIEW,
     },
@@ -131,7 +131,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
     {
               MOVE, MOVE, MOVE, STOP,
         ____, MOVE, VIEW, VIEW, VIEW,
-        ____, SHOT, SHOT, SHOT, VIEW,
+        ____, SHOT, SHOT, SHOT, ____,
         ____, SHOT, SHOT, SHOT,
         TYPE, VIEW, SHOT, SHOT, SHOT,
         HERE, SHOT,       VIEW,

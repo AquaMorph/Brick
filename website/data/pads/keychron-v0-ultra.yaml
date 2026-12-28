@@ -68,14 +68,13 @@ layers:
       num: { color: view, icon: x-sheet, label: X-sheet, text: X-sheet }
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
-      sub: { color: view, icon: onion, label: Overlay, text: Onion skin or difference }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
       add: { color: shot, icon: capture, label: Capture 2, text: Capture 2 frames }
-      n4: { color: move, icon: previous, label: Back, text: Back a frame }
-      n5: { color: move, icon: play, label: Play, text: Play or stop }
-      n6: { color: move, icon: next, label: Forward, text: Forward a frame }
+      n4: { color: view, icon: eye, label: Drawings, text: Show or hide all drawings }
+      n5: { color: view, icon: guides, label: Guides, text: Composition guides }
+      n6: { color: view, icon: onion, label: Onion, text: "Onion skin or difference, or hold and turn the knob to set how strong the onion skin is. Press the knob for 50%" }
       n1: { color: view, icon: loop, label: Loop, text: Loop }
       n2: { color: view, icon: high-res, label: High res, text: High resolution playback }
       n3: { color: view, icon: muted, label: Mute, text: Mute the audio }
@@ -216,7 +215,6 @@ layers:
       n7: { color: shot, icon: capture, label: "7", text: "Capture that many frames, and 10 for 0" }
       n8: { color: shot, icon: capture, label: "8", text: "Capture that many frames, and 10 for 0" }
       n9: { color: shot, icon: capture, label: "9", text: "Capture that many frames, and 10 for 0" }
-      add: { color: view, icon: guides, label: Guides, text: Composition guides }
       n4: { color: shot, icon: capture, label: "4", text: "Capture that many frames, and 10 for 0" }
       n5: { color: shot, icon: capture, label: "5", text: "Capture that many frames, and 10 for 0" }
       n6: { color: shot, icon: capture, label: "6", text: "Capture that many frames, and 10 for 0" }
