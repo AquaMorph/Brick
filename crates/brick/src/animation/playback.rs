@@ -53,6 +53,11 @@ pub(super) struct Playback {
     fallback: Option<Preview>,
     /// What plays after the captured frames.
     pub(super) end: End,
+    /// Whether playback ends at the capture point, where live view or a
+    /// black frame can play after the captured frames.
+    at_point: bool,
+    /// Whether it was to end on black when `end` was picked (AT7).
+    end_black: bool,
     /// The last frames playback was limited to when `frames` were picked
     /// (AT7).
     limit: Option<usize>,
@@ -92,6 +97,8 @@ impl Playback {
             preview,
             fallback: None,
             end,
+            at_point: false,
+            end_black: false,
             limit: None,
             held: None,
             started: None,
@@ -207,6 +214,15 @@ impl Playback {
 fn started_at(now: Instant, position: usize, fps: u32) -> Clock {
     let nanos = (position as u128 * 1_000_000_000).div_ceil(u128::from(fps.max(1)));
     Clock::back(now, Duration::from_nanos(nanos as u64))
+}
+
+/// Moves a clock that reads `elapsed` to the frame at `position`, as far
+/// into it as it was into its own frame, so the frame playing is shown no
+/// longer than it would have been.
+fn moved_to(now: Instant, elapsed: Duration, position: usize, fps: u32) -> Clock {
+    let frame = Duration::from_secs(1) / fps.max(1);
+    let into = frame.saturating_sub(until_next(elapsed, fps));
+    started_at(now.checked_sub(into).unwrap_or(now), position, fps)
 }
 
 /// What plays after the captured frames.
@@ -331,14 +347,14 @@ impl AnimationTab {
     ) -> Option<Playback> {
         let all = project.take(take)?.frames();
         let limit = self.last_frames();
-        let (first, end, with_live) =
+        let (first, end, at_point) =
             play_range(all.len(), self.capture_point(all.len()), selected, limit);
         let frames = all[first..end].to_vec();
         let preview = self.preview();
         // The default playback ends on what the camera sees, so the next
         // frame can be judged before it is captured (AT4).
         let end = play_end(
-            with_live,
+            at_point,
             self.end_black,
             preview,
             cameras.live_frame().is_some(),
@@ -352,6 +368,8 @@ impl AnimationTab {
             .collect();
         let fps = project.frame_rate().fps();
         let mut playback = Playback::new(frames, paths, first, preview, end, fps);
+        playback.at_point = at_point;
+        playback.end_black = self.end_black;
         playback.limit = limit;
         Some(playback)
     }
@@ -391,11 +409,7 @@ impl AnimationTab {
         {
             new.at = at;
             // The frame playing is shown no longer than it would have been.
-            new.started = elapsed.map(|elapsed| {
-                let frame = Duration::from_secs(1) / fps.max(1);
-                let into = frame.saturating_sub(until_next(elapsed, fps));
-                started_at(now.checked_sub(into).unwrap_or(now), at, fps)
-            });
+            new.started = elapsed.map(|elapsed| moved_to(now, elapsed, at, fps));
         }
         new.fallback = old.fallback;
         new.held = match old.shown {
@@ -404,6 +418,39 @@ impl AnimationTab {
             None => old.held,
         };
         self.playback = Some(new);
+    }
+
+    /// Ends playback on black, or on live view again, as soon as that is
+    /// changed while playing (AT7). The captured frames play on as they are.
+    /// `live` is whether there is a camera frame to end on.
+    pub(super) fn follow_end(&mut self, fps: u32, live: bool) {
+        let (black, looping) = (self.end_black, self.looping);
+        let Some(playback) = self.playback.as_mut().filter(|p| p.end_black != black) else {
+            return;
+        };
+        let old_len = playback.len();
+        playback.end_black = black;
+        playback.end = play_end(playback.at_point, black, playback.preview, live);
+        let len = playback.len();
+        if len == old_len {
+            return;
+        }
+        // The frames ahead go round after the last one.
+        playback.decoding_for = None;
+        // The frame after the captured ones may no longer play.
+        playback.shown = playback.shown.filter(|shown| *shown < len);
+        if !looping {
+            return;
+        }
+        // Passes of the loop are now longer or shorter, so the clock is set
+        // to go on from the frame playing.
+        let now = Instant::now();
+        if let Some(elapsed) = playback.started.map(|started| started.since(now))
+            && let Some(index) = position(elapsed, fps, old_len, true)
+        {
+            let at = if index < len { index } else { 0 };
+            playback.started = Some(moved_to(now, elapsed, at, fps));
+        }
     }
 
     /// Advances playback by the clock and returns what to show: the playback
@@ -522,6 +569,66 @@ mod tests {
         // The black frame takes one frame after the captured ones.
         assert_eq!(tab.playback.as_ref().map(Playback::len), Some(3));
         assert_eq!(tab.shown(Some(2), 2), Shown::Black(2));
+    }
+
+    /// AT7: the frame playback ends on changes while it loops, going on
+    /// from the frame playing.
+    #[test]
+    fn ending_on_black_changes_while_looping() {
+        // Past several passes, 20 ms into the second of three frames.
+        let started = || {
+            let into = Duration::from_millis(20);
+            Some(started_at(
+                Instant::now().checked_sub(into).unwrap(),
+                31,
+                12,
+            ))
+        };
+        let index = |tab: &AnimationTab| {
+            let playback = tab.playback.as_ref().unwrap();
+            position(
+                playback.started.unwrap().elapsed(),
+                12,
+                playback.len(),
+                true,
+            )
+        };
+        let mut playback = playing(vec![1, 2, 3], 0, End::Nothing, started());
+        playback.at_point = true;
+        let mut tab = AnimationTab {
+            playback: Some(playback),
+            looping: true,
+            ..Default::default()
+        };
+        let end = |tab: &AnimationTab| tab.playback.as_ref().unwrap().end;
+        assert_eq!(index(&tab), Some(1));
+
+        // Without a camera, black is one more frame.
+        tab.end_black = true;
+        tab.follow_end(12, false);
+        assert_eq!((end(&tab), index(&tab)), (End::Black, Some(1)));
+        // With one, it takes the place of live view.
+        tab.end_black = false;
+        tab.follow_end(12, true);
+        assert_eq!((end(&tab), index(&tab)), (End::Live, Some(1)));
+        tab.end_black = true;
+        tab.follow_end(12, true);
+        assert_eq!((end(&tab), index(&tab)), (End::Black, Some(1)));
+
+        // Turned off while black is shown, the loop starts over.
+        let playback = tab.playback.as_mut().unwrap();
+        playback.started = Some(started_at(Instant::now(), 3, 12));
+        playback.shown = Some(3);
+        tab.end_black = false;
+        tab.follow_end(12, false);
+        assert_eq!((end(&tab), index(&tab)), (End::Nothing, Some(0)));
+        assert_eq!(tab.playback.as_ref().unwrap().shown, None);
+
+        // Past the capture point nothing plays after the frames (AT19).
+        tab.playback.as_mut().unwrap().at_point = false;
+        tab.end_black = true;
+        tab.follow_end(12, true);
+        assert_eq!(end(&tab), End::Nothing);
     }
 
     #[test]
