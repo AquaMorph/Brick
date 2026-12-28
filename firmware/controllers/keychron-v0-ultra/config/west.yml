@@ -1,0 +1,60 @@
+# The exact sources the firmware is built from. Keychron's ZMK fork is the
+# only ZMK that supports the pad's Realtek RTL8762G.
+manifest:
+  remotes:
+    - name: keychron
+      url-base: https://github.com/Keychron
+  projects:
+    - name: zmk
+      remote: keychron
+      revision: 7f8d16732a3782e237915bff30a1f67de09268b7 # rtl8762g
+    - name: zephyr
+      remote: keychron
+      revision: 2c11634850f7d6b04e55a253d4506a6e7c8bd673 # rtl87x2g
+      clone-depth: 1
+      import:
+        # Other chips' libraries and what the pad does not use, as in
+        # Keychron's own manifest.
+        name-blocklist:
+          - ci-tools
+          - hal_altera
+          - hal_cypress
+          - hal_infineon
+          - hal_microchip
+          - hal_nxp
+          - hal_openisa
+          - hal_silabs
+          - hal_xtensa
+          - hal_st
+          - hal_ti
+          - hal_ambiq
+          - hal_atmel
+          - hal_espressif
+          - hal_ethos_u
+          - hal_gigadevice
+          - hal_intel
+          - hal_nordic
+          - hal_nuvoton
+          - hal_quicklogic
+          - hal_renesas
+          - hal_rpi_pico
+          - hal_telink
+          - hal_wurthelektronik
+          - hal_stm32
+          - cmsis-dsp
+          - cmsis-nn
+          - fatfs
+          - loramac-node
+          - mcuboot
+          - mcumgr
+          - net-tools
+          - openthread
+          - edtt
+          - trusted-firmware-m
+    - name: hal_realtek
+      remote: keychron
+      revision: 3c8e0bf787d80bc98c0fe4041f660ee1bf091206
+      path: modules/hal/realtek
+      clone-depth: 1
+  self:
+    path: config
