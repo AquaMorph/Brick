@@ -488,6 +488,9 @@ shortcut-replace-frame = Start or cancel frame replacement
 shortcut-overlay = Toggle onion skinning or the difference view
 shortcut-guides = Toggle the composition guides
 shortcut-loop = Toggle loop
+shortcut-last-frames = Toggle playing only the last frames
+shortcut-more-last-frames = Play one more of the last frames
+shortcut-fewer-last-frames = Play one fewer of the last frames
 shortcut-high-res = Toggle high-resolution playback
 shortcut-timeline = Collapse or expand the timeline
 shortcut-xsheet = Show or hide the X-sheet
@@ -1047,9 +1050,9 @@ anim-no-camera = Connect a camera on the Cinematography tab to capture frames.
 anim-play-hint = Play or stop
 anim-live = Live
 anim-loop = Loop
-# A toggle that plays only the most recent frames. How many is set in the
-# menu beside it and given in its hint.
-anim-last = Last
+# A toggle that plays only the most recent frames, such as "Last 12". How
+# many is set in the menu beside it.
+anim-last = Last { $count }
 anim-last-hint = { $count ->
     [one] Play only the most recent frame
    *[other] Play only the most recent { $count } frames

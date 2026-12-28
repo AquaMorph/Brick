@@ -45,7 +45,7 @@ const LIVE: Key = Key::Slash;
 /// Left out are keys desktops use with Ctrl, Alt, and Shift: R, which records
 /// the screen on GNOME, the arrows, Delete, Page Up and Page Down, and F1 to
 /// F12. So are F21 to F24, which macOS does not have.
-static KEYS: [FirmwareKey; 58] = [
+static KEYS: [FirmwareKey; 59] = [
     // On every tab.
     key("EMERGENCY_STOP", Key::E, &[Command::EmergencyStop]),
     key("TAB_DIRECT", Key::F13, &[Command::Tab(Tab::Direct)]),
@@ -189,7 +189,7 @@ static KEYS: [FirmwareKey; 58] = [
         CAPTURE,
         &[Command::CaptureTestShot, Command::Capture],
     ),
-    // On the Lighting, MOCO, and Audio tabs.
+    // On the Lighting, MOCO, Audio, and Animation tabs.
     key(
         "ADD_KEY",
         Key::K,
@@ -220,12 +220,20 @@ static KEYS: [FirmwareKey; 58] = [
     key(
         "UP",
         Key::Equals,
-        &[Command::AudioPreviousCharacter, Command::MocoIncrease],
+        &[
+            Command::AudioPreviousCharacter,
+            Command::MocoIncrease,
+            Command::MoreLastFrames,
+        ],
     ),
     key(
         "DOWN",
         Key::Minus,
-        &[Command::AudioNextCharacter, Command::MocoDecrease],
+        &[
+            Command::AudioNextCharacter,
+            Command::MocoDecrease,
+            Command::FewerLastFrames,
+        ],
     ),
     // The digits: a mouth on the Audio tab, or how many frames to capture on
     // the Animation tab.
@@ -285,6 +293,7 @@ static KEYS: [FirmwareKey; 58] = [
     key("OVERLAY", Key::O, &[Command::Overlay]),
     key("GUIDES", Key::G, &[Command::Guides]),
     key("LOOP", Key::L, &[Command::Loop]),
+    key("LAST_FRAMES", Key::Backspace, &[Command::LastFrames]),
     key("HIGH_RES", Key::H, &[Command::HighRes]),
     key("TIMELINE", Key::T, &[Command::Timeline]),
     key("REFERENCE", Key::V, &[Command::Reference]),
@@ -304,6 +313,7 @@ impl FirmwareKey {
         Some(match self.key {
             Key::Num0 => 0x27,
             Key::Enter => 0x28,
+            Key::Backspace => 0x2a,
             Key::Space => 0x2c,
             Key::Minus => 0x2d,
             Key::Equals => 0x2e,
@@ -519,6 +529,7 @@ mod tests {
     fn names(key: Key) -> (String, String) {
         let (zmk, qmk) = match key {
             Key::Enter => ("RET", "ENT"),
+            Key::Backspace => ("BSPC", "BSPC"),
             Key::Space => ("SPACE", "SPC"),
             Key::Home => ("HOME", "HOME"),
             Key::End => ("END", "END"),

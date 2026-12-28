@@ -71,7 +71,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
         ____, MOVE, MOVE, MOVE, SHOT,
         ____, MOVE, MOVE, MOVE,
         ____, VIEW, VIEW, VIEW, SHOT,
-        TABS, MOVE,       SHOT,
+        TABS, MOVE,       VIEW,
     },
     /* Cinematography */
     {

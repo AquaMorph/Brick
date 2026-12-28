@@ -22,7 +22,7 @@ These are the same on every layer:
 
 ### Animation
 
-The number pad is Brick's own Capture layout, so there is no need to turn on Settings → Control Pads.
+The number pad is Brick's own Capture layout but for the . key, so there is no need to turn on Settings → Control Pads.
 
 | | | | | |
 | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ The number pad is Brick's own Capture layout, so there is no need to turn on Set
 | | First frame | Live view | Last frame | Capture 2 |
 | | Back | Play | Forward | |
 | | Guides | Loop | Overlay | **Capture**, or hold to type a count |
-| *Fn* | Play | | Capture a count | |
+| *Fn* | Play | | Only the last frames, or held, with the knob, how many | |
 
 With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), high resolution (+), timeline (1), and capture a count (Enter).
 
@@ -107,6 +107,7 @@ To check the pad's side over Bluetooth on Linux, close Brick and run `./link_tes
 - `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
 - `src/behavior_tab_wheel.c`: M1, which held makes the knob go through the tabs, in the order the keymap lists them.
+- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as the . key of Animation does for the last frames.
 - `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
-- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to the tabs while M1 is held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
+- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to M1 and the . key while they are held, keeps the tab keys and the knob's modifiers when the Launcher's keys are reset, as they are at the first start, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
 - `config/west.yml`: the exact versions of Keychron's sources.

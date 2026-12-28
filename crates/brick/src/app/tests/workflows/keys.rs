@@ -765,6 +765,41 @@ fn a_linked_pad_runs_commands() {
     t.ok();
 }
 
+/// AT7, K9: a pad's key plays only the last frames, and its knob sets how
+/// many, which turns it on and never goes below one.
+#[test]
+fn a_pad_sets_the_last_frames_to_play() {
+    let mut t = TestApp::new();
+    let last = |t: &mut TestApp, count: usize| {
+        t.step(vec![]);
+        let label = t!("anim-last", count = count);
+        assert!(t.visible(&label), "{label}");
+    };
+    let tap = |t: &mut TestApp, command| {
+        pad_key(t, command, true);
+        pad_key(t, command, false);
+    };
+    last(&mut t, 12);
+    assert!(!t.app.animation.plays_last());
+    tap(&mut t, Command::LastFrames);
+    assert!(t.app.animation.plays_last());
+    tap(&mut t, Command::LastFrames);
+    assert!(!t.app.animation.plays_last());
+    tap(&mut t, Command::MoreLastFrames);
+    assert!(t.app.animation.plays_last());
+    last(&mut t, 13);
+    for _ in 0..14 {
+        tap(&mut t, Command::FewerLastFrames);
+    }
+    last(&mut t, 1);
+    // Typed by a pad that is not linked.
+    t.shortcut(Key::Equals, crate::firmware_keys::MODIFIERS);
+    last(&mut t, 2);
+    t.shortcut(Key::Backspace, crate::firmware_keys::MODIFIERS);
+    assert!(!t.app.animation.plays_last());
+    t.ok();
+}
+
 /// K11, CL3: a linked pad is a number pad while the count is typed, and plus
 /// gives it in seconds.
 #[test]

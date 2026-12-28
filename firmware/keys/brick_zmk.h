@@ -69,6 +69,7 @@
 #define BRICK_OVERLAY             LC(LA(LS(O)))
 #define BRICK_GUIDES              LC(LA(LS(G)))
 #define BRICK_LOOP                LC(LA(LS(L)))
+#define BRICK_LAST_FRAMES         LC(LA(LS(BSPC)))
 #define BRICK_HIGH_RES            LC(LA(LS(H)))
 #define BRICK_TIMELINE            LC(LA(LS(T)))
 #define BRICK_REFERENCE           LC(LA(LS(V)))

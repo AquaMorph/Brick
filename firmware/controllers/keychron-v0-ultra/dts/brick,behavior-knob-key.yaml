@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+
+description: A key that runs one behavior pressed, and held gives the knob two others
+
+compatible: "brick,behavior-knob-key"
+
+include: zero_param.yaml
+
+properties:
+  bindings:
+    type: phandle-array
+    required: true
+    description: |
+      What runs as the key is let go without a turn, and for each click of
+      the knob clockwise and counterclockwise while it is held.
+  tap-ms:
+    type: int
+    default: 5
+    description: How long each is pressed.

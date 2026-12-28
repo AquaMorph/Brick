@@ -91,6 +91,16 @@
         previous = <BRICK_PREVIOUS_TAB>;
     };
 
+    /* The key of the last frames: pressed, plays only them or all, and held,
+     * the knob sets how many. Its name must not start with "la", which
+     * the Launcher's code takes for layer_mod. */
+    knob_key: knob_key {
+        compatible = "brick,behavior-knob-key";
+        #binding-cells = <0>;
+        bindings = <&kp BRICK_LAST_FRAMES>, <&kp BRICK_UP>, <&kp BRICK_DOWN>;
+        tap-ms = <5>;
+    };
+
     /*
      * From here to the keymap is Keychron's. The Keychron Launcher finds
      * these behaviors by name, so they stay even where Brick uses none.
@@ -250,14 +260,16 @@
 
         /*
          * Brick's own Capture layout for number pads (K6), with the rest of
-         * the tab around it.
+         * the tab around it, and the last frames where it asks for a count.
          *
          *   live      replace  remove   remove previous  EMERGENCY STOP
          *   Tabs      X-sheet  undo     redo             mute
          *             first    live     last             capture 2
          *             back     play     forward
          *             guides   loop     overlay          capture
-         *   Fn        play              capture a count
+         *   Fn        play              last frames
+         *
+         * Held, the last frames' key makes the knob set how many (AT7).
          */
         animation {
             bindings = <
@@ -266,7 +278,7 @@
             &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
             &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
             &none                       &kp BRICK_GUIDES            &kp BRICK_LOOP              &kp BRICK_OVERLAY           &kp BRICK_CAPTURE
-            &mo FN                      &kp BRICK_PLAY              &kp BRICK_CAPTURE_COUNT
+            &mo FN                      &kp BRICK_PLAY              &knob_key
             SWITCHES
             >;
             sensor-bindings = <FRAMES>;
