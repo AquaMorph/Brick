@@ -81,7 +81,7 @@ layers:
       n3: { color: view, icon: onion, label: Overlay, text: Onion skin or difference }
       enter: { color: shot, icon: capture, label: Capture, text: "Capture a frame, or hold to type a count" }
       n0: { color: move, icon: play, label: Play, text: Play or stop }
-      dot: { color: shot, icon: capture, label: Count, text: Capture a number of frames you type }
+      dot: { color: view, icon: last-frames, label: Last, text: "Play only the last frames, or hold and turn the knob to set how many" }
   - name: cinematography
     title: Cinematography
     turn: Dim or brighten the pad’s lights

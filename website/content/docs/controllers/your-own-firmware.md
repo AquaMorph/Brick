@@ -68,7 +68,7 @@ The key column has QMK’s names, without Meh.
 | `BRICK_NOTES` | `KC_N` | Notes |
 | `BRICK_CAPTURE` | `KC_ENT` | Capture a frame, or a test shot on Cinematography |
 
-### Lighting, MOCO, and Audio
+### Lighting, MOCO, Audio, and Animation
 
 | Name | Key | Does |
 |---|---|---|
@@ -79,8 +79,8 @@ The key column has QMK’s names, without Meh.
 | `BRICK_NEXT_KEY` | `KC_RBRC` | Next key (Lighting, MOCO) |
 | `BRICK_MOVE_EARLIER` | `KC_SCLN` | Move the selection a frame earlier (Audio, Lighting) |
 | `BRICK_MOVE_LATER` | `KC_QUOT` | Move the selection a frame later (Audio, Lighting) |
-| `BRICK_UP` | `KC_EQL` | Previous character (Audio), or increase the position (MOCO) |
-| `BRICK_DOWN` | `KC_MINS` | Next character (Audio), or decrease the position (MOCO) |
+| `BRICK_UP` | `KC_EQL` | Previous character (Audio), increase the position (MOCO), or play one more of the last frames (Animation) |
+| `BRICK_DOWN` | `KC_MINS` | Next character (Audio), decrease the position (MOCO), or play one fewer of the last frames (Animation) |
 | `BRICK_DIGIT_0` to `BRICK_DIGIT_9` | `KC_0` to `KC_9` | Mark a [mouth](../../audio-tab/#lip-sync) (Audio), or capture 2 to 9 frames, and 10 for 0 (Animation) |
 
 ### Animation
@@ -93,6 +93,7 @@ The key column has QMK’s names, without Meh.
 | `BRICK_OVERLAY` | `KC_O` | Onion skin or difference |
 | `BRICK_GUIDES` | `KC_G` | Composition guides |
 | `BRICK_LOOP` | `KC_L` | Loop |
+| `BRICK_LAST_FRAMES` | `KC_BSPC` | Play only the last frames |
 | `BRICK_HIGH_RES` | `KC_H` | High resolution playback |
 | `BRICK_TIMELINE` | `KC_T` | Collapse the timeline |
 | `BRICK_REFERENCE` | `KC_V` | Reference video |

@@ -43,6 +43,7 @@ pub(crate) use playback::{position, until_next};
 pub use rig::RigMove;
 pub use sidebar::Sidebar;
 pub use timeline::FRAME_WIDTHS;
+use transport::MAX_LIMIT_FRAMES;
 pub(crate) use transport::{
     BAR_GROUP_GAP, BAR_MARGIN, READOUT_SIZE, TRANSPORT_HEIGHT, readout, transport_frame,
 };
@@ -423,6 +424,12 @@ impl AnimationTab {
     #[cfg(test)]
     pub fn select_drawing(&mut self, id: u32) {
         self.drawing.select(id);
+    }
+
+    /// Whether playback is limited to the last frames (AT7).
+    #[cfg(test)]
+    pub fn plays_last(&self) -> bool {
+        self.limit
     }
 
     /// Whether a dialog of the tab is open, which takes the keyboard, such
@@ -932,6 +939,16 @@ impl AnimationTab {
                 }
             }
             Command::Loop => self.looping = !self.looping,
+            Command::LastFrames => self.limit = !self.limit,
+            // Changing the count turns the limit on, as in its menu (AT7).
+            Command::MoreLastFrames => {
+                self.limit_frames = (self.limit_frames + 1).min(MAX_LIMIT_FRAMES);
+                self.limit = true;
+            }
+            Command::FewerLastFrames => {
+                self.limit_frames = self.limit_frames.saturating_sub(1).max(1);
+                self.limit = true;
+            }
             // Playback goes on in the other preview (AT5).
             Command::HighRes => {
                 self.high_res = !self.high_res;

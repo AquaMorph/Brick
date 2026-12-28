@@ -225,6 +225,11 @@ pub enum Command {
     Overlay,
     Guides,
     Loop,
+    /// Play only the last frames, or all of them (AT7).
+    LastFrames,
+    /// Play one more, or one fewer, of the last frames (AT7).
+    MoreLastFrames,
+    FewerLastFrames,
     HighRes,
     Timeline,
     XSheet,
@@ -250,7 +255,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 114] = [
+    pub const ALL: [Command; 117] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -351,6 +356,9 @@ impl Command {
         Command::Overlay,
         Command::Guides,
         Command::Loop,
+        Command::LastFrames,
+        Command::MoreLastFrames,
+        Command::FewerLastFrames,
         Command::HighRes,
         Command::Timeline,
         Command::XSheet,
@@ -513,6 +521,9 @@ impl Command {
             Command::Overlay => t!("shortcut-overlay"),
             Command::Guides => t!("shortcut-guides"),
             Command::Loop => t!("shortcut-loop"),
+            Command::LastFrames => t!("shortcut-last-frames"),
+            Command::MoreLastFrames => t!("shortcut-more-last-frames"),
+            Command::FewerLastFrames => t!("shortcut-fewer-last-frames"),
             Command::HighRes => t!("shortcut-high-res"),
             Command::Timeline => t!("shortcut-timeline"),
             Command::XSheet
@@ -643,6 +654,9 @@ impl Command {
             Command::Overlay => "overlay",
             Command::Guides => "guides",
             Command::Loop => "loop",
+            Command::LastFrames => "last-frames",
+            Command::MoreLastFrames => "more-last-frames",
+            Command::FewerLastFrames => "fewer-last-frames",
             Command::HighRes => "high-res",
             Command::Timeline => "timeline",
             Command::XSheet => "xsheet",
@@ -666,6 +680,8 @@ impl Command {
             self,
             Command::Previous
                 | Command::Next
+                | Command::MoreLastFrames
+                | Command::FewerLastFrames
                 | Command::AudioPrevious
                 | Command::AudioNext
                 | Command::AudioEarlier
@@ -816,6 +832,8 @@ impl Command {
             Command::Overlay => vec![key(Key::O)],
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
+            // For controllers, and for the user to give shortcuts to.
+            Command::LastFrames | Command::MoreLastFrames | Command::FewerLastFrames => Vec::new(),
             Command::HighRes => vec![key(Key::H)],
             Command::Timeline => vec![key(Key::T)],
             Command::XSheet

@@ -58,7 +58,9 @@ A key lights up in the color of what it does. On this page, the bar at the botto
 
 {{< pad-keys "keychron-v0-ultra" "animation" >}}
 
-To capture a longer [series](../../animation-tab/#capture-a-series), hold **Fn** and press a digit.
+Press **.** to play only the last frames, and press it again to play them all. To change how many, hold it and turn the knob. **Last** under the viewer shows the number.
+
+To capture a longer [series](../../animation-tab/#capture-a-series), hold **Fn** and press a digit, or hold **Enter** to type a count.
 
 ## Lighting
 

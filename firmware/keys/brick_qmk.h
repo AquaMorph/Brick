@@ -69,6 +69,7 @@
 #define BRICK_OVERLAY             MEH(KC_O)
 #define BRICK_GUIDES              MEH(KC_G)
 #define BRICK_LOOP                MEH(KC_L)
+#define BRICK_LAST_FRAMES         MEH(KC_BSPC)
 #define BRICK_HIGH_RES            MEH(KC_H)
 #define BRICK_TIMELINE            MEH(KC_T)
 #define BRICK_REFERENCE           MEH(KC_V)

@@ -2,12 +2,13 @@ diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
 index 884b3d3..41092b7 100644
 --- a/app/CMakeLists.txt
 +++ b/app/CMakeLists.txt
-@@ -152,6 +152,8 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+@@ -152,6 +152,9 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
      target_sources(app PRIVATE src/behaviors/behavior_bt.c)
      target_sources(app PRIVATE src/ble.c)
      target_sources(app PRIVATE src/hog.c)
 +    target_sources(app PRIVATE src/brick_link.c)
 +    target_sources(app PRIVATE src/behaviors/behavior_tab_wheel.c)
++    target_sources(app PRIVATE src/behaviors/behavior_knob_key.c)
    endif()
  endif()
  
@@ -28,13 +29,17 @@ index 6df9dfd..98d2455 100644
  
          data->remainder[sensor_index][event.layer] = remainder;
      }
-@@ -71,6 +73,11 @@ int zmk_behavior_sensor_rotate_common_process(struct zmk_behavior_binding *bindi
+@@ -71,6 +73,15 @@ int zmk_behavior_sensor_rotate_common_process(struct zmk_behavior_binding *bindi
  
      int triggers = data->triggers[sensor_index][event.layer];
  
 +    // Brick's tabs instead, while their key is held. Clockwise is negative.
 +    bool brick_tabs_turn(int clicks, uint32_t position);
 +    if (triggers != 0 && brick_tabs_turn(-triggers, event.position))
++        return ZMK_BEHAVIOR_OPAQUE;
++    // Or what a key held gives the knob.
++    bool brick_knob_key_turn(int clicks, uint32_t position, uint8_t on);
++    if (triggers != 0 && brick_knob_key_turn(-triggers, event.position, event.layer))
 +        return ZMK_BEHAVIOR_OPAQUE;
 +
      struct zmk_behavior_binding triggered_binding;
@@ -117,7 +122,7 @@ index faaf35c..227cbb9 100644
  };
  
 -#define ZMK_BUILDDATE "2025-05-24"
-+#define ZMK_BUILDDATE "2026-12-31"
++#define ZMK_BUILDDATE "2027-01-01"
  #define MATRIX_COLS ZMK_MATRIX_COLS
  #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
  #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)

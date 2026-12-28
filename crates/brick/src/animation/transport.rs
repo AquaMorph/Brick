@@ -31,7 +31,7 @@ pub(crate) const READOUT_SIZE: f32 = 26.0;
 pub(super) const COUNT_SIZE: Vec2 = Vec2::new(76.0, 22.0);
 
 /// The most recent frames playback can be limited to (AT7).
-const MAX_LIMIT_FRAMES: usize = 9999;
+pub(super) const MAX_LIMIT_FRAMES: usize = 9999;
 
 /// Space above and below the transport bar's controls.
 pub(crate) const BAR_MARGIN: i8 = 8;
@@ -459,10 +459,20 @@ impl AnimationTab {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let toggle = ui
-                .add(ToolButton::icon_text(Icon::LastFrames, t!("anim-last")).toggle(self.limit))
-                .on_hover_text(t!("anim-last-hint", count = self.limit_frames));
+                .add(
+                    ToolButton::icon_text(
+                        Icon::LastFrames,
+                        t!("anim-last", count = self.limit_frames),
+                    )
+                    .toggle(self.limit),
+                )
+                .on_hover_text(keymap::hint(
+                    ui.ctx(),
+                    Command::LastFrames,
+                    t!("anim-last-hint", count = self.limit_frames),
+                ));
             if toggle.clicked() {
-                self.limit = !self.limit;
+                *command = Some(Command::LastFrames);
             }
             let pick = ToolButton::icon(Icon::Collapse, t!("anim-last-pick"))
                 .min_width(PICK_WIDTH)
