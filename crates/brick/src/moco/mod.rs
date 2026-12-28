@@ -30,6 +30,7 @@ mod jog;
 mod lane;
 mod movement;
 mod preview;
+mod units;
 mod zero;
 
 pub use brick_moco::{Rig, RigStatus};

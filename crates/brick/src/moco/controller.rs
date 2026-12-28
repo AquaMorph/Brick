@@ -11,6 +11,7 @@ use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
 use brick_project::STEPS;
 use eframe::egui::{Margin, Rect, Sense, Stroke};
 
+use super::units::{PRESETS, convert};
 use super::*;
 use crate::controls::{segmented_with_hints, switch_sized};
 use crate::file_dialog::{self, Pending};
@@ -772,6 +773,7 @@ impl Dialog {
         };
         let values = self.draft.axes.entry(number.to_string()).or_default();
         let mut keys: Vec<&str> = config.fields.iter().map(|(key, _)| key.as_str()).collect();
+        let before = values.clone();
         ui.spacing_mut().item_spacing.x = 16.0;
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_enabled_ui(self.sent.is_none(), |ui| {
@@ -856,6 +858,10 @@ impl Dialog {
             });
             setting_group(ui, t!("moco-settings-other"), &keys, values);
         });
+        let values = &self.draft.axes[&number.to_string()];
+        if values.get("unit") != before.get("unit") {
+            self.note = unit_note(&before, values).map(Ok);
+        }
     }
 }
 
@@ -1224,9 +1230,9 @@ fn setting_group(
     section(ui, &title);
     card(ui, |ui| {
         for (index, &key) in keys.iter().enumerate() {
-            let Some(value) = values.get_mut(key) else {
+            if !values.contains_key(key) {
                 continue;
-            };
+            }
             if index > 0 {
                 divider(ui);
             }
@@ -1240,10 +1246,133 @@ fn setting_group(
                         .on_hover_text(&hint);
                 });
                 ui.spacing_mut().interact_size.y = 23.0;
-                setting_field(ui, key, value, &label, &hint, FIELD_WIDTH);
+                if key == "unit" {
+                    unit_field(ui, values, &label, &hint);
+                } else if let Some(value) = values.get_mut(key) {
+                    setting_field(ui, key, value, &label, &hint, FIELD_WIDTH);
+                }
             });
         }
     });
+}
+
+/// The unit, picked from those offered, or none, or typed for any other.
+/// Steps per unit follows it where one unit converts to the other (MC11).
+fn unit_field(ui: &mut egui::Ui, values: &mut BTreeMap<String, String>, label: &str, hint: &str) {
+    let Some(unit) = values.get("unit").cloned() else {
+        return;
+    };
+    let none = unit == "-" || unit.is_empty();
+    let known = PRESETS.iter().any(|preset| preset.name == unit);
+    let shown = if none {
+        t!("moco-unit-none")
+    } else {
+        unit.clone()
+    };
+    let mut picked = None;
+    let response = egui::ComboBox::from_id_salt("moco_setting_unit")
+        .width(FIELD_WIDTH)
+        .selected_text(&shown)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(none, t!("moco-unit-none")).clicked() {
+                picked = Some("-".to_owned());
+                ui.close();
+            }
+            for preset in &PRESETS {
+                let title = t!("moco-unit-item", unit = preset.name, name = preset.title());
+                if ui.selectable_label(unit == preset.name, title).clicked() {
+                    picked = Some(preset.name.to_owned());
+                    ui.close();
+                }
+            }
+            ui.separator();
+            ui.label(dim(t!("moco-unit-custom")).size(12.0));
+            // Kept as it is typed, so the unit is not changed at each letter.
+            let id = unit_text_field();
+            let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| {
+                if none || known {
+                    String::new()
+                } else {
+                    unit.clone()
+                }
+            });
+            // Outlined, as a menu's controls are not.
+            let field = egui::Frame::new()
+                .stroke(Stroke::new(1.0, theme::border()))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .id(id)
+                            .char_limit(7)
+                            .hint_text(t!("moco-unit-custom-placeholder"))
+                            .margin(Margin::symmetric(8, 4))
+                            .desired_width(FIELD_WIDTH - 16.0),
+                    )
+                })
+                .inner
+                .on_hover_text(t!("moco-unit-custom-hint"));
+            if field.changed() {
+                // Only what a name on the controller takes (MF11).
+                text.retain(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+                ui.data_mut(|d| d.insert_temp(id, text.clone()));
+            }
+            if field.lost_focus() {
+                ui.data_mut(|d| d.remove::<String>(id));
+                let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if !text.is_empty() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    // A unit clicked in the list is the one meant.
+                    picked = picked.take().or(Some(text));
+                }
+                if entered {
+                    ui.close();
+                }
+            }
+        });
+    if response.inner.is_none() {
+        // Closed, what was typed and not used is let go of.
+        ui.data_mut(|d| d.remove::<String>(unit_text_field()));
+    }
+    let response = response.response;
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::accesskit::Role::ComboBox, true, label);
+        info.current_text_value = Some(shown.clone());
+        info
+    });
+    response.on_hover_text(hint);
+    if let Some(to) = picked.filter(|to| *to != unit) {
+        if let Some(scale) = values.get_mut("scale")
+            && let Some(converted) = convert(scale, &unit, &to)
+        {
+            *scale = converted;
+        }
+        values.insert("unit".into(), to);
+    }
+}
+
+/// What to say once a motor's settings changed from `before` to another unit:
+/// that its steps per unit did not follow, as it is then for the wrong unit.
+/// One never set, at 1, is not.
+fn unit_note(
+    before: &BTreeMap<String, String>,
+    values: &BTreeMap<String, String>,
+) -> Option<String> {
+    let unit = values.get("unit").filter(|unit| *unit != "-")?;
+    let scale = values.get("scale")?;
+    let set = scale.parse::<f64>().is_ok_and(|scale| scale != 1.0);
+    let follows = convert(before.get("scale")?, before.get("unit")?, unit).is_some();
+    (set && !follows).then(|| {
+        t!(
+            "moco-unit-unconverted",
+            scale = scale.as_str(),
+            unit = unit.as_str()
+        )
+    })
+}
+
+/// The field a unit not in the list is typed in.
+pub(super) fn unit_text_field() -> egui::Id {
+    egui::Id::unique("moco_unit_text")
 }
 
 /// The field the controller's name is typed in.
@@ -1506,5 +1635,106 @@ mod calibration_tests {
         ] {
             assert_eq!(scale(steps, travel), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use crate::ui_test::{click, context, input, named, run};
+
+    struct Field {
+        ctx: egui::Context,
+        values: BTreeMap<String, String>,
+    }
+
+    impl Field {
+        fn new(unit: &str, scale: &str) -> Self {
+            let values = [("unit", unit), ("scale", scale)];
+            Self {
+                ctx: context(),
+                values: values.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+            }
+        }
+
+        fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let size = Vec2::new(500.0, 500.0);
+            run(&self.ctx, input(size, events), |ui| {
+                unit_field(ui, &mut self.values, "Unit", "");
+            })
+        }
+
+        fn press(&mut self, name: &str) {
+            self.pass(Vec::new());
+            let output = self.pass(Vec::new());
+            let at = named(&self.ctx, &output, name).rect.center();
+            for events in click(at) {
+                self.pass(events);
+            }
+            self.pass(Vec::new());
+        }
+
+        fn enter(&mut self, text: &str, end: egui::Key) {
+            self.press("Unit");
+            self.ctx.memory_mut(|m| m.request_focus(unit_text_field()));
+            self.pass(Vec::new());
+            self.pass(vec![egui::Event::Text(text.into())]);
+            for pressed in [true, false] {
+                self.pass(vec![egui::Event::Key {
+                    key: end,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.pass(Vec::new());
+        }
+
+        fn has(&self) -> (&str, &str) {
+            (&self.values["unit"], &self.values["scale"])
+        }
+    }
+
+    fn item(preset: &str) -> String {
+        let preset = PRESETS.iter().find(|p| p.name == preset).unwrap();
+        t!("moco-unit-item", unit = preset.name, name = preset.title())
+    }
+
+    #[test]
+    fn a_unit_picked_takes_its_steps_with_it() {
+        let mut field = Field::new("mm", "80");
+        field.press("Unit");
+        field.press(&item("in"));
+        assert_eq!(field.has(), ("in", "2032"));
+        let before = field.values.clone();
+        field.press("Unit");
+        field.press(&item("deg"));
+        assert_eq!(field.has(), ("deg", "2032"));
+        assert!(unit_note(&before, &field.values).is_some());
+        field.press("Unit");
+        field.press(&t!("moco-unit-none"));
+        assert_eq!(field.has(), ("-", "2032"));
+        assert!(unit_note(&before, &field.values).is_none());
+    }
+
+    #[test]
+    fn another_unit_is_typed() {
+        let mut field = Field::new("-", "1");
+        field.enter("f t%", egui::Key::Escape);
+        assert_eq!(field.has(), ("-", "1"));
+        field.enter("f t%", egui::Key::Enter);
+        assert_eq!(field.has(), ("ft", "1"));
+        // Clicking away uses it as well.
+        let mut field = Field::new("-", "1");
+        field.press("Unit");
+        field.ctx.memory_mut(|m| m.request_focus(unit_text_field()));
+        field.pass(Vec::new());
+        field.pass(vec![egui::Event::Text("um".into())]);
+        for events in click(egui::pos2(450.0, 450.0)) {
+            field.pass(events);
+        }
+        field.pass(Vec::new());
+        assert_eq!(field.has(), ("um", "1"));
     }
 }
