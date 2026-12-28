@@ -60,6 +60,8 @@ A key lights up in the color of what it does. On this page, the bar at the botto
 
 Press **.** to play only the last frames, and press it again to play them all. To change how many, hold it and turn the knob. **Last** under the viewer shows the number.
 
+Press **−** twice quickly to remove the frame just captured, as Backspace does on the keyboard. A single press does nothing.
+
 Press **6** to turn the onion skin on or off. To make it stronger or fainter, hold **6** and turn the knob. Press the knob while you hold **6** to set it back to 50%. Either switches from the difference view to the onion skin.
 
 To capture a longer [series](../../animation-tab/#capture-a-series), hold **Fn** and press a digit, or hold **Enter** to type a count.
