@@ -104,7 +104,7 @@ This writes `out/brick-pad.bin`.
 
 ## Flash the pad
 
-The flashing tool runs on Linux.
+The flashing tool needs Python 3.10 or later. The commands here are for macOS. On Linux, put `sudo` before each. On Windows, put `py` before each instead, as in `py flash.py info`. The tool hasn’t been tried with a pad on Windows yet.
 
 {{< note warning >}}
 Flash only an image `build.sh` made. The pad refuses a damaged image, but **firmware that doesn’t start can’t be replaced over USB**, and there is no known way to recover the pad without opening it.
@@ -114,13 +114,15 @@ Flash only an image `build.sh` made. The pad refuses a damaged image, but **firm
 2. Check that the tool finds the pad:
 
    ```sh
-   sudo ./flash.py info
+   ./flash.py info
    ```
+
+   If macOS doesn’t let it open the pad, allow your terminal under **System Settings → Privacy & Security → Input Monitoring**.
 
 3. Send the firmware:
 
    ```sh
-   sudo ./flash.py flash out/brick-pad.bin
+   ./flash.py flash out/brick-pad.bin
    ```
 
 4. Leave the cable in until the pad’s lights come back.
@@ -133,7 +135,7 @@ Use the firmware update in the Keychron Launcher. You can also build Keychron’
 
 ```sh
 ./build.sh --stock
-sudo ./flash.py flash out/keychron-stock.bin
+./flash.py flash out/keychron-stock.bin
 ```
 
 ## Change the keys
