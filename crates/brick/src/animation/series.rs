@@ -229,6 +229,26 @@ impl AnimationTab {
                 dialog.armed = true;
             }
         }
+        // Backspace with nothing left to remove backs out, but not one held
+        // to clear the count.
+        let backspace = dialog.armed
+            && ctx.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key {
+                            key: Key::Backspace,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
+            });
+        if backspace && dialog.text.is_empty() {
+            self.frames_dialog = None;
+            return None;
+        }
         let modal = egui::Modal::new(egui::Id::unique("anim_capture_frames"))
             .frame(title_card::frame(ctx))
             .show(ctx, |ui| {
@@ -240,6 +260,10 @@ impl AnimationTab {
                     .show(ui, |ui| dialog_body(ui, dialog, fps))
                     .inner
             });
+        // The unit alone is no count either.
+        if backspace && !dialog.text.contains(|c: char| c.is_ascii_digit()) {
+            dialog.text.clear();
+        }
         let answer = match modal.inner {
             None if modal.should_close() => Some(false),
             answer => answer,

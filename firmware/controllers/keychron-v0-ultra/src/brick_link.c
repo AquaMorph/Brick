@@ -62,6 +62,8 @@
 /* How often the pad looks whether the code to pair is still wanted. */
 #define CODE_CHECK K_MSEC(100)
 
+#define BACKSPACE_KEY 0x2A
+#define MINUS_KEY 0x2D
 #define NEXT_TAB_KEY 0x31     /* Backslash */
 #define PREVIOUS_TAB_KEY 0x35 /* Grave */
 
@@ -419,6 +421,28 @@ bool brick_link_take(const struct zmk_keycode_state_changed *ev) {
         k_work_reschedule(&follow_work, K_MSEC(SETTLE));
     }
     return true;
+}
+
+bool brick_link_number(void) {
+    return linked && (flags & NUMBER) && layer_under_fn() == NUMBERS;
+}
+
+/*
+ * While a number is typed in Brick, minus is Backspace, in easy reach, and
+ * Backspace is minus. Each is let go as what it was pressed as.
+ */
+void brick_link_swap(struct zmk_keycode_state_changed *ev) {
+    static bool swapped[2];
+    bool minus = ev->keycode == MINUS_KEY;
+    if (ev->usage_page != HID_USAGE_KEY || (!minus && ev->keycode != BACKSPACE_KEY)) {
+        return;
+    }
+    if (ev->state) {
+        swapped[minus] = ev->implicit_modifiers == 0 && brick_link_number();
+    }
+    if (swapped[minus]) {
+        ev->keycode = minus ? BACKSPACE_KEY : MINUS_KEY;
+    }
 }
 
 uint8_t brick_link_tab(void) { return pad_tab; }

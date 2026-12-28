@@ -62,10 +62,15 @@ diff --git a/app/src/hid_listener.c b/app/src/hid_listener.c
 index 56b207c..a717077 100644
 --- a/app/src/hid_listener.c
 +++ b/app/src/hid_listener.c
-@@ -94,6 +94,10 @@ int hid_listener(const zmk_event_t *eh) {
+@@ -94,6 +94,15 @@ int hid_listener(const zmk_event_t *eh) {
          if (!process_record_snap_click(ev))
              return 0;
  #endif
++        // Minus and Backspace trade places while a number is typed in Brick.
++        struct zmk_keycode_state_changed key = *ev;
++        void brick_link_swap(struct zmk_keycode_state_changed *ev);
++        brick_link_swap(&key);
++        ev = &key;
 +        // Told to Brick rather than typed, while it is linked.
 +        bool brick_link_take(const struct zmk_keycode_state_changed *ev);
 +        if (brick_link_take(ev))

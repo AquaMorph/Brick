@@ -18,6 +18,12 @@ void zmk_rgb_matrix_set_color(int index, uint8_t red, uint8_t green, uint8_t blu
 #define LAYERS 8
 #define KEYS 31
 
+/* The numbers' layer, and the lights of its Backspace and minus, which trade
+ * places while a number is typed in Brick. */
+#define NUMBERS 6
+#define BACKSPACE_LED 1
+#define MINUS_LED 8
+
 /* How long the emergency stop's light is on, then off, in ms. */
 #define BLINK 400
 
@@ -138,12 +144,18 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
  * emergency stop holds the rig its key blinks.
  */
 void brick_pad_draw(uint8_t brightness) {
-    const uint8_t *layer = lights[zmk_keymap_highest_layer_active()];
+    uint8_t shown = zmk_keymap_highest_layer_active();
+    const uint8_t *layer = lights[shown];
+    bool swap = shown == NUMBERS && brick_link_number();
     bool dark = brick_link_capturing();
     bool blink = brick_link_emergency() && (k_uptime_get_32() / BLINK) % 2;
     for (int led = 0; led < RGB_MATRIX_LED_COUNT; led++) {
-        bool off = dark || (blink && layer[led] == STOP);
-        const uint8_t *color = colors[off ? ____ : layer[led]];
+        int as = !swap                  ? led
+                 : led == MINUS_LED     ? BACKSPACE_LED
+                 : led == BACKSPACE_LED ? MINUS_LED
+                                        : led;
+        bool off = dark || (blink && layer[as] == STOP);
+        const uint8_t *color = colors[off ? ____ : layer[as]];
         zmk_rgb_matrix_set_color(led, color[0] * brightness / 255, color[1] * brightness / 255,
                                  color[2] * brightness / 255);
     }
