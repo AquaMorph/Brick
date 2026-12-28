@@ -349,6 +349,16 @@ impl BrickApp {
         }
     }
 
+    /// Whether nothing may light the set, so a linked pad is dark (CL3): from
+    /// when a capture is asked for, or is about to follow its delay or the
+    /// frame before it, until the last picture is taken.
+    pub(super) fn lights_out(&self) -> bool {
+        self.cameras.is_capturing()
+            || self.held_capture.is_some()
+            || self.animation.about_to_capture()
+            || self.cinematography.about_to_capture()
+    }
+
     /// Whether a frame of a shot other than the active one is being
     /// captured, whose camera settings and orientation are kept until it is
     /// taken (CT7, C19).

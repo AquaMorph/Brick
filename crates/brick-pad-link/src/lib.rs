@@ -24,6 +24,8 @@ use session::Way;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     Action(Action),
+    /// The user set how bright its lights are on the pad, in percent.
+    Brightness(u8),
     /// The pad is gone, and with it every key it held.
     Lost,
 }

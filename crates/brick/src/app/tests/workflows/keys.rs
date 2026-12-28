@@ -104,6 +104,50 @@ fn the_capture_menu_captures_frames_one_after_another() {
     t.ok();
 }
 
+/// F44: how bright a linked pad's lights are is remembered as it is set on
+/// the pad, and follows Settings only once it is saved there.
+#[test]
+fn a_pads_brightness_is_shared_with_settings() {
+    let mut t = TestApp::new();
+    assert_eq!(t.app.settings.pad_brightness(), None);
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.app.pad.say(brick_pad_link::Event::Brightness(40));
+    t.step(vec![]);
+    t.step(vec![]);
+    assert_eq!(t.app.settings.pad_brightness(), Some(40));
+    let dialog = t.app.app_settings.as_ref().unwrap();
+    assert_eq!(dialog.pad_brightness(), Some(40));
+
+    t.click(&t!("app-settings-controllers"));
+    // The middle of the slider.
+    t.click(&t!("app-settings-pad-brightness"));
+    let edited = |t: &TestApp| t.app.app_settings.as_ref().unwrap().pad_brightness();
+    assert_eq!(edited(&t), Some(50));
+    assert_eq!(t.app.settings.pad_brightness(), Some(40));
+    t.click(&t!("project-settings-save"));
+    assert_eq!(t.app.settings.pad_brightness(), Some(50));
+    t.ok();
+}
+
+/// CL3, AT45: a linked pad stays dark from the first frame of a series to
+/// its last, between them too.
+#[test]
+fn a_pad_is_dark_for_a_whole_series() {
+    let mut t = TestApp::new();
+    assert!(!t.app.lights_out());
+    t.file(FileAction::Capture(3));
+    t.until("the first frame", BrickApp::lights_out);
+    while t.frames().len() < 2 {
+        assert!(t.app.lights_out());
+        t.step(vec![]);
+    }
+    until_frames(&mut t, 3);
+    t.until("the lights", |a| !a.lights_out());
+    assert!(!t.app.lights_out());
+    t.ok();
+}
+
 #[test]
 fn capturing_during_a_series_stops_it() {
     let (mut t, port) = device::connected();

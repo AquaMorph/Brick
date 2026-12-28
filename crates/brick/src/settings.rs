@@ -118,6 +118,10 @@ pub struct Preferences {
     /// status bar shows the room left (P18, F42). More than allowed gives
     /// the most.
     pub low_disk_minutes: u8,
+    /// How bright the lights of a linked pad are, in percent (F44). None
+    /// until it is set here or a pad says how bright its lights are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pad_brightness: Option<u8>,
     /// The frames a webcam averages for each capture in a shot that has not
     /// saved its own (C11, F27). A number not offered gives one.
     pub frame_averaging: u16,
@@ -162,6 +166,7 @@ impl Default for Preferences {
             remember_window: true,
             capture_delay: 0,
             low_disk_minutes: 5,
+            pad_brightness: None,
             frame_averaging: 1,
             anti_flicker: Default::default(),
             activity_led: None,
@@ -741,6 +746,7 @@ impl Settings {
             play_side: self.play_side(),
             capture_delay: self.capture_delay(),
             low_disk_minutes: self.low_disk_minutes(),
+            pad_brightness: self.pad_brightness(),
             frame_averaging: self.frame_averaging(),
             estimate: self.estimate(),
             xsheet_titles: self.xsheet_titles(),
@@ -872,6 +878,18 @@ impl Settings {
         } else {
             1
         }
+    }
+
+    /// How bright the lights of a linked pad are, in percent, if that is
+    /// known (F44).
+    pub fn pad_brightness(&self) -> Option<u8> {
+        self.file.preferences.pad_brightness.map(|p| p.min(100))
+    }
+
+    /// Remembers how bright the pad's lights were set on the pad (F44).
+    pub fn set_pad_brightness(&mut self, percent: u8) -> project::Result<()> {
+        self.file.preferences.pad_brightness = Some(percent);
+        self.save()
     }
 
     pub fn anti_flicker(&self) -> brick_camera::AntiFlicker {
@@ -1308,6 +1326,7 @@ mod tests {
             p.play_side = 1920;
             p.playback_volume = 40;
             p.low_disk_minutes = 9;
+            p.pad_brightness = Some(0);
             p.capture_delay = 7;
             p.frame_averaging = 8;
             p.anti_flicker = brick_camera::AntiFlicker::Hz50;
@@ -1335,6 +1354,7 @@ mod tests {
         assert_eq!(r.playback_volume(), 40);
         assert!((r.playback_gain() - 0.4).abs() < 1e-6);
         assert_eq!(r.low_disk_minutes(), 9);
+        assert_eq!(r.pad_brightness(), Some(0));
         assert_eq!(r.capture_delay(), 7);
         assert_eq!(r.camera_defaults().get(Setting::FrameAveraging), Some("8"));
         assert_eq!(r.anti_flicker(), brick_camera::AntiFlicker::Hz50);
@@ -1458,6 +1478,7 @@ mod tests {
         assert_eq!(load("frame_rate = 25").frame_rate(), FrameRate::default());
         assert_eq!(load("play_side = 1000").play_side(), 1280);
         assert_eq!(load("playback_volume = 250").playback_volume(), 100);
+        assert_eq!(load("pad_brightness = 250").pad_brightness(), Some(100));
         assert_eq!(
             load("low_disk_minutes = 200").low_disk_minutes(),
             MAX_LOW_DISK_MINUTES
@@ -1499,6 +1520,7 @@ mod tests {
         assert_eq!(s.tab(), Tab::Direct);
         assert_eq!((s.play_side(), s.playback_volume()), (1280, 100));
         assert_eq!((s.low_disk_minutes(), s.capture_delay()), (5, 0));
+        assert_eq!(s.pad_brightness(), None);
         assert_eq!((s.frame_averaging(), s.activity_led()), (1, "Off"));
         assert_eq!(s.anti_flicker(), brick_camera::AntiFlicker::Camera);
         assert_eq!(s.sounds(), &SoundSettings::default());

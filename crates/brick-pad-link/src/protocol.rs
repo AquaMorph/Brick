@@ -12,6 +12,7 @@ const STATE: u8 = 0x02;
 const BYE: u8 = 0x03;
 const PAD_HELLO: u8 = 0x81;
 const ACTION: u8 = 0x82;
+const PAD_BRIGHTNESS: u8 = 0x83;
 
 const CAPTURING: u8 = 1 << 0;
 const EMERGENCY: u8 = 1 << 1;
@@ -23,12 +24,14 @@ pub struct State {
     /// The tab shown, from 1 for Direct to 7 for Export, or 0 while no
     /// project is open.
     pub tab: u8,
-    /// Whether the camera is taking a picture.
+    /// Whether the camera is taking pictures, so the pad is dark.
     pub capturing: bool,
     /// Whether an emergency stop holds the rig (MC16).
     pub emergency: bool,
     /// Whether a number field has the keyboard (K11).
     pub number: bool,
+    /// How bright its lights are, in percent, or none to leave them.
+    pub brightness: Option<u8>,
 }
 
 /// A key of the pad that runs something in the program, as it is pressed or
@@ -45,6 +48,8 @@ pub enum FromPad {
     /// Its answer to [`hello`], with the version it speaks.
     Hello(u8),
     Action(Action),
+    /// How bright its lights are now, in percent, as the user set it there.
+    Brightness(u8),
 }
 
 impl FromPad {
@@ -58,6 +63,7 @@ impl FromPad {
                 number: u16::from_le_bytes([low, high]),
                 pressed: pressed != 0,
             })),
+            [PAD_BRIGHTNESS, percent, ..] => Some(FromPad::Brightness(percent.min(100))),
             _ => None,
         }
     }
@@ -74,7 +80,7 @@ pub fn bye() -> [u8; 1] {
 }
 
 impl State {
-    pub fn message(self) -> [u8; 3] {
+    pub fn message(self) -> [u8; 4] {
         let mut flags = 0;
         if self.capturing {
             flags |= CAPTURING;
@@ -85,7 +91,10 @@ impl State {
         if self.number {
             flags |= NUMBER;
         }
-        [STATE, self.tab, flags]
+        // One more than the percentage, as the zeros after a message in a raw
+        // HID report must say nothing.
+        let brightness = self.brightness.map_or(0, |percent| percent.min(100) + 1);
+        [STATE, self.tab, flags, brightness]
     }
 }
 
@@ -104,19 +113,25 @@ mod tests {
             capturing: true,
             emergency: false,
             number: false,
+            brightness: None,
         };
-        assert_eq!(state.message(), [0x02, 6, 0b01]);
+        assert_eq!(state.message(), [0x02, 6, 0b01, 0]);
         state.emergency = true;
         state.capturing = false;
-        assert_eq!(state.message(), [0x02, 6, 0b10]);
+        assert_eq!(state.message(), [0x02, 6, 0b10, 0]);
         state.number = true;
-        assert_eq!(state.message(), [0x02, 6, 0b110]);
-        assert_eq!(State::default().message(), [0x02, 0, 0]);
+        assert_eq!(state.message(), [0x02, 6, 0b110, 0]);
+        for (percent, said) in [(0, 1), (100, 101), (255, 101)] {
+            state.brightness = Some(percent);
+            assert_eq!(state.message(), [0x02, 6, 0b110, said]);
+        }
+        assert_eq!(State::default().message(), [0x02, 0, 0, 0]);
 
         assert_eq!(FromPad::read(&[0x81, 1]), Some(FromPad::Hello(1)));
         let action = |number, pressed| Some(FromPad::Action(Action { number, pressed }));
         assert_eq!(FromPad::read(&[0x82, 0x28, 0, 1]), action(0x28, true));
         assert_eq!(FromPad::read(&[0x82, 0x01, 0x02, 0]), action(0x201, false));
+        assert_eq!(FromPad::read(&[0x83, 40, 0]), Some(FromPad::Brightness(40)));
     }
 
     #[test]
@@ -125,7 +140,7 @@ mod tests {
             &[][..],
             &[0x81],
             &[0x82, 0x28, 0],
-            &[0x83, 1, 2, 3],
+            &[0x84, 1, 2, 3],
             // What the program sent, sent back.
             &hello(),
             &[0xff; MAX],

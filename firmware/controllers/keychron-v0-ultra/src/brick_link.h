@@ -24,8 +24,8 @@ bool brick_link_number(void);
 uint8_t brick_link_tab(void);
 void brick_link_set_tab(uint8_t to);
 
-/* Whether Brick is taking a picture. */
-bool brick_link_capturing(void);
+/* Whether Brick is taking a picture, or was just asked to by a key. */
+bool brick_link_dark(void);
 
 /* Whether an emergency stop holds the rig. */
 bool brick_link_emergency(void);

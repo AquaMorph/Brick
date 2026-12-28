@@ -46,6 +46,8 @@ pub struct Pad {
     says: mpsc::Sender<Heard>,
     /// Whether the pad pressed the emergency stop since last asked.
     stopped: bool,
+    /// How bright the pad's lights were set on it since last asked.
+    brightness: Option<u8>,
     /// The keys held down.
     held: Vec<&'static FirmwareKey>,
     /// The last key pressed, while it is held, and when it next repeats.
@@ -74,20 +76,30 @@ impl Pad {
             #[cfg(test)]
             says: pad,
             stopped: false,
+            brightness: None,
             held: Vec::new(),
             repeating: None,
         }
     }
 
-    /// Tells the pad what the program shows (CL3). `tab` is none without a
+    /// Tells the pad what the program shows (CL3), and how bright its lights
+    /// are, in percent, if that is known (F44). `tab` is none without a
     /// project.
-    pub fn show(&mut self, tab: Option<Tab>, capturing: bool, emergency: bool, number: bool) {
+    pub fn show(
+        &mut self,
+        tab: Option<Tab>,
+        capturing: bool,
+        emergency: bool,
+        number: bool,
+        brightness: Option<u8>,
+    ) {
         if let Some(link) = &mut self.link {
             link.show(State {
                 tab: tab.map_or(0, tab_number),
                 capturing,
                 emergency,
                 number,
+                brightness,
             });
         }
     }
@@ -119,6 +131,7 @@ impl Pad {
                         self.repeating = Some((key, now + REPEAT_AFTER));
                     }
                 }
+                Event::Brightness(percent) => self.brightness = Some(percent),
                 Event::Lost => {
                     for key in std::mem::take(&mut self.held) {
                         keys.push(key.event(false));
@@ -158,6 +171,12 @@ impl Pad {
     /// Whether the pad pressed the emergency stop since last asked.
     pub fn take_stop(&mut self) -> bool {
         std::mem::take(&mut self.stopped)
+    }
+
+    /// How bright the pad's lights were set on it since last asked, in
+    /// percent (F44).
+    pub fn take_brightness(&mut self) -> Option<u8> {
+        self.brightness.take()
     }
 
     /// Acts as a pad that says `event`.

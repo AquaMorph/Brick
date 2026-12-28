@@ -782,11 +782,17 @@ impl eframe::App for BrickApp {
         for action in actions {
             self.file_action(&ctx, action);
         }
+        self.follow_pad_brightness();
         self.pad.show(
             self.project.is_some().then_some(self.tab),
-            self.cameras.is_capturing(),
+            self.lights_out(),
             self.rig.emergency(),
             number_field::has_keyboard(&ctx) && ctx.input(|i| i.focused),
+            // Seen as it is dragged in Settings, before it is saved.
+            self.app_settings.as_ref().map_or_else(
+                || self.settings.pad_brightness(),
+                AppSettingsDialog::pad_brightness,
+            ),
         );
         let available = !ctx.text_edit_focused() && !egui::Popup::is_any_open(&ctx);
         crate::controllers::listen(
@@ -1086,6 +1092,21 @@ impl BrickApp {
             }
         }
         self.app_settings = Some(dialog);
+    }
+
+    /// Remembers how bright the user set the pad's lights on the pad itself
+    /// (F44).
+    fn follow_pad_brightness(&mut self) {
+        let Some(percent) = self.pad.take_brightness() else {
+            return;
+        };
+        if let Some(dialog) = &mut self.app_settings {
+            dialog.set_pad_brightness(percent);
+        }
+        if let Err(e) = self.settings.set_pad_brightness(percent) {
+            self.errors
+                .push(t!("error-save-settings", error = e.to_string()));
+        }
     }
 
     /// Shows the Project Settings dialog (F20) and carries out what it asks.

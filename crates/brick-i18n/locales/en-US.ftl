@@ -2113,6 +2113,8 @@ project-scene-not-complete = Choose a take for every shot before marking the sce
 
 ## Settings • Controllers
 app-settings-controllers = Control Pads
+app-settings-pad-brightness = Backlight brightness
+app-settings-pad-brightness-detail = For a connected pad running Brick's firmware
 controller-numpad = Numpad
 controller-macro = Macro pad
 controller-enable = Enable controller

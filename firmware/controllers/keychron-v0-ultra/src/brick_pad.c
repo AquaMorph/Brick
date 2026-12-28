@@ -140,14 +140,15 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
 
 /*
  * Called once a frame of the lights is drawn, before it is sent. While Brick
- * takes a picture the pad is dark, so it does not light the set, and while an
- * emergency stop holds the rig its key blinks.
+ * takes pictures, and from the press of a key that captures, the pad is dark,
+ * so it does not light the set, and while an emergency stop holds the rig its
+ * key blinks.
  */
 void brick_pad_draw(uint8_t brightness) {
     uint8_t shown = zmk_keymap_highest_layer_active();
     const uint8_t *layer = lights[shown];
     bool swap = shown == NUMBERS && brick_link_number();
-    bool dark = brick_link_capturing();
+    bool dark = brick_link_dark();
     bool blink = brick_link_emergency() && (k_uptime_get_32() / BLINK) % 2;
     for (int led = 0; led < RGB_MATRIX_LED_COUNT; led++) {
         int as = !swap                  ? led
