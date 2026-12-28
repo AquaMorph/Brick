@@ -148,6 +148,13 @@ impl AnimationTab {
         }
 
         if let Some(playback) = &self.playback {
+            // The frame shown before the limit changed stays until the
+            // frames to play are decoded (AT7).
+            let held = playback.held.and_then(|key| self.frames.ready(&key));
+            if let Some(texture) = held.cloned() {
+                self.paint_frame(ui, area, &texture, project);
+                return true;
+            }
             // Decoding the first frames before playback starts (AT6).
             let (done, total) = playback.waiting_for(&self.frames, self.looping);
             let rect = Rect::from_center_size(area.center(), Vec2::new(320.0, 60.0));
@@ -233,9 +240,12 @@ impl AnimationTab {
     /// Decodes the first frames playback would play from live view, so it
     /// starts at once when asked to (AT6).
     fn decode_start(&mut self, project: &Project, take: TakeId, frames: &[u32]) {
-        let limit = self.limit.then_some(self.limit_frames);
-        let (first, end, _) =
-            play_range(frames.len(), self.capture_point(frames.len()), None, limit);
+        let (first, end, _) = play_range(
+            frames.len(),
+            self.capture_point(frames.len()),
+            None,
+            self.last_frames(),
+        );
         let count = frames_to_start(project.frame_rate().fps());
         let wanted: Vec<u32> = frames[first..end].iter().take(count).copied().collect();
         let preview = self.preview();
