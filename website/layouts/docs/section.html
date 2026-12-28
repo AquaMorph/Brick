@@ -16,6 +16,10 @@
       </a>
       {{ end }}
     </div>
+    {{ if ne .RelPermalink (site.GetPage "/docs").RelPermalink }}{{ partial "docs-pager.html" . }}{{ end }}
   </div>
+  {{ if gt (len .TableOfContents) 40 }}
+  <aside class="toc"><h2>On this page</h2>{{ .TableOfContents }}</aside>
+  {{ end }}
 </div>
 {{ end }}

@@ -6,7 +6,7 @@ weight: 10
 
 Select a camera in **Cinematography** on Linux, macOS, or Windows. Brick detects connections and disconnections and reconnects to your last camera when available.
 
-[Check your camera model](../camera-compatibility/) for remote capture support and firmware requirements.
+[Check your camera model](camera-compatibility/) for remote capture support and firmware requirements.
 
 ## Canon DSLRs
 

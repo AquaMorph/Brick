@@ -6,7 +6,7 @@ weight: 1
 
 ## Install Brick
 
-[Download Brick](../../download/) for macOS, Windows, or Linux. All installers support webcams and [compatible Canon cameras](../camera-compatibility/). For this exercise, set a small object on a table and keep the camera steady.
+[Download Brick](../../download/) for macOS, Windows, or Linux. All installers support webcams and [compatible Canon cameras](../cameras/camera-compatibility/). For this exercise, set a small object on a table and keep the camera steady.
 
 ## Make a project
 

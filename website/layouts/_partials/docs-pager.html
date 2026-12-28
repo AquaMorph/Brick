@@ -1,0 +1,7 @@
+{{- /* Links to the pages before and after this one in reading order. */ -}}
+{{- $pages := partial "docs-pages.html" . }}
+{{- $index := 0 }}{{ range $i, $p := $pages }}{{ if eq $p $ }}{{ $index = $i }}{{ end }}{{ end }}
+<nav class="pager" aria-label="Pages">
+  {{ if gt $index 0 }}{{ with index $pages (sub $index 1) }}<a href="{{ .RelPermalink }}"><small>← Previous</small><strong>{{ .LinkTitle }}</strong></a>{{ end }}{{ end }}
+  {{ if lt (add $index 1) (len $pages) }}{{ with index $pages (add $index 1) }}<a class="next" href="{{ .RelPermalink }}"><small>Next →</small><strong>{{ .LinkTitle }}</strong></a>{{ end }}{{ end }}
+</nav>
