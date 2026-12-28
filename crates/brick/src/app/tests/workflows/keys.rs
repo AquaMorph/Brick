@@ -607,3 +607,128 @@ fn holding_keypad_enter_waits_for_release_in_the_count_dialog() {
     assert!(!t.app.animation.dialog_open());
     assert!(t.frames().is_empty());
 }
+
+/// K10: a controller's keys run their commands whatever the user's shortcuts
+/// are, and each on the tab shown.
+#[test]
+fn firmware_keys_ignore_the_users_shortcuts() {
+    use crate::firmware_keys::MODIFIERS;
+    let mut t = TestApp::new();
+    let mut map = t.app.settings.keymap();
+    map.remove(Command::Capture, Shortcut::key(Key::Enter));
+    map.remove(
+        Command::Tab(Tab::Lighting),
+        Shortcut::key(Key::Num3).with_command().with_shift(),
+    );
+    keymap::install(&t.app.ctx, map);
+    // Once let go, as Enter does.
+    t.key(Key::Enter, MODIFIERS, true);
+    assert!(!t.app.cameras.is_capturing());
+    t.key(Key::Enter, MODIFIERS, false);
+    t.app.finish_capture();
+    assert_eq!(t.frames(), [1]);
+    // F13 to F19 have other names on Linux, so only their place tells.
+    t.step(vec![Event::Key {
+        key: Key::F15,
+        physical_key: Some(Key::F15),
+        pressed: true,
+        repeat: false,
+        modifiers: MODIFIERS,
+    }]);
+    assert_eq!(t.app.tab, Tab::Lighting);
+    t.shortcut(Key::F18, MODIFIERS);
+    assert_eq!(t.app.tab, Tab::Animation);
+    t.ok();
+}
+
+/// K10: holding the capture key asks for a count, which the capture and live
+/// view keys answer as Enter and Escape do.
+#[test]
+fn firmware_keys_answer_the_count_dialog() {
+    use crate::firmware_keys::MODIFIERS;
+    let mut t = TestApp::new();
+    let mut map = t.app.settings.keymap();
+    map.remove(Command::Capture, Shortcut::key(Key::Enter));
+    keymap::install(&t.app.ctx, map);
+    t.key(Key::Enter, MODIFIERS, true);
+    t.until("the count dialog", |app| app.animation.dialog_open());
+    t.key(Key::Enter, MODIFIERS, true);
+    assert!(t.app.animation.dialog_open(), "the key held answered");
+    t.key(Key::Enter, MODIFIERS, false);
+    t.step(vec![]);
+    t.shortcut(Key::Slash, MODIFIERS);
+    t.step(vec![]);
+    assert!(!t.app.animation.dialog_open());
+    assert!(t.frames().is_empty());
+    t.shortcut(Key::C, MODIFIERS);
+    assert!(t.app.animation.dialog_open());
+    t.step(vec![]);
+    t.step(vec![Event::Text("2".into())]);
+    t.shortcut(Key::Enter, MODIFIERS);
+    until_frames(&mut t, 2);
+    t.ok();
+}
+
+/// K10: a controller's key never edits the text field with focus.
+#[test]
+fn firmware_keys_leave_text_alone() {
+    use crate::firmware_keys::MODIFIERS;
+    let mut t = TestApp::new();
+    t.tab(Tab::Direct);
+    t.row("1.1   Wide");
+    t.type_in(egui::accesskit::Role::MultilineTextInput, "First".into());
+    // Ctrl+H, Ctrl+U, and Ctrl+W remove text.
+    for key in [Key::H, Key::U, Key::Enter] {
+        t.shortcut(key, MODIFIERS);
+    }
+    t.reopen();
+    assert_eq!(t.project().shot(t.take.shot_id()).unwrap().notes(), "First");
+}
+
+/// Presses or lets go of the linked pad's key that runs `command`.
+fn pad_key(t: &mut TestApp, command: Command, pressed: bool) {
+    use crate::firmware_keys::{FirmwareKey, of};
+    let number = (0..0x100)
+        .find(|number| FirmwareKey::of_action(*number) == of(command))
+        .unwrap();
+    let action = brick_pad_link::Action { number, pressed };
+    t.app.pad.say(brick_pad_link::Event::Action(action));
+    t.step(vec![]);
+}
+
+/// CL4: a linked pad's keys run their commands on the tab shown, whatever
+/// the user's shortcuts are, and holding the capture key asks for a count.
+#[test]
+fn a_linked_pad_runs_commands() {
+    let mut t = TestApp::new();
+    let mut map = t.app.settings.keymap();
+    map.remove(Command::Capture, Shortcut::key(Key::Enter));
+    keymap::install(&t.app.ctx, map);
+    pad_key(&mut t, Command::Capture, true);
+    assert!(!t.app.cameras.is_capturing());
+    pad_key(&mut t, Command::Capture, false);
+    t.app.finish_capture();
+    assert_eq!(t.frames(), [1]);
+    pad_key(&mut t, Command::Tab(Tab::Lighting), true);
+    assert_eq!(t.app.tab, Tab::Lighting);
+    pad_key(&mut t, Command::Tab(Tab::Lighting), false);
+    pad_key(&mut t, Command::Tab(Tab::Animation), true);
+    pad_key(&mut t, Command::Tab(Tab::Animation), false);
+    assert_eq!(t.app.tab, Tab::Animation);
+
+    pad_key(&mut t, Command::Capture, true);
+    t.until("the count dialog", |app| app.animation.dialog_open());
+    // The repeats of the key held do not answer it, and nor does the pad
+    // going.
+    thread::sleep(Duration::from_millis(500));
+    t.step(vec![]);
+    t.app.pad.say(brick_pad_link::Event::Lost);
+    t.step(vec![]);
+    assert!(t.app.animation.dialog_open());
+    pad_key(&mut t, Command::Live, true);
+    pad_key(&mut t, Command::Live, false);
+    t.step(vec![]);
+    assert!(!t.app.animation.dialog_open());
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}

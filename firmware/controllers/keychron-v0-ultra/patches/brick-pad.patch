@@ -1,3 +1,15 @@
+diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
+index 884b3d3e..a7351058 100644
+--- a/app/CMakeLists.txt
++++ b/app/CMakeLists.txt
+@@ -152,6 +152,7 @@ if ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+     target_sources(app PRIVATE src/behaviors/behavior_bt.c)
+     target_sources(app PRIVATE src/ble.c)
+     target_sources(app PRIVATE src/hog.c)
++    target_sources(app PRIVATE src/brick_link.c)
+   endif()
+ endif()
+ 
 diff --git a/app/src/behaviors/behavior_sensor_rotate_common.c b/app/src/behaviors/behavior_sensor_rotate_common.c
 index 6df9dfd9..9b9b6119 100644
 --- a/app/src/behaviors/behavior_sensor_rotate_common.c
@@ -15,6 +27,20 @@ index 6df9dfd9..9b9b6119 100644
  
          data->remainder[sensor_index][event.layer] = remainder;
      }
+diff --git a/app/src/hid_listener.c b/app/src/hid_listener.c
+--- a/app/src/hid_listener.c
++++ b/app/src/hid_listener.c
+@@ -94,6 +94,10 @@ int hid_listener(const zmk_event_t *eh) {
+         if (!process_record_snap_click(ev))
+             return 0;
+ #endif
++        // Told to Brick rather than typed, while it is linked.
++        bool brick_link_take(const struct zmk_keycode_state_changed *ev);
++        if (brick_link_take(ev))
++            return 0;
+         if (ev->state) {
+             hid_listener_keycode_pressed(ev);
+         } else {
 diff --git a/app/src/launcher/dynamic_keymap.c b/app/src/launcher/dynamic_keymap.c
 index cbaf7b8d..636c001a 100644
 --- a/app/src/launcher/dynamic_keymap.c
@@ -42,7 +68,7 @@ index faaf35c0..69f30b02 100644
  };
  
 -#define ZMK_BUILDDATE "2025-05-24"
-+#define ZMK_BUILDDATE "2026-12-27"
++#define ZMK_BUILDDATE "2026-12-28"
  #define MATRIX_COLS ZMK_MATRIX_COLS
  #define MATRIX_ROWS (ZMK_MATRIX_ROWS - 1)
  #define KEYMAP_LEN (MATRIX_COLS * MATRIX_ROWS * 2)

@@ -649,6 +649,25 @@ fn an_emergency_stop_holds_the_rig_until_released() {
     assert!(matches!(ended(&controller, back), MoveState::Done(_)));
 }
 
+/// CL4: a stop from another thread halts every controller at once, without
+/// the program, and does not keep one the program let go of.
+#[test]
+fn a_stop_from_another_thread_halts_the_rig() {
+    let (controller, sent) = board(|_| vec![]);
+    until(&controller, "the board", Controller::connected);
+    let mut controllers = crate::Controllers::default();
+    let stopper = controllers.stopper();
+    assert!(!stopper.stop());
+    controllers.adopt(controller);
+    let theirs = stopper.clone();
+    assert!(thread::spawn(move || theirs.stop()).join().unwrap());
+    let controller = controllers.all().next().unwrap();
+    until(controller, "the halt", |_| asked(&sent, "halt") >= 1);
+    assert!(controller.emergency());
+    controllers.close(Duration::from_secs(5));
+    assert!(!stopper.stop());
+}
+
 /// MC16: a halt that did not get through is sent again until the board says
 /// it is at rest.
 #[test]

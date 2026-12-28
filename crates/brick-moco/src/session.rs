@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -179,6 +179,31 @@ struct Shared {
     errors: Vec<String>,
     /// Whether an emergency stop holds the rig still (MC16).
     emergency: bool,
+    /// Whether a [`Stopper`] asked for a halt that has not been sent yet.
+    halt: bool,
+}
+
+/// Stops one controller from any thread (MC16). It does not keep the
+/// controller, whose thread ends when the program lets go of it.
+#[derive(Clone)]
+pub(crate) struct Stopper(Weak<Mutex<Shared>>);
+
+impl Stopper {
+    /// Halts the controller, as [`Controller::emergency_stop`] does. Returns
+    /// whether it is still there.
+    pub(crate) fn stop(&self) -> bool {
+        let Some(shared) = self.0.upgrade() else {
+            return false;
+        };
+        let mut shared = lock(&shared);
+        shared.emergency = true;
+        shared.halt = true;
+        shared.snapshot.link != Link::Absent
+    }
+
+    pub(crate) fn gone(&self) -> bool {
+        self.0.strong_count() == 0
+    }
 }
 
 impl Shared {
@@ -385,10 +410,17 @@ impl Controller {
         let _ = self.orders.send(Order::Halt);
     }
 
+    /// What stops it from another thread.
+    pub(crate) fn stopper(&self) -> Stopper {
+        Stopper(Arc::downgrade(&self.shared))
+    }
+
     /// Lets the rig be moved again after an emergency stop. Nothing moves
     /// until it is asked to.
     pub fn release(&self) {
-        lock(&self.shared).emergency = false;
+        let mut shared = lock(&self.shared);
+        shared.emergency = false;
+        shared.halt = false;
     }
 
     /// Whether an emergency stop holds the rig still.
@@ -833,6 +865,9 @@ impl<'a> Session<'a> {
 
     /// Takes what the program asked for. Returns false once it has let go.
     fn take_orders(&mut self, orders: &mpsc::Receiver<Order>) -> Result<bool, String> {
+        if std::mem::take(&mut lock(self.shared).halt) {
+            self.stop_now(true)?;
+        }
         loop {
             match orders.try_recv() {
                 Ok(Order::Move { id, targets }) => {
@@ -849,21 +884,8 @@ impl<'a> Session<'a> {
                     self.jog_asked = asked;
                 }
                 // Stopping and halting go at once, whatever waits (MF9).
-                Ok(order @ (Order::Stop | Order::Halt)) => {
-                    // Sent before anything else is seen to.
-                    if matches!(order, Order::Halt) {
-                        self.halt()?;
-                    } else {
-                        self.send("stop", &BTreeMap::new())?;
-                    }
-                    self.drop_wanted();
-                    if let Some((_, Asked::Move(id), _)) = self.pending {
-                        self.canceled = Some(id);
-                    }
-                    self.stopping = false;
-                    self.jog.clear();
-                    self.jog_over = true;
-                }
+                Ok(Order::Stop) => self.stop_now(false)?,
+                Ok(Order::Halt) => self.stop_now(true)?,
                 Ok(Order::Position(positions)) => {
                     self.points.push_back((Asked::Position, positions));
                 }
@@ -881,6 +903,25 @@ impl<'a> Session<'a> {
                 }
             }
         }
+    }
+
+    /// Stops the rig, at once when `halt`, and gives up whatever was to move
+    /// it.
+    fn stop_now(&mut self, halt: bool) -> Result<(), String> {
+        // Sent before anything else is seen to.
+        if halt {
+            self.halt()?;
+        } else {
+            self.send("stop", &BTreeMap::new())?;
+        }
+        self.drop_wanted();
+        if let Some((_, Asked::Move(id), _)) = self.pending {
+            self.canceled = Some(id);
+        }
+        self.stopping = false;
+        self.jog.clear();
+        self.jog_over = true;
+        Ok(())
     }
 
     /// Gives up the move waiting for the rig to be at rest, if there is

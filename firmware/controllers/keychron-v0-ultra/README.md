@@ -6,13 +6,13 @@ The pad runs ZMK, not QMK: its Realtek RTL8762G chip is only supported by [Keych
 
 ## Keys
 
-The pad sends Brick's default keyboard shortcuts, so it works with nothing to set up in Brick. If you have changed a shortcut in Settings, its key on the pad stops working. The pad does not know which tab Brick is on. If you change tabs with the mouse, press that tab's key on the pad.
+The pad sends the [keys Brick keeps for firmware](../../keys/README.md), so there is nothing to set up in Brick, and it works whatever shortcuts you have set, on Linux, Windows, and macOS. Brick must be a version that has those keys. Over Bluetooth on Linux, the pad and Brick are [linked](#bluetooth-link), and the pad follows the tab you are on. Otherwise it does not know the tab: if you change it with the mouse, press that tab's key on the pad.
 
 These are the same on every layer:
 
 | Key | Does |
 | --- | --- |
-| Top right, red | Emergency stop for every MOCO motor. Brick must have the keyboard's focus, so it does not replace a switch that cuts the power |
+| Top right, red | Emergency stop for every MOCO motor. Unless the pad is linked, Brick must have the keyboard's focus. It does not replace a switch that cuts the power |
 | M1, M2, M3, M4 | Animation, Cinematography, Lighting, MOCO |
 | Fn (M5) with M1, M2, M3 | Export, Direct, Audio |
 | Fn with M4 | A plain number pad, and back |
@@ -58,8 +58,6 @@ As Animation for moving through the frames, undo, redo, and the X-sheet, and:
 
 With Fn held, the first three top keys pick Bluetooth 1 to 3, and Num picks 2.4 GHz; hold one for 3 seconds to pair. The . key turns the lights off and on. Fn, 9, and 1 held for 3 seconds is the factory reset.
 
-On macOS, Brick's shortcuts use Cmd where the pad sends Ctrl, so the tab keys, undo, redo, and select every key do not work there yet.
-
 ## Building
 
 You need Podman or Docker, Python 3.10 or later, and about 3 GB of space:
@@ -82,9 +80,22 @@ The pad checks an image before it starts it, so one that is cut off or damaged d
 
 The first start clears the keys and macros stored by the Keychron Launcher, since they would replace this keymap's. To go back, flash `out/keychron-stock.bin`, or use the Launcher's firmware update.
 
+## Bluetooth Link
+
+Over Bluetooth, with Brick on Linux, the two talk to each other as [the specification](../../../docs/specs/controller-link.md) says. There is nothing to set up: set the pad's switch to Bluetooth, pair it, and start Brick. While they are linked:
+
+- The pad follows the tab Brick is on.
+- Its keys for Brick are not typed, so no other program reacts to them. They still run only while Brick has the keyboard's focus, except the emergency stop, which always works.
+- The pad goes dark while the camera takes a picture, and the emergency stop's key blinks until the rig is resumed.
+
+Over the cable or 2.4 GHz, on Windows and macOS, and a few seconds after Brick closes, the pad types its keys instead.
+
+To check the pad's side, close Brick and run `./link_test.py`, which needs PyGObject.
+
 ## Changing It
 
-- `config/keychron_v0_ultra_ansi.keymap`: the keys.
+- `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
-- `patches/brick-pad.patch`: draws the lights, counts the knob's first click after it changes direction, keeps the tab keys when the Launcher's keys are reset, and sets a new build date in `launcher.h`. The pad clears the Launcher's keys when that date changes, so change it when you add or remove a layer.
+- `src/brick_link.c`: the Bluetooth link, with the layer of each tab. Change it with the layers.
+- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, keeps the tab keys when the Launcher's keys are reset, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
 - `config/west.yml`: the exact versions of Keychron's sources.

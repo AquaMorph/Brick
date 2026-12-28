@@ -1,7 +1,8 @@
 /*
  * Brick's keymap for the Keychron V0 Ultra 8K: a layer for each tab, sending
- * Brick's default keyboard shortcuts. src/brick_pad.c lights each layer, so
- * change the two together.
+ * the keys Brick keeps for firmware (K10), which run their commands whatever
+ * shortcuts the user has set. src/brick_pad.c lights each layer, so change
+ * the two together.
  *
  * Based on the keymap of Keychron's shield, which is
  * Copyright (c) 2023 The ZMK Contributors
@@ -15,6 +16,9 @@
 #include <dt-bindings/zmk/outputs.h>
 #include <dt-bindings/zmk/rgb.h>
 
+/* From firmware/keys, copied here by build.sh. */
+#include "brick_zmk.h"
+
 #define ANIMATION 0
 #define CINEMATOGRAPHY 1
 #define LIGHTING 2
@@ -25,24 +29,24 @@
 #define FN 7
 
 /* Switches Brick to a tab and the pad to its layer (F19). */
-#define TAB_DIRECT &brick_tab LC(LS(N1)) NUMBERS
-#define TAB_AUDIO &brick_tab LC(LS(N2)) AUDIO
-#define TAB_LIGHTING &brick_tab LC(LS(N3)) LIGHTING
-#define TAB_CINEMATOGRAPHY &brick_tab LC(LS(N4)) CINEMATOGRAPHY
-#define TAB_MOCO &brick_tab LC(LS(N5)) MOCO
-#define TAB_ANIMATION &brick_tab LC(LS(N6)) ANIMATION
-#define TAB_EXPORT &brick_tab LC(LS(N7)) EXPORT
+#define TAB_DIRECT &brick_tab BRICK_TAB_DIRECT NUMBERS
+#define TAB_AUDIO &brick_tab BRICK_TAB_AUDIO AUDIO
+#define TAB_LIGHTING &brick_tab BRICK_TAB_LIGHTING LIGHTING
+#define TAB_CINEMATOGRAPHY &brick_tab BRICK_TAB_CINEMATOGRAPHY CINEMATOGRAPHY
+#define TAB_MOCO &brick_tab BRICK_TAB_MOCO MOCO
+#define TAB_ANIMATION &brick_tab BRICK_TAB_ANIMATION ANIMATION
+#define TAB_EXPORT &brick_tab BRICK_TAB_EXPORT EXPORT
 
-#define ESTOP &kp F12
-#define BACK &kp LC(Z)
-#define AGAIN &kp LC(LS(Z))
+#define ESTOP &kp BRICK_EMERGENCY_STOP
+#define BACK &kp BRICK_UNDO
+#define AGAIN &kp BRICK_REDO
 
 /* The slide switch and the charger, which the board reads as keys. */
 #define SWITCHES &kc SEL_BLE &kc SEL_PPT &kc SEL_USB &kc BATCHG
 #define SWITCHES_BELOW &trans &trans &trans &trans
 
 /* Frame by frame, clockwise forward. */
-#define FRAMES &inc_dec_kp RIGHT LEFT
+#define FRAMES &inc_dec_kp BRICK_NEXT_FRAME BRICK_PREVIOUS_FRAME
 
 / {
     behaviors {
@@ -243,12 +247,12 @@
          */
         animation {
             bindings = <
-            &kp ESC             &kp R     &kp DEL       &kp BSPC      ESTOP
-            TAB_ANIMATION       &kp X     BACK          AGAIN          &kp M
-            TAB_CINEMATOGRAPHY  &kp HOME  &kp ESC       &kp END       &kp LA(N2)
-            TAB_LIGHTING        &kp LEFT  &kp SPACE     &kp RIGHT
-            TAB_MOCO            &kp G     &kp L         &kp O         &kp RET
-            &mo FN              &kp SPACE               &kp LA(RET)
+            &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
+            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_MUTE
+            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
+            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            TAB_MOCO                    &kp BRICK_GUIDES            &kp BRICK_LOOP              &kp BRICK_OVERLAY           &kp BRICK_CAPTURE
+            &mo FN                      &kp BRICK_PLAY              &kp BRICK_CAPTURE_COUNT
             SWITCHES
             >;
             sensor-bindings = <FRAMES>;
@@ -261,12 +265,12 @@
          */
         cinematography {
             bindings = <
-            &kp ESC             &none     &none         &none         ESTOP
-            TAB_ANIMATION       &none     &none         &none         &kp N
-            TAB_CINEMATOGRAPHY  &none     &none         &none         &none
-            TAB_LIGHTING        &none     &none         &none
-            TAB_MOCO            &none     &none         &none         &kp RET
-            &mo FN              &none                   &none
+            &kp BRICK_LIVE_OR_DESELECT  &none                       &none                       &none                       ESTOP
+            TAB_ANIMATION               &none                       &none                       &none                       &kp BRICK_NOTES
+            TAB_CINEMATOGRAPHY          &none                       &none                       &none                       &none
+            TAB_LIGHTING                &none                       &none                       &none
+            TAB_MOCO                    &none                       &none                       &none                       &kp BRICK_CAPTURE
+            &mo FN                      &none                       &none
             SWITCHES_BELOW
             >;
             sensor-bindings = <&rgb_encoder>;
@@ -282,12 +286,12 @@
          */
         lighting {
             bindings = <
-            &kp ESC             &kp LA(LEFT)  &kp DEL    &kp LA(RIGHT)  ESTOP
-            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp N
-            TAB_CINEMATOGRAPHY  &kp HOME      &kp ESC    &kp END        &kp LC(A)
-            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
-            TAB_MOCO            &kp LS(LEFT)  &none      &kp LS(RIGHT)  &kp K
-            &mo FN              &kp SPACE                &none
+            &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
+            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
+            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_SELECT_ALL_KEYS
+            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            TAB_MOCO                    &kp BRICK_PREVIOUS_KEY      &none                       &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
+            &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
             sensor-bindings = <FRAMES>;
@@ -305,12 +309,12 @@
          */
         moco {
             bindings = <
-            &kp ESC             &none         &kp DEL    &none          ESTOP
-            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp N
-            TAB_CINEMATOGRAPHY  &kp HOME      &kp UP     &kp END        &kp LS(K)
-            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
-            TAB_MOCO            &kp LS(LEFT)  &kp DOWN   &kp LS(RIGHT)  &kp K
-            &mo FN              &kp SPACE                &none
+            &kp BRICK_LIVE_OR_DESELECT  &none                       &kp BRICK_REMOVE            &none                       ESTOP
+            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
+            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &kp BRICK_UP                &kp BRICK_LAST_FRAME        &kp BRICK_KEY_ALL_MOTORS
+            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            TAB_MOCO                    &kp BRICK_PREVIOUS_KEY      &kp BRICK_DOWN              &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
+            &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
             sensor-bindings = <FRAMES>;
@@ -328,12 +332,12 @@
          */
         audio {
             bindings = <
-            &kp ESC             &kp LA(LEFT)  &kp DEL    &kp LA(RIGHT)  ESTOP
-            TAB_ANIMATION       &kp X         BACK       AGAIN          &kp UP
-            TAB_CINEMATOGRAPHY  &kp N7        &kp N8     &kp N9         &kp DOWN
-            TAB_LIGHTING        &kp N4        &kp N5     &kp N6
-            TAB_MOCO            &kp N1        &kp N2     &kp N3         &kp SPACE
-            &mo FN              &kp N0                   &kp N
+            &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
+            TAB_ANIMATION               &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_UP
+            TAB_CINEMATOGRAPHY          &kp BRICK_DIGIT_7           &kp BRICK_DIGIT_8           &kp BRICK_DIGIT_9           &kp BRICK_DOWN
+            TAB_LIGHTING                &kp BRICK_DIGIT_4           &kp BRICK_DIGIT_5           &kp BRICK_DIGIT_6
+            TAB_MOCO                    &kp BRICK_DIGIT_1           &kp BRICK_DIGIT_2           &kp BRICK_DIGIT_3           &kp BRICK_PLAY
+            &mo FN                      &kp BRICK_DIGIT_0           &kp BRICK_NOTES
             SWITCHES_BELOW
             >;
             sensor-bindings = <FRAMES>;
@@ -341,12 +345,12 @@
 
         export {
             bindings = <
-            &kp ESC             &none         &none      &none          ESTOP
-            TAB_ANIMATION       &none         &none      &none          &none
-            TAB_CINEMATOGRAPHY  &kp HOME      &none      &kp END        &none
-            TAB_LIGHTING        &kp LEFT      &kp SPACE  &kp RIGHT
-            TAB_MOCO            &none         &none      &none          &kp SPACE
-            &mo FN              &kp SPACE                &none
+            &kp BRICK_LIVE_OR_DESELECT  &none                       &none                       &none                       ESTOP
+            TAB_ANIMATION               &none                       &none                       &none                       &none
+            TAB_CINEMATOGRAPHY          &kp BRICK_FIRST_FRAME       &none                       &kp BRICK_LAST_FRAME        &none
+            TAB_LIGHTING                &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
+            TAB_MOCO                    &none                       &none                       &none                       &kp BRICK_PLAY
+            &mo FN                      &kp BRICK_PLAY              &none
             SWITCHES_BELOW
             >;
             sensor-bindings = <FRAMES>;
@@ -355,7 +359,7 @@
         /*
          * A number pad for typing into Brick. The digits are the keyboard's
          * own, so they need no Num Lock and Brick's Control Pads (K6) leave
-         * them alone.
+         * them alone. The knob moves the text cursor.
          */
         numbers {
             bindings = <
@@ -367,7 +371,7 @@
             &mo FN              &kp N0                   &kp DOT
             SWITCHES_BELOW
             >;
-            sensor-bindings = <FRAMES>;
+            sensor-bindings = <&inc_dec_kp RIGHT LEFT>;
         };
 
         /*
@@ -385,12 +389,12 @@
          */
         fn {
             bindings = <
-            &none         &bt_pair_0 0 0   &bt_pair_1 0 0  &bt_pair_2 0 0  ESTOP
-            TAB_EXPORT    &ppt_pair_0 0 0  &kp D           &kp V           &kp N
-            TAB_DIRECT    &kp LA(N7)       &kp LA(N8)      &kp LA(N9)      &kp H
-            TAB_AUDIO     &kp LA(N4)       &kp LA(N5)      &kp LA(N6)
-            &tog NUMBERS  &kp T            &kp LA(N2)      &kp LA(N3)      &kp LA(RET)
-            &trans        &kp LA(N0)                       &rgb_ug RGB_TOG
+            &none                &bt_pair_0 0 0       &bt_pair_1 0 0       &bt_pair_2 0 0       ESTOP
+            TAB_EXPORT           &ppt_pair_0 0 0      &kp BRICK_DRAWING    &kp BRICK_REFERENCE  &kp BRICK_NOTES
+            TAB_DIRECT           &kp BRICK_DIGIT_7    &kp BRICK_DIGIT_8    &kp BRICK_DIGIT_9    &kp BRICK_HIGH_RES
+            TAB_AUDIO            &kp BRICK_DIGIT_4    &kp BRICK_DIGIT_5    &kp BRICK_DIGIT_6
+            &tog NUMBERS         &kp BRICK_TIMELINE   &kp BRICK_DIGIT_2    &kp BRICK_DIGIT_3    &kp BRICK_CAPTURE_COUNT
+            &trans               &kp BRICK_DIGIT_0    &rgb_ug RGB_TOG
             SWITCHES_BELOW
             >;
             sensor-bindings = <&rgb_encoder>;

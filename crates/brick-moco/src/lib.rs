@@ -16,7 +16,7 @@ pub mod settings;
 pub mod simulator;
 
 pub use rig::{Rig, Status as RigStatus};
-pub use scan::Controllers;
+pub use scan::{Controllers, RigStopper};
 pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
 
 /// A serial port a controller may be on.

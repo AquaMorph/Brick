@@ -6,15 +6,20 @@
  */
 
 #include <zephyr/devicetree.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 #include <zmk/keymap.h>
 
+#include "../brick_link.h"
 #include "rgb_index.h"
 
 void zmk_rgb_matrix_set_color(int index, uint8_t red, uint8_t green, uint8_t blue);
 
 #define LAYERS 8
 #define KEYS 31
+
+/* How long the emergency stop's light is on, then off, in ms. */
+#define BLINK 400
 
 #define KEYMAP DT_INST(0, zmk_keymap)
 
@@ -127,11 +132,18 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
     },
 };
 
-/* Called once a frame of the lights is drawn, before it is sent. */
+/*
+ * Called once a frame of the lights is drawn, before it is sent. While Brick
+ * takes a picture the pad is dark, so it does not light the set, and while an
+ * emergency stop holds the rig its key blinks.
+ */
 void brick_pad_draw(uint8_t brightness) {
     const uint8_t *layer = lights[zmk_keymap_highest_layer_active()];
+    bool dark = brick_link_capturing();
+    bool blink = brick_link_emergency() && (k_uptime_get_32() / BLINK) % 2;
     for (int led = 0; led < RGB_MATRIX_LED_COUNT; led++) {
-        const uint8_t *color = colors[layer[led]];
+        bool off = dark || (blink && layer[led] == STOP);
+        const uint8_t *color = colors[off ? ____ : layer[led]];
         zmk_rgb_matrix_set_color(led, color[0] * brightness / 255, color[1] * brightness / 255,
                                  color[2] * brightness / 255);
     }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Key, Modifiers};
 
 use crate::app::Tab;
+use crate::firmware_keys;
 use crate::mouths;
 use brick_project::Mouth;
 
@@ -1078,6 +1079,8 @@ pub enum Refusal {
     Typing,
     /// The command already has the most shortcuts it can.
     Full,
+    /// Controller firmware sends it (K10).
+    Reserved,
 }
 
 impl Refusal {
@@ -1092,6 +1095,7 @@ impl Refusal {
             ),
             Refusal::Typing => t!("keymap-error-typing", shortcut = keys),
             Refusal::Full => t!("keymap-error-full", count = MAX_SHORTCUTS),
+            Refusal::Reserved => t!("keymap-error-reserved", shortcut = keys),
         }
     }
 }
@@ -1173,6 +1177,9 @@ impl Keymap {
         if own.len() >= MAX_SHORTCUTS {
             return Err(Refusal::Full);
         }
+        if firmware_keys::reserves(shortcut) {
+            return Err(Refusal::Reserved);
+        }
         if command.group().everywhere() && !shortcut.leaves_typing_alone() {
             return Err(Refusal::Typing);
         }
@@ -1205,9 +1212,20 @@ impl Keymap {
             .find(|command| wanted(*command) && self.get(*command).contains(&shortcut))
     }
 
-    /// Removes the key presses of the shortcuts `wanted` accepts from
-    /// `input`, and returns their commands in order, with whether the key
-    /// was held down and repeated.
+    /// Whether a shortcut of the command, or the key controller firmware
+    /// sends for it (K10), is held down.
+    pub fn held(&self, command: Command, input: &egui::InputState) -> bool {
+        let firmware = firmware_keys::of(command).map(firmware_keys::FirmwareKey::shortcut);
+        self.get(command)
+            .iter()
+            .chain(&firmware)
+            .any(|shortcut| shortcut.held(input))
+    }
+
+    /// Removes the key presses of the shortcuts `wanted` accepts, and of the
+    /// keys controller firmware sends for them (K10), from `input`, and
+    /// returns their commands in order, with whether the key was held down
+    /// and repeated.
     pub fn consume(
         &self,
         input: &mut egui::InputState,
@@ -1233,6 +1251,13 @@ impl Keymap {
             };
             if is_modifier(*key) {
                 return true;
+            }
+            if let Some(firmware) = firmware_keys::pressed(*key, *physical_key, *modifiers) {
+                let shortcut = firmware.shortcut();
+                let mut commands = firmware.commands.iter().copied();
+                let command = commands.find(|command| wanted(*command, shortcut));
+                found.extend(command.map(|command| (command, *repeat)));
+                return command.is_none();
             }
             let single = Shortcut::from_event(*key, *physical_key, *modifiers);
             // The keys held with it make a shortcut of keys held together,
@@ -1603,6 +1628,21 @@ mod tests {
             keymap.add(Command::CaptureTestShot, Shortcut::key(Key::Space)),
             Ok(())
         );
+    }
+
+    #[test]
+    fn the_keys_of_controller_firmware_are_never_given() {
+        let undo = firmware_keys::of(Command::Undo).unwrap().shortcut();
+        let mut keymap = Keymap::default();
+        assert_eq!(keymap.add(Command::Loop, undo), Err(Refusal::Reserved));
+        let together = undo.with_key(Key::R).unwrap();
+        assert_eq!(keymap.add(Command::Loop, together), Err(Refusal::Reserved));
+        // Those firmware does not send are free.
+        let free = Shortcut {
+            alt: true,
+            ..Shortcut::key(Key::R).with_command().with_shift()
+        };
+        assert_eq!(keymap.add(Command::Loop, free), Ok(()));
     }
 
     #[test]

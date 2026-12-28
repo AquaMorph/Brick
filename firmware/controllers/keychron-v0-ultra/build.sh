@@ -45,7 +45,9 @@ run '
 if [ "$name" = brick-pad ]; then
     patch -d "$work/zmk" -p1 --no-backup-if-mismatch < "$here/patches/brick-pad.patch"
     cp "$here/src/brick_pad.c" "$work/zmk/app/src/rgb/"
-    cp "$here/config/$shield.keymap" "$work/zmk/app/boards/shields/$shield/"
+    cp "$here/src/brick_link.c" "$here/src/brick_link.h" "$work/zmk/app/src/"
+    cp "$here/config/$shield.keymap" "$here/../../keys/brick_zmk.h" \
+        "$work/zmk/app/boards/shields/$shield/"
 fi
 
 # Keychron's last step, which adds the header the pad checks, only finds the

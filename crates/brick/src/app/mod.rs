@@ -20,6 +20,7 @@ use crate::disk_space::{self, DiskSpace};
 use crate::export::{self, ExportTab};
 use crate::file_dialog;
 use crate::file_menu::{self, FileAction};
+use crate::firmware_keys;
 use crate::folder_icon;
 use crate::full_screen_viewer::{self, FullScreenViewer};
 use crate::help::{self, HelpAction, HelpDialog, HelpOutcome};
@@ -28,6 +29,7 @@ use crate::lighting::{self, LightingTab, Lights};
 use crate::media::Media;
 use crate::moco::{self, MocoTab, Rig};
 use crate::notes_panel::NotesPanel;
+use crate::pad::Pad;
 use crate::picker;
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
 use crate::project_settings::{ProjectSettingsDialog, SettingsAction};
@@ -177,6 +179,8 @@ pub struct BrickApp {
     lights: Lights,
     /// The MOCO rig, as the program last sent it (MC5, MC8).
     rig: Rig,
+    /// The controller pad linked to the program (CL1).
+    pad: Pad,
     /// Where the status bar keeps room for the emergency stop (MC16).
     estop_place: Option<egui::Rect>,
     /// What each frame being written replaces, in the order they are
@@ -281,6 +285,17 @@ impl BrickApp {
         ui_scale::apply(ctx, settings.ui_scale());
         keymap::install(ctx, settings.keymap());
         egui_winit::set_key_filter(ctx, crate::controllers::filter);
+        let rig = Rig::default();
+        let pad = Pad::new(
+            rig.controllers().stopper(),
+            {
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            },
+            // Tests and the program's own screenshots leave the pads of the
+            // computer they run on alone.
+            cfg!(any(test, feature = "screenshots")),
+        );
         Self {
             ctx: ctx.clone(),
             tab: Tab::Direct,
@@ -295,7 +310,8 @@ impl BrickApp {
             export: ExportTab::default(),
             full_screen_viewer: FullScreenViewer::default(),
             lights: Lights::default(),
-            rig: Rig::default(),
+            rig,
+            pad,
             estop_place: None,
             frame_replaces: Default::default(),
             held_capture: None,
@@ -613,6 +629,16 @@ impl eframe::App for BrickApp {
             let in_menu = |_: Command, _: Shortcut| false;
             actions.extend(file_menu::shortcuts(&ctx, self.project.is_some(), in_menu));
         }
+        // Keyboard Shortcuts finds what a controller's key runs (F13), and
+        // Settings refuses it as a shortcut (K4).
+        let recording = self
+            .app_settings
+            .as_ref()
+            .is_some_and(AppSettingsDialog::recording);
+        if self.help.is_none() && !recording {
+            let dialog = self.dialog_open();
+            ctx.input_mut(|input| firmware_keys::take_unused(input, dialog));
+        }
         #[cfg(not(target_os = "macos"))]
         {
             egui::Panel::top("menu_bar")
@@ -747,6 +773,11 @@ impl eframe::App for BrickApp {
         for action in actions {
             self.file_action(&ctx, action);
         }
+        self.pad.show(
+            self.project.is_some().then_some(self.tab),
+            self.cameras.is_capturing(),
+            self.rig.emergency(),
+        );
         let available = !ctx.text_edit_focused() && !egui::Popup::is_any_open(&ctx);
         crate::controllers::listen(
             &ctx,
@@ -764,9 +795,16 @@ impl eframe::App for BrickApp {
     }
 
     /// Keys pressed while the viewer's own monitor has the keyboard are the
-    /// main window's (U15).
-    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+    /// main window's (U15), as are those of the pad linked to the program
+    /// (CL4).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         input.events.extend(self.full_screen_viewer.take_keys());
+        let focused = input.focused || input.viewports.values().any(|v| v.focused == Some(true));
+        let now = Instant::now();
+        input.events.extend(self.pad.take_keys(focused, now));
+        if let Some(wait) = self.pad.repeats_in(now) {
+            ctx.request_repaint_after(wait);
+        }
     }
 
     /// Only the window's place and size are saved by eframe (U11). The
@@ -826,8 +864,14 @@ impl BrickApp {
     fn read_emergency_stop(&mut self, ctx: &egui::Context) {
         // Also for a controller lost or still being found, which is stopped
         // once it answers.
+        let stopped = self.pad.take_stop();
         if self.rig.controllers().all().next().is_none() {
             return;
+        }
+        // The motors stopped as the pad's key was pressed (CL4). The rest
+        // stops here.
+        if stopped {
+            self.emergency_stop();
         }
         let keymap = keymap::current(ctx);
         let wanted = |command, _| command == Command::EmergencyStop;

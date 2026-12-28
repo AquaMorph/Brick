@@ -530,6 +530,7 @@ dependencies = [
  "brick-log",
  "brick-media",
  "brick-moco",
+ "brick-pad-link",
  "brick-project",
  "brick-reference",
  "brick-script",
@@ -744,6 +745,14 @@ dependencies = [
  "serde",
  "serialport",
  "toml",
+]
+
+[[package]]
+name = "brick-pad-link"
+version = "2026.11.0"
+dependencies = [
+ "brick-log",
+ "zbus",
 ]
 
 [[package]]

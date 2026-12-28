@@ -470,6 +470,7 @@ shortcuts-change-tooltip = Open Keyboard Shortcuts in Settings
 shortcut-hint = { $action }  ({ $shortcut })
 keymap-error-taken = { $shortcut } is already used for "{ $command }" ({ $group }). Remove it there first.
 keymap-error-typing = { $shortcut } would interfere with typing. Shortcuts that work on every tab need Ctrl, Cmd, Alt, or a function key.
+keymap-error-reserved = { $shortcut } is reserved for controllers.
 keymap-error-full = { $count ->
     [one] A command can have only one shortcut.
    *[other] A command can have at most { $count } shortcuts.

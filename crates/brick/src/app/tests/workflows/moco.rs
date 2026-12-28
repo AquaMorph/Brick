@@ -936,6 +936,31 @@ fn the_emergency_stops_shortcuts_work_in_dialogs() {
     }
 }
 
+/// CL4: a linked pad's emergency stop stops the rig without the keyboard.
+#[test]
+fn a_linked_pad_stops_the_rig_without_the_keyboard() {
+    let Some(mut t) = with_rig() else {
+        return;
+    };
+    send_away(&mut t);
+    t.app
+        .pad
+        .say(brick_pad_link::Event::Action(brick_pad_link::Action {
+            number: 0x08,
+            pressed: true,
+        }));
+    let mut input = egui::RawInput {
+        focused: false,
+        ..Default::default()
+    };
+    let ctx = t.app.ctx.clone();
+    eframe::App::raw_input_hook(&mut t.app, &ctx, &mut input);
+    assert!(input.events.is_empty());
+    t.step(vec![]);
+    assert!(t.app.rig.emergency());
+    t.until("the rig to rest", resting);
+}
+
 /// MC16: a capture waiting for the rig is given up, and its series ends.
 #[test]
 fn an_emergency_stop_gives_up_the_capture_waiting() {
