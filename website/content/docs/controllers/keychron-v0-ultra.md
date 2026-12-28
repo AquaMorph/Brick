@@ -97,7 +97,7 @@ Hold **Fn**, **9**, and **1** for 3 seconds to reset the pad to factory settings
 
 ## Build the firmware
 
-There is no ready-made download, so you build it from Brick’s source. You need Git, Bash, Python 3.10 or later, Podman or Docker, and about 3 GB of space.
+There is no ready-made download, so you build it from Brick’s source. You need Git, Bash, Python 3.10 or later, and about 3 GB of space. You also need Podman or Docker, except on a Mac with Apple silicon.
 
 {{< copy >}}
 ```sh

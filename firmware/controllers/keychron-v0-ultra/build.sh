@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Builds the pad's firmware in a container, into out/. With --stock, builds
-# Keychron's own firmware from the same sources, to go back to.
+# Builds the pad's firmware into out/: in a container, or on a Mac with Apple
+# silicon without one. With --stock, builds Keychron's own firmware from the
+# same sources, to go back to.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="docker.io/zmkfirmware/zmk-build-arm:3.5"
 shield="keychron_v0_ultra_ansi"
-engine="$(command -v podman || command -v docker)" || {
-    echo "build.sh needs Podman or Docker" >&2
-    exit 1
-}
+native=false
+[ "$(uname -sm)" = "Darwin arm64" ] && native=true
+if ! $native; then
+    engine="$(command -v podman || command -v docker)" || {
+        echo "build.sh needs Podman or Docker" >&2
+        exit 1
+    }
+fi
 case "${1:-}" in
     "") name=brick-pad ;;
     --stock) name=keychron-stock ;;
@@ -19,21 +24,67 @@ case "${1:-}" in
         ;;
 esac
 
-# Podman without root already runs as the user outside; Docker does not.
-user=()
-[[ "$engine" == *docker ]] && user=(--user "$(id -u):$(id -g)")
-
 work="$here/.workspace"
 mkdir -p "$work/config" "$here/out"
 cp "$here/config/west.yml" "$work/config/"
 
-run() {
-    "$engine" run --rm "${user[@]}" --security-opt label=disable -e HOME=/tmp \
-        -v "$work:/work" -w /work "$image" bash -euc "$1"
+# Fetches a part of Zephyr's SDK and unpacks it into the current folder.
+fetch() {
+    curl -fL --retry 3 -o "$1" \
+        "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$sdk/$1"
+    echo "$2  $1" | shasum -a 256 -c -
+    tar xf "$1"
+    rm "$1"
 }
 
+if $native; then
+    # What the container has, kept in the workspace.
+    sdk=0.16.3
+    tools="$work/macos"
+    mkdir -p "$tools"
+    if [ ! -d "$tools/zephyr-sdk-$sdk" ]; then
+        rm -rf "$tools/partial"
+        mkdir "$tools/partial"
+        (
+            cd "$tools/partial"
+            fetch "zephyr-sdk-${sdk}_macos-aarch64_minimal.tar.xz" \
+                d54ed2fd2388dd9120b4dee341e8608a4ab00d7a6b616365b846aca87a7bcdad
+            cd "zephyr-sdk-$sdk"
+            fetch toolchain_macos-aarch64_arm-zephyr-eabi.tar.xz \
+                bfd1ad9203871358fd9cf2cf4f289fc901f5fc06f2844e74b6788f8133c838af
+        )
+        # Only once it is whole.
+        mv "$tools/partial/zephyr-sdk-$sdk" "$tools/"
+        rmdir "$tools/partial"
+    fi
+    [ -x "$tools/python/bin/python" ] || python3 -m venv "$tools/python"
+    "$tools/python/bin/python" -m pip install -q --disable-pip-version-check \
+        west==1.5.0 cmake==3.31.10 ninja==1.13.2 pyelftools==0.33 \
+        pyyaml==6.0.5 pykwalify==1.8.0 packaging==26.4
+
+    run() {
+        (
+            cd "$work"
+            export PATH="$tools/python/bin:$PATH" ZEPHYR_BASE="$work/zephyr" \
+                ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
+                ZEPHYR_SDK_INSTALL_DIR="$tools/zephyr-sdk-$sdk"
+            bash -euc "$1"
+        )
+    }
+else
+    # Podman without root already runs as the user outside; Docker does not.
+    user=()
+    [[ "$engine" == *docker ]] && user=(--user "$(id -u):$(id -g)")
+
+    # The folder is another user's to Git in the container.
+    run() {
+        "$engine" run --rm "${user[@]}" --security-opt label=disable -e HOME=/tmp \
+            -v "$work:/work" -w /work "$image" \
+            bash -euc "git config --global --add safe.directory '*'; $1"
+    }
+fi
+
 run '
-    git config --global --add safe.directory "*"
     [ -d .west ] || west init -l config
     if [ -d zmk ]; then
         git -C zmk checkout -q --force .
@@ -53,13 +104,20 @@ if [ "$name" = brick-pad ]; then
         "$work/zmk/app/boards/shields/$shield/"
 fi
 
+if $native; then
+    # Keychron's build takes the Mac for Linux, as it asks about the pad's chip
+    # rather than the computer.
+    sed -i '' 's|prepend_header/linux-x86_64/|prepend_header/darwin-arm64/|' \
+        "$work/zmk/app/CMakeLists.txt"
+    chmod +x "$work/zmk/app/tools/prepend_header/darwin-arm64/prepend_header"
+fi
+
 # Keychron's last step, which adds the header the pad checks, only finds the
 # image in app/build.
 run "
-    git config --global --add safe.directory '*'
-    west zephyr-export > /dev/null
+    zephyr=\"\$PWD/zephyr/share/zephyr-package/cmake\"
     cd zmk/app
-    west build -p always -b keychron -d build -- -DSHIELD=$shield
+    west build -p always -b keychron -d build -- -DSHIELD=$shield -DZephyr_DIR=\"\$zephyr\"
 "
 
 cp "$work/zmk/app/build/zephyr/zmk.bin" "$here/out/$name.bin"
