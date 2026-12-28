@@ -61,7 +61,7 @@ With Fn held, the first three top keys pick Bluetooth 1 to 3, and Num picks 2.4 
 
 ## Building
 
-You need Podman or Docker, Python 3.10 or later, and about 3 GB of space:
+You need Python 3.10 or later and about 3 GB of space. On Linux you also need Podman or Docker. On a Mac with Apple silicon you need neither: `build.sh` fetches the compiler and tools into `.workspace`, and installs nothing outside it.
 
 ```sh
 ./build.sh           # out/brick-pad.bin
