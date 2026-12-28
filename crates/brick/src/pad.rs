@@ -22,7 +22,7 @@ const REPEAT_EVERY: Duration = Duration::from_millis(40);
 const STALE: Duration = Duration::from_secs(1);
 
 /// The number of `tab` in what a pad is told, which never changes (CL3).
-fn number(tab: Tab) -> u8 {
+fn tab_number(tab: Tab) -> u8 {
     match tab {
         Tab::Direct => 1,
         Tab::Audio => 2,
@@ -81,12 +81,13 @@ impl Pad {
 
     /// Tells the pad what the program shows (CL3). `tab` is none without a
     /// project.
-    pub fn show(&mut self, tab: Option<Tab>, capturing: bool, emergency: bool) {
+    pub fn show(&mut self, tab: Option<Tab>, capturing: bool, emergency: bool, number: bool) {
         if let Some(link) = &mut self.link {
             link.show(State {
-                tab: tab.map_or(0, number),
+                tab: tab.map_or(0, tab_number),
                 capturing,
                 emergency,
+                number,
             });
         }
     }

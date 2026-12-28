@@ -9,7 +9,7 @@ use super::*;
 use crate::controls::segmented;
 use crate::project_dialog::{MARGIN, NOTE_SIZE, accessible_name, caption, field_card};
 use crate::project_settings::{primary, secondary};
-use crate::{theme, title_card};
+use crate::{number_field, theme, title_card};
 
 /// The most frames a series captures (AT46).
 pub const MAX_SERIES: u32 = 999;
@@ -294,6 +294,7 @@ fn count_field(ui: &mut egui::Ui, dialog: &mut FramesDialog, fps: u32) -> egui::
     let ink = theme::on_brick();
     let font = FontId::proportional(COUNT_SIZE);
     let id = egui::Id::unique("anim_capture_frames_count");
+    number_field::toggle_unit(ui.ctx(), id, &mut dialog.text, "s");
     // Opens on the last count, selected, so typing replaces it and Enter
     // takes it as it is. The field must have the keyboard as it is added
     // for egui to keep the selection.
@@ -349,6 +350,7 @@ fn count_field(ui: &mut egui::Ui, dialog: &mut FramesDialog, fps: u32) -> egui::
             field
         })
         .inner;
+    number_field::mark(&field);
     clean_count(&mut dialog.text);
     accessible_name(ui, &field, &t!("anim-frames-hint"));
     // Typed in again whenever nothing else has the keyboard.

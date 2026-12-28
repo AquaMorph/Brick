@@ -1095,7 +1095,7 @@ anim-frames-seconds-unit = { $count ->
     [one] = 1 frame
    *[other] = { $count } frames
 }
-anim-frames-seconds-tip = Type s for seconds. 2s is { $count } frames at { $fps } fps.
+anim-frames-seconds-tip = Type s or + for seconds. 2s is { $count } frames at { $fps } fps.
 anim-frames-presets = Common counts
 anim-frames-note = { $count ->
     [one] One frame at the capture point, { $seconds } s at { $fps } fps.

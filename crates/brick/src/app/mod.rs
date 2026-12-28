@@ -29,6 +29,7 @@ use crate::lighting::{self, LightingTab, Lights};
 use crate::media::Media;
 use crate::moco::{self, MocoTab, Rig};
 use crate::notes_panel::NotesPanel;
+use crate::number_field;
 use crate::pad::Pad;
 use crate::picker;
 use crate::project_dialog::{DialogKind, DialogResult, ProjectDialog};
@@ -636,6 +637,7 @@ impl eframe::App for BrickApp {
             let in_menu = |_: Command, _: Shortcut| false;
             actions.extend(file_menu::shortcuts(&ctx, self.project.is_some(), in_menu));
         }
+        number_field::take_plus(&ctx);
         // Keyboard Shortcuts finds what a controller's key runs (F13), and
         // Settings refuses it as a shortcut (K4).
         let recording = self
@@ -784,6 +786,7 @@ impl eframe::App for BrickApp {
             self.project.is_some().then_some(self.tab),
             self.cameras.is_capturing(),
             self.rig.emergency(),
+            number_field::has_keyboard(&ctx) && ctx.input(|i| i.focused),
         );
         let available = !ctx.text_edit_focused() && !egui::Popup::is_any_open(&ctx);
         crate::controllers::listen(

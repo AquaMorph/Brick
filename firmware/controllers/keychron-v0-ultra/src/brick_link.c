@@ -52,6 +52,7 @@
 /* What a state says besides the tab. */
 #define CAPTURING BIT(0)
 #define EMERGENCY BIT(1)
+#define NUMBER BIT(2)
 
 /* Brick says what it shows every 2 seconds. After this long without, it is
  * gone, and the pad types again. */
@@ -127,6 +128,10 @@ static enum zmk_transport via;
 /* The tab Brick last said it is on, and whether the pad has yet to go to it. */
 static uint8_t tab;
 static bool tab_changed;
+/* Whether the pad is a number pad only until the number in Brick is typed, and
+ * the layer it was on before. */
+static bool typing_number;
+static uint8_t before_number;
 /* The tab the pad is on, as far as it knows, from 1. It starts on Animation. */
 static uint8_t pad_tab = 6;
 /* When the knob last changed the tab. */
@@ -227,12 +232,6 @@ static bool send(const uint8_t *data, uint8_t len, k_timeout_t wait) {
     return true;
 }
 
-static void unlink_work_cb(struct k_work *work) {
-    linked = false;
-    flags = 0;
-    k_work_cancel_delayable(&follow_work);
-}
-
 /* Goes to a layer, keeping Fn's while it is held. */
 static void go_to_layer(uint8_t layer) {
     bool fn = zmk_keymap_layer_active(FN);
@@ -240,6 +239,31 @@ static void go_to_layer(uint8_t layer) {
     if (fn) {
         zmk_keymap_layer_activate(FN);
     }
+}
+
+/* The layer the pad is on, or would be with Fn let go. */
+static uint8_t layer_under_fn(void) {
+    uint8_t layer = NUMBERS;
+    while (layer > 0 && !zmk_keymap_layer_active(layer)) {
+        layer--;
+    }
+    return layer;
+}
+
+/* Goes back from the number pad once the number is typed, unless the user
+ * went elsewhere. */
+static void end_number(void) {
+    if (typing_number && layer_under_fn() == NUMBERS) {
+        go_to_layer(before_number);
+    }
+    typing_number = false;
+}
+
+static void unlink_work_cb(struct k_work *work) {
+    linked = false;
+    flags = 0;
+    k_work_cancel_delayable(&follow_work);
+    end_number();
 }
 
 /*
@@ -253,10 +277,7 @@ static void code_work_cb(struct k_work *work) {
     if (zmk_ble_wants_passkey()) {
         if (!typing) {
             typing = true;
-            before = NUMBERS;
-            while (before > 0 && !zmk_keymap_layer_active(before)) {
-                before--;
-            }
+            before = layer_under_fn();
         }
         if (!zmk_keymap_layer_active(NUMBERS)) {
             go_to_layer(NUMBERS);
@@ -277,10 +298,11 @@ void brick_link_type_code(void) { k_work_reschedule(&code_work, K_NO_WAIT); }
 /*
  * Goes to the layer of Brick's tab once Brick changes it. After that, a layer
  * of another tab is one Brick refused to go to, as while a dialog was open. The
- * number pad is one the user picked, and is left alone.
+ * number pad is one the user picked, and is left alone. While a number is typed
+ * in Brick, the pad is a number pad whatever the tab.
  */
 static void follow_work_cb(struct k_work *work) {
-    if (!linked || tab == 0 || tab >= ARRAY_SIZE(tab_layers)) {
+    if (!linked) {
         return;
     }
     int64_t since = k_uptime_get() - tab_pressed;
@@ -288,7 +310,23 @@ static void follow_work_cb(struct k_work *work) {
         k_work_reschedule(&follow_work, K_MSEC(SETTLE - since));
         return;
     }
-    pad_tab = tab;
+    bool known = tab != 0 && tab < ARRAY_SIZE(tab_layers);
+    if (known) {
+        pad_tab = tab;
+    }
+    if (flags & NUMBER) {
+        uint8_t under = layer_under_fn();
+        if (under != NUMBERS) {
+            typing_number = true;
+            before_number = under;
+            go_to_layer(NUMBERS);
+        }
+        return;
+    }
+    end_number();
+    if (!known) {
+        return;
+    }
     uint8_t layer = tab_layers[tab];
     uint8_t shown = zmk_keymap_highest_layer_active();
     if (tab_changed ? shown != layer : shown <= LAST_TAB_LAYER && shown != layer) {

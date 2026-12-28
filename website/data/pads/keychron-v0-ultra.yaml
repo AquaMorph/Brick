@@ -161,7 +161,7 @@ layers:
       n7: { color: type, label: "7", text: Type what is printed on the key }
       n8: { color: type, label: "8", text: Type what is printed on the key }
       n9: { color: type, label: "9", text: Type what is printed on the key }
-      add: { color: edit, label: +, text: Type what is printed on the key }
+      add: { color: edit, label: +, text: "Type a plus, or in a number field its unit, such as s for seconds" }
       n4: { color: type, label: "4", text: Type what is printed on the key }
       n5: { color: type, label: "5", text: Type what is printed on the key }
       n6: { color: type, label: "6", text: Type what is printed on the key }
