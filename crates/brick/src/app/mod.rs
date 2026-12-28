@@ -116,6 +116,13 @@ impl Tab {
         Tab::Export,
     ];
 
+    /// The tab `by` places on in the tab bar, around its ends (F19).
+    pub fn step(self, by: isize) -> Tab {
+        let count = Tab::ALL.len();
+        let at = self as usize + count;
+        Tab::ALL[at.saturating_add_signed(by) % count]
+    }
+
     /// The name the tab is remembered by in the settings (W10).
     pub fn key(self) -> &'static str {
         match self {

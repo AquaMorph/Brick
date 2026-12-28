@@ -109,6 +109,9 @@ pub enum Command {
     Quit,
     /// Switch to a tab from the Window menu (F19).
     Tab(Tab),
+    /// Go to the tab after, or before, the one shown (F19).
+    NextTab,
+    PreviousTab,
     /// Stop every motor of every MOCO rig at once (MC16).
     EmergencyStop,
     /// Play or stop the shot's audio on the Audio tab (AU12).
@@ -247,7 +250,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 112] = [
+    pub const ALL: [Command; 114] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -261,6 +264,8 @@ impl Command {
         Command::Tab(Tab::Moco),
         Command::Tab(Tab::Animation),
         Command::Tab(Tab::Export),
+        Command::NextTab,
+        Command::PreviousTab,
         Command::EmergencyStop,
         Command::PlayAudio,
         Command::AudioFirst,
@@ -370,7 +375,7 @@ impl Command {
             | Command::CloseProject
             | Command::Settings
             | Command::Quit => Group::File,
-            Command::Tab(_) => Group::Window,
+            Command::Tab(_) | Command::NextTab | Command::PreviousTab => Group::Window,
             Command::EmergencyStop => Group::Rig,
             Command::PlayAudio
             | Command::AudioFirst
@@ -443,6 +448,8 @@ impl Command {
             Command::Settings => t!("app-settings-title"),
             Command::Quit => t!("menu-quit"),
             Command::Tab(tab) => t!("shortcut-switch-tab", tab = tab.title()),
+            Command::NextTab => t!("shortcut-next-tab"),
+            Command::PreviousTab => t!("shortcut-previous-tab"),
             Command::EmergencyStop => t!("moco-estop-hint"),
             Command::PlayAudio => t!("shortcut-play-audio"),
             Command::AudioFirst => t!("first-frame"),
@@ -547,6 +554,8 @@ impl Command {
             Command::Tab(Tab::Moco) => "tab-moco",
             Command::Tab(Tab::Animation) => "tab-animation",
             Command::Tab(Tab::Export) => "tab-export",
+            Command::NextTab => "next-tab",
+            Command::PreviousTab => "previous-tab",
             Command::EmergencyStop => "emergency-stop",
             Command::PlayAudio => "play-audio",
             Command::AudioFirst => "audio-first-frame",
@@ -683,6 +692,11 @@ impl Command {
     pub fn defaults(self) -> Vec<Shortcut> {
         let key = Shortcut::key;
         let command = |k| Shortcut::key(k).with_command();
+        let control = |k| Shortcut {
+            command: !cfg!(target_os = "macos"),
+            ctrl: cfg!(target_os = "macos"),
+            ..Shortcut::key(k)
+        };
         match self {
             Command::NewProject => vec![command(Key::N)],
             Command::OpenProject => vec![command(Key::O)],
@@ -702,6 +716,9 @@ impl Command {
                 };
                 vec![command(digit).with_shift()]
             }
+            // As in browsers, with the Control key on macOS too.
+            Command::NextTab => vec![control(Key::Tab)],
+            Command::PreviousTab => vec![control(Key::Tab).with_shift()],
             // One key to hit in a hurry, and one for keyboards whose
             // function keys do something else.
             Command::EmergencyStop => vec![key(Key::F12), command(Key::Period)],

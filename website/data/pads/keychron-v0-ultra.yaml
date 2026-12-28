@@ -44,27 +44,21 @@ colors:
   - { name: edit, title: Purple, text: Undo and redo }
   - { name: kill, title: Orange, text: Remove or replace }
   - { name: view, title: Pink, text: Show or hide something }
-  - { name: type, title: Amber, text: "Digits, mouths, and the tabs under Fn" }
-  - { name: here, title: White, text: The tab the pad is on }
+  - { name: type, title: Amber, text: "Digits, mouths, and the number pad under Fn" }
+  - { name: here, title: White, text: "Fn, while you hold it" }
 
 # What each key does on each layer: its color, one of the program's icons, a
 # label that fits on the key (| breaks it), and the whole of it in words. The
-# left column and the emergency stop are the same on most layers, so they come
-# from `tabs` and `stop`; `here` is the layer's own tab, and `lit` the key it is
-# on with Fn.
+# keys in `tabs` and `stop` are the same on every layer but those a layer leaves
+# out with `without`. `here` is a key lit as held.
 stop: { color: stop, icon: stop, label: E-Stop, text: Emergency stop for every MOCO rig }
 tabs:
-  m1: { icon: bouncing-ball, label: Animation, text: Open Animation, go: animation }
-  m2: { icon: camera, label: Cinema, text: Open Cinematography, go: cinematography }
-  m3: { icon: film-light, label: Lighting, text: Open Lighting, go: lighting }
-  m4: { icon: moco-rig, label: MOCO, text: Open MOCO, go: moco }
+  m1: { label: Tabs, text: Hold and turn the knob to change tabs }
   m5: { label: Fn, text: Hold for more keys, go: fn }
 
 layers:
   - name: animation
     title: Animation
-    press: M1
-    here: m1
     turn: Go back or forward a frame
     push: Return to live view
     keys:
@@ -90,8 +84,6 @@ layers:
       dot: { color: shot, icon: capture, label: Count, text: Capture a number of frames you type }
   - name: cinematography
     title: Cinematography
-    press: M2
-    here: m2
     turn: Dim or brighten the pad’s lights
     push: Deselect
     keys:
@@ -99,8 +91,6 @@ layers:
       enter: { color: shot, icon: camera, label: Test shot, text: Capture a test shot }
   - name: lighting
     title: Lighting
-    press: M3
-    here: m3
     turn: Go back or forward a frame
     push: Deselect
     keys:
@@ -124,8 +114,6 @@ layers:
       n0: { color: move, icon: play, label: Play, text: Play or stop }
   - name: moco
     title: MOCO
-    press: M4
-    here: m4
     turn: Go back or forward a frame
     push: Deselect the key
     keys:
@@ -148,8 +136,6 @@ layers:
       n0: { color: move, icon: play, label: Play, text: Play or stop }
   - name: export
     title: Export
-    press: Fn M1
-    lit: m1
     turn: Go back or forward a frame
     push: Deselect
     keys:
@@ -162,7 +148,6 @@ layers:
       n0: { color: move, icon: play, label: Play, text: Play or stop }
   - name: direct
     title: Direct
-    press: Fn M2
     turn: Move the cursor left or right
     push: Escape
     keys:
@@ -188,8 +173,6 @@ layers:
       dot: { color: type, label: ., text: Type what is printed on the key }
   - name: audio
     title: Audio
-    press: Fn M3
-    lit: m3
     turn: Go back or forward a frame
     push: Deselect
     keys:
@@ -217,12 +200,10 @@ layers:
     title: Hold Fn
     press: M5
     here: m5
+    without: [m1]
     turn: Dim or brighten the lights
     push: Nothing
     tabs:
-      m1: { color: type, icon: export, label: Export, text: Open Export, go: export }
-      m2: { color: type, icon: clapperboard, label: Direct, text: Open Direct, go: direct }
-      m3: { color: type, icon: speaker, label: Audio, text: Open Audio, go: audio }
       m4: { color: type, icon: tiles, label: Numbers, text: "Switch to a plain number pad, and back", go: direct }
     keys:
       k1: { color: move, label: BT 1, text: Connect to Bluetooth device 1. Hold for 3 seconds to pair }

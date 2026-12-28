@@ -42,6 +42,8 @@ The key column has QMK’s names, without Meh.
 | `BRICK_TAB_MOCO` | `KC_F17` | Open MOCO |
 | `BRICK_TAB_ANIMATION` | `KC_F18` | Open Animation |
 | `BRICK_TAB_EXPORT` | `KC_F19` | Open Export |
+| `BRICK_NEXT_TAB` | `KC_BSLS` | Next tab |
+| `BRICK_PREVIOUS_TAB` | `KC_GRV` | Previous tab |
 | `BRICK_NEW_PROJECT` | `KC_F` | New project |
 | `BRICK_OPEN_PROJECT` | `KC_I` | Open project |
 | `BRICK_SAVE_PROJECT_AS` | `KC_S` | Save project as |

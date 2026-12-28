@@ -6,15 +6,16 @@ The pad runs ZMK, not QMK: its Realtek RTL8762G chip is only supported by [Keych
 
 ## Keys
 
-The pad sends the [keys Brick keeps for firmware](../../keys/README.md), so there is nothing to set up in Brick, and it works whatever shortcuts you have set, on Linux, Windows, and macOS. Brick must be a version that has those keys. Over Bluetooth on Linux, the pad and Brick are [linked](#bluetooth-link), and the pad follows the tab you are on. Otherwise it does not know the tab: if you change it with the mouse, press that tab's key on the pad.
+The pad sends the [keys Brick keeps for firmware](../../keys/README.md), so there is nothing to set up in Brick, and it works whatever shortcuts you have set, on Linux, Windows, and macOS. Brick must be a version that has those keys. The pad and Brick are [linked](#linked-to-brick), so the pad follows the tab you are on. Over Bluetooth on Windows it cannot be, and does not know the tab: keep to M1 and the knob to change tabs. If the two get out of step, connect the pad with the cable, with its switch set to the cable, until it follows Brick again.
 
 These are the same on every layer:
 
 | Key | Does |
 | --- | --- |
 | Top right, red | Emergency stop for every MOCO motor. Unless the pad is linked, Brick must have the keyboard's focus. It does not replace a switch that cuts the power |
-| M1, M2, M3, M4 | Animation, Cinematography, Lighting, MOCO |
-| Fn (M5) with M1, M2, M3 | Export, Direct, Audio |
+| M1, held, with the knob | The next or previous tab, in Brick's order and around the ends. Nothing else on the pad changes the tab |
+| M2, M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
+| Fn (M5) | Held, more keys |
 | Fn with M4 | A plain number pad, and back |
 | Knob | A frame back or forward. On Cinematography, and with Fn, it dims the lights |
 | Knob, pressed | Back to the live view, or deselect |
@@ -26,10 +27,10 @@ The number pad is Brick's own Capture layout, so there is no need to turn on Set
 | | | | | |
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
-| *M1* | X-sheet | Undo | Redo | Mute |
-| *M2* | First frame | Live view | Last frame | Capture 2 |
-| *M3* | Back | Play | Forward | |
-| *M4* | Guides | Loop | Overlay | **Capture**, or hold to type a count |
+| *Tabs* | X-sheet | Undo | Redo | Mute |
+| | First frame | Live view | Last frame | Capture 2 |
+| | Back | Play | Forward | |
+| | Guides | Loop | Overlay | **Capture**, or hold to type a count |
 | *Fn* | Play | | Capture a count | |
 
 With Fn held, 2 to 9 capture that many frames, and 0 captures 10. The others are drawing (/), reference video (*), notes (-), high resolution (+), timeline (1), and capture a count (Enter).
@@ -56,7 +57,7 @@ As Animation for moving through the frames, undo, redo, and the X-sheet, and:
 
 ### The Pad Itself
 
-With Fn held, the first three top keys pick Bluetooth 1 to 3, and Num picks 2.4 GHz; hold one for 3 seconds to pair. The . key turns the lights off and on. Fn, 9, and 1 held for 3 seconds is the factory reset.
+With Fn held, the first three top keys pick Bluetooth 1 to 3, and Num picks 2.4 GHz; hold one for 3 seconds to pair. If the computer shows a code, type it on the pad and press Enter: the keys are digits until then, whatever tab the pad is on. The . key turns the lights off and on. Fn, 9, and 1 held for 3 seconds is the factory reset.
 
 ## Building
 
@@ -82,22 +83,29 @@ The pad checks an image before it starts it, so one that is cut off or damaged d
 
 The first start clears the keys and macros stored by the Keychron Launcher, since they would replace this keymap's. To go back, flash `out/keychron-stock.bin`, or use the Launcher's firmware update.
 
-## Bluetooth Link
+## Linked to Brick
 
-Over Bluetooth, with Brick on Linux, the two talk to each other as [the specification](../../../docs/specs/controller-link.md) says. There is nothing to set up: set the pad's switch to Bluetooth, pair it, and start Brick. While they are linked:
+The pad and Brick talk to each other as [the specification](../../../docs/specs/controller-link.md) says, over the cable and 2.4 GHz on every system, and over Bluetooth on Linux and macOS. There is nothing to set up but, on Linux, the rule below. While they are linked:
 
 - The pad follows the tab Brick is on.
 - Its keys for Brick are not typed, so no other program reacts to them. They still run only while Brick has the keyboard's focus, except the emergency stop, which always works.
 - The pad goes dark while the camera takes a picture, and the emergency stop's key blinks until the rig is resumed.
 
-Over the cable or 2.4 GHz, on Windows and macOS, and a few seconds after Brick closes, the pad types its keys instead.
+Over Bluetooth on Windows, and once Brick closes, the pad types its keys instead.
 
-To check the pad's side, close Brick and run `./link_test.py`, which needs PyGObject.
+On Linux, the cable and 2.4 GHz need access to the pad's raw HID device. Put this in `/etc/udev/rules.d/70-brick-pad.rules`, run `sudo udevadm control --reload`, and plug the pad in again:
+
+```udev
+KERNEL=="hidraw*", ATTRS{idVendor}=="3434", TAG+="uaccess"
+```
+
+To check the pad's side over Bluetooth on Linux, close Brick and run `./link_test.py`, which needs PyGObject.
 
 ## Changing It
 
 - `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
-- `src/brick_link.c`: the Bluetooth link, with the layer of each tab. Change it with the layers.
-- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, keeps the tab keys when the Launcher's keys are reset, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
+- `src/behavior_tab_wheel.c`: M1, which held makes the knob go through the tabs, in the order the keymap lists them.
+- `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
+- `patches/brick-pad.patch`: draws the lights, gives Brick its keys while it is linked, counts the knob's first click after it changes direction, gives the knob to the tabs while M1 is held, keeps the tab keys when the Launcher's keys are reset, and sets a new build date in `launcher.h`. The pad stores its keys and clears them only when that date changes, so change it whenever you change the keymap, or the pad goes on using the old one.
 - `config/west.yml`: the exact versions of Keychron's sources.

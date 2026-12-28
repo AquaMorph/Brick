@@ -641,6 +641,38 @@ fn firmware_keys_ignore_the_users_shortcuts() {
     t.ok();
 }
 
+/// F19, K10: next and previous go around the tab bar, and every one pressed
+/// counts, however many come between two frames.
+#[test]
+fn next_and_previous_tab_step_through_the_tabs() {
+    use crate::firmware_keys::MODIFIERS;
+    let mut t = TestApp::new();
+    t.tab(Tab::Animation);
+    let taps = |key, count| {
+        let event = move |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: MODIFIERS,
+        };
+        (0..count)
+            .flat_map(|_| [event(true), event(false)])
+            .collect::<Vec<_>>()
+    };
+    t.step(taps(Key::Backslash, 1));
+    assert_eq!(t.app.tab, Tab::Export);
+    t.step(taps(Key::Backslash, 3));
+    assert_eq!(t.app.tab, Tab::Lighting);
+    t.step(taps(Key::Backtick, 4));
+    assert_eq!(t.app.tab, Tab::Animation);
+    t.shortcut(Key::Tab, Modifiers::CTRL);
+    assert_eq!(t.app.tab, Tab::Export);
+    t.shortcut(Key::Tab, Modifiers::CTRL.plus(Modifiers::SHIFT));
+    assert_eq!(t.app.tab, Tab::Animation);
+    t.ok();
+}
+
 /// K10: holding the capture key asks for a count, which the capture and live
 /// view keys answer as Enter and Escape do.
 #[test]

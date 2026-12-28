@@ -51,6 +51,10 @@ impl BrickApp {
                     self.show_tab(tab);
                 }
             }
+            FileAction::NextTab => self.file_action(ctx, FileAction::Tab(self.tab.step(1))),
+            FileAction::PreviousTab => {
+                self.file_action(ctx, FileAction::Tab(self.tab.step(-1)));
+            }
             // Application settings are not project data, so they can be
             // changed during an export, but not behind another dialog or
             // while copying (F21).

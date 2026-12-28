@@ -39,7 +39,7 @@ In VIA, which has no names for them, type the key itself, such as `MEH(KC_ENT)`.
 - In a dialog, `BRICK_CAPTURE` is Enter and `BRICK_LIVE_OR_DESELECT` is Escape. The other keys do nothing there, except `BRICK_EMERGENCY_STOP`.
 - While you type in a text field, only the keys that work on every tab run.
 - Brick must have the keyboard's focus.
-- Firmware that can send more than keys can also [talk with Brick](../../docs/specs/controller-link.md), which tells it the tab and more. Only Bluetooth on Linux works so far.
+- Firmware that can send more than keys can also [talk with Brick](../../docs/specs/controller-link.md), which tells it the tab and more.
 
 ## Changing Them
 

@@ -16,6 +16,8 @@
 #define BRICK_TAB_MOCO            MEH(KC_F17)
 #define BRICK_TAB_ANIMATION       MEH(KC_F18)
 #define BRICK_TAB_EXPORT          MEH(KC_F19)
+#define BRICK_NEXT_TAB            MEH(KC_BSLS)
+#define BRICK_PREVIOUS_TAB        MEH(KC_GRV)
 #define BRICK_NEW_PROJECT         MEH(KC_F)
 #define BRICK_OPEN_PROJECT        MEH(KC_I)
 #define BRICK_SAVE_PROJECT_AS     MEH(KC_S)

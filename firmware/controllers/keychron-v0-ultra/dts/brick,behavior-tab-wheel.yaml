@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+
+description: A key that, held, makes the knob go through Brick's tabs
+
+compatible: "brick,behavior-tab-wheel"
+
+include: zero_param.yaml
+
+properties:
+  bindings:
+    type: phandle-array
+    required: true
+    description: |
+      What steps forward to each tab, in Brick's order. The first parameter
+      is the key that goes to the next tab.
+  previous:
+    type: int
+    required: true
+    description: The key that goes to the previous tab.

@@ -21,6 +21,7 @@ Brick keeps some {{< kbd "Ctrl+Alt+Shift" >}} combinations for [controllers](../
 | Settings | {{< kbd "Ctrl+," >}} |
 | Quit | {{< kbd "Ctrl+Q" >}} |
 | Direct, Audio, Lighting, Cinematography, MOCO, Animation, Export tab | {{< kbd "Ctrl+Shift+1" >}} to {{< kbd "Ctrl+Shift+7" >}} |
+| Next or previous tab | {{< kbd "Ctrl+Tab" >}} {{< kbd "Ctrl+Shift+Tab" >}}, with Control on macOS too |
 | [Emergency stop](../moco-tab/#emergency-stop) for every MOCO rig | {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}} |
 
 ## Animation tab

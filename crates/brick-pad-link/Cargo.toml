@@ -8,11 +8,50 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 brick-log = { path = "../brick-log" }
+# Pads on a cable or a 2.4 GHz receiver. Only its own code, with no libudev.
+hidapi = { version = "2.6.7", default-features = false, features = [
+    "linux-native-basic-udev",
+    "macos-shared-device",
+    "windows-native",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 # At the version accesskit uses, so one D-Bus stack is built (moves when
 # egui's does).
 zbus = "5.19.0"
 
-[lints]
-workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+objc2-core-bluetooth = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "dispatch2",
+    "CBAttribute",
+    "CBCentralManager",
+    "CBCharacteristic",
+    "CBManager",
+    "CBPeer",
+    "CBPeripheral",
+    "CBService",
+    "CBUUID",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSError",
+    "NSObject",
+    "NSString",
+    "NSUUID",
+] }
+
+# R4: Core Bluetooth is only reached through unsafe calls. Every unsafe block
+# must say why it is sound.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

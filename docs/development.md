@@ -83,7 +83,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-audio`: decoding, mixing, and playing sound.
 - `brick-lighting`: sending looks to DMX fixtures and Home Assistant lights.
 - `brick-moco`: the serial protocol of Brick MOCO controllers, planning their moves, and moving the rig to where a shot keys it.
-- `brick-pad-link`: the messages between the program and a controller pad with Brick's firmware (CL1), and looking for and talking to one over Bluetooth on Linux.
+- `brick-pad-link`: the messages between the program and a controller pad with Brick's firmware (CL1), and looking for and talking to one over a cable, 2.4 GHz, and Bluetooth.
 - `brick-reference`: reading reference videos into a picture for each frame, and keeping them in the cache.
 - `brick-media`: the sounds and reference video of the shot open: importing, reading, mixing, and playing them. Also the sound effects of a capture.
 - `brick-track`: following a point of the picture from one frame to the next, and drawings through a take and live view.
@@ -115,7 +115,7 @@ Development tasks run through `cargo xtask` (B1). Run it with no arguments to li
 
 The firmware for do-it-yourself motion control rigs is in `firmware/brick-moco` (MF1): C++ for Arduino and Teensy boards, built with [PlatformIO](https://platformio.org) rather than cargo. Its [README](../firmware/brick-moco/README.md) says how to install PlatformIO, build and upload the firmware, and run its tests and a simulator without a board. `cargo xtask firmware` builds it for every board and runs its tests, as its workflow does in CI (MF17).
 
-Firmware that makes a number pad a controller for Brick (K9) is in `firmware/controllers`, a folder for each pad. The [Keychron V0 Ultra 8K's](../firmware/controllers/keychron-v0-ultra/README.md) is a keymap and lights for Keychron's fork of ZMK, which its `build.sh` fetches and builds in a container. It sends the keys Brick keeps for firmware (K10), which `firmware/keys` names for ZMK and QMK. A new command needs a key in `crates/brick/src/firmware_keys.rs` and in both headers there. Over Bluetooth the pad and the program talk to each other (CL1): `src/brick_link.c` there is the pad's side and `crates/brick-pad-link` the program's. A change to the keymap needs one to its drawing on the website, in `website/data/pads/`.
+Firmware that makes a number pad a controller for Brick (K9) is in `firmware/controllers`, a folder for each pad. The [Keychron V0 Ultra 8K's](../firmware/controllers/keychron-v0-ultra/README.md) is a keymap and lights for Keychron's fork of ZMK, which its `build.sh` fetches and builds in a container. It sends the keys Brick keeps for firmware (K10), which `firmware/keys` names for ZMK and QMK. A new command needs a key in `crates/brick/src/firmware_keys.rs` and in both headers there. The pad and the program talk to each other (CL1): `src/brick_link.c` there is the pad's side and `crates/brick-pad-link` the program's. A change to the keymap needs one to its drawing on the website, in `website/data/pads/`.
 
 ## Fuzzing
 

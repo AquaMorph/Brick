@@ -1,7 +1,6 @@
 {{- /* {{< pad-keys "keychron-v0-ultra" "audio" >}}: a layer's keys as a list
        beside a small drawing of its lights. Keys that do the same share a
-       line. The left column and the emergency stop are left out, except the
-       ones that open a tab only on this layer. */ -}}
+       line. The keys every layer has are left out. */ -}}
 {{- $pad := index hugo.Data.pads (.Get 0) -}}
 {{- $layer := index (where $pad.layers "name" (.Get 1)) 0 -}}
 {{- $keys := partial "pad-layer.html" (dict "pad" $pad "layer" $layer) -}}

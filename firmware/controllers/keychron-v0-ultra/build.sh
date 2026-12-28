@@ -45,7 +45,10 @@ run '
 if [ "$name" = brick-pad ]; then
     patch -d "$work/zmk" -p1 --no-backup-if-mismatch < "$here/patches/brick-pad.patch"
     cp "$here/src/brick_pad.c" "$work/zmk/app/src/rgb/"
-    cp "$here/src/brick_link.c" "$here/src/brick_link.h" "$work/zmk/app/src/"
+    cp "$here/src/brick_link.c" "$here/src/brick_link.h" "$here/src/brick_tabs.h" \
+        "$work/zmk/app/src/"
+    cp "$here/src/behavior_tab_wheel.c" "$work/zmk/app/src/behaviors/"
+    cp "$here/dts/brick,behavior-tab-wheel.yaml" "$work/zmk/app/dts/bindings/behaviors/"
     cp "$here/config/$shield.keymap" "$here/../../keys/brick_zmk.h" \
         "$work/zmk/app/boards/shields/$shield/"
 fi

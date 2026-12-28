@@ -1,12 +1,13 @@
 /*
- * Brick's link to the pad over Bluetooth (docs/specs/controller-link.md): a
- * GATT service of its own beside the keyboard's. While Brick is linked, the
- * keys kept for it go to it as numbers instead of being typed, so no other
- * program reacts to them, and the pad follows the tab Brick is on.
+ * Brick's link to the pad (docs/specs/controller-link.md). Over Bluetooth it
+ * is a GATT service of its own beside the keyboard's, and over the cable and
+ * 2.4 GHz it shares the raw HID reports of the Keychron Launcher. While Brick
+ * is linked, the keys kept for it go to it as numbers instead of being typed,
+ * so no other program reacts to them, and the pad follows the tab Brick is on.
  *
  * Everything here runs in the system work queue, as the keys do, but
- * receiving, which only queues what comes, and sending, which has the
- * keyboard's own queue. So nothing needs a lock, and nothing holds up a key.
+ * receiving over Bluetooth, which only queues what comes, and sending over
+ * it, which has the keyboard's own queue. So nothing needs a lock, and nothing holds up a key.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -26,6 +27,7 @@
 #include <zmk/keymap.h>
 
 #include "brick_link.h"
+#include "launcher/launcher.h"
 
 /* The version of the messages the pad speaks. */
 #define VERSION 1
@@ -33,6 +35,7 @@
 /* The messages, by their first byte. */
 #define HELLO 0x01
 #define STATE 0x02
+#define BYE 0x03
 #define PAD_HELLO 0x81
 #define ACTION 0x82
 
@@ -40,6 +43,11 @@
 #define MESSAGE_SIZE 32
 /* The longest the pad sends. */
 #define REPLY_SIZE 4
+
+/* The first byte of a raw HID report that holds a message, which no command of
+ * the Launcher starts with. The message follows, then zeros. */
+#define RAW_HID_MARK 0xBC
+#define RAW_HID_SIZE 32
 
 /* What a state says besides the tab. */
 #define CAPTURING BIT(0)
@@ -50,9 +58,11 @@
 #define GONE_AFTER K_MSEC(6000)
 /* How long the pad's own change of tab is left to reach Brick, in ms. */
 #define SETTLE 1000
+/* How often the pad looks whether the code to pair is still wanted. */
+#define CODE_CHECK K_MSEC(100)
 
-#define FIRST_TAB_KEY 0x68 /* F13 */
-#define LAST_TAB_KEY 0x6E  /* F19 */
+#define NEXT_TAB_KEY 0x31     /* Backslash */
+#define PREVIOUS_TAB_KEY 0x35 /* Grave */
 
 /* The keymap's layers, as src/brick_pad.c has them. */
 #define LAST_TAB_LAYER 5
@@ -89,23 +99,37 @@ K_MSGQ_DEFINE(brick_outbox, sizeof(struct reply), 16, 4);
 extern struct k_work_q hog_work_q;
 struct bt_conn *destination_connection(void);
 
+/* In launcher.c and ppt_send.c. */
+uint8_t launcher_get_path(void);
+int zmk_usb_hid_launcher_send(const uint8_t *report, size_t len);
+int zmk_24g_send_launcher_report(uint8_t *payload, uint8_t payload_len);
+
+/* In ble.c. */
+bool zmk_ble_wants_passkey(void);
+
 static void take_messages(struct k_work *work);
 static void send_replies(struct k_work *work);
 static void unlink_work_cb(struct k_work *work);
 static void follow_work_cb(struct k_work *work);
+static void code_work_cb(struct k_work *work);
 static K_WORK_DEFINE(inbox_work, take_messages);
 static K_WORK_DEFINE(outbox_work, send_replies);
 static K_WORK_DELAYABLE_DEFINE(unlink_work, unlink_work_cb);
 static K_WORK_DELAYABLE_DEFINE(follow_work, follow_work_cb);
+static K_WORK_DELAYABLE_DEFINE(code_work, code_work_cb);
 
 /* Read by the lights too, in a thread of their own. */
 static volatile bool linked;
 static volatile uint8_t flags;
+/* What Brick is linked, or last said hello, over. */
+static enum zmk_transport via;
 
 /* The tab Brick last said it is on, and whether the pad has yet to go to it. */
 static uint8_t tab;
 static bool tab_changed;
-/* When a tab key of the pad was last pressed. */
+/* The tab the pad is on, as far as it knows, from 1. It starts on Animation. */
+static uint8_t pad_tab = 6;
+/* When the knob last changed the tab. */
 static int64_t tab_pressed;
 
 /* The keys that went to Brick as they were pressed, which must be let go the
@@ -139,7 +163,7 @@ static ssize_t receive(struct bt_conn *conn, const struct bt_gatt_attr *attr, co
 
 /* Brick closed the link, or the computer did as Brick ended. */
 static void subscription_changed(const struct bt_gatt_attr *attr, uint16_t value) {
-    if (value == 0) {
+    if (value == 0 && via == ZMK_TRANSPORT_BLE) {
         k_work_reschedule(&unlink_work, K_NO_WAIT);
     }
 }
@@ -158,7 +182,9 @@ BT_GATT_SERVICE_DEFINE(zz_brick_link_svc, BT_GATT_PRIMARY_SERVICE(SERVICE_UUID),
                                    BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT));
 
 static void disconnected(struct bt_conn *conn, uint8_t reason) {
-    k_work_reschedule(&unlink_work, K_NO_WAIT);
+    if (via == ZMK_TRANSPORT_BLE) {
+        k_work_reschedule(&unlink_work, K_NO_WAIT);
+    }
 }
 
 BT_CONN_CB_DEFINE(brick_link_conn_callbacks) = {
@@ -168,6 +194,16 @@ BT_CONN_CB_DEFINE(brick_link_conn_callbacks) = {
 static void send_replies(struct k_work *work) {
     struct reply reply;
     while (k_msgq_get(&brick_outbox, &reply, K_NO_WAIT) == 0) {
+        if (via != ZMK_TRANSPORT_BLE) {
+            uint8_t report[RAW_HID_SIZE] = {RAW_HID_MARK};
+            memcpy(report + 1, reply.data, reply.len);
+            if (via == ZMK_TRANSPORT_USB) {
+                zmk_usb_hid_launcher_send(report, sizeof(report));
+            } else {
+                zmk_24g_send_launcher_report(report, sizeof(report));
+            }
+            continue;
+        }
         struct bt_conn *conn = destination_connection();
         if (conn != NULL) {
             bt_gatt_notify(conn, &zz_brick_link_svc.attrs[FROM_PAD_VALUE], reply.data, reply.len);
@@ -182,7 +218,12 @@ static bool send(const uint8_t *data, uint8_t len, k_timeout_t wait) {
     if (k_msgq_put(&brick_outbox, &reply, wait)) {
         return false;
     }
-    k_work_submit_to_queue(&hog_work_q, &outbox_work);
+    if (via == ZMK_TRANSPORT_BLE) {
+        k_work_submit_to_queue(&hog_work_q, &outbox_work);
+    } else {
+        /* Where the Launcher's replies and the keys are sent from too. */
+        k_work_submit(&outbox_work);
+    }
     return true;
 }
 
@@ -191,6 +232,47 @@ static void unlink_work_cb(struct k_work *work) {
     flags = 0;
     k_work_cancel_delayable(&follow_work);
 }
+
+/* Goes to a layer, keeping Fn's while it is held. */
+static void go_to_layer(uint8_t layer) {
+    bool fn = zmk_keymap_layer_active(FN);
+    zmk_keymap_layer_to(layer);
+    if (fn) {
+        zmk_keymap_layer_activate(FN);
+    }
+}
+
+/*
+ * A computer that pairs shows a code to type on the pad, whose tabs have no
+ * digits. So the pad is a number pad while the code is wanted, even if the
+ * knob changes the tab, and then goes back to the layer it was on.
+ */
+static void code_work_cb(struct k_work *work) {
+    static bool typing;
+    static uint8_t before;
+    if (zmk_ble_wants_passkey()) {
+        if (!typing) {
+            typing = true;
+            before = NUMBERS;
+            while (before > 0 && !zmk_keymap_layer_active(before)) {
+                before--;
+            }
+        }
+        if (!zmk_keymap_layer_active(NUMBERS)) {
+            go_to_layer(NUMBERS);
+        }
+        k_work_reschedule(&code_work, CODE_CHECK);
+    } else if (typing) {
+        typing = false;
+        go_to_layer(before);
+        if (linked) {
+            k_work_reschedule(&follow_work, K_NO_WAIT);
+        }
+    }
+}
+
+/* Called in Bluetooth's thread as a computer asks for its code. */
+void brick_link_type_code(void) { k_work_reschedule(&code_work, K_NO_WAIT); }
 
 /*
  * Goes to the layer of Brick's tab once Brick changes it. After that, a layer
@@ -206,23 +288,16 @@ static void follow_work_cb(struct k_work *work) {
         k_work_reschedule(&follow_work, K_MSEC(SETTLE - since));
         return;
     }
+    pad_tab = tab;
     uint8_t layer = tab_layers[tab];
     uint8_t shown = zmk_keymap_highest_layer_active();
-    bool fn = zmk_keymap_layer_active(FN);
     if (tab_changed ? shown != layer : shown <= LAST_TAB_LAYER && shown != layer) {
-        zmk_keymap_layer_to(layer);
-        /* Still held. */
-        if (fn) {
-            zmk_keymap_layer_activate(FN);
-        }
+        go_to_layer(layer);
     }
     tab_changed = false;
 }
 
 static void take_state(const uint8_t *data) {
-    if (zmk_endpoints_selected().transport != ZMK_TRANSPORT_BLE) {
-        return;
-    }
     if (!linked || data[1] != tab) {
         tab_changed = true;
     }
@@ -237,17 +312,41 @@ static void take_state(const uint8_t *data) {
     k_work_reschedule(&follow_work, K_NO_WAIT);
 }
 
+static void take_message(const uint8_t *data, uint8_t len, enum zmk_transport from) {
+    /* Only from where the keys go, so Brick looks for the pad there. */
+    if (zmk_endpoints_selected().transport != from) {
+        return;
+    }
+    via = from;
+    if (data[0] == HELLO && len >= 2) {
+        const uint8_t hello[] = {PAD_HELLO, VERSION};
+        send(hello, sizeof(hello), K_NO_WAIT);
+    } else if (data[0] == STATE && len >= 3) {
+        take_state(data);
+    } else if (data[0] == BYE) {
+        k_work_reschedule(&unlink_work, K_NO_WAIT);
+    }
+    /* Any other is from a later version. */
+}
+
 static void take_messages(struct k_work *work) {
     struct message message;
     while (k_msgq_get(&brick_inbox, &message, K_NO_WAIT) == 0) {
-        if (message.data[0] == HELLO && message.len >= 2) {
-            const uint8_t hello[] = {PAD_HELLO, VERSION};
-            send(hello, sizeof(hello), K_NO_WAIT);
-        } else if (message.data[0] == STATE && message.len >= 3) {
-            take_state(message.data);
-        }
-        /* Any other is from a later version. */
+        take_message(message.data, message.len, ZMK_TRANSPORT_BLE);
     }
+}
+
+/*
+ * The Launcher's code asks this about every raw HID report first, over the
+ * cable and 2.4 GHz alike. True is for one that was Brick's.
+ */
+bool launcher_command_kb(uint8_t *data, uint8_t length) {
+    if (length < 2 || data[0] != RAW_HID_MARK) {
+        return false;
+    }
+    take_message(data + 1, length - 1,
+                 launcher_get_path() == LAUNCHER_PATH_PPT ? ZMK_TRANSPORT_PPT : ZMK_TRANSPORT_USB);
+    return true;
 }
 
 /*
@@ -272,17 +371,21 @@ bool brick_link_take(const struct zmk_keycode_state_changed *ev) {
         }
         return true;
     }
-    if (!linked || zmk_endpoints_selected().transport != ZMK_TRANSPORT_BLE ||
+    if (!linked || zmk_endpoints_selected().transport != via ||
         !send(action, sizeof(action), K_NO_WAIT)) {
         return false;
     }
     *word |= bit;
-    if (ev->keycode >= FIRST_TAB_KEY && ev->keycode <= LAST_TAB_KEY) {
+    if (ev->keycode == NEXT_TAB_KEY || ev->keycode == PREVIOUS_TAB_KEY) {
         tab_pressed = k_uptime_get();
         k_work_reschedule(&follow_work, K_MSEC(SETTLE));
     }
     return true;
 }
+
+uint8_t brick_link_tab(void) { return pad_tab; }
+
+void brick_link_set_tab(uint8_t to) { pad_tab = to; }
 
 bool brick_link_capturing(void) { return linked && (flags & CAPTURING); }
 

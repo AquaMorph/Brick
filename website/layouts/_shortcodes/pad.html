@@ -14,7 +14,7 @@
   <fieldset class="pad-layers">
     <legend>Tab</legend>
     {{- range $i, $l := $pad.layers }}
-    <label><input type="radio" name="pad-layer" value="{{ .name }}"{{ if not $i }} checked{{ end }}><span>{{ .title }}<small>{{ .press }}</small></span></label>
+    <label><input type="radio" name="pad-layer" value="{{ .name }}"{{ if not $i }} checked{{ end }}><span>{{ .title }}{{ with .press }}<small>{{ . }}</small>{{ end }}</span></label>
     {{- end }}
   </fieldset>
   <svg class="pad-drawing" viewBox="-34 -34 583 683" role="img" aria-label="The pad seen from above, with its knob at the top left. The lists below say what each key does.">
