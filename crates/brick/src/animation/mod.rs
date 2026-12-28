@@ -624,6 +624,7 @@ impl AnimationTab {
         self.continue_series(project, take, cameras, errors, actions);
         let fps = project.frame_rate().fps();
         self.follow_limit(project, take, cameras);
+        self.follow_end(fps, cameras.live_frame().is_some());
         let playing = self.advance(&ctx, fps);
         let shown = self.shown(playing, frame_count(project, take));
         // Points drawings follow are followed into live view while it is
