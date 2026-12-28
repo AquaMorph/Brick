@@ -41,6 +41,8 @@ brick-log = { path = "../brick-log" }
 # sound effects of a capture (C17).
 brick-media = { path = "../brick-media" }
 brick-moco = { path = "../brick-moco" }
+# Talking to controller pads (CL1-CL5).
+brick-pad-link = { path = "../brick-pad-link" }
 # Projects on disk (P1-P17).
 brick-project = { path = "../brick-project" }
 # Reference videos (AU4).

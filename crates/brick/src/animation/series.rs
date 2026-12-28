@@ -92,8 +92,8 @@ fn clean_count(text: &mut String) {
     *text = cleaned;
 }
 
-/// Whether a shortcut of the capture command, or of the one asking how
-/// many frames to capture, is held down.
+/// Whether a key of the capture command, or of the one asking how many
+/// frames to capture, is held down.
 pub(super) fn capture_held(ctx: &egui::Context) -> bool {
     let keymap = keymap::current(ctx);
     if crate::controllers::capture_held(ctx, &keymap.controllers) {
@@ -102,8 +102,7 @@ pub(super) fn capture_held(ctx: &egui::Context) -> bool {
     ctx.input(|input| {
         [Command::Capture, Command::CaptureCustom]
             .into_iter()
-            .flat_map(|command| keymap.get(command))
-            .any(|shortcut| shortcut.held(input))
+            .any(|command| keymap.held(command, input))
     })
 }
 

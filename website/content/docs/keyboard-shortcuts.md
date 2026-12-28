@@ -6,6 +6,8 @@ weight: 13
 
 On macOS, substitute {{< kbd "Cmd" >}} for {{< kbd "Ctrl" >}}. Open **Help → Keyboard Shortcuts** to see your current bindings or [Settings → Keyboard Shortcuts](../settings/#keyboard-shortcuts) to change them.
 
+Brick keeps some {{< kbd "Ctrl+Alt+Shift" >}} combinations for [controllers](../controllers/your-own-firmware/), so you can’t assign those.
+
 {{< screenshot name="keyboard-shortcuts" alt="The Keyboard Shortcuts dialog listing commands by where they work" >}}
 
 ## Everywhere

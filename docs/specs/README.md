@@ -22,6 +22,7 @@ New specs take the next free number of their prefix and go in that prefix's file
 | AT | Animation Tab | [animation-tab.md](animation-tab.md) |
 | EX | Export | [export.md](export.md) |
 | K | Keyboard | [keyboard.md](keyboard.md) |
+| CL | Controller Link | [controller-link.md](controller-link.md) |
 | U | UI | [ui.md](ui.md) |
 | L | Languages | [languages.md](languages.md) |
 | B | Build and Release | [build.md](build.md) |

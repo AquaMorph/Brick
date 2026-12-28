@@ -95,11 +95,12 @@ impl TestApp {
             focused: Some(true),
             ..Default::default()
         };
-        let input = egui::RawInput {
+        let mut input = egui::RawInput {
             viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
             focused: true,
             ..crate::ui_test::input(egui::vec2(1600.0, 1300.0), events)
         };
+        eframe::App::raw_input_hook(&mut self.app, &ctx, &mut input);
         let mut output = ctx.run_ui(input, |ui| {
             eframe::App::ui(&mut self.app, ui, &mut self.frame);
         });

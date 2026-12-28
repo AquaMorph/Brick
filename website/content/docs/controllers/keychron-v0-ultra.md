@@ -12,10 +12,10 @@ It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [build the fi
 
 ## Before you start
 
-- **Keep Brick’s default shortcuts.** If you change a shortcut in [Settings](../../settings/#keyboard-shortcuts), its key on the pad stops working.
+- **Build Brick and the firmware from the same source.** The pad sends keys that older versions of Brick don’t know.
+- **Set any shortcuts you like.** The pad’s keys work whatever you change in [Settings](../../settings/#keyboard-shortcuts).
 - **Leave [Control Pads](../../settings/#controllers) as it is.** The pad doesn’t need it.
-- **Change tabs with the pad.** It can’t tell which tab Brick is on. If you change tabs with the mouse or keyboard, press that tab’s key on the pad to match.
-- **On macOS, some keys don’t work yet.** Brick’s shortcuts there use {{< kbd "Cmd" >}} where the pad sends {{< kbd "Ctrl" >}}. This affects the tab keys, undo, redo, and selecting every key.
+- **Use Bluetooth if Brick runs on Linux.** The pad then [follows Brick](#over-bluetooth-on-linux). Otherwise it can’t tell which tab you’re on, so if you change tabs with the mouse or keyboard, press that tab’s key on the pad to match.
 
 ## Keys on every tab
 
@@ -25,8 +25,20 @@ It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [build the fi
 - **✕**, at the top right, is the [emergency stop](../../moco-tab/#emergency-stop) for every MOCO rig. It is lit red on every tab.
 
 {{< note warning >}}
-The emergency stop works only while Brick has the keyboard’s focus. Keep a switch within reach that cuts the motors’ power.
+Unless the pad is [linked to Brick](#over-bluetooth-on-linux), the emergency stop works only while Brick has the keyboard’s focus. Either way, keep a switch within reach that cuts the motors’ power.
 {{< /note >}}
+
+### Over Bluetooth on Linux
+
+Set the pad’s switch to Bluetooth and pair it with your computer. Brick finds the pad by itself within a few seconds, and the two are linked:
+
+- The pad changes layers with Brick, however you change tabs.
+- Other programs don’t see the pad’s Brick keys.
+- The emergency stop works even while you’re in another program. The other keys need Brick’s window to have the keyboard’s focus.
+- The pad goes dark while the camera takes a picture, so it doesn’t light your set.
+- After an emergency stop, **✕** blinks until you resume the rig.
+
+With the cable, 2.4 GHz, Windows, or macOS, the pad’s keys work as a keyboard’s.
 
 ### What the colors mean
 

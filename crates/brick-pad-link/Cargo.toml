@@ -1,0 +1,18 @@
+[package]
+name = "brick-pad-link"
+description = "Talks to controller pads with Brick's firmware"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+brick-log = { path = "../brick-log" }
+# At the version accesskit uses, so one D-Bus stack is built (moves when
+# egui's does).
+zbus = "5.19.0"
+
+[lints]
+workspace = true

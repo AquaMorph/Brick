@@ -12,6 +12,7 @@ use eframe::egui::{
 };
 
 use crate::app::Tab;
+use crate::firmware_keys;
 use crate::keymap::{self, Command, Group, Keymap, Shortcut, is_modifier};
 use crate::project_settings::{CARD_MARGIN, primary, secondary};
 use crate::theme;
@@ -182,6 +183,7 @@ impl ShortcutsDialog {
     fn read_keys(&mut self, ctx: &egui::Context, search_id: egui::Id) {
         let searching = ctx.memory(|m| m.has_focus(search_id));
         if searching {
+            ctx.input_mut(|i| firmware_keys::take_unused(i, true));
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 if self.search.is_empty() {
                     ctx.memory_mut(|m| m.surrender_focus(search_id));
@@ -782,7 +784,8 @@ fn group_of(tab: Tab) -> Option<Group> {
 
 /// The shortcut a key press makes, with the keys held with it, and the
 /// commands that have it, in every group. As when running a command (K3),
-/// keys held together count first, and failing that the key on its own.
+/// keys held together count first, and failing that the key on its own. A
+/// key controller firmware sends finds what it runs too (K10).
 fn press(
     keymap: &Keymap,
     key: Key,
@@ -790,6 +793,9 @@ fn press(
     modifiers: Modifiers,
     held: &[Key],
 ) -> (Shortcut, Vec<Command>) {
+    if let Some(firmware) = firmware_keys::pressed(key, physical_key, modifiers) {
+        return (firmware.shortcut(), firmware.commands.to_vec());
+    }
     let single = Shortcut::from_event(key, physical_key, modifiers);
     let together = held
         .iter()
@@ -1133,6 +1139,9 @@ mod tests {
         );
         let (_, commands) = press(&keymap, Key::J, None, Modifiers::NONE, &[]);
         assert!(commands.is_empty());
+        // What a controller sends.
+        let (_, commands) = press(&keymap, Key::K, None, firmware_keys::MODIFIERS, &[]);
+        assert_eq!(commands, [Command::LightingAddKey, Command::MocoAddKey]);
     }
 
     #[test]

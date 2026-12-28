@@ -2,13 +2,37 @@
 //! USB serial ports and known by its name (MC9).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::session::Stopper;
 use crate::{Controller, Link, SerialPort};
 
 /// How often the ports are listed again, so a controller plugged in while
 /// the program runs is found.
 const LIST_EVERY: Duration = Duration::from_secs(2);
+
+/// Stops every controller at once from any thread, without waiting for the
+/// program to draw, as when an emergency stop comes from a pad while the
+/// window is hidden (MC16, CL4). [`crate::Rig::emergency_stop`] still has to follow, to
+/// give up what was moving the rig and hold controllers plugged in later.
+#[derive(Clone, Default)]
+pub struct RigStopper(Arc<Mutex<Vec<Stopper>>>);
+
+impl RigStopper {
+    /// Halts every controller. Returns whether there was one.
+    pub fn stop(&self) -> bool {
+        let stoppers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // Every one of them, whatever the ones before answered.
+        stoppers.iter().filter(|s| s.stop()).count() > 0
+    }
+
+    fn know(&self, controller: &Controller) {
+        let mut stoppers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        stoppers.retain(|s| !s.gone());
+        stoppers.push(controller.stopper());
+    }
+}
 
 /// The controllers on the computer's USB serial ports (MC9).
 #[derive(Default)]
@@ -20,6 +44,8 @@ pub struct Controllers {
     passed: BTreeSet<String>,
     /// When the ports were last listed.
     listed: Option<Instant>,
+    /// Stops each of them from other threads.
+    stopper: RigStopper,
     /// Whether the virtual rig is among the ports (MC13).
     #[cfg(debug_assertions)]
     virtual_rig: bool,
@@ -75,15 +101,15 @@ impl Controllers {
         #[cfg(debug_assertions)]
         if self.virtual_rig {
             ports.insert(crate::simulator::VIRTUAL.to_owned());
-            self.found
-                .entry(crate::simulator::VIRTUAL.to_owned())
-                .or_insert_with(crate::simulator::virtual_rig);
+            if !self.found.contains_key(crate::simulator::VIRTUAL) {
+                self.take_in(crate::simulator::VIRTUAL, crate::simulator::virtual_rig());
+            }
         }
         self.found.retain(|port, _| ports.contains(port));
         self.passed.retain(|port| ports.contains(port));
         for port in ports {
             if !self.found.contains_key(&port) && !self.passed.contains(&port) {
-                self.found.insert(port.clone(), Controller::probe(&port));
+                self.take_in(&port, Controller::probe(&port));
             }
         }
     }
@@ -114,7 +140,18 @@ impl Controllers {
 
     /// Takes `controller` in, as a test's simulated one.
     pub fn adopt(&mut self, controller: Controller) {
-        self.found.insert(controller.port().to_owned(), controller);
+        let port = controller.port().to_owned();
+        self.take_in(&port, controller);
+    }
+
+    fn take_in(&mut self, port: &str, controller: Controller) {
+        self.stopper.know(&controller);
+        self.found.insert(port.to_owned(), controller);
+    }
+
+    /// Stops every controller, those found later too, from any thread.
+    pub fn stopper(&self) -> RigStopper {
+        self.stopper.clone()
     }
 
     /// Every controller on a port looked through, but those where none

@@ -75,8 +75,9 @@ const FLATPAK_RUNTIME_REPO: &str = "https://dl.flathub.org/repo/flathub.flatpakr
 /// and exports can be anywhere the user picks, including removable drives,
 /// the program draws with the GPU, and a shot's audio plays through the
 /// sound server (AU8). The network is only for the lights the user sets up:
-/// a Home Assistant server and Art-Net or sACN (R12, LT3, LT4).
-const FLATPAK_PERMISSIONS: [&str; 7] = [
+/// a Home Assistant server and Art-Net or sACN (R12, LT3, LT4). BlueZ is for
+/// controller pads over Bluetooth (CL5).
+const FLATPAK_PERMISSIONS: [&str; 8] = [
     "--share=ipc",
     "--share=network",
     "--socket=wayland",
@@ -84,6 +85,7 @@ const FLATPAK_PERMISSIONS: [&str; 7] = [
     "--socket=pulseaudio",
     "--device=all",
     "--filesystem=host",
+    "--system-talk-name=org.bluez",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -803,6 +805,11 @@ Dynamic section at offset 0x2b1e0d8 contains 32 entries:
         // devices, for cameras and DMX interfaces (C6, LT3).
         assert!(FLATPAK_PERMISSIONS.contains(&"--share=network"));
         assert!(FLATPAK_PERMISSIONS.contains(&"--device=all"));
+    }
+
+    #[test]
+    fn flatpak_sandbox_reaches_controller_pads() {
+        assert!(FLATPAK_PERMISSIONS.contains(&"--system-talk-name=org.bluez"));
     }
 
     #[test]
