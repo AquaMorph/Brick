@@ -142,6 +142,8 @@ Flash only an image `build.sh` made. The pad refuses a damaged image, but **firm
 
 4. Leave the cable in until the pad’s lights come back.
 
+To see which version of Brick’s firmware the pad runs, use the tool’s `info` command again.
+
 The first start clears any keys and macros you stored with the Keychron Launcher.
 
 ## Go back to Keychron’s firmware

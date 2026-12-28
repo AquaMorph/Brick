@@ -33,11 +33,21 @@ REPORT = 32  # After its id
 PIECE = 16
 NOT_FOUND = "No V0 Ultra 8K found. Plug it in and set its switch to the cable."
 MODEL_INFO, BUILT, START, SEND, VERIFY, SWITCH = 0x60, 0x6F, 0x63, 0x64, 0x65, 0x66
+BRICK_VERSION = 0xB0  # Brick's own, which other firmware does not answer
+BRICK_MARK = b"Brick firmware "  # Before the version in an image
 
 
 def crc(data, value=0):
     """The pad's CRC-32, which is the usual one without the last inversion."""
     return zlib.crc32(data, value) ^ 0xFFFFFFFF
+
+
+def describe(version):
+    """What the version build.sh gives Brick's firmware says."""
+    if not version:
+        return "no Brick version (Keychron's own, or Brick's from before it had one)"
+    changed = ", with uncommitted changes" if version.endswith(b"*") else ""
+    return f"Brick {version.rstrip(b'*').decode()}{changed}"
 
 
 def read_image(path):
@@ -48,6 +58,8 @@ def read_image(path):
     if len(data) > LARGEST:
         sys.exit(f"{path} is {len(data)} bytes, and the pad takes at most {LARGEST}")
     print(f"{path}: V0 Ultra 8K firmware, {len(data)} of {LARGEST} bytes")
+    _, _, marked = data.partition(BRICK_MARK)
+    print(f"Image: {describe(marked.split(bytes(1))[0])}")
     return data
 
 
@@ -472,8 +484,9 @@ class Pad:
         self.packet = bytes([TO_PAD]) + packet.ljust(REPORT, b"\0")
         self.hid.write(self.packet)
 
-    def ask(self, command, data=b"", wait=1.0):
-        """Sends a command and returns what the pad replies."""
+    def ask(self, command, data=b"", wait=1.0, optional=False):
+        """Sends a command and returns what the pad replies, or None when it
+        does not answer one that is optional."""
         self.send(command, data)
         for attempt in range(4):
             if attempt:
@@ -487,7 +500,10 @@ class Pad:
                     continue
                 if reply[9]:
                     sys.exit(f"The pad refused command {command:#x} ({reply[9]})")
+                self.length = reply[3] - 6  # Without the reply's header and sum
                 return reply[10:]
+        if optional:
+            return None
         sys.exit(f"The pad did not answer command {command:#x}. It still runs what it ran.")
 
 
@@ -495,9 +511,14 @@ def info(pad):
     reply = pad.ask(MODEL_INFO)
     model, version = reply[:10].rstrip(b"\0"), reply[12:22].rstrip(b"\0")
     built = pad.ask(BUILT).split(b"\0")[0]
-    print(f"Pad: {model.decode()}, firmware {version.decode()}, built {built.decode()}")
     if model != MODEL:
-        sys.exit("This is not a V0 Ultra 8K")
+        sys.exit(f"This is a {model.decode()}, not a V0 Ultra 8K")
+    # Older firmware ignores the command, so it is not waited for as long.
+    brick = pad.ask(BRICK_VERSION, wait=0.3, optional=True)
+    print(f"Pad: {model.decode()}, {describe(brick and brick[: pad.length])}")
+    # build.sh says when it built in UTC.
+    zone = " UTC" if brick else ""
+    print(f"Built {built.decode()}{zone} on Keychron's {version.decode()}")
 
 
 def flash(pad, data):
