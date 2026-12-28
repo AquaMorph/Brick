@@ -69,12 +69,14 @@ You need Podman or Docker, Python 3.10 or later, and about 3 GB of space:
 
 ## Flashing
 
-This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. Plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On Linux:
+This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. Plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
 
 ```sh
-sudo ./flash.py info                      # what the pad runs now
-sudo ./flash.py flash out/brick-pad.bin
+./flash.py info                      # what the pad runs now
+./flash.py flash out/brick-pad.bin
 ```
+
+On Linux, put `sudo` before each. On Windows, put `py` before each, as in `py flash.py info`; this has not been tried on a pad yet. If macOS does not let the tool open the pad, allow the terminal under System Settings → Privacy & Security → Input Monitoring.
 
 The pad checks an image before it starts it, so one that is cut off or damaged does no harm. But **firmware that does not start cannot be replaced over USB**, and there is no known way to recover the pad from it without opening it. Do not unplug the pad until its lights come back.
 
