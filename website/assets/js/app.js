@@ -448,7 +448,7 @@ function cinematography(panel) {
 }
 
 function moco(panel) {
-  const keys = drawLane(panel.querySelector(".axis-lane"), { frames: 76, height: 87, scale: 69, colored: false });
+  const keys = drawLane(panel.querySelector(".axis-lane"), { frames: 72, height: 71, scale: 53, colored: false });
   const image = panel.querySelector("[data-focus]");
   const value = panel.querySelector("[data-focus-value]");
   // The live view sharpens as the focus nears where it was set, at 80%.
