@@ -571,15 +571,15 @@ kbd {
   100% { transform: translate(154px, 22px); }
 }
 
-/* A holiday's scene (eggs.js), drawn around Buddy in place of the trail,
-   which still takes the clicks. */
+/* A holiday's scene (eggs.js), drawn along the program's window in place of
+   the trail, whose button still takes the keyboard. */
 .egg {
   position: absolute;
-  pointer-events: none;
+  cursor: pointer;
 }
 
-/* Snow and sparks pass behind the buttons. */
-.hero:has(.has-egg) .hero-actions {
+/* Snow and sparks pass behind the headline and the buttons. */
+.hero:has(.has-egg) .hero-text {
   position: relative;
   z-index: 3;
 }
