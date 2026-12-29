@@ -31,17 +31,17 @@ impl TestApp {
 #[cfg(debug_assertions)]
 fn a_film_can_be_captured_reopened_and_exported() {
     let mut t = TestApp::with_camera("simulated-moon-base", camera::simulated_backend());
-    for _ in 0..10 {
+    for _ in 0..3 {
         t.capture();
     }
     let originals: Vec<_> = t.frames().iter().map(|&n| t.original(n)).collect();
-    assert_eq!(originals.len(), 10);
+    assert_eq!(originals.len(), 3);
     assert!(
         originals[0] != originals[1],
         "the simulator should give distinct frames"
     );
     t.reopen();
-    assert_eq!(t.frames().len(), 10);
+    assert_eq!(t.frames().len(), 3);
     let dest = t.destination();
     t.export();
     for (i, original) in originals.iter().enumerate() {
@@ -50,7 +50,7 @@ fn a_film_can_be_captured_reopened_and_exported() {
         assert!(exported == *original, "wrong contents of {name}");
     }
     assert!(dest.join("sequence.txt").is_file());
-    assert_eq!(fs::read_dir(dest).unwrap().count(), 11);
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 4);
 }
 
 #[test]

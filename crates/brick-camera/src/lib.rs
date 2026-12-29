@@ -777,12 +777,8 @@ mod tests {
     }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
-        let image = image::RgbImage::from_pixel(width, height, image::Rgb([90, 60, 30]));
-        let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(std::io::Cursor::new(&mut out))
-            .encode_image(&image)
-            .unwrap();
-        out
+        let rgb = [90u8, 60, 30].repeat(width as usize * height as usize);
+        brick_image::encode(width, height, &rgb, 3, 90).unwrap()
     }
 
     fn size(jpeg: &[u8]) -> (u32, u32) {
@@ -794,9 +790,9 @@ mod tests {
     /// is its own preview.
     #[test]
     fn previews_are_about_2k() {
-        let large = Capture::from_jpeg(jpeg(3000, 2000)).unwrap();
+        let large = Capture::from_jpeg(jpeg(2700, 1800)).unwrap();
         assert_eq!(large.full.extension, "jpg");
-        assert_eq!(size(&large.full.data), (3000, 2000));
+        assert_eq!(size(&large.full.data), (2700, 1800));
         assert_eq!(size(&large.high_res), (2048, 1365));
 
         let small = jpeg(1920, 1080);
@@ -811,7 +807,7 @@ mod tests {
     #[test]
     fn raw_captures_are_previewed_by_a_jpeg() {
         let beside = jpeg(2400, 1600);
-        let raw = crate::raw::cr3(&jpeg(3600, 2400), b"sensor data");
+        let raw = crate::raw::cr3(&jpeg(2700, 1800), b"sensor data");
         let cut_off = raw[..raw.len() - 1].to_vec();
         let capture = Capture::from_raw("CR3", raw.clone(), Some(beside.clone())).unwrap();
         assert_eq!(capture.full.extension, "cr3");

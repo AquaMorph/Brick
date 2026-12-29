@@ -451,7 +451,7 @@ mod tests {
             egui::Layout::left_to_right(egui::Align::Center),
             egui::Layout::right_to_left(egui::Align::Center),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = crate::ui_test::context();
             let mut control = GuidesControl::default();
             let mut guides = Guides::default();
             let mut time = 0.0;
@@ -466,8 +466,11 @@ mod tests {
                     };
                     crate::ui_test::run(&ctx, input, |ui| {
                         ui.with_layout(layout, |ui| control.ui(ui, guides, String::new()));
-                    });
+                    })
                 };
+            let shown = frame(Vec::new(), &mut control, &mut guides);
+            let [toggle, arrow] = [t!("guides"), t!("guides-pick")]
+                .map(|name| crate::ui_test::named(&ctx, &shown, &name).rect.center());
             let mut click = |at: Pos2, control: &mut GuidesControl, guides: &mut Guides| {
                 let button = |pressed| crate::ui_test::button(at, pressed);
                 frame(vec![egui::Event::PointerMoved(at)], control, guides);
@@ -475,16 +478,13 @@ mod tests {
                 frame(vec![button(false)], control, guides);
                 frame(Vec::new(), control, guides);
             };
-            // Click along the bar until the arrow opens the menu. A click
-            // on the toggle shows the guides, so they are hidden again.
-            let screen = ctx.content_rect();
-            let mut x = screen.left() + 2.0;
-            while !control.menu_open {
-                assert!(x < screen.right(), "the arrow opens the menu");
-                click(Pos2::new(x, screen.center().y), &mut control, &mut guides);
-                guides.shown = false;
-                x += 4.0;
-            }
+            // The toggle shows the guides, and only the arrow opens the menu.
+            click(toggle, &mut control, &mut guides);
+            assert!(guides.shown && !control.menu_open);
+            guides.shown = false;
+            click(arrow, &mut control, &mut guides);
+            assert!(control.menu_open, "the arrow opens the menu");
+            assert!(!guides.shown);
             let list = control.aspect_list.expect("the menu shows its list");
             let combo = control.list_button.expect("the menu shows its list");
             click(combo.center(), &mut control, &mut guides);

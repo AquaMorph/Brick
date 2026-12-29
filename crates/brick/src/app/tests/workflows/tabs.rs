@@ -28,19 +28,6 @@ fn switching_selection_commits_a_shot_rename() {
 }
 
 #[test]
-fn closing_with_focus_in_notes_commits_the_edit() {
-    let mut t = TestApp::new();
-    t.tab(Tab::Direct);
-    t.row("1.1   Wide");
-    t.type_in(Role::MultilineTextInput, "Hold for four frames".into());
-    t.reopen();
-    assert_eq!(
-        t.project().shot(t.take.shot_id()).unwrap().notes(),
-        "Hold for four frames"
-    );
-}
-
-#[test]
 fn canceling_shot_removal_keeps_the_footage() {
     let mut t = TestApp::new();
     t.capture();

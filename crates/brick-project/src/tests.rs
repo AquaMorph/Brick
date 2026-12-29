@@ -100,7 +100,9 @@ fn frame_rate_change_is_saved_and_leaves_frames_alone() {
     let scene = project.add_scene("Scene").unwrap();
     let shot = project.add_shot(scene, "Shot").unwrap();
     let take = project.add_take(shot).unwrap();
-    let frames = project.take(take).unwrap().frames().to_vec();
+    project.add_frame_now(take, 0, &capture(1), None).unwrap();
+    project.add_frame_now(take, 1, &capture(2), None).unwrap();
+    project.set_frames(take, vec![1, 1, 2]).unwrap();
     assert_eq!(project.frame_rate().fps(), 24);
 
     let rate = FrameRate::try_from(12).unwrap();
@@ -108,7 +110,7 @@ fn frame_rate_change_is_saved_and_leaves_frames_alone() {
     assert_eq!(project.frame_rate(), rate);
     let reopened = reopen(project);
     assert_eq!(reopened.frame_rate(), rate);
-    assert_eq!(reopened.take(take).unwrap().frames(), frames.as_slice());
+    assert_eq!(reopened.take(take).unwrap().frames(), [1, 1, 2]);
 }
 
 #[test]
@@ -555,8 +557,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// What a disk, a sync service, or a slip of the hand leaves of a file.
 const DAMAGE: [&[u8]; 4] = [b"this is = = not toml [", b"", &[0; 64], &[0xff, 0xfe]];
 
-/// A damaged config file is put back as it was last saved, and what was in
-/// it is kept (P21).
 /// F7: a copy that is canceled leaves nothing behind.
 #[test]
 fn a_canceled_copy_is_removed() {
@@ -570,12 +570,16 @@ fn a_canceled_copy_is_removed() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// A damaged config file is put back as it was last saved, and what was in
+/// it is kept (P21).
 #[test]
 fn a_damaged_config_file_is_restored_from_its_copy() {
+    // Each file is whole again after its turn, so one project does for all.
+    let (_dir, root, take) = project_with_every_config();
     for file in every_config() {
         for damage in DAMAGE {
-            let (_dir, root, take) = project_with_every_config();
             let path = root.join(&file);
+            let kept = with_suffix(&path, ".damaged");
             let saved = fs::read(&path).unwrap();
             fs::write(&path, damage).unwrap();
             let mut project = Project::open(&root).unwrap();
@@ -583,13 +587,14 @@ fn a_damaged_config_file_is_restored_from_its_copy() {
             assert_eq!(errors.len(), 1, "{}: {errors:?}", file.display());
             assert!(errors[0].contains(&file.display().to_string()));
             assert_eq!(fs::read(&path).unwrap(), saved);
-            assert_eq!(fs::read(with_suffix(&path, ".damaged")).unwrap(), damage);
+            assert_eq!(fs::read(&kept).unwrap(), damage);
             assert_eq!(project.take(take).unwrap().frames(), [1, 1, 3, 2]);
             drop(project);
             // Put right for good, not each time it is opened.
             let mut project = Project::open(&root).unwrap();
             assert_eq!(project.recovery_errors().count(), 0);
             assert!(leftovers(&root).is_empty());
+            fs::remove_file(kept).unwrap();
         }
     }
 }

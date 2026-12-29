@@ -112,6 +112,9 @@ brick-image = { opt-level = 2, overflow-checks = false, debug-assertions = false
 brick-reference = { opt-level = 2 }
 brick-track = { opt-level = 2 }
 
+# Buddy and the icons are drawn pixel by pixel.
+brick-icon = { opt-level = 2 }
+
 # The simulated camera draws and encodes full size pictures pixel by pixel,
 # which takes many seconds a capture unoptimized.
 brick-simulated = { opt-level = 2 }

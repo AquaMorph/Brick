@@ -431,16 +431,15 @@ fn a_muted_soloed_sound_still_plays_the_whole_audio() {
                     &mut Remembered::default(),
                 );
             });
-            std::thread::sleep(Duration::from_millis(20));
         }
     };
-    for _ in 0..50 {
+    // Only reading the files is waited for: the mix follows the tab at once.
+    let started = Instant::now();
+    while media.mix().sources.len() < 2 {
+        assert!(started.elapsed() < Duration::from_secs(10), "never read");
+        std::thread::sleep(Duration::from_millis(5));
         frame(&mut tab, &mut media, &mut project);
-        if media.mix().sources.len() == 2 {
-            break;
-        }
     }
-    assert_eq!(media.mix().sources.len(), 2);
     assert_eq!(media.mix().end(), u64::from(audio::RATE) * 3);
     // Soloing the short one mixes only it (AU15).
     tab.solo = vec![Item::Clip("a.wav".into())];
