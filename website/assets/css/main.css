@@ -570,6 +570,38 @@ kbd {
   100% { transform: translate(154px, 22px); }
 }
 
+/* A holiday's scene (eggs.js), drawn around Buddy in place of the trail,
+   which still takes the clicks. */
+.egg {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Snow and sparks pass behind the buttons. */
+.hero:has(.has-egg) .hero-actions {
+  position: relative;
+  z-index: 3;
+}
+
+.has-egg .hop-trail svg {
+  visibility: hidden;
+}
+
+/* Halloween's dark stage, in the dark theme's colors. */
+.hero.night {
+  --bg: #0e0e0e;
+  --surface: #161616;
+  --surface-2: #1e1e1e;
+  --line: #2a2a2a;
+  --text: #dedede;
+  --muted: #9c9692;
+  --link: var(--clay);
+  --link-hover: var(--clay-hover);
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+}
+
 .hero-buddy .buddy {
   --buddy: clamp(62px, 7vw, 92px) !important;
 }
