@@ -187,6 +187,9 @@ pub enum Command {
     /// Adjust the timeline position by one whole step (MC4).
     MocoIncrease,
     MocoDecrease,
+    /// Move the selected key a frame earlier or later (MC4).
+    MocoEarlier,
+    MocoLater,
     /// Remove the selected key, or deselect it (MC4).
     MocoRemove,
     MocoDeselect,
@@ -222,6 +225,10 @@ pub enum Command {
     /// Capture the selected frame again in its place, or stop replacing it
     /// (AT47).
     Replace,
+    /// Hold the selected frame, or in live view the one last captured, one
+    /// frame longer or shorter (AT22).
+    LongerHold,
+    ShorterHold,
     Overlay,
     /// Show onion skinning, stronger or fainter (AT8).
     StrongerOnion,
@@ -262,7 +269,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 121] = [
+    pub const ALL: [Command; 125] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -332,6 +339,8 @@ impl Command {
         Command::MocoKeyAll,
         Command::MocoIncrease,
         Command::MocoDecrease,
+        Command::MocoEarlier,
+        Command::MocoLater,
         Command::MocoRemove,
         Command::MocoDeselect,
         Command::MocoPreviousKey,
@@ -360,6 +369,8 @@ impl Command {
         Command::Remove,
         Command::RemovePrevious,
         Command::Replace,
+        Command::LongerHold,
+        Command::ShorterHold,
         Command::Overlay,
         Command::StrongerOnion,
         Command::FainterOnion,
@@ -440,6 +451,8 @@ impl Command {
             | Command::MocoKeyAll
             | Command::MocoIncrease
             | Command::MocoDecrease
+            | Command::MocoEarlier
+            | Command::MocoLater
             | Command::MocoRemove
             | Command::MocoDeselect
             | Command::MocoPreviousKey
@@ -512,6 +525,8 @@ impl Command {
             Command::MocoDecrease => t!("shortcut-moco-decrease"),
             Command::MocoAddKey => t!("shortcut-moco-add-key"),
             Command::MocoKeyAll => t!("moco-key-all-hint"),
+            Command::MocoEarlier => t!("shortcut-moco-earlier"),
+            Command::MocoLater => t!("shortcut-moco-later"),
             Command::MocoRemove => t!("remove-key-hint"),
             Command::MocoDeselect => t!("shortcut-moco-deselect"),
             Command::MocoPreviousKey => t!("shortcut-lighting-previous-key"),
@@ -529,6 +544,8 @@ impl Command {
             Command::Remove => t!("shortcut-remove-frame"),
             Command::RemovePrevious => t!("shortcut-remove-previous-frame"),
             Command::Replace => t!("shortcut-replace-frame"),
+            Command::LongerHold => t!("shortcut-longer-hold"),
+            Command::ShorterHold => t!("shortcut-shorter-hold"),
             Command::Overlay => t!("shortcut-overlay"),
             Command::StrongerOnion => t!("shortcut-stronger-onion"),
             Command::FainterOnion => t!("shortcut-fainter-onion"),
@@ -636,6 +653,8 @@ impl Command {
             Command::MocoDecrease => "moco-decrease",
             Command::MocoAddKey => "moco-add-key",
             Command::MocoKeyAll => "moco-key-all",
+            Command::MocoEarlier => "moco-earlier",
+            Command::MocoLater => "moco-later",
             Command::MocoRemove => "moco-remove-key",
             Command::MocoDeselect => "moco-deselect",
             Command::MocoPreviousKey => "moco-previous-key",
@@ -666,6 +685,8 @@ impl Command {
             Command::Remove => "remove-frame",
             Command::RemovePrevious => "remove-previous-frame",
             Command::Replace => "replace-frame",
+            Command::LongerHold => "longer-hold",
+            Command::ShorterHold => "shorter-hold",
             Command::Overlay => "overlay",
             Command::StrongerOnion => "stronger-onion",
             Command::FainterOnion => "fainter-onion",
@@ -699,6 +720,8 @@ impl Command {
             self,
             Command::Previous
                 | Command::Next
+                | Command::LongerHold
+                | Command::ShorterHold
                 | Command::MoreLastFrames
                 | Command::FewerLastFrames
                 | Command::StrongerOnion
@@ -719,6 +742,8 @@ impl Command {
                 | Command::MocoNextKey
                 | Command::MocoIncrease
                 | Command::MocoDecrease
+                | Command::MocoEarlier
+                | Command::MocoLater
                 | Command::ExportPrevious
                 | Command::ExportNext
         )
@@ -819,10 +844,12 @@ impl Command {
             | Command::MocoRemove => vec![key(Key::Delete)],
             Command::RemovePrevious => vec![key(Key::Backspace)],
             Command::Replace => vec![key(Key::R)],
-            Command::AudioEarlier | Command::LightingEarlier => {
+            Command::AudioEarlier | Command::LightingEarlier | Command::MocoEarlier => {
                 vec![key(Key::ArrowLeft).with_alt()]
             }
-            Command::AudioLater | Command::LightingLater => vec![key(Key::ArrowRight).with_alt()],
+            Command::AudioLater | Command::LightingLater | Command::MocoLater => {
+                vec![key(Key::ArrowRight).with_alt()]
+            }
             Command::AudioDeselect | Command::LightingDeselect | Command::MocoDeselect => {
                 vec![key(Key::Escape)]
             }
@@ -854,7 +881,9 @@ impl Command {
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
             // For controllers, and for the user to give shortcuts to.
-            Command::LastFrames
+            Command::LongerHold
+            | Command::ShorterHold
+            | Command::LastFrames
             | Command::MoreLastFrames
             | Command::FewerLastFrames
             | Command::StrongerOnion

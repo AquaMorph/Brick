@@ -21,6 +21,7 @@ use crate::lane_timeline::{
     lane_height_of, transport_buttons,
 };
 use crate::media::Media;
+use crate::nudge::{self, Nudged};
 use crate::theme;
 use brick_audio::{self as audio, Peaks};
 use brick_media::{Cue, Slot, SoundKey};
@@ -119,12 +120,35 @@ impl Known {
 struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    /// The sound moved, and the frame it was left on.
+    nudged: Nudged<(Item, i32)>,
 }
 
 impl History {
     fn record(&mut self, edit: Edit) {
         self.undo.push(edit);
         self.redo.clear();
+        self.nudged.end();
+    }
+
+    /// Records moving what was at `from` to `to` a step at a time, as one
+    /// change with the last when it goes on with it.
+    fn nudge(&mut self, edit: Edit, from: &(Item, i32), to: (Item, i32)) {
+        if self.nudged.goes_on(from)
+            && let Some(last) = self.undo.last_mut()
+        {
+            last.after = edit.after;
+            self.redo.clear();
+            // Back where it started, there is nothing to undo.
+            if last.after == last.before {
+                self.undo.pop();
+                self.nudged.end();
+                return;
+            }
+        } else {
+            self.record(edit);
+        }
+        self.nudged.moved(to);
     }
 }
 
@@ -200,6 +224,9 @@ pub struct AudioTab {
     /// A character was just added, so their name takes the keyboard.
     name_new: bool,
     commands: Vec<Command>,
+    /// Whether what changes this frame is the selected sound moved a step at
+    /// a time (AU16).
+    nudging: bool,
     history: History,
     /// A sound's settings being changed in its details, from pressing a
     /// slider or field until it is let go or typing in it ends, shown on
@@ -235,6 +262,7 @@ impl Default for AudioTab {
             speaker: None,
             name_new: false,
             commands: Vec::new(),
+            nudging: false,
             history: History::default(),
             held: None,
             solo: Vec::new(),
@@ -329,27 +357,33 @@ impl AudioTab {
         if let Err(e) = result {
             errors.push(t!("error-save-audio", error = e.to_string()));
         }
-        self.record(project, id, before, Vec::new());
+        self.record(project, id, before, Vec::new(), None);
     }
 
     /// Adds what the tab changed in the shot's audio since `before` to the
-    /// history (AU14).
+    /// history (AU14), as moving a sound from one frame to another where it
+    /// was `nudged` (AU16).
     fn record(
         &mut self,
         project: &Project,
         id: ShotId,
         before: ShotAudio,
         trashed: Vec<TrashedAudio>,
+        nudged: Option<((Item, i32), (Item, i32))>,
     ) {
         let Some(after) = project.shot(id).map(Known::of) else {
             return;
         };
         if after.audio != before {
-            self.history.record(Edit {
+            let edit = Edit {
                 before,
                 after: after.audio.clone(),
                 trashed,
-            });
+            };
+            match nudged {
+                Some((from, to)) => self.history.nudge(edit, &from, to),
+                None => self.history.record(edit),
+            }
             self.known = Some(after);
         }
     }
@@ -472,7 +506,11 @@ impl AudioTab {
             mouths: audio.last_mouth(),
         };
         let mut changes = Vec::new();
-        for command in commands {
+        for (command, by) in nudge::steps(commands, Command::AudioEarlier, Command::AudioLater) {
+            if by != 0 {
+                self.move_selected(by, &audio, &mut changes);
+                continue;
+            }
             self.run(command, span);
             match command {
                 Command::AudioMouth(mouth) if !audio.is_empty() => {
@@ -552,6 +590,15 @@ impl AudioTab {
         if letting_go && let Some(held) = self.held.take() {
             changes.insert(0, held.into());
         }
+        let nudged = match (std::mem::take(&mut self.nudging), changes.as_slice()) {
+            (true, [Change::Clip(to)]) => saved.clip(&to.file).map(|from| {
+                let item = || Item::Clip(to.file.clone());
+                ((item(), from.frame), (item(), to.frame))
+            }),
+            (true, [Change::Reference(to)]) => (saved.reference.as_ref())
+                .map(|from| ((Item::Reference, from.frame), (Item::Reference, to.frame))),
+            _ => None,
+        };
         let mut trashed = Vec::new();
         for change in changes {
             let result = match change {
@@ -586,7 +633,7 @@ impl AudioTab {
                 errors.push(t!("error-save-audio", error = e.to_string()));
             }
         }
-        self.record(project, id, saved, trashed);
+        self.record(project, id, saved, trashed, nudged);
     }
 
     /// Holds settings until they are let go. Any held for something else are
@@ -677,6 +724,7 @@ impl AudioTab {
     }
 
     fn undo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        self.history.nudged.end();
         let Some(mut edit) = self.history.undo.pop() else {
             return;
         };
@@ -690,6 +738,7 @@ impl AudioTab {
     }
 
     fn redo(&mut self, project: &mut Project, id: ShotId, errors: &mut Vec<String>) {
+        self.history.nudged.end();
         let Some(mut edit) = self.history.redo.pop() else {
             return;
         };
@@ -775,21 +824,33 @@ impl AudioTab {
             }
             return;
         }
-        let by = match command {
-            Command::AudioEarlier => -1,
-            Command::AudioLater => 1,
-            Command::AudioRemove => 0,
-            _ => return,
-        };
-        let moved = |frame: i32| (frame + by).clamp(*FRAME_RANGE.start(), *FRAME_RANGE.end());
         match (&self.selected, command) {
+            (_, Command::AudioEarlier) => self.move_selected(-1, audio, changes),
+            (_, Command::AudioLater) => self.move_selected(1, audio, changes),
             (Some(Item::Clip(file)), Command::AudioRemove) if audio.clip(file).is_some() => {
                 changes.push(Change::RemoveClip(file.clone()));
             }
             (Some(Item::Reference), Command::AudioRemove) if audio.reference.is_some() => {
                 changes.push(Change::RemoveReference);
             }
-            (Some(Item::Clip(file)), _) => {
+            _ => {}
+        }
+    }
+
+    /// Moves the selected sound `by` frames later, or earlier (AU16).
+    fn move_selected(&mut self, by: i64, audio: &ShotAudio, changes: &mut Vec<Change>) {
+        if self.drag.is_some() {
+            return;
+        }
+        let moved = |frame: i32| {
+            let to = i64::from(frame) + by;
+            i32::try_from(to)
+                .unwrap_or(frame)
+                .clamp(*FRAME_RANGE.start(), *FRAME_RANGE.end())
+        };
+        self.nudging = true;
+        match &self.selected {
+            Some(Item::Clip(file)) => {
                 if let Some(clip) = audio.clip(file).cloned() {
                     changes.push(Change::Clip(Clip {
                         frame: moved(clip.frame),
@@ -797,7 +858,7 @@ impl AudioTab {
                     }));
                 }
             }
-            (Some(Item::Reference), _) => {
+            Some(Item::Reference) => {
                 if let Some(reference) = audio.reference.clone() {
                     changes.push(Change::Reference(Reference {
                         frame: moved(reference.frame),

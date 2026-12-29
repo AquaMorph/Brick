@@ -98,6 +98,7 @@ For a [capture series](../animation-tab/#capture-a-series), enter a frame count 
 | Previous or next key | {{< kbd "Shift+Left" >}} {{< kbd "Shift+Right" >}} |
 | First frame or end of the shot | {{< kbd "Home" >}} {{< kbd "End" >}} |
 | Remove the selected key | {{< kbd "Delete" >}}, and on macOS {{< kbd "Backspace" >}} |
+| Move the selected key a frame | {{< kbd "Alt+Left" >}} {{< kbd "Alt+Right" >}} |
 | Deselect the key | {{< kbd "Escape" >}} |
 | X-sheet | {{< kbd "X" >}} |
 | Notes | {{< kbd "N" >}} |

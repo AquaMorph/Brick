@@ -22,12 +22,23 @@ It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [build the fi
 - **Knob**: turn it to go back or forward a frame, and press it to return to live view or deselect. On Cinematography, and while you hold **Fn**, it dims the pad’s lights instead.
 - **Hold M1 and turn the knob** to go through every tab in order. After the last tab, it starts again from the first. Let go on the one you want. Nothing else on the pad changes the tab.
 - **M5** is **Fn**. [Hold it](#fn) for more keys.
-- **M2**, **M3**, and **M4** do nothing on their own yet.
+- **Hold M2 and turn the knob** to [drag](#drag-with-m2) what is selected along the timeline.
+- **M3** and **M4** do nothing on their own yet.
 - **✕**, at the top right, is the [emergency stop](../../moco-tab/#emergency-stop) for every MOCO rig. It is lit red on every tab.
 
 {{< note warning >}}
 Unless the pad is [linked to Brick](#linked-to-brick), the emergency stop works only while Brick has the keyboard’s focus. Either way, keep a switch within reach that cuts the motors’ power.
 {{< /note >}}
+
+### Drag with M2
+
+Hold **M2** and turn the knob. What it drags depends on the tab:
+
+- **Animation**: how long the frame is held. Turn right to hold it longer, and left to shorten it, down to the frame itself. It is the frame you selected, or in live view the one you just captured.
+- **Lighting** and **MOCO**: the selected keys, later or earlier. They pass over other keys and never replace one.
+- **Audio**: the selected sound, later or earlier.
+
+A drag is one change to undo. If you pause for a second, the next turn is a new change.
 
 ### Linked to Brick
 

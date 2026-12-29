@@ -17,6 +17,7 @@ use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{self, KeyedCommands, KeyedHints, LaneTimeline, history_buttons};
+use crate::nudge::{self, Nudged};
 use crate::theme;
 use brick_project::{
     Axis, AxisKind, Fade, MOTORS, MocoKey, Motor, Project, ShotId, ShotKey, ShotMoco,
@@ -197,6 +198,35 @@ struct Edit {
 struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    nudged: Nudged<KeyId>,
+}
+
+impl History {
+    fn record(&mut self, edit: Edit) {
+        self.undo.push(edit);
+        self.redo.clear();
+        self.nudged.end();
+    }
+
+    /// Records moving what was at `from` to `to` a step at a time, as one
+    /// change with the last when it goes on with it.
+    fn nudge(&mut self, edit: Edit, from: &KeyId, to: KeyId) {
+        if self.nudged.goes_on(from)
+            && let Some(last) = self.undo.last_mut()
+        {
+            last.after = edit.after;
+            self.redo.clear();
+            // Back where it started, there is nothing to undo.
+            if last.after == last.before {
+                self.undo.pop();
+                self.nudged.end();
+                return;
+            }
+        } else {
+            self.record(edit);
+        }
+        self.nudged.moved(to);
+    }
 }
 
 /// How far the shot reaches, in frames from its first (MC6).
@@ -234,6 +264,9 @@ pub struct MocoTab {
     /// Whether `held` is being stepped with a key, and is saved once the
     /// key is let go (MC4).
     stepping: bool,
+    /// Whether what changes this frame is the selected key moved a step at a
+    /// time (MC4).
+    nudging: bool,
     commands: Vec<Command>,
     /// Moving motors by hand (MC10).
     jog: Jog,
@@ -276,6 +309,7 @@ impl Default for MocoTab {
             curves: curves::Editor::default(),
             held: None,
             stepping: false,
+            nudging: false,
             commands: Vec::new(),
             jog: Jog::default(),
             zeros: Zeros::default(),
@@ -491,7 +525,11 @@ impl MocoTab {
                 .map_or(0, |shot| shot.xsheet().length() as usize),
         };
         let mut changes = Vec::new();
-        for command in commands {
+        for (command, by) in nudge::steps(commands, Command::MocoEarlier, Command::MocoLater) {
+            if by != 0 {
+                self.move_key(by, &moco, &mut changes);
+                continue;
+            }
             if command == Command::MocoKeyAll {
                 match jog::pose(&axes, &moco, rig, self.playhead_frame()) {
                     Ok(keys) => changes.push(Change::PutAll(keys)),
@@ -840,6 +878,12 @@ impl MocoTab {
         if changes.is_empty() {
             return;
         }
+        let nudged = match (std::mem::take(&mut self.nudging), changes.as_slice()) {
+            (true, &[Change::Put { axis, from, key }]) => {
+                from.map(|from| ((axis, from), (axis, key.frame)))
+            }
+            _ => None,
+        };
         let before = project
             .shot(id)
             .map(|s| s.moco().clone())
@@ -922,11 +966,18 @@ impl MocoTab {
             .map(|s| s.moco().clone())
             .unwrap_or_default();
         if after != before {
-            self.history.undo.push(Edit {
+            let edit = Edit {
                 before,
                 after: after.clone(),
-            });
-            self.history.redo.clear();
+            };
+            match nudged {
+                Some((from, to)) => {
+                    self.history.nudge(edit, &from, to);
+                    // The playhead goes with it, as in a drag.
+                    self.timeline.go_to(to.1 as usize - 1);
+                }
+                None => self.history.record(edit),
+            }
             self.known = Some(after);
         }
     }
@@ -965,6 +1016,7 @@ impl MocoTab {
     /// Undoes, or redoes when `forward`, one change to the keys, selecting
     /// the key it changed and moving the playhead to it (MC7).
     fn step(&mut self, project: &mut Project, id: ShotId, forward: bool, errors: &mut Vec<String>) {
+        self.history.nudged.end();
         let edit = if forward {
             self.history.redo.pop()
         } else {
@@ -1075,6 +1127,44 @@ impl MocoTab {
             _ => return,
         };
         self.seek(to, moco);
+    }
+
+    /// Moves the selected key `steps` frames later, or earlier, passing over
+    /// the axis's other keys as a drag does (MC4).
+    fn move_key(&mut self, steps: i64, moco: &ShotMoco, changes: &mut Vec<Change>) {
+        let (Some(axis), Some(from)) = (self.axis, self.key) else {
+            return;
+        };
+        let Some(key) = moco.key(axis, from) else {
+            return;
+        };
+        if self.drag.is_some() || self.held.is_some() {
+            return;
+        }
+        let mut frame = from;
+        for _ in 0..steps.abs() {
+            let mut to = i64::from(frame);
+            let free = loop {
+                to += steps.signum();
+                match u32::try_from(to).ok().filter(|to| FRAMES.contains(to)) {
+                    None => break None,
+                    Some(to) if to == from || moco.key(axis, to).is_none() => break Some(to),
+                    Some(_) => {}
+                }
+            };
+            let Some(free) = free else {
+                break;
+            };
+            frame = free;
+        }
+        if frame != from {
+            self.nudging = true;
+            changes.push(Change::Put {
+                axis,
+                from: Some(from),
+                key: MocoKey { frame, ..*key },
+            });
+        }
     }
 
     /// The frame of the selected axis's previous or next key from the
@@ -1329,6 +1419,8 @@ fn edits_keys(command: Command) -> bool {
             | Command::MocoAddKey
             | Command::MocoKeyAll
             | Command::MocoRemove
+            | Command::MocoEarlier
+            | Command::MocoLater
             | Command::MocoIncrease
             | Command::MocoDecrease
     )

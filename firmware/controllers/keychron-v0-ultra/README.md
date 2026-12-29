@@ -14,7 +14,8 @@ These are the same on every layer:
 | --- | --- |
 | Top right, red | Emergency stop for every MOCO motor. Unless the pad is linked, Brick must have the keyboard's focus. It does not replace a switch that cuts the power |
 | M1, held, with the knob | The next or previous tab, in Brick's order and around the ends. Nothing else on the pad changes the tab |
-| M2, M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
+| M2, held, with the knob | Drags. On Animation, how long the frame is held: the selected one, or in live view the one last captured. On Lighting and MOCO the selected keys, and on Audio the selected sound, along the timeline. Undo takes back the whole drag, until you pause for a second |
+| M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
 | Fn (M5) | Held, more keys |
 | Fn with M4 | A plain number pad, and back. While the pad is linked, number fields in Brick turn it on by themselves |
 | Knob | A frame back or forward. On Cinematography, and with Fn, it dims the lights |
@@ -28,7 +29,7 @@ These are the same on every layer:
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
 | *Tabs* | X-sheet | Undo | Redo | Remove previous (press twice) |
-| | First frame | Live view | Last frame | Capture 2 |
+| *Drag* | First frame | Live view | Last frame | Capture 2 |
 | | Drawings | Guides | Onion skin, or held, with the knob, how strong, and pressing the knob for 50% | |
 | | Loop | High resolution | Mute | **Capture**, or hold to type a count |
 | *Fn* | Play | | Only the last frames, or held, with the knob, how many | |
@@ -110,7 +111,7 @@ To check the pad's side over Bluetooth on Linux, close Brick and run `./link_tes
 - `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
 - `src/behavior_tab_wheel.c`: M1, which held makes the knob go through the tabs, in the order the keymap lists them.
-- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin.
+- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin. M2 has only the knob's.
 - `src/behavior_knob_press.c`: the knob's press on Animation, which the key held can take.
 - `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
 - `src/brick_version.c`: tells `flash.py` the version `build.sh` gave the build.

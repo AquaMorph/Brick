@@ -42,6 +42,9 @@ pub(super) struct History {
     pub(super) order_version: Option<u64>,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    /// Where the run starts that the last edit made longer or shorter, which
+    /// the next may go on with.
+    stretched: Option<usize>,
 }
 
 impl History {
@@ -64,7 +67,63 @@ impl History {
     pub(super) fn push(&mut self, edit: Edit) {
         self.undo.push(edit);
         self.redo.clear();
+        self.stretched = None;
     }
+
+    /// Makes the last edit and the one before it one edit, of a take whose
+    /// frames were `between` them and are `after` now.
+    fn join(&mut self, between: &[u32], after: &[u32]) {
+        let Some(last) = self.undo.pop() else {
+            return;
+        };
+        let first = self.undo.pop();
+        let (
+            Some(Edit::Frames {
+                at,
+                before,
+                after: put,
+                capture_before,
+                ..
+            }),
+            Edit::Frames { capture_after, .. },
+        ) = (&first, &last)
+        else {
+            self.undo.extend(first);
+            self.undo.push(last);
+            return;
+        };
+        let mut original = between.to_vec();
+        original.splice(*at..*at + put.len(), before.iter().copied());
+        // Back where it started, there is nothing to undo.
+        if original != after {
+            let (at, before, after) = changed(&original, after);
+            self.undo.push(Edit::Frames {
+                at,
+                before,
+                after,
+                capture_before: *capture_before,
+                capture_after: *capture_after,
+                // Holds share their frame's image, so none is trashed.
+                trashed: Vec::new(),
+            });
+        }
+    }
+}
+
+/// Where `before` and `after` differ, and what each has there.
+fn changed(before: &[u32], after: &[u32]) -> (usize, Vec<u32>, Vec<u32>) {
+    let at = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let tail = before[at..]
+        .iter()
+        .rev()
+        .zip(after[at..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (
+        at,
+        before[at..before.len() - tail].to_vec(),
+        after[at..after.len() - tail].to_vec(),
+    )
 }
 
 /// Why an edit could not be undone or redone.
@@ -181,19 +240,7 @@ impl Editor {
         if after == before {
             return Change::None;
         }
-        let at = before
-            .iter()
-            .zip(&after)
-            .take_while(|(a, b)| a == b)
-            .count();
-        let tail = before[at..]
-            .iter()
-            .rev()
-            .zip(after[at..].iter().rev())
-            .take_while(|(a, b)| a == b)
-            .count();
-        let removed = before[at..before.len() - tail].to_vec();
-        let inserted = after[at..after.len() - tail].to_vec();
+        let (at, removed, inserted) = changed(before, &after);
         match project.set_frames(take, after) {
             Ok(trashed) => {
                 if let Some(changed) = project.take(take) {
@@ -279,6 +326,36 @@ impl Editor {
         })
     }
 
+    /// Holds the frame at `index` `by` frames longer, or shorter, down to the
+    /// frame itself (AT22). It is one edit with the last when that did the
+    /// same to the same frame and this one `goes_on` with it.
+    pub fn stretch(
+        &mut self,
+        project: &mut Project,
+        take: TakeId,
+        index: usize,
+        by: isize,
+        goes_on: bool,
+        errors: &mut Vec<String>,
+    ) -> Change {
+        let between = frames_of(project, take);
+        let run = run_at(&between, index, self.capture_point(between.len()));
+        let start = run.start;
+        let len = run.len().saturating_add_signed(by).max(1);
+        let joins = goes_on && self.history.stretched == Some(start);
+        let change = self.resize_run(project, take, run, len, errors);
+        if let Change::Frames(_) = change {
+            let steps = self.history.undo.len();
+            if joins {
+                self.history.join(&between, &frames_of(project, take));
+            }
+            // With both gone, the edit left is not of this frame.
+            let gone = joins && self.history.undo.len() + 2 == steps;
+            self.history.stretched = (!gone).then_some(start);
+        }
+        change
+    }
+
     /// Moves the frame at `from`, with its holds (AT22), into the gap before
     /// position `gap`. A gap between two of another frame's holds is taken
     /// as the gap after them, so a move never splits a frame from its holds.
@@ -344,6 +421,7 @@ impl Editor {
         forward: bool,
         errors: &mut Vec<String>,
     ) -> Change {
+        self.history.stretched = None;
         let Some(mut edit) = self.history.side(forward).pop() else {
             return Change::None;
         };
@@ -717,6 +795,59 @@ mod tests {
         editor.undo(&mut project, take, &mut errors);
         assert_eq!(frames_of(&project, take), [1, 2, 3]);
         assert_eq!(images(&project), 3);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn stretching_a_frame_is_one_edit_until_it_stops() {
+        let (_dir, mut project, take) = take_of(3);
+        // [1 2 | 3]
+        let mut editor = Editor {
+            capture_at: Some(2),
+            ..Editor::default()
+        };
+        let mut errors = Vec::new();
+        let mut stretch = |editor: &mut Editor, project: &mut Project, index, by, goes_on| {
+            editor.stretch(project, take, index, by, goes_on, &mut errors)
+        };
+        // Nothing before goes on with it, whatever is asked.
+        editor.hold(&mut project, take, 1, &mut Vec::new());
+        assert_eq!(frames_of(&project, take), [1, 2, 2, 3]);
+        for _ in 0..3 {
+            stretch(&mut editor, &mut project, 0, 1, true);
+        }
+        stretch(&mut editor, &mut project, 0, -1, true);
+        assert_eq!(frames_of(&project, take), [1, 1, 1, 2, 2, 3]);
+        assert_eq!((editor.undo_steps(), editor.capture_at), (2, Some(5)));
+        // Another frame, or the same after a pause, is another edit.
+        stretch(&mut editor, &mut project, 3, -1, true);
+        assert_eq!(editor.undo_steps(), 3);
+        stretch(&mut editor, &mut project, 3, 1, false);
+        assert_eq!(editor.undo_steps(), 4);
+        // Never less than the frame itself.
+        stretch(&mut editor, &mut project, 5, -1, true);
+        assert_eq!(editor.undo_steps(), 4);
+        for expected in [
+            &[1, 1, 1, 2, 3][..],
+            &[1, 1, 1, 2, 2, 3],
+            &[1, 2, 2, 3],
+            &[1, 2, 3],
+        ] {
+            editor.undo(&mut project, take, &mut Vec::new());
+            assert_eq!(frames_of(&project, take), expected);
+        }
+        assert_eq!(editor.capture_at, Some(2));
+        editor.redo(&mut project, take, &mut Vec::new());
+        editor.redo(&mut project, take, &mut Vec::new());
+        assert_eq!(frames_of(&project, take), [1, 1, 1, 2, 2, 3]);
+        assert_eq!(editor.capture_at, Some(5));
+
+        // Turned back to where it started, it leaves the edits before alone.
+        stretch(&mut editor, &mut project, 5, 1, true);
+        stretch(&mut editor, &mut project, 5, -1, true);
+        assert_eq!(editor.undo_steps(), 2);
+        stretch(&mut editor, &mut project, 5, 1, true);
+        assert_eq!(editor.undo_steps(), 3);
         assert!(errors.is_empty(), "{errors:?}");
     }
 
