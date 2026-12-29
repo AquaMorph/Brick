@@ -36,6 +36,49 @@ pub(super) struct FramesDialog {
     armed: bool,
     /// Whether the field has been given the keyboard.
     focused: bool,
+    /// Brings the program to the front for the count to be typed (CL4).
+    raise: Raise,
+}
+
+/// How long the program tries to come to the front, as a minimized window
+/// takes a while to be back, and how often.
+const RAISE_FOR: f64 = 2.0;
+const RAISE_EVERY: f32 = 0.05;
+
+/// Brings the program to the front once.
+#[derive(Debug, Default)]
+enum Raise {
+    #[default]
+    Asked,
+    /// Since when it has been tried, in egui's input time.
+    Trying(f64),
+    Done,
+}
+
+impl Raise {
+    /// Asks the system for the keyboard until the program has it. A system
+    /// that refuses is not asked for long.
+    fn update(&mut self, ctx: &egui::Context) {
+        let (now, focused) = ctx.input(|i| (i.time, i.focused));
+        let since = match *self {
+            Raise::Asked => now,
+            Raise::Trying(since) => since,
+            Raise::Done => return,
+        };
+        if focused || now - since > RAISE_FOR {
+            *self = Raise::Done;
+            return;
+        }
+        *self = Raise::Trying(since);
+        // The windows of a hidden program cannot be given the keyboard.
+        #[cfg(target_os = "macos")]
+        if let Some(main) = objc2::MainThreadMarker::new() {
+            objc2_app_kit::NSApplication::sharedApplication(main).unhide(None);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint_after_secs(RAISE_EVERY);
+    }
 }
 
 impl FramesDialog {
@@ -92,6 +135,24 @@ fn clean_count(text: &mut String) {
     *text = cleaned;
 }
 
+/// A press of the capture key that has not done anything yet.
+pub(super) struct CapturePress {
+    /// When it was pressed.
+    at: f64,
+    /// Whether the program had the keyboard then. Without it, a linked pad's
+    /// key was pressed in the background (CL4).
+    focused: bool,
+}
+
+impl CapturePress {
+    pub(super) fn new(ctx: &egui::Context) -> Self {
+        ctx.input(|i| Self {
+            at: i.time,
+            focused: i.focused,
+        })
+    }
+}
+
 /// Whether a key of the capture command, or of the one asking how many
 /// frames to capture, is held down.
 pub(super) fn capture_held(ctx: &egui::Context) -> bool {
@@ -142,6 +203,11 @@ impl AnimationTab {
         }
     }
 
+    /// Whether the delay before a capture is running (F26).
+    pub fn counting_down(&self) -> bool {
+        self.countdown.is_some()
+    }
+
     /// Stops a series of captures, for example when one of them fails
     /// (AT45).
     pub fn stop_series(&mut self) {
@@ -154,15 +220,16 @@ impl AnimationTab {
     /// captures, and held that long, it asks how many frames to capture
     /// (AT2, AT46).
     pub(super) fn read_capture_press(&mut self, ctx: &egui::Context) {
-        let Some(pressed) = self.capture_press else {
+        let Some(pressed) = &self.capture_press else {
             return;
         };
-        if !ctx.input(|i| i.focused) {
+        let focused = ctx.input(|i| i.focused);
+        if pressed.focused && !focused {
             self.capture_press = None;
             return;
         }
         let held = capture_held(ctx);
-        let held_for = ctx.input(|input| input.time) - pressed;
+        let held_for = ctx.input(|input| input.time) - pressed.at;
         if !held {
             self.capture_press = None;
             self.commands.push(Command::Capture);
@@ -226,6 +293,7 @@ impl AnimationTab {
     /// on it and Buddy hopping at the project frame rate `fps`.
     pub(super) fn frames_dialog(&mut self, ctx: &egui::Context, fps: u32) -> Option<u32> {
         let dialog = self.frames_dialog.as_mut()?;
+        dialog.raise.update(ctx);
         if !dialog.armed {
             if capture_held(ctx) {
                 // The key that opened the dialog is still held, and its

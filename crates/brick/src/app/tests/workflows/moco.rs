@@ -965,7 +965,6 @@ fn a_linked_pad_stops_the_rig_without_the_keyboard() {
     };
     let ctx = t.app.ctx.clone();
     eframe::App::raw_input_hook(&mut t.app, &ctx, &mut input);
-    assert!(input.events.is_empty());
     t.step(vec![]);
     assert!(t.app.rig.emergency());
     t.until("the rig to rest", resting);

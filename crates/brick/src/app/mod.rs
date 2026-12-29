@@ -64,6 +64,11 @@ use files::*;
 /// has ended.
 const SOUND_REDRAW: Duration = Duration::from_millis(50);
 
+/// How often a hidden window is drawn while a linked pad controls it, and
+/// for how long after a key of the pad (CL4).
+const HIDDEN_REDRAW: Duration = Duration::from_millis(33);
+const HIDDEN_AFTER_KEY: Duration = Duration::from_secs(10);
+
 /// Size of each tab's title.
 const TAB_TEXT: f32 = 15.0;
 /// Side of the icon before each tab's title.
@@ -189,6 +194,8 @@ pub struct BrickApp {
     rig: Rig,
     /// The controller pad linked to the program (CL1).
     pad: Pad,
+    /// When the hidden window last asked to run for the pad (CL4).
+    ran_hidden: Option<Instant>,
     /// Where the status bar keeps room for the emergency stop (MC16).
     estop_place: Option<egui::Rect>,
     /// What each frame being written replaces, in the order they are
@@ -320,6 +327,7 @@ impl BrickApp {
             lights: Lights::default(),
             rig,
             pad,
+            ran_hidden: None,
             estop_place: None,
             frame_replaces: Default::default(),
             held_capture: None,
@@ -441,7 +449,29 @@ impl LaunchProject {
 }
 
 impl eframe::App for BrickApp {
+    /// A hidden window is not drawn, and the program only runs as it is, so
+    /// one a linked pad controls asks to be drawn anyway (CL4).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let hidden = ctx.input(|i| i.viewport().visible() == Some(false));
+        let now = Instant::now();
+        if !hidden || !self.pad_drives_hidden(now) {
+            return;
+        }
+        // Asking draws at once, so it is not asked for faster than live view
+        // needs.
+        let wait = self.ran_hidden.map_or(Duration::ZERO, |at| {
+            HIDDEN_REDRAW.saturating_sub(now.saturating_duration_since(at))
+        });
+        if wait.is_zero() {
+            self.ran_hidden = Some(now);
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        } else {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.pad.keys_read();
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.theme());
         self.update_min_window_size(&ctx);
@@ -818,7 +848,9 @@ impl eframe::App for BrickApp {
         input.events.extend(self.full_screen_viewer.take_keys());
         let focused = input.focused || input.viewports.values().any(|v| v.focused == Some(true));
         let now = Instant::now();
-        input.events.extend(self.pad.take_keys(focused, now));
+        self.pad.drop_stale(&mut input.events, now);
+        let keys = self.pad.take_keys(focused, now);
+        input.events.extend(keys);
         if let Some(wait) = self.pad.repeats_in(now) {
             ctx.request_repaint_after(wait);
         }
@@ -1094,6 +1126,17 @@ impl BrickApp {
             }
         }
         self.app_settings = Some(dialog);
+    }
+
+    /// Whether the window has to run while it is hidden: for a key of the
+    /// pad, a little after it, and until what it started is done (CL4).
+    fn pad_drives_hidden(&self, now: Instant) -> bool {
+        self.pad.is_linked()
+            && (self.pad.ran_in_background(HIDDEN_AFTER_KEY, now)
+                || self.lights_out()
+                || self.animation.counting_down()
+                || self.cinematography.counting_down()
+                || self.rig_move_left().is_some())
     }
 
     /// Remembers how bright the user set the pad's lights on the pad itself

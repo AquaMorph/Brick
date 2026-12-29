@@ -21,6 +21,8 @@ struct TestApp {
     inputs: Vec<(egui::accesskit::Role, egui::Pos2)>,
     /// Text shown that nothing can be done with, as a person reads it.
     labels: Vec<String>,
+    /// Whether the last step asked for the keyboard.
+    raised: bool,
     take: TakeId,
     // Dropped after the project and its workers.
     dir: tempfile::TempDir,
@@ -64,6 +66,7 @@ impl TestApp {
             drawn: vec![],
             inputs: vec![],
             labels: vec![],
+            raised: false,
             take,
             dir,
         };
@@ -89,15 +92,20 @@ impl TestApp {
     }
 
     fn step(&mut self, events: Vec<Event>) {
+        self.step_with(true, events);
+    }
+
+    /// A step, in which the program has the keyboard if `focused`.
+    fn step_with(&mut self, focused: bool, events: Vec<Event>) {
         let ctx = self.app.ctx.clone();
         let viewport = egui::ViewportInfo {
             native_pixels_per_point: Some(1.0),
-            focused: Some(true),
+            focused: Some(focused),
             ..Default::default()
         };
         let mut input = egui::RawInput {
             viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
-            focused: true,
+            focused,
             ..crate::ui_test::input(egui::vec2(1600.0, 1300.0), events)
         };
         eframe::App::raw_input_hook(&mut self.app, &ctx, &mut input);
@@ -106,6 +114,9 @@ impl TestApp {
         });
         self.drawn = ui_test::drawn(&ctx, &output);
         output.textures_delta.clear();
+        self.raised = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Focus);
         self.inputs.clear();
         self.labels.clear();
         use egui::accesskit::Role;

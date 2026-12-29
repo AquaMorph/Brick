@@ -427,6 +427,15 @@ pub fn pressed(
     KEYS.iter().find(|firmware| held && firmware.key == place)
 }
 
+/// Whether `event` presses a firmware key.
+pub fn is_press(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key { key, physical_key, pressed: true, modifiers, .. }
+            if pressed(*key, *physical_key, *modifiers).is_some()
+    )
+}
+
 /// The firmware key that runs `command`.
 pub fn of(command: Command) -> Option<&'static FirmwareKey> {
     KEYS.iter()
