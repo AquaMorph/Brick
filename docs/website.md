@@ -20,7 +20,7 @@ cd website
 hugo server
 ```
 
-Then open the address it prints. The page reloads as files change. `hugo` alone builds the site into `website/public/`.
+Then open the address it prints. The page reloads as files change. The preview shows drafts too, which `config/development/hugo.toml` turns on; `hugo server --buildDrafts=false` shows the site without them. `hugo` alone builds the site into `website/public/`.
 
 The download page reads the latest release from GitHub's API as the site is built, and links the releases page when there is no release yet or GitHub cannot be reached. Set `HUGO_GITHUB_TOKEN` to a GitHub token if the API's limit for anonymous requests is reached. Hugo keeps the answer for an hour.
 
@@ -29,6 +29,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | Path | What it holds |
 |---|---|
 | `hugo.toml` | The site's settings, menus, and the folders it mounts: `docs/branding/` for Buddy and the wordmark, and the app icon, so the site never keeps copies of them. |
+| `config/development/hugo.toml` | Settings for the preview only, which the published site never reads. |
 | `content/_index.md` | The home page's words, in its front matter: the headline, the program's tabs, and the features. |
 | `layouts/_partials/app/` | The home page's drawing of the program in HTML: `window.html` draws its window, tab bar, and status bar, and a partial for each tab draws that tab. |
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
@@ -53,7 +54,7 @@ cd website
 hugo new content frame-by-frame/onion-skins-explained.md
 ```
 
-The post starts as a draft, which `hugo server -D` shows and the published site leaves out. Fill in its front matter:
+The post starts as a draft, which `hugo server` shows and the published site leaves out. Fill in its front matter:
 
 ```yaml
 title: Onion Skins, Explained
@@ -65,6 +66,27 @@ draft: false                  # publishes it
 ```
 
 Write in American English (B13); the spelling check reads the website too.
+
+## Hiding a Documentation Page
+
+Add `draft: true` to a page's front matter to keep it off the published site:
+
+```yaml
+title: MOCO tab
+draft: true
+```
+
+`hugo server` still shows the page, marked **Draft** in the sidebar and beside its title. The published site has no page, sidebar entry, or search result for it. Remove the line to publish it. The page's source stays public in the repository.
+
+A draft `_index.md` hides only itself. To hide the pages in its folder too, pass the setting on to them:
+
+```yaml
+draft: true
+cascade:
+  draft: true
+```
+
+Links to a draft from published pages lead nowhere on the published site, so the website workflow's link check fails until they are removed. The home page's link to a tab's guide goes away by itself.
 
 ## Shortcodes
 
