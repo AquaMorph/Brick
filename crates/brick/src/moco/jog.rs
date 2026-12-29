@@ -4,14 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, Align, Key, Layout, Stroke};
+use eframe::egui::{self, Key, Stroke};
 
-use super::details::{GRID_GAP, Points, half_width};
+use super::details::{GRID_GAP, Points};
 use super::*;
 use crate::controls::{SEGMENT_HEIGHT, segmented_with_hints};
-use crate::lighting::{VALUE_HEIGHT, details_card};
 use crate::number_field;
-use brick_moco::protocol::{AxisConfig, Motion};
+use brick_moco::protocol::AxisConfig;
 use brick_moco::{Controller, Link};
 
 /// How long a button is pressed before it runs the motor rather than moving
@@ -24,6 +23,9 @@ const DISTANCES_A_SECOND: f64 = 4.0;
 
 /// Width of the buttons either side of the distances.
 const JOG_WIDTH: f32 = 34.0;
+
+/// Width of the menu picking how far a lane's buttons move its motor.
+const MENU_WIDTH: f32 = 280.0;
 
 /// How far a click moves a motor.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -96,11 +98,59 @@ impl Distance {
     }
 }
 
+/// Which of the two distances a lane's buttons move by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Size {
+    Small,
+    Large,
+}
+
+/// The distances a lane's buttons move by until others are picked: the one
+/// picked elsewhere until another is, and the next longer, or the two
+/// longest.
+fn usual_pair(usual: usize, count: usize) -> [usize; 2] {
+    let last = count.saturating_sub(1);
+    let large = (usual + 1).min(last);
+    [usual.min(large.saturating_sub(1)), large]
+}
+
+/// A motor being moved by hand.
+pub(super) struct Moved<'a> {
+    /// Tells it from others a [`Jog`] moves.
+    pub axis: u32,
+    /// What it is called where others show beside it, for its buttons'
+    /// names.
+    pub name: Option<&'a str>,
+    /// Where it is, in steps.
+    pub at: i64,
+    /// Where it was called home, within its limits.
+    pub home: Option<i64>,
+    pub config: &'a AxisConfig,
+    pub unit: Option<&'a MotorUnit>,
+    /// Whether its buttons can be used.
+    pub enabled: bool,
+    /// Whether every motor is at rest, as one is before it is moved.
+    pub still: bool,
+}
+
+impl Moved<'_> {
+    /// The name of a control of it saying `what`.
+    fn named(&self, what: &str) -> String {
+        match self.name {
+            Some(name) => format!("{name} · {what}"),
+            None => what.to_owned(),
+        }
+    }
+}
+
 /// A jog button pressed and not let go yet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Press {
     axis: u32,
-    up: bool,
+    /// Which of the motor's buttons it is: the size of its step and its way.
+    button: (Size, bool),
+    /// How far a click of it moves the motor.
+    steps: i64,
     /// When it was pressed, in egui's time.
     since: f64,
     /// Whether it was held long enough to run the motor.
@@ -113,6 +163,9 @@ pub(super) struct Jog {
     /// The distance picked for each axis, by id, and the unit it was picked
     /// in.
     distances: BTreeMap<u32, (Distance, Option<String>)>,
+    /// The small and large distance picked for each axis's lane, and the
+    /// unit they were picked in.
+    pairs: BTreeMap<u32, ([Distance; 2], Option<String>)>,
     press: Option<Press>,
     /// The axis whose position is being typed, what is typed, and why it
     /// was not taken.
@@ -124,24 +177,307 @@ impl Jog {
     pub(super) fn fresh(&self) -> Jog {
         Jog {
             distances: self.distances.clone(),
+            pairs: self.pairs.clone(),
             ..Jog::default()
         }
     }
 
-    /// Lets go of what was pressed or typed for an axis other than `axis`,
-    /// as once another is selected.
-    pub(super) fn follow(&mut self, axis: Option<u32>) {
-        self.press = self.press.filter(|press| Some(press.axis) == axis);
-        self.typing = self.typing.take().filter(|(id, ..)| Some(*id) == axis);
+    /// Lets go of what was pressed or typed for an axis `movable` says
+    /// cannot be moved, as once its controller is gone.
+    pub(super) fn follow(&mut self, movable: impl Fn(u32) -> bool) {
+        self.press = self.press.filter(|press| movable(press.axis));
+        self.typing = self.typing.take().filter(|(id, ..)| movable(*id));
+    }
+
+    /// Whether a button of `axis` is pressed or its position typed, so its
+    /// controls must be drawn even out of sight.
+    pub(super) fn uses(&self, axis: u32) -> bool {
+        self.press.is_some_and(|press| press.axis == axis)
+            || self.typing.as_ref().is_some_and(|(id, ..)| *id == axis)
+    }
+
+    /// The button of `axis` held until now, which is let go of once the
+    /// pointer is, and what that asks for.
+    fn held(&mut self, ui: &egui::Ui, axis: u32) -> (Option<Press>, Option<Asked>) {
+        let held = self.press.filter(|press| press.axis == axis);
+        // A window no longer in front is not told of the button let go.
+        let down = ui.input(|i| i.pointer.primary_down() && i.focused);
+        let Some(press) = held.filter(|_| !down) else {
+            return (held, None);
+        };
+        self.press = None;
+        (held, press.running.then_some(Asked::LetGo))
+    }
+
+    /// A button moving a motor `distance` one way, no farther than its
+    /// limits, for each click. `held` is what [`Jog::held`] gave.
+    fn button(
+        &mut self,
+        ui: &mut egui::Ui,
+        motor: &Moved<'_>,
+        (size, up): (Size, bool),
+        distance: Distance,
+        held: Option<Press>,
+        button: egui::Button<'_>,
+    ) -> (egui::Response, Option<Asked>) {
+        let Moved { at, config, .. } = *motor;
+        let steps = distance.steps(config.scale);
+        let to = if up {
+            at.saturating_add(steps).min(config.max)
+        } else {
+            at.saturating_sub(steps).max(config.min)
+        };
+        // One past its limits only comes back.
+        let room = if up { to > at } else { to < at };
+        let this = held.filter(|press| press.button == (size, up));
+        let sign = if up { "+" } else { "−" };
+        let moves = format!("{sign}{}", distance.text(motor.unit));
+        let name = motor.named(&moves);
+        // Held, it stays as it is while the motor runs.
+        let enabled = motor.enabled && room || this.is_some();
+        let response = ui.add_enabled(enabled, button);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, &name)
+        });
+        let clicked = response.clicked() && this.is_none_or(|press| !press.running);
+        let asked = (clicked && motor.still && room).then_some(Asked::To(to));
+        let (now, pressed) = ui.input(|i| (i.time, i.pointer.primary_pressed()));
+        if pressed && motor.still && response.is_pointer_button_down_on() {
+            self.press = Some(Press {
+                axis: motor.axis,
+                button: (size, up),
+                steps,
+                since: now,
+                running: false,
+            });
+        }
+        let response = response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{moves}\n{}", t!("moco-jog-hint")))
+            .on_disabled_hover_text(t!("moco-nudge-disabled"));
+        (response, asked)
+    }
+
+    /// Runs the motor once a button of it was held for long enough.
+    fn run(&mut self, ui: &egui::Ui, motor: &Moved<'_>) -> Option<Asked> {
+        let press = self.press.as_mut().filter(|p| p.axis == motor.axis)?;
+        let now = ui.input(|i| i.time);
+        if !press.running && motor.still && now - press.since >= HOLD {
+            press.running = true;
+        }
+        // Drawn often enough that it is not taken as let go of.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+        let speed = run_speed(press.steps, motor.config);
+        let (_, up) = press.button;
+        press
+            .running
+            .then_some(Asked::Run(if up { speed } else { -speed }))
+    }
+
+    /// The buttons moving a motor in its lane's header: a large and a small
+    /// step back, where it is, and a small and a large step on, each
+    /// `button` in size and `field` where it is (MC10).
+    pub(super) fn lane_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        motor: &Moved<'_>,
+        button: Vec2,
+        field: Vec2,
+    ) -> Option<Asked> {
+        let (distances, usual) = offered(motor.config, motor.unit);
+        let named = motor.unit.map(|unit| unit.name.clone());
+        // Those picked in another unit, or no longer offered, are not kept
+        // to.
+        let mut pair = self
+            .pairs
+            .get(&motor.axis)
+            .filter(|(_, unit)| *unit == named)
+            .and_then(|(picked, _)| {
+                let index = |of: Distance| distances.iter().position(|d| *d == of);
+                Some([index(picked[0])?, index(picked[1])?])
+            })
+            .unwrap_or_else(|| usual_pair(usual, distances.len()));
+        let before = pair;
+        let label = |index: usize| match distances[index] {
+            // Told from the units beside it.
+            Distance::Steps(_) if motor.unit.is_some() => t!("moco-jog-step"),
+            distance => distance.number(),
+        };
+        let options: Vec<_> = (0..distances.len()).map(|i| (i, label(i))).collect();
+        let (held, mut asked) = self.held(ui, motor.axis);
+        for (size, up) in [
+            (Size::Large, false),
+            (Size::Small, false),
+            (Size::Small, true),
+            (Size::Large, true),
+        ] {
+            if (size, up) == (Size::Small, true) {
+                let typed = self.readout(ui, motor, field);
+                asked = asked.or(typed);
+            }
+            let index = pair[usize::from(size == Size::Large)];
+            let sign = if up { "+" } else { "−" };
+            let text = RichText::new(format!("{sign}{}", label(index))).size(11.0);
+            let look = egui::Button::new(text)
+                .stroke(Stroke::new(1.0, theme::border()))
+                .min_size(button);
+            let (response, moved) =
+                self.button(ui, motor, (size, up), distances[index], held, look);
+            asked = asked.or(moved);
+            let response = response.on_hover_text(t!("moco-jog-pick-hint"));
+            egui::Popup::context_menu(&response)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.set_width(MENU_WIDTH);
+                    for (at, title) in [t!("moco-jog-small"), t!("moco-jog-large")]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        ui.label(dim(title).size(12.0));
+                        segmented_with_hints(ui, MENU_WIDTH, &mut pair[at], &options, None, |i| {
+                            Some(t!(
+                                "moco-jog-distance-hint",
+                                distance = distances[i].text(motor.unit)
+                            ))
+                        });
+                        // The small one is never the longer.
+                        if at == 0 {
+                            pair[1] = pair[1].max(pair[0]);
+                        } else {
+                            pair[0] = pair[0].min(pair[1]);
+                        }
+                    }
+                });
+        }
+        if pair != before {
+            let picked = pair.map(|index| distances[index]);
+            self.pairs.insert(motor.axis, (picked, named));
+        }
+        asked.or(self.run(ui, motor))
+    }
+
+    /// Where a motor is, which a click lets the user type elsewhere, over a
+    /// band showing where that is between its soft limits. Returns where to
+    /// send it, only once Enter is pressed, as clicking away must not move
+    /// the rig (MC10).
+    pub(super) fn readout(
+        &mut self,
+        ui: &mut egui::Ui,
+        motor: &Moved<'_>,
+        size: Vec2,
+    ) -> Option<Asked> {
+        let Moved {
+            at, config, unit, ..
+        } = *motor;
+        let steps = |at: i64| t!("moco-steps", steps = at.unsigned_abs(), at = at.to_string());
+        let show = |at: i64| match unit {
+            Some(unit) => format!("{} {}", unit.number(at as f64), unit.name),
+            None => steps(at),
+        };
+        let id = go_to_field();
+        let typing = self.typing.as_mut().filter(|(id, ..)| *id == motor.axis);
+        let Some((_, text, why)) = typing else {
+            let shown = egui::Button::new(RichText::new(show(at)).size(12.0))
+                .fill(theme::background())
+                .truncate()
+                .min_size(size);
+            let response = ui
+                .add_enabled_ui(motor.enabled, |ui| ui.add_sized(size, shown))
+                .inner
+                .on_hover_cursor(egui::CursorIcon::Text)
+                .on_hover_text(format!(
+                    "{}\n{}",
+                    t!("moco-motor-now-at", steps = steps(at)),
+                    t!("moco-go-to-hint")
+                ));
+            response.widget_info(|| {
+                let role = egui::accesskit::Role::Button;
+                egui::WidgetInfo::labeled(role, motor.enabled, motor.named(&show(at)))
+            });
+            if response.clicked() {
+                self.typing = Some((motor.axis, String::new(), None));
+                ui.ctx().memory_mut(|m| m.request_focus(id));
+            }
+            if config.limited() {
+                travel(ui, response.rect, motor);
+            }
+            return None;
+        };
+        if let Some(unit) = unit {
+            number_field::toggle_unit(ui.ctx(), id, text, &unit.name);
+        }
+        let field = ui.add_sized(
+            size,
+            egui::TextEdit::singleline(text)
+                .id(id)
+                .font(egui::FontId::proportional(12.0))
+                .align(egui::Align2::LEFT_CENTER)
+                .margin(egui::Margin::symmetric(4, 0))
+                .hint_text(show(at)),
+        );
+        number_field::mark(&field);
+        if field.changed() {
+            *why = None;
+        }
+        let note = why.clone().unwrap_or_else(|| t!("moco-go-to-typing"));
+        egui::Tooltip::always_open(
+            ui.ctx().clone(),
+            ui.layer_id(),
+            egui::Id::unique("moco_go_to_note"),
+            egui::PopupAnchor::ParentRect(field.rect),
+        )
+        .show(|ui| ui.label(note));
+        if !field.lost_focus() {
+            return None;
+        }
+        if !ui.input(|i| i.key_pressed(Key::Enter)) || text.trim().is_empty() {
+            self.typing = None;
+            return None;
+        }
+        let to = typed_steps(text, unit).filter(|to| (config.min..=config.max).contains(to));
+        if to.is_none() {
+            *why = Some(t!(
+                "moco-go-to-outside",
+                min = show(config.min),
+                max = show(config.max)
+            ));
+        }
+        // It stays open until it is taken, as while the motor still moves.
+        let Some(to) = to.filter(|_| motor.still) else {
+            field.request_focus();
+            return None;
+        };
+        self.typing = None;
+        ui.ctx().memory_mut(|m| m.surrender_focus(id));
+        Some(Asked::To(to))
     }
 }
 
-/// What the card asks to be keyed where it is.
-pub(super) enum Keyed {
-    /// Its motor, at this position.
-    This(f32),
-    /// Every motor.
-    All,
+/// A band along the bottom of `rect` for a motor's travel between its soft
+/// limits, with ticks at its home and at zero and a mark where it is.
+fn travel(ui: &egui::Ui, rect: egui::Rect, motor: &Moved<'_>) {
+    let Moved {
+        at, home, config, ..
+    } = *motor;
+    let band = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), rect.bottom() - 2.0),
+        rect.right_bottom(),
+    );
+    let limits = config.min as f32..=config.max as f32;
+    let x = |at: i64| egui::remap_clamp(at as f32, limits.clone(), band.left()..=band.right());
+    let painter = ui.painter();
+    painter.rect_filled(band, 0.0, theme::border());
+    let zero = Some(0).filter(|at| (config.min..=config.max).contains(at));
+    for point in [home, zero].into_iter().flatten() {
+        painter.vline(
+            x(point),
+            band.y_range(),
+            Stroke::new(1.0, theme::text_dim()),
+        );
+    }
+    let mark = band.bottom() - 4.0..=band.bottom();
+    painter.vline(x(at), mark, Stroke::new(3.0, theme::brick_hover()));
 }
 
 /// What moving a motor by hand asks for.
@@ -167,215 +503,31 @@ impl Asked {
     }
 }
 
-/// A motor the rig can move, in a card: where it is now, moving it by hand,
-/// and keying it there, or all of them when the rig has more than one, with
-/// why they cannot be in `all` (MC10, MC14). Returns what to key once it is
-/// asked to.
-pub(super) fn motor_card(
-    ui: &mut egui::Ui,
-    axis: &Axis,
-    rig: &mut Rig,
-    (jog, zeros): (&mut Jog, &mut Zeros),
-    (busy, taking): (bool, bool),
-    all: Option<Result<(), String>>,
-) -> Option<Keyed> {
-    let card = card_of(axis, rig).filter(|_| !taking);
-    if card.is_none() {
-        // Nothing is held or typed for a motor that cannot be moved.
-        *jog = jog.fresh();
-    }
-    let (motor, config, at) = card.or_else(|| card_of(axis, rig))?;
-    let unit = MotorUnit::for_axis(axis, rig);
-    let still = !taking
-        && rig
-            .controllers()
-            .all()
-            .all(|c| c.snapshot().motion == Motion::Idle);
-    let enabled = !busy && !taking;
-    let mut keyed = None;
-    let mut asked = None;
-    ui.add_space(6.0);
-    details_card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let zero = ToolButton::text(t!("moco-motor-zero")).framed();
-                if ui
-                    .add_enabled(enabled, zero)
-                    .on_hover_text(t!("moco-motor-zero-hint"))
-                    .clicked()
-                    && still
-                {
-                    let this = BTreeMap::from([(motor.controller.clone(), vec![motor.axis])]);
-                    zeros.zero(rig, Some(axis.name.as_str()), &this);
-                }
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let to = readout(ui, axis, at, &config, unit.as_ref(), jog, enabled);
-                    if let Some(to) = to.filter(|_| still) {
-                        jog.typing = None;
-                        ui.ctx().memory_mut(|m| m.surrender_focus(go_to_field()));
-                        asked = Some(Asked::To(to));
-                    }
-                });
-            });
-        });
-        if let Some((_, _, why)) = &jog.typing {
-            let note = why.clone().unwrap_or_else(|| t!("moco-go-to-typing"));
-            ui.add(egui::Label::new(dim(note).size(12.0)).wrap());
-        }
-        ui.add_space(4.0);
-        let moved = jog_buttons(
-            ui,
-            axis.id,
+/// A motor its controller can move.
+pub(super) struct Ready {
+    pub motor: Motor,
+    pub config: AxisConfig,
+    /// Where it is, in steps.
+    pub at: i64,
+    /// Where it was called home, within its limits.
+    pub home: Option<i64>,
+}
+
+impl Ready {
+    /// The motor of `axis`, while its controller can move it.
+    pub(super) fn of(axis: &Axis, rig: &Rig) -> Option<Ready> {
+        let motor = axis.motor.clone()?;
+        let snapshot = rig.snapshot(&motor).filter(|s| s.link == Link::Connected)?;
+        let config = snapshot.axes.get(&motor.axis).filter(|c| c.ready)?.clone();
+        let at = *snapshot.positions.get(&motor.axis)?;
+        let home = snapshot.home.get(&motor.axis).copied();
+        Some(Ready {
+            home: home.filter(|at| (config.min..=config.max).contains(at)),
+            motor,
+            config,
             at,
-            &config,
-            unit.as_ref(),
-            jog,
-            (enabled, still),
-        );
-        asked = asked.take().or(moved);
-        // Within a float's whole steps (MC10).
-        let value = at as f32;
-        let refused = if axis.clamp(value) != value {
-            Some(t!("moco-set-keyframe-outside"))
-        } else {
-            (!enabled).then(|| t!("moco-set-keyframe-moving"))
-        };
-        let hint = t!("moco-set-keyframe-hint");
-        let Some(all) = all else {
-            let key = ToolButton::icon_text(Icon::Keyframe, t!("moco-set-keyframe")).primary();
-            let width = ui.available_width();
-            if key_button(ui, key, width, hint, refused) && still {
-                keyed = Some(Keyed::This(value));
-            }
-            return;
-        };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GRID_GAP;
-            let width = half_width(ui);
-            let key = ToolButton::text(t!("moco-key-one")).framed();
-            if key_button(ui, key, width, hint, refused) && still {
-                keyed = Some(Keyed::This(value));
-            }
-            // Shown as it was for the moment a single step takes.
-            let refused = all.err().filter(|_| still || !enabled);
-            let hint = keymap::hint(ui.ctx(), Command::MocoKeyAll, t!("moco-key-all-hint"));
-            let key = ToolButton::text(t!("moco-key-all")).primary();
-            if key_button(ui, key, width, hint, refused) && still {
-                keyed = Some(Keyed::All);
-            }
-        });
-    });
-    if let Some(asked) = asked
-        && let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
-    {
-        asked.send(controller, motor.axis);
-        rig.forget();
-        ui.ctx().request_repaint();
+        })
     }
-    keyed
-}
-
-/// A button setting keys, `width` wide, saying why while it is `refused`.
-/// Returns whether it was clicked.
-fn key_button(
-    ui: &mut egui::Ui,
-    button: ToolButton,
-    width: f32,
-    hint: String,
-    refused: Option<String>,
-) -> bool {
-    ui.add_enabled(refused.is_none(), button.min_width(width))
-        .on_hover_text(hint)
-        .on_disabled_hover_text(refused.unwrap_or_default())
-        .clicked()
-}
-
-/// The motor of `axis`, its settings, and where it is, in steps, while its
-/// controller can move it.
-fn card_of(axis: &Axis, rig: &Rig) -> Option<(Motor, AxisConfig, i64)> {
-    let motor = axis.motor.as_ref()?;
-    let snapshot = rig.snapshot(motor).filter(|s| s.link == Link::Connected)?;
-    let config = snapshot.axes.get(&motor.axis).filter(|c| c.ready)?;
-    let at = *snapshot.positions.get(&motor.axis)?;
-    Some((motor.clone(), config.clone(), at))
-}
-
-/// Where the motor is, in its unit when it has one, its steps then small
-/// above, which a click lets the user type elsewhere. Returns where to send
-/// it, only once Enter is pressed, as clicking away must not move the rig
-/// (MC10).
-fn readout(
-    ui: &mut egui::Ui,
-    axis: &Axis,
-    at: i64,
-    config: &AxisConfig,
-    unit: Option<&MotorUnit>,
-    jog: &mut Jog,
-    enabled: bool,
-) -> Option<i64> {
-    let show = |at: i64| match unit {
-        Some(unit) => format!("{} {}", unit.number(at as f64), unit.name),
-        None => t!("moco-steps", steps = at.unsigned_abs(), at = at.to_string()),
-    };
-    let small = match unit {
-        Some(_) => t!(
-            "moco-motor-now-at",
-            steps = t!("moco-steps", steps = at.unsigned_abs(), at = at.to_string())
-        ),
-        None => t!("moco-motor-now"),
-    };
-    ui.add(egui::Label::new(dim(small).size(11.0)).truncate());
-    let id = go_to_field();
-    let size = egui::vec2(ui.available_width(), VALUE_HEIGHT);
-    let Some((_, text, why)) = &mut jog.typing else {
-        let shown = egui::Button::new(RichText::new(show(at)).size(20.0))
-            .fill(theme::surface())
-            .truncate()
-            .min_size(size);
-        if ui
-            .add_enabled(enabled, shown)
-            .on_hover_cursor(egui::CursorIcon::Text)
-            .on_hover_text(t!("moco-go-to-hint"))
-            .clicked()
-        {
-            jog.typing = Some((axis.id, String::new(), None));
-            ui.ctx().memory_mut(|m| m.request_focus(id));
-        }
-        return None;
-    };
-    if let Some(unit) = unit {
-        number_field::toggle_unit(ui.ctx(), id, text, &unit.name);
-    }
-    let field = ui.add_sized(
-        size,
-        egui::TextEdit::singleline(text)
-            .id(id)
-            .font(egui::FontId::proportional(20.0))
-            .hint_text(show(at)),
-    );
-    number_field::mark(&field);
-    if field.changed() {
-        *why = None;
-    }
-    if !field.lost_focus() {
-        return None;
-    }
-    if !ui.input(|i| i.key_pressed(Key::Enter)) || text.trim().is_empty() {
-        jog.typing = None;
-        return None;
-    }
-    let to = typed_steps(text, unit).filter(|to| (config.min..=config.max).contains(to));
-    if to.is_none() {
-        *why = Some(t!(
-            "moco-go-to-outside",
-            min = show(config.min),
-            max = show(config.max)
-        ));
-    }
-    // It stays open until it is taken, as while the motor still moves.
-    field.request_focus();
-    to
 }
 
 /// The field a position is typed in, for a test to type in it.
@@ -431,60 +583,29 @@ pub(super) fn jog_buttons(
         })
         .collect();
     let distance = distances[picked];
-    let steps = distance.steps(config.scale);
-    let (now, pressed, down) = ui.input(|i| {
-        // A window no longer in front is not told of the button let go.
-        let down = i.pointer.primary_down() && i.focused;
-        (i.time, i.pointer.primary_pressed(), down)
-    });
-    let mut asked = None;
-    let held = jog.press;
-    if held.is_some() && !down {
-        jog.press = None;
-        if held.is_some_and(|press| press.running) {
-            asked = Some(Asked::LetGo);
-        }
-    }
-    let mut button = |ui: &mut egui::Ui, up: bool| {
-        let to = if up {
-            at.saturating_add(steps).min(config.max)
-        } else {
-            at.saturating_sub(steps).max(config.min)
-        };
-        // One past its limits only comes back.
-        let room = if up { to > at } else { to < at };
-        let this = held.filter(|press| press.up == up);
+    let motor = Moved {
+        axis,
+        name: None,
+        at,
+        home: None,
+        config,
+        unit,
+        enabled,
+        still,
+    };
+    let (held, mut asked) = jog.held(ui, axis);
+    let mut button = |ui: &mut egui::Ui, jog: &mut Jog, up: bool| {
         let sign = if up { "+" } else { "−" };
-        let name = format!("{sign}{}", distance.text(unit));
-        // Held, it stays as it is while the motor runs.
-        let enabled = enabled && room || this.is_some();
-        let button = egui::Button::new(RichText::new(sign).size(18.0))
+        let look = egui::Button::new(RichText::new(sign).size(18.0))
             .stroke(Stroke::new(1.0, theme::border()))
             .min_size(egui::vec2(JOG_WIDTH, SEGMENT_HEIGHT));
-        let response = ui.add_enabled(enabled, button);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, &name)
-        });
-        let response = response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!("{name}\n{}", t!("moco-jog-hint")))
-            .on_disabled_hover_text(t!("moco-nudge-disabled"));
-        if response.clicked() && still && room && this.is_none_or(|press| !press.running) {
-            asked = Some(Asked::To(to));
-        }
-        if pressed && still && response.is_pointer_button_down_on() {
-            jog.press = Some(Press {
-                axis,
-                up,
-                since: now,
-                running: false,
-            });
-        }
+        let (_, moved) = jog.button(ui, &motor, (Size::Small, up), distance, held, look);
+        asked = asked.take().or(moved);
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GRID_GAP;
         let width = ui.available_width() - 2.0 * (JOG_WIDTH + GRID_GAP);
-        button(ui, false);
+        button(ui, jog, false);
         if segmented_with_hints(ui, width, &mut picked, &options, None, |index| {
             Some(t!(
                 "moco-jog-distance-hint",
@@ -493,21 +614,9 @@ pub(super) fn jog_buttons(
         }) {
             jog.distances.insert(axis, (distances[picked], named));
         }
-        button(ui, true);
+        button(ui, jog, true);
     });
-    if let Some(press) = &mut jog.press {
-        if !press.running && still && now - press.since >= HOLD {
-            press.running = true;
-        }
-        if press.running {
-            let speed = run_speed(steps, config);
-            asked = Some(Asked::Run(if press.up { speed } else { -speed }));
-        }
-        // Drawn often enough that it is not taken as let go of.
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(50));
-    }
-    asked
+    asked.or(jog.run(ui, &motor))
 }
 
 /// How fast a held button runs a motor whose click moves it `steps`, in
@@ -533,7 +642,7 @@ pub(super) fn pose(
         return Err(t!("moco-key-all-moving"));
     }
     axes.iter()
-        .filter_map(|axis| Some((axis, card_of(axis, rig)?.2 as f32)))
+        .filter_map(|axis| Some((axis, Ready::of(axis, rig)?.at as f32)))
         .map(|(axis, value)| {
             if axis.clamp(value) != value {
                 return Err(t!("moco-key-all-outside", name = axis.name.as_str()));
@@ -582,6 +691,14 @@ mod tests {
         assert_eq!(of("axis=1 ready=1 scale=1 unit=mm"), is("1 10 50", "10"));
         assert_eq!(of("axis=1 ready=1 scale=1"), is("1 10 100 1000", "100"));
         assert_eq!(of("axis=1 ready=1 scale=1 min=0 max=50"), is("1 10", "10"));
+    }
+
+    /// MC10: a lane's buttons move by the usual distance and the next.
+    #[test]
+    fn a_lane_moves_by_two_distances() {
+        assert_eq!(usual_pair(2, 5), [2, 3]);
+        assert_eq!(usual_pair(4, 5), [3, 4], "the usual is the longest");
+        assert_eq!(usual_pair(0, 1), [0, 0], "only one is offered");
     }
 
     #[test]

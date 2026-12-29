@@ -9,13 +9,13 @@ use crate::curves::fade_label;
 use crate::lane_timeline::{MARKS_HEIGHT, RULER_HEIGHT};
 use crate::lighting::{KEY_SIZE, paint_key};
 
-const LANE_HEIGHT: f32 = 88.0;
+const LANE_HEIGHT: f32 = 72.0;
 
 /// Space between lanes, and between the ruler and the first.
 const LANE_GAP: f32 = 6.0;
 
 /// Space above and below the line of a lane.
-const LANE_PADDING: f32 = 10.0;
+const LANE_PADDING: f32 = 7.0;
 
 /// A key dragged along its lane to another frame, and up or down to
 /// another position (MC4).
@@ -90,10 +90,11 @@ impl MocoTab {
                 self.follow_frame(moco);
             }
             for (axis, lane) in rows {
-                if lane.bottom() > ruler.bottom() {
-                    self.header(ui, lane, axis, moco, movers);
+                if lane.bottom() > ruler.bottom() || self.jog.uses(axis.id) {
+                    self.header(ui, lane, ruler.bottom(), axis, moco, movers, changes);
                 }
             }
+            self.all_motors(ui, ruler, axes, moco, movers);
         });
         self.timeline.scrolled(&output);
     }
@@ -332,15 +333,18 @@ impl MocoTab {
     }
 
     /// An axis's header, at the left of its lane, pinned as the timeline
-    /// scrolls across: its name, where it is at the playhead, and whether
-    /// the rig can move it now. Clicking it selects the axis (MC2, MC3).
+    /// scrolls across: its name and moving it by hand. Clicking it selects
+    /// the axis (MC2, MC3).
+    #[allow(clippy::too_many_arguments)]
     fn header(
         &mut self,
-        ui: &egui::Ui,
+        ui: &mut egui::Ui,
         lane: Rect,
+        top: f32,
         axis: &Axis,
         moco: &ShotMoco,
         movers: Movers<'_>,
+        changes: &mut Vec<Change>,
     ) {
         let row = Rect::from_min_size(
             Pos2::new(ui.clip_rect().left(), lane.top()),
@@ -356,41 +360,10 @@ impl MocoTab {
             self.follow_frame(moco);
         }
         let selected = self.axis == Some(axis.id);
-        let painter = ui.painter();
-        lane_timeline::paint_header(painter, row, selected, response.hovered());
-        let name_y = row.top() + lane_timeline::HEADER_NAME_Y;
-        painter.text(
-            Pos2::new(row.left() + 12.0, name_y),
-            Align2::LEFT_CENTER,
-            axis.name.as_str(),
-            FontId::proportional(13.0),
-            theme::text(),
-        );
-        let at = match moco.value(axis.id, self.playhead_frame()) {
-            Some(value) => {
-                format_value(axis, value, MotorUnit::for_axis(axis, movers.rig).as_ref())
-            }
-            None => t!("moco-axis-unkeyed"),
-        };
-        painter.text(
-            Pos2::new(row.left() + 12.0, name_y + 22.0),
-            Align2::LEFT_CENTER,
-            at,
-            FontId::proportional(12.0),
-            theme::text_dim(),
-        );
-        if !movers.rig.reachable(axis, movers.cameras) {
-            painter.text(
-                Pos2::new(row.left() + 12.0, name_y + 42.0),
-                Align2::LEFT_CENTER,
-                match axis.kind {
-                    AxisKind::Focus => t!("moco-axis-unreachable"),
-                    AxisKind::Motor => t!("moco-motor-unreachable"),
-                },
-                FontId::proportional(11.0),
-                theme::text_dim(),
-            );
-        }
-        response.on_hover_text(t!("moco-header-hint"));
+        lane_timeline::paint_header(ui.painter(), row, selected, response.hovered());
+        response.on_hover_text(format!("{}\n{}", axis.name, t!("moco-header-hint")));
+        // Under the ruler as the lanes scroll.
+        let clip = Rect::from_min_max(Pos2::new(row.left(), top), row.max);
+        self.lane_controls(ui, row, clip, axis, moco, movers, changes);
     }
 }

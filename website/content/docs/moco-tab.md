@@ -29,14 +29,20 @@ Select the axis and click the pencil to rename it or change **settle time**. All
 
 Set up a move by eye: move the motors while watching live view, then key where they are.
 
-1. Select a motor and pick a distance under its current position. Click **−** or **+** beside it to move that far, or hold the button to keep the motor moving until you let go. Longer distances run faster.
-2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels.
-3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click **Key All Motors** to set a key for every motor at the playhead. **Key Motor** keys just the selected motor.
+Every lane has its own controls beside the axis’s name, so you can move any axis without selecting it first.
+
+1. Click a small or large step on either side of the motor’s position to move that far, or hold it to keep the motor moving until you let go. Longer steps run faster. Right-click a step to pick other distances for that motor.
+2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels. The band under the position shows where the motor is between its soft limits, with ticks at Home and zero.
+3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click the diamond beside **All motors** to set a key for every motor at the playhead. The diamond on a lane keys just that axis. It turns red when the axis isn’t where its keys put it.
 4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Move** shows you the result.
 
-Keys are measured from zero. If you set a new zero by mistake, with **Set Zero** or **Set → Set Rig Zero**, click **Undo Zero** and your keys go back to meaning the places they did.
+The house sends a motor to its Home and the **0** sends it to zero. Right-click either one to set it where the motor is now. The buttons beside **All motors**, above the lanes, do the same for every motor at once.
 
-Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters, centimeters, inches, degrees, revolutions, or a unit of your own. Changing between units of length, or between degrees and revolutions, converts the steps per unit for you. The jog distances follow the unit and how far the motor can travel.
+Focus has steps and a diamond too. If the camera’s focus positions are farther apart than the step, it moves to the next one.
+
+Keys are measured from zero. If you set a new zero by mistake, click **Undo Zero** in the details panel and your keys go back to meaning the places they did.
+
+Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters, centimeters, inches, degrees, revolutions, or a unit of your own. Changing between units of length, or between degrees and revolutions, converts the steps per unit for you. The steps offered follow the unit and how far the motor can travel.
 
 ### Setting where a motor begins and ends
 

@@ -54,6 +54,8 @@ const ICONS: &[(&str, Icon)] = &[
     ("eye", Icon::Eye),
     ("eye-closed", Icon::EyeClosed),
     ("target", Icon::Target),
+    ("home", Icon::Home),
+    ("zero", Icon::Zero),
     ("cross", Icon::Cross),
     ("trash", Icon::Trash),
     ("plus", Icon::Plus),
