@@ -285,6 +285,9 @@ pub struct MocoTab {
     asked: Vec<Ask>,
     /// Whether motors have been moving for long enough to show it.
     busy: bool,
+    /// Steps being kept on controllers, by the controller's name and the
+    /// change's id.
+    keeping: Vec<(String, u64)>,
     /// The height of the lanes, as remembered or as dragged (MC3).
     lane_height: f32,
     /// The height the lanes are being dragged to, until let go of.
@@ -333,6 +336,7 @@ impl Default for MocoTab {
             jog: Jog::default(),
             asked: Vec::new(),
             busy: false,
+            keeping: Vec::new(),
             lane_height: f32::from(Remembered::default().lane_height),
             resizing: None,
             zeros: Zeros::default(),
@@ -474,6 +478,7 @@ impl MocoTab {
                 jog: self.jog.fresh(),
                 zeros: std::mem::take(&mut self.zeros),
                 ends: std::mem::take(&mut self.ends),
+                keeping: std::mem::take(&mut self.keeping),
                 ..Self::default()
             };
         }
@@ -642,6 +647,7 @@ impl MocoTab {
         });
         self.zeros.follow(ui.ctx(), rig);
         self.ends.follow(ui.ctx(), &axes, rig, &mut changes, errors);
+        self.follow_kept(rig, errors);
         let width = &mut remembered.details_width;
         details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
             self.details(ui, &axes, &moco, cameras, rig, &mut changes);

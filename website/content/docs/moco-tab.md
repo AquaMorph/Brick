@@ -31,7 +31,7 @@ Set up a move by eye: move the motors while watching live view, then key where t
 
 Every lane has its own controls beside the axis’s name, so you can move any axis without selecting it first. Drag the bottom edge of any lane’s controls to make all the lanes taller or shorter. Short lanes fit more axes but hide the step buttons. Double-click the edge to go back to the usual height.
 
-1. Click a small or large step on either side of the motor’s position to move that far, or hold it to keep the motor moving until you let go. Longer steps run faster. Right-click a step to pick other distances for that motor.
+1. Click a small or large step on either side of the motor’s position to move that far, or hold it to keep the motor moving until you let go. Longer steps run faster. Right-click a step to pick other distances for that motor, and click **Save to Board** there to keep them on its controller. For any other distance, type it beside **Step buttons** in the motor’s settings under **Controllers**.
 2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels. The band under the position shows where the motor is between its soft limits, with ticks at Home and zero.
 3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click the diamond beside **All motors** to set a key for every motor at the playhead. The diamond on a lane keys just that axis. It turns red when the axis isn’t where its keys put it.
 4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Move** shows you the result.
