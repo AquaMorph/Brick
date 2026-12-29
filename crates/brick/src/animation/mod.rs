@@ -54,7 +54,7 @@ use drawing::DrawingView;
 use frame_cache::{FrameCache, FrameKey};
 use overlay::DEFAULT_ONION_OPACITY;
 use playback::{Black, Playback};
-use series::{FramesDialog, LONG_PRESS, Series};
+use series::{CapturePress, FramesDialog, LONG_PRESS, Series};
 use sidebar::PanelSlide;
 use timeline::{HoldDrag, TIMELINE_HEIGHT, timeline_frame};
 use viewer::viewer_frame;
@@ -254,7 +254,7 @@ pub struct AnimationTab {
     capture_ready: bool,
     /// When the capture key was pressed, in egui's input time, while it is
     /// held to tell a press from a long press (AT46).
-    capture_press: Option<f64>,
+    capture_press: Option<CapturePress>,
     /// The dialog asking how many frames to capture (AT46).
     frames_dialog: Option<FramesDialog>,
     /// The count the dialog last took, which it opens on next (AT46).
@@ -414,7 +414,7 @@ impl AnimationTab {
             // countdown or a series is at once.
             if command == Command::Capture && self.countdown.is_none() && self.series.is_none() {
                 if self.capture_press.is_none() {
-                    self.capture_press = Some(now);
+                    self.capture_press = Some(CapturePress::new(ctx));
                     ctx.request_repaint_after_secs(LONG_PRESS as f32);
                 }
                 continue;

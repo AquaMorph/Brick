@@ -58,6 +58,12 @@ pub struct Pad {
     held: Vec<&'static FirmwareKey>,
     /// The last key pressed, while it is held, and when it next repeats.
     repeating: Option<(&'static FirmwareKey, Instant)>,
+    /// Whether the keyboard was the program's when last asked for keys.
+    focused: bool,
+    /// When the oldest keys the program has not read yet were handed to it.
+    unread: Option<Instant>,
+    /// When a key last did something while another program had the keyboard.
+    background_key: Option<Instant>,
 }
 
 impl Pad {
@@ -86,6 +92,9 @@ impl Pad {
             linked: None,
             held: Vec::new(),
             repeating: None,
+            focused: false,
+            unread: None,
+            background_key: None,
         }
     }
 
@@ -112,16 +121,17 @@ impl Pad {
     }
 
     /// The keys pressed and let go since last asked, as if they were typed
-    /// (CL4). `focused` is whether the keyboard is the program's: without
-    /// it only the emergency stop does anything.
+    /// (CL4), whichever program has the keyboard. `focused` is whether it is
+    /// this one.
     pub fn take_keys(&mut self, focused: bool, now: Instant) -> Vec<egui::Event> {
         let mut keys = Vec::new();
-        if !focused {
+        if self.focused && !focused {
             // Every key typed counts as let go when the window loses the
             // keyboard, and so do these.
             self.held.clear();
             self.repeating = None;
         }
+        self.focused = focused;
         while let Ok((event, at)) = self.heard.try_recv() {
             self.stopped |= is_emergency_stop(event);
             match event {
@@ -131,7 +141,10 @@ impl Pad {
                     };
                     if !pressed {
                         self.let_go(key, &mut keys);
-                    } else if focused && now.saturating_duration_since(at) < STALE {
+                    } else if now.saturating_duration_since(at) < STALE {
+                        if !focused {
+                            self.background_key = Some(now);
+                        }
                         self.let_go(key, &mut keys);
                         keys.push(key.event(true));
                         self.held.push(key);
@@ -149,13 +162,51 @@ impl Pad {
                 }
             }
         }
-        if let Some((key, due)) = &mut self.repeating
+        // Repeats do not pile up while the program reads none.
+        if self.unread.is_none()
+            && let Some((key, due)) = &mut self.repeating
             && now >= *due
         {
             keys.push(key.event(true));
             *due = now + REPEAT_EVERY;
         }
+        if !keys.is_empty() {
+            self.unread.get_or_insert(now);
+        }
         keys
+    }
+
+    /// The program has read the keys handed to it.
+    pub fn keys_read(&mut self) {
+        self.unread = None;
+    }
+
+    /// Takes the keys out of `events` that a hidden window did not get to
+    /// read in time, so none runs once it is shown again (CL4).
+    pub fn drop_stale(&mut self, events: &mut Vec<egui::Event>, now: Instant) {
+        if self
+            .unread
+            .is_none_or(|at| now.saturating_duration_since(at) < STALE)
+        {
+            return;
+        }
+        events.retain(|event| !firmware_keys::is_press(event));
+        self.unread = None;
+        self.repeating = None;
+    }
+
+    /// Whether a pad is linked.
+    pub fn is_linked(&self) -> bool {
+        self.linked.is_some()
+    }
+
+    /// Whether keys wait to be read, or one ran in the background less than
+    /// `within` ago.
+    pub fn ran_in_background(&self, within: Duration, now: Instant) -> bool {
+        self.unread.is_some()
+            || self
+                .background_key
+                .is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 
     fn let_go(&mut self, key: &'static FirmwareKey, keys: &mut Vec<egui::Event>) {
@@ -241,6 +292,13 @@ mod tests {
         Pad::new(RigStopper::default(), || {}, true)
     }
 
+    /// What the program reads.
+    fn read(pad: &mut Pad, focused: bool, now: Instant) -> Vec<egui::Event> {
+        let keys = pad.take_keys(focused, now);
+        pad.keys_read();
+        keys
+    }
+
     fn say(pad: &Pad, number: u16, pressed: bool) {
         pad.say(Event::Action(Action { number, pressed }));
     }
@@ -262,40 +320,57 @@ mod tests {
             let mut pad = pad();
             let start = Instant::now();
             say(&pad, PLAY, true);
-            assert_eq!(pad.take_keys(true, start), [typed(PLAY, true)]);
+            assert_eq!(read(&mut pad, true, start), [typed(PLAY, true)]);
             assert_eq!(pad.repeats_in(start), Some(REPEAT_AFTER));
-            assert!(pad.take_keys(true, start + REPEAT_AFTER / 2).is_empty());
+            assert!(read(&mut pad, true, start + REPEAT_AFTER / 2).is_empty());
             let late = start + REPEAT_AFTER;
-            assert_eq!(pad.take_keys(true, late), [typed(PLAY, true)]);
+            assert_eq!(read(&mut pad, true, late), [typed(PLAY, true)]);
             assert_eq!(pad.repeats_in(late), Some(REPEAT_EVERY));
             pad.say(ends);
-            assert_eq!(pad.take_keys(true, late), [typed(PLAY, false)]);
-            assert!(pad.take_keys(true, late + REPEAT_AFTER * 2).is_empty());
+            assert_eq!(read(&mut pad, true, late), [typed(PLAY, false)]);
+            assert!(read(&mut pad, true, late + REPEAT_AFTER * 2).is_empty());
             assert_eq!(pad.repeats_in(late), None);
         }
     }
 
-    /// CL4: without the keyboard only the emergency stop does anything, and
-    /// a press that waited too long does nothing.
+    /// CL4: the keys work whichever program has the keyboard, and a press
+    /// that waited too long does nothing but stop the rig.
     #[test]
-    fn keys_run_nothing_without_the_keyboard() {
+    fn keys_run_without_the_keyboard() {
         let mut pad = pad();
         let now = Instant::now();
         say(&pad, PLAY, true);
+        assert_eq!(read(&mut pad, false, now), [typed(PLAY, true)]);
+        assert!(pad.ran_in_background(REPEAT_AFTER, now));
+        let late = now + REPEAT_AFTER;
+        assert!(!pad.ran_in_background(REPEAT_AFTER, late));
+        assert_eq!(read(&mut pad, false, late), [typed(PLAY, true)]);
+        // Still held as the program gets the keyboard, but not as it loses it.
+        let later = late + REPEAT_EVERY;
+        assert_eq!(read(&mut pad, true, later), [typed(PLAY, true)]);
+        assert!(read(&mut pad, false, later + REPEAT_AFTER).is_empty());
+        say(&pad, PLAY, true);
         say(&pad, STOP, true);
-        assert!(pad.take_keys(false, now).is_empty());
+        assert!(read(&mut pad, false, now + STALE * 2).is_empty());
         assert!(pad.take_stop());
         assert!(!pad.take_stop());
-        say(&pad, PLAY, false);
+    }
+
+    /// CL4: keys a hidden window never read are dropped, and do not pile up.
+    #[test]
+    fn keys_not_read_in_time_are_dropped() {
+        let mut pad = pad();
+        let now = Instant::now();
         say(&pad, PLAY, true);
-        say(&pad, STOP, true);
-        assert!(pad.take_keys(true, now + STALE * 2).is_empty());
-        assert!(pad.take_stop());
-        // One held as the keyboard went elsewhere does not go on.
-        say(&pad, PLAY, true);
-        assert_eq!(pad.take_keys(true, now), [typed(PLAY, true)]);
+        let mut events = pad.take_keys(false, now);
+        assert_eq!(events, [typed(PLAY, true)]);
         assert!(pad.take_keys(false, now + REPEAT_AFTER).is_empty());
-        assert!(pad.take_keys(true, now + REPEAT_AFTER * 2).is_empty());
+        pad.drop_stale(&mut events, now + STALE / 2);
+        assert_eq!(events.len(), 1);
+        events.push(egui::Event::PointerGone);
+        pad.drop_stale(&mut events, now + STALE);
+        assert_eq!(events, [egui::Event::PointerGone]);
+        assert!(pad.take_keys(true, now + STALE).is_empty());
     }
 
     /// CL7: a battery is low only while it runs down, and only while its pad
@@ -305,7 +380,7 @@ mod tests {
         let mut pad = pad();
         let mut low = |event| {
             pad.say(event);
-            pad.take_keys(false, Instant::now());
+            read(&mut pad, false, Instant::now());
             pad.low_battery()
         };
         let mut linked = |percent, plugged_in| {
@@ -327,7 +402,7 @@ mod tests {
         let mut pad = pad();
         say(&pad, 0x15, true);
         say(&pad, 0x100, true);
-        assert!(pad.take_keys(true, Instant::now()).is_empty());
+        assert!(read(&mut pad, true, Instant::now()).is_empty());
         assert!(!pad.take_stop());
     }
 }

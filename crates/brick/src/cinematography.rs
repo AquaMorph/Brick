@@ -230,6 +230,11 @@ impl CinematographyTab {
         self.flicker.running() || self.countdown.is_some_and(|c| c.nearly_done())
     }
 
+    /// Whether the delay before a test shot is running (F26).
+    pub fn counting_down(&self) -> bool {
+        self.countdown.is_some()
+    }
+
     pub fn stop_flicker(&mut self) {
         self.flicker.stop();
     }

@@ -839,6 +839,73 @@ fn a_linked_pad_runs_commands() {
     t.ok();
 }
 
+/// CL4: a linked pad's keys work while another program has the keyboard.
+#[test]
+fn a_linked_pad_works_in_the_background() {
+    use crate::firmware_keys::{FirmwareKey, of};
+    let mut t = TestApp::new();
+    t.app.pad.say(brick_pad_link::Event::Linked(None));
+    let key = |t: &mut TestApp, command, pressed| {
+        let number = (0..0x100)
+            .find(|number| FirmwareKey::of_action(*number) == of(command))
+            .unwrap();
+        let action = brick_pad_link::Action { number, pressed };
+        t.app.pad.say(brick_pad_link::Event::Action(action));
+        t.step_with(false, vec![]);
+    };
+    let tap = |t: &mut TestApp, command| {
+        key(t, command, true);
+        key(t, command, false);
+        t.step_with(false, vec![]);
+    };
+    tap(&mut t, Command::Tab(Tab::Lighting));
+    assert_eq!(t.app.tab, Tab::Lighting);
+    tap(&mut t, Command::Tab(Tab::Animation));
+
+    tap(&mut t, Command::Capture);
+    t.app.finish_capture();
+    assert_eq!(t.frames(), [1]);
+
+    // Held, it brings the program to the front to ask for a count, which the
+    // key still held does not answer.
+    key(&mut t, Command::Capture, true);
+    assert!(!t.app.animation.dialog_open());
+    // The time in the tests goes by as they draw.
+    for _ in 0..60 {
+        t.step_with(false, vec![]);
+        if t.app.animation.dialog_open() {
+            break;
+        }
+    }
+    assert!(t.app.animation.dialog_open());
+    assert!(t.raised);
+    key(&mut t, Command::Capture, false);
+    assert!(t.app.animation.dialog_open());
+    t.step(vec![]);
+    t.step_with(false, vec![]);
+    assert!(!t.raised, "it comes to the front once");
+    tap(&mut t, Command::Live);
+    assert!(!t.app.animation.dialog_open());
+    tap(&mut t, Command::CaptureCustom);
+    assert!(t.app.animation.dialog_open());
+    tap(&mut t, Command::Live);
+    assert_eq!(t.frames(), [1]);
+    t.ok();
+}
+
+/// AT2: typing the capture key and leaving for another program captures
+/// nothing.
+#[test]
+fn a_capture_key_held_while_leaving_captures_nothing() {
+    let mut t = TestApp::new();
+    t.key(Key::Enter, Modifiers::NONE, true);
+    t.step_with(false, vec![Event::WindowFocused(false)]);
+    t.step_with(false, vec![]);
+    t.app.finish_capture();
+    assert!(t.frames().is_empty());
+    t.ok();
+}
+
 /// AT7, K9: a pad's key plays only the last frames, and its knob sets how
 /// many, which turns it on and never goes below one.
 #[test]

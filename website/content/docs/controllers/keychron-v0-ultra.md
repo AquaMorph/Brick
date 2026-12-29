@@ -54,7 +54,7 @@ Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to yo
 - The pad changes layers with Brick, however you change tabs.
 - The pad turns into a [number pad](#direct-and-the-number-pad) while you’re in a number field, such as the one for how many frames to capture, and then goes back. Press **+** to add the unit where the field takes one, such as the `s` for seconds. **−** is Backspace there, and **△**, the second small key, types a minus. When you’re asked how many frames to capture, press **−** once the number is gone to close the window.
 - Other programs don’t see the pad’s Brick keys.
-- The emergency stop works even while you’re in another program. The other keys need Brick’s window to have the keyboard’s focus.
+- The pad always controls Brick, even with its window behind others or minimized. When you hold **Enter** to type a count, Brick comes to the front.
 - The pad goes dark as soon as you press a key that captures, and stays dark until the last picture is taken, so it doesn’t light your set. The emergency stop still works while it’s dark.
 - **Settings → Control Pads → Backlight brightness** sets how bright the keys are. It follows the pad’s knob, too.
 - **Settings → Control Pads → Battery** shows how much charge the pad has left. At 20% or less, the status bar shows it in red until you plug the pad in. If Brick asks you to update the pad’s firmware instead, [flash the pad](#flash-the-pad) again.
@@ -62,7 +62,7 @@ Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to yo
 
 On macOS, Brick asks to use Bluetooth the first time you connect the pad that way. If you say no, turn it on later in **System Settings → Privacy & Security → Bluetooth**.
 
-On Linux, the cable and 2.4 GHz need access to the pad’s `/dev/hidraw` device. The [firmware’s README](https://github.com/AquaMorph/Brick/tree/main/firmware/controllers/keychron-v0-ultra#linked-to-brick) has a rule that gives it.
+On Linux, the cable and 2.4 GHz need access to the pad’s `/dev/hidraw` device. The [firmware’s README](https://github.com/AquaMorph/Brick/tree/main/firmware/controllers/keychron-v0-ultra#linked-to-brick) has a rule that gives it. With Wayland, keep part of Brick’s window in view for the pad to work.
 
 Over Bluetooth on Windows, the pad’s keys work as a keyboard’s, and it can’t tell which tab you’re on. Keep to **M1** and the knob to change tabs. If the two get out of step, connect the pad with the cable, with its switch set to the cable, until it follows Brick again.
 
