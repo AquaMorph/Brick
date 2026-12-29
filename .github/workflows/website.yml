@@ -61,6 +61,33 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$archive" -C "$RUNNER_TEMP/bin" --strip-components=1 lychee-x86_64-unknown-linux-gnu/lychee
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # B45: the pad's firmware, from the zip the latest release holds, for
+      # its page to flash. The page asks for a file when there is none.
+      - name: Fetch the released firmware (B45)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest \
+            --jq '.[] | select(.isLatest) | .tagName')
+          if [ -z "$tag" ]; then
+            echo "::notice::there is no release yet, so the site offers no firmware"
+            exit 0
+          fi
+          zip=$(gh release view "$tag" --json assets --jq '.assets[].name | select(endswith("-firmware.zip"))')
+          if [ -z "$zip" ]; then
+            echo "::notice::$tag holds no firmware, so the site offers none"
+            exit 0
+          fi
+          gh release download "$tag" --pattern "$zip" --dir "$RUNNER_TEMP/firmware"
+          gh attestation verify "$RUNNER_TEMP/firmware/$zip" --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          pad=keychron-v0-ultra/brick-pad.bin
+          if ! unzip -Z1 "$RUNNER_TEMP/firmware/$zip" | grep -x "$pad" > /dev/null; then
+            echo "::notice::$zip holds no pad firmware, so the site offers none"
+            exit 0
+          fi
+          unzip "$RUNNER_TEMP/firmware/$zip" "$pad" -d website/assets/firmware
       # Every link between the site's own pages and files must lead
       # somewhere. The site is built at the root for this, so its links
       # resolve to the files built; links to other sites are not followed,

@@ -22,6 +22,9 @@
         <span>Released {{ (time .published_at).Format "January 2, 2006" }}</span>
         <a href="{{ .html_url }}">Release notes</a>
         <a href="{{ site.Params.releases }}">Earlier versions</a>
+        {{ range .assets }}{{ if strings.HasSuffix .name "-firmware.zip" }}
+        <a href="{{ .browser_download_url }}" download>Controller and MOCO firmware</a>
+        {{ end }}{{ end }}
       {{ else }}
         <span>Every version is on GitHub, with its release notes.</span>
       {{ end }}

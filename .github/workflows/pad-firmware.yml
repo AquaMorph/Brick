@@ -1,0 +1,87 @@
+name: Pad firmware
+
+# B45: builds the Keychron V0 Ultra 8K's firmware (K9) and publishes it as a
+# prerelease of its own, pad-firmware-<number>. Run it by hand when the
+# firmware changes. Nothing offers the build until it has been flashed to a
+# pad and works, and its SHA-256 is in the pad's tested.sha256.
+on:
+  workflow_dispatch:
+
+# One at a time, so two runs never take the same number.
+concurrency:
+  group: pad-firmware
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    # Most of it downloads Keychron's sources and the compiler (B29).
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # B24: from the sources west.yml pins, in a container pinned by digest.
+      - run: firmware/controllers/keychron-v0-ultra/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pad-firmware
+          path: |
+            firmware/controllers/keychron-v0-ultra/out/brick-pad.bin
+            firmware/controllers/keychron-v0-ultra/out/licenses.txt
+          if-no-files-found: error
+
+  # Apart from the build, so nothing the build runs can write to the
+  # repository.
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # B27: to sign the build provenance and store it.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pad-firmware
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      # A prerelease is never the latest release, which the website and
+      # install.sh read (B18, B21).
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=$(gh release list --limit 1000 --json tagName --jq \
+            '[.[].tagName | select(test("^pad-firmware-[0-9]+$")) | ltrimstr("pad-firmware-") | tonumber] | max // 0')
+          tag="pad-firmware-$((last + 1))"
+          sums=$(cd dist && sha256sum brick-pad.bin licenses.txt | sed "s|  |  $tag/|")
+          {
+            echo "Firmware for the Keychron V0 Ultra 8K number pad only. **It may not have been tried on a pad yet.** Use the firmware [Brick's website](https://brick.aquamorph.com/docs/controllers/keychron-v0-ultra/#flash-the-pad) offers instead."
+            echo
+            echo "Once it works on a pad, put these lines in \`firmware/controllers/keychron-v0-ultra/tested.sha256\`, in place of any there:"
+            echo
+            echo '```'
+            echo "$sums"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" dist/brick-pad.bin dist/licenses.txt \
+            --draft \
+            --prerelease \
+            --latest=false \
+            --target "$GITHUB_SHA" \
+            --title "Pad firmware $((last + 1))" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          gh release edit "$tag" --draft=false
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"

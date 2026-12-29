@@ -5,7 +5,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-image="docker.io/zmkfirmware/zmk-build-arm:3.5"
+# zmk-build-arm:3.5, by its digest, so it is always the same one (B24).
+image="docker.io/zmkfirmware/zmk-build-arm@sha256:0979a8de325e3d822e48bd8d1d9efaee2984ad3750253119f920a342f0ce5cde"
 shield="keychron_v0_ultra_ansi"
 native=false
 [ "$(uname -sm)" = "Darwin arm64" ] && native=true
@@ -146,4 +147,22 @@ run "
 "
 
 cp "$work/zmk/app/build/zephyr/zmk.bin" "$here/out/$name.bin"
+
+# The licenses of what is in the image, to go wherever it is published (B45).
+{
+    echo "What Brick's firmware for the Keychron V0 Ultra 8K is built from."
+    for source in \
+        "Brick, https://github.com/AquaMorph/Brick|$here/../../../LICENSE" \
+        "ZMK, https://github.com/Keychron/zmk|$work/zmk/LICENSE" \
+        "Zephyr, https://github.com/Keychron/zephyr|$work/zephyr/LICENSE" \
+        "Realtek HAL, https://github.com/Keychron/hal_realtek|$work/modules/hal/realtek/LICENSE" \
+        "CMSIS, https://github.com/zephyrproject-rtos/cmsis|$work/modules/hal/cmsis/LICENSE.txt" \
+        "Mbed TLS, https://github.com/zephyrproject-rtos/mbedtls|$work/modules/crypto/mbedtls/LICENSE" \
+        "TinyCrypt, https://github.com/zephyrproject-rtos/tinycrypt|$work/modules/crypto/tinycrypt/README.zephyr" \
+        "littlefs, https://github.com/zephyrproject-rtos/littlefs|$work/modules/fs/littlefs/LICENSE.md"; do
+        printf '\n==== %s ====\n\n' "${source%%|*}"
+        cat "${source#*|}"
+    done
+} > "$here/out/licenses.txt"
+
 python3 "$here/flash.py" check "$here/out/$name.bin"

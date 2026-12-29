@@ -1,0 +1,26 @@
+{{- /* {{< pad-flasher >}}: flashes the Keychron V0 Ultra 8K from the page
+       (assets/js/flasher.js), with the latest release's firmware when the
+       website workflow put it in assets/firmware (B45), or a file. */ -}}
+{{- $image := resources.Get "firmware/keychron-v0-ultra/brick-pad.bin" -}}
+{{- with $image }}{{ $image = . | fingerprint }}{{ end -}}
+<div class="flasher" data-flasher{{ with $image }} data-image="{{ .RelPermalink }}" data-integrity="{{ .Data.Integrity }}"{{ end }}>
+  <noscript><p>Flashing the pad from this page needs JavaScript.</p></noscript>
+  <p data-unsupported hidden>This browser can’t flash the pad. Open this page in Chrome, Edge, or another Chromium browser on a computer.</p>
+  <div data-tool hidden>
+    <dl>
+      <dt>On the pad</dt>
+      <dd data-runs>Not connected</dd>
+      <dt>To flash</dt>
+      <dd data-sends>None</dd>
+    </dl>
+    <div class="flasher-actions">
+      <button class="button button-plain" type="button" data-connect>Connect the Pad</button>
+      <button class="button button-primary" type="button" data-flash disabled>Flash the Pad</button>
+    </div>
+    <label>{{ if $image }}Or flash a file{{ else }}Firmware file{{ end }}
+      <input type="file" accept=".bin" data-choose>
+    </label>
+    <progress max="1" value="0" aria-label="Sent to the pad" data-bar hidden></progress>
+    <p role="status" data-status></p>
+  </div>
+</div>

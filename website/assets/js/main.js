@@ -6,6 +6,7 @@
 import { startApp } from "./app.js";
 import { IDLE, POKED, startAct } from "./buddy.js";
 import { startEgg } from "./eggs.js";
+import { startFlasher } from "./flasher.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -587,3 +588,4 @@ function startPads() {
 startDocsSearch();
 startCameraChecker();
 startPads();
+startFlasher();

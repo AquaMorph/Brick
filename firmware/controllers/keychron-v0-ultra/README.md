@@ -73,7 +73,9 @@ The build is stamped with Brick's version and the commit it was built from, such
 
 ## Flashing
 
-This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. Plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
+This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. [Brick's website](https://brick.aquamorph.com/docs/controllers/keychron-v0-ultra/#flash-the-pad) flashes it from Chrome or another Chromium browser, with the released firmware or a file you built. On Linux that needs the rule in [Linked to Brick](#linked-to-brick).
+
+To flash it from the command line instead, plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
 
 ```sh
 ./flash.py info                      # what the pad runs now
@@ -85,6 +87,16 @@ On Linux, put `sudo` before each. On Windows, put `py` before each, as in `py fl
 The pad checks an image before it starts it, so one that is cut off or damaged does no harm. But **firmware that does not start cannot be replaced over USB**, and there is no known way to recover the pad from it without opening it. Do not unplug the pad until its lights come back.
 
 The first start clears the keys and macros stored by the Keychron Launcher, since they would replace this keymap's. To go back, flash `out/keychron-stock.bin`, or use the Launcher's firmware update.
+
+## Releasing
+
+A release holds, and the website offers, only firmware that has been tried on a pad (B45):
+
+1. Run the **Pad firmware** workflow from GitHub's Actions tab. It builds the default branch and publishes a prerelease, such as `pad-firmware-1`.
+2. Download its `brick-pad.bin`, flash it, and check that the pad starts, connects, and can be flashed again.
+3. Put the two lines from the prerelease's notes in `tested.sha256`, in place of any there, and commit it.
+
+Brick's next release has it. Until a newer build is named there, releases keep the one before.
 
 ## Linked to Brick
 

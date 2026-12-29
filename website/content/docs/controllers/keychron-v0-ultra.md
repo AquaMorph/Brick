@@ -8,11 +8,11 @@ This firmware gives each of Brick’s tabs its own layer of keys. Each key is li
 
 {{< pad "keychron-v0-ultra" >}}
 
-It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [build the firmware](#build-the-firmware), then [flash the pad](#flash-the-pad).
+It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [flash the pad](#flash-the-pad).
 
 ## Before you start
 
-- **Build Brick and the firmware from the same source.** The pad sends keys that older versions of Brick don’t know.
+- **Keep Brick up to date.** The pad sends keys that older versions of Brick don’t know. If you build the firmware, build Brick from the same source.
 - **Set any shortcuts you like.** The pad’s keys work whatever you change in [Settings](../../settings/#keyboard-shortcuts).
 - **Leave [Control Pads](../../settings/#controllers) as it is.** The pad doesn’t need it.
 - **Connect it any way you like.** Over the cable, 2.4 GHz, or Bluetooth, the pad [follows Brick](#linked-to-brick). The exception is Bluetooth on Windows.
@@ -114,9 +114,28 @@ The capture, panel, and playback keys here are for Animation. The others work on
 
 Hold **Fn**, **9**, and **1** for 3 seconds to reset the pad to factory settings.
 
+## Flash the pad
+
+You can flash the pad from this page, in Chrome, Edge, or another Chromium browser on a computer. Firefox and Safari can’t reach the pad.
+
+{{< note warning >}}
+Use only the firmware offered here, or an image `build.sh` made. The pad refuses a damaged image, but **firmware that doesn’t start can’t be replaced over USB**, and there is no known way to recover the pad without opening it.
+{{< /note >}}
+
+1. Plug the pad in with its cable, set its switch to the cable, and close the Keychron Launcher.
+2. Click **Connect the Pad** and pick the pad.
+3. If no firmware is listed under **To flash**, choose a file you [built](#build-the-firmware).
+4. Click **Flash the Pad**, and leave the cable in until the pad’s lights come back.
+
+{{< pad-flasher >}}
+
+The first start clears any keys and macros you stored with the Keychron Launcher.
+
+On Linux, the browser needs access to the pad’s `/dev/hidraw` device. The [firmware’s README](https://github.com/AquaMorph/Brick/tree/main/firmware/controllers/keychron-v0-ultra#linked-to-brick) has a rule that gives it.
+
 ## Build the firmware
 
-There is no ready-made download, so you build it from Brick’s source. You need Git, Bash, Python 3.10 or later, and about 3 GB of space. You also need Podman or Docker, except on a Mac with Apple silicon.
+To change the firmware, or when this page has none to offer, build it from Brick’s source. You need Git, Bash, Python 3.10 or later, and about 3 GB of space. You also need Podman or Docker, except on a Mac with Apple silicon.
 
 {{< copy >}}
 ```sh
@@ -126,18 +145,13 @@ cd Brick/firmware/controllers/keychron-v0-ultra
 ```
 {{< /copy >}}
 
-This writes `out/brick-pad.bin`.
+This writes `out/brick-pad.bin`, which you can [flash from this page](#flash-the-pad).
 
-## Flash the pad
+### Flash it from the command line
 
 The flashing tool needs Python 3.10 or later. The commands here are for macOS. On Linux, put `sudo` before each. On Windows, put `py` before each instead, as in `py flash.py info`. The tool hasn’t been tried with a pad on Windows yet.
 
-{{< note warning >}}
-Flash only an image `build.sh` made. The pad refuses a damaged image, but **firmware that doesn’t start can’t be replaced over USB**, and there is no known way to recover the pad without opening it.
-{{< /note >}}
-
-1. Plug the pad in with its cable, set its switch to the cable, and close the Keychron Launcher.
-2. Check that the tool finds the pad:
+1. Check that the tool finds the pad, and see which firmware it runs:
 
    ```sh
    ./flash.py info
@@ -145,17 +159,11 @@ Flash only an image `build.sh` made. The pad refuses a damaged image, but **firm
 
    If macOS doesn’t let it open the pad, allow your terminal under **System Settings → Privacy & Security → Input Monitoring**.
 
-3. Send the firmware:
+2. Send the firmware:
 
    ```sh
    ./flash.py flash out/brick-pad.bin
    ```
-
-4. Leave the cable in until the pad’s lights come back.
-
-To see which version of Brick’s firmware the pad runs, use the tool’s `info` command again.
-
-The first start clears any keys and macros you stored with the Keychron Launcher.
 
 ## Go back to Keychron’s firmware
 
