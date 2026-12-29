@@ -1,9 +1,10 @@
 // The scenes that play around the home page's Buddy on holidays (B21), in
 // place of its hop trail. docs/website.md lists them, and `?egg=halloween`
-// shows one on any day. Only the scenery is new: Buddy is drawn and moves as
-// in its acts (buddy.js), and starts and ends as the logo (docs/branding.md).
+// shows one on any day. Each opens once and then goes on for as long as it is
+// in view. Only the scenery is new: Buddy is drawn and moves as in its acts
+// (buddy.js), and starts and ends each as the logo (docs/branding.md).
 
-import { ACTS, clamp, line, oval, paintEyes, paintOver, path, rotated } from "./buddy.js";
+import { ACTS, clamp, line, moved, oval, paintEyes, paintOver, path, rotated } from "./buddy.js";
 
 // A scene's own numbers: its size, the room above it, the ground, and where
 // the left of Buddy stands and how much smaller than the logo it is.
@@ -37,9 +38,11 @@ function stroke(g, points, width, color) {
   g.strokeStyle = color;
   line(g, points, width);
 }
-function dotted(g, points, color) {
+/** A dotted trail whose dots walk along it, drawing by drawing. */
+function dotted(g, points, color, n) {
   g.save();
   g.setLineDash([4, 7]);
+  g.lineDashOffset = -n;
   stroke(g, points, 2.4, color);
   g.restore();
 }
@@ -69,6 +72,36 @@ function hop(n, start, length, height) {
 /** An act of a scene's own, from the pose at each drawing. */
 const poses = (length, pose) => ({ prop: "Nothing", drawings: Array.from({ length }, (_, n) => pose(n)) });
 
+/** Buddy standing as the logo, between its acts. */
+const resting = poses(1, () => ({}));
+/** A look at something, `length` drawings long, with a blink in it. */
+const glance = (length, face) =>
+  poses(length, (n) => (n < 1 || n > length - 2 ? {} : { eyes: n === length >> 1 ? "Arcs" : "Dots", face }));
+/** One hop, `height` high. */
+const leap = (height) => poses(14, (n) => hop(n, 2, 9, height));
+/** What Buddy does at drawing `n` as the scene goes on: from drawing `start`,
+    each act of `beats` at its drawing, over again every `period` drawings. */
+function routine(n, start, period, beats) {
+  const at = n < start ? -1 : (n - start) % period;
+  const beat = beats.find(([from, act]) => at >= from && at < from + act.drawings.length);
+  return beat ? [beat[1], at - beat[0]] : [resting, 0];
+}
+/** Which of the things that start every `every` drawings from drawing `start`,
+    and last `length`, are there at drawing `n`, each with its age. */
+function under(n, start, every, length) {
+  const there = [];
+  for (let i = Math.max(0, Math.floor((n - start - length) / every) + 1); start + i * every <= n; i++) {
+    there.push([i, n - start - i * every]);
+  }
+  return there;
+}
+/** How high something is at drawing `n` that jumps `height` high for eight
+    drawings, every `period` drawings from drawing `start`. */
+function jump(n, start, period, height) {
+  const t = n < start ? 1 : ((n - start) % period) / 8;
+  return t < 1 ? 4 * height * t * (1 - t) : 0;
+}
+
 /** The three hops of the page's own trail. */
 const TRAIL = [[4, 50, 41], [50, 124, 78], [124, 224, 100]].flatMap(([from, to, height]) =>
   Array.from({ length: 21 }, (_, i) => {
@@ -81,22 +114,28 @@ const TRAIL = [[4, 50, 41], [50, 124, 78], [124, 224, 100]].flatMap(([from, to, 
 const newYear = (today) => today.getFullYear() + (today.getMonth() > 5 ? 1 : 0);
 
 const COUNTED = 38;
-const newyearHop = poses(92, (n) => hop(n, 58, 9, 34));
+const NEWYEAR = [[6, glance(24, [-9, -9])], [38, leap(34)], [62, ACTS.Giggle], [98, glance(18, [-10, -7])], [122, leap(22)], [136, leap(38)]];
 const newyear = {
   on: (month, day) => month === 1 && day === 1,
   label: "Play the New Year scene again",
   length: 92,
   still: 54,
-  buddy: (n) => (n < ACTS.FilmLeader.drawings.length ? [ACTS.FilmLeader, n] : [newyearHop, n]),
+  buddy: (n) => (n < ACTS.FilmLeader.drawings.length ? [ACTS.FilmLeader, n] : routine(n, 50, 160, NEWYEAR)),
   scenery(g, n, colors, today) {
     if (n < COUNTED) {
-      dotted(g, TRAIL, colors.accent);
+      dotted(g, TRAIL, colors.accent, n);
       return;
     }
-    const fireworks = [[46, 40, RED, 0], [176, 36, GOLD, 5], [112, 28, BLUE, 10], [52, 46, GOLD, 20], [170, 42, RED, 26], [112, 30, colors.ink, 31]];
-    fireworks.forEach(([x, y, color, start], i) => {
-      const age = n - COUNTED - start;
-      if (age < 0 || age > 13) return;
+    for (const [i, since] of under(n, COUNTED, 7, 19)) {
+      const [x, y] = [34 + scattered(i) * 152, 24 + scattered(i + 50) * 24];
+      const color = [RED, GOLD, BLUE, colors.ink][i % 4];
+      // A rocket climbs for five drawings, and then bursts.
+      const age = since - 5;
+      if (age < 0) {
+        const up = GROUND - (GROUND - y) * (1 - (age / 5) ** 2);
+        stroke(g, [[x, up + 9], [x, up]], 2.4, color);
+        continue;
+      }
       g.save();
       g.globalAlpha = Math.min(1, (14 - age) / 6);
       g.fillStyle = color;
@@ -107,10 +146,10 @@ const newyear = {
         else oval(g, x + dx, y + dy + (age - 6) * 0.9, 1.7);
       }
       g.restore();
-    });
+    }
     [...String(newYear(today))].forEach((digit, i) => {
       const age = n - COUNTED - 3 * i;
-      if (age >= 0) write(g, digit, 64 + i * 31, GROUND - 6 - ([14, 6, 0, 3][age] ?? 0), 50, colors.accent);
+      if (age >= 0) write(g, digit, 64 + i * 31, GROUND - 6 - ([14, 6, 0, 3][age] ?? jump(n, 92 + 3 * i, 60, 9)), 50, colors.accent);
     });
   },
 };
@@ -120,35 +159,47 @@ const HEART = Array.from({ length: 61 }, (_, i) => {
   return [50.4 * Math.sin(a) ** 3, -3.15 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))];
 });
 const SMITTEN = 24;
-const resting = poses(1, () => ({}));
+const VALENTINE = [[8, glance(22, [-10, -4])], [40, ACTS.Giggle], [76, ACTS.Smitten], [115, leap(26)]];
 const valentine = {
   on: (month, day) => month === 2 && day === 14,
   label: "Play the Valentine's Day scene again",
   length: 66,
   still: 65,
-  buddy: (n) => (n >= SMITTEN && n - SMITTEN < ACTS.Smitten.drawings.length ? [ACTS.Smitten, n - SMITTEN] : [resting, 0]),
+  buddy: (n) => (n >= SMITTEN && n - SMITTEN < ACTS.Smitten.drawings.length ? [ACTS.Smitten, n - SMITTEN] : routine(n, SMITTEN + ACTS.Smitten.drawings.length, 136, VALENTINE)),
   scenery(g, n, colors) {
     const heart = HEART.map(([x, y]) => [112 + x, 66 + y]);
+    // Small hearts rise from behind the big one, which goes on beating.
+    for (const [i, age] of under(n, 32, 8, 26)) {
+      const size = 0.12 + 0.1 * scattered(i + 20);
+      const [hx, hy] = [112 + (scattered(i) - 0.5) * 100 + 5 * Math.sin(age * 0.4 + i), 60 - age * 2.6];
+      g.save();
+      g.globalAlpha = Math.min(1, (26 - age) / 10);
+      shape(g, HEART.map(([x, y]) => [hx + x * size, hy + y * size]), i % 3 ? colors.accent : RED);
+      g.restore();
+    }
     if (n >= 26) {
-      const beat = n < 54 ? [0.86, 0.95, 0.9, 0.86, 0.92, 0.88][(n >> 1) % 6] : 0.88;
+      const beat = [0.86, 0.95, 0.9, 0.86, 0.92, 0.88][(n >> 1) % 6];
       shape(g, HEART.map(([x, y]) => [112 + x * beat, 66 + y * beat]), colors.accent);
     }
     const drawn = Math.min(60, n * 3);
-    dotted(g, heart.slice(0, drawn + 1), colors.accent);
+    dotted(g, heart.slice(0, drawn + 1), colors.accent, n < 21 ? 0 : n);
     if (n < 21) disc(g, ...heart[drawn], 4, colors.accent);
   },
 };
 
-const leapdayAct = poses(70, (n) => {
+const leapdayAct = poses(40, (n) => {
   if (n >= 16 && n < 26) return { eyes: "Dots", face: [-10, -8] };
   return n >= 26 ? hop(n, 28, 10, 44) : {};
 });
+// The strip plays on: its frames jump in turn, and then Buddy does.
+const PLAYS = 48;
+const LEAPDAY = [[15, leap(36)], [33, ACTS.Blink], [48 + 15, leap(36)], [80, glance(15, [-10, 0])]];
 const leapday = {
   on: (month, day) => month === 2 && day === 29,
   label: "Play the leap day scene again",
   length: 70,
   still: 69,
-  buddy: (n) => [leapdayAct, n],
+  buddy: (n) => (n < 48 ? [n < 40 ? leapdayAct : resting, n < 40 ? n : 0] : routine(n, 48, 2 * PLAYS, LEAPDAY)),
   scenery(g, n, colors) {
     const [left, top, wide] = [20, 66, 46];
     const frame = (x, y, day, extra) => {
@@ -163,11 +214,17 @@ const leapday = {
       g.fillRect(x + 3, y + 10, wide - 8, 34);
       write(g, day, x + wide / 2 - 1, y + 35, 22, "#fff");
     };
-    frame(left, top, "27");
-    frame(left + wide, top, "28");
-    frame(left + wide * (2 + clamp((n - 22) / 4, 0, 1)), top, "1");
-    if (n >= 16) frame(left + 2 * wide, top - [60, 44, 26, 10, -3, 0][clamp(n - 21, 0, 5)], "29", true);
-    if (n >= 26) write(g, "FEB", left + 2.5 * wide - 1, top - 10, 13, colors.accent);
+    const up = (i) => top - jump(n, 48 + 4 * i, PLAYS, i === 2 ? 15 : 9);
+    frame(left, up(0), "27");
+    frame(left + wide, up(1), "28");
+    frame(left + wide * (2 + clamp((n - 22) / 4, 0, 1)), up(3), "1");
+    if (n >= 16) frame(left + 2 * wide, up(2) - [60, 44, 26, 10, -3, 0][clamp(n - 21, 0, 5)], "29", true);
+    if (n >= 26) write(g, "FEB", left + 2.5 * wide - 1, up(2) - 10, 13, colors.accent);
+    // The playhead rides on the frame that plays: one of three at first.
+    const played = n < 16 ? (n + 8) % 12 : n % 16;
+    const x = left + (wide * (played + 0.5)) / 4;
+    const y = up(played >> 2) - 2;
+    shape(g, [[x - 4, y - 6], [x + 4, y - 6], [x, y]], colors.accent);
   },
 };
 
@@ -176,18 +233,19 @@ const leapday = {
 const SLITS = 12;
 const LOCKED = 24;
 const turned = (n) => (n < 12 ? n / 6 : n < LOCKED ? 2 + (n - 12) / 3 : 6 + n - LOCKED);
-const animationAct = poses(97, (n) => {
-  if (n < 30) return n > 4 ? { eyes: "Dots", face: [-9, 0] } : {};
-  if (n >= 90) return {};
-  const t = (turned(n) % SLITS) / SLITS;
+const animationWatch = poses(30, (n) => (n > 4 ? { eyes: "Dots", face: [-9, 0] } : {}));
+const animationHop = poses(SLITS, (n) => {
+  const t = n / SLITS;
   return { y: 200 * t * (1 - t), stretch: t === 0 ? -0.07 : 0.04 };
 });
+// Buddy hops for five turns, and catches its breath for three.
+const ANIMATION = [...[0, 1, 2, 3, 4].map((turn) => [turn * SLITS, animationHop]), [66, ACTS.LookAround]];
 const animation = {
   on: (month, day) => month === 10 && day === 28,
   label: "Spin the zoetrope again",
   length: 97,
   still: 62,
-  buddy: (n) => [animationAct, n],
+  buddy: (n) => (n < 30 ? [animationWatch, n] : routine(n, 30, 8 * SLITS, ANIMATION)),
   scenery(g, n, colors) {
     const [middle, top, across, deep, tall] = [112, 40, 84, 15, 54];
     stroke(g, [[middle, GROUND - 14], [middle, GROUND - 4]], 7, colors.ink);
@@ -243,8 +301,12 @@ const animation = {
   },
 };
 
-const [LIT, CARVED_UNTIL] = [24, 78];
-const halloweenAct = poses(84, (n) => (n < CARVED_UNTIL ? { screen: "Carved" } : {}));
+const LIT = 24;
+/** How strongly a candle burns, drawing by drawing. */
+const flicker = (n) => [1, 0.82, 0.94, 0.74, 1, 0.88, 0.78][n % 7];
+const carved = (height) => poses(23, (n) => ({ ...(height ? hop(n, 7, 9, height) : {}), screen: "Carved", glow: flicker(n) }));
+// Now and then the candle goes out, and Buddy is itself for a while.
+const HALLOWEEN = [[0, carved()], [23, carved(30)], [46, carved()], [69, carved(40)], [98, ACTS.LookAround]];
 /** The lights flicker as they come on. */
 const lit = (n) => n >= LIT && ![25, 27, 28].includes(n);
 const halloween = {
@@ -253,7 +315,7 @@ const halloween = {
   night: true,
   length: 84,
   still: 52,
-  buddy: (n) => (lit(n) ? [halloweenAct, n] : null),
+  buddy: (n) => (lit(n) ? routine(n, LIT, 132, HALLOWEEN) : null),
   scenery(g, n, colors) {
     if (!lit(n)) {
       if (n <= 5 || [11, 12, 17].includes(n) || n >= LIT) return;
@@ -263,49 +325,87 @@ const halloween = {
       });
       return;
     }
+    for (let i = 0; i < 12; i++) {
+      g.save();
+      g.globalAlpha = 0.45 + 0.4 * Math.sin(n * (0.15 + 0.2 * scattered(i)) + i * 2);
+      disc(g, 6 + ((i + scattered(i + 40)) / 12) * 210, scattered(i + 60) * 66 - 8, 1 + scattered(i + 80) * 0.7, "#dedede");
+      g.restore();
+    }
     disc(g, 52, 34, 17, "#e8dfc4");
     disc(g, 46, 30, 3.5, "#d3c8a8");
     disc(g, 57, 40, 2.5, "#d3c8a8");
-    const pumpkin = (points) => points.map(([x, y]) => [138 + x, GROUND - 18 + y]);
+    // Eyes open in the dark, look around, blink, and are gone.
+    for (const [i, age] of under(n, 44, 34, 26)) {
+      const [x, y] = [18 + scattered(i) * 78, 92 + scattered(i + 9) * 18];
+      const open = age === 0 || age === 25 ? 0.4 : age === 12 ? 0.15 : 1;
+      for (const side of [-6, 6]) {
+        disc(g, x + side, y, 4, GLOW, 4.6 * open);
+        disc(g, x + side + (age < 8 ? -1.5 : age < 18 ? 1.5 : 0), y, 1.6, DARK.paper, 2.2 * open);
+      }
+    }
+    const low = GROUND - 18 - jump(n, 80, 66, 12);
+    const pumpkin = (points) => points.map(([x, y]) => [138 + x, low + y]);
     stroke(g, pumpkin([[0, -15], [4, -24]]), 5, "#5d8a4e");
-    for (const side of [-13, 13]) disc(g, 138 + side, GROUND - 18, 12, "#c9741c", 18);
-    disc(g, 138, GROUND - 18, 15, ORANGE, 18);
-    const candle = n % 3 ? GLOW : "#ffd05c";
+    for (const side of [-13, 13]) disc(g, 138 + side, low, 12, "#c9741c", 18);
+    disc(g, 138, low, 15, ORANGE, 18);
+    const candle = flicker(n + 3) > 0.85 ? GLOW : "#ffd05c";
     shape(g, pumpkin([[-13, -3], [-8, -11], [-3, -3]]), candle);
     shape(g, pumpkin([[3, -3], [8, -11], [13, -3]]), candle);
     shape(g, pumpkin([[-14, 3], [-7, 6], [-3, 3], [3, 6], [7, 3], [14, 3], [7, 12], [-7, 12]]), candle);
-    // Bats fly along the hop trail.
-    for (const [late, size] of [[0, 1], [9, 0.7], [15, 0.85]]) {
-      const place = TRAIL[Math.round((n - 28 - late) * 1.25)];
-      if (!place) continue;
-      const flap = (n - late) % 4 < 2 ? -6 : 5;
+    // Bats fly along the hop trail, one way and then the other.
+    for (const [i, age] of under(n, 28, 12, 50)) {
+      const along = Math.round(age * 1.25);
+      const place = TRAIL[i % 3 === 1 ? TRAIL.length - 1 - along : along];
+      // They come out of the distance, and go back into it.
+      const size = (0.65 + 0.35 * scattered(i)) * Math.min(1, (age + 1) / 5, (50 - age) / 5);
+      const high = 0.55 + 0.2 * scattered(i + 7);
+      const flap = (n + i) % 4 < 2 ? -6 : 5;
       const right = [[3, -7], [4, -2], [12, flap - 3], [20, flap], [14, flap + 3], [10, flap + 7], [5, 4]];
       const left = right.map(([x, y]) => [-x, y]).reverse();
       const bat = [[0, -3], ...right, [0, 8], ...left];
-      shape(g, bat.map(([x, y]) => [place[0] + x * size, place[1] * 0.7 + 4 + y * size]), "#8d78b8");
+      shape(g, bat.map(([x, y]) => [place[0] + x * size, place[1] * high + 4 + y * size]), "#8d78b8");
     }
   },
 };
 
-// The snow stays on Buddy's lid until a click shakes it off, and then
-// settles again.
-const [SHAKE, SETTLE] = [78, 108];
-const snowAct = poses(SETTLE + SHAKE, (n) => {
-  if (n >= SHAKE && n < 86) return { x: n % 2 ? 5 : -5, eyes: "Tight" };
-  return n >= 86 && n < SETTLE ? hop(n, 88, 8, 28) : {};
-});
+// The snow stays on Buddy's lid until a click shakes it off, or Buddy does
+// once it has had enough, and then settles again.
+const [SETTLES, ENOUGH] = [30, 250];
+const shaking = poses(22, (n) => (n < 8 ? { x: n % 2 ? 5 : -5, eyes: "Tight" } : hop(n, 10, 8, 28)));
+// The snowman waves, and Buddy hops back.
+const [WAVES, WAVE_AGAIN] = [62, 104];
+const SNOW = [[4, glance(12, [-10, -2])], [18, leap(24)], [42, ACTS.Blink], [72, ACTS.TapAFoot]];
 const snow = {
   on: (month) => month === 12,
   label: "Shake the snow off Buddy",
-  length: SHAKE,
-  still: SHAKE - 1,
-  again: [SHAKE, SETTLE + SHAKE],
+  length: 78,
+  still: 77,
   staysOn: true,
-  buddy: (n) => [snowAct, n],
+  // The drawing of the last shake, and how deep the snow was then.
+  shaken: -SETTLES,
+  shed: 0,
+  deep(n) {
+    return clamp((n - this.shaken - SETTLES) / 70, 0, 1) * 13;
+  },
+  again(n) {
+    if (n - this.shaken < SETTLES) return;
+    this.shed = this.deep(n);
+    this.shaken = n;
+  },
+  next(n) {
+    if (n - this.shaken > ENOUGH && this.buddy(n)[0] === resting) this.again(n);
+  },
+  buddy(n) {
+    const since = n - this.shaken;
+    if (since < shaking.drawings.length && this.shaken >= 0) return [shaking, since];
+    const [act, at] = routine(n, WAVES, WAVE_AGAIN, SNOW);
+    // An act the shake cut short is not picked up again.
+    return n - at < this.shaken + shaking.drawings.length ? [resting, 0] : [act, at];
+  },
   scenery(g, n, colors) {
     for (let i = 0; i < 34; i++) {
       const size = 1 + scattered(i) * 1.4;
-      const fallen = (n / SETTLE) * Math.ceil(size * 1.4);
+      const fallen = (n / 108) * Math.ceil(size * 1.4);
       const x = scattered(i + 33) * WIDTH + 5 * Math.sin((n >> 1) * 0.2 + i);
       disc(g, (x + WIDTH) % WIDTH, ((scattered(i + 99) + fallen) % 1) * GROUND, size, colors.snow);
     }
@@ -329,20 +429,22 @@ const snow = {
     ball(10, 22, 24);
     ball(22, 55, 17);
     ball(34, 81, 12);
-    if (n >= 44) for (const side of [-4, 4]) disc(g, x + side, GROUND - 84, 1.7, LIGHT.hat);
+    if (n >= 44) for (const side of [-4, 4]) disc(g, x + side, GROUND - 84, 1.7, LIGHT.hat, n > 60 && n % 46 < 2 ? 0.5 : 1.7);
     if (n >= 48) shape(g, [[x - 1, GROUND - 81], [x + 15, GROUND - 78], [x - 1, GROUND - 77]], ORANGE);
+    const waved = n < WAVES ? WAVE_AGAIN : (n - WAVES) % WAVE_AGAIN;
     if (n >= 52) {
-      const waving = n >= 62 && n < 82 && n % 4 < 2;
+      const waving = waved < 20 && waved % 4 < 2;
       stroke(g, [[x - 14, GROUND - 58], [x - 33, GROUND - 70], [x - 39, GROUND - 68]], 2.6, colors.twig);
       stroke(g, [[x + 14, GROUND - 58], [x + 33, GROUND - (waving ? 80 : 68)]], 2.6, colors.twig);
     }
     if (n >= 56) {
       g.fillStyle = BRICK;
       g.fillRect(x - 14, GROUND - 71, 28, 6);
-      g.fillRect(x + 5, GROUND - 70, 6, 17);
+      const blown = 3 * Math.sin((n >> 1) * 0.7);
+      shape(g, [[x + 5, GROUND - 70], [x + 11, GROUND - 70], [x + 11 + blown, GROUND - 53], [x + 5 + blown, GROUND - 53]], BRICK);
     }
     if (n >= 60) {
-      const brim = GROUND - 90 - ([10, 3][n - 60] ?? 0);
+      const brim = GROUND - 90 - ([10, 3][n - 60] ?? (waved > 5 && waved < 15 ? 5 : 0));
       g.fillStyle = colors.hat;
       g.fillRect(x - 15, brim, 30, 3.5);
       g.fillRect(x - 9, brim - 14, 18, 14);
@@ -352,23 +454,24 @@ const snow = {
   },
   /** The snow on the lid, in front of Buddy. */
   front(g, n, colors) {
-    const settling = n < SETTLE ? n : n - SETTLE;
-    const deep = clamp(settling / 70, 0, 1) * 13;
+    const since = n - this.shaken;
+    const falling = this.shaken >= 0 && since >= 5 && since < SETTLES;
+    const deep = this.shaken >= 0 && since < SETTLES ? this.shed : this.deep(n);
     if (deep <= 1) return;
     atBuddy(g, () => {
       g.fillStyle = g.strokeStyle = colors.snow;
-      if (n < 83 || n >= SETTLE) {
-        g.translate(snowAct.drawings[n].x ?? 0, 0);
-        path(g, [[48, 99], [78, 79], [112, 79 - deep * 0.8], [150, 79 - deep], [196, 79 - deep * 0.8], [228, 78], [196, 100], [170, 103], [140, 99], [100, 104], [72, 100]], true);
+      if (!falling) {
+        const [act, at] = this.buddy(n);
+        path(g, moved(act.drawings[at], [[48, 99], [78, 79], [112, 79 - deep * 0.8], [150, 79 - deep], [196, 79 - deep * 0.8], [228, 78], [196, 100], [170, 103], [140, 99], [100, 104], [72, 100]]), true);
         g.lineWidth = 5 + deep * 0.5;
         g.fill();
         g.stroke();
         return;
       }
-      const age = n - 82;
+      const age = since - 4;
       for (let i = 0; i < 14; i++) {
         const from = 60 + i * 12.5;
-        oval(g, from + (from - 140) * age * 0.09, 88 - 14 * age * (0.4 + scattered(i)) + age * age * 2.3, Math.max(0, 8 - age * 0.3));
+        oval(g, from + (from - 140) * age * 0.09, 88 - 14 * age * (0.4 + scattered(i)) + age * age * 2.3, Math.max(0, (8 - age * 0.3) * (deep / 13)));
       }
     });
   },
@@ -384,7 +487,9 @@ function pick(today) {
 }
 
 /** Puts today's scene around the home page's Buddy, if there is one, a
-    drawing every `drawing` milliseconds. Returns whether there is. */
+    drawing every `drawing` milliseconds for as long as it is in view. If
+    `still`, it moves only for a while after a click. Returns whether there is
+    one. */
 export function startEgg(drawing, still) {
   const stage = document.querySelector(".hero-buddy");
   const today = new Date();
@@ -407,11 +512,33 @@ export function startEgg(drawing, still) {
 
   const g = canvas.getContext("2d");
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
-  let shown = 0;
-  // Whether the scene draws Buddy, rather than the page's own standing in it.
-  let acting = false;
+  let shown = still ? egg.still : 0;
+  // The drawing a still scene stops at.
+  let until = Infinity;
   let timer;
+  let inView = false;
+  // Whether the scene draws Buddy, rather than the page's own standing in it,
+  // and whether it keeps Buddy from the page's acts and hops meanwhile.
+  let acting = false;
+  let held = false;
 
+  const hold = (on) => {
+    if (on === held) return;
+    held = on;
+    if (on) buddy.dataset.busy = "1";
+    else delete buddy.dataset.busy;
+  };
+  /** Decides who draws Buddy at the drawing shown. */
+  const cast = () => {
+    const [act, at] = egg.buddy(shown) ?? [];
+    const moving = act !== resting;
+    if (egg.staysOn || (timer && shown < egg.length)) acting = true;
+    else if (!timer || (buddy.dataset.busy && !held)) acting = false;
+    // Buddy comes back from an act of the page's between the scene's own.
+    else if (!moving || at === 0) acting = true;
+    hold(acting && (egg.staysOn || shown < egg.length || moving));
+    buddy.classList.toggle("in-scene", acting);
+  };
   const paint = () => {
     // Buddy in the scene stands exactly on the page's own.
     const unit = buddy.offsetWidth / 200 / SCALE;
@@ -429,58 +556,45 @@ export function startEgg(drawing, still) {
     if (act) atBuddy(g, () => paintOver(g, ...act, colors.ink));
     if (acting) egg.front?.(g, shown, colors);
   };
-  const take = () => {
-    acting = true;
-    buddy.dataset.busy = "1";
-    buddy.classList.add("acting");
-  };
-  const land = () => {
-    if (!egg.staysOn) {
-      acting = false;
-      buddy.classList.remove("acting");
-      delete buddy.dataset.busy;
-      buddy.dispatchEvent(new Event("landed"));
-    }
-    paint();
-  };
-  const play = (from, to) => {
-    // Not over another act of Buddy's, nor over itself.
-    if (timer || (!acting && buddy.dataset.busy)) return;
-    take();
-    shown = from;
-    paint();
-    timer = setInterval(() => {
-      if (shown + 1 < to) {
-        shown++;
-        paint();
-        return;
-      }
+  const step = () => {
+    if (!inView || document.hidden) return;
+    if (shown + 1 >= until) {
       clearInterval(timer);
       timer = null;
-      land();
-    }, drawing);
+    } else {
+      shown++;
+      egg.next?.(shown);
+    }
+    cast();
+    paint();
+  };
+  const play = () => {
+    timer ??= setInterval(step, drawing);
+    cast();
+    paint();
   };
 
-  const again = () => play(...(egg.again ?? [0, egg.length]));
+  const again = () => {
+    // Not over an act of the page's, nor over the scene's own opening.
+    if (buddy.dataset.busy && !held) return;
+    if (egg.again) egg.again(shown);
+    else if (timer && shown < egg.length) return;
+    else shown = 0;
+    if (still) until = egg.again ? shown + 108 : egg.length;
+    play();
+  };
   trail.addEventListener("click", again);
   if (egg.staysOn) buddy.addEventListener("click", again);
   new ResizeObserver(paint).observe(buddy);
   dark.addEventListener("change", paint);
 
+  // Out of view, the scene waits.
+  new IntersectionObserver((entries) => (inView = entries.at(-1).isIntersecting)).observe(stage);
   if (still) {
-    shown = egg.still;
-    if (egg.staysOn) take();
+    cast();
     paint();
   } else {
-    // The first drawing waits for the scene to come into view.
-    take();
-    paint();
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      setTimeout(() => play(0, egg.length), 350);
-    });
-    seen.observe(buddy);
+    play();
   }
   // The scenes write in the headline's typeface.
   document.fonts.load("500 40px Fredoka").then(paint, () => {});
