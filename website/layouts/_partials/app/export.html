@@ -36,33 +36,33 @@
   </div>
 </div>
 <div class="side export-side">
+  <i class="vscroll"></i>
   <span class="caps">Exporting</span>
   <h4 class="huge">Whole film</h4>
-  <span class="dim">The chosen take of each shot is exported.</span>
+  <span class="dim">Export the chosen take of each shot.</span>
   <div class="stats">
     <div><b>30</b><span class="caps">Frames</span></div><div><b>2.5 s</b><span class="caps">Duration</span></div>
-    <div><b>2</b><span class="caps">Takes</span></div><div><b>31.4 MB</b><span class="caps">Size</span></div>
+    <div><b>2</b><span class="caps">Takes</span></div><div><b>31.0 MB</b><span class="caps">Size</span></div>
   </div>
-  <div class="warning">This shot has no chosen take and is left out.</div>
+  <div class="warning">This shot has no chosen take. Export will skip it.</div>
   <span class="caps">Takes</span>
   <div class="takes">
     <div class="row"><span class="mono dim">1.1</span><span>Ball rolls in</span><span class="grow"></span><span class="field drop">Take 2</span></div>
     <div class="row"><span class="mono dim">2.1</span><span>Hover car</span><span class="grow"></span><span class="field drop">Take 1</span></div>
     <div class="row skipped"><span class="mono dim">3.1</span><span class="red">Monorail</span><span class="grow"></span><span class="field drop">No chosen take</span></div>
   </div>
-  <p class="note">Pick the take of each shot to export. It becomes the shot's chosen take. Click a shot to see it on the Direct tab.</p>
+  <p class="note">Select a take for each shot. It becomes the chosen take for that shot. Click a shot to open it on the Direct tab.</p>
   <span class="caps">Format</span>
   <div class="seg wide" role="group" aria-label="Format">
     <button class="on" type="button" data-format="original">Original</button><button type="button" data-format="jpeg">JPEG</button><button type="button" data-format="png">PNG</button>
   </div>
-  <p class="note" data-format-view="original">The final images are copied exactly as the camera made them: RAW files, or JPEGs for shots captured as JPEG.</p>
+  <p class="note" data-format-view="original">Copy the original RAW or JPEG files without changes.</p>
   <div data-format-view="scaled" hidden>
     <div class="row prop"><span>Resolution</span><span class="grow"></span><span class="field drop">Full resolution</span></div>
-    <p class="note">Frames are scaled down to this height, keeping their shape. Smaller frames keep their size.</p>
+    <p class="note">Scale down taller frames to this height. Keep the aspect ratio and leave smaller frames unchanged.</p>
   </div>
   <span class="caps">Destination</span>
-  <div class="row dest"><span class="field dim">Folder to write the frames to</span><span class="btn">Browse…</span></div>
-  <p class="note">Choose an empty folder outside the project. A folder that does not exist yet is created.</p>
+  <div class="row dest"><span class="field dim">Export folder</span><span class="btn">Browse…</span></div>
+  <p class="note">Choose an empty folder outside the project. Brick creates the folder if needed.</p>
   <span class="btn wide off big">Export</span>
-  <p class="note">Choose a folder to export to.</p>
 </div>

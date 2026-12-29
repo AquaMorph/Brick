@@ -49,6 +49,10 @@ const hexRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const rgbHex = (rgb) => "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("").toUpperCase();
 const css = (rgb, a = 1) => `rgb(${rgb.map(Math.round).join(" ")} / ${a})`;
 
+const toLight = (v) => (v <= 10.31475 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+const fromLight = (l) => 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+const mixLight = (a, b, p) => fromLight(toLight(a) + (toLight(b) - toLight(a)) * p);
+
 /**
  * A lane's look at a frame, which may fall between frames: its intensity,
  * and its kelvin or its color.
@@ -63,9 +67,10 @@ function lookAt(keys, frame) {
       let color;
       if (typeof c0 === "number" && typeof c1 === "number") color = c0 + (c1 - c0) * p;
       else if (typeof c0 === "string") {
+        // Colors mix as light does, not as their sRGB values do.
         const a = hexRgb(c0);
         const b = typeof c1 === "string" ? hexRgb(c1) : a;
-        color = rgbHex(a.map((v, j) => v + (b[j] - v) * p));
+        color = rgbHex(a.map((v, j) => mixLight(v, b[j], p)));
       } else color = c0;
       return [frame, v0 + (v1 - v0) * p, color, fade];
     }
@@ -137,13 +142,14 @@ function drawCurve(lane, start, end, y) {
 }
 
 /** Draws a lane's fades from its keys, 12 points to a frame. */
-function drawLane(svg, { frames, height, top, scale, colored }) {
+function drawLane(svg, { frames, height, scale, colored }) {
   const keys = JSON.parse(svg.dataset.keys);
   const width = frames * 12;
   const selected = Number(svg.dataset.selected || 0);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.style.width = `${width}px`;
-  const y = (v) => height - 2 - (v / 100) * scale + top;
+  const base = height - 9;
+  const y = (v) => base - (v / 100) * scale;
   let line = "";
   for (let x = 0; x <= width; x += 2) {
     const look = lookAt(keys, x / 12 + 0.5);
@@ -156,12 +162,14 @@ function drawLane(svg, { frames, height, top, scale, colored }) {
       const look = lookAt(keys, f + 0.5);
       svgEl("stop", { offset: f / frames, "stop-color": css(colorOf(look[2])) }, gradient);
     }
-    svgEl("path", { d: `${line}V${height}H0Z`, fill: `url(#${id})`, opacity: 0.62 }, svg);
+    svgEl("path", { d: `${line}V${base}H0Z`, fill: `url(#${id})`, opacity: 0.62 }, svg);
+  } else {
+    svgEl("path", { d: `${line}V${base}H0Z`, fill: "rgb(150 42 30 / 18%)" }, svg);
   }
   svgEl("path", { d: line, fill: "none", stroke: colored ? "rgb(255 255 255 / 45%)" : "#ddd", "stroke-width": 1.5 }, svg);
   keys.forEach(([frame, v, c, fade], i) => {
     if (frame === selected && keys[i + 1]) drawCurve(svg, keys[i], keys[i + 1], y);
-    const fill = colored ? (i === 0 ? "#f4f4f4" : css(colorOf(c))) : "#9a9a9a";
+    const fill = colored ? (c >= 5600 ? "#f4f4f4" : css(colorOf(c))) : "#9a9a9a";
     keyMark(svg, (frame - 0.5) * 12, y(v), fade, fill, frame === selected);
   });
   return keys;
@@ -268,6 +276,7 @@ function setFrame(panel, frame, count) {
   panel.querySelectorAll("[data-timecode]").forEach((el) => (el.textContent = timecode(frame)));
   panel.querySelectorAll("[data-frame-of]").forEach((el) => (el.textContent = `Frame ${frame} of ${count}`));
   panel.querySelectorAll("[data-playhead]").forEach((el) => el.style.setProperty("--frame", frame));
+  panel.querySelectorAll("[data-at-frame]").forEach((el) => (el.textContent = `Frame ${frame}`));
   const curve = panel.querySelector("[data-curve-head]");
   if (curve) {
     const t = (frame - curve.dataset.from) / (curve.dataset.to - curve.dataset.from);
@@ -289,21 +298,28 @@ function direct(panel) {
   );
 }
 
+// The Ball's mouths, a frame each from frame 13, the last one held.
+const MOUTHS = ["CDG", "AI", "CDG", "O", "CDG", "AI", "MBP", "Rest"];
+
 function audio(panel, app) {
   const head = panel.querySelector("[data-overview-head]");
+  const mouths = panel.querySelectorAll("[data-mouth]");
   return player(panel, {
     count: 56,
+    start: 14,
     sound: tune(app)(),
     show(frame) {
       setFrame(panel, frame, 56);
       head.style.setProperty("--at", (frame - 1) / 56);
+      const mouth = MOUTHS[Math.min(frame - 13, MOUTHS.length - 1)];
+      mouths.forEach((el) => el.classList.toggle("on", el.dataset.mouth === mouth));
     },
   });
 }
 
 function lighting(panel) {
   const lanes = [...panel.querySelectorAll(".light-lane")].map((svg) =>
-    drawLane(svg, { frames: 72, height: 58, top: 0, scale: 50, colored: true }),
+    drawLane(svg, { frames: 72, height: 58, scale: 40, colored: true }),
   );
   const image = panel.querySelector("[data-lit]");
   const neon = panel.querySelector("[data-neon]");
@@ -432,7 +448,7 @@ function cinematography(panel) {
 }
 
 function moco(panel) {
-  const keys = drawLane(panel.querySelector(".axis-lane"), { frames: 76, height: 87, top: 0, scale: 80, colored: false });
+  const keys = drawLane(panel.querySelector(".axis-lane"), { frames: 76, height: 87, scale: 69, colored: false });
   const image = panel.querySelector("[data-focus]");
   const value = panel.querySelector("[data-focus-value]");
   // The live view sharpens as the focus nears where it was set, at 80%.

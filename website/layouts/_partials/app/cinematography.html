@@ -27,6 +27,7 @@
   </div>
 </div>
 <div class="side cine-side">
+  <div class="cine-scroll">
   <span class="caps">Camera</span>
   <span class="field drop">Simulated camera</span>
   <div class="row"><span class="caps">Scopes</span><span class="grow"></span><span class="dim small">Test shot <span data-test-no>2</span></span>{{ partial "icon.html" "collapse" }}</div>
@@ -43,12 +44,16 @@
     <div class="dial"><span>{{ index $s 2 }}</span><b>{{ index $s 3 }}</b><span>{{ index $s 4 }}</span></div>
     {{ partial "app/lock.html" . }}
   </div>
-  {{- if lt $i 2 }}<div class="link"><i></i><svg viewBox="0 0 20 10" aria-hidden="true"><rect x="1" y="1.5" width="10" height="7" rx="3.5"/><rect x="9" y="1.5" width="10" height="7" rx="3.5"/></svg><i></i></div>{{ end }}
+  {{- if lt $i 2 }}<div class="link"><svg viewBox="0 0 122 12" aria-hidden="true"><path d="M5 2 1 6l4 4M117 2l4 4-4 4M16 6H42M80 6h26"/><rect x="50" y="2" width="12" height="8" rx="4"/><rect x="59" y="2" width="12" height="8" rx="4"/></svg></div>{{ end }}
   {{- end }}
   <div class="row image-head"><h3>Image</h3>{{ partial "icon.html" "collapse" }}</div>
-  {{- range slice (slice "Resolution" "RAW") (slice "Picture style" "Standard") (slice "Drive mode" "Single shooting") (slice "White balance" "Color temperature") }}
+  {{- range slice (slice "Resolution" "RAW") (slice "Picture style" "Standard") }}
   <div class="row prop"><span>{{ index . 0 }}</span><span class="grow"></span><span class="field drop">{{ index . 1 }}</span></div>
   {{- end }}
-  <span class="mono wb">5600 K</span>
-  <span class="wb-slider"><i style="left: 40%"></i></span>
+  </div>
+  <i class="vscroll"></i>
+  <div class="cine-capture">
+    <div class="row"><span class="caps">Test shot</span><span class="grow"></span><span class="dim small">Test shot 3</span></div>
+    <div class="btn brick"><i class="dot"></i>Capture Test Shot<span class="chev">{{ partial "icon.html" "collapse" }}</span></div>
+  </div>
 </div>

@@ -4,7 +4,7 @@
 {{- $wave := partial "app/wave.html" 0 -}}
 <div class="toolbar">
   <span class="btn plain">{{ partial "icon.html" "speaker" }}Add Audio…</span>
-  <span class="btn plain">{{ partial "icon.html" "high-res" }}Set Reference Video…</span>
+  <span class="btn plain">{{ partial "icon.html" "film" }}Set Reference Video…</span>
   <span class="grow"></span>
   {{ partial "app/zoom.html" . }}
 </div>
@@ -25,7 +25,7 @@
     <div class="clip on" style="width: {{ mul 56 12 }}px"><svg class="wave" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg></div>
     <span class="marker" style="left: {{ mul 18 12 }}px">Take: 18 frames</span>
     <span class="marker" style="left: {{ mul 48 12 }}px">Planned: 48 frames</span>
-    <div class="playhead" data-playhead><b data-frame-tag>1</b></div>
+    <div class="playhead" data-playhead style="--frame: 14"><b data-frame-tag>14</b></div>
   </div>
   <div class="lane-head mix-head">{{ partial "icon.html" "waveform" }}Mix</div>
   <div class="lane-head mouth-head on">{{ partial "app/mouth.html" "AI" }}Ball</div>
@@ -37,11 +37,11 @@
   <div class="hscroll"><i style="width: 58%"></i></div>
 </div>
 <div class="side audio-side">
-  <div class="row"><b>Mouth</b><span class="dim">Frame 1</span><span class="grow"></span><span class="btn plain">Add Character</span></div>
+  <div class="row"><b>Mouth</b><span class="dim" data-at-frame>Frame 14</span><span class="grow"></span><span class="btn plain">Add Character</span></div>
   <div class="row"><span class="field speaker">Ball</span>{{ partial "icon.html" "trash" }}</div>
   <div class="mouths">
     {{- range slice "AI" "E" "O" "U" "CDG" "FV" "L" "MBP" "WQ" "Rest" }}
-    <span>{{ partial "app/mouth.html" . }}{{ . }}</span>
+    <span{{ if eq . "AI" }} class="on"{{ end }} data-mouth="{{ . }}">{{ partial "app/mouth.html" . }}{{ . }}</span>
     {{- end }}
   </div>
   <div class="clip-head">
@@ -49,7 +49,7 @@
     <div><h4>Clockwork tune.wav</h4><span class="row"><span class="tag">WAV</span><span class="dim">4.7 s (56 frames)</span></span></div>
     <span class="grow"></span>{{ partial "icon.html" "trash" }}
   </div>
-  <div class="overview"><svg class="wave red" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg><i data-overview-head></i></div>
+  <div class="overview"><svg class="wave red" viewBox="0 -1 {{ $wave.width }} 2" preserveAspectRatio="none"><path d="{{ $wave.d }}"/></svg><i data-overview-head style="--at: 0.232"></i></div>
   <span class="caps">Placement</span>
   <div class="box">
     <div class="row"><span>Starts on frame</span><span class="grow"></span><span class="field num">1</span></div>
@@ -58,11 +58,11 @@
   <span class="caps">Level</span>
   <div class="box">
     <div class="row"><span>In the mix</span><span class="grow"></span><span class="toggle on"></span></div>
-    <div class="row"><span>Volume</span><span class="grow"></span><span class="slider" style="width: 74px"><i style="width: 37px"></i></span><span class="field num">100%</span></div>
+    <div class="row"><span>Volume</span><span class="grow"></span><span class="slider" style="width: 102px"><i style="width: 51px"></i></span><span class="field num">100%</span></div>
   </div>
 </div>
 <div class="bottom">
-  <span class="timecode" data-timecode>00:00:00:00</span><span class="dim frame-of" data-frame-of="56">Frame 1 of 56</span>
+  <span class="timecode" data-timecode>00:00:01:01</span><span class="dim frame-of" data-frame-of="56">Frame 14 of 56</span>
   {{ partial "app/transport.html" false }}
   <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>
 </div>
