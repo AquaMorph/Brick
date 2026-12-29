@@ -226,12 +226,22 @@ static KEYS: [FirmwareKey; 59] = [
     key(
         "MOVE_EARLIER",
         Key::Semicolon,
-        &[Command::AudioEarlier, Command::LightingEarlier],
+        &[
+            Command::AudioEarlier,
+            Command::LightingEarlier,
+            Command::MocoEarlier,
+            Command::ShorterHold,
+        ],
     ),
     key(
         "MOVE_LATER",
         Key::Quote,
-        &[Command::AudioLater, Command::LightingLater],
+        &[
+            Command::AudioLater,
+            Command::LightingLater,
+            Command::MocoLater,
+            Command::LongerHold,
+        ],
     ),
     key(
         "UP",

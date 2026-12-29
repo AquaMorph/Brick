@@ -485,6 +485,8 @@ shortcut-play-stop = Play / stop
 shortcut-remove-frame = Remove selected frame
 shortcut-remove-previous-frame = Remove previous frame (press twice)
 shortcut-replace-frame = Start or cancel frame replacement
+shortcut-longer-hold = Hold the selected or last captured frame one frame longer
+shortcut-shorter-hold = Hold the selected or last captured frame one frame shorter
 shortcut-overlay = Toggle onion skinning or the difference view
 shortcut-stronger-onion = Make onion skinning stronger
 shortcut-fainter-onion = Make onion skinning fainter
@@ -524,6 +526,8 @@ shortcut-lighting-next-key = Go to the next key
 shortcut-play-moco = Play / stop the timeline
 shortcut-moco-increase = Increase the timeline position by one step
 shortcut-moco-decrease = Decrease the timeline position by one step
+shortcut-moco-earlier = Move the selected key a frame earlier
+shortcut-moco-later = Move the selected key a frame later
 shortcut-moco-add-key = Add a key for the selected axis at the playhead
 shortcut-moco-deselect = Cancel a drag, or deselect the key
 

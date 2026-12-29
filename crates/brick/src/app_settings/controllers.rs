@@ -530,7 +530,7 @@ fn category(command: Option<Command>) -> u8 {
             PlayStop | Previous | Next | First | Last | Live | Loop | LastFrames | MoreLastFrames
             | FewerLastFrames | Mute | HighRes,
         ) => 2,
-        Some(Remove | RemovePrevious | Replace | Undo | Redo) => 4,
+        Some(Remove | RemovePrevious | Replace | LongerHold | ShorterHold | Undo | Redo) => 4,
         Some(CaptureFrames(_)) => 5,
         _ => 3,
     }

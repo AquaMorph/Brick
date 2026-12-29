@@ -346,3 +346,21 @@ fn a_mouth_is_pressed_with_the_keyboard() {
     t.press(Key::Num3);
     assert!(!t.says(&on_frame(1, Mouth::O)) && !t.says(&on_frame(3, Mouth::O)));
 }
+
+/// AU16: the selected sound moved a frame at a time is one change to undo.
+#[test]
+fn a_sound_moved_frame_by_frame_is_one_change() {
+    let (mut t, shot) = with_sound();
+    t.click(&t!("audio-header-hint"));
+    for (key, frame) in [
+        (Key::ArrowRight, 2),
+        (Key::ArrowRight, 3),
+        (Key::ArrowLeft, 2),
+    ] {
+        t.shortcut(key, Modifiers::ALT);
+        assert_eq!(clip(&t, shot).frame, frame);
+    }
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(clip(&t, shot).frame, 1);
+    t.ok();
+}

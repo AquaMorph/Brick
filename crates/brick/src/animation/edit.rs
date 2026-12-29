@@ -3,11 +3,13 @@
 //! AT22, AT47).
 
 use std::ops::Range;
+use std::time::Instant;
 
 use brick_edit::{Change, Editor, Replaces, Show};
 use brick_project::{Project, TakeId};
 
-use super::{AnimationTab, View};
+use super::{AnimationTab, View, frame_count};
+use crate::nudge;
 
 impl AnimationTab {
     /// Records a frame captured into `take` at position `at`, and shows it
@@ -99,6 +101,31 @@ impl AnimationTab {
         errors: &mut Vec<String>,
     ) {
         self.edit(|editor| editor.resize_run(project, take, run, len, errors));
+    }
+
+    /// Holds the frame in the viewer `by` frames longer, or shorter. In live
+    /// view, which stays, it is the frame before the capture point (AT22).
+    pub(super) fn stretch(
+        &mut self,
+        project: &mut Project,
+        take: TakeId,
+        by: isize,
+        errors: &mut Vec<String>,
+    ) {
+        let view = self.view;
+        let index = match view {
+            View::Frame(index) => index,
+            View::Live => match self.capture_point(frame_count(project, take)) {
+                0 => return,
+                point => point - 1,
+            },
+        };
+        let goes_on = self.stretched.is_some_and(|at| at.elapsed() < nudge::PAUSE);
+        self.edit(|editor| editor.stretch(project, take, index, by, goes_on, errors));
+        if view == View::Live {
+            self.view = View::Live;
+        }
+        self.stretched = Some(Instant::now());
     }
 
     /// Moves the frame at `from`, with its holds, into the gap before

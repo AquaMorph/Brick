@@ -101,7 +101,6 @@ impl LightingTab {
                 } else {
                     self.deselect_keys();
                 }
-                return;
             }
             Command::LightingSelectAll => {
                 let all = lighting
@@ -110,42 +109,76 @@ impl LightingTab {
                     .flat_map(|track| track.keys.iter().map(|key| (track.light, key.frame)))
                     .collect();
                 self.select_keys(all);
-                return;
             }
-            Command::LightingPreviousKey => return self.go_to_key(lighting, false),
-            Command::LightingNextKey => return self.go_to_key(lighting, true),
+            Command::LightingPreviousKey => self.go_to_key(lighting, false),
+            Command::LightingNextKey => self.go_to_key(lighting, true),
             Command::LightingAddKey => {
                 if let Some(light) = self.selected.and_then(|id| project.light(id))
                     && !self.locked.contains(&light.id)
                 {
                     changes.push(self.new_key(light, lighting));
                 }
-                return;
             }
+            Command::LightingRemove => {
+                let remove: Vec<KeyId> = (self.picked_keys(lighting).iter())
+                    .map(|(l, k)| (*l, k.frame))
+                    .collect();
+                if !remove.is_empty() {
+                    changes.push(Change::Keys {
+                        remove,
+                        put: Vec::new(),
+                    });
+                }
+            }
+            Command::LightingEarlier => self.move_picked(-1, project, lighting, changes),
+            Command::LightingLater => self.move_picked(1, project, lighting, changes),
             _ => {}
         }
+    }
+
+    /// Moves the selected keys `steps` frames later, or earlier, passing
+    /// over other keys of their lights as a drag does, and the playhead with
+    /// the key whose details show when it is on it (LT14).
+    pub(super) fn move_picked(
+        &mut self,
+        steps: i64,
+        project: &Project,
+        lighting: &ShotLighting,
+        changes: &mut Vec<Change>,
+    ) {
         let keys = self.picked_keys(lighting);
-        if keys.is_empty() {
+        let frames = || keys.iter().map(|(_, key)| i64::from(key.frame));
+        let (Some(first), Some(last)) = (frames().min(), frames().max()) else {
+            return;
+        };
+        if self.drag.is_some() {
             return;
         }
-        let ids: Vec<KeyId> = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
-        let by = match command {
-            Command::LightingRemove => {
-                changes.push(Change::Keys {
-                    remove: ids,
-                    put: Vec::new(),
-                });
-                return;
-            }
-            Command::LightingEarlier => -1,
-            Command::LightingLater => 1,
-            _ => return,
-        };
         let dims = |light| project.light(light).is_none_or(|l| l.abilities().dims);
-        let Some(moved) = shifted(lighting, &keys, by, 0.0, dims) else {
+        // How far each can go with every key still on a frame there is.
+        let room = i64::from(*FRAMES.start()) - first..=i64::from(*FRAMES.end()) - last;
+        let (mut by, mut moved) = (0, None);
+        for _ in 0..steps.abs() {
+            let mut to = by + steps.signum();
+            while room.contains(&to) {
+                if let Some(keys) = shifted(lighting, &keys, to, 0.0, dims) {
+                    (by, moved) = (to, Some(keys));
+                    break;
+                }
+                to += steps.signum();
+            }
+        }
+        let Some(moved) = moved else {
             return;
         };
-        self.key = self.key.map(|frame| (i64::from(frame) + by).max(1) as u32);
+        let ids: Vec<KeyId> = keys.iter().map(|(l, k)| (*l, k.frame)).collect();
+        let along = |frame: u32| (i64::from(frame) + by).max(1) as u32;
+        if self.key == Some(self.playhead_frame()) && self.timeline.playing.is_none() {
+            self.timeline
+                .go_to(along(self.playhead_frame()) as usize - 1);
+        }
+        self.key = self.key.map(along);
+        self.nudging = true;
         self.picked = moved.iter().map(|(l, k)| (*l, k.frame)).collect();
         changes.push(Change::Keys {
             remove: ids,
