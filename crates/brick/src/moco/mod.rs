@@ -16,7 +16,9 @@ use crate::curves::{self, Side, shown_side};
 use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
-use crate::lane_timeline::{self, KeyedCommands, KeyedHints, LaneTimeline, history_buttons};
+use crate::lane_timeline::{
+    self, KeyedCommands, KeyedHints, LaneTimeline, history_buttons, lane_height_of,
+};
 use crate::nudge::{self, Nudged};
 use crate::theme;
 use brick_project::{
@@ -51,6 +53,9 @@ pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
 /// moving it by hand, pinned as the lanes scroll across.
 const HEADER_WIDTH: f32 = 236.0;
 
+/// The heights the lanes can be dragged to, all together (MC3).
+pub const LANE_HEIGHTS: RangeInclusive<u16> = 38..=200;
+
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
 /// The MOCO tab's layout, saved with the application settings (P11, MC3).
@@ -58,6 +63,8 @@ const FRAMES: RangeInclusive<u32> = 1..=99_999;
 pub struct Remembered {
     /// The width of the details, within [`DETAILS_WIDTHS`].
     pub details_width: u16,
+    /// The height of every lane, within [`LANE_HEIGHTS`].
+    pub lane_height: u16,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
     pub side: Sidebar,
@@ -67,6 +74,7 @@ impl Default for Remembered {
     fn default() -> Self {
         Self {
             details_width: 320,
+            lane_height: 72,
             side: Sidebar::None,
         }
     }
@@ -277,6 +285,10 @@ pub struct MocoTab {
     asked: Vec<Ask>,
     /// Whether motors have been moving for long enough to show it.
     busy: bool,
+    /// The height of the lanes, as remembered or as dragged (MC3).
+    lane_height: f32,
+    /// The height the lanes are being dragged to, until let go of.
+    resizing: Option<f32>,
     /// The zeros set, which can be undone (MC15).
     zeros: Zeros,
     /// Calibrating where a motor's travel begins and ends (MC17).
@@ -321,6 +333,8 @@ impl Default for MocoTab {
             jog: Jog::default(),
             asked: Vec::new(),
             busy: false,
+            lane_height: f32::from(Remembered::default().lane_height),
+            resizing: None,
             zeros: Zeros::default(),
             ends: Ends::default(),
             history: History::default(),
@@ -469,6 +483,14 @@ impl MocoTab {
             self.held = None;
             self.drag = None;
         }
+        // Lanes dragged taller or shorter keep their height once let go
+        // (MC3).
+        if !ui.input(|i| i.pointer.any_down())
+            && let Some(height) = self.resizing.take()
+        {
+            remembered.lane_height = lane_height_of(height, LANE_HEIGHTS);
+        }
+        self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
