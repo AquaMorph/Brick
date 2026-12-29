@@ -6,9 +6,11 @@
 
 import { ACTS, clamp, line, moved, oval, paintEyes, paintOver, path, rotated } from "./buddy.js";
 
-// A scene's own numbers: its size, the room above it, the ground, and where
-// the left of Buddy stands and how much smaller than the logo it is.
-const [WIDTH, HEIGHT, ABOVE, GROUND, BUDDY, SCALE] = [330, 136, 14, 126, 232, 0.44];
+// A scene's own numbers: its height, the room above it, the ground, and where
+// the left of Buddy stands and how much smaller than the logo it is. A scene
+// is as wide as the program's window below it, whose edges it is told: the
+// left one is below 0, by more the wider the window.
+const [HEIGHT, ABOVE, GROUND, BUDDY, SCALE] = [136, 14, 126, 232, 0.44];
 const TAU = 2 * Math.PI;
 const BRICK = "#962a1e";
 const GOLD = "#e9b63e";
@@ -102,13 +104,23 @@ function jump(n, start, period, height) {
   return t < 1 ? 4 * height * t * (1 - t) : 0;
 }
 
-/** The three hops of the page's own trail. */
-const TRAIL = [[4, 50, 41], [50, 124, 78], [124, 224, 100]].flatMap(([from, to, height]) =>
-  Array.from({ length: 21 }, (_, i) => {
-    const t = i / 20;
-    return [from + (to - from) * t, GROUND - 1 - 4 * height * t * (1 - t)];
-  }),
-);
+/** The three hops of the page's own trail, after as many more as it takes to
+    come from the window's `left` edge. */
+function trail(left) {
+  const hops = [[4, 50, 41], [50, 124, 78], [124, 224, 100]];
+  const more = Math.max(1, Math.round((4 - left) / 80));
+  const wide = (4 - left) / more;
+  for (let i = 0; i < more; i++) hops.unshift([4 - (i + 1) * wide, 4 - i * wide, 24]);
+  return hops.flatMap(([from, to, height]) =>
+    Array.from({ length: 21 }, (_, i) => {
+      const t = i / 20;
+      return [from + (to - from) * t, GROUND - 1 - 4 * height * t * (1 - t)];
+    }),
+  );
+}
+/** How strongly something at `x` shows. The scene is at its fullest beside
+    Buddy, and gets quieter toward the window's `left` edge. */
+const strength = (x, left) => (x < 0 ? 1 - 0.7 * Math.min(1, x / left) : 1);
 
 /** New Year's Day's year, and the coming one when shown before it. */
 const newYear = (today) => today.getFullYear() + (today.getMonth() > 5 ? 1 : 0);
@@ -121,25 +133,31 @@ const newyear = {
   length: 92,
   still: 54,
   buddy: (n) => (n < ACTS.FilmLeader.drawings.length ? [ACTS.FilmLeader, n] : routine(n, 50, 160, NEWYEAR)),
-  scenery(g, n, colors, today) {
+  scenery(g, n, colors, { left }, today) {
     if (n < COUNTED) {
-      dotted(g, TRAIL, colors.accent, n);
+      dotted(g, trail(left), colors.accent, n);
       return;
     }
     for (const [i, since] of under(n, COUNTED, 7, 19)) {
-      const [x, y] = [34 + scattered(i) * 152, 24 + scattered(i + 50) * 24];
+      // One in four goes off small, and far from Buddy.
+      const far = i % 4 === 2;
+      const [x, y] = [far ? left * (0.2 + 0.7 * scattered(i)) : 34 + scattered(i) * 152, (far ? 50 : 24) + scattered(i + 50) * 24];
+      const strong = strength(x, left);
       const color = [RED, GOLD, BLUE, colors.ink][i % 4];
       // A rocket climbs for five drawings, and then bursts.
       const age = since - 5;
       if (age < 0) {
         const up = GROUND - (GROUND - y) * (1 - (age / 5) ** 2);
-        stroke(g, [[x, up + 9], [x, up]], 2.4, color);
+        g.save();
+        g.globalAlpha = strong;
+        stroke(g, [[x, Math.min(GROUND - 2, up + 9)], [x, up - 2]], 2.4, color);
+        g.restore();
         continue;
       }
       g.save();
-      g.globalAlpha = Math.min(1, (14 - age) / 6);
+      g.globalAlpha = strong * Math.min(1, (14 - age) / 6);
       g.fillStyle = color;
-      const reach = 32 * (1 - 0.78 ** (age + 1));
+      const reach = (far ? 18 : 32) * (1 - 0.78 ** (age + 1));
       for (let ray = 0; ray < 12; ray++) {
         const [dx, dy] = rotated(ray % 2 ? reach * 0.68 : reach, 0, ray * 30 + i * 11);
         if (age < 6) stroke(g, [[x + dx * 0.55, y + dy * 0.55], [x + dx, y + dy]], 2.4, color);
@@ -166,14 +184,16 @@ const valentine = {
   length: 66,
   still: 65,
   buddy: (n) => (n >= SMITTEN && n - SMITTEN < ACTS.Smitten.drawings.length ? [ACTS.Smitten, n - SMITTEN] : routine(n, SMITTEN + ACTS.Smitten.drawings.length, 136, VALENTINE)),
-  scenery(g, n, colors) {
+  scenery(g, n, colors, { left }) {
     const heart = HEART.map(([x, y]) => [112 + x, 66 + y]);
-    // Small hearts rise from behind the big one, which goes on beating.
+    // Small hearts rise from behind the big one, which goes on beating, and
+    // now and then one does farther off.
     for (const [i, age] of under(n, 32, 8, 26)) {
       const size = 0.12 + 0.1 * scattered(i + 20);
-      const [hx, hy] = [112 + (scattered(i) - 0.5) * 100 + 5 * Math.sin(age * 0.4 + i), 60 - age * 2.6];
+      const from = i % 4 === 2 ? left * (0.15 + 0.75 * scattered(i)) : 112 + (scattered(i) - 0.5) * 100;
+      const [hx, hy] = [from + 5 * Math.sin(age * 0.4 + i), (from < 0 ? 100 : 60) - age * 2.6];
       g.save();
-      g.globalAlpha = Math.min(1, (26 - age) / 10);
+      g.globalAlpha = strength(from, left) * Math.min(1, (26 - age) / 10);
       shape(g, HEART.map(([x, y]) => [hx + x * size, hy + y * size]), i % 3 ? colors.accent : RED);
       g.restore();
     }
@@ -191,7 +211,7 @@ const leapdayAct = poses(40, (n) => {
   if (n >= 16 && n < 26) return { eyes: "Dots", face: [-10, -8] };
   return n >= 26 ? hop(n, 28, 10, 44) : {};
 });
-// The strip plays on: its frames jump in turn, and then Buddy does.
+// The strip plays on: its last frames jump in turn, and then Buddy does.
 const PLAYS = 48;
 const LEAPDAY = [[15, leap(36)], [33, ACTS.Blink], [48 + 15, leap(36)], [80, glance(15, [-10, 0])]];
 const leapday = {
@@ -200,8 +220,15 @@ const leapday = {
   length: 70,
   still: 69,
   buddy: (n) => (n < 48 ? [n < 40 ? leapdayAct : resting, n < 40 ? n : 0] : routine(n, 48, 2 * PLAYS, LEAPDAY)),
-  scenery(g, n, colors) {
-    const [left, top, wide] = [20, 66, 46];
+  scenery(g, n, colors, { left }) {
+    // The extra frame is the third from `start`. The strip comes from the
+    // window's edge, which cuts it off.
+    const [start, top, wide] = [20, 66, 46];
+    const first = Math.floor((left - start) / wide);
+    // The playhead crosses the strip once for each hop of Buddy's, and gets
+    // to Buddy as it leaps.
+    const pace = PLAYS / (4 - first);
+    const reaches = (i) => 48 + 16 - Math.round((4 - i) * pace);
     const frame = (x, y, day, extra) => {
       g.fillStyle = extra ? BRICK : colors.film;
       g.fillRect(x, y, wide - 2, 54);
@@ -214,17 +241,29 @@ const leapday = {
       g.fillRect(x + 3, y + 10, wide - 8, 34);
       write(g, day, x + wide / 2 - 1, y + 35, 22, "#fff");
     };
-    const up = (i) => top - jump(n, 48 + 4 * i, PLAYS, i === 2 ? 15 : 9);
-    frame(left, up(0), "27");
-    frame(left + wide, up(1), "28");
-    frame(left + wide * (2 + clamp((n - 22) / 4, 0, 1)), up(3), "1");
-    if (n >= 16) frame(left + 2 * wide, up(2) - [60, 44, 26, 10, -3, 0][clamp(n - 21, 0, 5)], "29", true);
-    if (n >= 26) write(g, "FEB", left + 2.5 * wide - 1, up(2) - 10, 13, colors.accent);
-    // The playhead rides on the frame that plays: one of three at first.
-    const played = n < 16 ? (n + 8) % 12 : n % 16;
-    const x = left + (wide * (played + 0.5)) / 4;
-    const y = up(played >> 2) - 2;
+    const up = (i) => top - (i >= 0 && i < 4 ? jump(n, reaches(i), PLAYS, i === 2 ? 15 : 9) : 0);
+    g.save();
+    g.beginPath();
+    g.rect(left + 6, -ABOVE, BUDDY - left, HEIGHT + ABOVE);
+    g.clip();
+    // The rest of the strip is blank film, which fades into the distance.
+    for (let i = first; i < 0; i++) {
+      g.save();
+      g.globalAlpha = 0.2 * strength(start + i * wide, left) ** 2;
+      frame(start + i * wide, top, "");
+      g.restore();
+    }
+    for (const i of [0, 1]) frame(start + i * wide, up(i), String(27 + i));
+    const along = clamp((n - 22) / 4, 0, 1) - 1;
+    frame(start + (3 + along) * wide, up(3), "1");
+    if (n >= 16) frame(start + 2 * wide, up(2) - [60, 44, 26, 10, -3, 0][clamp(n - 21, 0, 5)], "29", true);
+    if (n >= 26) write(g, "FEB", start + 2.5 * wide - 1, up(2) - 10, 13, colors.accent);
+    // The playhead rides on the frame that plays.
+    const played = first + ((n + PLAYS - 16) % PLAYS) / pace;
+    const x = start + wide * played + 6;
+    const y = up(Math.floor(played)) - 2;
     shape(g, [[x - 4, y - 6], [x + 4, y - 6], [x, y]], colors.accent);
+    g.restore();
   },
 };
 
@@ -240,14 +279,43 @@ const animationHop = poses(SLITS, (n) => {
 });
 // Buddy hops for five turns, and catches its breath for three.
 const ANIMATION = [...[0, 1, 2, 3, 4].map((turn) => [turn * SLITS, animationHop]), [66, ACTS.LookAround]];
+/** One of the zoetrope's drawings, standing at 0, 0. */
+function little(g, colors) {
+  g.strokeStyle = g.fillStyle = colors.ink;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(0, -11, 4, Math.PI, 0);
+  g.stroke();
+  g.fillRect(-6, -1, 4, 3);
+  g.fillRect(2, -1, 4, 3);
+  g.fillStyle = BRICK;
+  g.beginPath();
+  g.roundRect(-8, -11, 16, 10, 2);
+  g.fill();
+}
+/** How far one of them hops, and in how many drawings. */
+const [STRIDE, STRIDES] = [58, 10];
 const animation = {
   on: (month, day) => month === 10 && day === 28,
   label: "Spin the zoetrope again",
   length: 97,
-  still: 62,
+  still: 95,
   buddy: (n) => (n < 30 ? [animationWatch, n] : routine(n, 30, 8 * SLITS, ANIMATION)),
-  scenery(g, n, colors) {
+  scenery(g, n, colors, { left }) {
     const [middle, top, across, deep, tall] = [112, 40, 84, 15, 54];
+    // Now and then a drawing comes to life: it hops out from behind the drum,
+    // and off along the window.
+    const hops = (middle - 60 - left) / STRIDE;
+    for (const [, age] of under(n, LOCKED, 43, Math.floor(hops * STRIDES))) {
+      const t = (age % STRIDES) / STRIDES;
+      g.save();
+      const x = middle - 40 - (age / STRIDES) * STRIDE;
+      g.globalAlpha = strength(x, left) * Math.min(1, hops - age / STRIDES);
+      g.translate(x, GROUND - 2 - 4 * (age < STRIDES ? 24 : 34) * t * (1 - t));
+      g.scale(1.25, t === 0 ? 1.1 : 1.3);
+      little(g, colors);
+      g.restore();
+    }
     stroke(g, [[middle, GROUND - 14], [middle, GROUND - 4]], 7, colors.ink);
     stroke(g, [[middle - 26, GROUND - 3], [middle + 26, GROUND - 3]], 6, colors.ink);
     const drum = () => {
@@ -279,17 +347,7 @@ const animation = {
       g.translate(x, y + tall - 6 - 52 * t * (1 - t));
       g.scale(near, 1);
       g.globalAlpha = 0.35 + 0.65 * near;
-      g.strokeStyle = g.fillStyle = colors.ink;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(0, -11, 4, Math.PI, 0);
-      g.stroke();
-      g.fillRect(-6, -1, 4, 3);
-      g.fillRect(2, -1, 4, 3);
-      g.fillStyle = BRICK;
-      g.beginPath();
-      g.roundRect(-8, -11, 16, 10, 2);
-      g.fill();
+      little(g, colors);
       g.restore();
     }
     g.strokeStyle = colors.ink;
@@ -316,7 +374,7 @@ const halloween = {
   length: 84,
   still: 52,
   buddy: (n) => (lit(n) ? routine(n, LIT, 132, HALLOWEEN) : null),
-  scenery(g, n, colors) {
+  scenery(g, n, colors, { left }) {
     if (!lit(n)) {
       if (n <= 5 || [11, 12, 17].includes(n) || n >= LIT) return;
       atBuddy(g, () => {
@@ -325,10 +383,12 @@ const halloween = {
       });
       return;
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
+      // A third of the stars are far from Buddy.
+      const x = i < 12 ? 6 + ((i + scattered(i + 40)) / 12) * 210 : left * ((i - 12 + scattered(i + 40)) / 6);
       g.save();
-      g.globalAlpha = 0.45 + 0.4 * Math.sin(n * (0.15 + 0.2 * scattered(i)) + i * 2);
-      disc(g, 6 + ((i + scattered(i + 40)) / 12) * 210, scattered(i + 60) * 66 - 8, 1 + scattered(i + 80) * 0.7, "#dedede");
+      g.globalAlpha = strength(x, left) * (0.45 + 0.4 * Math.sin(n * (0.15 + 0.2 * scattered(i)) + i * 2));
+      disc(g, x, scattered(i + 60) * 66 - 8, 1 + scattered(i + 80) * 0.7, "#dedede");
       g.restore();
     }
     disc(g, 52, 34, 17, "#e8dfc4");
@@ -353,17 +413,22 @@ const halloween = {
     shape(g, pumpkin([[3, -3], [8, -11], [13, -3]]), candle);
     shape(g, pumpkin([[-14, 3], [-7, 6], [-3, 3], [3, 6], [7, 3], [14, 3], [7, 12], [-7, 12]]), candle);
     // Bats fly along the hop trail, one way and then the other.
-    for (const [i, age] of under(n, 28, 12, 50)) {
+    const flight = trail(left);
+    const lasts = Math.floor(flight.length / 1.25);
+    for (const [i, age] of under(n, 28, 36, lasts)) {
       const along = Math.round(age * 1.25);
-      const place = TRAIL[i % 3 === 1 ? TRAIL.length - 1 - along : along];
+      const place = flight[i % 3 === 1 ? flight.length - 1 - along : along];
       // They come out of the distance, and go back into it.
-      const size = (0.65 + 0.35 * scattered(i)) * Math.min(1, (age + 1) / 5, (50 - age) / 5);
+      const size = (0.65 + 0.35 * scattered(i)) * Math.min(1, (age + 1) / 5, (lasts - age) / 5);
       const high = 0.55 + 0.2 * scattered(i + 7);
       const flap = (n + i) % 4 < 2 ? -6 : 5;
       const right = [[3, -7], [4, -2], [12, flap - 3], [20, flap], [14, flap + 3], [10, flap + 7], [5, 4]];
       const left = right.map(([x, y]) => [-x, y]).reverse();
       const bat = [[0, -3], ...right, [0, 8], ...left];
+      g.save();
+      g.globalAlpha = strength(place[0], left);
       shape(g, bat.map(([x, y]) => [place[0] + x * size, place[1] * high + 4 + y * size]), "#8d78b8");
+      g.restore();
     }
   },
 };
@@ -402,15 +467,22 @@ const snow = {
     // An act the shake cut short is not picked up again.
     return n - at < this.shaken + shaking.drawings.length ? [resting, 0] : [act, at];
   },
-  scenery(g, n, colors) {
-    for (let i = 0; i < 34; i++) {
+  scenery(g, n, colors, { left, right }) {
+    const wide = right - left;
+    for (let i = 0; i < 46; i++) {
+      // It snows on Buddy, and only a few flakes fall farther off.
+      const [from, room] = i < 34 ? [0, right] : [left, -left];
       const size = 1 + scattered(i) * 1.4;
       const fallen = (n / 108) * Math.ceil(size * 1.4);
-      const x = scattered(i + 33) * WIDTH + 5 * Math.sin((n >> 1) * 0.2 + i);
-      disc(g, (x + WIDTH) % WIDTH, ((scattered(i + 99) + fallen) % 1) * GROUND, size, colors.snow);
+      const x = from + ((scattered(i + 33) * room + 5 * Math.sin((n >> 1) * 0.2 + i) + room) % room);
+      g.save();
+      g.globalAlpha = strength(x, left);
+      disc(g, x, ((scattered(i + 99) + fallen) % 1) * GROUND, size, colors.snow);
+      g.restore();
     }
-    const drift = Array.from({ length: 33 }, (_, i) => [4 + i * 10.06, GROUND - 2.5 - 2 * Math.sin(i * 0.8) - 1.4 * Math.sin(i * 0.33)]);
-    shape(g, [[4, GROUND + 3], ...drift, [WIDTH - 4, GROUND + 3]], colors.snow);
+    const steps = Math.round(wide / 10);
+    const drift = Array.from({ length: steps + 1 }, (_, i) => [left + 4 + (i * (wide - 8)) / steps, GROUND - 2.5 - 2 * Math.sin(i * 0.8) - 1.4 * Math.sin(i * 0.33)]);
+    shape(g, [[left + 4, GROUND + 3], ...drift, [right - 4, GROUND + 3]], colors.snow);
 
     const x = 112;
     const ball = (start, up, radius) => {
@@ -496,13 +568,14 @@ export function startEgg(drawing, still) {
   const egg = stage && pick(today);
   if (!egg) return false;
   const buddy = stage.querySelector("[data-buddy]");
-  const trail = stage.querySelector(".hop-trail");
+  const program = stage.parentElement.querySelector(".app-stage");
+  const button = stage.querySelector(".hop-trail");
   const canvas = document.createElement("canvas");
   canvas.className = "egg";
   canvas.setAttribute("aria-hidden", "true");
   stage.prepend(canvas);
   stage.classList.add("has-egg");
-  trail.setAttribute("aria-label", egg.label);
+  button.setAttribute("aria-label", egg.label);
   if (egg.staysOn) buddy.setAttribute("aria-label", egg.label);
   if (egg.night) {
     stage.closest(".hero").classList.add("night");
@@ -543,15 +616,18 @@ export function startEgg(drawing, still) {
     // Buddy in the scene stands exactly on the page's own.
     const unit = buddy.offsetWidth / 200 / SCALE;
     if (!unit) return;
+    // The scene spans the program's window.
+    const left = BUDDY + (program.offsetLeft - stage.offsetLeft - buddy.offsetLeft) / unit;
+    const right = left + program.offsetWidth / unit;
     const scale = unit * Math.min(3, window.devicePixelRatio || 1);
     // Setting the size clears it.
-    canvas.width = Math.ceil(WIDTH * scale);
+    canvas.width = Math.ceil((right - left) * scale);
     canvas.height = Math.ceil((HEIGHT + ABOVE) * scale);
-    canvas.style.cssText = `left: ${buddy.offsetLeft - BUDDY * unit}px; top: ${buddy.offsetTop + buddy.offsetHeight - (GROUND + ABOVE) * unit}px; width: ${(canvas.width / scale) * unit}px; height: ${(canvas.height / scale) * unit}px`;
-    g.setTransform(scale, 0, 0, scale, 0, ABOVE * scale);
+    canvas.style.cssText = `left: ${buddy.offsetLeft + (left - BUDDY) * unit}px; top: ${buddy.offsetTop + buddy.offsetHeight - (GROUND + ABOVE) * unit}px; width: ${(canvas.width / scale) * unit}px; height: ${(canvas.height / scale) * unit}px`;
+    g.setTransform(scale, 0, 0, scale, -left * scale, ABOVE * scale);
     g.lineCap = g.lineJoin = "round";
     const colors = egg.night || dark.matches ? DARK : LIGHT;
-    egg.scenery(g, shown, colors, today);
+    egg.scenery(g, shown, colors, { left, right }, today);
     const act = acting && egg.buddy(shown);
     if (act) atBuddy(g, () => paintOver(g, ...act, colors.ink));
     if (acting) egg.front?.(g, shown, colors);
@@ -583,9 +659,11 @@ export function startEgg(drawing, still) {
     if (still) until = egg.again ? shown + 108 : egg.length;
     play();
   };
-  trail.addEventListener("click", again);
+  for (const part of [button, canvas]) part.addEventListener("click", again);
   if (egg.staysOn) buddy.addEventListener("click", again);
-  new ResizeObserver(paint).observe(buddy);
+  const resized = new ResizeObserver(paint);
+  resized.observe(buddy);
+  resized.observe(program);
   dark.addEventListener("change", paint);
 
   // Out of view, the scene waits.

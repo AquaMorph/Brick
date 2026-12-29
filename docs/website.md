@@ -136,14 +136,14 @@ BRICK_WRITE_ACTS=1 cargo test -p brick the_website_has_the_same_acts
 
 ### Holiday Scenes
 
-On some days a scene takes the place of the home page's hop trail, and Buddy plays along. `assets/js/eggs.js` draws them on a canvas, and the visitor's own clock picks the day. Add `?egg=` and a scene's name to the home page's address to see it on any day, such as `http://localhost:1313/?egg=halloween`.
+On some days a scene takes the place of the home page's hop trail and Buddy plays along. It runs the full width of the program's window, but stays sparse and faint away from Buddy, to keep the eye on it. `assets/js/eggs.js` draws the scenes on a canvas, and the visitor's own clock picks the day. Add `?egg=` and a scene's name to the home page's address to see it on any day, such as `http://localhost:1313/?egg=halloween`.
 
 | Name | Day | Scene |
 |---|---|---|
 | `newyear` | January 1 | A film leader counts down on Buddy's screen, then fireworks keep going off over the year. |
 | `valentine` | February 14 | The hop trail draws a heart that beats and gives off small ones, and Buddy is smitten. |
-| `leapday` | February 29 | An extra frame drops into a filmstrip, whose frames then jump as they play. |
-| `animation` | October 28, International Animation Day | A zoetrope spins until its drawings hop, and Buddy hops in time. |
+| `leapday` | February 29 | An extra frame drops into a filmstrip, whose last frames then jump as they play. |
+| `animation` | October 28, International Animation Day | A zoetrope spins until its drawings hop, now and then one hops off along the window, and Buddy hops in time. |
 | `halloween` | October 31 | The top of the page goes dark, Buddy's screen is carved like a pumpkin, and bats fly by. |
 | `snow` | All of December | A snowman is built and snow settles on Buddy, until a click, or Buddy, shakes it off. |
 
