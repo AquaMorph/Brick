@@ -171,7 +171,7 @@ impl ReferenceView {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::*;
 
@@ -181,15 +181,17 @@ mod tests {
         let mut view = ReferenceView::default();
         let video = Arc::new(Video::new(vec![Arc::from(&b"not a jpeg"[..])]));
         assert!(view.picture(&ctx, &video, Some(0)).is_none());
-        let sent = Instant::now();
         // Wait for the answer, then hand it back to be received.
         let answer = view.done.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert!(sent.elapsed() < Duration::from_secs(10));
         view.done_sender.send(answer).unwrap();
         assert!(view.picture(&ctx, &video, Some(0)).is_none());
         assert!(view.asked.contains(&0));
-        let again = view.done.recv_timeout(Duration::from_millis(200));
-        assert!(again.is_err(), "decoded again");
+        // Pictures are decoded in the order asked for, so the next one done
+        // is this one unless the first was asked for again.
+        let next = (view.generation, 1, Arc::from(&b"not a jpeg"[..]));
+        view.jobs.as_ref().unwrap().send(next).unwrap();
+        let (_, index, _) = view.done.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(index, 1, "decoded again");
     }
 
     #[test]

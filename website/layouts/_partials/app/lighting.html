@@ -9,6 +9,7 @@
 -}}
 <div class="toolbar">
   <span class="btn plain">{{ partial "icon.html" "film-light" }}Add Light…</span>
+  <span class="btn plain">DMX Devices…</span>
   <span class="btn plain">{{ partial "icon.html" "keyframe" }}Add Key</span>
   <span class="btn plain">Fade</span>
   <span class="grow"></span>
@@ -32,7 +33,7 @@
     <span class="row">{{ partial "icon.html" "eye" }}{{ partial "icon.html" "film-light" }}{{ partial "app/lock.html" . }}<span class="grow"></span><span class="dim small" data-light-value="{{ $i }}">{{ $l.value }}</span></span>
   </div>
   {{- end }}
-  {{ partial "app/curves.html" (dict "frames" "16–34" "name" "Key light" "property" "Intensity" "values" "70% · 4100 K   to   45% · 2900 K" "fade" "Smooth" "index" 2 "start" (slice "Start" "33.3" "70.0") "end" (slice "End" "66.7" "45.0")) }}
+  {{ partial "app/curves.html" (dict "frames" "16–34" "name" "Key light" "property" "Intensity" "values" "70% · 4100 K&ensp;to&ensp;45% · 2900 K" "fade" "Smooth" "index" 2 "start" (slice "Start" "33.3" "70.0") "end" (slice "End" "66.7" "45.0")) }}
   <div class="hscroll"><i style="width: 55%"></i></div>
 </div>
 <div class="side light-side">
@@ -44,7 +45,7 @@
       <span class="row"><span class="tag">HA</span><span class="dim">light.key_light</span></span>
       <span class="row"><span class="tag dot">Dims</span><span class="tag dot">2700–6500 K</span></span>
     </div>
-    <span class="grow"></span><span class="dim">{{ partial "icon.html" "keyframe" }}</span>{{ partial "icon.html" "pencil" }}{{ partial "icon.html" "trash" }}
+    <span class="grow"></span><span class="off-icon">{{ partial "icon.html" "keyframe" }}</span>{{ partial "icon.html" "pencil" }}{{ partial "icon.html" "trash" }}
   </div>
   <div class="row key-row"><span class="caps">Key</span><span class="field">Frame 16</span><span class="tb on">{{ partial "icon.html" "tiles" }}</span><span class="grow"></span>{{ partial "icon.html" "trash" }}</div>
   <div class="box look">

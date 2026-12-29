@@ -28,7 +28,7 @@ const MIN_INTERVAL: Duration = Duration::from_millis(25);
 
 /// How often unchanged universes are sent again, well within the 2.5
 /// seconds after which an sACN receiver takes its source as lost.
-const REFRESH: Duration = Duration::from_secs(1);
+const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 1000 });
 
 /// How long a serial port that could not be opened is left before trying
 /// it again.
@@ -822,13 +822,18 @@ mod tests {
         sender.send(&BTreeMap::from([(1, lit())]));
         assert_eq!(next(), (0, 9));
         sender.send(&BTreeMap::from([(2, lit())]));
-        assert_eq!([next(), next()], [(0, 0), (1, 9)]);
+        // It may have been refreshed before it was left.
+        let mut left = next();
+        while left == (0, 9) {
+            left = next();
+        }
+        assert_eq!([left, next()], [(0, 0), (1, 9)]);
         // Only the other is refreshed.
         assert_eq!([next(), next()], [(1, 9), (1, 9)]);
         // With none left, the last goes dark too.
         sender.send(&BTreeMap::new());
         while next() != (1, 0) {}
-        node.set_read_timeout(Some(REFRESH * 2)).unwrap();
+        node.set_read_timeout(Some(REFRESH * 3)).unwrap();
         assert!(node.recv(&mut [0; 1024]).is_err(), "it was sent again");
         let thread = sender.retire().unwrap();
         let started = Instant::now();

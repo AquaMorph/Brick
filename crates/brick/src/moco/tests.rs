@@ -430,6 +430,10 @@ fn a_curve_drag_previews_cancels_and_commits_once_on_release() {
     assert_eq!(tab.history.undo.len(), 1);
 }
 
+/// Settings that bring the simulated motor 2 up to speed at once, so a test
+/// does not wait for its moves.
+const QUICK: &str = "config 2 speed=6000 accel=100000";
+
 /// The MOCO tab drawn pass by pass with a rig on a controller, clicked as
 /// the user does.
 struct Driver {
@@ -579,6 +583,18 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     let mut d = Driver::new(project, Rig::with_controller(controller));
     let ctx = d.ctx.clone();
     d.until("the controller", |d| d.controller().connected());
+    if simulated {
+        let id = d
+            .rig
+            .controllers_mut()
+            .all_mut()
+            .next()
+            .unwrap()
+            .setup(vec![QUICK.into()]);
+        d.until("quick moves", |d| {
+            d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
+        });
+    }
     let before = d.controller().name();
     // Named, so its motors can be told from another's.
     d.name_controller("brick-test");
@@ -824,8 +840,9 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         d.pass(vec![crate::ui_test::button(button, false)]);
         d.until("the motor to stop", Driver::at_rest);
         let stopped = d.at(2).unwrap();
-        for _ in 0..30 {
+        for _ in 0..15 {
             d.pass(Vec::new());
+            assert!(d.at_rest(), "letting go moves it no further");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(d.at(2), Some(stopped));
@@ -1008,6 +1025,7 @@ fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
         .unwrap()
         .setup(vec![
             "config name=sim".into(),
+            QUICK.into(),
             "config 2 min=-50 max=50".into(),
         ]);
     let limits = |d: &Driver| {

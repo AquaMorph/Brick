@@ -7,19 +7,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use crate::protocol::{self, FromPad, State};
+use crate::protocol::{self, Battery, FromPad, State};
 use crate::{Event, Listener, Order};
 
 /// How often a pad is looked for.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+const LOOK_EVERY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
 /// How long a pad has to say hello.
 const HELLO: Duration = Duration::from_secs(3);
-/// How often the pad is told the state again, which tells it the program is
-/// still there (CL3), and is asked to say hello.
-const STATE_EVERY: Duration = Duration::from_secs(2);
-/// How long a pad may be quiet before it is gone, as one turned off or taken
-/// out of reach of its 2.4 GHz receiver is.
-const GONE_AFTER: Duration = Duration::from_secs(6);
+const PACE: Pace = Pace {
+    state_every: Duration::from_secs(2),
+    gone_after: Duration::from_secs(6),
+};
+
+/// How closely the program and a pad follow each other.
+#[derive(Clone, Copy)]
+struct Pace {
+    /// How often the pad is told the state again, which tells it the program
+    /// is still there (CL3), and is asked to say hello.
+    state_every: Duration,
+    /// How long a pad may be quiet before it is gone, as one turned off or
+    /// taken out of reach of its 2.4 GHz receiver is.
+    gone_after: Duration,
+}
 
 /// What comes from a pad.
 pub(crate) enum Heard<'a> {
@@ -93,7 +102,7 @@ pub(crate) fn run(
                 }
                 let (id, pass_over) = (found.id.clone(), found.pass_over);
                 session += 1;
-                match talk(found.open, session, &mut orders, own, listener) {
+                match talk(found.open, session, &mut orders, own, listener, PACE) {
                     Ended::Closed => return,
                     Ended::Lost => {
                         brick_log::info("The controller pad is gone");
@@ -153,6 +162,7 @@ fn talk(
     orders: &mut Orders,
     own: &mpsc::Sender<Order>,
     listener: &Listener,
+    pace: Pace,
 ) -> Ended {
     let guard = Session {
         open: Arc::new(AtomicBool::new(true)),
@@ -163,8 +173,8 @@ fn talk(
         Box::new(move |heard| match heard {
             _ if !open.load(Ordering::Acquire) => {}
             Heard::Message(message) => match FromPad::read(message) {
-                Some(FromPad::Hello(version)) => {
-                    let _ = own.send(Order::Hello(session, version));
+                Some(FromPad::Hello(version, battery)) => {
+                    let _ = own.send(Order::Hello(session, version, battery));
                 }
                 Some(FromPad::Action(action)) => listener(Event::Action(action)),
                 Some(FromPad::Brightness(percent)) => listener(Event::Brightness(percent)),
@@ -185,12 +195,14 @@ fn talk(
     let started = Instant::now();
     // When the pad last said hello.
     let mut greeted: Option<Instant> = None;
+    // What it last said of its battery.
+    let mut said: Option<Option<Battery>> = None;
     let mut sent: Option<(State, Instant)> = None;
     loop {
         let due = match (greeted, sent) {
             (None, _) => HELLO.saturating_sub(started.elapsed()),
             (Some(_), None) => Duration::ZERO,
-            (Some(_), Some((_, at))) => STATE_EVERY.saturating_sub(at.elapsed()),
+            (Some(_), Some((_, at))) => pace.state_every.saturating_sub(at.elapsed()),
         };
         // Only the newest of the states waiting, as writing one can take a
         // while.
@@ -198,11 +210,14 @@ fn talk(
         loop {
             match order {
                 Ok(Order::Show(new)) => orders.state = new,
-                Ok(Order::Hello(from, version)) if from == session => {
+                Ok(Order::Hello(from, version, battery)) if from == session => {
                     if greeted.replace(Instant::now()).is_none() {
                         brick_log::info(&format!(
                             "Linked to a controller pad, which speaks version {version}"
                         ));
+                    }
+                    if said.replace(battery) != Some(battery) {
+                        listener(Event::Linked(battery));
                     }
                 }
                 Ok(Order::Lost(ended)) if ended == session => return Ended::Lost,
@@ -222,10 +237,10 @@ fn talk(
                 return Ended::Unanswered("it did not say hello".to_owned());
             }
             None => continue,
-            Some(at) if at.elapsed() >= GONE_AFTER => return Ended::Lost,
+            Some(at) if at.elapsed() >= pace.gone_after => return Ended::Lost,
             Some(_) => {}
         }
-        let again = sent.is_none_or(|(_, at)| at.elapsed() >= STATE_EVERY);
+        let again = sent.is_none_or(|(_, at)| at.elapsed() >= pace.state_every);
         if again || sent.is_some_and(|(last, _)| last != orders.state) {
             let at = Instant::now();
             let mut told = pad.write(&orders.state.message());
@@ -319,6 +334,17 @@ mod tests {
         };
         orders.send(Order::Show(state)).unwrap();
         fake.until(&[0x02, 3, 0, 0]);
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
+        // Its battery is told once, and again as it changes (CL7).
+        for (hello, percent) in [([0x81, 1, 51, 0], 50), ([0x81, 1, 50, 0], 49)] {
+            fake.say(Heard::Message(&hello));
+            fake.say(Heard::Message(&hello));
+            let battery = Battery {
+                percent,
+                plugged_in: false,
+            };
+            assert_eq!(heard.recv().unwrap(), Event::Linked(Some(battery)));
+        }
         fake.say(Heard::Message(&[0x82, 0x28, 0, 1]));
         let action = Action {
             number: 0x28,
@@ -330,6 +356,7 @@ mod tests {
         fake.say(Heard::Gone);
         assert_eq!(heard.recv().unwrap(), Event::Lost);
         fake.until(&[0x02, 3, 0, 0]);
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
         orders.send(Order::Close).unwrap();
         link.join().unwrap();
         assert_eq!(*fake.written.lock().unwrap().last().unwrap(), [0x03]);
@@ -359,8 +386,13 @@ mod tests {
             quiet.there.store(false, Ordering::Relaxed);
         });
         let open = Line(fake).find().remove(0).open;
-        let ended = talk(open, 1, &mut orders, &own, &listener);
+        let pace = Pace {
+            state_every: Duration::from_millis(50),
+            gone_after: Duration::from_millis(150),
+        };
+        let ended = talk(open, 1, &mut orders, &own, &listener, pace);
         assert!(matches!(ended, Ended::Lost));
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
         assert_eq!(heard.recv().unwrap(), Event::Lost);
     }
 }

@@ -237,6 +237,8 @@ pub struct AnimationTab {
     wave_height_drag: Option<u16>,
     /// A drag out of a frame's hold handle, adding holds (AT22).
     hold_drag: Option<HoldDrag>,
+    /// When a frame was last held longer or shorter with a command (AT22).
+    stretched: Option<std::time::Instant>,
     runs: timeline::Runs,
     /// The seconds a capture waits, picked in Settings (F26).
     capture_delay: u8,
@@ -312,6 +314,7 @@ impl Default for AnimationTab {
             frame_width_drag: None,
             wave_height_drag: None,
             hold_drag: None,
+            stretched: None,
             runs: Default::default(),
             capture_delay: 0,
             countdown: None,
@@ -430,6 +433,16 @@ impl AnimationTab {
     #[cfg(test)]
     pub fn onion_shown(&self) -> Option<f32> {
         (self.overlay_on && self.overlay == Overlay::Onion).then_some(self.onion_opacity)
+    }
+
+    /// The timeline position of the frame in the viewer, unless it shows live
+    /// view.
+    #[cfg(test)]
+    pub fn frame_shown(&self) -> Option<usize> {
+        match self.view {
+            View::Frame(index) => Some(index),
+            View::Live => None,
+        }
     }
 
     /// Whether playback is limited to the last frames (AT7).
@@ -931,6 +944,8 @@ impl AnimationTab {
                 self.follow = true;
             }
             Command::RemovePrevious => {}
+            Command::LongerHold => self.stretch(project, take, 1, errors),
+            Command::ShorterHold => self.stretch(project, take, -1, errors),
             Command::Overlay => self.overlay_on = !self.overlay_on,
             Command::StrongerOnion => self.step_onion_opacity(1.0),
             Command::FainterOnion => self.step_onion_opacity(-1.0),

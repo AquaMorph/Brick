@@ -42,12 +42,19 @@ impl AppSettingsDialog {
             .then_some((&self.keymap.controllers, self.controller.learning))
     }
 
-    /// How bright the lights of a pad with Brick's firmware are (F44).
-    fn pad_lights(&mut self, ui: &mut egui::Ui) {
+    /// The battery (F45) and how bright the lights are (F44) of a pad with
+    /// Brick's firmware.
+    fn linked_pad(&mut self, ui: &mut egui::Ui) {
         // As the pad leaves the factory, until one says.
         let mut percent = self.edited.pad_brightness.unwrap_or(100);
         let title = t!("app-settings-pad-brightness");
         card(ui, |ui| {
+            let battery = t!("app-settings-pad-battery");
+            let detail = t!("app-settings-pad-battery-detail");
+            setting_row(ui, &battery, &detail, BRIGHTNESS_WIDTH, |ui| {
+                ui.label(&self.pad_battery);
+            });
+            ui.separator();
             let detail = t!("app-settings-pad-brightness-detail");
             setting_row(ui, &title, &detail, BRIGHTNESS_WIDTH, |ui| {
                 ui.add_sized(
@@ -70,7 +77,7 @@ impl AppSettingsDialog {
     }
 
     pub(super) fn controllers(&mut self, ui: &mut egui::Ui) {
-        self.pad_lights(ui);
+        self.linked_pad(ui);
         let editor = &mut self.controller;
         let config = &mut self.keymap.controllers;
         if let Some((pad, index)) = controllers::preview(ui.ctx()) {
@@ -530,7 +537,7 @@ fn category(command: Option<Command>) -> u8 {
             PlayStop | Previous | Next | First | Last | Live | Loop | LastFrames | MoreLastFrames
             | FewerLastFrames | Mute | HighRes,
         ) => 2,
-        Some(Remove | RemovePrevious | Replace | Undo | Redo) => 4,
+        Some(Remove | RemovePrevious | Replace | LongerHold | ShorterHold | Undo | Redo) => 4,
         Some(CaptureFrames(_)) => 5,
         _ => 3,
     }

@@ -426,7 +426,8 @@ kbd {
   pointer-events: none;
 }
 
-.buddy.acting img {
+.buddy.acting img,
+.buddy.in-scene:not(.hopping) img {
   visibility: hidden;
 }
 
@@ -568,6 +569,38 @@ kbd {
   50% { transform: translate(0, 0); }
   75% { transform: translate(74px, 17px); }
   100% { transform: translate(154px, 22px); }
+}
+
+/* A holiday's scene (eggs.js), drawn along the program's window in place of
+   the trail, whose button still takes the keyboard. */
+.egg {
+  position: absolute;
+  cursor: pointer;
+}
+
+/* Snow and sparks pass behind the headline and the buttons. */
+.hero:has(.has-egg) .hero-text {
+  position: relative;
+  z-index: 3;
+}
+
+.has-egg .hop-trail svg {
+  visibility: hidden;
+}
+
+/* Halloween's dark stage, in the dark theme's colors. */
+.hero.night {
+  --bg: #0e0e0e;
+  --surface: #161616;
+  --surface-2: #1e1e1e;
+  --line: #2a2a2a;
+  --text: #dedede;
+  --muted: #9c9692;
+  --link: var(--clay);
+  --link-hover: var(--clay-hover);
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .hero-buddy .buddy {
@@ -1192,6 +1225,19 @@ kbd {
 
 .docs-nav ol a[aria-current="page"]::before {
   color: #f3c9c2;
+}
+
+/* Marks a draft, which only the preview shows. */
+.docs .draft {
+  align-self: center;
+  display: inline-block;
+  vertical-align: middle;
+  font: 500 11px var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: #8a5a00;
+  color: #fff;
+  padding: 2px 6px;
 }
 
 .docs-main .page-head {
@@ -2085,3 +2131,37 @@ kbd {
 }
 #camera-checker .limited { color: var(--link); font-weight: 600; }
 #camera-checker [role="status"] { margin: 8px 0; color: var(--muted); font-size: 15px; }
+
+/* Flashes a controller from its page (flasher.js). */
+.flasher {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+  margin: 24px 0;
+}
+.flasher p { margin: 0; }
+.flasher dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 18px;
+}
+.flasher dt { font-weight: 600; }
+.flasher dd { margin: 0; overflow-wrap: anywhere; }
+.flasher-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.flasher .button { cursor: pointer; }
+.flasher .button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.flasher label { font-size: 15px; font-weight: 600; }
+.flasher input { display: block; margin-top: 6px; font: inherit; font-weight: 400; max-width: 100%; }
+.flasher progress { width: 100%; margin-top: 16px; accent-color: var(--brick); }
+.flasher [role="status"]:not(:empty) { margin-top: 14px; }
+.flasher .problem { color: var(--link); font-weight: 600; }

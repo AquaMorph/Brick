@@ -14,7 +14,8 @@ These are the same on every layer:
 | --- | --- |
 | Top right, red | Emergency stop for every MOCO motor. Unless the pad is linked, Brick must have the keyboard's focus. It does not replace a switch that cuts the power |
 | M1, held, with the knob | The next or previous tab, in Brick's order and around the ends. Nothing else on the pad changes the tab |
-| M2, M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
+| M2, held, with the knob | Drags. On Animation, how long the frame is held: the selected one, or in live view the one last captured. On Lighting and MOCO the selected keys, and on Audio the selected sound, along the timeline. Undo takes back the whole drag, until you pause for a second |
+| M3, M4, and Fn with M1, M2, or M3 | Nothing yet |
 | Fn (M5) | Held, more keys |
 | Fn with M4 | A plain number pad, and back. While the pad is linked, number fields in Brick turn it on by themselves |
 | Knob | A frame back or forward. On Cinematography, and with Fn, it dims the lights |
@@ -28,7 +29,7 @@ These are the same on every layer:
 | --- | --- | --- | --- | --- |
 | *Knob* | Replace frame | Remove frame | Remove previous (press twice) | **Emergency stop** |
 | *Tabs* | X-sheet | Undo | Redo | Remove previous (press twice) |
-| | First frame | Live view | Last frame | Capture 2 |
+| *Drag* | First frame | Live view | Last frame | Capture 2 |
 | | Drawings | Guides | Onion skin, or held, with the knob, how strong, and pressing the knob for 50% | |
 | | Loop | High resolution | Mute | **Capture**, or hold to type a count |
 | *Fn* | Play | | Only the last frames, or held, with the knob, how many | |
@@ -72,7 +73,9 @@ The build is stamped with Brick's version and the commit it was built from, such
 
 ## Flashing
 
-This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. Plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
+This is for the V0 Ultra 8K (USB ID `3434:0c00`) only. [Brick's website](https://brick.aquamorph.com/docs/controllers/keychron-v0-ultra/#flash-the-pad) flashes it from Chrome or another Chromium browser, with the released firmware or a file you built. On Linux that needs the rule in [Linked to Brick](#linked-to-brick).
+
+To flash it from the command line instead, plug the pad in with a cable, set its switch to the cable, and close the Keychron Launcher. On macOS:
 
 ```sh
 ./flash.py info                      # what the pad runs now
@@ -85,6 +88,16 @@ The pad checks an image before it starts it, so one that is cut off or damaged d
 
 The first start clears the keys and macros stored by the Keychron Launcher, since they would replace this keymap's. To go back, flash `out/keychron-stock.bin`, or use the Launcher's firmware update.
 
+## Releasing
+
+A release holds, and the website offers, only firmware that has been tried on a pad (B45):
+
+1. Run the **Pad firmware** workflow from GitHub's Actions tab. It builds the default branch and publishes a prerelease, such as `pad-firmware-1`.
+2. Download its `brick-pad.bin`, flash it, and check that the pad starts, connects, and can be flashed again.
+3. Put the two lines from the prerelease's notes in `tested.sha256`, in place of any there, and commit it.
+
+Brick's next release has it. Until a newer build is named there, releases keep the one before.
+
 ## Linked to Brick
 
 The pad and Brick talk to each other as [the specification](../../../docs/specs/controller-link.md) says, over the cable and 2.4 GHz on every system, and over Bluetooth on Linux and macOS. There is nothing to set up but, on Linux, the rule below. While they are linked:
@@ -94,6 +107,7 @@ The pad and Brick talk to each other as [the specification](../../../docs/specs/
 - While a number field in Brick has the keyboard, such as the one for how many frames to capture, the pad is the plain number pad, and then goes back. + adds or removes the unit where the field takes one, such as the s of seconds, - is Backspace, and the second small key types the minus. Backspace with no count left closes the window that asks how many frames to capture.
 - The pad goes dark as you press a key that captures, and while the camera takes a picture or a series of them, and the emergency stop's key blinks until the rig is resumed.
 - Backlight brightness, on the Control Pads page of Brick's Settings, and the knob where it dims the lights, set the same brightness.
+- The pad says how full its battery is. Brick shows it on the Control Pads page of its Settings, and in its status bar at 20% or less.
 
 Over Bluetooth on Windows, and once Brick closes, the pad types its keys instead.
 
@@ -110,7 +124,7 @@ To check the pad's side over Bluetooth on Linux, close Brick and run `./link_tes
 - `config/keychron_v0_ultra_ansi.keymap`: the keys, by their names in `firmware/keys/brick_zmk.h`.
 - `src/brick_pad.c`: the lights, laid out as the keys are. Change it with the keymap. It also refuses to build a layer without a knob binding, which would crash the pad as it starts.
 - `src/behavior_tab_wheel.c`: M1, which held makes the knob go through the tabs, in the order the keymap lists them.
-- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin.
+- `src/behavior_knob_key.c`: a key that does one thing pressed, and held gives the knob two others, as . and 6 on Animation do for the last frames and the onion skin. M2 has only the knob's.
 - `src/behavior_knob_press.c`: the knob's press on Animation, which the key held can take.
 - `src/brick_link.c`: the link to Brick, with the layer of each tab. Change it with the layers.
 - `src/brick_version.c`: tells `flash.py` the version `build.sh` gave the build.

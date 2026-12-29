@@ -30,7 +30,7 @@
       <button class="tab-step" type="button" data-step="-1" aria-label="Previous tab">{{ partial "icon.html" "previous" }}</button>
       <div>
         {{ range $i, $t := .Params.tabs }}
-        <p class="tab-caption" data-caption="panel-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}><strong>{{ $t.title }}</strong>{{ $t.text }} <a href="{{ printf "docs/%s-tab/" $t.key | relURL }}">More about the {{ $t.name }} tab</a></p>
+        <p class="tab-caption" data-caption="panel-{{ $t.key }}" {{ if ne $i $first }}hidden{{ end }}><strong>{{ $t.title }}</strong>{{ $t.text }} {{ with site.GetPage (printf "/docs/%s-tab" $t.key) }}<a href="{{ .RelPermalink }}">More about the {{ $t.name }} tab</a>{{ end }}</p>
         {{ end }}
       </div>
       <button class="tab-step" type="button" data-step="1" aria-label="Next tab">{{ partial "icon.html" "next" }}</button>

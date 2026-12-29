@@ -253,7 +253,7 @@ impl Controller {
     /// keeps looking while it is not there.
     pub fn open(path: &str) -> Controller {
         let owned = path.to_owned();
-        Controller::begin(path, false, move || {
+        Controller::begin(path, false, REPLY, move || {
             Serial::open(&owned).map(|serial| Box::new(serial) as Box<dyn Transport>)
         })
     }
@@ -264,7 +264,7 @@ impl Controller {
     /// once lost.
     pub fn probe(path: &str) -> Controller {
         let owned = path.to_owned();
-        Controller::begin(path, true, move || {
+        Controller::begin(path, true, REPLY, move || {
             Serial::open(&owned).map(|serial| Box::new(serial) as Box<dyn Transport>)
         })
     }
@@ -276,12 +276,14 @@ impl Controller {
         port: &str,
         connect: impl FnMut() -> Result<Box<dyn Transport>, String> + Send + 'static,
     ) -> Controller {
-        Controller::begin(port, false, connect)
+        Controller::begin(port, false, REPLY, connect)
     }
 
+    /// `reply` is how long a reply may take, [`REPLY`] but in tests.
     fn begin(
         port: &str,
         probing: bool,
+        reply: Duration,
         connect: impl FnMut() -> Result<Box<dyn Transport>, String> + Send + 'static,
     ) -> Controller {
         let (orders, received) = mpsc::channel();
@@ -291,7 +293,7 @@ impl Controller {
         let spawned = thread::Builder::new()
             .name("moco controller".into())
             .spawn(move || {
-                run(connect, &received, &theirs, probing);
+                run(connect, &received, &theirs, probing, reply);
                 drop(running);
             });
         if let Err(e) = spawned {
@@ -487,6 +489,7 @@ fn run(
     orders: &mpsc::Receiver<Order>,
     shared: &Mutex<Shared>,
     probing: bool,
+    reply: Duration,
 ) {
     // The reason last told, so a failure is said once until it changes.
     let mut told: Option<String> = None;
@@ -506,7 +509,7 @@ fn run(
         let ended = match connect() {
             Ok(transport) => {
                 lock(shared).snapshot.link = Link::Finding;
-                let mut session = Session::new(transport, shared);
+                let mut session = Session::new(transport, shared, reply);
                 match session.find() {
                     Ok(()) => {
                         told = None;
@@ -612,6 +615,8 @@ enum Step {
 struct Session<'a> {
     port: Box<dyn Transport>,
     shared: &'a Mutex<Shared>,
+    /// How long a reply may take.
+    reply: Duration,
     next_id: u32,
     /// The one request waiting for its reply (MF18), with when it went.
     pending: Option<(u32, Asked, Instant)>,
@@ -649,11 +654,12 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn new(port: Box<dyn Transport>, shared: &'a Mutex<Shared>) -> Session<'a> {
+    fn new(port: Box<dyn Transport>, shared: &'a Mutex<Shared>, reply: Duration) -> Session<'a> {
         let now = Instant::now();
         Session {
             port,
             shared,
+            reply,
             next_id: 0,
             pending: None,
             sent: BTreeMap::new(),
@@ -702,7 +708,7 @@ impl<'a> Session<'a> {
     /// controller, setting aside events meanwhile.
     fn ask(&mut self, command: &str) -> Result<Vec<String>, String> {
         let id = self.send(command, &BTreeMap::new())?;
-        let until = Instant::now() + REPLY;
+        let until = Instant::now() + self.reply;
         while Instant::now() < until {
             let Some(line) = self
                 .port
@@ -845,7 +851,7 @@ impl<'a> Session<'a> {
             }
             if self
                 .pending
-                .is_some_and(|(_, _, sent)| sent.elapsed() > REPLY)
+                .is_some_and(|(_, _, sent)| sent.elapsed() > self.reply)
             {
                 // It may still hear, and be moving.
                 self.stop_moving();

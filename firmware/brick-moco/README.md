@@ -76,6 +76,20 @@ The firmware counts steps, whatever their size, so it needs no microstepping set
 
 Uploading the firmware replaces whatever the board ran before. To go back, upload that firmware again.
 
+### Without Building
+
+Each of [Brick's releases](https://github.com/AquaMorph/Brick/releases) has the firmware for every board in its `Brick-<version>-firmware.zip`, in `moco/`. Upload a Teensy's `.hex` with PJRC's [Teensy Loader](https://www.pjrc.com/teensy/loader.html). For an Uno, with its serial port in place of `/dev/ttyACM0`:
+
+```sh
+avrdude -p atmega328p -c arduino -b 115200 -P /dev/ttyACM0 -U flash:w:brick-moco-uno.hex:i
+```
+
+For a Mega 2560:
+
+```sh
+avrdude -p atmega2560 -c wiring -b 115200 -D -P /dev/ttyACM0 -U flash:w:brick-moco-mega2560.hex:i
+```
+
 ### PlatformIO
 
 [PlatformIO](https://platformio.org) builds every board from the command line, pinned to the same compilers and Arduino cores CI uses. Install it into a virtual environment from `requirements.txt`, which checks every package against its hash:

@@ -17,8 +17,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
 
 [features]
-# The X-sheet's fuzz target (B12), which the program's `fuzzing` feature
-# turns on.
+# The X-sheet's fuzz target (B12), in `crates/brick/fuzz`.
 fuzzing = []
 # Helpers that save a capture at once, for the program's tests.
 test-support = []

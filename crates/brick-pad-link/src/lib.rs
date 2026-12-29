@@ -17,7 +17,7 @@ mod session;
 
 use std::sync::{Arc, mpsc};
 
-pub use protocol::{Action, State};
+pub use protocol::{Action, Battery, State};
 use session::Way;
 
 /// What a pad does.
@@ -26,6 +26,9 @@ pub enum Event {
     Action(Action),
     /// The user set how bright its lights are on the pad, in percent.
     Brightness(u8),
+    /// The pad is linked, with how full its battery is, or none if its
+    /// firmware does not say. Said again as that changes.
+    Linked(Option<Battery>),
     /// The pad is gone, and with it every key it held.
     Lost,
 }
@@ -36,8 +39,9 @@ type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 /// Something for the thread that talks to the pad.
 enum Order {
     Show(State),
-    /// The pad of this session said hello, with the version it speaks.
-    Hello(u64, u8),
+    /// The pad of this session said hello, with the version it speaks and its
+    /// battery.
+    Hello(u64, u8, Option<Battery>),
     /// The pad of this session is gone.
     Lost(u64),
     Close,

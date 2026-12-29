@@ -1245,6 +1245,13 @@ mod tests {
     fn a_backend_that_panicked_is_asked_again() {
         let backends: Vec<Box<dyn Backend>> = vec![Box::new(PanicsOnce(false))];
         let mut cameras = Cameras::new(Arc::new(|| {}), Some(ID.into()), backends);
+        poll_until(&mut cameras, |c, _| {
+            matches!(c.connection(), Connection::Lost(..))
+        });
+        // It is asked again by itself after a while, which is not waited out.
+        let retry_at = cameras.retry_at.unwrap();
+        assert!(retry_at <= Instant::now() + RETRY_INTERVAL);
+        cameras.retry_at = Some(Instant::now());
         poll_until(
             &mut cameras,
             |c, _| matches!(c.connection(), Connection::Lost(_, e) if e.contains("asked again")),

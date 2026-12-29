@@ -650,14 +650,10 @@ mod tests {
 
     #[test]
     fn an_unreachable_server_is_reported_once_and_holds_nothing_up() {
-        // A port nothing listens on any more refuses at once.
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // Nothing can listen on port 0, so connecting fails at once, where
+        // Windows tries any other closed port for two seconds.
         let server = Server::new(&HomeAssistantSettings {
-            url: format!("http://127.0.0.1:{port}"),
+            url: "http://127.0.0.1:0".into(),
             token: String::new(),
         })
         .unwrap();

@@ -26,6 +26,7 @@ use crate::lane_timeline::{
     self, KeyedCommands, KeyedHints, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, history_buttons,
     lane_height_of,
 };
+use crate::nudge::{self, Nudged};
 use crate::theme;
 use brick_project::{
     Abilities, Color, DmxDevice, Fade, Fixture, Key, Light, Look, MAX_INTENSITY, Output, Project,
@@ -170,12 +171,34 @@ struct Edit {
 struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
+    nudged: Nudged<BTreeSet<KeyId>>,
 }
 
 impl History {
     fn record(&mut self, edit: Edit) {
         self.undo.push(edit);
         self.redo.clear();
+        self.nudged.end();
+    }
+
+    /// Records moving what was at `from` to `to` a step at a time, as one
+    /// change with the last when it goes on with it.
+    fn nudge(&mut self, edit: Edit, from: &BTreeSet<KeyId>, to: BTreeSet<KeyId>) {
+        if self.nudged.goes_on(from)
+            && let Some(last) = self.undo.last_mut()
+        {
+            last.after = edit.after;
+            self.redo.clear();
+            // Back where it started, there is nothing to undo.
+            if last.after == last.before {
+                self.undo.pop();
+                self.nudged.end();
+                return;
+            }
+        } else {
+            self.record(edit);
+        }
+        self.nudged.moved(to);
     }
 }
 
@@ -226,6 +249,9 @@ pub struct LightingTab {
     /// Clipboard commands not carried out yet.
     clips: Vec<Clip>,
     commands: Vec<Command>,
+    /// Whether what changes this frame is the selected keys moved a step at
+    /// a time (LT14).
+    nudging: bool,
     history: History,
     /// The shot's keys as the tab last left them, to notice what changed
     /// without it, such as a light removed with its keys (LT10).
@@ -269,6 +295,7 @@ impl Default for LightingTab {
             copied: None,
             clips: Vec::new(),
             commands: Vec::new(),
+            nudging: false,
             history: History::default(),
             known: None,
             known_lights: Vec::new(),
@@ -425,6 +452,28 @@ impl LightingTab {
             .iter()
             .filter_map(|&(light, frame)| lighting.key(light, frame).map(|key| (light, *key)))
             .collect()
+    }
+
+    /// Selects the selected light's key the playhead has moved onto, or none
+    /// between its keys. Several selected keys stay selected, as does what
+    /// is being changed (LT13).
+    fn follow_frame(&mut self, lighting: &ShotLighting) {
+        if self.picked.len() > 1
+            || self.drag.is_some()
+            || self.marquee.is_some()
+            || !self.held.is_empty()
+        {
+            return;
+        }
+        let frame = self.playhead_frame();
+        match self.selected {
+            Some(light)
+                if !self.locked.contains(&light) && lighting.key(light, frame).is_some() =>
+            {
+                self.select_only(light, frame);
+            }
+            _ => self.deselect_keys(),
+        }
     }
 
     /// The frame, one based, the playhead is on.
@@ -661,12 +710,22 @@ impl LightingTab {
                 .map_or(0, |shot| shot.xsheet().length() as usize),
         };
         let mut changes = Vec::new();
-        for command in commands {
-            self.run(command, span);
+        for (command, by) in
+            nudge::steps(commands, Command::LightingEarlier, Command::LightingLater)
+        {
+            if by != 0 {
+                self.move_picked(by, project, &lighting, &mut changes);
+                continue;
+            }
+            self.run(command, span, &lighting);
             self.edit_selected(command, project, &lighting, &mut changes);
         }
         self.clipboard(ui.ctx(), project, &lighting, &mut changes);
+        let playing = self.timeline.playing.is_some();
         self.timeline.advance(ui.ctx(), fps);
+        if playing && self.timeline.playing.is_none() {
+            self.follow_frame(&lighting);
+        }
 
         egui::Panel::top("lighting_toolbar")
             .frame(
@@ -692,6 +751,7 @@ impl LightingTab {
         let shown = &mut remembered.side;
         if let Some(row) = xsheet.show(ui, "lighting_xsheet", project, playhead, shown, errors) {
             self.timeline.go_to(row);
+            self.follow_frame(&lighting);
         }
         // Pressing the curve can end a field edit before the pointer
         // travels far enough to start a drag. Save the field separately
@@ -771,6 +831,13 @@ impl LightingTab {
         changes: Vec<Change>,
         errors: &mut Vec<String>,
     ) {
+        let nudged = match (std::mem::take(&mut self.nudging), changes.as_slice()) {
+            (true, [Change::Keys { remove, put }]) => Some((
+                remove.iter().copied().collect(),
+                put.iter().map(|(l, k)| (*l, k.frame)).collect(),
+            )),
+            _ => None,
+        };
         let mut lighting = saved.clone();
         let mut keyed = false;
         for change in changes {
@@ -843,10 +910,14 @@ impl LightingTab {
             .map(|s| s.lighting().clone())
             .unwrap_or_default();
         if after != before {
-            self.history.record(Edit {
+            let edit = Edit {
                 before,
                 after: after.clone(),
-            });
+            };
+            match nudged {
+                Some((from, to)) => self.history.nudge(edit, &from, to),
+                None => self.history.record(edit),
+            }
             self.known = Some(after);
         }
     }
@@ -913,6 +984,7 @@ impl LightingTab {
         if !self.can_step(forward) {
             return;
         }
+        self.history.nudged.end();
         let edit = if forward {
             self.history.redo.pop()
         } else {
@@ -964,10 +1036,16 @@ impl LightingTab {
 
     /// Runs a transport command from a shortcut or the transport buttons
     /// (LT9).
-    fn run(&mut self, command: Command, span: Span) {
+    fn run(&mut self, command: Command, span: Span, lighting: &ShotLighting) {
         let end = span.end();
         let to = match command {
-            Command::PlayLighting => return self.timeline.play_stop(end),
+            Command::PlayLighting => {
+                self.timeline.play_stop(end);
+                if self.timeline.playing.is_none() {
+                    self.follow_frame(lighting);
+                }
+                return;
+            }
             Command::LightingFirst if self.timeline.playing.is_some() => {
                 self.timeline.play_from(0, end);
                 return;
@@ -981,6 +1059,7 @@ impl LightingTab {
             _ => return,
         };
         self.timeline.go_to(to);
+        self.follow_frame(lighting);
     }
 
     /// Adding a light, the DMX devices, adding a key, the fade of the selected keys, and the
@@ -1128,7 +1207,7 @@ impl LightingTab {
         match clicked {
             Some(Command::LightingPreviousKey) => self.go_to_key(lighting, false),
             Some(Command::LightingNextKey) => self.go_to_key(lighting, true),
-            Some(command) => self.run(command, span),
+            Some(command) => self.run(command, span, lighting),
             None => {}
         }
         play_center

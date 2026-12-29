@@ -56,6 +56,7 @@ A **key** sets intensity and color or white temperature at a specific frame. The
 - Select a light and press {{< kbd "K" >}} or choose **Add Key** at the playhead. Double-click a lane to add a key elsewhere.
 - With no key selected, changing the light’s details creates a key at the playhead.
 - Click a key to select it and jump to its frame. Drag to reposition it.
+- Moving the playhead onto a key of the selected light selects it too. Moving off the key deselects it. If several keys are selected, they stay selected.
 
 Lane height shows brightness. Lane color shows the light’s color at each frame.
 

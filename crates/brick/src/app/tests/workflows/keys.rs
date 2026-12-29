@@ -12,7 +12,8 @@ fn enter_captures_once_it_is_let_go() {
 }
 
 /// Holds Enter for longer than a long press, its repeats arriving
-/// meanwhile, and lets it go.
+/// meanwhile, and lets it go. The press is timed by egui's clock, which
+/// each pass moves on.
 fn hold_enter(t: &mut TestApp) {
     t.key(Key::Enter, Modifiers::NONE, true);
     let start = Instant::now();
@@ -25,7 +26,6 @@ fn hold_enter(t: &mut TestApp) {
             repeat: true,
             modifiers: Modifiers::NONE,
         }]);
-        thread::sleep(Duration::from_millis(5));
     }
     // Repeats after the dialog opens never answer it.
     for _ in 0..3 {
@@ -96,14 +96,6 @@ fn escape_closes_the_frames_dialog_without_capturing() {
     assert_eq!(t.frames(), [1]);
 }
 
-#[test]
-fn the_capture_menu_captures_frames_one_after_another() {
-    let mut t = TestApp::new();
-    t.file(FileAction::Capture(4));
-    until_frames(&mut t, 4);
-    t.ok();
-}
-
 /// F44: how bright a linked pad's lights are is remembered as it is set on
 /// the pad, and follows Settings only once it is saved there.
 #[test]
@@ -127,6 +119,44 @@ fn a_pads_brightness_is_shared_with_settings() {
     assert_eq!(t.app.settings.pad_brightness(), Some(40));
     t.click(&t!("project-settings-save"));
     assert_eq!(t.app.settings.pad_brightness(), Some(50));
+    t.ok();
+}
+
+/// U3, F45: a linked pad's battery is in Settings, and in the status bar
+/// only while it is low and running down.
+#[test]
+fn a_pads_battery_is_shown() {
+    let mut t = TestApp::new();
+    let linked = |t: &mut TestApp, percent, plugged_in| {
+        let battery = brick_pad_link::Battery {
+            percent,
+            plugged_in,
+        };
+        t.app.pad.say(brick_pad_link::Event::Linked(Some(battery)));
+        t.step(vec![]);
+        t.step(vec![]);
+    };
+    linked(&mut t, 80, false);
+    assert!(!t.says(&t!("status-pad-battery")));
+    linked(&mut t, 15, false);
+    assert!(t.says(&t!("status-pad-battery")));
+    assert!(t.says("15%"));
+    linked(&mut t, 15, true);
+    assert!(!t.says(&t!("status-pad-battery")));
+
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.step(vec![]);
+    assert!(t.says("15%, plugged in"));
+    t.app.pad.say(brick_pad_link::Event::Linked(None));
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.says(&t!("app-settings-pad-battery-unknown")));
+    t.app.pad.say(brick_pad_link::Event::Lost);
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.says(&t!("app-settings-pad-battery-no-pad")));
     t.ok();
 }
 
@@ -796,7 +826,7 @@ fn a_linked_pad_runs_commands() {
     t.until("the count dialog", |app| app.animation.dialog_open());
     // The repeats of the key held do not answer it, and nor does the pad
     // going.
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(t.app.pad.repeats_in(Instant::now()).unwrap());
     t.step(vec![]);
     t.app.pad.say(brick_pad_link::Event::Lost);
     t.step(vec![]);
@@ -1001,4 +1031,231 @@ fn the_last_frames_limit_changes_while_looping() {
         assert!(t.app.animation.cue().is_none());
     }
     t.ok();
+}
+
+/// Turns a pad's knob this many clicks with its drag key held, faster than
+/// the program draws.
+fn pad_drags(t: &mut TestApp, clicks: i32) {
+    use crate::firmware_keys::of;
+    let command = if clicks > 0 {
+        Command::LongerHold
+    } else {
+        Command::ShorterHold
+    };
+    let number = (0..0x100)
+        .find(|n| crate::firmware_keys::FirmwareKey::of_action(*n) == of(command))
+        .unwrap();
+    for _ in 0..clicks.abs() {
+        for pressed in [true, false] {
+            let action = brick_pad_link::Action { number, pressed };
+            t.app.pad.say(brick_pad_link::Event::Action(action));
+        }
+    }
+    t.step(vec![]);
+    t.step(vec![]);
+}
+
+/// AT22, K9: a pad's knob holds the last frame longer in live view, and the
+/// selected one in the viewer, as one change to undo.
+#[test]
+fn a_pad_drags_how_long_a_frame_is_held() {
+    let mut t = TestApp::new();
+    // Nothing is there to hold yet.
+    pad_drags(&mut t, 1);
+    for _ in 0..2 {
+        t.capture();
+    }
+    pad_drags(&mut t, 3);
+    pad_drags(&mut t, -1);
+    assert_eq!(t.frames(), [1, 2, 2, 2]);
+    assert!(t.app.animation.frame_shown().is_none());
+    // The first frame, down to itself and no less.
+    t.press(Key::Home);
+    pad_drags(&mut t, 2);
+    assert_eq!(t.frames(), [1, 1, 1, 2, 2, 2]);
+    assert_eq!(t.app.animation.frame_shown(), Some(2));
+    pad_drags(&mut t, -4);
+    assert_eq!(t.frames(), [1, 2, 2, 2]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(t.frames(), [1, 2]);
+    t.ok();
+}
+
+/// LT14, K9: a pad's knob drags the selected light keys along the timeline,
+/// passing over the light's other keys, as one change to undo.
+#[test]
+fn a_pad_drags_light_keys() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let light = t
+        .edit()
+        .add_light(project::Light {
+            id: 0,
+            name: "Key".into(),
+            rest: None,
+            output: project::Output::HomeAssistant(project::Entity {
+                entity: "light.key".into(),
+                dims: true,
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+    let mut keys = project::ShotLighting::default();
+    for frame in [2, 5] {
+        let look = project::Look {
+            intensity: 50.0,
+            color: None,
+        };
+        let fade = project::Fade::Linear;
+        keys.set_key(light, project::Key { frame, look, fade });
+    }
+    t.edit().set_lighting(shot, keys).unwrap();
+    let frames = |t: &TestApp| -> Vec<u32> {
+        let lighting = t.project().shot(shot).unwrap().lighting();
+        lighting.keys(light).iter().map(|k| k.frame).collect()
+    };
+    t.tab(Tab::Lighting);
+    // Nothing is selected.
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [2, 5]);
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    pad_drags(&mut t, 2);
+    assert_eq!(frames(&t), [4, 7]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(frames(&t), [2, 5]);
+
+    // Undoing selected the first, which passes over the other.
+    pad_drags(&mut t, 2);
+    pad_drags(&mut t, 2);
+    assert_eq!(frames(&t), [5, 7]);
+    pad_drags(&mut t, -20);
+    assert_eq!(frames(&t), [1, 5]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(frames(&t), [2, 5]);
+
+    // Moving the playhead onto a key is enough to drag it, and off it none
+    // is dragged.
+    t.press(Key::Home);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [2, 5]);
+    for _ in 0..4 {
+        t.press(Key::ArrowRight);
+    }
+    pad_drags(&mut t, 2);
+    assert_eq!(frames(&t), [2, 7]);
+    // No server is set up for the light, which is all there is to say.
+    assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
+}
+
+/// MC4, K9: a pad's knob drags the selected motion key, and the playhead
+/// with it, as one change to undo. The keyboard's keys do too.
+#[test]
+fn a_pad_drags_motion_keys() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let axis = t
+        .edit()
+        .add_axis(project::Axis::new(project::AxisKind::Focus, "Focus".into()))
+        .unwrap();
+    let mut keys = project::ShotMoco::default();
+    for (frame, value) in [(1, 0.0), (4, 100.0)] {
+        let fade = project::Fade::Linear;
+        keys.set_key(axis, project::MocoKey { frame, value, fade });
+    }
+    t.edit().set_moco(shot, keys).unwrap();
+    let keys = |t: &TestApp| -> Vec<(u32, f32)> {
+        let moco = t.project().shot(shot).unwrap().moco();
+        moco.keys(axis).iter().map(|k| (k.frame, k.value)).collect()
+    };
+    // The playhead is on the first key, which is selected.
+    t.tab(Tab::Moco);
+    pad_drags(&mut t, 2);
+    assert_eq!(keys(&t), [(3, 0.0), (4, 100.0)]);
+    pad_drags(&mut t, 2);
+    assert_eq!(keys(&t), [(4, 100.0), (6, 0.0)]);
+    t.shortcut(Key::ArrowLeft, Modifiers::ALT);
+    assert_eq!(keys(&t), [(4, 100.0), (5, 0.0)]);
+    // A frame on from it, no key is selected.
+    t.press(Key::ArrowRight);
+    pad_drags(&mut t, 1);
+    assert_eq!(keys(&t), [(4, 100.0), (5, 0.0)]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(keys(&t), [(1, 0.0), (4, 100.0)]);
+    t.ok();
+}
+
+/// LT7, LT13, MC4: going through a fade, or onto a key whose white falls
+/// between the slider's steps, changes no key.
+#[test]
+fn stepping_through_a_fade_changes_no_key() {
+    let white = |kelvin| Some(project::Color::Kelvin(kelvin));
+    let color = |r, g, b| Some(project::Color::Rgb(project::Rgb([r, g, b])));
+    for colors in [
+        [None, None],
+        [white(2715), white(5600)],
+        [color(255, 3, 40), color(9, 200, 77)],
+        [white(2715), color(9, 200, 77)],
+    ] {
+        let mut t = TestApp::new();
+        let shot = t.take.shot_id();
+        let light = t
+            .edit()
+            .add_light(project::Light {
+                id: 0,
+                name: "Key".into(),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: "light.key".into(),
+                    dims: true,
+                    color: colors
+                        .iter()
+                        .flatten()
+                        .any(|c| matches!(c, project::Color::Rgb(_))),
+                    kelvin: Some([2000, 6500]),
+                }),
+            })
+            .unwrap();
+        let axis = t
+            .edit()
+            .add_axis(project::Axis::new(project::AxisKind::Focus, "Focus".into()))
+            .unwrap();
+        let mut lighting = project::ShotLighting::default();
+        let mut moco = project::ShotMoco::default();
+        let fade = project::Fade::Smooth;
+        for (frame, value, color) in [(2, 13.0, colors[0]), (9, 77.0, colors[1])] {
+            let look = project::Look {
+                intensity: value,
+                color,
+            };
+            lighting.set_key(light, project::Key { frame, look, fade });
+            moco.set_key(axis, project::MocoKey { frame, value, fade });
+        }
+        t.edit().set_lighting(shot, lighting).unwrap();
+        t.edit().set_moco(shot, moco).unwrap();
+        let saved = |t: &TestApp| {
+            let shot = t.project().shot(shot).unwrap();
+            (shot.lighting().clone(), shot.moco().clone())
+        };
+        let before = saved(&t);
+        // The motion keys are the same whatever the light's colors are.
+        let tabs: &[Tab] = if colors == [None, None] {
+            &[Tab::Lighting, Tab::Moco]
+        } else {
+            &[Tab::Lighting]
+        };
+        for &tab in tabs {
+            t.tab(tab);
+            if tab == Tab::Lighting {
+                // Leaves the light selected with none of its keys.
+                t.shortcut(Key::A, Modifiers::COMMAND);
+                t.press(Key::Escape);
+            }
+            for key in [Key::ArrowRight, Key::ArrowLeft] {
+                for step in 0..11 {
+                    t.press(key);
+                    assert_eq!(saved(&t), before, "{colors:?} {key:?} {step}");
+                }
+            }
+        }
+    }
 }

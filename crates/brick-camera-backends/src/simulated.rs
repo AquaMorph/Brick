@@ -41,6 +41,12 @@ use super::{
 };
 use brick_camera::exposure::thirds;
 
+/// How long the camera takes over something: `ms` milliseconds, or next to
+/// nothing in this crate's tests, which are about its pictures.
+const fn camera_time(ms: u64) -> Duration {
+    Duration::from_millis(if cfg!(test) { 1 } else { ms })
+}
+
 const DSLR_LIVE_SIZE: (u32, u32) = (960, 640);
 /// JPEG sizes by their Canon size code with their pixel size, largest first,
 /// as Canon lists them (C10). The RAW image is the size of the largest.
@@ -58,10 +64,10 @@ const DSLR_PREVIEW_SIZE: (u32, u32) = (1920, 1280);
 /// What the DSLR's RAW files hold besides their JPEG, in place of the
 /// sensor data of a real camera.
 const DSLR_SENSOR: &[u8] = b"simulated sensor data";
-const LIVE_INTERVAL: Duration = Duration::from_millis(33);
+const LIVE_INTERVAL: Duration = camera_time(33);
 /// How long a DSLR capture takes besides the exposure, like the shutter and
 /// transfer of a real camera.
-const TRANSFER_TIME: Duration = Duration::from_millis(400);
+const TRANSFER_TIME: Duration = camera_time(400);
 /// How long the simulated shutter button is held down in Bulb.
 const BULB_TIME: Duration = Duration::from_millis(500);
 /// Canon's codes for Bulb and Auto ISO.
@@ -181,7 +187,7 @@ const SHARP_FOCUS: i32 = 125;
 /// focus range.
 const MOST_BLUR: f32 = 0.012;
 /// How long a webcam takes to hand over a frame.
-const WEBCAM_CAPTURE_TIME: Duration = Duration::from_millis(100);
+const WEBCAM_CAPTURE_TIME: Duration = camera_time(100);
 /// The DSLR's white balance presets with the color temperature each shows
 /// neutral. Auto finds the light in the scene.
 const DSLR_WHITE_BALANCES: [(&str, i32); 8] = [

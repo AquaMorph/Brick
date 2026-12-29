@@ -1,7 +1,8 @@
 name: Firmware
 
 # MF17: builds the MOCO firmware for every board it runs on, and runs its
-# tests on the simulated board, when a change touches it.
+# tests on the simulated board, when a change touches it. It also packs the
+# firmware into the one zip a release holds (B45).
 on:
   push:
     branches: [main]
@@ -11,11 +12,14 @@ on:
   pull_request:
     paths: *paths
   workflow_dispatch:
+  # The release workflow (B9) takes the zip from here.
+  workflow_call:
 
 # A pull request's newer push cancels its older run, but every commit pushed
-# to the default branch is checked in full.
+# to the default branch is checked in full. Named here rather than by
+# github.workflow, which in a release is the release's, as it is for CI.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: firmware-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -46,5 +50,13 @@ jobs:
           echo "$RUNNER_TEMP/platformio/bin" >> "$GITHUB_PATH"
       - name: Build for every board
         run: pio run
+      # Before the tests, which empty PlatformIO's build folder.
+      - name: Pack the firmware (B45)
+        run: python3 ../package.py "$RUNNER_TEMP/dist"
       - name: Test on the simulated board
         run: pio test -e test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: brick-firmware
+          path: ${{ runner.temp }}/dist/*.zip
+          if-no-files-found: error

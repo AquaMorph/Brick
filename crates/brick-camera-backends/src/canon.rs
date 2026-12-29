@@ -968,29 +968,29 @@ mod tests {
             "Canon EOS R6 Mark II",
             "Canon EOS R6",
         ]
-        .map(|description| edsdk::DeviceInfo {
+        .into_iter()
+        .zip(1..)
+        .map(|(description, n)| edsdk::DeviceInfo {
             description: description.into(),
-            port: format!("port of {description}"),
-        });
-        let names: Vec<String> = camera_infos(&devices)
+            port: format!("usb:{n}"),
+        })
+        .collect::<Vec<_>>();
+        let named: Vec<(String, String)> = camera_infos(&devices)
             .into_iter()
             .map(|(info, port)| {
-                assert!(
-                    info.name
-                        .starts_with(port.strip_prefix("port of ").unwrap())
-                );
-                assert_eq!(info.id, format!("{ID_PREFIX}{}", info.name));
-                info.name
+                assert_eq!(info.id, format!("canon:{}", info.name));
+                (info.name, port)
             })
             .collect();
         assert_eq!(
-            names,
+            named,
             [
-                "Canon EOS R6 Mark II",
-                "Canon EOS R6",
-                "Canon EOS R6 Mark II (2)",
-                "Canon EOS R6 (2)",
+                ("Canon EOS R6 Mark II", "usb:1"),
+                ("Canon EOS R6", "usb:2"),
+                ("Canon EOS R6 Mark II (2)", "usb:3"),
+                ("Canon EOS R6 (2)", "usb:4"),
             ]
+            .map(|(name, port)| (name.to_owned(), port.to_owned()))
         );
     }
 
@@ -1280,17 +1280,5 @@ mod tests {
         assert_eq!(kelvins.first(), Some(&2800));
         assert_eq!(kelvins.last(), Some(&10000));
         assert!(kelvins.contains(&STEADY_KELVIN));
-    }
-
-    #[test]
-    fn cameras_of_one_model_are_numbered() {
-        let device = |port: &str| edsdk::DeviceInfo {
-            port: port.into(),
-            description: "Canon EOS R6".into(),
-        };
-        let infos = camera_infos(&[device("usb:1"), device("usb:2")]);
-        assert_eq!(infos[0].0.id, "canon:Canon EOS R6");
-        assert_eq!(infos[1].0.name, "Canon EOS R6 (2)");
-        assert_eq!(infos[1].1, "usb:2");
     }
 }

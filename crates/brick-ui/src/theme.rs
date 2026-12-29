@@ -390,14 +390,17 @@ mod tests {
         }
     }
 
+    /// The names themselves, since settings people have saved hold them.
     #[test]
     fn choices_round_trip_through_settings() {
         #[derive(Serialize, Deserialize)]
         struct File {
             theme: ThemeChoice,
         }
-        for choice in ThemeChoice::MENU {
+        let names = ["black", "dark-gray", "light", "high-contrast", "system"];
+        for (choice, name) in ThemeChoice::MENU.into_iter().zip(names) {
             let text = toml::to_string(&File { theme: choice }).unwrap();
+            assert_eq!(text, format!("theme = \"{name}\"\n"));
             let back: File = toml::from_str(&text).unwrap();
             assert_eq!(back.theme, choice);
         }

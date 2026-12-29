@@ -30,9 +30,15 @@
 
 /*
  * Held, the knob goes through Brick's tabs (F19). It is the only way the pad
- * changes tab, so M2 to M4, and M1 to M3 with Fn, are free.
+ * changes tab. M3 and M4, and M1 to M3 with Fn, are free.
  */
 #define TABS &tab_wheel
+
+/*
+ * Held, the knob drags what is selected along the timeline: keys, a sound, or
+ * where the frame's holds end.
+ */
+#define DRAG &knob_drag
 
 #define ESTOP &kp BRICK_EMERGENCY_STOP
 #define BACK &kp BRICK_UNDO
@@ -107,6 +113,16 @@
         /* Pressing the knob sets the default. */
         bindings = <&kp BRICK_OVERLAY>, <&kp BRICK_NEXT_KEY>, <&kp BRICK_PREVIOUS_KEY>,
                    <&kp BRICK_KEY_ALL_MOTORS>;
+    };
+
+    /*
+     * Only for the knob: later and earlier on the timeline, or a frame held
+     * longer and shorter on Animation. Brick makes a turn of it one change.
+     */
+    knob_drag: knob_drag {
+        compatible = "brick,behavior-knob-key";
+        #binding-cells = <0>;
+        bindings = <&none>, <&kp BRICK_MOVE_LATER>, <&kp BRICK_MOVE_EARLIER>;
     };
 
     /* The knob's press where those keys are. */
@@ -281,19 +297,20 @@
          *
          *   live      replace  remove   remove previous  EMERGENCY STOP
          *   Tabs      X-sheet  undo     redo             remove previous
-         *             first    live     last             capture 2
+         *   Drag      first    live     last             capture 2
          *             drawings guides   onion skin
          *             loop     high res mute             capture
          *   Fn        play              last frames
          *
-         * Held, the last frames' key makes the knob set how many (AT7), and
+         * Held, Drag makes the knob hold the frame longer or shorter (AT22),
+         * the last frames' key makes it set how many (AT7), and
          * the onion skin's how strong it is (AT8).
          */
         animation {
             bindings = <
             &knob_press                 &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
             TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_REMOVE_PREVIOUS
-            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
+            DRAG                        &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
             &none                       &kp BRICK_SELECT_ALL_KEYS   &kp BRICK_GUIDES            &knob_onion
             &none                       &kp BRICK_LOOP              &kp BRICK_HIGH_RES          &kp BRICK_MUTE              &kp BRICK_CAPTURE
             &mo FN                      &kp BRICK_PLAY              &knob_last
@@ -323,7 +340,7 @@
         /*
          *   deselect  key earlier  remove key  key later  EMERGENCY STOP
          *   Tabs      X-sheet      undo        redo       notes
-         *             first        deselect    last       select every key
+         *   Drag      first        deselect    last       select every key
          *             back         play        forward
          *             previous key             next key   add a key
          *   Fn        play
@@ -332,7 +349,7 @@
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
             TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
-            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_SELECT_ALL_KEYS
+            DRAG                        &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_SELECT_ALL_KEYS
             &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
             &none                       &kp BRICK_PREVIOUS_KEY      &none                       &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
             &mo FN                      &kp BRICK_PLAY              &none
@@ -344,7 +361,7 @@
         /*
          *   deselect                 remove key          EMERGENCY STOP
          *   Tabs      X-sheet        undo      redo      notes
-         *             first          up        last      key every motor
+         *   Drag      first          up        last      key every motor
          *             back           play      forward
          *             previous key   down      next key  add a key
          *   Fn        play
@@ -355,7 +372,7 @@
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &none                       &kp BRICK_REMOVE            &none                       ESTOP
             TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_NOTES
-            &none                       &kp BRICK_FIRST_FRAME       &kp BRICK_UP                &kp BRICK_LAST_FRAME        &kp BRICK_KEY_ALL_MOTORS
+            DRAG                        &kp BRICK_FIRST_FRAME       &kp BRICK_UP                &kp BRICK_LAST_FRAME        &kp BRICK_KEY_ALL_MOTORS
             &none                       &kp BRICK_PREVIOUS_FRAME    &kp BRICK_PLAY              &kp BRICK_NEXT_FRAME
             &none                       &kp BRICK_PREVIOUS_KEY      &kp BRICK_DOWN              &kp BRICK_NEXT_KEY          &kp BRICK_ADD_KEY
             &mo FN                      &kp BRICK_PLAY              &none
@@ -369,7 +386,7 @@
          *
          *   deselect  sound earlier  remove  sound later  EMERGENCY STOP
          *   Tabs      X-sheet        undo    redo         character above
-         *             L              M B P   W Q          character below
+         *   Drag      L              M B P   W Q          character below
          *             U              others  F V
          *             A I            E       O            play
          *   Fn        rest                   notes
@@ -378,7 +395,7 @@
             bindings = <
             &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_MOVE_EARLIER      &kp BRICK_REMOVE            &kp BRICK_MOVE_LATER        ESTOP
             TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_UP
-            &none                       &kp BRICK_DIGIT_7           &kp BRICK_DIGIT_8           &kp BRICK_DIGIT_9           &kp BRICK_DOWN
+            DRAG                        &kp BRICK_DIGIT_7           &kp BRICK_DIGIT_8           &kp BRICK_DIGIT_9           &kp BRICK_DOWN
             &none                       &kp BRICK_DIGIT_4           &kp BRICK_DIGIT_5           &kp BRICK_DIGIT_6
             &none                       &kp BRICK_DIGIT_1           &kp BRICK_DIGIT_2           &kp BRICK_DIGIT_3           &kp BRICK_PLAY
             &mo FN                      &kp BRICK_DIGIT_0           &kp BRICK_NOTES

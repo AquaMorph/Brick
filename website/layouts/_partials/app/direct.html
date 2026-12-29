@@ -1,14 +1,16 @@
 {{- /* The Direct tab (DT1): the film's scenes, the selected scene's part of
-       the script, and its details. A click on a scene selects it. */ -}}
+       the script, and its details, or the selected shot's takes. A click on a
+       scene or a shot selects it. */ -}}
+{{- $film := . -}}
 {{- $scenes := slice
   (dict "name" "EXT. CHECKERBOARD PLAIN - SUNSET" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:15" "chosen" "1 of 1 shot" "recorded" "0:02" "done" true "notes" "Golden hour on the tabletop. Keep the shadows long."
-    "shot" (dict "no" "1.1" "name" "Ball rolls in" "badge" "ACTIVE")
+    "shot" (dict "no" "1.1" "name" "Ball rolls in" "badge" "ACTIVE" "takes" (slice (dict "no" 2 "image" "plain2" "frames" "18" "time" "1.5 s" "active" true "chosen" true) (dict "no" 1 "image" "plain1" "frames" "8" "time" "0.7 s")))
     "script" "EXT. CHECKERBOARD PLAIN - SUNSET\n\nStepped towers throw long shadows. A clock droops over a ledge, melting\nin the heat.\n\nBUDDY hops. A red and gold BALL rolls in and hops in reply.\n\n                             BALL\n                    (to itself)\n             Right on time.")
   (dict "name" "EXT. NEON CITY - NIGHT" "badge" "DONE" "shots" 1 "pages" "2/8 pages · about 0:14" "chosen" "1 of 1 shot" "recorded" "0:01" "done" true "notes" ""
-    "shot" (dict "no" "2.1" "name" "Hover car" "badge" "1 take")
+    "shot" (dict "no" "2.1" "name" "Hover car" "badge" "1 take" "takes" (slice (dict "no" 1 "image" "city" "frames" "12" "time" "1.0 s" "chosen" true)))
     "script" "EXT. NEON CITY - NIGHT\n\nRain on the neon signs. A pink hologram of Buddy winks above the diner.\n\nA hover car glides by. Its lights ripple in the puddles.")
   (dict "name" "EXT. MOON BASE - NIGHT" "badge" "1 shot" "shots" 1 "pages" "1/8 pages · about 0:08" "chosen" "0 of 1 shot" "recorded" "0:00" "done" false "notes" ""
-    "shot" (dict "no" "3.1" "name" "Monorail" "badge" "1 take")
+    "shot" (dict "no" "3.1" "name" "Monorail" "badge" "1 take" "takes" (slice (dict "no" 1 "image" "moon" "frames" "10" "time" "0.8 s")))
     "script" "EXT. MOON BASE - NIGHT\n\nA monorail climbs the hill. Buddy flies overhead in a blue spaceship.")
   (dict "name" "INT. CLOCK TOWER - DAWN" "badge" "0 shots" "shots" 0 "pages" "2/8 pages · about 0:14" "chosen" "–" "recorded" "–" "done" false "notes" ""
     "script" "INT. CLOCK TOWER - DAWN\n\nGreat gears turn. The BALL rests beneath them at last.\n\n                             BALL\n             Home.")
@@ -19,14 +21,14 @@
 </div>
 <div class="direct-cols">
   <div class="direct-list">
-    <div class="row head"><span class="caps">Scenes</span><span class="grow"></span><span class="btn">Add scene</span><span class="btn">Add shot</span></div>
+    <div class="row head"><span class="caps">Scenes</span><span class="grow"></span><span class="btn">Add Scene</span><span class="btn">Add Shot</span></div>
     {{- range $i, $s := $scenes }}
     <button class="scene{{ if eq $i 0 }} on{{ end }}" type="button" data-scene="{{ $i }}"><span class="no">{{ add $i 1 }}</span><span class="name">{{ $s.name }}</span><span class="badge{{ if eq $s.badge "DONE" }} red{{ end }}">{{ $s.badge }}</span></button>
     {{- with $s.shot }}
-    <div class="shot-row"><span class="no">{{ .no }}</span><span class="name">{{ .name }}</span><span class="badge{{ if eq .badge "ACTIVE" }} red{{ end }}">{{ .badge }}</span></div>
+    <button class="shot-row" type="button" data-scene="shot-{{ $i }}"><span class="no">{{ .no }}</span><span class="name">{{ .name }}</span><span class="badge{{ if eq .badge "ACTIVE" }} red{{ end }}">{{ .badge }}</span></button>
     {{- end }}
     {{- end }}
-    <span class="btn wide import">Import script…</span>
+    <span class="btn wide import">Import Script…</span>
   </div>
   {{- range $i, $s := $scenes }}
   <div class="direct-script" data-scene-view="{{ $i }}" {{ if ne $i 0 }}hidden{{ end }}>
@@ -45,12 +47,46 @@
       <dt>Chosen takes</dt><dd>{{ $s.chosen }}</dd>
       <dt>Recorded</dt><dd>{{ $s.recorded }}</dd>
     </dl>
-    <p class="note">{{ if $s.done }}The film length counts this scene as recorded.{{ else }}The film length counts this scene's estimate.{{ end }}</p>
-    <span class="btn wide{{ if and (not $s.done) (ne $s.chosen "1 of 1 shot") }} off{{ end }}">{{ if $s.done }}Mark scene as not done{{ else }}Mark scene as done{{ end }}</span>
-    <div class="pair"><span class="btn{{ if eq $i 0 }} off{{ end }}">Move up</span><span class="btn{{ if eq $i 3 }} off{{ end }}">Move down</span></div>
+    {{ if $s.done }}<p class="note">The film length includes this scene's recorded duration.</p>{{ end }}
+    <span class="btn wide{{ if and (not $s.done) (ne $s.chosen "1 of 1 shot") }} off{{ end }}">{{ if $s.done }}Mark Scene as Not Done{{ else }}Mark Scene as Done{{ end }}</span>
+    <div class="pair"><span class="btn{{ if eq $i 0 }} off{{ end }}">Move Up</span><span class="btn{{ if eq $i 3 }} off{{ end }}">Move Down</span></div>
     <span class="caps">Notes</span>
     <div class="field notes">{{ $s.notes }}</div>
-    <span class="btn wide danger">Remove scene…</span>
+    <span class="btn wide danger">Remove Scene…</span>
   </div>
+  {{- with $s.shot }}
+  {{- $take := index .takes 0 }}
+  <div class="direct-takes" data-scene-view="shot-{{ $i }}" hidden>
+    <span class="btn new-take">New Take</span>
+    <span class="caps">Takes</span>
+    <h4>{{ $s.name }}&ensp;/&ensp;{{ .name }}</h4>
+    <div class="take-cards">
+      {{- range $n, $t := .takes }}
+      <div class="take-card{{ if eq $n 0 }} on{{ end }}">
+        <img src="{{ if eq .image "moon" }}{{ $film.moon }}{{ else }}{{ index $film.takes .image }}{{ end }}" alt="" loading="lazy" decoding="async">
+        <div class="row"><span class="take-name">Take {{ .no }}</span><span class="grow"></span>{{ if .active }}<b class="chip-on">ACTIVE</b>{{ end }}{{ if .chosen }}<b>CHOSEN</b>{{ end }}</div>
+        <span class="dim">{{ .frames }} frames&ensp;·&ensp;{{ .time }}</span>
+      </div>
+      {{- end }}
+    </div>
+  </div>
+  <div class="direct-details take-details" data-scene-view="shot-{{ $i }}" hidden>
+    <span class="caps">Take {{ $take.no }}</span>
+    <h4>{{ $s.name }}&ensp;/&ensp;{{ .name }}</h4>
+    <dl>
+      <dt>Frames</dt><dd>{{ $take.frames }}</dd>
+      <dt>Duration</dt><dd>{{ $take.time }}</dd>
+    </dl>
+    {{- if $take.active }}
+    <div class="active-take">Active take<span class="dim">Capture and playback use this take.</span></div>
+    {{- else }}
+    <span class="btn wide">Make Active</span>
+    {{- end }}
+    <span class="btn wide">{{ if $take.chosen }}Clear Chosen Take{{ else }}Mark as Chosen Take{{ end }}</span>
+    <span class="caps">Notes</span>
+    <div class="field notes hint">Click here and type take notes about what worked and what to change.<br><br>Notes are Markdown, styled as you type:<br><b>## Hashes start a heading</b><br>- A dash starts a list item<br>Wrap words for <strong>**bold**</strong>, <em>*italics*</em>, <s>~~strikethrough~~</s>, or <code>`code`</code><br><em>&gt; A greater-than sign starts a quote</em></div>
+    <span class="btn wide danger">Remove Take…</span>
+  </div>
+  {{- end }}
   {{- end }}
 </div>

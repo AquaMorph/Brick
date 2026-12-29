@@ -5,6 +5,8 @@
 
 import { startApp } from "./app.js";
 import { IDLE, POKED, startAct } from "./buddy.js";
+import { startEgg } from "./eggs.js";
+import { startFlasher } from "./flasher.js";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -124,8 +126,9 @@ function startBuddies() {
 
 // A click on the dotted trail cuts to the simulated camera's Moon Base.
 // The footer and 404 Buddies advance their lines one click at a time.
+// On a holiday its scene has the trail's place (eggs.js).
 function startOuttakes() {
-  const trail = document.querySelector(".hop-trail");
+  const trail = startEgg(DRAWING, reducedMotion.matches) ? null : document.querySelector(".hop-trail");
   trail?.addEventListener("click", () => {
     if (trail.classList.contains("playing")) return;
     trail.classList.add("playing");
@@ -585,3 +588,4 @@ function startPads() {
 startDocsSearch();
 startCameraChecker();
 startPads();
+startFlasher();

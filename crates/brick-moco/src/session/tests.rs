@@ -273,7 +273,7 @@ fn a_real_controller_moves() {
 
 #[test]
 fn a_port_looked_through_with_no_controller_is_let_go() {
-    let controller = Controller::begin("scripted", true, || {
+    let controller = Controller::begin("scripted", true, REPLY, || {
         Ok(Box::new(Scripted {
             answer: |line| Some(format!("err {} unknown no command", id(line))),
             queued: Vec::new(),
@@ -290,7 +290,7 @@ fn a_port_looked_through_with_no_controller_is_let_go() {
 #[test]
 fn a_port_busy_for_a_moment_is_looked_through_again() {
     let mut tries = 0;
-    let controller = Controller::begin("scripted", true, move || {
+    let controller = Controller::begin("scripted", true, REPLY, move || {
         tries += 1;
         if tries < 4 {
             return Err("Device or resource busy".into());
@@ -388,10 +388,18 @@ impl Transport for Board {
 fn board(
     answers: impl FnMut(&str) -> Vec<String> + Send + 'static,
 ) -> (Controller, Arc<Mutex<Vec<String>>>) {
+    board_given(REPLY, answers)
+}
+
+/// A [`board`] taken as lost once a reply takes longer than `reply`.
+fn board_given(
+    reply: Duration,
+    answers: impl FnMut(&str) -> Vec<String> + Send + 'static,
+) -> (Controller, Arc<Mutex<Vec<String>>>) {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&sent);
     let mut answers: Option<Answers> = Some(Box::new(answers));
-    let controller = Controller::start("board", move || {
+    let controller = Controller::begin("board", false, reply, move || {
         let answers = answers.take().ok_or("gone")?;
         Ok(Box::new(Board {
             answers,
@@ -604,7 +612,8 @@ fn a_controller_lost_in_a_move_is_said_once_and_found_again() {
 /// was asked for with it.
 #[test]
 fn a_silent_controller_is_taken_as_lost() {
-    let (mut controller, sent) = board(|line| match line.split(' ').nth(1) {
+    let reply = Duration::from_secs(1);
+    let (mut controller, sent) = board_given(reply, |line| match line.split(' ').nth(1) {
         Some("move") => vec!["never".into()],
         _ => vec![],
     });

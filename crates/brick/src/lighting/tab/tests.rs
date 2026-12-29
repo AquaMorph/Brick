@@ -268,14 +268,14 @@ fn playback_runs_to_the_end_of_the_shot_and_starts_over() {
         timeline: at(4),
         ..LightingTab::default()
     };
-    tab.run(Command::PlayLighting, span);
+    tab.run(Command::PlayLighting, span, &ShotLighting::default());
     assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(4));
     assert_eq!(tab.timeline.play_frames, 26);
-    tab.run(Command::PlayLighting, span);
+    tab.run(Command::PlayLighting, span, &ShotLighting::default());
     assert!(tab.timeline.playing.is_none());
-    tab.run(Command::LightingLast, span);
+    tab.run(Command::LightingLast, span, &ShotLighting::default());
     assert_eq!(tab.timeline.playhead, 29);
-    tab.run(Command::PlayLighting, span);
+    tab.run(Command::PlayLighting, span, &ShotLighting::default());
     assert_eq!(tab.timeline.playing.map(|(from, _)| from), Some(0));
 }
 
@@ -350,6 +350,40 @@ fn the_playhead_goes_from_key_to_key() {
     assert_eq!(tab.timeline.playhead, 8, "no key after the last");
     tab.go_to_key(&lighting, false);
     assert_eq!(tab.timeline.playhead, 3);
+}
+
+/// LT13: the playhead selects the key it is on, of the selected light only.
+#[test]
+fn the_playhead_selects_the_key_it_is_on() {
+    let mut lighting = ShotLighting::default();
+    lighting.set_key(1, key(2, 60.0));
+    lighting.set_key(1, key(4, 20.0));
+    lighting.set_key(2, key(3, 10.0));
+    let span = Span {
+        keys: 4,
+        take: 0,
+        planned: 0,
+    };
+    let mut tab = LightingTab::default();
+    tab.run(Command::LightingNext, span, &lighting);
+    assert!(tab.picked.is_empty(), "no light is selected");
+    tab.run(Command::LightingFirst, span, &lighting);
+    tab.selected = Some(1);
+    tab.run(Command::LightingNext, span, &lighting);
+    assert_eq!((tab.key, tab.picked.len()), (Some(2), 1));
+    // Another light's key is on this frame.
+    tab.run(Command::LightingNext, span, &lighting);
+    assert_eq!((tab.selected, tab.key), (Some(1), None));
+    assert!(tab.picked.is_empty());
+
+    // Several selected keys stay selected, and a locked light's never are.
+    tab.select_keys(BTreeSet::from([(1, 2), (2, 3)]));
+    tab.run(Command::LightingLast, span, &lighting);
+    assert_eq!(tab.picked, BTreeSet::from([(1, 2), (2, 3)]));
+    tab.deselect_keys();
+    tab.toggle_lock(1);
+    tab.run(Command::LightingLast, span, &lighting);
+    assert!(tab.picked.is_empty());
 }
 
 #[test]

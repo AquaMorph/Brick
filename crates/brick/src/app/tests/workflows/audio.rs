@@ -214,7 +214,7 @@ fn the_x_sheet_shows_the_mouths() {
     t.press(Key::Num6);
     assert_eq!(mouths(&t, shot), [(1, Mouth::Fv)]);
     t.tab(Tab::Animation);
-    assert!(!t.visible(&on_frame(1, Mouth::Fv)));
+    assert!(!t.says(&on_frame(1, Mouth::Fv)));
     t.press(Key::X);
     t.step(vec![]);
     assert!(t.says(&on_frame(1, Mouth::Fv)));
@@ -332,7 +332,7 @@ fn a_typed_name_is_saved_when_a_volume_is_dragged() {
 /// playhead to its frame.
 #[test]
 fn a_mouth_is_pressed_with_the_keyboard() {
-    let (mut t, _) = with_sound();
+    let (mut t, shot) = with_sound();
     t.press(Key::Num3);
     t.press(Key::ArrowRight);
     t.press(Key::ArrowRight);
@@ -344,5 +344,23 @@ fn a_mouth_is_pressed_with_the_keyboard() {
     t.step(vec![]);
     // The playhead is on the mark, so its key takes it away.
     t.press(Key::Num3);
-    assert!(!t.says(&on_frame(1, Mouth::O)) && !t.says(&on_frame(3, Mouth::O)));
+    assert_eq!(mouths(&t, shot), []);
+}
+
+/// AU16: the selected sound moved a frame at a time is one change to undo.
+#[test]
+fn a_sound_moved_frame_by_frame_is_one_change() {
+    let (mut t, shot) = with_sound();
+    t.click(&t!("audio-header-hint"));
+    for (key, frame) in [
+        (Key::ArrowRight, 2),
+        (Key::ArrowRight, 3),
+        (Key::ArrowLeft, 2),
+    ] {
+        t.shortcut(key, Modifiers::ALT);
+        assert_eq!(clip(&t, shot).frame, frame);
+    }
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(clip(&t, shot).frame, 1);
+    t.ok();
 }

@@ -147,6 +147,8 @@ pub struct AppSettingsDialog {
     browsing_backup: Option<file_dialog::Pending<PathBuf>>,
     /// How the open project's backup is doing, if there is one.
     backup_status: Option<String>,
+    /// What is known of the pad's battery (F45).
+    pad_battery: String,
     /// The Home Assistant server's answer to Test (F31).
     server_test: Option<ServerTest>,
     /// The system's dialog for choosing a sound effect's sound, while it is
@@ -183,6 +185,7 @@ impl AppSettingsDialog {
             backup: typed(&preferences.backup_folder),
             browsing_backup: None,
             backup_status: None,
+            pad_battery: String::new(),
             current: preferences.clone(),
             edited: preferences,
             server_test: None,
@@ -202,6 +205,11 @@ impl AppSettingsDialog {
     /// Says how the open project's backup is doing under its folder.
     pub fn set_backup_status(&mut self, status: Option<String>) {
         self.backup_status = status;
+    }
+
+    /// Says how full the pad's battery is (F45).
+    pub fn set_pad_battery(&mut self, battery: String) {
+        self.pad_battery = battery;
     }
 
     /// How bright a linked pad's lights are, in percent, as edited (F44).

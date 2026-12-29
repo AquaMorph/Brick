@@ -38,6 +38,7 @@ mod media;
 mod moco;
 mod mouths;
 mod notes_panel;
+mod nudge;
 mod number_field;
 mod pad;
 mod picker;
@@ -56,9 +57,6 @@ mod title_card;
 #[cfg_attr(not(test), allow(dead_code))]
 mod ui_test;
 mod window;
-
-#[cfg(feature = "fuzzing")]
-pub mod fuzz;
 
 // The screenshots of the website (B22), drawn with the simulated camera,
 // which only development builds have (C9).

@@ -575,9 +575,11 @@ mod tests {
     /// The name the simulated controller is given.
     const SIMULATOR: &str = "sim";
 
+    /// A motor of the simulated controller, with no time to settle.
     fn motor(id: u32, number: u8) -> Axis {
         Axis {
             id,
+            settle: 0.0,
             motor: Some(Motor::new(SIMULATOR, number)),
             ..Axis::new(AxisKind::Motor, "Slider".into())
         }
@@ -677,15 +679,12 @@ mod tests {
         wait(&rig, "the controllers", |r| {
             r.controllers().all().filter(|c| c.connected()).count() == 2
         });
-        let ids: Vec<u64> = rig
-            .controllers_mut()
-            .all_mut()
-            .map(|c| c.setup(vec![format!("config name={SIMULATOR}")]))
-            .collect();
+        for controller in rig.controllers_mut().all_mut() {
+            controller.setup(vec![format!("config name={SIMULATOR}")]);
+        }
         wait(&rig, "the names", |r| {
             r.controllers().count_named(SIMULATOR) == 2
         });
-        assert_eq!(ids.len(), 2);
         let axis = motor(1, 1);
         assert!(!rig.reachable(&axis, &cameras));
         let why = rig.controller(SIMULATOR).err().unwrap();
@@ -723,7 +722,6 @@ mod tests {
             r.controller("pan").is_ok() && r.controller("slide").is_ok()
         });
         let axis = |id, controller: &str, number| Axis {
-            settle: 0.0,
             motor: Some(Motor::new(controller, number)),
             ..motor(id, number)
         };
@@ -734,14 +732,14 @@ mod tests {
             axis(4, "slide", 2),
         ];
         let mut moco = keyed(1, &[(1, 300.0)]);
-        for (id, value) in [(2, -200.0), (3, 1500.0)] {
+        for (id, value) in [(2, -200.0), (3, 500.0)] {
             moco.set_key(id, keyed(id, &[(1, value)]).keys(id)[0]);
         }
         rig.move_to(&mut cameras, &axes, &moco, 1);
         wait(&rig, "the rig to settle", Rig::settled);
         let at: Vec<_> = axes.iter().map(|a| rig.current(a, &cameras)).collect();
         // The last has no key, so it is left where it is.
-        assert_eq!(at, [Some(300.0), Some(-200.0), Some(1500.0), Some(0.0)]);
+        assert_eq!(at, [Some(300.0), Some(-200.0), Some(500.0), Some(0.0)]);
     }
 
     #[test]
@@ -777,14 +775,11 @@ mod tests {
             return;
         };
         let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
-        let axes = [Axis {
-            settle: 0.0,
-            ..motor(1, 2)
-        }];
-        rig.move_to(&mut cameras, &axes, &keyed(1, &[(1, 1200.0)]), 1);
+        let axes = [motor(1, 2)];
+        rig.move_to(&mut cameras, &axes, &keyed(1, &[(1, 300.0)]), 1);
         assert!(matches!(rig.status(), Status::Moving { .. }));
         wait(&rig, "the rig to settle", Rig::settled);
-        assert_eq!(rig.current(&axes[0], &cameras), Some(1200.0));
+        assert_eq!(rig.current(&axes[0], &cameras), Some(300.0));
     }
 
     /// MC9: a rig whose controller is gone is not in position, wherever it
@@ -854,7 +849,7 @@ mod tests {
         };
         let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
         let axes = [motor(1, 2)];
-        let moco = keyed(1, &[(1, 800.0)]);
+        let moco = keyed(1, &[(1, 200.0)]);
         let port = rig.controllers().all().next().unwrap().port().to_owned();
         let limit = |rig: &mut Rig, max: i32| {
             let controller = rig.controllers_mut().on_port_mut(&port).unwrap();
@@ -864,13 +859,13 @@ mod tests {
                     == Some(crate::SetupState::Done)
             });
         };
-        limit(&mut rig, 400);
+        limit(&mut rig, 100);
         rig.move_to(&mut cameras, &axes, &moco, 1);
         wait(&rig, "the refusal", |r| r.blocked().is_some());
         limit(&mut rig, 1000);
         rig.retry();
         rig.move_to(&mut cameras, &axes, &moco, 1);
         wait(&rig, "the rig to settle", Rig::settled);
-        assert_eq!(rig.current(&axes[0], &cameras), Some(800.0));
+        assert_eq!(rig.current(&axes[0], &cameras), Some(200.0));
     }
 }

@@ -77,8 +77,8 @@ The key column has QMK’s names, without Meh.
 | `BRICK_SELECT_ALL_KEYS` | `KC_A` | Select every key (Lighting), or show or hide all drawings (Animation) |
 | `BRICK_PREVIOUS_KEY` | `KC_LBRC` | Previous key (Lighting, MOCO), or a fainter onion skin (Animation) |
 | `BRICK_NEXT_KEY` | `KC_RBRC` | Next key (Lighting, MOCO), or a stronger onion skin (Animation) |
-| `BRICK_MOVE_EARLIER` | `KC_SCLN` | Move the selection a frame earlier (Audio, Lighting) |
-| `BRICK_MOVE_LATER` | `KC_QUOT` | Move the selection a frame later (Audio, Lighting) |
+| `BRICK_MOVE_EARLIER` | `KC_SCLN` | Move the selection a frame earlier (Audio, Lighting, MOCO), or hold the frame one frame shorter (Animation) |
+| `BRICK_MOVE_LATER` | `KC_QUOT` | Move the selection a frame later (Audio, Lighting, MOCO), or hold the frame one frame longer (Animation) |
 | `BRICK_UP` | `KC_EQL` | Previous character (Audio), increase the position (MOCO), or play one more of the last frames (Animation) |
 | `BRICK_DOWN` | `KC_MINS` | Next character (Audio), decrease the position (MOCO), or play one fewer of the last frames (Animation) |
 | `BRICK_DIGIT_0` to `BRICK_DIGIT_9` | `KC_0` to `KC_9` | Mark a [mouth](../../audio-tab/#lip-sync) (Audio), or capture 2 to 9 frames, and 10 for 0 (Animation) |

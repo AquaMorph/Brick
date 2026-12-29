@@ -40,7 +40,7 @@ colors:
   - { name: stop, title: Red, text: Emergency stop }
   - { name: shot, title: Green, text: "Capture, or add a key" }
   - { name: move, title: Blue, text: "Play, and move through the frames" }
-  - { name: step, title: Cyan, text: "Move between keys, or adjust the selected one" }
+  - { name: step, title: Cyan, text: "Move between keys, or adjust what is selected" }
   - { name: edit, title: Purple, text: Undo and redo }
   - { name: kill, title: Orange, text: Remove or replace }
   - { name: view, title: Pink, text: Show or hide something }
@@ -69,6 +69,7 @@ layers:
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
       sub: { color: kill, label: Previous, icon: trash, text: "Remove the frame just captured (press twice)" }
+      m2: { color: step, label: Drag, text: Hold and turn the knob to hold the frame longer or shorter }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
@@ -101,6 +102,7 @@ layers:
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
       sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      m2: { color: step, label: Drag, text: Hold and turn the knob to drag the selected keys along the timeline }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: move, icon: pointer, label: Deselect, text: Deselect }
       n9: { color: move, icon: last, label: End, text: End of the shot }
@@ -122,6 +124,7 @@ layers:
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
       sub: { color: view, icon: pencil, label: Notes, text: Notes }
+      m2: { color: step, label: Drag, text: Hold and turn the knob to drag the selected key along the timeline }
       n7: { color: move, icon: first, label: First, text: First frame }
       n8: { color: step, icon: expand, label: Up, text: Move the position up a step }
       n9: { color: move, icon: last, label: End, text: End of the shot }
@@ -183,6 +186,7 @@ layers:
       div: { color: edit, icon: undo, label: Undo, text: Undo }
       mul: { color: edit, icon: redo, label: Redo, text: Redo }
       sub: { color: step, icon: expand, label: Previous, text: Previous character }
+      m2: { color: step, label: Drag, text: Hold and turn the knob to drag the selected sound along the timeline }
       n7: { color: type, label: L, text: Mark or remove a mouth }
       n8: { color: type, label: M B P, text: Mark or remove a mouth }
       n9: { color: type, label: W Q, text: Mark or remove a mouth }
