@@ -3,8 +3,8 @@
 //! standard output. Features, fixes, and performance changes are listed under
 //! their own headings, with changes to the build, CI, and packaging apart from
 //! the program's. Other kinds of commits, such as docs and refactors, are left
-//! out. A commit marked breaking (`feat!:`) is listed under breaking changes
-//! first.
+//! out, and so is every change to the website. A commit marked breaking
+//! (`feat!:`) is listed under breaking changes first.
 
 use std::path::Path;
 
@@ -13,6 +13,9 @@ use crate::repo::git;
 
 /// Scopes of commits that change how Brick is built rather than the program.
 const BUILD_SCOPES: [&str; 3] = ["build", "ci", "xtask"];
+
+/// Scope of commits to the website, which is published apart from releases.
+const WEBSITE_SCOPE: &str = "website";
 
 /// Separates a commit's hash from its subject in `git log` output, which
 /// lists one commit a line.
@@ -111,6 +114,9 @@ const SECTIONS: [&str; 5] = [
 
 /// The heading a commit is listed under, if any.
 fn section(commit: &Commit) -> Option<&'static str> {
+    if commit.scope.as_deref() == Some(WEBSITE_SCOPE) {
+        return None;
+    }
     if commit.breaking {
         return Some("Breaking changes");
     }
@@ -231,6 +237,18 @@ mod tests {
              ## Performance\n\n- faster playback (abc1234)\n\n\
              ## Build and packaging\n\n- **ci:** publish releases (abc1234)\n"
         );
+    }
+
+    #[test]
+    fn leaves_out_the_website() {
+        for subject in [
+            "feat(website): x",
+            "fix(website): x",
+            "perf(website): x",
+            "feat(website)!: x",
+        ] {
+            assert_eq!(section(&commit(subject)), None, "{subject}");
+        }
     }
 
     #[test]
