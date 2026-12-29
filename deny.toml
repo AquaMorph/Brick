@@ -24,13 +24,7 @@ unmaintained = "workspace"
 # Each advisory ignored here says why Brick is not exposed to it, or why the
 # harm is small when Brick can take no fixed version. Drop it as soon as the
 # dependency that holds it back allows the fixed version.
-ignore = [
-    # On Linux, a message with an unknown header field cuts Brick off from
-    # D-Bus. Brick then may not keep the computer awake or serve screen
-    # readers until it is restarted. Only zbus 6.9 fixes it, and accesskit
-    # requires zbus 5.
-    { id = "RUSTSEC-2026-0724", reason = "no fixed version accesskit allows, see https://github.com/AquaMorph/Brick/issues/155" },
-]
+ignore = []
 
 [sources]
 unknown-registry = "deny"
