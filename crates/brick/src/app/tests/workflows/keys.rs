@@ -1427,3 +1427,38 @@ fn a_light_selected_with_a_key_is_scrolled_into_view() {
     pad_picks_lane(&mut t, -25);
     assert_eq!(at(&t, 1), first);
 }
+
+/// AT17, AT21, K9: a pad's key collapses the timeline, and its knob sets how
+/// wide the frames are while it is shown.
+#[test]
+fn a_pad_sets_the_width_of_the_frames() {
+    use crate::animation::FRAME_WIDTHS;
+    let mut t = TestApp::new();
+    let turn = |t: &mut TestApp, clicks| {
+        pad_turns(t, clicks, Command::WiderFrames, Command::NarrowerFrames);
+    };
+    let width = |t: &TestApp| t.app.settings.animation().frame_width;
+    let (narrowest, widest) = (*FRAME_WIDTHS.start(), *FRAME_WIDTHS.end());
+    assert_eq!(width(&t), widest);
+    turn(&mut t, -3);
+    let narrower = width(&t);
+    assert!(narrowest < narrower && narrower < widest);
+    turn(&mut t, 1);
+    assert!(narrower < width(&t) && width(&t) < widest);
+    turn(&mut t, 99);
+    assert_eq!(width(&t), widest);
+    turn(&mut t, -99);
+    assert_eq!(width(&t), narrowest);
+
+    let press = |t: &mut TestApp| {
+        pad_key(t, Command::Timeline, true);
+        pad_key(t, Command::Timeline, false);
+        t.step(vec![]);
+        t.app.settings.animation().timeline_collapsed
+    };
+    assert!(press(&mut t));
+    turn(&mut t, 5);
+    assert_eq!(width(&t), narrowest);
+    assert!(!press(&mut t));
+    t.ok();
+}

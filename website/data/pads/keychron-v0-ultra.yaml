@@ -74,7 +74,7 @@ layers:
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
       add: { color: shot, icon: capture, label: Capture 2, text: Capture 2 frames }
-      m3: { color: view, icon: last-frames, label: Timeline, text: Collapse or expand the timeline }
+      m3: { color: view, icon: last-frames, label: Timeline, text: "Collapse or expand the timeline, or hold and turn the knob to set how wide its frames are" }
       n4: { color: view, icon: eye, label: Drawings, text: Show or hide all drawings }
       n5: { color: view, icon: guides, label: Guides, text: Composition guides }
       n6: { color: view, icon: onion, label: Onion, text: "Onion skin or difference, or hold and turn the knob to set how strong the onion skin is. Press the knob for 50%" }

@@ -102,7 +102,8 @@
 
     /*
      * Keys that toggle something, and held, make the knob adjust it: how many
-     * of the last frames play, and how strong the onion skin is. Their names
+     * of the last frames play, how strong the onion skin is, and how wide the
+     * timeline's frames are, which their key collapses. Their names
      * must not start with "la", which the Launcher's code takes for layer_mod.
      */
     knob_last: knob_last {
@@ -116,6 +117,12 @@
         /* Pressing the knob sets the default. */
         bindings = <&kp BRICK_OVERLAY>, <&kp BRICK_NEXT_KEY>, <&kp BRICK_PREVIOUS_KEY>,
                    <&kp BRICK_KEY_ALL_MOTORS>;
+    };
+
+    knob_frames: knob_frames {
+        compatible = "brick,behavior-knob-key";
+        #binding-cells = <0>;
+        bindings = <&kp BRICK_TIMELINE>, <&kp BRICK_WIDER_FRAMES>, <&kp BRICK_NARROWER_FRAMES>;
     };
 
     /*
@@ -316,15 +323,16 @@
          *   Fn        play              last frames
          *
          * Held, Drag makes the knob hold the frame longer or shorter (AT22),
-         * the last frames' key makes it set how many (AT7), and
-         * the onion skin's how strong it is (AT8).
+         * the last frames' key makes it set how many (AT7),
+         * the onion skin's how strong it is (AT8), and the timeline's how wide
+         * its frames are (AT21).
          */
         animation {
             bindings = <
             &knob_press                 &kp BRICK_REPLACE           &kp BRICK_REMOVE            &kp BRICK_REMOVE_PREVIOUS   ESTOP
             TABS                        &kp BRICK_XSHEET            BACK                        AGAIN                       &kp BRICK_REMOVE_PREVIOUS
             DRAG                        &kp BRICK_FIRST_FRAME       &kp BRICK_LIVE_OR_DESELECT  &kp BRICK_LAST_FRAME        &kp BRICK_DIGIT_2
-            &kp BRICK_TIMELINE          &kp BRICK_SELECT_ALL_KEYS   &kp BRICK_GUIDES            &knob_onion
+            &knob_frames                &kp BRICK_SELECT_ALL_KEYS   &kp BRICK_GUIDES            &knob_onion
             &none                       &kp BRICK_LOOP              &kp BRICK_HIGH_RES          &kp BRICK_MUTE              &kp BRICK_CAPTURE
             &mo FN                      &kp BRICK_PLAY              &knob_last
             SWITCHES
