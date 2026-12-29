@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use crate::protocol::{self, FromPad, State};
+use crate::protocol::{self, Battery, FromPad, State};
 use crate::{Event, Listener, Order};
 
 /// How often a pad is looked for.
@@ -163,8 +163,8 @@ fn talk(
         Box::new(move |heard| match heard {
             _ if !open.load(Ordering::Acquire) => {}
             Heard::Message(message) => match FromPad::read(message) {
-                Some(FromPad::Hello(version)) => {
-                    let _ = own.send(Order::Hello(session, version));
+                Some(FromPad::Hello(version, battery)) => {
+                    let _ = own.send(Order::Hello(session, version, battery));
                 }
                 Some(FromPad::Action(action)) => listener(Event::Action(action)),
                 Some(FromPad::Brightness(percent)) => listener(Event::Brightness(percent)),
@@ -185,6 +185,8 @@ fn talk(
     let started = Instant::now();
     // When the pad last said hello.
     let mut greeted: Option<Instant> = None;
+    // What it last said of its battery.
+    let mut said: Option<Option<Battery>> = None;
     let mut sent: Option<(State, Instant)> = None;
     loop {
         let due = match (greeted, sent) {
@@ -198,11 +200,14 @@ fn talk(
         loop {
             match order {
                 Ok(Order::Show(new)) => orders.state = new,
-                Ok(Order::Hello(from, version)) if from == session => {
+                Ok(Order::Hello(from, version, battery)) if from == session => {
                     if greeted.replace(Instant::now()).is_none() {
                         brick_log::info(&format!(
                             "Linked to a controller pad, which speaks version {version}"
                         ));
+                    }
+                    if said.replace(battery) != Some(battery) {
+                        listener(Event::Linked(battery));
                     }
                 }
                 Ok(Order::Lost(ended)) if ended == session => return Ended::Lost,
@@ -319,6 +324,17 @@ mod tests {
         };
         orders.send(Order::Show(state)).unwrap();
         fake.until(&[0x02, 3, 0, 0]);
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
+        // Its battery is told once, and again as it changes (CL7).
+        for (hello, percent) in [([0x81, 1, 51, 0], 50), ([0x81, 1, 50, 0], 49)] {
+            fake.say(Heard::Message(&hello));
+            fake.say(Heard::Message(&hello));
+            let battery = Battery {
+                percent,
+                plugged_in: false,
+            };
+            assert_eq!(heard.recv().unwrap(), Event::Linked(Some(battery)));
+        }
         fake.say(Heard::Message(&[0x82, 0x28, 0, 1]));
         let action = Action {
             number: 0x28,
@@ -330,6 +346,7 @@ mod tests {
         fake.say(Heard::Gone);
         assert_eq!(heard.recv().unwrap(), Event::Lost);
         fake.until(&[0x02, 3, 0, 0]);
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
         orders.send(Order::Close).unwrap();
         link.join().unwrap();
         assert_eq!(*fake.written.lock().unwrap().last().unwrap(), [0x03]);
@@ -361,6 +378,7 @@ mod tests {
         let open = Line(fake).find().remove(0).open;
         let ended = talk(open, 1, &mut orders, &own, &listener);
         assert!(matches!(ended, Ended::Lost));
+        assert_eq!(heard.recv().unwrap(), Event::Linked(None));
         assert_eq!(heard.recv().unwrap(), Event::Lost);
     }
 }

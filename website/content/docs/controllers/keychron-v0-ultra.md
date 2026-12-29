@@ -50,6 +50,7 @@ Set the pad’s switch to the cable, 2.4 GHz, or Bluetooth, and connect it to yo
 - The emergency stop works even while you’re in another program. The other keys need Brick’s window to have the keyboard’s focus.
 - The pad goes dark as soon as you press a key that captures, and stays dark until the last picture is taken, so it doesn’t light your set. The emergency stop still works while it’s dark.
 - **Settings → Control Pads → Backlight brightness** sets how bright the keys are. It follows the pad’s knob, too.
+- **Settings → Control Pads → Battery** shows how much charge the pad has left. At 20% or less, the status bar shows it in red until you plug the pad in. If Brick asks you to update the pad’s firmware instead, [flash the pad](#flash-the-pad) again.
 - After an emergency stop, **✕** blinks until you resume the rig.
 
 On macOS, Brick asks to use Bluetooth the first time you connect the pad that way. If you say no, turn it on later in **System Settings → Privacy & Security → Bluetooth**.

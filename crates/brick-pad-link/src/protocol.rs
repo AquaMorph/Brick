@@ -18,6 +18,8 @@ const CAPTURING: u8 = 1 << 0;
 const EMERGENCY: u8 = 1 << 1;
 const NUMBER: u8 = 1 << 2;
 
+const PLUGGED_IN: u8 = 1 << 0;
+
 /// What a pad shows of the program (CL3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct State {
@@ -42,11 +44,20 @@ pub struct Action {
     pub pressed: bool,
 }
 
+/// How full a pad's battery is (CL7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    /// Whether a cable powers the pad, so the battery does not run down.
+    pub plugged_in: bool,
+}
+
 /// What a pad says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FromPad {
-    /// Its answer to [`hello`], with the version it speaks.
-    Hello(u8),
+    /// Its answer to [`hello`], with the version it speaks, and its battery
+    /// unless its firmware is from before it said so.
+    Hello(u8, Option<Battery>),
     Action(Action),
     /// How bright its lights are now, in percent, as the user set it there.
     Brightness(u8),
@@ -58,7 +69,9 @@ impl FromPad {
     /// adds at the end (CL2).
     pub fn read(message: &[u8]) -> Option<FromPad> {
         match *message {
-            [PAD_HELLO, version, ..] => Some(FromPad::Hello(version)),
+            [PAD_HELLO, version, ref rest @ ..] => {
+                Some(FromPad::Hello(version, Battery::read(rest)))
+            }
             [ACTION, low, high, pressed, ..] => Some(FromPad::Action(Action {
                 number: u16::from_le_bytes([low, high]),
                 pressed: pressed != 0,
@@ -66,6 +79,21 @@ impl FromPad {
             [PAD_BRIGHTNESS, percent, ..] => Some(FromPad::Brightness(percent.min(100))),
             _ => None,
         }
+    }
+}
+
+impl Battery {
+    /// Reads what follows the version in a pad's hello. The percentage is one
+    /// more than it is, as the zeros after a message in a raw HID report must
+    /// say nothing.
+    fn read(rest: &[u8]) -> Option<Battery> {
+        let [said, power, ..] = *rest else {
+            return None;
+        };
+        Some(Battery {
+            percent: said.checked_sub(1)?.min(100),
+            plugged_in: power & PLUGGED_IN != 0,
+        })
     }
 }
 
@@ -127,7 +155,18 @@ mod tests {
         }
         assert_eq!(State::default().message(), [0x02, 0, 0, 0]);
 
-        assert_eq!(FromPad::read(&[0x81, 1]), Some(FromPad::Hello(1)));
+        let hello = |battery| Some(FromPad::Hello(1, battery));
+        let battery = |percent, plugged_in| {
+            hello(Some(Battery {
+                percent,
+                plugged_in,
+            }))
+        };
+        assert_eq!(FromPad::read(&[0x81, 1]), hello(None));
+        assert_eq!(FromPad::read(&[0x81, 1, 0, 0, 0]), hello(None));
+        assert_eq!(FromPad::read(&[0x81, 1, 1, 0]), battery(0, false));
+        assert_eq!(FromPad::read(&[0x81, 1, 101, 1]), battery(100, true));
+        assert_eq!(FromPad::read(&[0x81, 1, 255, 0]), battery(100, false));
         let action = |number, pressed| Some(FromPad::Action(Action { number, pressed }));
         assert_eq!(FromPad::read(&[0x82, 0x28, 0, 1]), action(0x28, true));
         assert_eq!(FromPad::read(&[0x82, 0x01, 0x02, 0]), action(0x201, false));
@@ -148,6 +187,13 @@ mod tests {
             assert_eq!(FromPad::read(message), None, "{message:?}");
         }
         // More than this version knows of.
-        assert_eq!(FromPad::read(&[0x81, 2, 9, 9]), Some(FromPad::Hello(2)));
+        let battery = Battery {
+            percent: 8,
+            plugged_in: true,
+        };
+        assert_eq!(
+            FromPad::read(&[0x81, 2, 9, 0xff, 9]),
+            Some(FromPad::Hello(2, Some(battery)))
+        );
     }
 }

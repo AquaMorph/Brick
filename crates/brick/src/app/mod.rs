@@ -683,13 +683,14 @@ impl eframe::App for BrickApp {
         if let (Some(project), Some(film)) = (&self.project, &film) {
             let low_minutes = self.settings.low_disk_minutes();
             let rig = self.rig_connected();
+            let pad = self.pad.low_battery();
             let disk = self.disk_space.poll(&ctx, project, low_minutes);
             self.disk_space.update_warning(&mut self.errors);
             egui::Panel::bottom("status_bar")
                 .frame(bar_frame())
                 .show(ui, |ui| {
                     let camera = self.cameras.connection();
-                    self.estop_place = status_bar(ui, project, film, camera, disk, rig);
+                    self.estop_place = status_bar(ui, project, film, camera, disk, pad, rig);
                 });
         }
 
@@ -1073,6 +1074,7 @@ impl BrickApp {
             return;
         };
         dialog.set_backup_status(self.backup.status().text());
+        dialog.set_pad_battery(self.pad.battery_text());
         match dialog.show(ctx) {
             None => {}
             Some(AppSettingsAction::Cancel) => return,
@@ -1848,7 +1850,9 @@ impl BrickApp {
     }
 }
 
-/// The status bar (U3). `rig` says whether a MOCO controller is connected.
+/// The status bar (U3). `pad` is how full a linked pad's battery is, in
+/// percent, once it is low (CL7). `rig` says whether a MOCO controller is
+/// connected.
 /// Returns the room kept for its emergency stop (MC16).
 fn status_bar(
     ui: &mut egui::Ui,
@@ -1856,6 +1860,7 @@ fn status_bar(
     film: &FilmLength,
     camera: &Connection,
     disk: Option<disk_space::Reading>,
+    pad: Option<u8>,
     rig: bool,
 ) -> Option<egui::Rect> {
     let mut estop_place = None;
@@ -1887,14 +1892,6 @@ fn status_bar(
             Some((label, _)) => status_item(ui, &t!("status-active"), label),
             None => status_item(ui, &t!("status-active"), &t!("status-no-take")),
         }
-        // How many more frames fit, in brick red, only once it runs low
-        // (P18).
-        if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
-            ui.separator();
-            let label = ui.label(RichText::new(t!("disk")).color(theme::text_dim()));
-            let value = RichText::new(disk.text()).color(theme::brick_hover());
-            (label | ui.label(value)).on_hover_text(disk.hint());
-        }
         // Right-to-left layouts place widgets in reverse, so add them last first.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if rig {
@@ -1923,6 +1920,17 @@ fn status_bar(
             };
             status_item_reversed(ui, &t!("status-film-complete"), &percent)
                 .on_hover_text(t!("status-film-complete-hint"));
+            // The warnings come last, so nothing else moves as they come and
+            // go.
+            if let Some(percent) = pad {
+                let percent = t!("percent", percent = percent);
+                status_warning_reversed(ui, &t!("status-pad-battery"), &percent)
+                    .on_hover_text(t!("status-pad-battery-hint"));
+            }
+            // How many more frames fit, only once it runs low (P18).
+            if let Some(disk) = disk.filter(|d| d.level() != disk_space::Level::Plenty) {
+                status_warning_reversed(ui, &t!("disk"), &disk.text()).on_hover_text(disk.hint());
+            }
         });
     });
     estop_place
@@ -1985,6 +1993,14 @@ fn status_item(ui: &mut egui::Ui, label: &str, value: &str) {
 /// a tooltip shows over either.
 fn status_item_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
     let value = ui.label(value);
+    value | ui.label(RichText::new(label).color(theme::text_dim()))
+}
+
+/// A status item in a right-to-left layout that warns, with its value in
+/// brick red (U2), and the line between it and the item to its right.
+fn status_warning_reversed(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
+    ui.separator();
+    let value = ui.label(RichText::new(value).color(theme::brick_hover()));
     value | ui.label(RichText::new(label).color(theme::text_dim()))
 }
 

@@ -107,6 +107,7 @@ The pad and Brick talk to each other as [the specification](../../../docs/specs/
 - While a number field in Brick has the keyboard, such as the one for how many frames to capture, the pad is the plain number pad, and then goes back. + adds or removes the unit where the field takes one, such as the s of seconds, - is Backspace, and the second small key types the minus. Backspace with no count left closes the window that asks how many frames to capture.
 - The pad goes dark as you press a key that captures, and while the camera takes a picture or a series of them, and the emergency stop's key blinks until the rig is resumed.
 - Backlight brightness, on the Control Pads page of Brick's Settings, and the knob where it dims the lights, set the same brightness.
+- The pad says how full its battery is. Brick shows it on the Control Pads page of its Settings, and in its status bar at 20% or less.
 
 Over Bluetooth on Windows, and once Brick closes, the pad types its keys instead.
 

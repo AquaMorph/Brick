@@ -100,9 +100,12 @@ def main():
     finally:
         call(from_pad, CHARACTERISTIC, "StopNotify")
     times.sort()
-    version = next(message[1] for message in heard if message[0] == PAD_HELLO)
+    hello = next(message for message in heard if message[0] == PAD_HELLO)
+    version = hello[1]
     print(f"The pad speaks version {version}. It answered all {COUNT} messages, in "
           f"{times[COUNT // 2]:.0f} ms typically and {times[-1]:.0f} ms at most.")
+    if len(hello) >= 4 and hello[2]:
+        print(f"Its battery is at {hello[2] - 1}%{', plugged in' if hello[3] & 1 else ''}.")
 
 
 if __name__ == "__main__":

@@ -130,6 +130,44 @@ fn a_pads_brightness_is_shared_with_settings() {
     t.ok();
 }
 
+/// U3, F45: a linked pad's battery is in Settings, and in the status bar
+/// only while it is low and running down.
+#[test]
+fn a_pads_battery_is_shown() {
+    let mut t = TestApp::new();
+    let linked = |t: &mut TestApp, percent, plugged_in| {
+        let battery = brick_pad_link::Battery {
+            percent,
+            plugged_in,
+        };
+        t.app.pad.say(brick_pad_link::Event::Linked(Some(battery)));
+        t.step(vec![]);
+        t.step(vec![]);
+    };
+    linked(&mut t, 80, false);
+    assert!(!t.says(&t!("status-pad-battery")));
+    linked(&mut t, 15, false);
+    assert!(t.says(&t!("status-pad-battery")));
+    assert!(t.says("15%"));
+    linked(&mut t, 15, true);
+    assert!(!t.says(&t!("status-pad-battery")));
+
+    t.file(FileAction::Settings);
+    t.step(vec![]);
+    t.click(&t!("app-settings-controllers"));
+    t.step(vec![]);
+    assert!(t.says("15%, plugged in"));
+    t.app.pad.say(brick_pad_link::Event::Linked(None));
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.says(&t!("app-settings-pad-battery-unknown")));
+    t.app.pad.say(brick_pad_link::Event::Lost);
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.says(&t!("app-settings-pad-battery-no-pad")));
+    t.ok();
+}
+
 /// CL3, AT45: a linked pad stays dark from the first frame of a series to
 /// its last, between them too.
 #[test]
