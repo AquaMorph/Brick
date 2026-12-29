@@ -520,6 +520,44 @@ impl Driver {
         self.pass(Vec::new());
     }
 
+    /// Right clicks what is named `name`, opening its menu.
+    fn right_click(&mut self, name: &str) {
+        self.pass(Vec::new());
+        let at = crate::ui_test::named(&self.ctx, &self.last, name)
+            .rect
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.pass(vec![egui::Event::PointerMoved(at)]);
+        self.pass(vec![button(true)]);
+        self.pass(vec![button(false)]);
+        self.pass(Vec::new());
+    }
+
+    /// Picks `distance` as the small step in the menu of the button named
+    /// `button`, and closes it.
+    fn pick_small(&mut self, button: &str, distance: &str) {
+        self.right_click(button);
+        self.press(distance);
+        let escape =
+            |pressed| crate::ui_test::key(egui::Key::Escape, egui::Modifiers::NONE, pressed);
+        self.pass(vec![escape(true), escape(false)]);
+        self.pass(Vec::new());
+    }
+
+    /// The first control drawn whose name starts with `start`.
+    fn starting(&self, start: &str) -> String {
+        crate::ui_test::drawn(&self.ctx, &self.last)
+            .into_iter()
+            .find(|w| w.name.starts_with(start))
+            .unwrap_or_else(|| panic!("nothing starts with {start:?}"))
+            .name
+    }
+
     /// The one controller.
     fn controller(&self) -> &brick_moco::Controller {
         self.rig.controllers().all().next().expect("a controller")
@@ -765,19 +803,23 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
     assert_eq!(d.at(2), Some(600));
     // Its unit when a real controller's motor has one, too.
     let step = t!("moco-steps", steps = 1, at = "1");
-    let (back, forward) = (format!("−{step}"), format!("+{step}"));
+    let on = |what: &str| format!("{} · {what}", axis.name);
+    let (back, forward) = (on(&format!("−{step}")), on(&format!("+{step}")));
     let pick = if snapshot.axes[&2].unit.is_some() || simulated {
         t!("moco-jog-step")
     } else {
         "1".to_owned()
     };
-    d.press(&pick);
+    d.pass(Vec::new());
+    let first = d.starting(&on("+"));
+    d.pick_small(&first, &pick);
     d.press(&forward);
     d.until("one step forward", |d| {
         d.at(2) == Some(601)
             && d.controller().snapshot().motion == brick_moco::protocol::Motion::Idle
     });
-    d.press(&t!("moco-set-keyframe"));
+    let (home_button, zero_button) = (on(&t!("moco-go-home")), on(&t!("moco-go-zero")));
+    d.press(&on(&t!("moco-lane-key")));
     assert_eq!(
         d.project
             .shot(shot)
@@ -805,26 +847,25 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
             d.controller().setup_state(id) == Some(brick_moco::SetupState::Done)
                 && d.controller().snapshot().axes[&2].scale == 40.0
         });
-        for (distance, button, target) in [
-            ("1", "+1 deg", 640),
-            ("10", "+10 deg", 1040),
-            ("0.1", "−0.1 deg", 1036),
-        ] {
-            d.press(distance);
-            d.press(button);
+        // A small and a large step are offered at once (MC10).
+        d.pick_small(&forward, "1");
+        for (button, target) in [("+1 deg", 640), ("+10 deg", 1040), ("−0.1 deg", 1036)] {
+            if button == "−0.1 deg" {
+                d.pick_small(&on("+1 deg"), "0.1");
+            }
+            d.press(&on(button));
             d.until(button, |d| d.at(2) == Some(target) && d.at_rest());
         }
         // Typed, it goes there once Enter is pressed, and not before.
-        d.type_position("25.90 deg", "15", egui::Key::Escape);
+        d.type_position(&on("25.90 deg"), "15", egui::Key::Escape);
         assert!(d.tab.jog.fresh() == d.tab.jog, "nothing is typed");
         assert_eq!(d.at(2), Some(1036));
-        d.type_position("25.90 deg", "15", egui::Key::Enter);
+        d.type_position(&on("25.90 deg"), "15", egui::Key::Enter);
         d.until("the position typed", |d| {
             d.at(2) == Some(600) && d.at_rest()
         });
         // Held, it runs until let go of, and does not then step as well.
-        d.press("10");
-        let button = named(&ctx, &d.last, "+10 deg").rect.center();
+        let button = named(&ctx, &d.last, &on("+10 deg")).rect.center();
         let started = std::time::Instant::now();
         d.pass(vec![egui::Event::PointerMoved(button)]);
         d.pass(vec![crate::ui_test::button(button, true)]);
@@ -847,11 +888,13 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         }
         assert_eq!(d.at(2), Some(stopped));
         d.pass(Vec::new());
-        d.press(&t!("moco-jog-step"));
+        d.pick_small(&on("+0.1 deg"), &t!("moco-jog-step"));
     }
     if simulated {
         let home = d.at(2).unwrap();
-        d.press(&t!("moco-set-points"));
+        // With nowhere to go yet, a click offers to set it, as a right click
+        // does.
+        d.right_click(&home_button);
         d.press(&t!("moco-set-home"));
         d.press(&back);
         d.until("one step short of home", |d| {
@@ -861,13 +904,14 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         let undo = t!("moco-undo-zero");
         let offered = |d: &Driver| drawn(&d.ctx, &d.last).iter().any(|w| w.name == undo);
         assert!(!offered(&d));
-        d.press(&t!("moco-set-points"));
-        d.press(&t!("moco-set-rig-zero"));
+        d.right_click(&zero_button);
+        d.press(&t!("moco-motor-zero"));
         d.until("new rig origin", |d| d.at(2) == Some(0) && offered(d));
         // Undone after moving on, it measures from the zero before, with
         // home where it was (MC15).
         d.press(&forward);
         d.until("a step on", |d| d.at(2) == Some(1) && d.at_rest());
+        d.right_click(&zero_button);
         d.press(&t!("moco-motor-zero"));
         d.until("the motor's zero", |d| d.at(2) == Some(0));
         d.press(&undo);
@@ -881,15 +925,16 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         d.until("short of home again", |d| {
             d.at(2) == Some(home - 1) && d.at_rest()
         });
-        d.press(&t!("moco-set-points"));
-        d.press(&t!("moco-set-rig-zero"));
+        d.right_click(&zero_button);
+        d.press(&t!("moco-motor-zero"));
         d.until("the origin set again", |d| d.at(2) == Some(0) && offered(d));
         // Zero already, setting it again leaves the last to undo.
+        d.right_click(&zero_button);
         d.press(&t!("moco-motor-zero"));
         assert_eq!(d.tab.zeros.count(), 1);
         d.press(&t!("dismiss"));
         assert!(!offered(&d));
-        for (button, target) in [(t!("moco-go-home"), 1), (t!("moco-go-zero"), 0)] {
+        for (button, target) in [(home_button.clone(), 1), (zero_button.clone(), 0)] {
             d.press(&button);
             d.until(&button, |d| {
                 d.at(2) == Some(target)
@@ -898,6 +943,7 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         }
     }
     // Called 0 where it stopped.
+    d.right_click(&zero_button);
     d.press(&t!("moco-motor-zero"));
     d.until("position 0 again", |d| d.at(2) == Some(0));
     let output = d.pass(vec![egui::Event::PointerGone]);
@@ -963,14 +1009,15 @@ fn a_motor_without_its_controller_says_what_to_do() {
     let missing = t!("moco-error-controller-missing", name = "slider");
     assert!(shows(&d, &missing));
     for name in [
-        t!("moco-set-home"),
-        t!("moco-go-zero"),
-        t!("moco-motor-zero"),
-        t!("moco-set-keyframe"),
+        format!("Dolly · {}", t!("moco-go-home")),
+        format!("Dolly · {}", t!("moco-go-zero")),
+        format!("Dolly · {}", t!("moco-lane-key")),
         t!("moco-stop-rig"),
     ] {
         assert!(
-            !shows(&d, &name),
+            crate::ui_test::drawn(&d.ctx, &d.last)
+                .iter()
+                .all(|w| w.name != name),
             "{name} does nothing without a controller"
         );
     }
@@ -1149,7 +1196,9 @@ fn every_motor_is_keyed_where_it_is_at_once() {
     // Outside its lane, nothing is keyed, and it says which motor it is.
     d.tab.axis = Some(motors[0]);
     put(&mut d, 200, 5000);
-    let button = crate::ui_test::named(&d.ctx, &d.last, &t!("moco-key-all"));
+    let all = |what: String| format!("{} · {what}", t!("moco-all-motors"));
+    let key_all = all(t!("moco-lane-key"));
+    let button = crate::ui_test::named(&d.ctx, &d.last, &key_all);
     assert!(button.disabled);
     let moco = d.project.shot(shot).unwrap().moco().clone();
     let why = jog::pose(d.project.axes(), &moco, &d.rig, 5).unwrap_err();
@@ -1159,12 +1208,26 @@ fn every_motor_is_keyed_where_it_is_at_once() {
     assert_eq!(value(&d, motors[0]), None);
     assert_eq!(value(&d, motors[1]), None);
 
-    // The button in a motor's card does the same.
+    // The button over the lanes does the same.
     put(&mut d, 200, 300);
     d.tab.timeline.playhead = 4;
-    d.press(&t!("moco-key-all"));
+    d.press(&key_all);
     assert_eq!(value(&d, motors[0]), Some(200.0));
     assert_eq!(value(&d, motors[1]), Some(300.0));
+
+    // A lane's controls move its motor alone, whichever axis is selected.
+    d.tab.axis = Some(motors[0]);
+    d.press(&format!("Motor 2 · {}", t!("moco-go-zero")));
+    d.until("motor 2 at zero", |d| d.at(2) == Some(0) && d.at_rest());
+    assert_eq!(d.at(1), Some(200));
+    assert_eq!(d.tab.axis, Some(motors[0]), "the axis stays selected");
+
+    // Those over them move them all.
+    d.pass(Vec::new());
+    d.press(&all(t!("moco-go-zero")));
+    d.until("every motor at zero", |d| {
+        d.at(1) == Some(0) && d.at(2) == Some(0) && d.at_rest()
+    });
 }
 
 /// The virtual rig is added and removed in the Controllers dialog, and is

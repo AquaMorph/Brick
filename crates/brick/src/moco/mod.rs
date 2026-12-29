@@ -28,6 +28,7 @@ mod details;
 mod ends;
 mod jog;
 mod lane;
+mod lane_controls;
 mod movement;
 mod preview;
 mod units;
@@ -39,15 +40,16 @@ use controller::add_motor_menu;
 use ends::Ends;
 use jog::Jog;
 use lane::Drag;
+use lane_controls::Ask;
 use preview::Preview;
 use zero::Zeros;
 
 /// The widths the details at the right can take (MC3).
 pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
 
-/// Width of the column at the left of the timeline naming each axis,
-/// pinned as the lanes scroll across.
-const HEADER_WIDTH: f32 = 180.0;
+/// Width of the column at the left of the timeline naming each axis and
+/// moving it by hand, pinned as the lanes scroll across.
+const HEADER_WIDTH: f32 = 236.0;
 
 const FRAMES: RangeInclusive<u32> = 1..=99_999;
 
@@ -271,6 +273,10 @@ pub struct MocoTab {
     commands: Vec<Command>,
     /// Moving motors by hand (MC10).
     jog: Jog,
+    /// What the lanes' controls asked of the rig while drawing.
+    asked: Vec<Ask>,
+    /// Whether motors have been moving for long enough to show it.
+    busy: bool,
     /// The zeros set, which can be undone (MC15).
     zeros: Zeros,
     /// Calibrating where a motor's travel begins and ends (MC17).
@@ -313,6 +319,8 @@ impl Default for MocoTab {
             nudging: false,
             commands: Vec::new(),
             jog: Jog::default(),
+            asked: Vec::new(),
+            busy: false,
             zeros: Zeros::default(),
             ends: Ends::default(),
             history: History::default(),
@@ -602,7 +610,14 @@ impl MocoTab {
         let finishing_field = self.held.is_some() && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
-        self.jog.follow(self.axis);
+        if self.previewing() {
+            // Nothing is held or typed while a preview drives the rig.
+            self.jog = self.jog.fresh();
+        }
+        self.jog.follow(|id| {
+            let axis = axes.iter().find(|axis| axis.id == id);
+            axis.is_some_and(|axis| jog::Ready::of(axis, rig).is_some())
+        });
         self.zeros.follow(ui.ctx(), rig);
         self.ends.follow(ui.ctx(), &axes, rig, &mut changes, errors);
         let width = &mut remembered.details_width;
@@ -660,6 +675,7 @@ impl MocoTab {
                     self.lanes(ui, &saved, &moco, &axes, movers, fps, span, &mut changes);
                 }
             });
+        self.carry_out(ui.ctx(), cameras, rig);
         self.confirm_removal(ui.ctx(), project, &mut changes);
 
         // The rig goes to the playhead's frame when asked, and a preview

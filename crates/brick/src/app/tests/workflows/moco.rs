@@ -231,6 +231,23 @@ fn the_rig_moves_only_when_asked() {
     t.ok();
 }
 
+/// MC10: focus is moved by hand from its lane, to the camera's next choice
+/// when its choices are farther apart than the step, and keyed there.
+#[test]
+fn focus_is_moved_and_keyed_from_its_lane() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    t.click("Focus · +10% focus");
+    assert_eq!(focus(&t), Some("60%"));
+    t.click("Focus · −1% focus");
+    assert_eq!(focus(&t), Some("55%"));
+    t.click("Focus · Set Key");
+    let shot = t.project().shot(t.take.shot_id()).unwrap();
+    assert_eq!(shot.moco().key(axis, 1).map(|key| key.value), Some(55.0));
+    t.ok();
+}
+
 /// MC6: a preview sends the rig to each frame in turn, waits for it to
 /// settle there, keeps a frame of live view, and then plays them.
 #[test]

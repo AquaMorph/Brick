@@ -157,6 +157,10 @@ pub enum Icon {
     Unlocked,
     /// A target, for a point of the picture a drawing follows (AT35).
     Target,
+    /// A house, for where the rig's motors were called home (MC10).
+    Home,
+    /// The digit 0, for where the rig's motors are measured from (MC10).
+    Zero,
     /// A cross, to remove something.
     Cross,
     /// A waste bin, to take something off the project for good.
@@ -706,6 +710,22 @@ impl Icon {
                 for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                     painter.line_segment([p(x * 0.12, y * 0.12), p(x * 0.46, y * 0.46)], thin);
                 }
+            }
+            Icon::Home => {
+                let thin = Stroke::new(stroke.width * 0.8, color);
+                let roof = vec![p(-0.44, 0.02), p(0.0, -0.38), p(0.44, 0.02)];
+                painter.add(Shape::line(roof, thin));
+                let walls = vec![p(-0.3, -0.06), p(-0.3, 0.38), p(0.3, 0.38), p(0.3, -0.06)];
+                painter.add(Shape::line(walls, thin));
+            }
+            Icon::Zero => {
+                let digit = (0..24)
+                    .map(|i| {
+                        let angle = PI * i as f32 / 12.0;
+                        p(angle.cos() * 0.25, angle.sin() * 0.4)
+                    })
+                    .collect();
+                painter.add(Shape::closed_line(digit, stroke));
             }
             Icon::Cross => {
                 painter.line_segment([p(-0.28, -0.28), p(0.28, 0.28)], stroke);
