@@ -42,12 +42,20 @@ fn every_act_starts_and_ends_as_the_logo() {
         assert!(act.keys.is_sorted_by(|a, b| a.0 < b.0), "{name}");
         // Whatever the rate, the last drawing is the logo, with nothing
         // left swinging and no prop left behind.
-        for rate in [8.0, 12.0, 15.0, 24.0, 30.0] {
-            let at = (act.seconds() * rate - 1e-9).ceil() / rate;
-            assert_eq!(act.pose((at * KEY_RATE) as f32), REST, "{name} at {rate}");
-            for colors in [ONE, TWO] {
-                let [first, last] = [0.0, at].map(|at| draw(act, at, 0.5, colors).pixels);
-                assert!(first == last, "{name} at {rate}");
+        let mut ends = [8.0, 12.0, 15.0, 24.0, 30.0]
+            .map(|rate| (act.seconds() * rate - 1e-9).ceil() / rate)
+            .to_vec();
+        // Many rates end at the same moment, which is drawn once.
+        ends.sort_by(f64::total_cmp);
+        ends.dedup();
+        for at in &ends {
+            assert_eq!(act.pose((at * KEY_RATE) as f32), REST, "{name} at {at} s");
+        }
+        for colors in [ONE, TWO] {
+            let first = draw(act, 0.0, 0.5, colors).pixels;
+            for at in &ends {
+                let last = draw(act, *at, 0.5, colors).pixels;
+                assert!(first == last, "{name} at {at} s");
             }
         }
     }

@@ -171,15 +171,17 @@ fn a_preview_the_camera_refuses_stops_with_one_error() {
 #[test]
 fn frames_are_captured_once_the_rig_is_in_position() {
     let (mut t, lens) = connected();
-    pull(&mut t, 0.3);
+    let axis = pull(&mut t, 0.0);
     t.step(vec![]);
     // Live view goes to the next frame's focus before it is captured.
     assert_eq!(focus(&t), Some("0%"));
     t.capture();
     // The next frame waits for the rig to settle at its focus.
     let started = Instant::now();
+    settle(&mut t, axis, 0.3);
     t.capture();
     assert!(started.elapsed() >= Duration::from_millis(300));
+    settle(&mut t, axis, 0.0);
     t.capture();
     t.capture();
     t.ok();
@@ -259,9 +261,10 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
 #[test]
 fn a_capture_waiting_for_the_rig_says_so() {
     let (mut t, _) = connected();
-    pull(&mut t, 1.0);
+    let axis = pull(&mut t, 0.0);
     t.capture();
     // The rig heads for frame 2's focus; the next capture waits for it.
+    settle(&mut t, axis, 30.0);
     t.press(Key::Enter);
     t.step(vec![]);
     let waiting = |t: &TestApp| {
@@ -274,6 +277,7 @@ fn a_capture_waiting_for_the_rig_says_so() {
         "{:?}",
         t.drawn.iter().map(|w| &w.name).collect::<Vec<_>>()
     );
+    settle(&mut t, axis, 0.0);
     t.until("frame saved", |a| {
         a.project
             .as_ref()
@@ -351,13 +355,19 @@ fn escape_stops_replacing_a_frame() {
 #[test]
 fn undoing_a_frame_does_not_pull_the_rig_from_the_next() {
     let (mut t, lens) = connected();
-    pull(&mut t, 0.3);
+    let axis = pull(&mut t, 0.0);
     t.capture();
     t.capture();
+    settle(&mut t, axis, 30.0);
     t.press(Key::Enter);
     assert!(t.app.held_capture.is_some());
     t.shortcut(Key::Z, Modifiers::COMMAND);
     assert_eq!(t.frames(), [1]);
+    for _ in 0..5 {
+        t.step(vec![]);
+        assert_eq!(focus(&t), Some("100%"));
+    }
+    settle(&mut t, axis, 0.0);
     t.until("frame saved", |a| {
         let project = a.project.as_ref().unwrap();
         let take = project.active().unwrap();

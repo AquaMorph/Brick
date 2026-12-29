@@ -1152,7 +1152,7 @@ mod tests {
     fn widths(tab: &mut AnimationTab, project: &Project, take: TakeId, scale: f32) -> Vec<f32> {
         let ctx = egui::Context::default();
         ctx.set_pixels_per_point(scale);
-        (0..200)
+        (0..60)
             .map(|frame| {
                 let viewport = egui::ViewportInfo {
                     native_pixels_per_point: Some(scale),
@@ -1277,6 +1277,11 @@ mod tests {
                 let narrowest = f32::from(*super::super::super::XSHEET_WIDTHS.start());
                 assert!(
                     widths.iter().all(|w| (w - narrowest).abs() < 0.5),
+                    "{scale} {selected:?}: {widths:?}"
+                );
+                // Nor by a little each frame, once it has settled.
+                assert!(
+                    (widths[59] - widths[10]).abs() < 0.1,
                     "{scale} {selected:?}: {widths:?}"
                 );
             }

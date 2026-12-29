@@ -1,3 +1,4 @@
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{Event, RawInput, Rect};
@@ -21,25 +22,40 @@ fn ball(i: usize) -> [f32; 2] {
     [200.0 + 6.5 * i as f32, 180.0 + 2.5 * i as f32]
 }
 
-/// A live view image as a JPEG: a marked ball at `at` over a still
-/// marked backdrop, with a plain card in its bottom right corner.
-fn picture(at: [f32; 2]) -> Vec<u8> {
-    let image = image::RgbImage::from_fn(640, 360, |x, y| {
+fn gray(value: f32) -> image::Rgb<u8> {
+    image::Rgb([value.clamp(0.0, 255.0) as u8; 3])
+}
+
+/// The still marked backdrop, with a plain card in its bottom right corner
+/// that has nothing to follow. Worked out once, as every picture has it.
+static BACKDROP: LazyLock<image::RgbImage> = LazyLock::new(|| {
+    image::RgbImage::from_fn(640, 360, |x, y| {
         let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-        let (dx, dy) = (fx - at[0], fy - at[1]);
-        let v = if fx > 560.0 && fy > 290.0 {
-            // A plain card in the corner, with nothing to follow.
+        gray(if fx > 560.0 && fy > 290.0 {
             128.0
-        } else if dx * dx + dy * dy < 45.0 * 45.0 {
-            140.0 + 60.0 * (dx * 0.31).sin() * (dy * 0.23).cos() + 40.0 * ((dx - dy) * 0.17).sin()
         } else {
             110.0
                 + 45.0 * (fx * 0.043).sin() * (fy * 0.061).cos()
                 + 30.0 * ((fx + fy) * 0.029).sin()
-        };
-        let v = v.clamp(0.0, 255.0) as u8;
-        image::Rgb([v, v, v])
-    });
+        })
+    })
+});
+
+/// A live view image as a JPEG: a marked ball at `at` over the backdrop,
+/// clear of its card.
+fn picture(at: [f32; 2]) -> Vec<u8> {
+    let mut image = BACKDROP.clone();
+    let across = |center: f32| (center - 46.0) as u32..(center + 46.0) as u32;
+    for y in across(at[1]) {
+        for x in across(at[0]) {
+            let (dx, dy) = (x as f32 + 0.5 - at[0], y as f32 + 0.5 - at[1]);
+            if dx * dx + dy * dy < 45.0 * 45.0 {
+                let mark = 60.0 * (dx * 0.31).sin() * (dy * 0.23).cos();
+                let value = 140.0 + mark + 40.0 * ((dx - dy) * 0.17).sin();
+                image.put_pixel(x, y, gray(value));
+            }
+        }
+    }
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
         .encode_image(&image)
@@ -56,14 +72,14 @@ fn live(at: [f32; 2]) -> Arc<Frame> {
     })
 }
 
-fn capture_of(at: [f32; 2]) -> Capture {
+fn capture_of(picture: Vec<u8>) -> Capture {
     Capture {
         orientation: Default::default(),
         full: Original {
             extension: "cr3".into(),
             data: vec![1; 8],
         },
-        high_res: picture(at),
+        high_res: picture,
     }
 }
 
@@ -100,8 +116,9 @@ impl Viewer {
         let take = project.add_take(shot).unwrap();
         let mut first = 0;
         for i in 0..frames {
+            let shown = picture(ball(i));
             let number = project
-                .add_frame_now(take, i, &capture_of(ball(i)), Some(&picture(ball(i))))
+                .add_frame_now(take, i, &capture_of(shown.clone()), Some(&shown))
                 .unwrap();
             if i == 0 {
                 first = number;
@@ -309,7 +326,7 @@ fn dragging_the_target_places_the_point_by_hand() {
 
 #[test]
 fn a_tick_under_the_pointer_shows_it_can_be_dragged() {
-    let mut viewer = Viewer::with(8, false);
+    let mut viewer = Viewer::with(0, false);
     // The selected line, marked with ticks.
     let shot = viewer.take.shot_id();
     let mut drawings = viewer.drawings();
@@ -396,8 +413,9 @@ fn a_point_picked_in_live_view_before_any_capture_is_followed() {
     // Captured there: the point is found on the frame captured, and the
     // drawing moved with it.
     let (project, take) = (&mut viewer.project, viewer.take);
+    let captured = picture(moved);
     let number = project
-        .add_frame_now(take, 0, &capture_of(moved), Some(&picture(moved)))
+        .add_frame_now(take, 0, &capture_of(captured.clone()), Some(&captured))
         .unwrap();
     assert_eq!(number, next);
     viewer.wait(|v| v.anchor().shift != [0.0, 0.0]);

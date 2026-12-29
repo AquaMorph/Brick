@@ -359,7 +359,6 @@ fn emptying_the_trash_asks_first_and_forgets_undo() {
     assert_eq!(images(), 1);
     t.file(FileAction::ProjectSettings);
     let empty = t!("project-settings-empty-trash");
-    t.until("the trash's size", |_| true);
     let open = |t: &mut TestApp| {
         for _ in 0..200 {
             t.step(vec![]);

@@ -11,15 +11,24 @@ use crate::protocol::{self, Battery, FromPad, State};
 use crate::{Event, Listener, Order};
 
 /// How often a pad is looked for.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+const LOOK_EVERY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
 /// How long a pad has to say hello.
 const HELLO: Duration = Duration::from_secs(3);
-/// How often the pad is told the state again, which tells it the program is
-/// still there (CL3), and is asked to say hello.
-const STATE_EVERY: Duration = Duration::from_secs(2);
-/// How long a pad may be quiet before it is gone, as one turned off or taken
-/// out of reach of its 2.4 GHz receiver is.
-const GONE_AFTER: Duration = Duration::from_secs(6);
+const PACE: Pace = Pace {
+    state_every: Duration::from_secs(2),
+    gone_after: Duration::from_secs(6),
+};
+
+/// How closely the program and a pad follow each other.
+#[derive(Clone, Copy)]
+struct Pace {
+    /// How often the pad is told the state again, which tells it the program
+    /// is still there (CL3), and is asked to say hello.
+    state_every: Duration,
+    /// How long a pad may be quiet before it is gone, as one turned off or
+    /// taken out of reach of its 2.4 GHz receiver is.
+    gone_after: Duration,
+}
 
 /// What comes from a pad.
 pub(crate) enum Heard<'a> {
@@ -93,7 +102,7 @@ pub(crate) fn run(
                 }
                 let (id, pass_over) = (found.id.clone(), found.pass_over);
                 session += 1;
-                match talk(found.open, session, &mut orders, own, listener) {
+                match talk(found.open, session, &mut orders, own, listener, PACE) {
                     Ended::Closed => return,
                     Ended::Lost => {
                         brick_log::info("The controller pad is gone");
@@ -153,6 +162,7 @@ fn talk(
     orders: &mut Orders,
     own: &mpsc::Sender<Order>,
     listener: &Listener,
+    pace: Pace,
 ) -> Ended {
     let guard = Session {
         open: Arc::new(AtomicBool::new(true)),
@@ -192,7 +202,7 @@ fn talk(
         let due = match (greeted, sent) {
             (None, _) => HELLO.saturating_sub(started.elapsed()),
             (Some(_), None) => Duration::ZERO,
-            (Some(_), Some((_, at))) => STATE_EVERY.saturating_sub(at.elapsed()),
+            (Some(_), Some((_, at))) => pace.state_every.saturating_sub(at.elapsed()),
         };
         // Only the newest of the states waiting, as writing one can take a
         // while.
@@ -227,10 +237,10 @@ fn talk(
                 return Ended::Unanswered("it did not say hello".to_owned());
             }
             None => continue,
-            Some(at) if at.elapsed() >= GONE_AFTER => return Ended::Lost,
+            Some(at) if at.elapsed() >= pace.gone_after => return Ended::Lost,
             Some(_) => {}
         }
-        let again = sent.is_none_or(|(_, at)| at.elapsed() >= STATE_EVERY);
+        let again = sent.is_none_or(|(_, at)| at.elapsed() >= pace.state_every);
         if again || sent.is_some_and(|(last, _)| last != orders.state) {
             let at = Instant::now();
             let mut told = pad.write(&orders.state.message());
@@ -376,7 +386,11 @@ mod tests {
             quiet.there.store(false, Ordering::Relaxed);
         });
         let open = Line(fake).find().remove(0).open;
-        let ended = talk(open, 1, &mut orders, &own, &listener);
+        let pace = Pace {
+            state_every: Duration::from_millis(50),
+            gone_after: Duration::from_millis(150),
+        };
+        let ended = talk(open, 1, &mut orders, &own, &listener, pace);
         assert!(matches!(ended, Ended::Lost));
         assert_eq!(heard.recv().unwrap(), Event::Linked(None));
         assert_eq!(heard.recv().unwrap(), Event::Lost);

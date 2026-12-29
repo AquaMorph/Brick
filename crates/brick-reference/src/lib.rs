@@ -387,7 +387,11 @@ mod tests {
         assert!(read(&path, 12, &Progress::default()).is_err());
         let progress = Progress::default();
         progress.cancel();
-        assert!(read(&test_video("count.mp4"), 12, &progress).is_err());
+        let why = read(&test_video("count.mp4"), 12, &progress).unwrap_err();
+        // Elsewhere the system may lack a decoder for the video.
+        if cfg!(target_os = "linux") {
+            assert_eq!(why, t!("reference-canceled"));
+        }
     }
 
     #[test]

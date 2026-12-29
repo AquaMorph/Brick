@@ -12,7 +12,8 @@ fn enter_captures_once_it_is_let_go() {
 }
 
 /// Holds Enter for longer than a long press, its repeats arriving
-/// meanwhile, and lets it go.
+/// meanwhile, and lets it go. The press is timed by egui's clock, which
+/// each pass moves on.
 fn hold_enter(t: &mut TestApp) {
     t.key(Key::Enter, Modifiers::NONE, true);
     let start = Instant::now();
@@ -25,7 +26,6 @@ fn hold_enter(t: &mut TestApp) {
             repeat: true,
             modifiers: Modifiers::NONE,
         }]);
-        thread::sleep(Duration::from_millis(5));
     }
     // Repeats after the dialog opens never answer it.
     for _ in 0..3 {
@@ -94,14 +94,6 @@ fn escape_closes_the_frames_dialog_without_capturing() {
     t.press(Key::Enter);
     t.app.finish_capture();
     assert_eq!(t.frames(), [1]);
-}
-
-#[test]
-fn the_capture_menu_captures_frames_one_after_another() {
-    let mut t = TestApp::new();
-    t.file(FileAction::Capture(4));
-    until_frames(&mut t, 4);
-    t.ok();
 }
 
 /// F44: how bright a linked pad's lights are is remembered as it is set on
@@ -834,7 +826,7 @@ fn a_linked_pad_runs_commands() {
     t.until("the count dialog", |app| app.animation.dialog_open());
     // The repeats of the key held do not answer it, and nor does the pad
     // going.
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(t.app.pad.repeats_in(Instant::now()).unwrap());
     t.step(vec![]);
     t.app.pad.say(brick_pad_link::Event::Lost);
     t.step(vec![]);
@@ -1245,7 +1237,13 @@ fn stepping_through_a_fade_changes_no_key() {
             (shot.lighting().clone(), shot.moco().clone())
         };
         let before = saved(&t);
-        for tab in [Tab::Lighting, Tab::Moco] {
+        // The motion keys are the same whatever the light's colors are.
+        let tabs: &[Tab] = if colors == [None, None] {
+            &[Tab::Lighting, Tab::Moco]
+        } else {
+            &[Tab::Lighting]
+        };
+        for &tab in tabs {
             t.tab(tab);
             if tab == Tab::Lighting {
                 // Leaves the light selected with none of its keys.

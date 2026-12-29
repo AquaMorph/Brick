@@ -1304,7 +1304,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_the_frame_shown_first_then_its_neighbors() {
+    fn playback_decodes_a_second_and_a_half_ahead() {
         assert!(ahead(1) >= 8);
         assert_eq!(ahead(24), 36);
     }

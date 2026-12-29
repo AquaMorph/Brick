@@ -138,7 +138,7 @@ impl TestApp {
                 self.app.errors
             );
             self.step(vec![]);
-            thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
