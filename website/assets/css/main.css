@@ -1226,6 +1226,19 @@ kbd {
   color: #f3c9c2;
 }
 
+/* Marks a draft, which only the preview shows. */
+.docs .draft {
+  align-self: center;
+  display: inline-block;
+  vertical-align: middle;
+  font: 500 11px var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: #8a5a00;
+  color: #fff;
+  padding: 2px 6px;
+}
+
 .docs-main .page-head {
   padding-top: 0;
 }
