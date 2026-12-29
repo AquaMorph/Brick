@@ -22,9 +22,6 @@ struct Suite {
     targets: &'static [&'static str],
     /// Whether debug assertions, overflow checks among them, are on.
     debug_assertions: bool,
-    /// Whether it is built without the EDSDK, which the sanitizer's builds
-    /// of the program would load but never reach.
-    without_edsdk: bool,
 }
 
 const SUITES: &[Suite] = &[
@@ -34,13 +31,11 @@ const SUITES: &[Suite] = &[
             "fountain", "txt", "fdx", "osf", "celtx", "html", "docx", "odt", "rtf", "pdf",
         ],
         debug_assertions: false,
-        without_edsdk: false,
     },
     Suite {
         dir: "crates/brick/fuzz",
         targets: &["project", "raw", "jpeg", "xsheet", "reference-cache"],
         debug_assertions: true,
-        without_edsdk: true,
     },
 ];
 
@@ -289,7 +284,7 @@ fn parse_host(version: &str) -> Option<&str> {
 }
 
 /// `cargo +<toolchain> fuzz <subcommand> -O --target <host>` for the targets of
-/// `suite`, with its debug assertions and without the EDSDK where it says.
+/// `suite`, with its debug assertions where it says.
 fn cargo(root: &Path, suite: &Suite, subcommand: &str, host: &str) -> Command {
     let dir = root.join(suite.dir);
     // Not $CARGO: that is the toolchain running xtask, and fuzzing needs
@@ -301,10 +296,6 @@ fn cargo(root: &Path, suite: &Suite, subcommand: &str, host: &str) -> Command {
         .current_dir(dir.parent().expect("the fuzz directory is in a crate"));
     if suite.debug_assertions {
         command.arg("--debug-assertions");
-    }
-    if suite.without_edsdk {
-        // A folder holding no SDK, so it is compiled out (R11).
-        command.env("BRICK_EDSDK_DIR", dir.join("no-edsdk"));
     }
     command
 }

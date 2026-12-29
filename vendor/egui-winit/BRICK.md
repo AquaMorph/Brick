@@ -13,5 +13,5 @@ it from producing text. The filter belongs to the window's egui context.
 
 When updating eframe, check whether its input events now preserve keypad
 location. If so, move the filter to Brick and remove the Cargo patch from
-both Cargo.toml and crates/brick/fuzz/Cargo.toml.
+Cargo.toml.
 Otherwise reapply the hook to the matching egui-winit release.

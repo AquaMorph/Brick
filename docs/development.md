@@ -119,7 +119,7 @@ Firmware that makes a number pad a controller for Brick (K9) is in `firmware/con
 
 ## Fuzzing
 
-The script importers (DT10) read files made by other programs, and the program reads its project files, which a crash or a hand edit may leave in any state, Canon RAW files, and its reference video cache, so a malformed file must only fail to read, never panic (B12). Each script format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, and the program's readers and the X-sheet's edits have theirs in `crates/brick/fuzz/`, which reach the program through its `fuzzing` feature (`crates/brick/src/fuzz.rs`). They need a nightly toolchain:
+The script importers (DT10) read files made by other programs, and the program reads its project files, which a crash or a hand edit may leave in any state, Canon RAW files, and its reference video cache, so a malformed file must only fail to read, never panic (B12). Each script format has a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) target in `crates/brick-script/fuzz/`, and the program's readers and the X-sheet's edits have theirs in `crates/brick/fuzz/`, which use the crates that hold them rather than the whole program. They need a nightly toolchain:
 
 ```sh
 rustup toolchain install nightly
@@ -131,7 +131,7 @@ cargo xtask fuzz project xsheet          # the program's own
 
 CI builds them with the nightly of the latest Monday, such as `nightly-2026-12-14`, so its build cache lasts the week (B12); to fuzz with the same one, install it and name it in `BRICK_FUZZ_TOOLCHAIN`, as in `BRICK_FUZZ_TOOLCHAIN=nightly-2026-12-14 cargo xtask fuzz`.
 
-An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `BRICK_EDSDK_DIR=none cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
+An input a target fails on is saved in `artifacts/<target>/` beside its fuzz targets; reproduce it with `cargo +nightly fuzz run --fuzz-dir crates/brick-script/fuzz <target> <input>`, or for the program's targets `cargo +nightly fuzz run -a --fuzz-dir crates/brick/fuzz <target> <input>`, fix it, and add it as a test beside the code it found. Words worth trying in text formats, such as the largest numbers and the keys of the project files, go in `dicts/<target>.dict`.
 
 ## Benchmarks
 
@@ -152,7 +152,7 @@ cargo install cargo-llvm-cov --locked
 cargo llvm-cov nextest --workspace --open
 ```
 
-measures which lines the tests run and opens the report (B33). CI puts each crate's share in the coverage workflow's summary.
+measures which lines the tests run and opens the report (B33). CI puts each crate's share in the coverage workflow's summary for each push to `main`; `gh workflow run coverage.yml --ref <branch>` does it for a branch.
 
 ## Screenshots
 

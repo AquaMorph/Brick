@@ -15,16 +15,17 @@ license = "MIT"
 cargo-fuzz = true
 
 [dependencies]
-brick = { path = "..", features = ["fuzzing"] }
+# The crates the targets reach, not the program itself, which takes minutes
+# to build.
+brick-camera = { path = "../../brick-camera" }
+brick-image = { path = "../../brick-image" }
+brick-project = { path = "../../brick-project", features = ["fuzzing"] }
+brick-reference = { path = "../../brick-reference", features = ["fuzzing"] }
 libfuzzer-sys = "0.4.13"
 
 # Not part of the Brick workspace: it builds only on nightly with the
 # fuzzer's instrumentation.
 [workspace]
-
-# A workspace of its own does not see the patches in Brick's Cargo.toml.
-[patch.crates-io]
-egui-winit = { path = "../../../vendor/egui-winit" }
 
 [[bin]]
 name = "project"
