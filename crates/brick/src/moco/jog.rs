@@ -10,7 +10,7 @@ use super::details::{GRID_GAP, Points};
 use super::*;
 use crate::controls::{SEGMENT_HEIGHT, segmented_with_hints};
 use crate::number_field;
-use brick_moco::protocol::AxisConfig;
+use brick_moco::protocol::{AxisConfig, config_requests};
 use brick_moco::{Controller, Link};
 
 /// How long a button is pressed before it runs the motor rather than moving
@@ -114,6 +114,80 @@ fn usual_pair(usual: usize, count: usize) -> [usize; 2] {
     [usual.min(large.saturating_sub(1)), large]
 }
 
+/// The small and large distance the controller keeps for a motor, each if it
+/// was set (MF11).
+type Kept = [Option<Distance>; 2];
+
+fn kept(config: &AxisConfig, unit: Option<&MotorUnit>) -> Kept {
+    ["small", "large"].map(|key| {
+        let (_, value) = config.fields.iter().find(|(k, _)| k == key)?;
+        let value = value
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)?;
+        Some(match unit {
+            // As it is offered, rather than as a fraction of the unit.
+            Some(_) if (value * config.scale).round() <= 1.0 => Distance::Steps(1),
+            Some(_) => Distance::Units(value),
+            None => Distance::Steps(value.round().max(1.0) as i64),
+        })
+    })
+}
+
+/// The distances offered in a lane, those the controller keeps among them,
+/// and which two its buttons move by until others are picked (MC10).
+fn lane_offered(
+    config: &AxisConfig,
+    unit: Option<&MotorUnit>,
+    kept: Kept,
+) -> (Vec<Distance>, [usize; 2]) {
+    let (mut distances, usual) = offered(config, unit);
+    let usual_distance = distances[usual];
+    for distance in kept.into_iter().flatten() {
+        if !distances.contains(&distance) {
+            distances.push(distance);
+        }
+    }
+    distances.sort_by_key(|d| d.steps(config.scale));
+    let index = |of: Distance| distances.iter().position(|d| *d == of).unwrap_or(0);
+    let last = distances.len().saturating_sub(1);
+    let usual = index(usual_distance);
+    let pair = match kept.map(|distance| distance.map(index)) {
+        // Whichever was called which, the small one is never the longer.
+        [Some(a), Some(b)] => [a.min(b), a.max(b)],
+        [Some(small), None] => [small, (small + 1).min(last)],
+        [None, Some(large)] => [usual.min(large.saturating_sub(1)), large],
+        [None, None] => usual_pair(usual, distances.len()),
+    };
+    (distances, pair)
+}
+
+/// What the controller is to keep for `distance`, or none when it cannot
+/// hold it closely enough to move as far (MF11).
+fn to_keep(distance: Distance, config: &AxisConfig, unit: Option<&MotorUnit>) -> Option<String> {
+    let value = match (distance, unit) {
+        (Distance::Units(units), _) => units,
+        (Distance::Steps(steps), Some(_)) => steps as f64 / config.scale,
+        (Distance::Steps(steps), None) => steps as f64,
+    };
+    let text = format!("{value:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    let held: f64 = text.parse().ok()?;
+    let scale = unit.map_or(1.0, |_| config.scale);
+    let same = (held * scale).round().max(1.0) as i64 == distance.steps(config.scale);
+    (same && (0.0001..=1_000_000.0).contains(&held)).then(|| text.to_owned())
+}
+
+/// The distances picked for a lane's buttons.
+#[derive(Debug, Clone, PartialEq)]
+struct Pair {
+    picked: [Distance; 2],
+    /// The unit they were picked in.
+    unit: Option<String>,
+    /// What the controller kept then. Once it keeps others, those are used.
+    kept: Kept,
+}
+
 /// A motor being moved by hand.
 pub(super) struct Moved<'a> {
     /// Tells it from others a [`Jog`] moves.
@@ -163,9 +237,8 @@ pub(super) struct Jog {
     /// The distance picked for each axis, by id, and the unit it was picked
     /// in.
     distances: BTreeMap<u32, (Distance, Option<String>)>,
-    /// The small and large distance picked for each axis's lane, and the
-    /// unit they were picked in.
-    pairs: BTreeMap<u32, ([Distance; 2], Option<String>)>,
+    /// The small and large distance picked for each axis's lane.
+    pairs: BTreeMap<u32, Pair>,
     press: Option<Press>,
     /// The axis whose position is being typed, what is typed, and why it
     /// was not taken.
@@ -285,19 +358,22 @@ impl Jog {
         button: Vec2,
         field: Vec2,
     ) -> Option<Asked> {
-        let (distances, usual) = offered(motor.config, motor.unit);
+        let kept = kept(motor.config, motor.unit);
+        let (distances, usual) = lane_offered(motor.config, motor.unit, kept);
         let named = motor.unit.map(|unit| unit.name.clone());
         // Those picked in another unit, or no longer offered, are not kept
         // to.
         let mut pair = self
             .pairs
             .get(&motor.axis)
-            .filter(|(_, unit)| *unit == named)
-            .and_then(|(picked, _)| {
+            .filter(|pair| pair.unit == named && pair.kept == kept)
+            .and_then(|pair| {
                 let index = |of: Distance| distances.iter().position(|d| *d == of);
-                Some([index(picked[0])?, index(picked[1])?])
+                Some([index(pair.picked[0])?, index(pair.picked[1])?])
             })
-            .unwrap_or_else(|| usual_pair(usual, distances.len()));
+            .unwrap_or(usual);
+        // Firmware from before it kept them does not name them (MF14).
+        let can_keep = motor.config.fields.iter().any(|(key, _)| key == "small");
         let before = pair;
         let label = |index: usize| match distances[index] {
             // Told from the units beside it.
@@ -348,11 +424,38 @@ impl Jog {
                             pair[0] = pair[0].min(pair[1]);
                         }
                     }
+                    if can_keep {
+                        let picked = pair.map(|index| distances[index]);
+                        let keep = picked.map(|d| to_keep(d, motor.config, motor.unit));
+                        let new = picked.map(Some) != kept;
+                        let [small, large] = keep;
+                        let steps = small.zip(large).filter(|_| new);
+                        let button = egui::Button::new(t!("moco-jog-keep"))
+                            .fill(theme::background())
+                            .stroke(Stroke::new(1.0, theme::border()));
+                        let size = egui::vec2(MENU_WIDTH, SEGMENT_HEIGHT);
+                        let clicked = ui
+                            .add_enabled_ui(steps.is_some() && motor.still, |ui| {
+                                ui.add_sized(size, button)
+                            })
+                            .inner
+                            .on_hover_text(t!("moco-jog-keep-hint"))
+                            .clicked();
+                        if let Some((small, large)) = steps.filter(|_| clicked) {
+                            asked = Some(Asked::Keep { small, large });
+                            ui.close();
+                        }
+                    }
                 });
         }
         if pair != before {
             let picked = pair.map(|index| distances[index]);
-            self.pairs.insert(motor.axis, (picked, named));
+            let pair = Pair {
+                picked,
+                unit: named,
+                kept,
+            };
+            self.pairs.insert(motor.axis, pair);
         }
         asked.or(self.run(ui, motor))
     }
@@ -488,18 +591,30 @@ pub(super) enum Asked {
     Run(i64),
     /// Letting go of a button that ran it.
     LetGo,
+    /// Keeping the small and large step on its controller (MF11).
+    Keep { small: String, large: String },
 }
 
 impl Asked {
-    /// Asks it of motor `number` of `controller`.
-    pub(super) fn send(self, controller: &mut Controller, number: u8) {
+    /// Asks it of motor `number` of `controller`. Returns the id of a change
+    /// to its settings, to follow it.
+    pub(super) fn send(self, controller: &mut Controller, number: u8) -> Option<u64> {
         match self {
             Asked::To(to) => {
                 controller.move_to(BTreeMap::from([(number, to)]));
             }
             Asked::Run(speed) => controller.jog(BTreeMap::from([(number, speed)])),
             Asked::LetGo => controller.jog(BTreeMap::new()),
+            Asked::Keep { small, large } => {
+                let values = [("small".to_owned(), small), ("large".to_owned(), large)];
+                let mut requests = config_requests(Some(number), &values);
+                if controller.snapshot().persistent_points {
+                    requests.push("save".into());
+                }
+                return Some(controller.setup(requests));
+            }
         }
+        None
     }
 }
 
@@ -699,6 +814,48 @@ mod tests {
         assert_eq!(usual_pair(2, 5), [2, 3]);
         assert_eq!(usual_pair(4, 5), [3, 4], "the usual is the longest");
         assert_eq!(usual_pair(0, 1), [0, 0], "only one is offered");
+    }
+
+    /// MC10, MF11: the steps the controller keeps are offered among the
+    /// rest and used, until others are kept.
+    #[test]
+    fn a_lane_moves_by_the_distances_kept_on_the_controller() {
+        let of = |words: &str| {
+            let config = config(words);
+            let unit = MotorUnit::of(&config);
+            let kept = kept(&config, unit.as_ref());
+            let (distances, pair) = lane_offered(&config, unit.as_ref(), kept);
+            pair.map(|index| distances[index].number()).join(" ")
+        };
+        let mm = "axis=1 ready=1 scale=80 unit=mm";
+        assert_eq!(of(&format!("{mm} small=- large=-")), "1 10");
+        assert_eq!(of(&format!("{mm} small=0.5 large=25")), "0.5 25");
+        assert_eq!(of(&format!("{mm} small=25 large=0.5")), "0.5 25");
+        assert_eq!(of(&format!("{mm} small=0.5 large=-")), "0.5 1");
+        assert_eq!(of(&format!("{mm} small=- large=0.5")), "0.1 0.5");
+        assert_eq!(
+            of("axis=1 ready=1 scale=1 unit=- small=30 large=300"),
+            "30 300"
+        );
+    }
+
+    #[test]
+    fn a_distance_is_kept_only_as_closely_as_it_moves() {
+        let config = config("axis=1 ready=1 scale=17.7778 unit=deg");
+        let unit = MotorUnit::of(&config);
+        let keep = |distance| to_keep(distance, &config, unit.as_ref());
+        assert_eq!(keep(Distance::Units(0.1)).as_deref(), Some("0.1"));
+        assert_eq!(keep(Distance::Steps(1)).as_deref(), Some("0.0562"));
+        assert_eq!(keep(Distance::Units(2_000_000.0)), None);
+        let fine = AxisConfig {
+            scale: 100_000.0,
+            ..config.clone()
+        };
+        assert_eq!(to_keep(Distance::Steps(1), &fine, unit.as_ref()), None);
+        assert_eq!(
+            to_keep(Distance::Steps(100), &config, None).as_deref(),
+            Some("100")
+        );
     }
 
     #[test]

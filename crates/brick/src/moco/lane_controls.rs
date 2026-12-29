@@ -12,7 +12,7 @@ use super::jog::{Asked, Moved, Ready};
 use super::*;
 use brick_camera::Setting;
 use brick_moco::protocol::Motion;
-use brick_moco::{focus_choice, focus_choices, focus_step};
+use brick_moco::{SetupState, focus_choice, focus_choices, focus_step};
 
 /// The buttons moving an axis a step, and where it is between them.
 const STEP: Vec2 = Vec2::new(34.0, 24.0);
@@ -571,13 +571,32 @@ impl MocoTab {
         }
     }
 
+    /// Says why steps sent to a controller to keep were refused.
+    pub(super) fn follow_kept(&mut self, rig: &Rig, errors: &mut Vec<String>) {
+        self.keeping.retain(|(name, id)| {
+            let Ok(controller) = rig.controller(name) else {
+                return false;
+            };
+            match controller.setup_state(*id) {
+                Some(SetupState::Running) => true,
+                Some(SetupState::Failed(why)) => {
+                    errors.push(why);
+                    false
+                }
+                Some(SetupState::Done) | None => false,
+            }
+        });
+    }
+
     /// Carries out what the lanes' controls asked of the rig.
     pub(super) fn carry_out(&mut self, ctx: &egui::Context, cameras: &mut Cameras, rig: &mut Rig) {
         for ask in std::mem::take(&mut self.asked) {
             match ask {
                 Ask::Jog(motor, asked) => {
-                    if let Some(controller) = rig.controllers_mut().named_mut(&motor.controller) {
-                        asked.send(controller, motor.axis);
+                    if let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
+                        && let Some(id) = asked.send(controller, motor.axis)
+                    {
+                        self.keeping.push((motor.controller, id));
                     }
                     rig.forget();
                 }
