@@ -1,9 +1,10 @@
-//! What the fuzz targets in `crates/brick/fuzz` run (B12): the program's
+//! What the fuzz targets run (B12): the program's
 //! readers of files from outside it or written by an earlier run, which a
 //! damaged or hand edited file must never make panic, and the X-sheet's
 //! edits, which must always leave a sheet that saves and reads back.
 //!
-//! Built only with the `fuzzing` feature.
+//! It uses the crates that hold them rather than the program, whose window
+//! and drawing would take minutes to build and are never reached.
 
 use std::fs;
 use std::path::PathBuf;

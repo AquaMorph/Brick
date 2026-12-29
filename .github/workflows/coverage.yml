@@ -2,16 +2,15 @@ name: Coverage
 
 # B33: measures which lines the tests run, for the run's summary and an LCOV
 # report. Not one of the checks the default branch requires, and sets no
-# share the tests must reach.
+# share the tests must reach, so it does not run every test again for each
+# pull request: run it by hand on a branch to see what a change does.
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.sha }}
 
 permissions:
   contents: read

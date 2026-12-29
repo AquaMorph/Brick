@@ -1,3 +1,3 @@
 #![no_main]
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| brick::fuzz::jpeg(data));
+libfuzzer_sys::fuzz_target!(|data: &[u8]| brick_fuzz::jpeg(data));

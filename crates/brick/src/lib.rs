@@ -58,9 +58,6 @@ mod title_card;
 mod ui_test;
 mod window;
 
-#[cfg(feature = "fuzzing")]
-pub mod fuzz;
-
 // The screenshots of the website (B22), drawn with the simulated camera,
 // which only development builds have (C9).
 #[cfg(all(feature = "screenshots", debug_assertions))]

@@ -78,8 +78,6 @@ serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
 
 [features]
-# The fuzz targets' entry points (B12), in `src/fuzz.rs`.
-fuzzing = ["brick-project/fuzzing", "brick-reference/fuzzing"]
 # The website's screenshots (B22), in `src/app/screenshots.rs`, drawn by
 # `cargo xtask screenshots`.
 screenshots = []

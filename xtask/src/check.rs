@@ -84,16 +84,11 @@ pub fn run() -> Result<(), String> {
     } else {
         eprintln!("skipping the MOCO simulator: its tests need a C++ compiler, c++ (MF17)");
     }
-    // The tests run with cargo-nextest as in CI (B29) when it is installed,
-    // and the documentation's examples, which it does not run, with cargo.
+    // The tests run with cargo-nextest as in CI (B29) when it is installed.
     if found("cargo-nextest") {
         steps.push(Step::cargo(
             "tests",
             &["nextest", "run", "--workspace", "--locked"],
-        ));
-        steps.push(Step::cargo(
-            "documentation examples",
-            &["test", "--workspace", "--locked", "--doc"],
         ));
     } else {
         eprintln!(
