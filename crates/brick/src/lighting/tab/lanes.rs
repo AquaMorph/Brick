@@ -65,8 +65,16 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         let reach = self.timeline.reach(span.end(), fps);
-        let scroll = self.timeline.scroll_area(ui);
         let lights = project.lights();
+        let selected = (lights
+            .iter()
+            .position(|light| self.selected == Some(light.id)))
+        .map(|at| {
+            let top = RULER_HEIGHT + LANE_GAP + at as f32 * (self.lane_height + LANE_GAP);
+            top..top + self.lane_height
+        });
+        let pinned = RULER_HEIGHT + LANE_GAP;
+        let scroll = self.timeline.scroll_area(ui, selected, pinned);
         let height = RULER_HEIGHT
             + LANE_GAP
             + lights.len() as f32 * (self.lane_height + LANE_GAP)

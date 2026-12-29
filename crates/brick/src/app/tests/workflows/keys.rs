@@ -1033,17 +1033,17 @@ fn the_last_frames_limit_changes_while_looping() {
     t.ok();
 }
 
-/// Turns a pad's knob this many clicks with its drag key held, faster than
-/// the program draws.
-fn pad_drags(t: &mut TestApp, clicks: i32) {
-    use crate::firmware_keys::of;
+/// Turns a pad's knob this many clicks, faster than the program draws, with
+/// a key held that makes each click run `clockwise` or the other command.
+fn pad_turns(t: &mut TestApp, clicks: i32, clockwise: Command, counterclockwise: Command) {
+    use crate::firmware_keys::{FirmwareKey, of};
     let command = if clicks > 0 {
-        Command::LongerHold
+        clockwise
     } else {
-        Command::ShorterHold
+        counterclockwise
     };
     let number = (0..0x100)
-        .find(|n| crate::firmware_keys::FirmwareKey::of_action(*n) == of(command))
+        .find(|n| FirmwareKey::of_action(*n) == of(command))
         .unwrap();
     for _ in 0..clicks.abs() {
         for pressed in [true, false] {
@@ -1053,6 +1053,17 @@ fn pad_drags(t: &mut TestApp, clicks: i32) {
     }
     t.step(vec![]);
     t.step(vec![]);
+}
+
+/// Turns the knob with the drag key held.
+fn pad_drags(t: &mut TestApp, clicks: i32) {
+    pad_turns(t, clicks, Command::LongerHold, Command::ShorterHold);
+}
+
+/// Turns the knob with the key held that selects a lane.
+fn pad_picks_lane(t: &mut TestApp, clicks: i32) {
+    use Command::{LightingLaneAbove, LightingLaneBelow};
+    pad_turns(t, clicks, LightingLaneBelow, LightingLaneAbove);
 }
 
 /// AT22, K9: a pad's knob holds the last frame longer in live view, and the
@@ -1258,4 +1269,161 @@ fn stepping_through_a_fade_changes_no_key() {
             }
         }
     }
+}
+
+/// LT5, K9: a pad's knob selects the light of the lane above or below, and
+/// its key on the playhead's frame, stopping at the ends.
+#[test]
+fn a_pad_selects_a_light() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let mut keys = project::ShotLighting::default();
+    for id in 1..=3 {
+        let light = t
+            .edit()
+            .add_light(project::Light {
+                id: 0,
+                name: format!("Light {id}"),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: format!("light.{id}"),
+                    dims: true,
+                    ..Default::default()
+                }),
+            })
+            .unwrap();
+        assert_eq!(light, id);
+        let look = project::Look {
+            intensity: 50.0,
+            color: None,
+        };
+        let fade = project::Fade::Linear;
+        let frame = 1;
+        keys.set_key(light, project::Key { frame, look, fade });
+    }
+    t.edit().set_lighting(shot, keys).unwrap();
+    let frames = |t: &TestApp| {
+        let lighting = t.project().shot(shot).unwrap().lighting();
+        [1, 2, 3].map(|light| lighting.keys(light)[0].frame)
+    };
+    t.tab(Tab::Lighting);
+    // From none, down is the first, and the drag moves its key alone.
+    pad_picks_lane(&mut t, 1);
+    pad_drags(&mut t, 4);
+    assert_eq!(frames(&t), [5, 1, 1]);
+    // The drag took the playhead with it.
+    t.press(Key::Home);
+    pad_picks_lane(&mut t, 9);
+    pad_drags(&mut t, 2);
+    assert_eq!(frames(&t), [5, 1, 3]);
+    t.press(Key::Home);
+    pad_picks_lane(&mut t, -1);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [5, 2, 3]);
+    t.press(Key::Home);
+    // No key of the first is on the playhead's frame, so none is selected.
+    pad_picks_lane(&mut t, -9);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [5, 2, 3]);
+}
+
+/// MC3, K9: a pad's knob selects the axis of the lane above or below, and
+/// its key on the playhead's frame, stopping at the ends.
+#[test]
+fn a_pad_selects_an_axis() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let mut keys = project::ShotMoco::default();
+    let axes = [project::AxisKind::Focus, project::AxisKind::Motor].map(|kind| {
+        let axis = project::Axis::new(kind, "Axis".into());
+        let axis = t.edit().add_axis(axis).unwrap();
+        let (frame, value, fade) = (1, 0.0, project::Fade::Linear);
+        keys.set_key(axis, project::MocoKey { frame, value, fade });
+        axis
+    });
+    t.edit().set_moco(shot, keys).unwrap();
+    let values = |t: &TestApp| {
+        let moco = t.project().shot(shot).unwrap().moco();
+        axes.map(|axis| moco.keys(axis)[0].value)
+    };
+    // The first is selected to begin with.
+    t.tab(Tab::Moco);
+    pad_picks_lane(&mut t, 5);
+    t.press(Key::ArrowUp);
+    t.step(vec![]);
+    let [first, second] = values(&t);
+    assert_eq!(first, 0.0);
+    assert!(second > 0.0);
+    pad_picks_lane(&mut t, -5);
+    t.press(Key::ArrowUp);
+    t.step(vec![]);
+    assert!(values(&t)[0] > 0.0);
+    assert_eq!(values(&t)[1], second);
+}
+
+/// AU16, K9: a pad's knob selects the sound of the lane above or below,
+/// stopping at the ends.
+#[test]
+fn a_pad_selects_a_sound() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    for name in ["a.wav", "b.wav"] {
+        let staged = t.dir.path().join("staged.wav");
+        fs::write(&staged, brick_audio::wav(48_000, 1, &[9_000; 48_000])).unwrap();
+        t.edit().add_audio_clip(shot, &staged, name, 1).unwrap();
+    }
+    let frames = |t: &TestApp| -> Vec<i32> {
+        let clips = &t.project().shot(shot).unwrap().audio().clips;
+        clips.iter().map(|clip| clip.frame).collect()
+    };
+    t.tab(Tab::Audio);
+    // From none, up is the last.
+    pad_picks_lane(&mut t, -1);
+    pad_drags(&mut t, 3);
+    assert_eq!(frames(&t), [1, 4]);
+    pad_picks_lane(&mut t, -5);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [2, 4]);
+    pad_picks_lane(&mut t, 5);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [2, 5]);
+    t.ok();
+}
+
+/// LT5: the lanes scroll to the light a key selects, down and back up.
+#[test]
+fn a_light_selected_with_a_key_is_scrolled_into_view() {
+    let mut t = TestApp::new();
+    for id in 1..=25 {
+        t.edit()
+            .add_light(project::Light {
+                id: 0,
+                name: format!("Light {id}"),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: format!("light.{id}"),
+                    ..Default::default()
+                }),
+            })
+            .unwrap();
+    }
+    t.tab(Tab::Lighting);
+    // Where a light's Mute button is, down the window.
+    let at = |t: &TestApp, id| {
+        let name = format!("Light {id} · {}", t!("mute"));
+        t.button(&name).rect.center().y
+    };
+    let first = at(&t, 1);
+    let bar = t.button(&t!("lighting-follow")).rect.top();
+    assert!(at(&t, 25) > bar);
+    pad_picks_lane(&mut t, 25);
+    assert!(first < at(&t, 25) && at(&t, 25) < bar);
+    let top = format!("Light 1 · {}", t!("mute"));
+    assert!(t.drawn.iter().all(|widget| widget.name != top));
+    // One already in view leaves the lanes where they are.
+    let last = at(&t, 25);
+    pad_picks_lane(&mut t, -1);
+    assert_eq!(at(&t, 25), last);
+    pad_picks_lane(&mut t, -25);
+    assert_eq!(at(&t, 1), first);
 }
