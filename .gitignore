@@ -32,6 +32,8 @@ desktop.ini
 /website/public/
 /website/resources/
 /website/.hugo_build.lock
+# The latest release's firmware, put here by the website workflow (B45)
+/website/assets/firmware/
 
 # Local point-tracking datasets and benchmark results
 /.tracking-data/

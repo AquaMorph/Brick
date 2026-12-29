@@ -1,0 +1,7 @@
+# The pad firmware releases and the website offer (B45): a build of the Pad
+# firmware workflow, named here only once it has been flashed to a pad and
+# works, since one that does not start cannot be replaced over USB. As
+# sha256sum writes them, brick-pad.bin and licenses.txt of one release:
+#
+#   <SHA-256>  pad-firmware-1/brick-pad.bin
+#   <SHA-256>  pad-firmware-1/licenses.txt

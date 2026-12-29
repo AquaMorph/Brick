@@ -42,6 +42,8 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
 | `assets/js/buddy.js`, `assets/js/buddy-acts.json` | Buddy's acts, drawn on a canvas, and their poses, written by the program ([below](#buddys-acts)). |
 | `assets/js/eggs.js` | The scenes around the home page's Buddy on holidays ([below](#holiday-scenes)). |
+| `assets/js/flasher.js` | Flashes a pad over WebHID, as `flash.py` in its folder of `firmware/controllers/` does. Change the two together. |
+| `assets/firmware/` | The latest release's pad firmware, which the website workflow puts there and git ignores. To try the page with one, put an image at `keychron-v0-ultra/brick-pad.bin` in it. |
 | `assets/css/app.css`, `assets/js/app.js` | The home page's drawing of the program: its styles, and the parts that work, from playing frames and sound to the scopes. |
 | `assets/film/` | The frames, test shots, and tune of the film the screenshots stage, which the drawing of the program shows. |
 | `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
@@ -100,6 +102,7 @@ Links to a draft from published pages lead nowhere on the published site, so the
 | `{{< pad "keychron-v0-ultra" >}}` | A controller from `data/pads/`, drawn as it is lit on each tab, with keys that say what they do. Once a page. |
 | `{{< pad-keys "keychron-v0-ultra" "audio" >}}` | A list of what a controller's keys do on a tab. |
 | `{{< pad-colors "keychron-v0-ultra" >}}` | What a controller's colors mean. |
+| `{{< pad-flasher >}}` | Flashes the Keychron V0 Ultra 8K from its page (B45). Once a page. |
 | `{{< release >}}` | The latest release's version. |
 
 ## Screenshots

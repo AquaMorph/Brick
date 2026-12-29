@@ -117,9 +117,15 @@ jobs:
     secrets:
       EDSDK_TOKEN: ${{ secrets.EDSDK_TOKEN }}
 
+  # B45: the firmware, in one zip.
+  firmware:
+    name: Firmware
+    needs: version
+    uses: ./.github/workflows/firmware.yml
+
   publish:
     name: Publish
-    needs: [version, ci]
+    needs: [version, ci, firmware]
     runs-on: ubuntu-latest
     permissions:
       contents: write

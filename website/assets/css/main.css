@@ -2131,3 +2131,37 @@ kbd {
 }
 #camera-checker .limited { color: var(--link); font-weight: 600; }
 #camera-checker [role="status"] { margin: 8px 0; color: var(--muted); font-size: 15px; }
+
+/* Flashes a controller from its page (flasher.js). */
+.flasher {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+  margin: 24px 0;
+}
+.flasher p { margin: 0; }
+.flasher dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 18px;
+}
+.flasher dt { font-weight: 600; }
+.flasher dd { margin: 0; overflow-wrap: anywhere; }
+.flasher-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.flasher .button { cursor: pointer; }
+.flasher .button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.flasher label { font-size: 15px; font-weight: 600; }
+.flasher input { display: block; margin-top: 6px; font: inherit; font-weight: 400; max-width: 100%; }
+.flasher progress { width: 100%; margin-top: 16px; accent-color: var(--brick); }
+.flasher [role="status"]:not(:empty) { margin-top: 14px; }
+.flasher .problem { color: var(--link); font-weight: 600; }
