@@ -140,14 +140,14 @@ On some days a scene takes the place of the home page's hop trail, and Buddy pla
 
 | Name | Day | Scene |
 |---|---|---|
-| `newyear` | January 1 | A film leader counts down on Buddy's screen, then fireworks and the year. |
-| `valentine` | February 14 | The hop trail draws a heart, and Buddy is smitten. |
-| `leapday` | February 29 | An extra frame drops into a filmstrip. |
+| `newyear` | January 1 | A film leader counts down on Buddy's screen, then fireworks keep going off over the year. |
+| `valentine` | February 14 | The hop trail draws a heart that beats and gives off small ones, and Buddy is smitten. |
+| `leapday` | February 29 | An extra frame drops into a filmstrip, whose frames then jump as they play. |
 | `animation` | October 28, International Animation Day | A zoetrope spins until its drawings hop, and Buddy hops in time. |
-| `halloween` | October 31 | The top of the page goes dark, and Buddy's screen is carved like a pumpkin. |
-| `snow` | All of December | A snowman is built and snow settles on Buddy, until a click shakes it off. |
+| `halloween` | October 31 | The top of the page goes dark, Buddy's screen is carved like a pumpkin, and bats fly by. |
+| `snow` | All of December | A snowman is built and snow settles on Buddy, until a click, or Buddy, shakes it off. |
 
-A scene plays once, and a click on it plays it again. Visitors who ask for reduced motion see one drawing of it until they click. Only the scenery is new: Buddy keeps to its [branding](branding.md).
+A scene opens once and then goes on for as long as it is in view, with Buddy doing an act every few seconds. A click on the scene plays the opening again, except in the snow, where it shakes Buddy. Visitors who ask for reduced motion see one drawing of it, which moves for a few seconds when clicked. Only the scenery is new: Buddy keeps to its [branding](branding.md), standing as the logo between acts.
 
 ### Adding a Screenshot
 

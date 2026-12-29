@@ -426,7 +426,8 @@ kbd {
   pointer-events: none;
 }
 
-.buddy.acting img {
+.buddy.acting img,
+.buddy.in-scene:not(.hopping) img {
   visibility: hidden;
 }
 

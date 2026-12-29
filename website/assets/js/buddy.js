@@ -51,6 +51,9 @@ function body(pose) {
   return { left: middle - half, right: middle + half, middle, half, ground, place, across, front: (x, y) => place(across(x), y) };
 }
 
+/** Where points on the box are once `pose` has moved it. */
+export const moved = (pose, points) => placed(body({ ...REST, ...pose }), points);
+
 // Shapes, each painted on the canvas `g` in its fill and stroke color.
 
 export function path(g, points, close) {
@@ -260,7 +263,8 @@ const SCREENS = {
   },
   Off() {},
   // Only the website's, for Halloween (eggs.js).
-  Carved(g) {
+  Carved(g, pose) {
+    g.globalAlpha = pose.glow ?? 1;
     for (const cutout of [
       [[74, 146], [86, 126], [98, 146]],
       [[116, 146], [128, 126], [140, 146]],
@@ -269,6 +273,7 @@ const SCREENS = {
       path(g, cutout, true);
       g.fill();
     }
+    g.globalAlpha = 1;
   },
   Line(g, pose, n) {
     const warm = clamp((n - 8) / 2, 0, 1);
