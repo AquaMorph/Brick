@@ -183,6 +183,16 @@ impl AxisConfig {
     pub fn limited(&self) -> bool {
         self.min > *POSITIONS.start() || self.max < *POSITIONS.end()
     }
+
+    /// The fastest it runs, in steps a second (MF11).
+    #[must_use]
+    pub fn top_speed(&self) -> i64 {
+        let speed = self.fields.iter().find(|(key, _)| key == "speed");
+        speed
+            .and_then(|(_, speed)| speed.parse().ok())
+            .unwrap_or(1000)
+            .max(1)
+    }
 }
 
 /// Every `key=value` field of `words`, in order.

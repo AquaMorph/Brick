@@ -33,14 +33,7 @@ enum Distance {
     Units(f64),
 }
 
-/// The distances offered for a motor with a unit, and for one without.
-const UNITS: [Distance; 5] = [
-    Distance::Steps(1),
-    Distance::Units(0.1),
-    Distance::Units(1.0),
-    Distance::Units(10.0),
-    Distance::Units(50.0),
-];
+/// The distances offered for a motor without a unit.
 const STEPS_ONLY: [Distance; 4] = [
     Distance::Steps(1),
     Distance::Steps(10),
@@ -48,9 +41,31 @@ const STEPS_ONLY: [Distance; 4] = [
     Distance::Steps(1000),
 ];
 
-/// Which of the distances is picked until another is: one unit, or 100
-/// steps.
-const USUAL: usize = 2;
+/// The distances offered for a motor, shortest first, and which of them is
+/// picked until another is: what suits its unit, scale, and travel, or whole
+/// steps without a unit (MC10).
+fn offered(config: &AxisConfig, unit: Option<&MotorUnit>) -> (Vec<Distance>, usize) {
+    let travel = config.max.saturating_sub(config.min);
+    let (mut distances, usual) = match unit {
+        Some(unit) => {
+            let (jogs, usual) = units::jogs(config, &unit.name);
+            let jogs = jogs.into_iter().map(Distance::Units);
+            let distances = std::iter::once(Distance::Steps(1)).chain(jogs).collect();
+            (distances, Distance::Units(usual))
+        }
+        None => (STEPS_ONLY.to_vec(), Distance::Steps(100)),
+    };
+    distances.retain(|d| *d == Distance::Steps(1) || d.steps(config.scale) <= travel);
+    // The longest no longer than the usual, when that is left out, or the
+    // shortest in the unit.
+    let most = usual.steps(config.scale);
+    let picked = distances
+        .iter()
+        .rposition(|d| d.steps(config.scale) <= most)
+        .unwrap_or(0);
+    let shortest = usize::from(unit.is_some() && distances.len() > 1);
+    (distances, picked.max(shortest))
+}
 
 impl Distance {
     /// The nearest whole steps, at least one.
@@ -95,8 +110,9 @@ struct Press {
 /// How motors are moved by hand, for as long as the shot shows.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Jog {
-    /// Which distance is picked for each axis, by id.
-    distances: BTreeMap<u32, usize>,
+    /// The distance picked for each axis, by id, and the unit it was picked
+    /// in.
+    distances: BTreeMap<u32, (Distance, Option<String>)>,
     press: Option<Press>,
     /// The axis whose position is being typed, what is typed, and why it
     /// was not taken.
@@ -392,9 +408,15 @@ pub(super) fn jog_buttons(
     jog: &mut Jog,
     (enabled, still): (bool, bool),
 ) -> Option<Asked> {
-    let distances: &[Distance] = if unit.is_some() { &UNITS } else { &STEPS_ONLY };
-    let picked = jog.distances.entry(axis).or_insert(USUAL);
-    *picked = (*picked).min(distances.len() - 1);
+    let (distances, usual) = offered(config, unit);
+    let named = unit.map(|unit| unit.name.clone());
+    // One picked in another unit, or no longer offered, is not kept to.
+    let mut picked = jog
+        .distances
+        .get(&axis)
+        .filter(|(_, unit)| *unit == named)
+        .and_then(|(picked, _)| distances.iter().position(|d| d == picked))
+        .unwrap_or(usual);
     let options: Vec<(usize, String)> = distances
         .iter()
         .enumerate()
@@ -408,7 +430,7 @@ pub(super) fn jog_buttons(
             (index, label)
         })
         .collect();
-    let distance = distances[*picked];
+    let distance = distances[picked];
     let steps = distance.steps(config.scale);
     let (now, pressed, down) = ui.input(|i| {
         // A window no longer in front is not told of the button let go.
@@ -463,12 +485,14 @@ pub(super) fn jog_buttons(
         ui.spacing_mut().item_spacing.x = GRID_GAP;
         let width = ui.available_width() - 2.0 * (JOG_WIDTH + GRID_GAP);
         button(ui, false);
-        segmented_with_hints(ui, width, picked, &options, None, |index| {
+        if segmented_with_hints(ui, width, &mut picked, &options, None, |index| {
             Some(t!(
                 "moco-jog-distance-hint",
                 distance = distances[index].text(unit)
             ))
-        });
+        }) {
+            jog.distances.insert(axis, (distances[picked], named));
+        }
         button(ui, true);
     });
     if let Some(press) = &mut jog.press {
@@ -489,13 +513,7 @@ pub(super) fn jog_buttons(
 /// How fast a held button runs a motor whose click moves it `steps`, in
 /// steps a second, never over its top speed (MF11).
 fn run_speed(steps: i64, config: &AxisConfig) -> i64 {
-    let top = config
-        .fields
-        .iter()
-        .find(|(key, _)| key == "speed")
-        .and_then(|(_, speed)| speed.parse::<i64>().ok())
-        .unwrap_or(1000);
-    ((steps as f64 * DISTANCES_A_SECOND) as i64).clamp(1, top.max(1))
+    ((steps as f64 * DISTANCES_A_SECOND) as i64).clamp(1, config.top_speed())
 }
 
 /// The keys putting every motor of the rig on `frame` where it is now, each
@@ -541,6 +559,29 @@ mod tests {
         assert_eq!(Distance::Units(0.1).steps(17.7778), 2);
         assert_eq!(Distance::Units(0.1).steps(1.0), 1, "never none");
         assert_eq!(Distance::Steps(100).steps(80.0), 100);
+    }
+
+    #[test]
+    fn the_distances_offered_suit_the_motor() {
+        let of = |words: &str| {
+            let config = config(words);
+            let (distances, picked) = offered(&config, MotorUnit::of(&config).as_ref());
+            let numbers: Vec<_> = distances.iter().map(|d| d.number()).collect();
+            (numbers.join(" "), distances[picked].number())
+        };
+        let is = |all: &str, picked: &str| (all.to_owned(), picked.to_owned());
+        assert_eq!(
+            of("axis=1 ready=1 scale=80 unit=mm"),
+            is("1 0.1 1 10 50", "1")
+        );
+        assert_eq!(
+            of("axis=1 ready=1 scale=2032 unit=in"),
+            is("1 0.01 0.1 1 5", "0.1")
+        );
+        // The usual is shorter than a step, so the next is picked.
+        assert_eq!(of("axis=1 ready=1 scale=1 unit=mm"), is("1 10 50", "10"));
+        assert_eq!(of("axis=1 ready=1 scale=1"), is("1 10 100 1000", "100"));
+        assert_eq!(of("axis=1 ready=1 scale=1 min=0 max=50"), is("1 10", "10"));
     }
 
     #[test]
