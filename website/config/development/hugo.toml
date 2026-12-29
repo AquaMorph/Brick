@@ -1,0 +1,5 @@
+# Settings for `hugo server` only. `hugo` alone, which builds the published
+# site, uses the production environment and never reads this file.
+
+# Shows drafts in the preview. The published site leaves them out.
+buildDrafts = true

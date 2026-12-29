@@ -9,6 +9,8 @@ import acts from "./buddy-acts.json";
 /** The surprises Buddy does left standing, and when clicked. */
 export const IDLE = acts.idle;
 export const POKED = acts.poked;
+/** Every act, by name. */
+export const ACTS = acts.acts;
 
 /** Buddy as the logo has it. Each drawing says only what differs. */
 const REST = acts.rest;
@@ -21,11 +23,11 @@ const ONION_SKINS = [0.32, 0.14];
 const BRICK = "#962a1e";
 const TAU = 2 * Math.PI;
 
-const rotated = (x, y, degrees) => {
+export const rotated = (x, y, degrees) => {
   const a = (degrees * TAU) / 360;
   return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 };
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /** Moves points of the logo as a pose moves Buddy. */
 function body(pose) {
@@ -49,14 +51,17 @@ function body(pose) {
   return { left: middle - half, right: middle + half, middle, half, ground, place, across, front: (x, y) => place(across(x), y) };
 }
 
+/** Where points on the box are once `pose` has moved it. */
+export const moved = (pose, points) => placed(body({ ...REST, ...pose }), points);
+
 // Shapes, each painted on the canvas `g` in its fill and stroke color.
 
-function path(g, points, close) {
+export function path(g, points, close) {
   g.beginPath();
   for (const [x, y] of points) g.lineTo(x, y);
   if (close) g.closePath();
 }
-function line(g, points, width) {
+export function line(g, points, width) {
   path(g, points);
   g.lineWidth = width;
   g.stroke();
@@ -68,7 +73,7 @@ function slab(g, points, grow) {
   g.fill();
   g.stroke();
 }
-function oval(g, x, y, across, down = across) {
+export function oval(g, x, y, across, down = across) {
   g.beginPath();
   g.ellipse(x, y, across, down, 0, 0, TAU);
   g.fill();
@@ -257,6 +262,19 @@ const SCREENS = {
     mouth(g, pose);
   },
   Off() {},
+  // Only the website's, for Halloween (eggs.js).
+  Carved(g, pose) {
+    g.globalAlpha = pose.glow ?? 1;
+    for (const cutout of [
+      [[74, 146], [86, 126], [98, 146]],
+      [[116, 146], [128, 126], [140, 146]],
+      [[70, 156], [84, 161], [92, 156], [107, 162], [122, 156], [130, 161], [144, 156], [130, 177], [118, 173], [107, 181], [96, 173], [84, 177]],
+    ]) {
+      path(g, cutout, true);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  },
   Line(g, pose, n) {
     const warm = clamp((n - 8) / 2, 0, 1);
     const wide = 45 * Math.min(1, warm * 2 + 0.15);
@@ -415,6 +433,18 @@ function paint(g, act, n, ink) {
   g.resetTransform();
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.restore();
+  paintOver(g, act, n, ink);
+}
+
+/** Paints Buddy's eyes alone, as seen in the dark. */
+export function paintEyes(g, pose) {
+  const whole = { ...REST, ...pose };
+  onFront(g, body(whole), () => eyes(g, whole));
+}
+
+/** Paints drawing `n` of `act` over what is there, which shows neither
+    through Buddy nor through its screen. */
+export function paintOver(g, act, n, ink) {
   for (let back = ONION_SKINS.length; back > 0; back--) {
     if (n >= back) stamp(g, drawing(g, act, n - back, ink), ONION_SKINS[back - 1]);
   }
@@ -442,7 +472,9 @@ export function startAct(buddy, name) {
   canvas.style.cssText = `left: ${-SIDE * unit}px; top: ${-UP * unit}px; width: ${canvas.width / scale * unit}px; height: ${canvas.height / scale * unit}px`;
   const g = canvas.getContext("2d");
   g.setTransform(scale, 0, 0, scale, (SIDE - LEFT) * scale, (UP - TOP) * scale);
-  const ink = window.matchMedia("(prefers-color-scheme: dark)").matches ? "#dedede" : "#0e0e0e";
+  // Halloween darkens the stage whatever the system is (eggs.js).
+  const dark = buddy.closest(".night") || window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const ink = dark ? "#dedede" : "#0e0e0e";
   let n = 0;
   const next = () => {
     if (n === act.drawings.length) {

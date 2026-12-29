@@ -20,7 +20,7 @@ cd website
 hugo server
 ```
 
-Then open the address it prints. The page reloads as files change. `hugo` alone builds the site into `website/public/`.
+Then open the address it prints. The page reloads as files change. The preview shows drafts too, which `config/development/hugo.toml` turns on; `hugo server --buildDrafts=false` shows the site without them. `hugo` alone builds the site into `website/public/`.
 
 The download page reads the latest release from GitHub's API as the site is built, and links the releases page when there is no release yet or GitHub cannot be reached. Set `HUGO_GITHUB_TOKEN` to a GitHub token if the API's limit for anonymous requests is reached. Hugo keeps the answer for an hour.
 
@@ -29,6 +29,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | Path | What it holds |
 |---|---|
 | `hugo.toml` | The site's settings, menus, and the folders it mounts: `docs/branding/` for Buddy and the wordmark, and the app icon, so the site never keeps copies of them. |
+| `config/development/hugo.toml` | Settings for the preview only, which the published site never reads. |
 | `content/_index.md` | The home page's words, in its front matter: the headline, the program's tabs, and the features. |
 | `layouts/_partials/app/` | The home page's drawing of the program in HTML: `window.html` draws its window, tab bar, and status bar, and a partial for each tab draws that tab. |
 | `content/download/_index.md` | The install instructions. The installers above them come from the latest release. |
@@ -40,6 +41,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
 | `assets/js/buddy.js`, `assets/js/buddy-acts.json` | Buddy's acts, drawn on a canvas, and their poses, written by the program ([below](#buddys-acts)). |
+| `assets/js/eggs.js` | The scenes around the home page's Buddy on holidays ([below](#holiday-scenes)). |
 | `assets/css/app.css`, `assets/js/app.js` | The home page's drawing of the program: its styles, and the parts that work, from playing frames and sound to the scopes. |
 | `assets/film/` | The frames, test shots, and tune of the film the screenshots stage, which the drawing of the program shows. |
 | `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
@@ -53,7 +55,7 @@ cd website
 hugo new content frame-by-frame/onion-skins-explained.md
 ```
 
-The post starts as a draft, which `hugo server -D` shows and the published site leaves out. Fill in its front matter:
+The post starts as a draft, which `hugo server` shows and the published site leaves out. Fill in its front matter:
 
 ```yaml
 title: Onion Skins, Explained
@@ -65,6 +67,27 @@ draft: false                  # publishes it
 ```
 
 Write in American English (B13); the spelling check reads the website too.
+
+## Hiding a Documentation Page
+
+Add `draft: true` to a page's front matter to keep it off the published site:
+
+```yaml
+title: MOCO tab
+draft: true
+```
+
+`hugo server` still shows the page, marked **Draft** in the sidebar and beside its title. The published site has no page, sidebar entry, or search result for it. Remove the line to publish it. The page's source stays public in the repository.
+
+A draft `_index.md` hides only itself. To hide the pages in its folder too, pass the setting on to them:
+
+```yaml
+draft: true
+cascade:
+  draft: true
+```
+
+Links to a draft from published pages lead nowhere on the published site, so the website workflow's link check fails until they are removed. The home page's link to a tab's guide goes away by itself.
 
 ## Shortcodes
 
@@ -110,6 +133,21 @@ BRICK_WRITE_ACTS=1 cargo test -p brick the_website_has_the_same_acts
 ```
 
 `assets/js/buddy.js` draws the poses as `crates/brick-icon/src/buddy/draw.rs` does. When a shape, a prop, or what the screen shows changes there, change it here to match.
+
+### Holiday Scenes
+
+On some days a scene takes the place of the home page's hop trail and Buddy plays along. It runs the full width of the program's window, but stays sparse and faint away from Buddy, to keep the eye on it. `assets/js/eggs.js` draws the scenes on a canvas, and the visitor's own clock picks the day. Add `?egg=` and a scene's name to the home page's address to see it on any day, such as `http://localhost:1313/?egg=halloween`.
+
+| Name | Day | Scene |
+|---|---|---|
+| `newyear` | January 1 | A film leader counts down on Buddy's screen, then fireworks keep going off over the year. |
+| `valentine` | February 14 | The hop trail draws a heart that beats and gives off small ones, and Buddy is smitten. |
+| `leapday` | February 29 | An extra frame drops into a filmstrip, whose last frames then jump as they play. |
+| `animation` | October 28, International Animation Day | A zoetrope spins until its drawings hop, now and then one hops off along the window, and Buddy hops in time. |
+| `halloween` | October 31 | The top of the page goes dark, Buddy's screen is carved like a pumpkin, and bats fly by. |
+| `snow` | All of December | A snowman is built and snow settles on Buddy, until a click, or Buddy, shakes it off. |
+
+A scene opens once and then goes on for as long as it is in view, with Buddy doing an act every few seconds. A click on the scene plays the opening again, except in the snow, where it shakes Buddy. Visitors who ask for reduced motion see one drawing of it, which moves for a few seconds when clicked. Only the scenery is new: Buddy keeps to its [branding](branding.md), standing as the logo between acts.
 
 ### Adding a Screenshot
 
