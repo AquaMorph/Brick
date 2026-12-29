@@ -1102,6 +1102,17 @@ fn a_pad_drags_light_keys() {
     assert_eq!(frames(&t), [1, 5]);
     t.shortcut(Key::Z, Modifiers::COMMAND);
     assert_eq!(frames(&t), [2, 5]);
+
+    // Moving the playhead onto a key is enough to drag it, and off it none
+    // is dragged.
+    t.press(Key::Home);
+    pad_drags(&mut t, 1);
+    assert_eq!(frames(&t), [2, 5]);
+    for _ in 0..4 {
+        t.press(Key::ArrowRight);
+    }
+    pad_drags(&mut t, 2);
+    assert_eq!(frames(&t), [2, 7]);
     // No server is set up for the light, which is all there is to say.
     assert_eq!(t.app.errors.len(), 1, "{:?}", t.app.errors);
 }
@@ -1141,4 +1152,74 @@ fn a_pad_drags_motion_keys() {
     t.shortcut(Key::Z, Modifiers::COMMAND);
     assert_eq!(keys(&t), [(1, 0.0), (4, 100.0)]);
     t.ok();
+}
+
+/// LT7, LT13, MC4: going through a fade, or onto a key whose white falls
+/// between the slider's steps, changes no key.
+#[test]
+fn stepping_through_a_fade_changes_no_key() {
+    let white = |kelvin| Some(project::Color::Kelvin(kelvin));
+    let color = |r, g, b| Some(project::Color::Rgb(project::Rgb([r, g, b])));
+    for colors in [
+        [None, None],
+        [white(2715), white(5600)],
+        [color(255, 3, 40), color(9, 200, 77)],
+        [white(2715), color(9, 200, 77)],
+    ] {
+        let mut t = TestApp::new();
+        let shot = t.take.shot_id();
+        let light = t
+            .edit()
+            .add_light(project::Light {
+                id: 0,
+                name: "Key".into(),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: "light.key".into(),
+                    dims: true,
+                    color: colors
+                        .iter()
+                        .flatten()
+                        .any(|c| matches!(c, project::Color::Rgb(_))),
+                    kelvin: Some([2000, 6500]),
+                }),
+            })
+            .unwrap();
+        let axis = t
+            .edit()
+            .add_axis(project::Axis::new(project::AxisKind::Focus, "Focus".into()))
+            .unwrap();
+        let mut lighting = project::ShotLighting::default();
+        let mut moco = project::ShotMoco::default();
+        let fade = project::Fade::Smooth;
+        for (frame, value, color) in [(2, 13.0, colors[0]), (9, 77.0, colors[1])] {
+            let look = project::Look {
+                intensity: value,
+                color,
+            };
+            lighting.set_key(light, project::Key { frame, look, fade });
+            moco.set_key(axis, project::MocoKey { frame, value, fade });
+        }
+        t.edit().set_lighting(shot, lighting).unwrap();
+        t.edit().set_moco(shot, moco).unwrap();
+        let saved = |t: &TestApp| {
+            let shot = t.project().shot(shot).unwrap();
+            (shot.lighting().clone(), shot.moco().clone())
+        };
+        let before = saved(&t);
+        for tab in [Tab::Lighting, Tab::Moco] {
+            t.tab(tab);
+            if tab == Tab::Lighting {
+                // Leaves the light selected with none of its keys.
+                t.shortcut(Key::A, Modifiers::COMMAND);
+                t.press(Key::Escape);
+            }
+            for key in [Key::ArrowRight, Key::ArrowLeft] {
+                for step in 0..11 {
+                    t.press(key);
+                    assert_eq!(saved(&t), before, "{colors:?} {key:?} {step}");
+                }
+            }
+        }
+    }
 }
