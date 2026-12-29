@@ -738,11 +738,11 @@ void test_pins_are_checked() {
 void test_axis_settings_read_back() {
   expectLine(
       "ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 "
-      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0 backlash=0",
+      "speed=2000 accel=4000 min=-1000000000 max=1000000000 scale=1 unit=- name=- settle=0 backlash=0 small=- large=-",
       request("config 1"));
   expectLine(
       "ok #6 axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=1 enhigh=0 "
-      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan settle=0 backlash=0",
+      "speed=9800 accel=10000000 min=-500 max=500 scale=1777.7778 unit=deg name=pan settle=0 backlash=0 small=- large=-",
       request("#6 config 1 reverse=1 speed=9800 accel=10000000 min=-500 max=500 "
               "scale=1777.7778 unit=deg name=pan"));
   expectStarts("ok axis=1", request("config 1 scale=0.5 name=- unit=mm"));
@@ -756,6 +756,16 @@ void test_axis_settings_read_back() {
   expectStarts("ok axis=1", request("config 1 scale=0.0001"));
   TEST_ASSERT_EQUAL_STRING("0.0001", field(request("config 1"), "scale").c_str());
   expectStarts("ok axis=1", request("config 1 scale=1000000"));
+  expectStarts("ok axis=1", request("config 1 small=0.1 large=12.5"));
+  expectLine("0.1", field(request("config 1"), "small"));
+  expectLine("12.5", field(request("config 1"), "large"));
+  expectLine("-", field(request("config 2"), "small"));
+  expectLine("err arg bad value for small", request("config 1 large=5 small=0"));
+  expectLine("err arg bad value for large", request("config 1 large=1000001"));
+  expectLine("12.5", field(request("config 1"), "large"));
+  expectStarts("ok axis=1", request("config 1 small=-"));
+  expectLine("-", field(request("config 1"), "small"));
+  expectLine("12.5", field(request("config 1"), "large"));
   expectLine("err arg bad value for name", request("config 1 name=what?"));
   // Nothing given is not none, which is -.
   expectLine("err arg bad value for name", request("config 1 name="));
@@ -791,9 +801,15 @@ void checkLegacySettings(uint8_t layout) {
   expectLine("ok", request("save"));
   // Recreate the old little-endian header, excluding newer fields.
   uint8_t* data = hal::native::storage();
-  uint16_t size = offsetof(settings::Settings, references);
+  uint16_t size = offsetof(settings::Settings, steps);
   if (layout == 1) size = offsetof(settings::Settings, settleMs);
   if (layout == 2) size = offsetof(settings::Settings, backlash);
+  if (layout == 4) {
+    // The references came right after the backlash.
+    memmove(data + 12 + size, data + 12 + offsetof(settings::Settings, references),
+            sizeof(settings::References));
+    size += sizeof(settings::References);
+  }
   data[4] = layout;
   data[6] = size & 255;
   data[7] = size >> 8;
@@ -809,16 +825,25 @@ void checkLegacySettings(uint8_t layout) {
   expectLine("saved", field(boot(true), "config"));
   expectLine("1234", field(request("config 1"), "speed"));
   expectLine(layout == 1 ? "0" : "350", field(request("config 1"), "settle"));
-  expectLine(layout == 3 ? "20" : "0", field(request("config 1"), "backlash"));
-  expectLine("ok", request("home"));
-  expectLine("ok", request("save"));
-  TEST_ASSERT_EQUAL_INT(4, data[4]);
+  expectLine(layout >= 3 ? "20" : "0", field(request("config 1"), "backlash"));
+  expectLine("-", field(request("config 1"), "small"));
+  expectLine(layout == 4 ? "ok 1=0" : "ok", request("home"));
+  // Written the new way by a point alone, keeping the rest.
+  expectLine(layout == 4 ? "ok 1=0 2=0" : "ok 2=0", request("home 2=1"));
+  TEST_ASSERT_EQUAL_INT(5, data[4]);
+  expectLine("saved", field(boot(true), "config"));
+  expectLine("1234", field(request("config 1"), "speed"));
+  expectLine("-", field(request("config 1"), "large"));
+  expectLine(layout == 4 ? "ok 1=0 2=0" : "ok 2=0", request("home"));
 }
 
 void test_legacy_settings() {
   checkLegacySettings(1);
   checkLegacySettings(2);
   checkLegacySettings(3);
+  expectLine("ok", request("defaults"));
+  expectLine("ok 1=0", request("home 1=1"));
+  checkLegacySettings(4);
 }
 
 void test_points_survive_a_power_cycle() {
@@ -865,13 +890,13 @@ void test_startup_assumes_home_only_on_axes_with_home() {
 }
 
 void test_settings_survive_a_power_cycle() {
-  expectStarts("ok axis=1", request("config 1 speed=1234 settle=350 scale=80 unit=mm name=pan"));
+  expectStarts("ok axis=1", request("config 1 speed=1234 settle=350 scale=80 unit=mm name=pan small=0.5"));
   expectStarts("ok name=dolly", request("config name=dolly"));
   expectLine("ok", request("save"));
   expectLine("! ready brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 config=saved", boot(true));
   expectStarts("ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 "
                "enhigh=0 speed=1234 accel=4000 min=-1000000000 max=1000000000 scale=80 unit=mm "
-               "name=pan settle=350 backlash=0",
+               "name=pan settle=350 backlash=0 small=0.5 large=-",
                request("config 1"));
   expectLine("dolly", field(request("info"), "name"));
   // No position has been set yet.

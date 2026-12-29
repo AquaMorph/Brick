@@ -23,7 +23,7 @@ using text::Text;
 constexpr uint8_t kMaxWords = 16;
 // Moves and the time given them are kept to an hour.
 constexpr uint32_t kLongestMove = 3600000;
-// A scale is from 0.0001, the least that shows in 4 places, to 1000000.
+// A scale, and a step in a unit, is from 0.0001, the least that shows in 4 places, to 1000000.
 constexpr uint32_t kLargestScale = 1000000;
 constexpr uint32_t kLeastScaleMillionths = 100;
 
@@ -461,6 +461,14 @@ void printController(const Request& request) {
   out.finish();
 }
 
+void printStep(Text key, float step) {
+  if (step > 0) {
+    out.fieldDecimal(key, step);
+  } else {
+    out.field(key, "");
+  }
+}
+
 void printAxis(const Request& request, uint8_t axis) {
   const settings::Axis& a = settings::current.axes[axis];
   const drivers::Type& driver = drivers::type(a.driver);
@@ -478,6 +486,8 @@ void printAxis(const Request& request, uint8_t axis) {
   out.field(TEXT("name"), a.name);
   out.fieldUnsigned(TEXT("settle"), settings::current.settleMs[axis]);
   out.fieldUnsigned(TEXT("backlash"), settings::current.backlash[axis]);
+  printStep(TEXT("small"), settings::current.steps[axis][0]);
+  printStep(TEXT("large"), settings::current.steps[axis][1]);
   out.finish();
 }
 
@@ -503,10 +513,23 @@ bool setController(const Request& request, settings::Controller& c, const char* 
   return false;
 }
 
+// A scale, or a step in an axis's unit.
+bool parseScale(const char* value, float& to) {
+  uint32_t whole;
+  uint32_t millionths;
+  if (!text::parseDecimal(value, whole, millionths) ||
+      (whole == 0 && millionths < kLeastScaleMillionths) || whole > kLargestScale ||
+      (whole == kLargestScale && millionths != 0)) {
+    return false;
+  }
+  to = static_cast<float>(whole) + static_cast<float>(millionths) / 1000000.0f;
+  return true;
+}
+
 // Sets one of an axis's settings that every driver has, or passes it to
 // its driver.
 bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle, uint16_t& backlash,
-             const char* key, const char* value) {
+             float* steps, const char* key, const char* value) {
   uint32_t number;
   int32_t signedNumber;
   bool ok = false;
@@ -540,13 +563,14 @@ bool setAxis(const Request& request, settings::Axis& a, uint16_t& settle, uint16
       (key[1] == 'i' ? a.min : a.max) = signedNumber;
     }
   } else if (same(key, TEXT("scale"))) {
-    uint32_t whole;
-    uint32_t millionths;
-    ok = text::parseDecimal(value, whole, millionths) &&
-         (whole > 0 || millionths >= kLeastScaleMillionths) &&
-         (whole < kLargestScale || (whole == kLargestScale && millionths == 0));
+    ok = parseScale(value, a.scale);
+  } else if (same(key, TEXT("small")) || same(key, TEXT("large"))) {
+    float& step = steps[key[0] == 'l' ? 1 : 0];
+    ok = same(value, TEXT("-"));
     if (ok) {
-      a.scale = static_cast<float>(whole) + static_cast<float>(millionths) / 1000000.0f;
+      step = 0;
+    } else {
+      ok = parseScale(value, step);
     }
   } else if (same(key, TEXT("unit"))) {
     ok = settings::copyName(a.unit, value, settings::kUnitLength);
@@ -598,6 +622,8 @@ void configAxis(const Request& request, uint8_t axis) {
   }
   uint16_t backlash = settings::current.backlash[axis];
   uint16_t settle = settings::current.settleMs[axis];
+  float steps[2];
+  memcpy(steps, settings::current.steps[axis], sizeof steps);
   // The driver first, since the settings after it may be its own.
   for (uint8_t i = 0; i < count; i++) {
     if (!same(keys[i], TEXT("driver"))) {
@@ -615,7 +641,7 @@ void configAxis(const Request& request, uint8_t axis) {
     }
   }
   for (uint8_t i = 0; i < count; i++) {
-    if (!setAxis(request, next, settle, backlash, keys[i], values[i])) {
+    if (!setAxis(request, next, settle, backlash, steps, keys[i], values[i])) {
       return;
     }
   }
@@ -648,6 +674,7 @@ void configAxis(const Request& request, uint8_t axis) {
     settings::current.backlash[axis] = backlash;
   }
   settings::current.settleMs[axis] = settle;
+  memcpy(settings::current.steps[axis], steps, sizeof steps);
   motion::resync();
   printAxis(request, axis);
 }

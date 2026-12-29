@@ -65,6 +65,9 @@ struct Settings {
   // Appended so layout 1 can be loaded in place.
   uint16_t settleMs[board::kAxes];
   uint16_t backlash[board::kAxes];
+  // How far a host's small and large buttons move the axis, in its unit; 0
+  // leaves it to the host.
+  float steps[board::kAxes][2];
   References references;
 };
 
