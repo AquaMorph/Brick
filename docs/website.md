@@ -40,6 +40,7 @@ The download page reads the latest release from GitHub's API as the site is buil
 | `layouts/` | The templates. Shortcodes are in `layouts/_shortcodes/`. |
 | `assets/css/main.css`, `assets/js/main.js` | The styles and the small scripts: Buddy's hop, the home page's tabs, the screenshot viewer, and the footer's frame counter. |
 | `assets/js/buddy.js`, `assets/js/buddy-acts.json` | Buddy's acts, drawn on a canvas, and their poses, written by the program ([below](#buddys-acts)). |
+| `assets/js/eggs.js` | The scenes around the home page's Buddy on holidays ([below](#holiday-scenes)). |
 | `assets/css/app.css`, `assets/js/app.js` | The home page's drawing of the program: its styles, and the parts that work, from playing frames and sound to the scopes. |
 | `assets/film/` | The frames, test shots, and tune of the film the screenshots stage, which the drawing of the program shows. |
 | `assets/screenshots/` | The screenshots, drawn by `cargo xtask screenshots`. |
@@ -110,6 +111,21 @@ BRICK_WRITE_ACTS=1 cargo test -p brick the_website_has_the_same_acts
 ```
 
 `assets/js/buddy.js` draws the poses as `crates/brick-icon/src/buddy/draw.rs` does. When a shape, a prop, or what the screen shows changes there, change it here to match.
+
+### Holiday Scenes
+
+On some days a scene takes the place of the home page's hop trail, and Buddy plays along. `assets/js/eggs.js` draws them on a canvas, and the visitor's own clock picks the day. Add `?egg=` and a scene's name to the home page's address to see it on any day, such as `http://localhost:1313/?egg=halloween`.
+
+| Name | Day | Scene |
+|---|---|---|
+| `newyear` | January 1 | A film leader counts down on Buddy's screen, then fireworks and the year. |
+| `valentine` | February 14 | The hop trail draws a heart, and Buddy is smitten. |
+| `leapday` | February 29 | An extra frame drops into a filmstrip. |
+| `animation` | October 28, International Animation Day | A zoetrope spins until its drawings hop, and Buddy hops in time. |
+| `halloween` | October 31 | The top of the page goes dark, and Buddy's screen is carved like a pumpkin. |
+| `snow` | All of December | A snowman is built and snow settles on Buddy, until a click shakes it off. |
+
+A scene plays once, and a click on it plays it again. Visitors who ask for reduced motion see one drawing of it until they click. Only the scenery is new: Buddy keeps to its [branding](branding.md).
 
 ### Adding a Screenshot
 
