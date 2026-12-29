@@ -89,7 +89,16 @@ impl AudioTab {
             audio.characters.iter().map(Some).collect()
         };
         let reach = self.timeline.reach(span.frames(), fps);
-        let scroll = self.timeline.scroll_area(ui);
+        let pinned = RULER_HEIGHT + MIX_HEIGHT + LANE_GAP;
+        let selected = (lanes.iter())
+            .position(|(item, _, _)| self.selected.as_ref() == Some(item))
+            .map(|at| {
+                let top = pinned
+                    + bands.len() as f32 * MOUTHS_HEIGHT
+                    + at as f32 * (self.lane_height + LANE_GAP);
+                top..top + self.lane_height
+            });
+        let scroll = self.timeline.scroll_area(ui, selected, pinned);
         let height = RULER_HEIGHT
             + MIX_HEIGHT
             + bands.len() as f32 * MOUTHS_HEIGHT

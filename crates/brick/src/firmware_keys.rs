@@ -261,6 +261,26 @@ static KEYS: [FirmwareKey; 59] = [
             Command::FewerLastFrames,
         ],
     ),
+    key(
+        "OVERLAY",
+        Key::O,
+        &[
+            Command::AudioLaneAbove,
+            Command::LightingLaneAbove,
+            Command::MocoLaneAbove,
+            Command::Overlay,
+        ],
+    ),
+    key(
+        "GUIDES",
+        Key::G,
+        &[
+            Command::AudioLaneBelow,
+            Command::LightingLaneBelow,
+            Command::MocoLaneBelow,
+            Command::Guides,
+        ],
+    ),
     // The digits: a mouth on the Audio tab, or how many frames to capture on
     // the Animation tab.
     key("DIGIT_1", Key::Num1, &[Command::AudioMouth(Mouth::Ai)]),
@@ -316,8 +336,6 @@ static KEYS: [FirmwareKey; 59] = [
     key("CAPTURE_COUNT", Key::C, &[Command::CaptureCustom]),
     key("REMOVE_PREVIOUS", Key::B, &[Command::RemovePrevious]),
     key("REPLACE", Key::P, &[Command::Replace]),
-    key("OVERLAY", Key::O, &[Command::Overlay]),
-    key("GUIDES", Key::G, &[Command::Guides]),
     key("LOOP", Key::L, &[Command::Loop]),
     key("LAST_FRAMES", Key::Backspace, &[Command::LastFrames]),
     key("HIGH_RES", Key::H, &[Command::HighRes]),

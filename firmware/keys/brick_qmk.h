@@ -49,6 +49,9 @@
 #define BRICK_MOVE_LATER          MEH(KC_QUOT)
 #define BRICK_UP                  MEH(KC_EQL)
 #define BRICK_DOWN                MEH(KC_MINS)
+/* The lane above and below, or on Animation the overlay and the guides */
+#define BRICK_OVERLAY             MEH(KC_O)
+#define BRICK_GUIDES              MEH(KC_G)
 
 /* A mouth on Audio, or how many frames to capture on Animation (0 is 10) */
 #define BRICK_DIGIT_1             MEH(KC_1)
@@ -66,8 +69,6 @@
 #define BRICK_CAPTURE_COUNT       MEH(KC_C)
 #define BRICK_REMOVE_PREVIOUS     MEH(KC_B)
 #define BRICK_REPLACE             MEH(KC_P)
-#define BRICK_OVERLAY             MEH(KC_O)
-#define BRICK_GUIDES              MEH(KC_G)
 #define BRICK_LOOP                MEH(KC_L)
 #define BRICK_LAST_FRAMES         MEH(KC_BSPC)
 #define BRICK_HIGH_RES            MEH(KC_H)

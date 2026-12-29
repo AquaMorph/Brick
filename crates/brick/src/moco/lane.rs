@@ -44,7 +44,12 @@ impl MocoTab {
         changes: &mut Vec<Change>,
     ) {
         let reach = self.timeline.reach(span.end(), fps);
-        let scroll = self.timeline.scroll_area(ui);
+        let pinned = RULER_HEIGHT + LANE_GAP;
+        let selected = (axes.iter().position(|axis| self.axis == Some(axis.id))).map(|at| {
+            let top = pinned + at as f32 * (LANE_HEIGHT + LANE_GAP);
+            top..top + LANE_HEIGHT
+        });
+        let scroll = self.timeline.scroll_area(ui, selected, pinned);
         let height =
             RULER_HEIGHT + LANE_GAP + axes.len() as f32 * (LANE_HEIGHT + LANE_GAP) + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;

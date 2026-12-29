@@ -5,7 +5,7 @@
 //! the window (AU3, AU12, AU13, LT5, LT9). Each tab draws its own lanes and
 //! headers in it.
 
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::time::Instant;
 
 use eframe::egui::{
@@ -85,9 +85,35 @@ pub struct LaneTimeline {
     /// Whether to bring the playhead into view when the timeline is next
     /// drawn.
     pub reveal: bool,
+    /// How far the lanes are scrolled down, and how tall their view is, as
+    /// last drawn.
+    down: f32,
+    tall: f32,
+    /// Whether to bring the lane selected into view when the timeline is
+    /// next drawn.
+    pub reveal_lane: bool,
     /// Width of the column at the left of the timeline heading each lane,
     /// pinned as the lanes scroll across.
     header_width: f32,
+}
+
+/// The lane above the one `selected`, or `below` it, stopping at the ends.
+/// With none selected it is the last, or the first.
+pub fn lane_beside<T: PartialEq>(
+    lanes: impl IntoIterator<Item = T>,
+    selected: Option<&T>,
+    below: bool,
+) -> Option<T> {
+    let mut lanes: Vec<T> = lanes.into_iter().collect();
+    let last = lanes.len().checked_sub(1)?;
+    let at = selected.and_then(|selected| lanes.iter().position(|lane| lane == selected));
+    let to = match (at, below) {
+        (Some(at), true) => (at + 1).min(last),
+        (Some(at), false) => at.saturating_sub(1),
+        (None, true) => 0,
+        (None, false) => last,
+    };
+    Some(lanes.swap_remove(to))
 }
 
 impl LaneTimeline {
@@ -101,6 +127,9 @@ impl LaneTimeline {
             view: 0.0,
             scroll_to: None,
             reveal: false,
+            down: 0.0,
+            tall: 0.0,
+            reveal_lane: false,
             header_width,
         }
     }
@@ -234,6 +263,24 @@ impl LaneTimeline {
         }
     }
 
+    /// How far down the lanes have to scroll for the selected one, which is
+    /// at `lane` from the top of the timeline, after a key selected it: just
+    /// into view, clear of the `pinned` part at the top.
+    fn follow_lane(&mut self, lane: Option<Range<f32>>, pinned: f32) -> Option<f32> {
+        if !std::mem::take(&mut self.reveal_lane) || self.tall <= 0.0 {
+            return None;
+        }
+        let lane = lane?;
+        if lane.start < self.down + pinned {
+            Some((lane.start - pinned).max(0.0))
+        } else if lane.end > self.down + self.tall {
+            // One taller than the view shows from its top.
+            Some((lane.end - self.tall).min(lane.start - pinned).max(0.0))
+        } else {
+            None
+        }
+    }
+
     /// The timeline position at `x`, on a timeline starting at `left`.
     pub fn index_at(&self, x: f32, left: f32) -> usize {
         ((x - left) / self.zoom).max(0.0).floor() as usize
@@ -249,9 +296,15 @@ impl LaneTimeline {
 
     /// The area the lanes scroll across in, zooming around the pointer
     /// first where it is pinched or scrolled with Ctrl (Cmd on macOS)
-    /// held, and scrolled to where the playhead has to be seen. Shown with
-    /// [`Self::show`].
-    pub fn scroll_area(&mut self, ui: &mut egui::Ui) -> egui::ScrollArea {
+    /// held, and scrolled to where the playhead has to be seen, and the
+    /// lane selected, which is at `lane` from the top, under the `pinned`
+    /// part that stays there.
+    pub fn scroll_area(
+        &mut self,
+        ui: &mut egui::Ui,
+        lane: Option<Range<f32>>,
+        pinned: f32,
+    ) -> egui::ScrollArea {
         let view = ui.max_rect();
         if ui.rect_contains_pointer(view) {
             let delta = ui.input(eframe::egui::InputState::zoom_delta);
@@ -275,12 +328,17 @@ impl LaneTimeline {
         if let Some(offset) = self.scroll_to.take().or(follow) {
             scroll = scroll.horizontal_scroll_offset(offset);
         }
+        if let Some(offset) = self.follow_lane(lane, pinned) {
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
         scroll
     }
 
-    /// Notes how far the lanes were scrolled and how wide their view was.
+    /// Notes how far the lanes were scrolled and how large their view was.
     pub fn scrolled<R>(&mut self, output: &egui::scroll_area::ScrollAreaOutput<R>) {
-        self.scroll = output.state.clamped_offset().x;
+        let offset = output.state.clamped_offset();
+        (self.scroll, self.down) = (offset.x, offset.y);
+        self.tall = output.inner_rect.height();
         self.view = (output.inner_rect.width() - self.header_width).max(0.0);
     }
 
@@ -884,6 +942,27 @@ mod tests {
         timeline.advance(&ctx, 1);
         assert_eq!(timeline.playhead, 9);
         assert!(timeline.playing.is_none());
+    }
+
+    #[test]
+    fn a_lane_a_key_selects_is_scrolled_into_view() {
+        // Lanes 100 to 300 points down are in view, under a ruler of 40.
+        let timeline = LaneTimeline {
+            down: 100.0,
+            tall: 200.0,
+            reveal_lane: true,
+            ..timeline()
+        };
+        let to = |lane: Range<f32>| timeline.clone().follow_lane(Some(lane), 40.0);
+        assert_eq!(to(150.0..200.0), None);
+        assert_eq!(to(120.0..170.0), Some(80.0), "under the ruler");
+        assert_eq!(to(40.0..90.0), Some(0.0), "the first");
+        assert_eq!(to(280.0..330.0), Some(130.0), "below");
+        assert_eq!(to(310.0..500.0), Some(270.0), "taller than the view");
+        // Only once, so the lanes can be scrolled away from it.
+        let mut timeline = timeline;
+        assert!(timeline.follow_lane(Some(0.0..90.0), 40.0).is_some());
+        assert_eq!(timeline.follow_lane(Some(0.0..90.0), 40.0), None);
     }
 
     #[test]

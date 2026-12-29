@@ -40,7 +40,7 @@ colors:
   - { name: stop, title: Red, text: Emergency stop }
   - { name: shot, title: Green, text: "Capture, or add a key" }
   - { name: move, title: Blue, text: "Play, and move through the frames" }
-  - { name: step, title: Cyan, text: "Move between keys, or adjust what is selected" }
+  - { name: step, title: Cyan, text: "Move between keys or lanes, or adjust what is selected" }
   - { name: edit, title: Purple, text: Undo and redo }
   - { name: kill, title: Orange, text: Remove or replace }
   - { name: view, title: Pink, text: Show or hide something }
@@ -74,6 +74,7 @@ layers:
       n8: { color: move, icon: eye, label: Live, text: Live view }
       n9: { color: move, icon: last, label: Last, text: Last frame }
       add: { color: shot, icon: capture, label: Capture 2, text: Capture 2 frames }
+      m3: { color: view, icon: last-frames, label: Timeline, text: Collapse or expand the timeline }
       n4: { color: view, icon: eye, label: Drawings, text: Show or hide all drawings }
       n5: { color: view, icon: guides, label: Guides, text: Composition guides }
       n6: { color: view, icon: onion, label: Onion, text: "Onion skin or difference, or hold and turn the knob to set how strong the onion skin is. Press the knob for 50%" }
@@ -107,6 +108,7 @@ layers:
       n8: { color: move, icon: pointer, label: Deselect, text: Deselect }
       n9: { color: move, icon: last, label: End, text: End of the shot }
       add: { color: step, icon: tiles, label: Select all, text: Select every key }
+      m3: { color: step, label: Lane, text: Hold and turn the knob to select the light above or below }
       n4: { color: move, icon: previous, label: Back, text: Back a frame }
       n5: { color: move, icon: play, label: Play, text: Play or stop }
       n6: { color: move, icon: next, label: Forward, text: Forward a frame }
@@ -129,6 +131,7 @@ layers:
       n8: { color: step, icon: expand, label: Up, text: Move the position up a step }
       n9: { color: move, icon: last, label: End, text: End of the shot }
       add: { color: shot, icon: moco-rig, label: Key all, text: Set a key for every motor where it is }
+      m3: { color: step, label: Lane, text: Hold and turn the knob to select the axis above or below }
       n4: { color: move, icon: previous, label: Back, text: Back a frame }
       n5: { color: move, icon: play, label: Play, text: Play or stop }
       n6: { color: move, icon: next, label: Forward, text: Forward a frame }
@@ -191,6 +194,7 @@ layers:
       n8: { color: type, label: M B P, text: Mark or remove a mouth }
       n9: { color: type, label: W Q, text: Mark or remove a mouth }
       add: { color: step, icon: collapse, label: Next, text: Next character }
+      m3: { color: step, label: Lane, text: Hold and turn the knob to select the sound above or below }
       n4: { color: type, label: U, text: Mark or remove a mouth }
       n5: { color: type, label: C D G|K N R, text: Mark or remove a mouth }
       n6: { color: type, label: F V, text: Mark or remove a mouth }

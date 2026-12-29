@@ -49,6 +49,9 @@
 #define BRICK_MOVE_LATER          LC(LA(LS(SQT)))
 #define BRICK_UP                  LC(LA(LS(EQUAL)))
 #define BRICK_DOWN                LC(LA(LS(MINUS)))
+/* The lane above and below, or on Animation the overlay and the guides */
+#define BRICK_OVERLAY             LC(LA(LS(O)))
+#define BRICK_GUIDES              LC(LA(LS(G)))
 
 /* A mouth on Audio, or how many frames to capture on Animation (0 is 10) */
 #define BRICK_DIGIT_1             LC(LA(LS(N1)))
@@ -66,8 +69,6 @@
 #define BRICK_CAPTURE_COUNT       LC(LA(LS(C)))
 #define BRICK_REMOVE_PREVIOUS     LC(LA(LS(B)))
 #define BRICK_REPLACE             LC(LA(LS(P)))
-#define BRICK_OVERLAY             LC(LA(LS(O)))
-#define BRICK_GUIDES              LC(LA(LS(G)))
 #define BRICK_LOOP                LC(LA(LS(L)))
 #define BRICK_LAST_FRAMES         LC(LA(LS(BSPC)))
 #define BRICK_HIGH_RES            LC(LA(LS(H)))

@@ -522,6 +522,8 @@ impl AudioTab {
                 }
                 Command::AudioPreviousCharacter => self.step_speaker(&audio, false),
                 Command::AudioNextCharacter => self.step_speaker(&audio, true),
+                Command::AudioLaneAbove => self.select_beside(&lanes, false),
+                Command::AudioLaneBelow => self.select_beside(&lanes, true),
                 _ => {}
             }
             self.edit_selected(command, &audio, &mut changes);
@@ -812,6 +814,21 @@ impl AudioTab {
         self.resume = false;
         self.hear(to);
         self.timeline.reveal = true;
+    }
+
+    /// Selects the sound of the lane above or below, as clicking its header
+    /// does, unless one is being dragged (AU16).
+    fn select_beside(&mut self, lanes: &[Lane], below: bool) {
+        if self.drag.is_some() {
+            return;
+        }
+        let items = lanes.iter().map(|(item, _, _)| item);
+        if let Some(item) =
+            lane_timeline::lane_beside(items, self.selected.as_ref().as_ref(), below)
+        {
+            self.selected = Some(item.clone());
+        }
+        self.timeline.reveal_lane = true;
     }
 
     /// Runs a shortcut on the selected sound: removing it, moving it a

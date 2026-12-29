@@ -136,6 +136,9 @@ pub enum Command {
     /// Pick the character above or below, whose mouths are marked (AU18).
     AudioPreviousCharacter,
     AudioNextCharacter,
+    /// Select the sound of the lane above or below (AU16).
+    AudioLaneAbove,
+    AudioLaneBelow,
     /// Show or hide the X-sheet beside the Audio tab's details (AT48).
     AudioXSheet,
     /// Show or hide the notes beside the Audio tab's details (DT16).
@@ -165,6 +168,9 @@ pub enum Command {
     /// any light's without one selected (LT13).
     LightingPreviousKey,
     LightingNextKey,
+    /// Select the light of the lane above or below (LT5).
+    LightingLaneAbove,
+    LightingLaneBelow,
     /// Show or hide the X-sheet beside the Lighting tab's details (AT48).
     LightingXSheet,
     /// Show or hide the notes beside the Lighting tab's details (DT16).
@@ -196,6 +202,9 @@ pub enum Command {
     /// Move the playhead to the previous or next key (MC6).
     MocoPreviousKey,
     MocoNextKey,
+    /// Select the axis of the lane above or below (MC3).
+    MocoLaneAbove,
+    MocoLaneBelow,
     /// Show or hide the X-sheet beside the MOCO tab's details (AT48).
     MocoXSheet,
     /// Show or hide the notes beside the MOCO tab's details (DT16).
@@ -269,7 +278,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 125] = [
+    pub const ALL: [Command; 131] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -309,6 +318,8 @@ impl Command {
         Command::AudioMouth(Mouth::Rest),
         Command::AudioPreviousCharacter,
         Command::AudioNextCharacter,
+        Command::AudioLaneAbove,
+        Command::AudioLaneBelow,
         Command::AudioXSheet,
         Command::AudioNotes,
         Command::PlayLighting,
@@ -326,6 +337,8 @@ impl Command {
         Command::LightingSelectAll,
         Command::LightingPreviousKey,
         Command::LightingNextKey,
+        Command::LightingLaneAbove,
+        Command::LightingLaneBelow,
         Command::LightingXSheet,
         Command::LightingNotes,
         Command::PlayMoco,
@@ -345,6 +358,8 @@ impl Command {
         Command::MocoDeselect,
         Command::MocoPreviousKey,
         Command::MocoNextKey,
+        Command::MocoLaneAbove,
+        Command::MocoLaneBelow,
         Command::MocoXSheet,
         Command::MocoNotes,
         Command::CaptureTestShot,
@@ -421,6 +436,8 @@ impl Command {
             | Command::AudioMouth(_)
             | Command::AudioPreviousCharacter
             | Command::AudioNextCharacter
+            | Command::AudioLaneAbove
+            | Command::AudioLaneBelow
             | Command::AudioXSheet
             | Command::AudioNotes => Group::Audio,
             Command::PlayLighting
@@ -438,6 +455,8 @@ impl Command {
             | Command::LightingSelectAll
             | Command::LightingPreviousKey
             | Command::LightingNextKey
+            | Command::LightingLaneAbove
+            | Command::LightingLaneBelow
             | Command::LightingXSheet
             | Command::LightingNotes => Group::Lighting,
             Command::PlayMoco
@@ -457,6 +476,8 @@ impl Command {
             | Command::MocoDeselect
             | Command::MocoPreviousKey
             | Command::MocoNextKey
+            | Command::MocoLaneAbove
+            | Command::MocoLaneBelow
             | Command::MocoXSheet
             | Command::MocoNotes => Group::Moco,
             Command::CaptureTestShot | Command::CinematographyNotes => Group::Cinematography,
@@ -496,6 +517,8 @@ impl Command {
             Command::AudioDeselect => t!("shortcut-audio-deselect"),
             Command::AudioPreviousCharacter => t!("shortcut-audio-previous-character"),
             Command::AudioNextCharacter => t!("shortcut-audio-next-character"),
+            Command::AudioLaneAbove => t!("shortcut-audio-lane-above"),
+            Command::AudioLaneBelow => t!("shortcut-audio-lane-below"),
             Command::AudioMouth(mouth) => {
                 t!("shortcut-audio-mouth", mouth = mouths::name(mouth))
             }
@@ -514,6 +537,8 @@ impl Command {
             Command::LightingSelectAll => t!("shortcut-lighting-select-all"),
             Command::LightingPreviousKey => t!("shortcut-lighting-previous-key"),
             Command::LightingNextKey => t!("shortcut-lighting-next-key"),
+            Command::LightingLaneAbove => t!("shortcut-lighting-lane-above"),
+            Command::LightingLaneBelow => t!("shortcut-lighting-lane-below"),
             Command::PlayMoco => t!("shortcut-play-moco"),
             Command::MocoFirst => t!("first-frame"),
             Command::MocoPrevious => t!("previous-frame"),
@@ -531,6 +556,8 @@ impl Command {
             Command::MocoDeselect => t!("shortcut-moco-deselect"),
             Command::MocoPreviousKey => t!("shortcut-lighting-previous-key"),
             Command::MocoNextKey => t!("shortcut-lighting-next-key"),
+            Command::MocoLaneAbove => t!("shortcut-moco-lane-above"),
+            Command::MocoLaneBelow => t!("shortcut-moco-lane-below"),
             Command::CaptureTestShot => t!("shortcut-capture-test-shot"),
             Command::Capture => t!("shortcut-capture"),
             Command::CaptureFrames(count) => t!("shortcut-capture-frames", count = count),
@@ -623,6 +650,8 @@ impl Command {
             Command::AudioMouth(Mouth::Rest) => "audio-mouth-rest",
             Command::AudioPreviousCharacter => "audio-previous-character",
             Command::AudioNextCharacter => "audio-next-character",
+            Command::AudioLaneAbove => "audio-lane-above",
+            Command::AudioLaneBelow => "audio-lane-below",
             Command::AudioXSheet => "audio-xsheet",
             Command::AudioNotes => "audio-notes",
             Command::PlayLighting => "play-lighting",
@@ -640,6 +669,8 @@ impl Command {
             Command::LightingSelectAll => "lighting-select-all",
             Command::LightingPreviousKey => "lighting-previous-key",
             Command::LightingNextKey => "lighting-next-key",
+            Command::LightingLaneAbove => "lighting-lane-above",
+            Command::LightingLaneBelow => "lighting-lane-below",
             Command::LightingXSheet => "lighting-xsheet",
             Command::LightingNotes => "lighting-notes",
             Command::PlayMoco => "play-moco",
@@ -659,6 +690,8 @@ impl Command {
             Command::MocoDeselect => "moco-deselect",
             Command::MocoPreviousKey => "moco-previous-key",
             Command::MocoNextKey => "moco-next-key",
+            Command::MocoLaneAbove => "moco-lane-above",
+            Command::MocoLaneBelow => "moco-lane-below",
             Command::MocoXSheet => "moco-xsheet",
             Command::MocoNotes => "moco-notes",
             Command::CaptureTestShot => "capture-test-shot",
@@ -730,16 +763,22 @@ impl Command {
                 | Command::AudioNext
                 | Command::AudioEarlier
                 | Command::AudioLater
+                | Command::AudioLaneAbove
+                | Command::AudioLaneBelow
                 | Command::LightingPrevious
                 | Command::LightingNext
                 | Command::LightingEarlier
                 | Command::LightingLater
                 | Command::LightingPreviousKey
                 | Command::LightingNextKey
+                | Command::LightingLaneAbove
+                | Command::LightingLaneBelow
                 | Command::MocoPrevious
                 | Command::MocoNext
                 | Command::MocoPreviousKey
                 | Command::MocoNextKey
+                | Command::MocoLaneAbove
+                | Command::MocoLaneBelow
                 | Command::MocoIncrease
                 | Command::MocoDecrease
                 | Command::MocoEarlier
@@ -881,7 +920,13 @@ impl Command {
             Command::Guides => vec![key(Key::G)],
             Command::Loop => vec![key(Key::L)],
             // For controllers, and for the user to give shortcuts to.
-            Command::LongerHold
+            Command::AudioLaneAbove
+            | Command::AudioLaneBelow
+            | Command::LightingLaneAbove
+            | Command::LightingLaneBelow
+            | Command::MocoLaneAbove
+            | Command::MocoLaneBelow
+            | Command::LongerHold
             | Command::ShorterHold
             | Command::LastFrames
             | Command::MoreLastFrames

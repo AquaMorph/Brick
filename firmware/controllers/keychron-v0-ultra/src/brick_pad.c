@@ -45,7 +45,7 @@ enum color {
     STOP, /* The emergency stop */
     SHOT, /* Capture, or add a key */
     MOVE, /* Move through the frames, and play */
-    STEP, /* Move between keys, or move or drag something */
+    STEP, /* Move between keys or lanes, or move or drag something */
     EDIT, /* Undo and redo */
     KILL, /* Remove, or replace */
     VIEW, /* Show or hide something */
@@ -69,7 +69,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
               KILL, KILL, KILL, STOP,
         TABS, VIEW, EDIT, EDIT, KILL,
         STEP, MOVE, MOVE, MOVE, SHOT,
-        ____, VIEW, VIEW, VIEW,
+        VIEW, VIEW, VIEW, VIEW,
         ____, VIEW, VIEW, VIEW, SHOT,
         TABS, MOVE,       VIEW,
     },
@@ -87,7 +87,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
               STEP, KILL, STEP, STOP,
         TABS, VIEW, EDIT, EDIT, VIEW,
         STEP, MOVE, MOVE, MOVE, STEP,
-        ____, MOVE, MOVE, MOVE,
+        STEP, MOVE, MOVE, MOVE,
         ____, STEP, ____, STEP, SHOT,
         TABS, MOVE,       ____,
     },
@@ -96,7 +96,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
               ____, KILL, ____, STOP,
         TABS, VIEW, EDIT, EDIT, VIEW,
         STEP, MOVE, STEP, MOVE, SHOT,
-        ____, MOVE, MOVE, MOVE,
+        STEP, MOVE, MOVE, MOVE,
         ____, STEP, STEP, STEP, SHOT,
         TABS, MOVE,       ____,
     },
@@ -105,7 +105,7 @@ static const uint8_t lights[LAYERS][RGB_MATRIX_LED_COUNT] = {
               STEP, KILL, STEP, STOP,
         TABS, VIEW, EDIT, EDIT, STEP,
         STEP, TYPE, TYPE, TYPE, STEP,
-        ____, TYPE, TYPE, TYPE,
+        STEP, TYPE, TYPE, TYPE,
         ____, TYPE, TYPE, TYPE, MOVE,
         TABS, TYPE,       VIEW,
     },

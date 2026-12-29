@@ -81,6 +81,8 @@ The key column has QMK’s names, without Meh.
 | `BRICK_MOVE_LATER` | `KC_QUOT` | Move the selection a frame later (Audio, Lighting, MOCO), or hold the frame one frame longer (Animation) |
 | `BRICK_UP` | `KC_EQL` | Previous character (Audio), increase the position (MOCO), or play one more of the last frames (Animation) |
 | `BRICK_DOWN` | `KC_MINS` | Next character (Audio), decrease the position (MOCO), or play one fewer of the last frames (Animation) |
+| `BRICK_OVERLAY` | `KC_O` | Select the lane above (Audio, Lighting, MOCO), or onion skin or difference (Animation) |
+| `BRICK_GUIDES` | `KC_G` | Select the lane below (Audio, Lighting, MOCO), or composition guides (Animation) |
 | `BRICK_DIGIT_0` to `BRICK_DIGIT_9` | `KC_0` to `KC_9` | Mark a [mouth](../../audio-tab/#lip-sync) (Audio), or capture 2 to 9 frames, and 10 for 0 (Animation) |
 
 ### Animation
@@ -90,8 +92,6 @@ The key column has QMK’s names, without Meh.
 | `BRICK_CAPTURE_COUNT` | `KC_C` | Capture a number of frames you type |
 | `BRICK_REMOVE_PREVIOUS` | `KC_B` | Remove the frame just captured (press twice) |
 | `BRICK_REPLACE` | `KC_P` | Replace the selected frame |
-| `BRICK_OVERLAY` | `KC_O` | Onion skin or difference |
-| `BRICK_GUIDES` | `KC_G` | Composition guides |
 | `BRICK_LOOP` | `KC_L` | Loop |
 | `BRICK_LAST_FRAMES` | `KC_BSPC` | Play only the last frames |
 | `BRICK_HIGH_RES` | `KC_H` | High resolution playback |

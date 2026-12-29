@@ -23,7 +23,8 @@ It is only for the V0 Ultra 8K (USB ID `3434:0c00`). To set it up, [flash the pa
 - **Hold M1 and turn the knob** to go through every tab in order. After the last tab, it starts again from the first. Let go on the one you want. Nothing else on the pad changes the tab.
 - **M5** is **Fn**. [Hold it](#fn) for more keys.
 - **Hold M2 and turn the knob** to [drag](#drag-with-m2) what is selected along the timeline.
-- **M3** and **M4** do nothing on their own yet.
+- **Hold M3 and turn the knob** to [pick a lane](#pick-a-lane-with-m3) of the timeline. On Animation, press it to collapse or expand the timeline.
+- **M4** does nothing on its own yet.
 - **✕**, at the top right, is the [emergency stop](../../moco-tab/#emergency-stop) for every MOCO rig. It is lit red on every tab.
 
 {{< note warning >}}
@@ -39,6 +40,12 @@ Hold **M2** and turn the knob. What it drags depends on the tab:
 - **Audio**: the selected sound, later or earlier.
 
 A drag is one change to undo. If you pause for a second, the next turn is a new change.
+
+### Pick a lane with M3
+
+On Lighting, MOCO, and Audio, hold **M3** and turn the knob right to select the lane below, or left for the one above: a light, an axis, or a sound. The timeline scrolls to show it. On Lighting and MOCO, this also selects the key under the playhead, so you can go straight on to [drag it with M2](#drag-with-m2).
+
+On Animation, press **M3** to collapse the timeline, and press it again to bring it back.
 
 ### Linked to Brick
 

@@ -397,6 +397,22 @@ impl MocoTab {
         self.timeline.go_to(frame as usize - 1);
     }
 
+    /// Selects the axis of the lane above or below, as clicking its header
+    /// does, unless something is being changed (MC3).
+    fn select_beside(&mut self, axes: &[Axis], moco: &ShotMoco, below: bool) {
+        if self.drag.is_some() || self.held.is_some() {
+            return;
+        }
+        let ids = axes.iter().map(|axis| axis.id);
+        if let Some(axis) = lane_timeline::lane_beside(ids, self.axis.as_ref(), below)
+            && self.axis != Some(axis)
+        {
+            self.axis = Some(axis);
+            self.follow_frame(moco);
+        }
+        self.timeline.reveal_lane = true;
+    }
+
     /// The axis selected, which keys are added to. One is selected whenever
     /// the project has any.
     fn target_axis<'a>(&self, axes: &'a [Axis]) -> Option<&'a Axis> {
@@ -1088,6 +1104,8 @@ impl MocoTab {
             Command::MocoLast => end.saturating_sub(1),
             Command::MocoPreviousKey => return self.go_to_key(axes, moco, false),
             Command::MocoNextKey => return self.go_to_key(axes, moco, true),
+            Command::MocoLaneAbove => return self.select_beside(axes, moco, false),
+            Command::MocoLaneBelow => return self.select_beside(axes, moco, true),
             Command::MocoIncrease | Command::MocoDecrease => {
                 if let Some(axis) = self.target_axis(axes)
                     && self.drag.is_none()

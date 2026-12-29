@@ -112,6 +112,8 @@ impl LightingTab {
             }
             Command::LightingPreviousKey => self.go_to_key(lighting, false),
             Command::LightingNextKey => self.go_to_key(lighting, true),
+            Command::LightingLaneAbove => self.select_beside(project, lighting, false),
+            Command::LightingLaneBelow => self.select_beside(project, lighting, true),
             Command::LightingAddKey => {
                 if let Some(light) = self.selected.and_then(|id| project.light(id))
                     && !self.locked.contains(&light.id)

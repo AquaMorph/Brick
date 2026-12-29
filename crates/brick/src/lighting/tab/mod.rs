@@ -423,6 +423,23 @@ impl LightingTab {
         self.deselect_keys();
     }
 
+    /// Selects the light of the lane above or below, as clicking its header
+    /// does, unless something is being changed (LT5).
+    fn select_beside(&mut self, project: &Project, lighting: &ShotLighting, below: bool) {
+        if self.drag.is_some() || self.marquee.is_some() || !self.held.is_empty() {
+            return;
+        }
+        let lights = project.lights().iter().map(|light| light.id);
+        if let Some(light) = lane_timeline::lane_beside(lights, self.selected.as_ref(), below)
+            && self.selected != Some(light)
+        {
+            self.selected = Some(light);
+            self.deselect_keys();
+            self.follow_frame(lighting);
+        }
+        self.timeline.reveal_lane = true;
+    }
+
     /// Deselects every key, leaving the light selected.
     fn deselect_keys(&mut self) {
         self.key = None;
