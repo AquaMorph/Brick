@@ -267,6 +267,8 @@ struct SettingsFile {
     lighting_xsheet_shown: bool,
     /// The width of the MOCO tab's details (MC3).
     moco_details_width: u16,
+    /// The height of the MOCO tab's lanes (MC3).
+    moco_lane_height: u16,
     /// Whether the MOCO tab shows the X-sheet (AT48).
     moco_xsheet_shown: bool,
     /// Whether the Audio, Lighting, Cinematography, MOCO, and Animation
@@ -328,6 +330,7 @@ impl Default for SettingsFile {
             lighting_presets_shown: lighting::Remembered::default().presets_shown,
             lighting_xsheet_shown: false,
             moco_details_width: moco::Remembered::default().details_width,
+            moco_lane_height: moco::Remembered::default().lane_height,
             moco_xsheet_shown: false,
             audio_notes_shown: false,
             lighting_notes_shown: false,
@@ -714,8 +717,8 @@ impl Settings {
         self.save()
     }
 
-    /// What the MOCO tab keeps here: the width of its details, kept within
-    /// those offered (MC3), and whether it shows the X-sheet (AT48) or the
+    /// What the MOCO tab keeps here: the width of its details and the height
+    /// of its lanes, each kept within those offered (MC3), and whether it shows the X-sheet (AT48) or the
     /// notes (DT16).
     pub fn moco(&self) -> moco::Remembered {
         moco::Remembered {
@@ -723,6 +726,10 @@ impl Settings {
                 .file
                 .moco_details_width
                 .clamp(*moco::DETAILS_WIDTHS.start(), *moco::DETAILS_WIDTHS.end()),
+            lane_height: self
+                .file
+                .moco_lane_height
+                .clamp(*moco::LANE_HEIGHTS.start(), *moco::LANE_HEIGHTS.end()),
             side: side(self.file.moco_xsheet_shown, self.file.moco_notes_shown),
         }
     }
@@ -732,6 +739,7 @@ impl Settings {
             return Ok(());
         }
         self.file.moco_details_width = remembered.details_width;
+        self.file.moco_lane_height = remembered.lane_height;
         self.file.moco_xsheet_shown = remembered.side == Sidebar::XSheet;
         self.file.moco_notes_shown = remembered.side == Sidebar::Notes;
         self.save()
@@ -1279,6 +1287,7 @@ mod tests {
             side: Sidebar::XSheet,
         };
         let moco = moco::Remembered {
+            lane_height: 90,
             details_width: 480,
             side: Sidebar::Notes,
         };
@@ -1418,7 +1427,7 @@ mod tests {
             settings
         };
         type Size = (&'static str, fn(&Settings) -> u16, RangeInclusive<u16>);
-        let sizes: [Size; 10] = [
+        let sizes: [Size; 11] = [
             ("frame_width", |s| s.animation().frame_width, FRAME_WIDTHS),
             (
                 "xsheet_width",
@@ -1450,6 +1459,11 @@ mod tests {
                 "moco_details_width",
                 |s| s.moco().details_width,
                 moco::DETAILS_WIDTHS,
+            ),
+            (
+                "moco_lane_height",
+                |s| s.moco().lane_height,
+                moco::LANE_HEIGHTS,
             ),
             (
                 "controls_width",

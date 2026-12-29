@@ -1228,6 +1228,68 @@ fn every_motor_is_keyed_where_it_is_at_once() {
     d.until("every motor at zero", |d| {
         d.at(1) == Some(0) && d.at(2) == Some(0) && d.at_rest()
     });
+
+    // Dragging the bottom edge of one lane resizes them all, and once they
+    // are too short for the steps those are hidden, but not the rest.
+    let drawn = |d: &mut Driver, start: &str| {
+        d.pass(Vec::new());
+        crate::ui_test::drawn(&d.ctx, &d.last)
+            .into_iter()
+            .find(|w| w.name.starts_with(start))
+            .map(|w| w.rect)
+    };
+    let home = |motor: u8| format!("Motor {motor} · {}", t!("moco-go-home"));
+    let edge = |d: &mut Driver| {
+        // Home is in the middle of a short lane, and else of its first row.
+        let button = drawn(d, &home(1)).unwrap();
+        let height = d.tab.lane_height;
+        let center = if height < 60.0 {
+            button.center().y
+        } else {
+            button.bottom() + 2.0
+        };
+        egui::pos2(button.left() - 40.0, center + height / 2.0)
+    };
+    let apart = |d: &mut Driver| {
+        let top = drawn(d, &home(1)).unwrap().top();
+        drawn(d, &home(2)).unwrap().top() - top
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let usual = Remembered::default().lane_height;
+    let before = apart(&mut d);
+    assert!(drawn(&mut d, "Motor 2 · +").is_some());
+    let from = edge(&mut d);
+    d.pass(vec![egui::Event::PointerMoved(from)]);
+    d.pass(vec![button(from, true)]);
+    for by in [-10.0, -20.0, -30.0] {
+        d.pass(vec![egui::Event::PointerMoved(from + egui::vec2(0.0, by))]);
+    }
+    assert_eq!(d.remembered.lane_height, usual, "not until let go of");
+    d.pass(vec![button(from - egui::vec2(0.0, 30.0), false)]);
+    d.pass(Vec::new());
+    assert_eq!(d.remembered.lane_height, usual - 30);
+    assert!((apart(&mut d) - (before - 30.0)).abs() < 1.0);
+    for motor in [1, 2] {
+        assert_eq!(drawn(&mut d, &format!("Motor {motor} · +")), None);
+        assert!(drawn(&mut d, &home(motor)).is_some());
+        assert!(drawn(&mut d, &format!("Motor {motor} · 0")).is_some());
+    }
+    // A double click puts them back.
+    let from = edge(&mut d);
+    for events in crate::ui_test::click(from) {
+        d.pass(events);
+    }
+    for events in crate::ui_test::click(from) {
+        d.pass(events);
+    }
+    d.pass(Vec::new());
+    assert_eq!(d.remembered.lane_height, usual);
+    assert!(drawn(&mut d, "Motor 2 · +").is_some());
 }
 
 /// The virtual rig is added and removed in the Controllers dialog, and is

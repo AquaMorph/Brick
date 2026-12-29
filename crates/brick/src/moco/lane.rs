@@ -9,8 +9,6 @@ use crate::curves::fade_label;
 use crate::lane_timeline::{MARKS_HEIGHT, RULER_HEIGHT};
 use crate::lighting::{KEY_SIZE, paint_key};
 
-const LANE_HEIGHT: f32 = 72.0;
-
 /// Space between lanes, and between the ruler and the first.
 const LANE_GAP: f32 = 6.0;
 
@@ -46,12 +44,14 @@ impl MocoTab {
         let reach = self.timeline.reach(span.end(), fps);
         let pinned = RULER_HEIGHT + LANE_GAP;
         let selected = (axes.iter().position(|axis| self.axis == Some(axis.id))).map(|at| {
-            let top = pinned + at as f32 * (LANE_HEIGHT + LANE_GAP);
-            top..top + LANE_HEIGHT
+            let top = pinned + at as f32 * (self.lane_height + LANE_GAP);
+            top..top + self.lane_height
         });
         let scroll = self.timeline.scroll_area(ui, selected, pinned);
-        let height =
-            RULER_HEIGHT + LANE_GAP + axes.len() as f32 * (LANE_HEIGHT + LANE_GAP) + MARKS_HEIGHT;
+        let height = RULER_HEIGHT
+            + LANE_GAP
+            + axes.len() as f32 * (self.lane_height + LANE_GAP)
+            + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
@@ -63,11 +63,11 @@ impl MocoTab {
             for axis in axes {
                 let lane = Rect::from_min_size(
                     Pos2::new(left, top),
-                    Vec2::new(width - HEADER_WIDTH, LANE_HEIGHT),
+                    Vec2::new(width - HEADER_WIDTH, self.lane_height),
                 );
                 self.lane(ui, lane, axis, saved, moco, movers, left, changes);
                 rows.push((axis, lane));
-                top += LANE_HEIGHT + LANE_GAP;
+                top += self.lane_height + LANE_GAP;
             }
             self.drag_key(ui, saved, axes, movers.rig, changes);
 
@@ -287,7 +287,7 @@ impl MocoTab {
             }
             let by = (delta.x / zoom).round() as i64;
             let range = axis.range();
-            let graph = LANE_HEIGHT - 2.0 * LANE_PADDING;
+            let graph = self.lane_height - 2.0 * LANE_PADDING;
             let lift = -delta.y / graph * (range.end() - range.start());
             let frame = (i64::from(drag.key.frame) + by)
                 .clamp(i64::from(*FRAMES.start()), i64::from(*FRAMES.end()));
@@ -365,5 +365,20 @@ impl MocoTab {
         // Under the ruler as the lanes scroll.
         let clip = Rect::from_min_max(Pos2::new(row.left(), top), row.max);
         self.lane_controls(ui, row, clip, axis, moco, movers, changes);
+        if row.bottom() <= top {
+            return;
+        }
+        // Its bottom edge resizes every lane, back to the default on a
+        // double click (MC3).
+        let height = self.resizing.unwrap_or(self.lane_height);
+        self.resizing = lane_timeline::resize_edge(
+            ui,
+            egui::Id::unique(("moco_lane_edge", axis.id)),
+            row,
+            height,
+            Remembered::default().lane_height,
+            LANE_HEIGHTS,
+        )
+        .or(self.resizing);
     }
 }

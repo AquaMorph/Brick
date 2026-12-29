@@ -29,7 +29,7 @@ Select the axis and click the pencil to rename it or change **settle time**. All
 
 Set up a move by eye: move the motors while watching live view, then key where they are.
 
-Every lane has its own controls beside the axis’s name, so you can move any axis without selecting it first.
+Every lane has its own controls beside the axis’s name, so you can move any axis without selecting it first. Drag the bottom edge of any lane’s controls to make all the lanes taller or shorter. Short lanes fit more axes but hide the step buttons. Double-click the edge to go back to the usual height.
 
 1. Click a small or large step on either side of the motor’s position to move that far, or hold it to keep the motor moving until you let go. Longer steps run faster. Right-click a step to pick other distances for that motor.
 2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels. The band under the position shows where the motor is between its soft limits, with ticks at Home and zero.
