@@ -96,6 +96,8 @@ The key column has QMK’s names, without Meh.
 | `BRICK_LAST_FRAMES` | `KC_BSPC` | Play only the last frames |
 | `BRICK_HIGH_RES` | `KC_H` | High resolution playback |
 | `BRICK_TIMELINE` | `KC_T` | Collapse the timeline |
+| `BRICK_WIDER_FRAMES` | `KC_PPLS` | Make the timeline’s frames wider |
+| `BRICK_NARROWER_FRAMES` | `KC_INS` | Make the timeline’s frames narrower |
 | `BRICK_REFERENCE` | `KC_V` | Reference video |
 | `BRICK_DRAWING` | `KC_D` | Drawing panel |
 | `BRICK_MUTE` | `KC_M` | Mute the audio |

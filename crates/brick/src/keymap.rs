@@ -238,6 +238,9 @@ pub enum Command {
     /// frame longer or shorter (AT22).
     LongerHold,
     ShorterHold,
+    /// Make the timeline's frames wider or narrower (AT21).
+    WiderFrames,
+    NarrowerFrames,
     Overlay,
     /// Show onion skinning, stronger or fainter (AT8).
     StrongerOnion,
@@ -278,7 +281,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 131] = [
+    pub const ALL: [Command; 133] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -386,6 +389,8 @@ impl Command {
         Command::Replace,
         Command::LongerHold,
         Command::ShorterHold,
+        Command::WiderFrames,
+        Command::NarrowerFrames,
         Command::Overlay,
         Command::StrongerOnion,
         Command::FainterOnion,
@@ -573,6 +578,8 @@ impl Command {
             Command::Replace => t!("shortcut-replace-frame"),
             Command::LongerHold => t!("shortcut-longer-hold"),
             Command::ShorterHold => t!("shortcut-shorter-hold"),
+            Command::WiderFrames => t!("shortcut-wider-frames"),
+            Command::NarrowerFrames => t!("shortcut-narrower-frames"),
             Command::Overlay => t!("shortcut-overlay"),
             Command::StrongerOnion => t!("shortcut-stronger-onion"),
             Command::FainterOnion => t!("shortcut-fainter-onion"),
@@ -720,6 +727,8 @@ impl Command {
             Command::Replace => "replace-frame",
             Command::LongerHold => "longer-hold",
             Command::ShorterHold => "shorter-hold",
+            Command::WiderFrames => "wider-frames",
+            Command::NarrowerFrames => "narrower-frames",
             Command::Overlay => "overlay",
             Command::StrongerOnion => "stronger-onion",
             Command::FainterOnion => "fainter-onion",
@@ -755,6 +764,8 @@ impl Command {
                 | Command::Next
                 | Command::LongerHold
                 | Command::ShorterHold
+                | Command::WiderFrames
+                | Command::NarrowerFrames
                 | Command::MoreLastFrames
                 | Command::FewerLastFrames
                 | Command::StrongerOnion
@@ -928,6 +939,8 @@ impl Command {
             | Command::MocoLaneBelow
             | Command::LongerHold
             | Command::ShorterHold
+            | Command::WiderFrames
+            | Command::NarrowerFrames
             | Command::LastFrames
             | Command::MoreLastFrames
             | Command::FewerLastFrames

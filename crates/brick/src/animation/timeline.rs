@@ -100,6 +100,9 @@ pub const FRAME_WIDTHS: std::ops::RangeInclusive<u16> = 32..=THUMB_SIZE.x as u16
 
 const FRAME_WIDTH_SLIDER: f32 = 120.0;
 
+/// How much wider or narrower a command makes the frames (AT21).
+const FRAME_WIDTH_STEP: u16 = 4;
+
 /// How far into the waveform its top edge can be grabbed to make it
 /// taller or shorter, besides the gap above it (AU9).
 const WAVE_GRAB: f32 = 3.0;
@@ -370,6 +373,16 @@ pub(super) fn cropped(rect: Rect, aspect: f32) -> (Rect, Rect) {
     }
     let uv = |p: Pos2| ((p - full.min) / full.size()).to_pos2();
     (shown, Rect::from_min_max(uv(shown.min), uv(shown.max)))
+}
+
+/// The frames' width a step wider or narrower than `width` (AT21).
+pub(super) fn stepped_width(width: u16, wider: bool) -> u16 {
+    let to = if wider {
+        width + FRAME_WIDTH_STEP
+    } else {
+        width.saturating_sub(FRAME_WIDTH_STEP)
+    };
+    to.clamp(*FRAME_WIDTHS.start(), *FRAME_WIDTHS.end())
 }
 
 /// The slider that sets the width of the timeline's frames (AT21). A double

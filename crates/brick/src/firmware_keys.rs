@@ -45,7 +45,7 @@ const LIVE: Key = Key::Slash;
 /// Left out are keys desktops use with Ctrl, Alt, and Shift: R, which records
 /// the screen on GNOME, the arrows, Delete, Page Up and Page Down, and F1 to
 /// F12. So are F21 to F24, which macOS does not have.
-static KEYS: [FirmwareKey; 59] = [
+static KEYS: [FirmwareKey; 61] = [
     // On every tab.
     key("EMERGENCY_STOP", Key::E, &[Command::EmergencyStop]),
     key("TAB_DIRECT", Key::F13, &[Command::Tab(Tab::Direct)]),
@@ -340,6 +340,9 @@ static KEYS: [FirmwareKey; 59] = [
     key("LAST_FRAMES", Key::Backspace, &[Command::LastFrames]),
     key("HIGH_RES", Key::H, &[Command::HighRes]),
     key("TIMELINE", Key::T, &[Command::Timeline]),
+    // The number pad's plus, as the one beside Backspace is Key::Equals.
+    key("WIDER_FRAMES", Key::Plus, &[Command::WiderFrames]),
+    key("NARROWER_FRAMES", Key::Insert, &[Command::NarrowerFrames]),
     key("REFERENCE", Key::V, &[Command::Reference]),
     key("DRAWING", Key::D, &[Command::Drawing]),
     key("MUTE", Key::M, &[Command::Mute]),
@@ -370,8 +373,10 @@ impl FirmwareKey {
             Key::Comma => 0x36,
             Key::Period => 0x37,
             Key::Slash => 0x38,
+            Key::Insert => 0x49,
             Key::Home => 0x4a,
             Key::End => 0x4d,
+            Key::Plus => 0x57,
             key => {
                 // In order, each from the first of its run.
                 let runs = [
@@ -588,6 +593,8 @@ mod tests {
             Key::Quote => ("SQT", "QUOT"),
             Key::Equals => ("EQUAL", "EQL"),
             Key::Minus => ("MINUS", "MINS"),
+            Key::Plus => ("KP_PLUS", "PPLS"),
+            Key::Insert => ("INS", "INS"),
             // Letters, digits, and F13 to F20.
             _ => {
                 let name = key.name();

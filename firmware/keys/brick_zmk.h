@@ -73,6 +73,8 @@
 #define BRICK_LAST_FRAMES         LC(LA(LS(BSPC)))
 #define BRICK_HIGH_RES            LC(LA(LS(H)))
 #define BRICK_TIMELINE            LC(LA(LS(T)))
+#define BRICK_WIDER_FRAMES        LC(LA(LS(KP_PLUS)))
+#define BRICK_NARROWER_FRAMES     LC(LA(LS(INS)))
 #define BRICK_REFERENCE           LC(LA(LS(V)))
 #define BRICK_DRAWING             LC(LA(LS(D)))
 #define BRICK_MUTE                LC(LA(LS(M)))

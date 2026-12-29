@@ -73,6 +73,8 @@
 #define BRICK_LAST_FRAMES         MEH(KC_BSPC)
 #define BRICK_HIGH_RES            MEH(KC_H)
 #define BRICK_TIMELINE            MEH(KC_T)
+#define BRICK_WIDER_FRAMES        MEH(KC_PPLS)
+#define BRICK_NARROWER_FRAMES     MEH(KC_INS)
 #define BRICK_REFERENCE           MEH(KC_V)
 #define BRICK_DRAWING             MEH(KC_D)
 #define BRICK_MUTE                MEH(KC_M)

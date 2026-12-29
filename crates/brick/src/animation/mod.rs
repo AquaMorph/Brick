@@ -582,6 +582,17 @@ impl AnimationTab {
                 self.follow |= !remembered.timeline_collapsed;
                 continue;
             }
+            if let Command::WiderFrames | Command::NarrowerFrames = command {
+                // Nothing to see while the timeline is collapsed.
+                if !remembered.timeline_collapsed {
+                    let wider = command == Command::WiderFrames;
+                    remembered.frame_width = timeline::stepped_width(remembered.frame_width, wider);
+                    // As with the slider, the frame in the viewer stays in
+                    // sight.
+                    self.follow = true;
+                }
+                continue;
+            }
             if command == Command::XSheet {
                 remembered.toggle(Sidebar::XSheet);
                 continue;
