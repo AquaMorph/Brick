@@ -111,6 +111,8 @@ status-disk-frames = { $frames ->
 status-disk-free = { $size } free
 status-disk-hint = { $free } free. At { $frame } per frame, there's room for about { $frames } more.
 status-disk-hint-no-capture = { $free } free. Capture a frame in the active take to see how many more will fit.
+status-pad-battery = Pad battery
+status-pad-battery-hint = The control pad's battery is low. Plug the pad in to charge it.
 status-film-complete = Film complete
 status-film-percent-unknown = —
 status-film-complete-hint = Percentage of the film recorded so far. Brick uses the actual length of finished scenes and script estimates for the rest.
@@ -2117,6 +2119,11 @@ project-scene-not-complete = Choose a take for every shot before marking the sce
 
 ## Settings • Controllers
 app-settings-controllers = Control Pads
+app-settings-pad-battery = Battery
+app-settings-pad-battery-detail = The status bar shows it at 20% or less
+app-settings-pad-battery-no-pad = No pad connected
+app-settings-pad-battery-unknown = Update the pad's firmware
+app-settings-pad-battery-plugged-in = { $percent }%, plugged in
 app-settings-pad-brightness = Backlight brightness
 app-settings-pad-brightness-detail = For a connected pad running Brick's firmware
 controller-numpad = Numpad

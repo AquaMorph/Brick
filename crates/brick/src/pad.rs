@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use brick_moco::RigStopper;
-use brick_pad_link::{Action, Event, PadLink, State};
+use brick_pad_link::{Action, Battery, Event, PadLink, State};
 use eframe::egui;
 
 use crate::app::Tab;
@@ -20,6 +20,10 @@ const REPEAT_EVERY: Duration = Duration::from_millis(40);
 /// How long a press waits for the program to draw before it is dropped, so
 /// none runs once a window hidden for a while is shown again.
 const STALE: Duration = Duration::from_secs(1);
+
+/// At this many percent or fewer a pad's battery is low (CL7), a little
+/// before the pad's own light says so.
+const LOW_BATTERY: u8 = 20;
 
 /// The number of `tab` in what a pad is told, which never changes (CL3).
 fn tab_number(tab: Tab) -> u8 {
@@ -48,6 +52,8 @@ pub struct Pad {
     stopped: bool,
     /// How bright the pad's lights were set on it since last asked.
     brightness: Option<u8>,
+    /// The pad linked, with its battery if its firmware says (CL7).
+    linked: Option<Option<Battery>>,
     /// The keys held down.
     held: Vec<&'static FirmwareKey>,
     /// The last key pressed, while it is held, and when it next repeats.
@@ -77,6 +83,7 @@ impl Pad {
             says: pad,
             stopped: false,
             brightness: None,
+            linked: None,
             held: Vec::new(),
             repeating: None,
         }
@@ -132,7 +139,9 @@ impl Pad {
                     }
                 }
                 Event::Brightness(percent) => self.brightness = Some(percent),
+                Event::Linked(battery) => self.linked = Some(battery),
                 Event::Lost => {
+                    self.linked = None;
                     for key in std::mem::take(&mut self.held) {
                         keys.push(key.event(false));
                     }
@@ -177,6 +186,30 @@ impl Pad {
     /// percent (F44).
     pub fn take_brightness(&mut self) -> Option<u8> {
         self.brightness.take()
+    }
+
+    /// What Settings says of the pad's battery (F45).
+    pub fn battery_text(&self) -> String {
+        match self.linked {
+            None => t!("app-settings-pad-battery-no-pad"),
+            Some(None) => t!("app-settings-pad-battery-unknown"),
+            Some(Some(battery)) if battery.plugged_in => {
+                t!(
+                    "app-settings-pad-battery-plugged-in",
+                    percent = battery.percent
+                )
+            }
+            Some(Some(battery)) => t!("percent", percent = battery.percent),
+        }
+    }
+
+    /// How full the pad's battery is, in percent, once it is low and running
+    /// down (CL7).
+    pub fn low_battery(&self) -> Option<u8> {
+        self.linked
+            .flatten()
+            .filter(|battery| !battery.plugged_in && battery.percent <= LOW_BATTERY)
+            .map(|battery| battery.percent)
     }
 
     /// Acts as a pad that says `event`.
@@ -263,6 +296,30 @@ mod tests {
         assert_eq!(pad.take_keys(true, now), [typed(PLAY, true)]);
         assert!(pad.take_keys(false, now + REPEAT_AFTER).is_empty());
         assert!(pad.take_keys(true, now + REPEAT_AFTER * 2).is_empty());
+    }
+
+    /// CL7: a battery is low only while it runs down, and only while its pad
+    /// is linked.
+    #[test]
+    fn a_battery_is_low_until_it_is_plugged_in_or_the_pad_is_gone() {
+        let mut pad = pad();
+        let mut low = |event| {
+            pad.say(event);
+            pad.take_keys(false, Instant::now());
+            pad.low_battery()
+        };
+        let mut linked = |percent, plugged_in| {
+            low(Event::Linked(Some(Battery {
+                percent,
+                plugged_in,
+            })))
+        };
+        assert_eq!(linked(21, false), None);
+        assert_eq!(linked(20, false), Some(20));
+        assert_eq!(linked(20, true), None);
+        assert_eq!(linked(0, false), Some(0));
+        assert_eq!(low(Event::Lost), None);
+        assert_eq!(low(Event::Linked(None)), None);
     }
 
     #[test]

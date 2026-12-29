@@ -22,6 +22,7 @@
 
 #include <dt-bindings/zmk/hid_usage_pages.h>
 #include <dt-bindings/zmk/modifiers.h>
+#include <zmk/battery.h>
 #include <zmk/endpoints.h>
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/keymap.h>
@@ -54,6 +55,9 @@
 #define CAPTURING BIT(0)
 #define EMERGENCY BIT(1)
 #define NUMBER BIT(2)
+
+/* What the pad's hello says of its power. */
+#define PLUGGED_IN BIT(0)
 
 /* Brick says what it shows every 2 seconds. After this long without, it is
  * gone, and the pad types again. */
@@ -125,6 +129,9 @@ uint8_t zmk_rgb_matrix_get_hue(void);
 uint8_t zmk_rgb_matrix_get_sat(void);
 uint8_t zmk_rgb_matrix_get_val(void);
 void zmk_rgb_matrix_sethsv(uint16_t hue, uint8_t sat, uint8_t val);
+
+/* In behaviors/behavior_keychron.c. */
+uint8_t zmk_usb_power_on(void);
 
 /* In ble.c. */
 bool zmk_ble_wants_passkey(void);
@@ -446,7 +453,10 @@ static void take_message(const uint8_t *data, uint8_t len, enum zmk_transport fr
     }
     via = from;
     if (data[0] == HELLO && len >= 2) {
-        const uint8_t hello[] = {PAD_HELLO, VERSION};
+        /* The battery is one more than its percentage, as Brick takes 0 for
+         * firmware that does not say. Brick asks every 2 seconds. */
+        const uint8_t hello[] = {PAD_HELLO, VERSION, MIN(zmk_battery_state_of_charge(), 100) + 1,
+                                 zmk_usb_power_on() ? PLUGGED_IN : 0};
         send(hello, sizeof(hello), K_NO_WAIT);
     } else if (data[0] == STATE && len >= 3) {
         take_state(data);
