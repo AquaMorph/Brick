@@ -15,7 +15,7 @@ pub mod settings;
 #[cfg(any(test, feature = "simulator", debug_assertions))]
 pub mod simulator;
 
-pub use rig::{Rig, Status as RigStatus};
+pub use rig::{Rig, Status as RigStatus, focus_choice, focus_choices, focus_step};
 pub use scan::{Controllers, RigStopper};
 pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
 

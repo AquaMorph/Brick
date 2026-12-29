@@ -27,6 +27,18 @@ pub fn choice_focus(label: &str) -> Option<f32> {
     percent(label).map(|share| share.clamp(0.0, 100.0))
 }
 
+/// The camera's focus choice `by` percent from `now`, or the nearest to that
+/// beyond `now`, so a step smaller than the choices are apart still moves
+/// (MC10). `None` with no choice farther that way.
+pub fn focus_step(choices: &[String], now: f32, by: f32) -> Option<&str> {
+    choices
+        .iter()
+        .filter_map(|label| Some((label.as_str(), percent(label)? - now)))
+        .filter(|(_, away)| away * by > 0.0)
+        .min_by(|(_, a), (_, b)| (a - by).abs().total_cmp(&(b - by).abs()))
+        .map(|(label, _)| label)
+}
+
 /// The share a label such as `45%` names.
 fn percent(label: &str) -> Option<f32> {
     label.strip_suffix('%')?.trim().parse().ok()
@@ -551,6 +563,15 @@ mod tests {
 
     fn labels(labels: &[&str]) -> Vec<String> {
         labels.iter().map(|l| (*l).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_focus_step_always_reaches_another_choice() {
+        let choices: Vec<String> = [0, 5, 10, 20, 100].map(|c| format!("{c}%")).into();
+        assert_eq!(focus_step(&choices, 5.0, 1.0), Some("10%"));
+        assert_eq!(focus_step(&choices, 5.0, 14.0), Some("20%"));
+        assert_eq!(focus_step(&choices, 20.0, -10.0), Some("10%"));
+        assert_eq!(focus_step(&choices, 100.0, 1.0), None);
     }
 
     #[test]
