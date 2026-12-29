@@ -265,6 +265,36 @@ fn an_edge_alone_is_weak_and_a_corner_good() {
     assert_eq!(quality(&soft, [0.005, 0.5]), Quality::Plain);
 }
 
+/// Fine marks that cancel out at half the size leave that copy plain where
+/// the smallest, which sees farther, is not. It is passed over.
+#[test]
+fn a_copy_too_plain_to_match_is_passed_over() {
+    let frame = |dx: f32, dy: f32| {
+        drawn(move |x, y| {
+            let (u, w) = (x - 320.0 - dx, y - 180.0 - dy);
+            if u.abs() > 20.0 || w.abs() > 20.0 {
+                return 128.0 + 50.0 * (u * 0.11).sin() * (w * 0.13).cos();
+            }
+            // Each block of two by two pixels averages to the same gray.
+            let block = ((u / 2.0).floor() * 1.7).sin() * ((w / 2.0).floor() * 2.3).cos();
+            let sign = if (u.floor() + w.floor()) % 2.0 == 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            128.0 + 90.0 * block * sign
+        })
+    };
+    let (from, to) = (frame(0.0, 0.0), frame(12.0, 8.0));
+    let template = Template::take(&from, at([320.0, 180.0])).unwrap();
+    assert_eq!(
+        template.levels.each_ref().map(Option::is_some),
+        [true, false, true]
+    );
+    let found = follow(&from, &to, at([320.0, 180.0]), Reach::Near).unwrap();
+    assert!(miss(found.point, [332.0, 188.0]) < 0.5, "{found:?}");
+}
+
 #[test]
 fn a_far_reach_finds_a_point_that_jumped() {
     let from = pyramid(640, 360, 0.0, 0.0);
