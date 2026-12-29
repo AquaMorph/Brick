@@ -1218,30 +1218,37 @@
 .panel-moco .move-bar .btn { height: 28px; }
 .panel-moco .set-up { margin-left: 16px; }
 
-.panel-moco .fade-pick { left: calc(9 * 12px); width: calc(6.5 * 12px); height: 87px; border: 0; }
+.panel-moco .fade-pick { left: calc(9 * 12px); width: calc(6.5 * 12px); height: 71px; border: 0; }
 
 .panel-moco .axis-lane {
   position: absolute;
   top: 40px;
   left: 0;
   width: 100%;
-  height: 87px;
+  height: 71px;
   box-shadow: 0 -1px var(--border), 0 1px var(--border);
   overflow: visible;
 }
 
 .panel-moco .axis-head {
   top: 40px;
-  height: 87px;
+  height: 71px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px 0 12px;
   font-size: 13px;
 }
 
+.panel-moco .axis-head > div { display: flex; align-items: center; gap: 2px; }
+.panel-moco .axis-head .step { width: 34px; height: 24px; padding: 0; background: #000; font-size: 11px; }
+.panel-moco .axis-head .at { width: 74px; background: #000; line-height: 24px; text-align: center; font-size: 12px; }
+.panel-moco .axis-head .set-key { width: 24px; height: 24px; margin-left: auto; padding: 0; background: #000; }
+
 .panel-moco .timeline { right: 334px; --timeline-top: 104px; }
-.panel-moco .marker { height: 116px; padding-top: 101px; }
-.panel-moco .playhead { height: 132px; }
+.panel-moco .marker { height: 100px; padding-top: 85px; }
+.panel-moco .playhead { height: 116px; }
 .panel-moco .moco-side { left: 1120px; padding: 16px 14px 0; gap: 8px; }
 .panel-moco .moco-side .caps { margin: 0; }
 .panel-moco .preview { height: 163px; margin-top: 2px; border: 2px solid var(--brick-hover); overflow: hidden; }
