@@ -106,8 +106,12 @@ impl LightingTab {
                 Pos2::new(left, area.top().max(clip.top())),
                 Vec2::new(width, RULER_HEIGHT),
             );
-            self.timeline
-                .ruler(ui, "lighting_ruler", ruler, fps, reach, left, hovered);
+            if self
+                .timeline
+                .ruler(ui, "lighting_ruler", ruler, fps, reach, left, hovered)
+            {
+                self.follow_frame(lighting);
+            }
             self.headers(ui, project, lighting, lanes_top, ruler);
         });
         self.timeline.scrolled(&output);
@@ -236,6 +240,9 @@ impl LightingTab {
             }
             self.timeline.playing = None;
             self.timeline.playhead = index_at(pointer.x);
+            if !adding {
+                self.follow_frame(lighting);
+            }
         }
         if !locked
             && background.double_clicked()
@@ -265,6 +272,7 @@ impl LightingTab {
             self.selected = Some(light.id);
             self.timeline.playing = None;
             self.timeline.playhead = index_at(pointer.x);
+            self.follow_frame(lighting);
         }
         if !locked {
             background.context_menu(|ui| self.lane_menu(ui, light, lighting, changes));
@@ -643,6 +651,7 @@ impl LightingTab {
             if response.clicked() {
                 self.selected = Some(light.id);
                 self.deselect_keys();
+                self.follow_frame(lighting);
             }
             if response.double_clicked() {
                 self.select_keys(

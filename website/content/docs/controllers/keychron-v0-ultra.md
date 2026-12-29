@@ -35,7 +35,7 @@ Unless the pad is [linked to Brick](#linked-to-brick), the emergency stop works 
 Hold **M2** and turn the knob. What it drags depends on the tab:
 
 - **Animation**: how long the frame is held. Turn right to hold it longer, and left to shorten it, down to the frame itself. It is the frame you selected, or in live view the one you just captured.
-- **Lighting** and **MOCO**: the selected keys, later or earlier. They pass over other keys and never replace one.
+- **Lighting** and **MOCO**: the selected keys, later or earlier. Move the playhead onto a key of the selected light or motor to select it. Keys pass over other keys and never replace one.
 - **Audio**: the selected sound, later or earlier.
 
 A drag is one change to undo. If you pause for a second, the next turn is a new change.

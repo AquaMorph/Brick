@@ -231,9 +231,15 @@ impl LightingTab {
             });
         });
         ui.add_space(4.0);
+        // Shown as the light can show it, and left as it is until changed.
+        let shown = key.look.fitted(abilities);
+        let mut look = shown;
         look_card(ui, |ui| {
-            look_fields(ui, &mut edited.look, abilities, !self.presets_hidden);
+            look_fields(ui, &mut look, abilities, !self.presets_hidden);
         });
+        if look != shown {
+            edited.look = look;
+        }
 
         self.edit_key(lighting, light.id, key, edited);
     }

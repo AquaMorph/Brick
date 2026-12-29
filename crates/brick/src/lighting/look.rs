@@ -587,7 +587,11 @@ fn white_field(ui: &mut egui::Ui, color: &mut Option<Color>, abilities: Abilitie
             ));
         },
         |ui, kelvin| {
-            let slider = egui::Slider::new(kelvin, warm..=cool).step_by(50.0);
+            // Rounded only as it is dragged: drawing it must not change a
+            // white between steps, which would key the frame (LT7).
+            let slider = egui::Slider::new(kelvin, warm..=cool)
+                .step_by(50.0)
+                .clamping(egui::SliderClamping::Edits);
             rail_slider(ui, slider, |share| {
                 let kelvin = egui::lerp(warm as f32..=cool as f32, share);
                 color32(Color::Kelvin(kelvin.round() as u32).rgb())
