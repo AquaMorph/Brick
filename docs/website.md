@@ -97,7 +97,7 @@ It also copies the frames the simulated camera captured, its test shots, and the
 
 ### The Drawing of the Program
 
-The home page shows the program drawn in HTML rather than in screenshots, at the program's own 1440x900 points, zoomed to fit the page. Its tab bar is the page's tab list, and it works where that is cheap: playing frames and the tune, onion skins, drawings, guides, zoom, scopes read from the test shot itself, and picking scenes and formats. Each tab's partial in `layouts/_partials/app/` copies the program's screenshot of that tab, with the same film: when a tab changes in the program, change its partial to match. The text is the program's own words, from `crates/brick-i18n/locales/en-US.ftl`.
+The home page shows the program drawn in HTML rather than in screenshots, at the program's own 1440x900 points, zoomed to fit the page. Its tab bar is the page's tab list, and it works where that is cheap: playing frames and the tune, onion skins, drawings, guides, zoom, scopes read from the test shot itself, and picking scenes, shots, and formats. Each tab's partial in `layouts/_partials/app/` copies the program's screenshot of that tab, with the same film: when a tab changes in the program, change its partial to match. The text is the program's own words, from `crates/brick-i18n/locales/en-US.ftl`.
 
 The typefaces are subsets of egui's Ubuntu Light and Hack and of the program's Ubuntu Bold, as WOFF2 files.
 

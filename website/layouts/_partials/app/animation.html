@@ -32,7 +32,7 @@
   </div>
 </div>
 <div class="xsheet">
-  <div class="row xs-head"><span>X-sheet</span><span class="btn plain">Add column</span><span class="grow"></span><span class="dim">Planned</span><span class="field">24 frames</span><span class="dim">2.0 s</span></div>
+  <div class="row xs-head"><span>X-sheet</span><span class="btn plain">Add Column</span><span class="grow"></span><span class="dim">Planned</span><span class="field">24 frames</span><span class="dim">2.0 s</span></div>
   <div class="xs-cols dim"><span>Frame</span><span>Action</span><span>Audio</span><span>Camera</span></div>
   <div class="xs-rows">
     {{- range seq 22 }}
@@ -44,12 +44,11 @@
 <div class="anim-bar">
   <span class="timecode" data-timecode>00:00:01:00</span>
   <button class="tb" type="button" data-loop aria-label="Loop" aria-pressed="false">{{ partial "icon.html" "loop" }}</button>
-  <span class="btn plain">{{ partial "icon.html" "last-frames" }}Last</span><span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
-  <span class="tb">{{ partial "icon.html" "difference" }}</span>
+  <span class="tb">{{ partial "icon.html" "high-res" }}</span>
   <span class="tb on">{{ partial "icon.html" "speaker" }}</span>
-  <span class="grow"></span>
+  <span class="btn plain last">{{ partial "icon.html" "last-frames" }}Last 12</span><span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
   {{ partial "app/transport.html" false }}
-  <button class="btn red-text" type="button" data-live>Live</button>
+  <button class="btn brick" type="button" data-live>Live</button>
   <span class="grow"></span>
   <button class="btn on" type="button" data-drawings aria-pressed="true">{{ partial "icon.html" "eye" }}Drawings</button>
   <button class="btn plain" type="button" data-guides aria-pressed="false">{{ partial "icon.html" "guides" }}Guides</button><span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
@@ -58,10 +57,10 @@
 </div>
 <div class="edit-bar">
   <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span><i class="sep"></i>
-  <span class="dim">Hold</span><span class="dim">Move left</span><span class="dim">Move right</span><span class="dim">Replace</span><span class="dim">Remove</span>
+  <span class="dim">Hold</span><span class="dim">Move Left</span><span class="dim">Move Right</span><span class="dim">Replace</span><span class="dim">Remove</span>
   <span class="grow"></span>
   <span class="tb on">{{ partial "icon.html" "waveform" }}</span><i class="sep"></i>
-  <span>Frame width</span><span class="slider" style="width: 120px"><i style="width: 112px"></i></span>
+  <span class="width">Frame width</span><span class="slider" style="width: 120px"><i style="width: 114px"></i></span>
 </div>
 <div class="strip">
   <div class="strip-in">
@@ -70,6 +69,6 @@
     {{- end }}
     <div class="thumb live on"><span class="n"><b>LIVE</b></span><img src="{{ index .cityThumbs 11 }}" alt="" loading="lazy" decoding="async"></div>
   </div>
-  <div class="strip-wave"><i></i></div>
+  <div class="strip-wave"><i></i><b></b></div>
   <div class="hscroll"><i style="left: 14%; width: 21%"></i></div>
 </div>

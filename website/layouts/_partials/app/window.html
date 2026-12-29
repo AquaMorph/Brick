@@ -13,11 +13,17 @@
   "tests" (slice (partial "app/img.html" (slice "tests/1.jpg" 1280)) (partial "app/img.html" (slice "tests/2.jpg" 1280)))
   "testThumbs" (slice (partial "app/img.html" (slice "tests/1.jpg" 300)) (partial "app/img.html" (slice "tests/2.jpg" 300)))
   "preview" (partial "app/img.html" (slice "tests/2.jpg" 640))
+  "takes" (dict
+    "plain1" (partial "app/img.html" (slice "plain/08.jpg" 640))
+    "plain2" (partial "app/img.html" (slice "plain/18.jpg" 640))
+    "city" (partial "app/img.html" (slice "city/12.jpg" 640))
+  )
   "moon" (partial "app/img.html" (slice "moon.jpg" 600))
   "tune" (resources.Get "film/tune.wav").RelPermalink
 -}}
 <div class="app-window">
   <div class="app" data-app data-tune="{{ $film.tune }}">
+    <div class="app-menu"><span>File</span><span>View</span><span>Capture</span><span>Window</span><span>Help</span></div>
     <div class="app-bar">
       <div class="app-tabs" role="tablist" aria-label="Brick's tabs">
         {{- range $i, $t := .Params.tabs }}
@@ -25,10 +31,11 @@
         {{- end }}
       </div>
       <div class="bar-extras">
-        <span class="tb">{{ partial "icon.html" "high-res" }}</span>
-        <span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
-        <span class="tb">{{ partial "icon.html" "pencil" }}</span>
-        <span class="tb on">{{ partial "icon.html" "x-sheet" }}</span>
+        <span class="only-animation tb">{{ partial "icon.html" "film" }}</span>
+        <span class="only-animation tb chev">{{ partial "icon.html" "collapse" }}</span>
+        <span class="only-animation tb">{{ partial "icon.html" "pencil" }}</span>
+        <span class="tb x-sheet-tb">{{ partial "icon.html" "x-sheet" }}</span>
+        <span class="tb">{{ partial "icon.html" "notes" }}</span>
       </div>
     </div>
     {{- range $i, $t := .Params.tabs }}
@@ -37,14 +44,14 @@
     </div>
     {{- end }}
     <div class="app-status">
-      <span class="dim">Camera</span><span>Simulated camera (connected)</span><i></i>
-      <span class="dim">Active</span><span>EXT. CHECKERBOARD PLAIN - SUNSET&ensp;/&ensp;Ball rolls in&ensp;/&ensp;Take 2</span><i></i>
-      <span class="dim">Disk</span><span class="red">3498 frames left</span>
+      <span class="of-plain"><span class="dim">Camera</span><span>Simulated camera (connected)</span><i></i><span class="dim">Active</span><span>EXT. CHECKERBOARD PLAIN - SUNSET&ensp;/&ensp;Ball rolls in&ensp;/&ensp;Take 2</span></span>
+      <span class="of-moon"><span class="dim">Camera</span><span>Simulated camera (moon base) (connected)</span><i></i><span class="dim">Active</span><span>EXT. MOON BASE - NIGHT&ensp;/&ensp;Monorail&ensp;/&ensp;Take 1</span></span>
+      <span class="of-city"><span class="dim">Camera</span><span>Simulated camera (neon city) (connected)</span><i></i><span class="dim">Active</span><span>EXT. NEON CITY - NIGHT&ensp;/&ensp;Hover car&ensp;/&ensp;Take 1</span></span>
       <span class="grow"></span>
-      <span class="dim">Film complete</span><span>10%</span>
-      <span class="dim">Shot</span><span>0:03</span>
-      <span class="dim">Frame rate</span><span>12 fps</span>
-      <span class="dim">Frames</span><span>18</span>
+      <span class="dim">Film complete</span><span>10%</span><i></i>
+      <span class="dim">Shot</span><span>0:03</span><i></i>
+      <span class="dim">Frame rate</span><span>12 fps</span><i></i>
+      <span class="dim">Frames</span><span class="of-plain">18</span><span class="of-moon">10</span><span class="of-city">12</span>
     </div>
   </div>
 </div>

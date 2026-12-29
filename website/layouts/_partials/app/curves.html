@@ -5,7 +5,7 @@
     <span class="caps">Curves</span><i class="sep"></i>In<span class="btn on">Out</span>
     <i class="sep"></i><span>Frames {{ .frames }}</span><i class="sep"></i>{{ .name }}
     <span class="grow"></span>
-    <span class="row expanded"><span class="dim">{{ .values }}</span><span class="btn on">{{ .property }}</span>Progress</span>
+    <span class="row expanded"><span class="dim">{{ .values | safeHTML }}</span><span class="btn on">{{ .property }}</span>Progress</span>
     <span class="dim folded">{{ .fade }}</span><i class="sep"></i>
     <button type="button" class="btn plain" data-curve-toggle aria-expanded="true">
       <span class="row expanded">{{ partial "icon.html" "collapse" }}Minimize</span>
