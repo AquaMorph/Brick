@@ -104,9 +104,15 @@ impl MotorUnit {
     }
 
     fn number(&self, steps: f64) -> String {
-        // Keep enough decimals to distinguish adjacent steps.
-        let decimals = self.scale.log10().ceil().max(2.0) as usize;
-        format!("{:.*}", decimals, steps.round() / self.scale)
+        // As few decimals as tell the step from those beside it, so one sent
+        // to 5 cm says so, though no whole step is exactly there.
+        let steps = steps.round();
+        let most = self.scale.log10().ceil().max(2.0) as usize;
+        let text = |decimals| format!("{:.*}", decimals, steps / self.scale);
+        (2..most)
+            .map(text)
+            .find(|text| self.parse(text) == Some(steps))
+            .unwrap_or_else(|| text(most))
     }
 
     fn parse(&self, text: &str) -> Option<f64> {
