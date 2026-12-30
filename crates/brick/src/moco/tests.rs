@@ -1143,8 +1143,8 @@ fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
     assert!(d.rig.errors().is_empty());
 }
 
-/// MC20: a motor is said to be somewhere else in the Controllers dialog, in its
-/// unit, without moving it, and that is undone as a zero is.
+/// MC20, MC22: a motor is said to be somewhere else in the Controllers dialog, in
+/// its unit, without moving it, and that is undone as a zero is.
 #[test]
 fn a_motors_position_is_typed_in_the_controllers_dialog() {
     let Some(controller) = brick_moco::simulator::controller() else {
@@ -1182,17 +1182,57 @@ fn a_motors_position_is_typed_in_the_controllers_dialog() {
     }
     let (field, set) = (t!("moco-motor-position"), t!("moco-position-set-button"));
     assert!(!enabled(&d, &set), "nothing entered");
-    let home = d.controller().snapshot().home.get(&2).copied();
+    // MC22: its Home is shown in its unit, wherever the motor goes.
+    let shows = |d: &Driver, text: &str| crate::ui_test::painted(&d.last, text);
+    let set_home = t!("moco-home-here");
+    d.press(&set_home);
+    d.until("the Home", |d| {
+        d.controller().snapshot().home.get(&2) == Some(&0) && !enabled(d, &set_home)
+    });
+    let controller = d.rig.controllers_mut().all_mut().next().unwrap();
+    controller.move_to(std::collections::BTreeMap::from([(2, 80)]));
+    d.until("away from Home", |d| {
+        d.at(2) == Some(80) && d.at_rest() && shows(d, "0.00")
+    });
+    d.until("Home offered here", |d| enabled(d, &set_home));
+    // Typed instead, within the motor's limits, without moving it.
+    let controller = d.rig.controllers_mut().all_mut().next().unwrap();
+    controller.setup(vec!["config 2 min=-8000 max=8000".into()]);
+    d.until("the limits", |d| {
+        d.controller().snapshot().axes[&2].max == 8000
+    });
+    let (home, set_typed) = (t!("moco-home-row"), t!("moco-set-home"));
+    let type_home = |d: &mut Driver, text: &str| {
+        d.press(&home);
+        d.pass(vec![egui::Event::Text(text.into())]);
+        d.pass(Vec::new());
+    };
+    type_home(&mut d, "500");
+    assert!(!enabled(&d, &set_typed), "past the limits");
+    d.press(&t!("moco-motor-item", number = 3));
+    d.press(&t!("moco-motor-item", number = 2));
+    for _ in 0..12 {
+        d.pass(Vec::new());
+    }
+    assert!(enabled(&d, &set_home), "dropped with the page");
+    for (text, to) in [("-20", -1600), ("0", 0)] {
+        type_home(&mut d, text);
+        assert_ne!(d.controller().snapshot().home.get(&2), Some(&to));
+        d.press(&set_typed);
+        d.until("the Home typed", |d| {
+            d.controller().snapshot().home.get(&2) == Some(&to) && enabled(d, &set_home)
+        });
+        assert_eq!(d.at(2), Some(80), "nothing moves");
+    }
     d.press(&field);
     d.pass(vec![egui::Event::Text("12.5".into())]);
     d.pass(Vec::new());
-    assert_eq!(d.at(2), Some(0), "not until it is set");
+    assert_eq!(d.at(2), Some(80), "not until it is set");
     d.press(&set);
     d.until("the position", |d| d.at(2) == Some(1000) && d.at_rest());
     d.until("nothing left to set", |d| !enabled(d, &set));
-    if let Some(home) = home {
-        assert_eq!(d.controller().snapshot().home.get(&2), Some(&(home + 1000)));
-    }
+    assert_eq!(d.controller().snapshot().home.get(&2), Some(&920));
+    d.until("the Home from the new zero", |d| shows(d, "11.50"));
     // Entered but not set, it goes with the page.
     d.press(&field);
     d.pass(vec![egui::Event::Text("3".into())]);
@@ -1213,7 +1253,7 @@ fn a_motors_position_is_typed_in_the_controllers_dialog() {
     controller.move_to(std::collections::BTreeMap::from([(2, 1040)]));
     d.until("moved on", |d| d.at(2) == Some(1040) && d.at_rest());
     d.press(&undo);
-    d.until("the zero before", |d| d.at(2) == Some(40));
+    d.until("the zero before", |d| d.at(2) == Some(120));
     assert_eq!(d.tab.zeros.count(), 0);
     assert!(d.rig.errors().is_empty());
 }

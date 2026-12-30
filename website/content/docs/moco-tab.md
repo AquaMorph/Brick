@@ -38,6 +38,8 @@ Every lane has its own controls beside the axis’s name, so you can move any ax
 
 The house sends a motor to its Home and the **0** sends it to zero. Right-click either one to set it where the motor is now. The buttons beside **All motors**, above the lanes, do the same for every motor at once.
 
+To see where a motor’s Home is, open **Controllers** and select the motor. **Home** is under **Calibration**, measured from zero. Click **Set Here** to make Home where the motor is now, or type a position and click **Set**. Nothing moves either way, so check a typed Home by sending the motor there with nothing in the way. If Home can’t be typed, [update the controller’s firmware](https://github.com/AquaMorph/Brick/tree/main/firmware/brick-moco).
+
 Focus has steps and a diamond too. If the camera’s focus positions are farther apart than the step, it moves to the next one.
 
 Keys are measured from zero. If you set a new zero by mistake, click **Undo Zero** in the details panel and your keys go back to meaning the places they did.
