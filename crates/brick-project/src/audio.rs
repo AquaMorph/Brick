@@ -44,6 +44,14 @@ pub struct Reference {
     /// How loud its audio plays, in percent of how it was recorded (AU6).
     #[serde(default = "default_volume")]
     pub volume: u16,
+    /// How many of the audio files have their lanes above its (AU3).
+    /// Written only when some do.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub lane: usize,
+}
+
+fn is_first(lane: &usize) -> bool {
+    *lane == 0
 }
 
 fn default_volume() -> u16 {
@@ -64,12 +72,12 @@ pub struct ShotAudio {
     /// The reference video. A TOML table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Reference>,
-    /// The audio files, in the order they were added. A TOML array of
+    /// The audio files, in the order of their lanes. A TOML array of
     /// tables.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<Clip>,
     /// The characters who speak in the shot and their mouths, in the order
-    /// they were added (AU18). A TOML array of tables.
+    /// of their bands (AU18). A TOML array of tables.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<Character>,
 }
@@ -84,6 +92,38 @@ impl ShotAudio {
         self.clips.iter().find(|c| c.file == file)
     }
 
+    /// The files of the sounds in the order of their lanes, with none for
+    /// the reference video (AU3).
+    pub fn lanes(&self) -> Vec<Option<&str>> {
+        let mut lanes: Vec<_> = self.clips.iter().map(|c| Some(c.file.as_str())).collect();
+        if let Some(reference) = &self.reference {
+            lanes.insert(reference.lane.min(lanes.len()), None);
+        }
+        lanes
+    }
+
+    /// Moves the lane of the audio file `file`, or of the reference video
+    /// with none, to be the one at `to`, or the last (AU3). A sound the shot
+    /// lacks moves nothing.
+    fn move_lane(&mut self, file: Option<&str>, to: usize) {
+        let Some(from) = self.lanes().iter().position(|lane| *lane == file) else {
+            return;
+        };
+        let above = self
+            .reference
+            .as_ref()
+            .map(|r| r.lane.min(self.clips.len()));
+        let mut lanes: Vec<Option<Clip>> = self.clips.drain(..).map(Some).collect();
+        if let Some(above) = above {
+            lanes.insert(above, None);
+        }
+        move_to(&mut lanes, from, to);
+        if let Some(reference) = &mut self.reference {
+            reference.lane = lanes.iter().take_while(|lane| lane.is_some()).count();
+        }
+        self.clips = lanes.into_iter().flatten().collect();
+    }
+
     /// Volumes within those offered, and mouths in order, as a file edited
     /// by hand may not keep them.
     pub fn tidy(&mut self) {
@@ -93,7 +133,16 @@ impl ShotAudio {
         }
         if let Some(reference) = &mut self.reference {
             reference.volume = reference.volume.min(MAX_VOLUME);
+            reference.lane = reference.lane.min(self.clips.len());
         }
+    }
+}
+
+/// Moves what is at `from` to be at `to`, or the last.
+pub fn move_to<T>(all: &mut Vec<T>, from: usize, to: usize) {
+    if from < all.len() {
+        let moved = all.remove(from);
+        all.insert(to.min(all.len()), moved);
     }
 }
 
@@ -201,6 +250,14 @@ impl Project {
         self.set_audio(id, audio)
     }
 
+    /// Moves the lane of a shot's audio file `file`, or of its reference
+    /// video with none, to be the one at `to` (AU3).
+    pub fn move_audio_lane(&mut self, id: ShotId, file: Option<&str>, to: usize) -> Result<()> {
+        let mut audio = self.shot_audio(id)?;
+        audio.move_lane(file, to);
+        self.set_audio(id, audio)
+    }
+
     /// Takes an audio clip off a shot's timeline, and its file to the trash
     /// (AU2, P8). Returns the file trashed, so the removal can be undone
     /// with [`Project::restore_audio`] (AU14).
@@ -212,6 +269,11 @@ impl Project {
             .position(|c| c.file == file)
             .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
         audio.clips.remove(index);
+        if let Some(reference) = &mut audio.reference
+            && index < reference.lane
+        {
+            reference.lane -= 1;
+        }
         let relative = Path::new(AUDIO_DIR).join(file);
         self.set_audio_trashing(id, audio, &relative)
     }
@@ -219,8 +281,8 @@ impl Project {
     /// Makes the video `staged`, copied into the import folder, a shot's
     /// reference video, starting on its first frame with its audio heard
     /// (AU4, AU5). It is kept in the shot's `reference/` folder as `name`.
-    /// The video it replaces, and anything else in the folder, goes to the
-    /// trash (P8).
+    /// The video it replaces, whose lane it takes, and anything else in the
+    /// folder, goes to the trash (P8).
     pub fn set_reference(&mut self, id: ShotId, staged: &Path, name: &str) -> Result<()> {
         let mut audio = self.shot_audio(id)?;
         let name = kept_name(name)?;
@@ -239,6 +301,7 @@ impl Project {
             frame: 1,
             audio: true,
             volume: DEFAULT_VOLUME,
+            lane: audio.reference.map_or(0, |earlier| earlier.lane),
         });
         if let Err(e) = self.set_audio(id, audio) {
             // Return the new copy to the importer first. The previous
@@ -253,7 +316,7 @@ impl Project {
     }
 
     /// Changes where a shot's reference video starts, whether its audio is
-    /// heard, and how loud (AU4-AU6). Its file stays the same.
+    /// heard, and how loud (AU4-AU6). Its file and its lane stay the same.
     pub fn set_reference_settings(&mut self, id: ShotId, settings: Reference) -> Result<()> {
         let mut audio = self.shot_audio(id)?;
         let reference = audio
@@ -262,6 +325,7 @@ impl Project {
             .ok_or_else(|| Error::Invalid(t!("project-no-audio")))?;
         *reference = Reference {
             file: reference.file.clone(),
+            lane: reference.lane,
             volume: settings.volume.min(MAX_VOLUME),
             ..settings
         };
@@ -401,6 +465,43 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_is_moved_among_the_others() {
+        let clip = |file: &str| Clip {
+            file: file.into(),
+            frame: 1,
+            volume: DEFAULT_VOLUME,
+            heard: true,
+        };
+        let mut audio = ShotAudio {
+            reference: Some(Reference {
+                file: "walk.mp4".into(),
+                frame: 1,
+                audio: true,
+                volume: DEFAULT_VOLUME,
+                lane: 0,
+            }),
+            clips: vec![clip("a"), clip("b")],
+            characters: Vec::new(),
+        };
+        let (a, b, video) = (Some("a"), Some("b"), None);
+        assert_eq!(audio.lanes(), [video, a, b]);
+        audio.move_lane(video, 1);
+        assert_eq!(audio.lanes(), [a, video, b]);
+        audio.move_lane(b, 0);
+        assert_eq!(audio.lanes(), [b, a, video]);
+        audio.move_lane(b, 9);
+        assert_eq!(audio.lanes(), [a, video, b]);
+        audio.move_lane(Some("gone"), 0);
+        assert_eq!(audio.lanes(), [a, video, b]);
+        // A project edited by hand may put the video past them all.
+        audio.reference.as_mut().unwrap().lane = 7;
+        assert_eq!(audio.lanes(), [a, b, video]);
+        audio.move_lane(a, 1);
+        assert_eq!(audio.lanes(), [b, a, video]);
+        assert_eq!(audio.reference.unwrap().lane, 2);
+    }
+
+    #[test]
     fn audio_is_written_as_tables() {
         #[derive(Serialize, Deserialize)]
         struct Conf {
@@ -416,6 +517,7 @@ mod tests {
                     frame: -12,
                     audio: false,
                     volume: 100,
+                    lane: 1,
                 }),
                 clips: vec![
                     Clip {

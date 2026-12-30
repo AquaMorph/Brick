@@ -37,6 +37,10 @@ A universe is sent as soon as it changes, at most about 40 times a second.
 
 Search the server’s list or enter an entity ID such as `light.key_light`. Brick reads the light’s dimming and color capabilities and mixes unsupported white temperatures from RGB when possible.
 
+### Lane order
+
+Drag a light’s name up or down to move its lane. The order applies to every shot in the project.
+
 ## Solo, mute, and lock
 
 Each light has three buttons below its name. Click a button again to turn it off.

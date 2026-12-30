@@ -244,6 +244,7 @@ fn held_settings_show_until_saved() {
         frame: 1,
         audio: true,
         volume: 100,
+        lane: 0,
     };
     tab.held = Some(Selection::Reference(Reference {
         file: "run.mp4".into(),
@@ -265,6 +266,7 @@ fn undoing_selects_what_changed() {
         frame: 1,
         audio: true,
         volume: 100,
+        lane: 0,
     };
     let mut moved = with_clip(100);
     moved.reference = Some(reference.clone());
@@ -281,6 +283,13 @@ fn undoing_selects_what_changed() {
     assert_eq!(changed(&moved, &before), Some(Item::Reference));
     // Nothing to select once it is gone.
     assert_eq!(changed(&moved, &ShotAudio::default()), None);
+    // A lane moved under the others, and nothing else.
+    let mut below = moved.clone();
+    below.reference.as_mut().unwrap().lane = 1;
+    assert_eq!(changed(&moved, &below), None);
+    assert!(moved_lane(&moved, &below).is_some());
+    assert_eq!(moved_lane(&moved, &moved), None);
+    assert_eq!(moved_lane(&moved, &ShotAudio::default()), None);
 }
 
 #[test]

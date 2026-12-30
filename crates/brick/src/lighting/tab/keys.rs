@@ -89,7 +89,7 @@ impl LightingTab {
     ) {
         match command {
             Command::LightingDeselect => {
-                if self.drag.take().is_some() {
+                if self.drag.take().is_some() || self.lane_drag.take().is_some() {
                     return;
                 }
                 if let Some(marquee) = self.marquee.take() {

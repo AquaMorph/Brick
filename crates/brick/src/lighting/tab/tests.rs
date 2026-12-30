@@ -542,7 +542,15 @@ fn lane_buttons_toggle_independently_at_minimum_height() {
             },
             |ui| {
                 let ruler = Rect::from_min_size(ui.clip_rect().min, Vec2::new(600.0, RULER_HEIGHT));
-                tab.headers(ui, &project, &keys, ruler.bottom() + LANE_GAP, ruler);
+                let lights: Vec<_> = project.lights().iter().collect();
+                tab.headers(
+                    ui,
+                    &project,
+                    &lights,
+                    &keys,
+                    ruler.bottom() + LANE_GAP,
+                    ruler,
+                );
             },
         )
     };

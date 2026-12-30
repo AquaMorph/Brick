@@ -2181,6 +2181,7 @@ fn reference_video_is_replaced_and_removed_through_the_trash() {
             frame: 1,
             audio: true,
             volume: DEFAULT_VOLUME,
+            lane: 0,
         })
     );
     project
@@ -2191,6 +2192,7 @@ fn reference_video_is_replaced_and_removed_through_the_trash() {
                 frame: 5,
                 audio: false,
                 volume: 50,
+                lane: 0,
             },
         )
         .unwrap();

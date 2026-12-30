@@ -44,7 +44,7 @@ use brick_camera::{CameraSettings, Capture, Orientation, Setting};
 
 use crate::guides::Guides;
 
-pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio};
+pub use audio::{Clip, DEFAULT_VOLUME, MAX_VOLUME, Reference, ShotAudio, move_to};
 pub use disk::Usage;
 pub use dmx::{DmxConnection, DmxDevice};
 pub use drawings::{
@@ -71,7 +71,7 @@ use writer::{Step, Writer};
 /// it with any change an earlier Brick would lose or misread, a new field in
 /// a config file included, since it leaves out what it does not know when it
 /// saves.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const PROJECT_CONF: &str = "project.conf";
 const SCENE_CONF: &str = "scene.conf";
 const SHOT_CONF: &str = "shot.conf";

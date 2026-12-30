@@ -182,3 +182,95 @@ fn a_capture_waits_at_most_five_seconds_for_the_lights() {
     assert!(!waited(5));
     t.until("the frame", |a| taken(a).len() == 1);
 }
+
+/// LT5: lights' lanes are dragged into another order by their headers,
+/// which the project keeps.
+#[test]
+fn lanes_are_dragged_into_another_order() {
+    let mut t = TestApp::new();
+    for name in ["Key", "Fill", "Rim"] {
+        t.edit()
+            .add_light(project::Light {
+                id: 0,
+                name: name.into(),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: "light.one".into(),
+                    ..Default::default()
+                }),
+            })
+            .unwrap();
+    }
+    t.tab(Tab::Lighting);
+    let names = |t: &TestApp| -> Vec<String> {
+        let lights = t.project().lights().iter();
+        lights.map(|light| light.name.clone()).collect()
+    };
+    let hint = t!("lighting-header-hint");
+    t.drag_header(&hint, (0, 2), true);
+    assert_eq!(names(&t), ["Key", "Fill", "Rim"]);
+    t.drag_header(&hint, (0, 2), false);
+    assert_eq!(names(&t), ["Fill", "Rim", "Key"]);
+    t.drag_header(&hint, (1, 0), false);
+    assert_eq!(names(&t), ["Rim", "Fill", "Key"]);
+    t.ok();
+    t.reopen();
+    assert_eq!(names(&t), ["Rim", "Fill", "Key"]);
+}
+
+/// LT5: a lane dragged to either end of the view scrolls the others, so it
+/// can be put past those in sight.
+#[test]
+fn a_dragged_lane_scrolls_the_others() {
+    let mut t = TestApp::new();
+    for number in 1..=20 {
+        t.edit()
+            .add_light(project::Light {
+                id: 0,
+                name: format!("Light {number}"),
+                rest: None,
+                output: project::Output::HomeAssistant(project::Entity {
+                    entity: "light.one".into(),
+                    ..Default::default()
+                }),
+            })
+            .unwrap();
+    }
+    t.tab(Tab::Lighting);
+    let place = |t: &TestApp| {
+        let mut lights = t.project().lights().iter();
+        lights.position(|light| light.name == "Light 1").unwrap()
+    };
+    let hint = t!("lighting-header-hint");
+    let header = |t: &TestApp| {
+        let rows = t.drawn.iter().filter(|w| w.name.ends_with(&hint));
+        rows.map(|w| w.rect.left_top())
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap()
+            + egui::vec2(20.0, 8.0)
+    };
+    t.step(vec![]);
+    let from = header(&t);
+    let end = egui::pos2(from.x, 1290.0);
+    t.step(vec![Event::PointerMoved(from)]);
+    t.step(vec![ui_test::button(from, true)]);
+    for _ in 0..400 {
+        t.step(vec![Event::PointerMoved(end)]);
+    }
+    t.step(vec![ui_test::button(end, false)]);
+    assert_eq!(place(&t), 19);
+    // Back up, from where it is last in view.
+    t.step(vec![]);
+    let rows = t.drawn.iter().filter(|w| w.name.ends_with(&hint));
+    let last = rows.map(|w| w.rect.top()).max_by(f32::total_cmp).unwrap();
+    let last = egui::pos2(from.x, last + 8.0);
+    let top = egui::pos2(from.x, 5.0);
+    t.step(vec![Event::PointerMoved(last)]);
+    t.step(vec![ui_test::button(last, true)]);
+    for _ in 0..400 {
+        t.step(vec![Event::PointerMoved(top)]);
+    }
+    t.step(vec![ui_test::button(top, false)]);
+    assert_eq!(place(&t), 0);
+    t.ok();
+}
